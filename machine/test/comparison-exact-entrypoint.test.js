@@ -61,6 +61,7 @@ test('C1 Confirm Archive keeps unjournaled upload and screen sources across mach
     service.liveTmux = () => new Set();
     service.screens.startup = async () => {};
     service.screens.killThread = () => {};
+    service.screens.stopArchivedThread = async () => {};
     await service.listen();
   };
   const stop = async () => {

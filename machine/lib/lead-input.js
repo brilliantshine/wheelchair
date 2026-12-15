@@ -1993,12 +1993,19 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   }
   if (initializing) {
     const stageId = sourceId || crypto.randomUUID();
-    li.pending_candidates[stageId] ||= {
-      source_id: stageId, event: event.source_id ? event : { ...event, source_id: stageId },
-      staged_at: new Date().toISOString(), staged_turn_id: event.turn_id ?? comp?.turn_id ?? null,
-      idle_since_ms: null, idle_observations: 0, stable_idle_turn_id: null,
-    };
-    await service.persistSessions();
+    if (!li.pending_candidates[stageId]) {
+      li.pending_candidates[stageId] = {
+        source_id: stageId, event: event.source_id ? event : { ...event, source_id: stageId },
+        staged_at: new Date().toISOString(), staged_turn_id: event.turn_id ?? comp?.turn_id ?? null,
+        idle_since_ms: null, idle_observations: 0, stable_idle_turn_id: null,
+      };
+      try { await service.persistSessions(); }
+      catch (error) {
+        // A retry must still attempt the first durable write.
+        delete li.pending_candidates[stageId];
+        throw error;
+      }
+    }
     return { deferred: true, sourceId: stageId,
       initializeStage: canStageInitialize && canObserve
         ? snapshotInitializeReceipt(service, session, initializing, adapter, defaultAcct) : null };
@@ -2131,7 +2138,9 @@ async function revisitPendingCandidates(service, session, { adapter = null } = {
           entry.idle_since_ms = nowMs;
           entry.idle_observations = 1;
           changed = true;
-        } else {
+        } else if ((entry.idle_observations || 0) < 2) {
+          // Two observations suffice. Keep checking elapsed time and new evidence
+          // without serializing the registry on every unchanged idle sample.
           entry.idle_observations = (entry.idle_observations || 0) + 1;
           changed = true;
         }

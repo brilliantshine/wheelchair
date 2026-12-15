@@ -26,6 +26,7 @@ async function fixture() {
   machine.versionGate = async () => null; machine.checkReady = async () => {}; machine.prepareLaunch = async (input, session, adapter) => ({ commandText: JSON.stringify(machine.launchEnv(session, adapter, null)), windowsTools: false });
   machine.tmux = () => ({ ok: true, stdout: '' }); machine.liveTmux = () => new Set(); machine.emitEvent = async () => {};
   machine.screens.killThread = () => {}; 
+  machine.screens.stopArchivedThread = async () => {};
   const bin = path.join(root, 'bin'); fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'tmux'), '#!/bin/sh\nexit ${MULTI_TMUX_EXIT:-0}\n', { mode: 0o755 });

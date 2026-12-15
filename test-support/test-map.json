@@ -1,5 +1,10 @@
 [
   {
+    "glob": "{machine/service.js,machine/lib/lead-input.js,machine/lib/archive-confirmed.js,machine/lib/screen.js,connectors/agy/machine.js}",
+    "additive": true,
+    "tests": ["machine/test/runtime-stability.test.js"]
+  },
+  {
     "glob": "machine/lib/{archive-confirmed,writer-ledger}.js",
     "tests": ["machine/test/service.test.js", "machine/test/lead-input.test.js", "machine/test/commands.test.js", "machine/test/sudo.test.js", "machine/test/planning-sub-lead.test.js", "machine/test/multi-repo-workspace.test.js"]
   },

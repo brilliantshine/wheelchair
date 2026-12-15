@@ -247,7 +247,8 @@ function agyPromptDetails(pane) {
 function bindAgyLaunch(session, event) {
   if (session.agy_conversation_id) return session.agy_conversation_id === event?.conversation_id;
   if (!event?.conversation_id || !event?.agy_transcript) return false;
-  let role = typeof event.last_user_input === 'string' && event.last_user_input.startsWith('[wc:role]');
+  // Older spooled Stop events carried the entire prompt.
+  let role = event.role_input === true || (typeof event.last_user_input === 'string' && event.last_user_input.startsWith('[wc:role]'));
   if (!role) {
     try {
       const row = fs.readFileSync(event.agy_transcript, 'utf8').split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } }).find(item => item?.type === 'USER_INPUT');
@@ -398,8 +399,8 @@ module.exports = {
     const base = {
       conversation_id: raw.conversationId,
       agy_transcript: raw.transcriptPath,
-      last_user_input: raw.lastUserInput,
-      payload: raw,
+      role_input: typeof raw.lastUserInput === 'string' && raw.lastUserInput.startsWith('[wc:role]'),
+      payload: { continuationActive: raw.continuationActive },
     };
     if (raw.terminationReason === 'error' || error) return { type: /quota|rate.?limit|resource.?exhausted|429/i.test(error) ? 'limit-hit' : 'turn-failed', error: error || 'unknown', ...base };
     return { type: 'turn-ended', ...base };

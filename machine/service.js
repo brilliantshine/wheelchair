@@ -1162,9 +1162,9 @@ class MachineService {
     this.tmpCleanupTimer.unref();
     await this.screens.startup();
     await this.win.startup();
-    this.winTimer = setInterval(() => this.win.sweep().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_WIN_SWEEP_MS || 60000));
+    this.winTimer = this.periodic(() => this.win.sweep(), Number(process.env.WHEELCHAIR_WIN_SWEEP_MS || 60000));
     this.winTimer.unref();
-    this.screenTimer = setInterval(() => this.screens.sweep().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_SCREEN_SWEEP_MS || 60000));
+    this.screenTimer = this.periodic(() => this.screens.sweep(), Number(process.env.WHEELCHAIR_SCREEN_SWEEP_MS || 60000));
     this.screenTimer.unref();
     await mkdir(path.join(this.stateDir, 'spool', 'cards'));
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
@@ -1180,21 +1180,21 @@ class MachineService {
     await this.reconcileLostLeadPanes();
     await this.leadTerminal.reconcileStartup();
     await this.recoverCompactions();
-    this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
+    this.pollTimer = this.periodic(() => this.pollReadiness(), 2000);
     this.pollTimer.unref();
-    this.stepsTimer = setInterval(() => {
+    this.stepsTimer = this.periodic(async () => {
       const live = this.liveTmux();
       if (live) {
-        this.pollSteps(live).catch(error => this.log(error));
-        this.pollInternalAgents(live).catch(error => this.log(error));
+        await Promise.all([this.pollSteps(live), this.pollInternalAgents(live), this.reconcileLostWorkers(live)]
+          .map(task => task.catch(error => this.log(error))));
       }
     }, 2000);
     this.stepsTimer.unref();
-    this.kimiTimer = setInterval(() => this.pollTurns().catch(error => this.log(error)), 1000);
+    this.kimiTimer = this.periodic(() => this.pollTurns(), 1000);
     this.kimiTimer.unref();
     // Trust is the one startup screen where waiting two seconds makes a newly-created
     // worktree feel stalled. Stuck sessions and open prompts remain on pollTimer.
-    this.trustTimer = setInterval(() => this.pollTrust().catch(error => this.log(error)), 500);
+    this.trustTimer = this.periodic(() => this.pollTrust(), 500);
     this.trustTimer.unref();
     this.agyToolsTimer = setInterval(() => this.sweepAgyTools(), 60000);
     this.agyToolsTimer.unref();
@@ -3053,6 +3053,35 @@ class MachineService {
   adapterFor(cli) { return adapters[cli] || null; }
   async bindTranscript(session) { return adapters[session.cli].bindTranscript.call(this, session); }
   async spoolWaiting(session) { return adapters[session.cli].spoolWaiting.call(this, session); }
+  // One invocation per timer. A slow scan must not accumulate queued passes.
+  periodic(task, interval) {
+    let running = false;
+    return setInterval(async () => {
+      if (running) return;
+      running = true;
+      try { await task(); } catch (error) { this.log(error); }
+      finally { running = false; }
+    }, interval);
+  }
+  async reconcileLostWorkers(live) {
+    if (!live) return;
+    const eligible = s => s.role && s.role !== 'lead' && !s.name.startsWith('wc-login-')
+      && s.status === 'ready' && !s.end_reason && !s.active_switch && !isSessionEnrolled(s)
+      && !this.startingNames?.has(s.name) && !this.submitting?.has(s.name);
+    for (const s of Object.values(this.sessions)) {
+      // A busy session gets another chance on the next scan. Do not queue
+      // cleanup behind an in-flight submission or hook on an unrelated pass.
+      if (!eligible(s) || live.has(s.name) || this.submitQueues?.has(s.name) || this.hookLocks?.has(s.name)) continue;
+      const generation = s.pane_generation;
+      await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+        if (this.sessions[s.name] !== s || s.pane_generation !== generation || !eligible(s)) return;
+        const fresh = this.liveTmux();
+        if (!fresh || fresh.has(s.name)) return;
+        if (this.hasMessageStart(s)) await this.messageStartController().stop(s.session_instance);
+        await this.finalizeConfirmedStop(s, { lockHeld: true });
+      })).catch(error => this.log(error));
+    }
+  }
   async pollTurns() {
     for (const session of Object.values(this.sessions)) if (connectors.manifest(session.cli)?.stopWhenEnded && session.end_reason && session.status !== 'stopped') await this.stopFatal(session);
     for (const manifest of connectors.list()) if (adapters[manifest.cli].turnPoller) await adapters[manifest.cli].turnPoller.call(this, manifest.cli);
@@ -3377,16 +3406,29 @@ class MachineService {
     }));
   }
   async buildImplicitSourceEvidence(session, turnId, adapter) {
-    const transcriptPath = session.source_transcript
-      || (typeof adapter?.findTranscript === 'function' ? await adapter.findTranscript(session, session.account_dir).catch(() => null) : null);
+    let transcriptPath = session.source_transcript;
+    if (!transcriptPath) {
+      try { transcriptPath = await adapter?.findTranscript?.(session, session.account_dir); } catch {}
+    }
     let transcriptMeta = null;
     if (transcriptPath) {
+      let file;
       try {
-        const stat = await fsp.stat(transcriptPath);
+        file = await fsp.open(transcriptPath, 'r');
+        const stat = await file.stat();
         if (stat.isFile()) {
-          const data = await fsp.readFile(transcriptPath);
-          const lastNl = data.lastIndexOf(0x0a);
-          const completeOffset = lastNl >= 0 ? lastNl + 1 : 0;
+          // A single unfinished JSONL row can span many blocks. Scan backwards
+          // from the same inode we statted, keeping only one block in memory.
+          const block = Buffer.allocUnsafe(Math.min(stat.size, 64 * 1024));
+          let completeOffset = 0;
+          for (let end = stat.size; end > 0;) {
+            const start = Math.max(0, end - block.length);
+            const { bytesRead } = await file.read(block, 0, end - start, start);
+            if (bytesRead !== end - start) throw new Error('transcript changed during read');
+            const newline = block.subarray(0, bytesRead).lastIndexOf(0x0a);
+            if (newline >= 0) { completeOffset = start + newline + 1; break; }
+            end = start;
+          }
           const matchingRec = Object.values(session.lead_input?.receipts || {}).find(
             r => r && (turnId ? String(r.turn_id) === String(turnId) : (r.disposition === 'accepted' && r.turn_state !== 'ended'))
           );
@@ -3399,7 +3441,7 @@ class MachineService {
             ...(matchingRec?.transcript_record?.uuid ? { last_user_uuid: matchingRec.transcript_record.uuid } : {}),
           };
         }
-      } catch {}
+      } catch {} finally { await file?.close().catch(() => {}); }
     }
     return {
       observed_at: new Date().toISOString(),

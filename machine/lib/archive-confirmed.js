@@ -199,7 +199,15 @@ class ArchiveConfirmed {
     if (JSON.stringify([record.legacy_drained, record.stopped, record.complete, record.pending, record.attention, record.stopped_sessions, record.kept_files, record.worktrees]) !== prior) record.revision += 1;
   }
   async tick() {
-    for (const [id, record] of this.records) if (!record.complete && !this.running.has(id)) this.advance(id).catch(error => this.service.log(error));
+    for (const [id, record] of this.records) {
+      if (record.complete || this.running.has(id)) continue;
+      // A released receipt with only attention items waits for an explicit retry.
+      // load() invalidates stop evidence, so restart still runs a fresh pass.
+      if (record.released && record.stopped && record.legacy_drained
+          && !record.pending.length && record.attention.length && !record.holds?.length
+          && this.durable.get(id)?.revision === record.revision) continue;
+      this.advance(id).catch(error => this.service.log(error));
+    }
   }
 
   async pass(record) {
@@ -304,7 +312,7 @@ class ArchiveConfirmed {
       try { result = await service.cancelPlanning(name, id, attemptId); } catch (error) { result = { pending: true, error: error.message }; }
       if (result.pending) pending.push(item('planning_draft', 'A planning draft has not stopped yet', name));
     }
-    service.screens.killThread(id);
+    await service.screens.stopArchivedThread(id);
     // Asides: the hub's named turns and every turn this machine admitted for the thread. Only
     // positive evidence settles one: a recorded stop whose process is gone, or an id that can
     // never have been started. Any other answer, an old 409 or an unfamiliar error proves nothing.

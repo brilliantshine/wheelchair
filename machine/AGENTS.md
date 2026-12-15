@@ -75,6 +75,7 @@ agents own neither tmux nor the machine secret.
 | `lib/tmp-cleanup.js` | Isolates session temp directories and safely sweeps dead sessions and stale leftovers. |
 | `lib/limits.js` | Pure exhausted-window reset calculation. |
 | `lib/activity.js` | Process-local pane, transcript and input activity tracker for periodic idle verdicts. |
+| `test/runtime-stability.test.js` | Idle write suppression, archive retries, missing workers, transcript offsets, Stop size and timer overlap. |
 | `test/idle-backstop.test.js` | Idle backstop activity and event spool fixtures. |
 | `lib/message-start.js`, `test/message-start.test.js` | Durable ordinary-message watch, verdict and acknowledgement state; authenticated service route and transport integration coverage. |
 | `lib/own-paste.js`, `test/own-paste.test.js` | Shared own-paste Enter authority rule (`settled`, `pasteLanded`, `continuity`, `contradicts`, `mayEnter`, `normalize`) used by `message-start.js`, `lead-input.js`, and legacy `runSubmit`. |

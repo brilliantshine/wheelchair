@@ -3794,3 +3794,46 @@ test('takeover_ended buffered receipt surfaces a needs card with human wording a
     await h.close();
   }
 });
+
+for (const midTurn of [false, true]) {
+  test('measure saved lead input during a one-second machine delay: ' + (midTurn ? 'Send now' : 'ordinary'), { timeout: 20000 }, async t => {
+    const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+    let held;
+    try {
+      if (midTurn) await postMessage(h.hub, h.threadId, 'Start');
+      const queued = midTurn ? await postMessage(h.hub, h.threadId, 'Correction') : null;
+      held = holdLeadSubmits(h, h.leadName);
+      const start = performance.now();
+      const elapsed = () => Math.round(performance.now() - start);
+      const initial = (midTurn ? h.hub.sendNow(h.threadId, queued.body.at) : postMessage(h.hub, h.threadId, 'First'))
+        .then(result => ({ result, ms: elapsed() }));
+      await waitFor(() => held.ids.length === 1, { label: 'held submit' });
+      const heldAt = elapsed();
+      const delay = require('node:perf_hooks').monitorEventLoopDelay({ resolution: 10 });
+      delay.enable();
+      const release = setTimeout(held.release, 1000);
+      try {
+        const saved = await h.hub.thread(h.threadId);
+        assert.equal(saved.sessions[0].queue.length, 1);
+        assert.equal(saved.sessions[0].queue[0].text, midTurn ? 'Correction' : 'First');
+        const lock = h.hub.withThread(h.threadId, elapsed);
+        const next = postMessage(h.hub, h.threadId, 'Next thought').then(result => ({ result, ms: elapsed() }));
+        const [response, lockAt, second] = await Promise.all([initial, lock, next]);
+        t.diagnostic(JSON.stringify({
+          dispatchObservedMs: heldAt, responseMs: response.ms, lockMs: lockAt, nextMs: second.ms,
+          loopMaxMs: Math.round(delay.max / 1e6), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+        }));
+        assert.equal(second.result.status, 202);
+        if (midTurn) assert.equal(response.result, true);
+        else assert.equal(response.result.status, 202);
+        await waitFor(() => h.machineState.terminalWrites.some(write => write.id === held.ids[0]));
+        assert.equal(held.ids.length, 1);
+        assert.equal(h.machineState.terminalWrites.filter(write => write.id === held.ids[0]).length, 1);
+        await waitFor(async () => {
+          const remaining = (await h.hub.thread(h.threadId)).sessions[0].queue;
+          return remaining.length === 1 && remaining[0].text === 'Next thought';
+        }, { label: 'second thought retained' });
+      } finally { delay.disable(); clearTimeout(release); }
+    } finally { held?.release(); await h.close(); }
+  });
+}
