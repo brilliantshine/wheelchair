@@ -294,6 +294,8 @@ function resolveFollowScope(thread, callingSession, submitId) {
  */
 function checkScope(scope, input) {
   if (!scope.fenced) return;
+  if (scope.placing === true && input.action === 'board-move' && Array.isArray(input.moves)
+      && input.moves.length > 0 && input.moves.every(move => move?.if_auto === true)) return;
   if (scope.mode !== 'delegated') throw appError(403, 'follow update turns are read-only');
   if (scope.run && input.thread && scope.stoppedTargets.has(input.thread)) throw appError(409, 'Collin stopped this handoff');
   if (scope.run?.quiet) throw appError(403, 'follow update turns are read-only');
