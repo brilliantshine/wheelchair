@@ -15,7 +15,7 @@ verified-by: []
 
 ## Spec coverage
 
-All rows are `this run` (Prior Work was empty). Line numbers are at the build tip named in Validation evidence.
+All rows are `this run` (Prior Work was empty). Line numbers are at the Remediation 1 tip (`2de315063` for code). Test counts in this table are from attempt 1; the later counts are under Remediation 1.
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
