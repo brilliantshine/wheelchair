@@ -1197,4 +1197,157 @@ test.describe('remediation 1 handoff UI regressions', () => {
     await expect(targetRow.locator('.sub')).not.toContainText('Driven by project lead');
     await expect(leadRow.locator('.sub')).not.toContainText('Driving 1 thread');
   });
+
+  test('target thread banner stays hidden when an earlier /chat response arrives after Stop while fresh /chat is held', async ({ page }) => {
+    const target = await make('/tmp/work/wheelchair', 'Stale chat after Stop');
+    await settings({ project_leads: 'on' });
+    const leadId = await leadFor('/tmp/work/wheelchair');
+
+    let chatSeq = 0;
+    let active = true;
+    let releaseStaleChat;
+    let resolveStaleStarted;
+    const staleStarted = new Promise((resolve) => { resolveStaleStarted = resolve; });
+    let releaseFreshChat;
+    let resolveFreshStarted;
+    const freshStarted = new Promise((resolve) => { resolveFreshStarted = resolve; });
+
+    await page.route(`**/api/threads/${target.id}/chat**`, async (route) => {
+      chatSeq += 1;
+      const seq = chatSeq;
+      const { response, json: data } = await fetchUnconditionalChat(route);
+      if (seq === 2) {
+        // Stale read started before Stop (with a different cutoff so installView replaces data.thread): still has active delegation.
+        if (data.page) data.page.cutoff = `${data.page.cutoff || '0'}-stale`;
+        data.thread.project_lead_delegation = {
+          project_lead_thread_id: leadId,
+          delegation_id: 'del-stale-1',
+          status: 'active',
+          target_finish: 'pr_built',
+          target_finish_label: 'Edited PR',
+          boundary_note: 'Ask before pushing',
+          activated_at: '2026-12-14T01:00:00.000Z',
+          updated_at: '2026-12-14T01:01:00.000Z',
+          origin: 'chat',
+        };
+        resolveStaleStarted();
+        await new Promise((resolve) => { releaseStaleChat = resolve; });
+      } else if (seq === 3) {
+        // Fresh read started by poll(true) after Stop: has null delegation, held so we can assert before it arrives.
+        data.thread.project_lead_delegation = null;
+        resolveFreshStarted();
+        await new Promise((resolve) => { releaseFreshChat = resolve; });
+      } else {
+        data.thread.project_lead_delegation = active ? {
+          project_lead_thread_id: leadId,
+          delegation_id: 'del-stale-1',
+          status: 'active',
+          target_finish: 'pr_built',
+          target_finish_label: 'Built PR',
+          boundary_note: 'Ask before pushing',
+          activated_at: '2026-12-14T01:00:00.000Z',
+          origin: 'chat',
+        } : null;
+      }
+      await fulfillChatJson(route, response, data);
+    });
+
+    await page.route(`**/api/threads/${target.id}/project-lead-delegation/stop`, async (route) => {
+      active = false;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, already_stopped: false, delegation: { status: 'stopped', end_reason: 'user_stop' } }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await thread(page, target.id);
+    const bar = page.locator('.delegation-bar');
+    await expect(bar).toBeVisible();
+
+    // Trigger poll #2 and hold it in flight before pressing Stop.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await staleStarted;
+
+    // Press Stop: banner hides immediately; poll(true) waits for poll #2 to finish.
+    await bar.locator('.delegation-stop').click();
+    await expect(bar).toBeHidden();
+
+    // Release stale poll #2 (which still has active delegation); fresh poll #3 starts and is held.
+    releaseStaleChat();
+    await freshStarted;
+    await page.waitForTimeout(100);
+    await expect(bar).toBeHidden();
+
+    // Release fresh poll #3; banner remains hidden.
+    releaseFreshChat();
+    await page.waitForTimeout(100);
+    await expect(bar).toBeHidden();
+  });
+
+  test('long banner label (120 chars) and boundary note wrap without overlapping Stop or overflowing at 390x844 and 1280x800', async ({ page }) => {
+    const target = await make('/tmp/work/wheelchair', 'Long banner wrapping');
+    await settings({ project_leads: 'on' });
+    const leadId = await leadFor('/tmp/work/wheelchair');
+    const longLabel = 'Finish_120_chars_'.padEnd(120, 'x');
+    const longBoundary = 'Do not merge to main or push branches until every single integration check and manual verification note is reviewed in full.';
+
+    await page.route(`**/api/threads/${target.id}/chat**`, async (route) => {
+      const { response, json: data } = await fetchUnconditionalChat(route);
+      data.thread.project_lead_delegation = {
+        project_lead_thread_id: leadId,
+        delegation_id: 'del-long-1',
+        status: 'active',
+        target_finish: 'custom',
+        target_finish_label: longLabel,
+        boundary_note: longBoundary,
+        activated_at: '2026-12-14T01:00:00.000Z',
+        origin: 'chat',
+      };
+      await fulfillChatJson(route, response, data);
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await thread(page, target.id);
+    const bar = page.locator('.delegation-bar');
+    await expect(bar).toBeVisible();
+
+    const checkLayout = async (vpWidth) => {
+      const metrics = await page.evaluate(() => {
+        const targetEl = document.querySelector('.delegation-target');
+        const boundaryEl = document.querySelector('.delegation-boundary');
+        const stopEl = document.querySelector('.delegation-stop');
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+        };
+        const intersects = (a, b) => !(a.right <= b.x || a.x >= b.right || a.bottom <= b.y || a.y >= b.bottom);
+        const t = box(targetEl);
+        const b = box(boundaryEl);
+        const s = box(stopEl);
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+          target: t,
+          boundary: b,
+          stop: s,
+          targetIntersectsStop: intersects(t, s),
+          boundaryIntersectsStop: intersects(b, s),
+        };
+      });
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+      expect(metrics.target.x).toBeGreaterThanOrEqual(0);
+      expect(metrics.target.right).toBeLessThanOrEqual(vpWidth);
+      expect(metrics.boundary.x).toBeGreaterThanOrEqual(0);
+      expect(metrics.boundary.right).toBeLessThanOrEqual(vpWidth);
+      expect(metrics.targetIntersectsStop).toBe(false);
+      expect(metrics.boundaryIntersectsStop).toBe(false);
+    };
+
+    await checkLayout(390);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(bar).toBeVisible();
+    await checkLayout(1280);
+  });
 });
