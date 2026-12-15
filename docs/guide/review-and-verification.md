@@ -46,10 +46,10 @@ Source: `protocol/app/sub-lead.md:491-526`
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step on the checked version. If the pull request has merged, approve **Open a follow-up** to start a new thread for the issue. Quick and skip verification normally omit the check.
 
-Source: `protocol/app/lead.md:1026-1029`, `protocol/app/lead.md:1067-1072`, `protocol/app/lead.md:1086-1092`, `protocol/app/lead.md:1101-1104`, `protocol/app/cards-lead.md:258-261`, `protocol/app/cards-lead.md:264-272`, `viewer/pages/thread.js:5162-5169`
+Source: `protocol/app/lead.md:1026-1029`, `protocol/app/lead.md:1067-1072`, `protocol/app/lead.md:1086-1092`, `protocol/app/lead.md:1101-1104`, `protocol/app/cards-lead.md:258-261`, `protocol/app/cards-lead.md:264-272`, `viewer/pages/thread.js:5165-5172`
 
 ## How do I skip post-verification?
 
 Click **Skip** on the running Post-verification card to stop the agent trying the steps. The lead can post Done without waiting for the check. In a package, a check for reopened work keeps that part open after Resolve or Skip until the replacement Done is accepted. If you drop the reopened work, the member lead can withdraw the newer unbound check. The card keeps its **Finished** or **Skipped** label and shows the withdrawal reason. Skipping omits the check card used for auto-merge, leaving the pull request for you to merge.
 
-Source: `viewer/pages/thread.js:5162-5175`, `protocol/app/lead.md:1076-1084`, `viewer/app/package-completion.js:56-77`, `viewer/app/card.js:465-484`, `viewer/app/auto-merge.js:29-33`
+Source: `viewer/pages/thread.js:5165-5178`, `protocol/app/lead.md:1076-1084`, `viewer/app/package-completion.js:56-77`, `viewer/app/card.js:465-484`, `viewer/app/auto-merge.js:29-33`
