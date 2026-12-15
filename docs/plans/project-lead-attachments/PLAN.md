@@ -197,7 +197,7 @@ n### Round 1 — 2026-12-13
 | T21 | tricky: Match structured sent receipts before transcript control interpretation | Shared transcript parser, hub receipt glue and HTTP regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-40 | Spec hub and focused connector, cache and chat checks | done |
 | T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Heavy, GPT gpt-6.2-sol | wc-e2825bec7f77-worker-48 | Spec and Pi delivery/transcript checks | done |
 | T23 | tricky: Keep literal Codex wrapper-shaped user turns with recorded replies | Codex parser and focused hub projection tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-44 | Spec hub and Codex parser/receipt/tail checks | done |
-| T24 | tricky: Preserve attachment messages through Pi editor submission | Pi delivery correlation and actual-editor direct Send and handoff regressions | Heavy, GPT | | Pi editor integration, Spec and provider checks | pending |
+| T24 | tricky: Preserve attachment messages through Pi editor submission | Pi delivery correlation and actual-editor direct Send and handoff regressions | Heavy, GPT gpt-6.2-sol | wc-e2825bec7f77-worker-49 | Pi editor integration, Spec and provider checks | in_progress |
 
 ## Log
 
