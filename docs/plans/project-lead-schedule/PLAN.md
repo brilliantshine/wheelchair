@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: What happens to a run that comes due while it cannot run?
-- **Context:** The app may be down, the lead busy, stopped or at a usage limit. Collapse or skip must be explicit.
-- **Options:** run once late and say so; skip and note it; choose per schedule.
-- **Recommendation:** run once late; several missed repeats become one run.
-
 ### Q3: How do results reach Collin?
 - **Context:** Follow-update replies are hidden; chat replies are shown.
 - **Options:** every run replies in project chat; quiet unless there is something to say.
@@ -53,6 +48,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | D1 | Planning mode: `thorough`. | Collin chose Thorough (card 564fe256). | user |
 | D2 | A scheduled run may report, drive threads named in the schedule (through delegation), and start new threads when the schedule says so. It may not archive, reorganize the Board, change follows, or create, change or cancel schedules. | Collin chose "Also start new threads" (card aa77edca). The exclusions follow from not choosing "Anything chat can do"; barring schedule changes keeps a run from extending itself. | user |
+| D3 | A run whose time passes while it cannot run happens once, as soon as it can, and says it is late. Several missed repeats of one schedule collapse into one run; the next run then follows the normal pattern. | Collin chose "Run once, late" (card 651e7058). | user |
+| D4 | A due run waits its turn behind the current turn and messages already queued for a busy project lead. | Told to Collin in chat with no objection; interrupting would cut off his own conversation. | defaulted |
 
 ## Spec
 
@@ -69,6 +66,12 @@ non-goals, and concrete validation commands.
 - Drives a thread only when the schedule names it, through a delegation with `origin: 'schedule'` and the schedule's id, under that delegation's finish, boundary and Stop.
 - Starts a new thread only when the schedule's saved instruction calls for one.
 - Cannot archive, change the Board, follow or unfollow on its own, or create, change or cancel schedules. The five Collin-only cards stay Collin-only.
+
+### Due, late and missed runs
+
+- A due run that cannot start (app down, lead busy, stopped or at a usage limit) stays due and starts once, as soon as it can. It is marked late with its original time.
+- Missed repeats of one schedule collapse into a single late run. The next time is worked out from the pattern, not from when the late run happened.
+- A due run waits behind the current turn and messages already queued.
 
 A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
 Spec is still churning. See `protocol/diagrams.md`.
