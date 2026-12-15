@@ -17,6 +17,18 @@
   window.WCNotices = {
     isSourceNotice(item) { return item.type === 'notice' && typeof item.id === 'string' && !!item.id && typeof item.thread === 'string' && !!item.thread; },
     isFinished(item) { return Boolean(item && item.type === 'notice' && item.kind === 'delegation_finished'); },
+    isScheduled(item) { return Boolean(item && item.type === 'notice' && item.kind === 'scheduled_run'); },
+    scheduledRow(item, cls, schedules) {
+      const row = document.createElement('div');
+      row.className = (cls ? cls + ' ' : '') + 'scheduled-run-notice';
+      row.dataset.runId = item.id;
+      row.append(document.createTextNode('◷  Scheduled: '));
+      const title = document.createElement(schedules.has(item.schedule_id) ? 'button' : 'span');
+      title.textContent = item.title || 'Scheduled work';
+      if (title.tagName === 'BUTTON') { title.type = 'button'; title.addEventListener('click', () => schedules.open(item.schedule_id)); }
+      row.append(title, document.createTextNode(' · ' + item.detail));
+      return row;
+    },
     finishedRow(item, cls) {
       const row = document.createElement('div');
       row.className = (cls ? cls + ' ' : '') + 'delegation-notice';

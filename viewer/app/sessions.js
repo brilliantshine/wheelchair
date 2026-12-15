@@ -1448,6 +1448,10 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   if (source !== 'follow_update') {
     if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
     followThrough.continuation(thread, target, message);
+    if (text === 'Continue.' && source === 'app') {
+      const lastRun = thread._project_schedule_runs?.[target._follow_update_turn?.schedule_run_id];
+      if (lastRun?.outcome === 'interrupted' && !lastRun.quiet) message.private = false;
+    }
     require('./follow-through-consent.js').associate(thread, target, message);
   }
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.

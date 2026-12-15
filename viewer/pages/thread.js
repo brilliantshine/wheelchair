@@ -3127,6 +3127,9 @@
         });
       } else if (thread().assistant && window.WCNotices.isSourceNotice(it)) {
         add(uniq(base), itemSig(it), () => window.WCNotices.row(it, 'ctx'));
+      } else if (thread().project_lead && window.WCNotices.isScheduled(it)) {
+        schedules.noteRunLines([it.id]);
+        add(uniq(base), itemSig(it), () => window.WCNotices.scheduledRow(it, 'ctx', schedules));
       } else if (thread().project_lead && window.WCNotices.isFinished(it)) {
         add(uniq(base), itemSig(it), () => window.WCNotices.finishedRow(it, 'ctx'));
       } else if (thread().project_lead && it.type === 'notice') {

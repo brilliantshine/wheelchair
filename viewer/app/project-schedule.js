@@ -101,11 +101,36 @@ function settleInPlace(dest, runId, outcome, nowIso) {
   if (!run || run.state === 'settled') return false;
   if (outcome === 'unconfirmed') moveOn(dest, run, nowIso);
   run.state = 'settled'; run.outcome = run.cancelled_at && outcome !== 'unconfirmed' ? 'cancelled' : outcome; run.settled_at = nowIso;
+  if (!run.quiet) require('./follow-through-publication.js').publishRunReplies(dest, run);
   const schedule = getSchedule(dest, run.schedule_id);
   if (schedule?.status === 'active' && schedule.next_at === null) {
     schedule.status = 'finished'; schedule.updated_at = nowIso;
   }
   pruneInPlace(dest, Date.parse(nowIso)); return true;
+}
+function runLines(dest, nowMs) {
+  const lines = [];
+  for (const run of Object.values(dest?._project_schedule_runs || {})) {
+    const zone = getSchedule(dest, run.schedule_id)?.zone || hubZone();
+    const clock = iso => new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).replace(/\u202f/g, ' ');
+    const when = iso => localDate(Date.parse(iso), zone) === localDate(nowMs, zone)
+      ? `Today at ${clock(iso)}` : localLabel(iso, zone);
+    const base = { type: 'notice', kind: 'scheduled_run', schedule_id: run.schedule_id, title: run.title };
+    if (run.outcome === 'unconfirmed') {
+      lines.push({ ...base, id: `${run.run_id}:unconfirmed`, at: run.settled_at, detail: "couldn't confirm it ran; not repeated", alert: true });
+      continue;
+    }
+    if (run.sent_at) {
+      let detail = when(run.sent_at);
+      if (run.late) detail += `, late (due ${clock(run.due_at)})`;
+      if (run.missed > 0) detail += `, ${run.missed} ${run.missed === 1 ? 'repeat' : 'repeats'} missed`;
+      if (run.state === 'settled' && run.outcome === 'cancelled') detail += ', cancelled';
+      else if (run.state === 'settled' && run.quiet) detail += ', nothing new';
+      lines.push({ ...base, id: `${run.run_id}:sent`, at: run.sent_at, detail });
+    }
+    if (run.outcome === 'interrupted') lines.push({ ...base, id: `${run.run_id}:stopped`, at: run.settled_at, detail: 'stopped before it finished', alert: true });
+  }
+  return lines;
 }
 async function tick(hub) {
   const delivery = require('./project-follow-delivery.js');
@@ -259,4 +284,4 @@ async function cancel(hub, destId, id, { handoffs: ids = [], authorize } = {}) {
     follow.authorizeFollowWrite(dest); await hub.save(dest); result = { ok: true, already_cancelled: false, stopped_handoffs: active };
   }); return result;
 }
-module.exports = { hubZone, nextAt, localLabel, create, change, cancel, list, rowState, markStoppedInPlace, clearStoppedInPlace, cancelAllInPlace, pruneInPlace, getSchedule, getRun, unsettledRun, dueSchedules, hasDueWork, reserveInPlace, acceptedInPlace, unsentInPlace, settleInPlace, tick };
+module.exports = { hubZone, nextAt, localLabel, create, change, cancel, list, rowState, markStoppedInPlace, clearStoppedInPlace, cancelAllInPlace, pruneInPlace, getSchedule, getRun, unsettledRun, dueSchedules, hasDueWork, reserveInPlace, acceptedInPlace, unsentInPlace, settleInPlace, runLines, tick };

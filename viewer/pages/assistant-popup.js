@@ -418,7 +418,7 @@
       }
       const at = activityAt(i, kind);
       if (at > any) any = at;
-      const counts = i.type === 'assistant' || i.type === 'context' || (kind === 'assistant' && (i.type === 'tool' || i.type === 'peer'));
+      const counts = i.alert === true && window.WCNotices.isScheduled(i) || i.type === 'assistant' || i.type === 'context' || (kind === 'assistant' && (i.type === 'tool' || i.type === 'peer'));
       if (counts && at > newest) newest = at;
     }
     for (const c of d.cards || []) {
@@ -847,6 +847,7 @@
     const isLead = c.kind === 'lead';
     convo.textContent = '';
     const entries = [];
+    schedules.noteRunLines((d.items || []).filter(window.WCNotices.isScheduled).map(i => i.id));
     for (const i of d.items || []) entries.push({ at: i.at, item: i });
     for (const c of d.cards || []) entries.push({ at: c.at || c.created_at || '', card: c });
     entries.sort((a, b) => time(a.at) - time(b.at));
@@ -884,6 +885,8 @@
         convo.append(by, ans);
       } else if (e.item && c.kind === 'assistant' && window.WCNotices.isSourceNotice(e.item)) {
         convo.append(window.WCNotices.row(e.item, 'wc-asst-context'));
+      } else if (e.item && c.kind === 'lead' && window.WCNotices.isScheduled(e.item)) {
+        convo.append(window.WCNotices.scheduledRow(e.item, 'wc-asst-context', schedules));
       } else if (e.item && c.kind === 'lead' && window.WCNotices.isFinished(e.item)) {
         convo.append(window.WCNotices.finishedRow(e.item, 'wc-asst-context'));
       } else if (e.item && c.kind === 'lead' && e.item.type === 'notice') {

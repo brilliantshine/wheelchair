@@ -1992,3 +1992,43 @@ test.describe('popup Followed threads Stop race', () => {
     expect(heights.close).toBeGreaterThanOrEqual(36);
   });
 });
+
+test('7. scheduled alerts and replies alone light the project lead unread dot', async ({ page }) => {
+  await signIn(page, ctx);
+  await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on', assistant: 'off' } });
+  const made = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair' });
+  const lead = (await api(ctx, '/project-leads', { method: 'POST', body: { machine: 'hub', path: '/tmp/work/wheelchair' } })).body.thread;
+  let items = [];
+  await page.route(`**/api/threads/${lead}/chat`, async route => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.items = items;
+    await fulfillChatJson(route, response, json);
+  });
+  const line = (id, alert = false) => ({ type: 'notice', kind: 'scheduled_run', id, schedule_id: 's', title: 'Check', detail: 'Today at 9:00 AM', at: NEW, alert });
+  const cases = [[line('quiet')], [line('stopped', true)], [line('unconfirmed', true)], [line('cancelled')], [line('cancelled'), { type: 'assistant', text: 'Partial', at: NEW }], [line('reply'), { type: 'assistant', text: 'News', at: NEW }]];
+  for (let i = 0; i < cases.length; i++) {
+    items = cases[i];
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.evaluate(([id, seen]) => localStorage.setItem('wc-seen:' + id, seen), [lead, OLD]);
+    await page.reload();
+    await expect(page.locator('.wc-asst-float')).toBeVisible();
+    if ([1, 2, 4, 5].includes(i)) await expect(page.locator('.wc-asst-unread')).toBeVisible();
+    else await expect(page.locator('.wc-asst-unread')).toBeHidden();
+  }
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('8. scheduled title opens the listed schedule and otherwise is plain text', async ({ page }) => {
+  await signIn(page, ctx);
+  const made = await ctx.make({ cli: 'claude' });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const result = await page.evaluate(() => {
+    const opened = [];
+    const schedules = { has: id => id === 'listed', open: id => opened.push(id) };
+    const row = id => window.WCNotices.scheduledRow({ id, schedule_id: id, title: 'Schedule', detail: 'Today at 9:00 AM' }, '', schedules);
+    const listed = row('listed'), absent = row('absent');
+    listed.querySelector('button').click();
+    return { listed: listed.querySelector('button')?.textContent, absent: absent.querySelector('button'), opened };
+  });
+  expect(result).toEqual({ listed: 'Schedule', absent: null, opened: ['listed'] });
+});
