@@ -89,6 +89,7 @@ flowchart TD
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| The full chat response lists a hidden file message's text in its sent-message data, while the timeline hides it. | Attached files are sent as `chat` or `input`, never `replies` or `private`, so the app never writes the state this needs. The verifier's probe edited the saved record. The list was built the same way before this change, and the text is the user's own message. | verification-9 |
 
 ## Check Once Built
 
@@ -369,3 +370,4 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T24, connector contract: fileDeliveryMarker, fileDeliveryView and redactFileReferences are one all-or-none optional group. redactFileReferences takes the known correlations and returns a text redactor. Shared chat code finds adapters by that support and groups references per adapter.
 - 2026-12-14 — Choice: T24, tests: load the editor from the installed pi on PATH and fail as blocked when it is missing or unsupported. The live check includes a CRLF to confirm the tmux mapping, and the retry fixture keeps the first native row when the response is dropped.
 - 2026-12-14 — C1, the Spec browser and machine commands, and both Remediation 5 browser rechecks passed on the integrated commit 58f7b2e936766240e2d195574eab2af7a147ffc6. Starting verification attempt 9 with two independent verifiers.
+- 2026-12-14 — Verification attempt 9 on a42bdc735: Gemini passed, GPT failed with two findings. Both passed C1, the Spec commands, both Remediation 5 browser rechecks and the installed Pi editor tests. Checkpoint pla-verify-9-checkpoint holds both reports, with no captures. The hidden-message finding is an accepted risk. The other, a file path inside Pi's shown tool steps, is with the lead as a question about what the plan covers, so the attempt is undecided.
