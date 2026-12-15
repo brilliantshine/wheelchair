@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q4: Agree the mockups
-- **Context:** Where the schedule list lives, how a schedule is changed or cancelled, and how a run looks in chat.
-- **Options:** settled on the designer's mockups.
-- **Recommendation:** a Scheduled list beside Followed threads.
-
 ### Q5: Does the project lead also drive a thread a schedule starts?
 - **Context:** D2 lets a run start a thread. Undriven, that thread stops at its first question to Collin.
 - **Options:** drive it to a finish agreed when the schedule is made; start it and leave it to Collin.
@@ -61,6 +56,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D8 | A new `project-schedule.js` owns schedules and runs. Due runs travel in the ordinary lead queue as `source: 'schedule'`, tied to a saved run record, and `followTurnScope` gains a default-deny `scheduled` mode. | Compared with carrying runs as follow-update facts, whose turns are hidden (against D5), wait for an empty queue and block chat when delivery is unclear; and with hidden app messages, which carry full chat authority (against D2). The queue's saved receipts, waiting and limits already fit. Checked against source. | adopted |
 | D9 | Repeats are a set of weekdays at one time: every day, weekdays or chosen days. No hourly or monthly repeats. | One calculation covers the uses in IDEA.md, and hourly checks would stand in for thread updates, which IDEA.md rules out. | defaulted |
 | D10 | After a run is sent it is never sent again. If it dies midway or cannot be confirmed, chat says so. | A second attempt could message or start threads twice, which IDEA.md rules out; the line keeps it from being lost silently. | defaulted |
+| D11 | Agreed mockups (question `215d2c42-f3e3-4782-bd28-f93d51240231`, group `ga-91d0ec5a-05f8-432e-8f40-ef8a1db7700a`, version `gv-c10231b5-da33-4b63-9e82-77aca5f1b93c`): (1) `e22c1ffb-c58c-48b8-bdd4-d58853c258aa` `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-desktop-v2.html` "Scheduled work on the project lead page" 1280x800; (2) `b331db1d-7044-4a73-a173-df9ef92a2deb` `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-popup-phone-v2.html` "Scheduled work in the project lead popup" 390x844; (3) `dda59436-71eb-4871-bc5f-7972d083ab3f` `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-change-phone-v2.html` "Change scheduled work" 390x844; (4) `c7d1f061-e6b5-47c8-95ff-be8069041a47` `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-run-phone-v3.html` "Scheduled runs in project chat" 390x844. | Collin pressed Approve mockups. | user |
 
 ## Spec
 
@@ -226,7 +222,7 @@ The pop-up dot counts assistant text and cards, not notices (`pages/assistant-po
 
 ### S8. Routes and screens
 
-### Mockups (pending agreement, Q4)
+### Mockups (agreed, D11)
 
 | Path | Screen / state | Size |
 |------|----------------|------|
