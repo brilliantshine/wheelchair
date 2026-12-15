@@ -49,7 +49,7 @@ Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:4753-4763`, `c
 
 When queued work is ready and usage reaches the **Leave for you (%)** reserve, wheelchair can switch the lead to another eligible receipt-capable account before the next turn. It waits while a build approval is active. Pi/OpenRouter and machines without receipt support continue using existing limit handling.
 
-Source: `viewer/app/succession-policy.js:20`, `viewer/app/succession-policy.js:26`, `viewer/app/succession-policy.js:106`, `viewer/app/succession-policy.js:107`, `viewer/app/succession-policy.js:108`, `viewer/app/succession-policy.js:110`, `viewer/app/succession-policy.js:94`, `viewer/app/succession-policy.js:95`, `viewer/app/lead-input.js:56`, `connectors/pi/manifest.js:21`
+Source: `viewer/app/succession-policy.js:20`, `viewer/app/succession-policy.js:26`, `viewer/app/succession-policy.js:106`, `viewer/app/succession-policy.js:107`, `viewer/app/succession-policy.js:108`, `viewer/app/succession-policy.js:110`, `viewer/app/succession-policy.js:94`, `viewer/app/succession-policy.js:95`, `viewer/app/lead-input.js:56`, `connectors/pi/manifest.js:22`
 
 ### How are lead account handoffs shown?
 
