@@ -93,7 +93,7 @@ test('S3 regression 4: service withholds replacement retry after old-pane manual
   const input = { version: 1, session_instance: 'instance-1', chain_id: 'a', attempt_id: 'a',
     pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
   const initial = await controller.submit(input);
-  assert.equal(initial.reason, 'draft_mismatch');
+  assert.equal(initial.reason, 'foreign_text');
   const record = await service.messageStartRecord('instance-1');
   assert.equal(record.data.chains.a.attempts.a.no_keys, false);
   assert.equal(record.data.chains.a.attempts.a.may_enter, false);

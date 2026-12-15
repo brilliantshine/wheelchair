@@ -663,6 +663,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   }
 
   delete target.delivery_error;
+  clearBufferedTakeoverCard(thread, target);
 
   if (!alreadySent) {
     const followThrough = require('./follow-through.js');
@@ -1022,6 +1023,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     if (disp === 'unsent') {
       if (initializing) require('./succession.js').recoverInitialization(target, 'initialization receipt was finalized unsent');
       clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) });
+      clearBufferedTakeoverCard(thread, target);
       changed = true;
       continue;
     }
@@ -1029,6 +1031,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     if (disp === 'buffered') {
       if (rec) rec.state = 'buffered';
       else entry._lead_input = { id: entry.submit_id, state: 'buffered', text: entry.text };
+      surfaceBufferedReason(thread, target, lookup.reason);
       changed = true;
       // Buffered draft remains owned by this entry; deliver() will retry Enter-only when ready.
       unresolved = true;
@@ -1611,6 +1614,41 @@ async function evaluateDeferredSwitch(hub, thread, target, helpers = {}) {
   return true;
 }
 
+function surfaceBufferedReason(thread, target, reason) {
+  if (!thread || !target) return false;
+  if (reason !== 'takeover_ended') return false;
+  const text = 'held because the terminal was taken over';
+  target.delivery_error = { text, code: 'takeover_ended', at: new Date().toISOString() };
+  const cards = Array.isArray(thread.cards) ? thread.cards : [];
+  const open = cards.find((c) => c.kind === 'needs' && !c.answered && c.session === target.name && c.reason === 'takeover_ended');
+  if (!open) {
+    require('./cards.js').addCard(
+      thread,
+      {
+        kind: 'needs',
+        title: 'Lead message held',
+        reason: 'takeover_ended',
+        body: `${target.name} has a message waiting, ${text}. Open it from the Agents tab to inspect or send it.`,
+      },
+      { system: true, session: target.name },
+    );
+  }
+  return true;
+}
+
+function clearBufferedTakeoverCard(thread, target) {
+  if (!thread || !target || !Array.isArray(thread.cards)) return false;
+  let cleared = false;
+  const { resolveCard } = require('./cards.js');
+  for (const card of thread.cards) {
+    if (card.kind === 'needs' && !card.answered && card.session === target.name && card.reason === 'takeover_ended') {
+      resolveCard(card, 'app', 'Cleared');
+      cleared = true;
+    }
+  }
+  return cleared;
+}
+
 module.exports = {
   ENTER_ONLY_FLAG,
   PRIVATE_THREAD_FIELDS,
@@ -1662,4 +1700,6 @@ module.exports = {
   applyPromptEvent,
   recordDeferredSwitch,
   evaluateDeferredSwitch,
+  surfaceBufferedReason,
+  clearBufferedTakeoverCard,
 };

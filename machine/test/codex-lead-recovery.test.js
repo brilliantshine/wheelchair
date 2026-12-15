@@ -350,7 +350,7 @@ test('Codex leadInputComposer distinguishes empty, verified draft, pasteIndicato
   assert.deepEqual(codex.leadInputComposer({}, '› exact single line draft\n  ? for shortcuts\n'), { focused: true, empty: false, draft: 'exact single line draft' });
   assert.deepEqual(codex.leadInputComposer({}, '› line one\nline two\n100% context left\n'), { focused: true, empty: false, draft: 'line one\nline two' });
   assert.deepEqual(codex.leadInputComposer({}, '› [Pasted Content 4500 chars]\n'), { focused: true, empty: false, pasteIndicator: true });
-  assert.deepEqual(codex.leadInputComposer({}, '› clipped prefix…\n'), { focused: true, empty: false });
+  assert.deepEqual(codex.leadInputComposer({}, '› clipped prefix…\n'), { focused: true, empty: false, draft: 'clipped prefix…', truncated: true });
   assert.deepEqual(codex.leadInputComposer({}, '› exact draft\nPress enter to confirm\n'), { focused: false, empty: false });
   assert.deepEqual(codex.leadInputComposer({}, 'no prompt here'), { focused: false, empty: false });
 });

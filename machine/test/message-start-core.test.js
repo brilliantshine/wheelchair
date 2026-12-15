@@ -10,6 +10,7 @@ function fixture() {
   const deps = {
     load: async s => structuredClone(store[s] || null), save: async (s, v) => { store[s] = structuredClone(v); },
     now: () => time, cadenceMs: 10, id: () => `event-${++serial}`,
+    settleMs: 0, settlePollMs: 0, pasteLandTimeoutMs: 50, pasteLandStableMs: 0, pasteLandPollMs: 0,
     observe: async () => ({ ...screen }), boundary: async () => boundary,
     evidence: async (_s, a) => typeof evidence === 'function' ? evidence(a) : evidence,
     paste: async (_s, _p, text) => { keys.push('paste'); screen.draft = text; },
@@ -85,9 +86,9 @@ test('a blocked Codex draft keeps the screen and transcript guards on retry and 
   f.deps.canRecoverDraft = () => true;
   f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
 
-  assert.equal((await c.submit(req('b', 'user'))).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req('b', 'user'))).reason, 'foreign_text');
   f.screen.draft = '';
   f.evidence({ disposition: 'unavailable' });
   assert.equal((await c.submit(req('c', 'user'))).reason, 'evidence_unavailable');
@@ -123,7 +124,7 @@ test('refused IDs persist and post-intent guard never sends Enter', async () => 
   assert.equal((await c.submit(req())).state, 'retired');
   const g = fixture(); let observations = 0;
   const observe = g.deps.observe;
-  g.deps.observe = async (...args) => { const value = await observe(...args); if (++observations === 4) value.focused = false; return value; };
+  g.deps.observe = async (...args) => { const value = await observe(...args); if (++observations === 6) value.focused = false; return value; };
   const d = createMessageStart(g.deps), result = await d.submit(req());
   assert.equal(result.state, 'blocked'); assert.equal(result.no_keys, undefined);
   assert.deepEqual(g.keys, ['paste']);
@@ -156,13 +157,13 @@ test('the original connector scope is retained for evidence after pane replaceme
   assert.deepEqual(scanned, {name:'original', pane_generation:1});
 });
 
-test('S3: manual Enter after draft_mismatch settles started once with zero retry keys', async () => {
+test('S3: manual Enter after foreign_text settles started once with zero retry keys', async () => {
   const f = fixture();
   f.deps.scope = async () => ({ cli: 'codex' });
   f.deps.canRecoverDraft = () => true;
   f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
 
   f.screen.draft = '';
   f.evidence({ disposition: 'started', turn_id: 'turn-dm' });
@@ -178,15 +179,15 @@ test('S3: manual Enter after draft_mismatch settles started once with zero retry
   assert.deepEqual(f.keys, ['paste']);
 });
 
-test('S3: manual Enter after screen_unsafe with no_keys false settles started once with zero retry keys', async () => {
+test('S3: manual Enter after not_ready with no_keys false settles started once with zero retry keys', async () => {
   const f = fixture();
   f.deps.scope = async () => ({ cli: 'codex' });
   f.deps.canRecoverDraft = () => true;
-  f.deps.paste = async () => { f.keys.push('paste'); f.screen.working = true; };
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'hello'; f.screen.working = true; };
   const c = createMessageStart(f.deps);
   const blocked = await c.submit(req());
   assert.equal(blocked.state, 'blocked');
-  assert.equal(blocked.reason, 'screen_unsafe');
+  assert.equal(blocked.reason, 'not_ready');
   assert.equal(blocked.no_keys, undefined);
   assert.equal(f.store.s.chains.a.attempts.a.no_keys, false);
   assert.equal(f.store.s.chains.a.attempts.a.may_enter, false);
@@ -214,7 +215,7 @@ test('S3: manual Enter after interrupted_before_enter across recover() and paste
   await c.recover('s');
   const recovered = f.store.s.chains.a.attempts.a;
   assert.equal(recovered.state, 'blocked');
-  assert.equal(recovered.reason, 'interrupted_before_enter');
+  assert.equal(recovered.reason, 'paste_pending');
   assert.equal(recovered.no_keys, false);
   assert.equal(recovered.may_enter, false);
 
@@ -247,7 +248,7 @@ test('S3: authorized user retry scans previous possible pastes and settles once 
   f.deps.canRecoverDraft = () => true;
   f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
 
   f.screen.draft = '';
   f.evidence({ disposition: 'started', turn_id: 'turn-retry' });
@@ -273,7 +274,7 @@ test('S3: untouched attempt (no_keys true) never acquires proof through pre-Ente
   f.screen.focused = false;
   const unsafeBlocked = await c.submit({ ...req('u', 'initial'), chain_id: 'u', attempt_id: 'u' });
   assert.equal(unsafeBlocked.state, 'blocked');
-  assert.equal(unsafeBlocked.reason, 'screen_unsafe');
+  assert.equal(unsafeBlocked.reason, 'not_ready');
   assert.equal(unsafeBlocked.no_keys, true);
 
   f.evidence({ disposition: 'started' });
@@ -292,7 +293,7 @@ test('S3: replaced pane does not acquire pre-Enter proof from old pane or settle
   f.deps.canRecoverDraft = (_s, a) => a.pane_generation === currentPane;
   f.deps.paste = async (_s, _p, text) => { f.keys.push('paste'); f.screen.draft = text === 'hello' ? 'unrelated' : text; };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req('a', 'initial', 1))).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req('a', 'initial', 1))).reason, 'foreign_text');
 
   currentPane = 2;
   f.screen.pane_generation = 2;
@@ -313,7 +314,7 @@ test('S3: unavailable transcript or missing boundary on recoverable pre-Enter at
   f.deps.canRecoverDraft = () => true;
   f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
   f.screen.draft = '';
   f.evidence({ disposition: 'unavailable' });
   const unavailableRetry = await c.submit(req('b', 'user'));
@@ -327,7 +328,7 @@ test('S3: unavailable transcript or missing boundary on recoverable pre-Enter at
   g.deps.canRecoverDraft = () => true;
   g.deps.paste = async () => { g.keys.push('paste'); g.screen.draft = 'unrelated'; };
   const d = createMessageStart(g.deps);
-  assert.equal((await d.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await d.submit(req())).reason, 'foreign_text');
   g.screen.draft = '';
   const missingBoundaryRetry = await d.submit(req('b', 'user'));
   assert.equal(missingBoundaryRetry.state, 'unavailable');
@@ -341,7 +342,7 @@ test('S3: provider_queued on previous potentially pasted attempt retains message
   f.deps.canRecoverDraft = () => true;
   f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
 
   f.screen.draft = '';
   f.evidence({ disposition: 'provider_queued' });
@@ -362,7 +363,7 @@ test('S3: complete bound scan with no_match permits authorized retry within comp
     first = false;
   };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
 
   f.screen.draft = '';
   f.evidence({ disposition: 'no_match' });
@@ -382,7 +383,7 @@ test('S3: non-opt-in connector (canRecoverDraft false) does not acquire pre-Ente
     first = false;
   };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
 
   f.screen.draft = '';
   f.evidence({ disposition: 'started' });
@@ -398,7 +399,7 @@ test('S3 regression 1: replacement pane with inaccessible possible paste withhol
   f.deps.canRecoverDraft = (_s, a) => a.pane_generation === f.screen.pane_generation;
   f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
   f.screen.pane_generation = 2; f.screen.draft = ''; f.keys.length = 0;
   const retry = await c.submit(req('b', 'user', 2));
   assert.equal(retry.state, 'unavailable');
@@ -425,7 +426,7 @@ test('S3 regression 3: non-opt-in connector permits retry after possible paste',
   let first = true;
   f.deps.paste = async (_s, _p, text) => { f.keys.push('paste'); f.screen.draft = first ? 'unrelated' : text; first = false; };
   const c = createMessageStart(f.deps);
-  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  assert.equal((await c.submit(req())).reason, 'foreign_text');
   f.screen.pane_generation = 2; f.screen.draft = ''; f.keys.length = 0;
   assert.equal((await c.submit(req('b', 'user', 2))).state, 'watching');
   assert.deepEqual(f.keys, ['paste', 'enter']);

@@ -188,7 +188,9 @@ test('bridge stages and replays two identical Antigravity prompts where the firs
     },
   });
 
-  const harness = await makeIntegratedHarness(state, name);
+  const harness = await makeIntegratedHarness(state, name, {
+    pane: '────────────────────\n> \n────────────────────\n  ? for shortcuts\n',
+  });
   let service;
   try {
     service = await harness.start();
@@ -313,7 +315,7 @@ test('staged predecessor evidence survives restart with an active successor', as
   assert.equal(comp.turn_id, 'u-pred');
 });
 
-async function startRealService(state, sessionName, hubPort, secretFile) {
+async function startRealService(state, sessionName, hubPort, secretFile, options = {}) {
   const { MachineService } = require('../service');
   const service = new MachineService({
     stateDir: state,
@@ -324,12 +326,12 @@ async function startRealService(state, sessionName, hubPort, secretFile) {
   });
   service.tmux = () => ({ ok: true, out: '', err: '' });
   service.liveTmux = () => new Set([sessionName]);
-  service.pane = () => '';
+  service.pane = typeof options.pane === 'function' ? options.pane : () => (options.pane ?? '');
   await service.listen();
   return service;
 }
 
-async function makeIntegratedHarness(state, sessionName) {
+async function makeIntegratedHarness(state, sessionName, options = {}) {
   const forwarded = [];
   const hub = http.createServer((req, res) => {
     let body = '';
@@ -352,7 +354,7 @@ async function makeIntegratedHarness(state, sessionName) {
   }));
   return {
     forwarded,
-    start: () => startRealService(state, sessionName, hubPort, secretFile),
+    start: () => startRealService(state, sessionName, hubPort, secretFile, options),
     stopService: svc => svc?.server ? new Promise(resolve => svc.server.close(resolve)) : Promise.resolve(),
     closeHub: () => new Promise(resolve => hub.close(resolve)),
   };
@@ -408,7 +410,9 @@ test('Claude Stop accepts final transcript rows flushed after the hook snapshot'
   fs.writeFileSync(transcript, prefix + flushed.map(row => JSON.stringify(row)).join('\n') + '\n');
   assert.equal((await adapter.leadInputCompletion(session, event, session.lead_input, '')).disposition, 'terminal');
 
-  const harness = await makeIntegratedHarness(state, name);
+  const harness = await makeIntegratedHarness(state, name, {
+    pane: '────────────────────\n> \n────────────────────\n  ? for shortcuts\n',
+  });
   let svc;
   try {
     svc = await harness.start();
@@ -454,7 +458,9 @@ for (const rejected of [false, true]) {
       assert.equal((await runHook('claude', [name], env, { ...stop, continuation_active: true })).status, 0);
       rejectedId = readSpool(state)[0].data.source_id;
     }
-    const harness = await makeIntegratedHarness(state, name);
+    const harness = await makeIntegratedHarness(state, name, {
+    pane: '────────────────────\n> \n────────────────────\n  ? for shortcuts\n',
+  });
     let svc;
     try {
       svc = await harness.start();

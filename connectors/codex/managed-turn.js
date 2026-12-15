@@ -120,13 +120,24 @@ function inspectCodexComposer(pane) {
   }
   const parts = [first, ...continuations.map(line => line.trimEnd())];
   while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
+  let scrolled = false;
+  if (parts.length > 1) {
+    if (/[ \t]+[↑↓]$/.test(parts[0])) {
+      parts[0] = parts[0].replace(/[ \t]+[↑↓]$/, '');
+      scrolled = true;
+    }
+    if (/[ \t]+[↑↓]$/.test(parts[parts.length - 1])) {
+      parts[parts.length - 1] = parts[parts.length - 1].replace(/[ \t]+[↑↓]$/, '');
+      scrolled = true;
+    }
+  }
   const raw = parts.join('\n').trim();
   if (!raw) return { focused: true, empty: true };
   if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
     return { focused: true, empty: false, pasteIndicator: true };
   }
-  if (/…\s*$/.test(raw)) {
-    return { focused: true, empty: false };
+  if (/…\s*$/.test(raw) || scrolled) {
+    return { focused: true, empty: false, draft: raw, truncated: true };
   }
   // Word wraps indent the next row to the composer margin. This alternative
   // is only for verifying a fresh paste, never a retained draft.
@@ -146,7 +157,7 @@ function isCodexIdleReady(pane, ownedDraft = null) {
   const info = inspectCodexComposer(pane);
   if (!info.focused) return false;
   if (info.empty) return pane.includes('Ask Codex to do anything');
-  return typeof ownedDraft === 'string' && info.draft !== undefined && normalizeManagedText(info.draft) === normalizeManagedText(ownedDraft);
+  return typeof ownedDraft === 'string' && info.draft !== undefined && !info.truncated && normalizeManagedText(info.draft) === normalizeManagedText(ownedDraft);
 }
 
 function lastCompleteRowOffset(file) {
@@ -588,6 +599,7 @@ function observeCodexTerminalState(session, pane) {
         focused: true,
         empty: comp.empty,
         ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+        ...(comp.truncated ? { truncated: true } : {}),
         ...(comp.wrappedPaste !== undefined ? { wrapped_paste_text: comp.wrappedPaste } : {}),
         ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
         idle_footer: idleFooter,

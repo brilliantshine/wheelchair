@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const ownPaste = require('./own-paste');
 
 const VALID_INTENTS = new Set(['ordinary', 'send_now']);
 const TERMINAL_EVENT_TYPES = new Set(['turn-ended', 'turn-failed', 'limit-hit']);
@@ -204,12 +205,105 @@ function observedDraftIsExact(session, adapter, pane, text) {
     && evidence.composer.draft_text === text);
 }
 
+function readClientActivity(service, target) {
+  const res = service.tmux?.(['display', '-p', '-t', target, ownPaste.CLIENT_ACTIVITY_FORMAT]);
+  return res?.ok ? ownPaste.parseClientActivity(res.stdout) : null;
+}
+
+function buildContinuityCurrent(service, session, target) {
+  return {
+    session_instance: session.session_instance,
+    pane_generation: session.pane_generation || 1,
+    physical: { server: service.tmuxServer ?? null, target },
+    typing_stamp: session.typing_takeover?.stamp ?? null,
+    client_activity: readClientActivity(service, target),
+  };
+}
+
+function buildPasteRecord(service, session, target, landedObservation) {
+  return ownPaste.pasteRecord({
+    session_instance: session.session_instance,
+    pane_generation: session.pane_generation || 1,
+    physical: { server: service.tmuxServer ?? null, target },
+    typing_stamp: session.typing_takeover?.stamp ?? null,
+    client_activity: readClientActivity(service, target),
+    landed_observation: landedObservation ?? null,
+  });
+}
+
+async function observeForOwnPaste(session, adapter, pane, service) {
+  if (typeof pane !== 'string') {
+    return ownPaste.normalize(null, pane);
+  }
+  const rawObs = typeof adapter?.observeTerminalState === 'function'
+    ? adapter.observeTerminalState(session, pane)
+    : null;
+  const norm = rawObs ? ownPaste.normalize(rawObs, pane) : null;
+  if (typeof adapter?.leadInputComposer === 'function') {
+    const comp = await adapter.leadInputComposer(session, pane);
+    if (!norm) {
+      return {
+        readable: pane.trim().length > 0,
+        empty: comp?.empty === true,
+        focused: comp?.focused === true,
+        working: false,
+        overlay: false,
+        paste_indicator: comp?.pasteIndicator === true,
+        text: typeof comp?.draft === 'string' ? comp.draft : null,
+      };
+    }
+    if (comp) {
+      return {
+        ...norm,
+        empty: comp.empty === true,
+        focused: comp.focused === true,
+        paste_indicator: Boolean(comp.pasteIndicator || norm.paste_indicator),
+        text: typeof comp.draft === 'string' ? comp.draft : norm.text,
+      };
+    }
+  }
+  if (norm) return norm;
+  const comp = await getComposer(session, adapter, pane, service);
+  return {
+    readable: pane.trim().length > 0,
+    empty: comp?.empty === true,
+    focused: comp?.focused === true,
+    working: false,
+    overlay: false,
+    paste_indicator: comp?.pasteIndicator === true,
+    text: typeof comp?.draft === 'string' ? comp.draft : null,
+  };
+}
+
+function observeSyncForOwnPaste(session, adapter, pane) {
+  if (typeof pane !== 'string') return ownPaste.normalize(null, pane);
+  const rawObs = typeof adapter?.observeTerminalState === 'function'
+    ? adapter.observeTerminalState(session, pane)
+    : null;
+  return rawObs ? ownPaste.normalize(rawObs, pane) : null;
+}
+
+function ownPasteTimings(service) {
+  return {
+    settleMs: service.handoffSettleMs ?? 1500,
+    timeoutMs: service.pasteLandTimeoutMs ?? 3000,
+    stableMs: service.pasteStableMs ?? 150,
+    pollMs: service.pastePollMs ?? 100,
+  };
+}
+
+function isTakeoverBroken(contRes, rec) {
+  return rec?.reason === 'held_takeover'
+    || contRes?.reason === 'typed'
+    || contRes?.reason === 'client_keys';
+}
+
 // Synchronous live-pane recapture used at the final checkpoints. Nothing here
 // awaits: callers run it with no await between it and the pane command. It
 // refuses a stale pane instance, generation or account the same way before paste
 // and before Enter. For an adapter that opts into evidence-only Enter handling
 // the whole composer is rechecked, not only the modal reasons.
-function liveSubmitBlock(service, session, input, name, adapter, { enter = false, retry = false, defaultAcct = null } = {}) {
+function liveSubmitBlock(service, session, input, name, adapter, { enter = false, retry = false, defaultAcct = null, pasteRecord = null } = {}) {
   if (session.end_reason || session.status !== 'ready') return session.end_reason || 'session_not_ready';
   if (session.compacting) return 'compacting';
   if (session.prompt_open || session.lead_terminal?.active_prompt) return 'prompt_open';
@@ -224,15 +318,22 @@ function liveSubmitBlock(service, session, input, name, adapter, { enter = false
     const gate = service.leadTerminal.checkComposerForPasteLocked?.(session, pane, adapter);
     return gate && !gate.ok ? (gate.reason || 'composer_not_empty') : null;
   }
-  const gate = service.leadTerminal.checkComposerForEnterLocked?.(session, pane, adapter, retry
-    ? { expectedDraftDigest: draftDigest(input.text), allowPasteIndicator: false }
-    : { allowPasteIndicator: true });
-  if (!gate || gate.ok) return null;
-  const reason = gate.reason || 'draft_unverified';
-  if (OVERLAY_REASONS.has(reason)) return reason;
-  if (!adapter?.leadInputEnterEvidenceOnly) return null;
-  if (retry && reason === 'draft_unverified' && observedDraftIsExact(session, adapter, pane, input.text)) return null;
-  return reason;
+  const gate = service.leadTerminal.checkComposerForEnterLocked?.(session, pane, adapter, { allowPasteIndicator: true });
+  if (gate && !gate.ok) {
+    const reason = gate.reason || 'draft_unverified';
+    if (OVERLAY_REASONS.has(reason)) return reason;
+    if (!adapter?.leadInputEnterEvidenceOnly) return null;
+    return reason;
+  }
+  const obs = observeSyncForOwnPaste(session, adapter, pane);
+  if (obs && ownPaste.contradicts(obs.text, input.text)) {
+    return 'draft_unverified';
+  }
+  if (pasteRecord) {
+    const cont = ownPaste.continuity(buildContinuityCurrent(service, session, name), pasteRecord);
+    if (!cont.ok) return cont.reason || 'continuity_lost';
+  }
+  return null;
 }
 
 function assertTypingAvailable(service, session) {
@@ -841,6 +942,15 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       throw Object.assign(new Error('stale pane identity'), { status: 409 });
     }
 
+    const isRetryBuffered = existing?.disposition === 'buffered';
+    if (isRetryBuffered && Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session))) {
+      existing.enter_attempted = false;
+      existing.disposition = 'buffered';
+      existing.reason = 'held_takeover';
+      existing.updated_at = nowIso();
+      await service.persistSessions();
+      return formatReceipt(session, input.id, existing, defaultAcct);
+    }
     assertTypingAvailable(service, session);
     const owner = owningReceipt(session, input.id);
     if (owner || (input.kind === 'follow_update' && hasUnsettledLeadInput(session, { excludeId: input.id }))) {
@@ -849,11 +959,15 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         : createOrUpdateNoEffect('pane_owned_by_receipt', false);
     }
 
-    const pane = safePane(service, name);
+    let pane = safePane(service, name);
     if (pane === null) {
       return existing?.disposition === 'buffered'
         ? formatReceipt(session, input.id, existing, defaultAcct)
         : createOrUpdateNoEffect('pane_unavailable', false);
+    }
+    if (!isRetryBuffered && await service.dismissSafeOverlay?.(session, name)) {
+      pane = safePane(service, name);
+      if (pane === null) return createOrUpdateNoEffect('pane_unavailable', false);
     }
 
     if (input.kind === 'follow_update') {
@@ -874,16 +988,23 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     }
 
     const composer = await getComposer(session, adapter, pane, service);
-    const isRetryBuffered = existing?.disposition === 'buffered';
-    assertSafeResume(service, session, composer);
+    if (!isRetryBuffered) assertSafeResume(service, session, composer);
 
     let priorManagedTurn = null;
     let pendingManagedBaseline = null;
     if (isRetryBuffered) {
+      const pasteRecord = existing.paste_record || session.lead_terminal?.owned_draft?.paste_record || null;
+      const obs = await observeForOwnPaste(session, adapter, pane, service);
+      const cont = ownPaste.continuity(buildContinuityCurrent(service, session, name), pasteRecord);
+      if (isTakeoverBroken(cont, existing)) {
+        existing.reason = 'takeover_ended';
+        existing.updated_at = nowIso();
+        await service.persistSessions();
+        return formatReceipt(session, input.id, existing, defaultAcct);
+      }
       if (service.leadTerminal?.checkComposerForEnterLocked) {
         const enterGate = service.leadTerminal.checkComposerForEnterLocked(session, pane, adapter, {
-          expectedDraftDigest: draftDigest(input.text),
-          allowPasteIndicator: false,
+          allowPasteIndicator: true,
         });
         if (!enterGate.ok && OVERLAY_REASONS.has(enterGate.reason)) {
           existing.reason = enterGate.reason;
@@ -891,15 +1012,23 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           await service.persistSessions();
           return formatReceipt(session, input.id, existing, defaultAcct);
         }
-        if (!enterGate.ok && (!composer || !composer.focused || typeof composer.draft !== 'string' || composer.draft !== input.text)) {
-          existing.reason = enterGate.reason || (!composer?.focused ? 'focus_lost' : 'draft_unverified');
+        if (!enterGate.ok) {
+          existing.reason = enterGate.reason || (!obs?.focused ? 'focus_lost' : 'draft_unverified');
           existing.updated_at = nowIso();
           await service.persistSessions();
           return formatReceipt(session, input.id, existing, defaultAcct);
         }
       }
-      if (!composer || !composer.focused || typeof composer.draft !== 'string' || composer.draft !== input.text) {
-        existing.reason = !composer?.focused ? 'focus_lost' : 'draft_unverified';
+      const landed = Boolean(obs?.readable && obs.focused && !obs.overlay && (!obs.empty || obs.paste_indicator));
+      const may = ownPaste.mayEnter({
+        settledBefore: true,
+        landed,
+        continuity: cont,
+        visible: obs?.text,
+        payload: input.text,
+      });
+      if (!may.ok) {
+        existing.reason = !obs?.focused ? 'focus_lost' : (may.reason === 'foreign_text' || may.reason === 'paste_unconfirmed' ? 'draft_unverified' : may.reason);
         existing.updated_at = nowIso();
         await service.persistSessions();
         return formatReceipt(session, input.id, existing, defaultAcct);
@@ -953,6 +1082,14 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       }
       if (!composer.empty) {
         return createOrUpdateNoEffect('composer_not_empty', false);
+      }
+      const timings = ownPasteTimings(service);
+      const settledRes = await ownPaste.settled(
+        () => observeForOwnPaste(session, adapter, safePane(service, name), service),
+        { settleMs: timings.settleMs, pollMs: timings.pollMs, sendNow: input.intent === 'send_now' },
+      );
+      if (!settledRes.ok) {
+        return createOrUpdateNoEffect(settledRes.detail === 'working' ? 'not_ready' : (settledRes.detail || 'not_ready'), false);
       }
     }
 
@@ -1104,12 +1241,14 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           await service.persistSessions();
           return formatReceipt(session, input.id, rec, defaultAcct);
         }
-        if ((service.pasteSettleMs ?? 50) > 0) {
-          await new Promise(resolve => setTimeout(resolve, service.pasteSettleMs ?? 50));
-        }
+        const timings = ownPasteTimings(service);
+        const landedRes = await ownPaste.pasteLanded(
+          () => observeForOwnPaste(session, adapter, safePane(service, name), service),
+          { timeoutMs: timings.timeoutMs, stableMs: timings.stableMs, pollMs: timings.pollMs },
+        );
         const postPastePane = safePane(service, name);
-        const postPasteComposer = await getComposer(session, adapter, postPastePane, service);
         rec.paste_succeeded = true;
+        rec.paste_record = buildPasteRecord(service, session, name, landedRes.observation);
         const postPasteGate = postPastePane !== null
           ? service.leadTerminal?.checkComposerForEnterLocked?.(session, postPastePane, adapter, { allowPasteIndicator: true })
           : null;
@@ -1117,13 +1256,32 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           rec.disposition = 'buffered';
           rec.reason = `${postPasteGate.reason}_after_paste`;
           rec.updated_at = nowIso();
+          await service.leadTerminal?.setOwnedDraftLocked?.(session, {
+            receipt_id: input.id,
+            draft_text: input.text,
+            possible_enter: false,
+            paste_record: rec.paste_record,
+          });
           await service.persistSessions();
           return formatReceipt(session, input.id, rec, defaultAcct);
         }
-        if (!postPasteComposer || !postPasteComposer.focused || (postPasteComposer.empty && !postPasteComposer.pasteIndicator)) {
+        if (!landedRes.landed) {
           rec.disposition = 'buffered';
-          rec.reason = !postPasteComposer?.focused ? 'focus_lost_after_paste' : 'paste_unconfirmed';
+          rec.reason = !landedRes.observation?.focused ? 'focus_lost_after_paste' : (landedRes.reason || 'paste_unconfirmed');
           rec.updated_at = nowIso();
+          await service.persistSessions();
+          return formatReceipt(session, input.id, rec, defaultAcct);
+        }
+        if (Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session))) {
+          rec.disposition = 'buffered';
+          rec.reason = 'held_takeover';
+          rec.updated_at = nowIso();
+          await service.leadTerminal?.setOwnedDraftLocked?.(session, {
+            receipt_id: input.id,
+            draft_text: input.text,
+            possible_enter: false,
+            paste_record: rec.paste_record,
+          });
           await service.persistSessions();
           return formatReceipt(session, input.id, rec, defaultAcct);
         }
@@ -1180,6 +1338,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         receipt_id: input.id,
         draft_text: input.text,
         possible_enter: true,
+        paste_record: rec.paste_record,
       });
       if (supportsRecallGuard(service, session, adapter) && rec.intent === 'send_now') {
         await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, {
@@ -1195,10 +1354,17 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       if (preEnterPane !== null && service.leadTerminal?.observePaneLocked) {
         await service.leadTerminal.observePaneLocked(session, preEnterPane, adapter);
       }
-      const preEnterComposer = preEnterPane !== null ? await getComposer(session, adapter, preEnterPane, service) : null;
-      const composerOkForEnter = isRetryBuffered
-        ? Boolean(preEnterComposer?.focused && typeof preEnterComposer.draft === 'string' && preEnterComposer.draft === input.text)
-        : Boolean(preEnterComposer?.focused && (!preEnterComposer.empty || preEnterComposer.pasteIndicator));
+      const preEnterObs = preEnterPane !== null ? await observeForOwnPaste(session, adapter, preEnterPane, service) : null;
+      const pasteRecord = rec.paste_record || session.lead_terminal?.owned_draft?.paste_record || null;
+      const preEnterCont = ownPaste.continuity(buildContinuityCurrent(service, session, name), pasteRecord);
+      const preEnterLanded = Boolean(preEnterObs?.focused && !preEnterObs.overlay && (!preEnterObs.empty || preEnterObs.paste_indicator));
+      const preEnterMay = ownPaste.mayEnter({
+        settledBefore: true,
+        landed: preEnterLanded,
+        continuity: preEnterCont,
+        visible: preEnterObs?.text,
+        payload: input.text,
+      });
       const promptActive = Boolean(session.prompt_open || session.lead_terminal?.active_prompt);
       const bufferWithoutEnter = async reason => {
         rec.enter_attempted = false;
@@ -1217,9 +1383,20 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         await service.persistSessions();
         return formatReceipt(session, input.id, rec, defaultAcct);
       };
-      if (session.end_reason || session.status !== 'ready' || promptActive || session.compacting || !composerOkForEnter) {
+      if (Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session))) {
+        return await bufferWithoutEnter('held_takeover');
+      }
+      if (input.session_instance !== session.session_instance
+          || input.pane_generation !== (session.pane_generation || 1)
+          || input.account !== (session.account || defaultAcct)) {
+        return await bufferWithoutEnter('stale_pane_identity_before_enter');
+      }
+      if (session.end_reason || session.status !== 'ready' || promptActive || session.compacting || !preEnterMay.ok) {
+        if (isTakeoverBroken(preEnterCont, rec)) {
+          return await bufferWithoutEnter('takeover_ended');
+        }
         return await bufferWithoutEnter(promptActive ? 'prompt_open_before_enter'
-          : (!preEnterComposer?.focused ? 'focus_lost_before_enter' : 'draft_unverified_before_enter'));
+          : (!preEnterObs?.focused ? 'focus_lost_before_enter' : 'draft_unverified_before_enter'));
       }
       if (input.intent === 'send_now') {
         const turnBeforeEnter = await getTurnState(session, adapter, preEnterPane, li);
@@ -1245,7 +1422,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       // sits between it and the Enter keypress. Stale instance or generation, a
       // picker, and (on an evidence-only adapter) any unconfirmed composer stop
       // here with no keypress.
-      const finalEnterBlock = liveSubmitBlock(service, session, input, name, adapter, { enter: true, retry: isRetryBuffered, defaultAcct });
+      const finalEnterBlock = liveSubmitBlock(service, session, input, name, adapter, { enter: true, retry: isRetryBuffered, defaultAcct, pasteRecord });
       if (finalEnterBlock) return await bufferWithoutEnter(`${finalEnterBlock}_before_enter`);
 
       // Archive installs its fence synchronously. Keep this check and Enter in
@@ -1270,12 +1447,11 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       }
       if (!enterOk) {
         const postFailPane = safePane(service, name);
-        const postFailComposer = postFailPane !== null ? await getComposer(session, adapter, postFailPane, service) : null;
+        const postFailObs = postFailPane !== null ? await observeForOwnPaste(session, adapter, postFailPane, service) : null;
         const stillBuffered = Boolean(
-          postFailComposer && (
-            (isRetryBuffered && postFailComposer.draft === input.text) ||
-            (!isRetryBuffered && (!postFailComposer.empty || postFailComposer.pasteIndicator))
-          )
+          postFailObs && postFailObs.focused && !postFailObs.overlay
+          && (!postFailObs.empty || postFailObs.paste_indicator)
+          && !ownPaste.contradicts(postFailObs.text, input.text)
         );
         if (stillBuffered) {
           rec.enter_attempted = false;
@@ -1589,24 +1765,36 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
     }
 
     assertTypingAvailable(service, session);
-    const pane = safePane(service, name);
+    let pane = safePane(service, name);
     if (pane === null) throw Object.assign(new Error('pane unavailable'), { status: 409 });
+    if (await service.dismissSafeOverlay?.(session, name)) {
+      pane = safePane(service, name);
+      if (pane === null) throw Object.assign(new Error('pane unavailable'), { status: 409 });
+    }
     const composer = await getComposer(session, adapter, pane, service);
     assertSafeResume(service, session, composer);
 
     service.pendingConsultations ||= new Map();
     const prior = service.pendingConsultations.get(name);
+    const obsNow = await observeForOwnPaste(session, adapter, pane, service);
+    const priorCont = prior?.paste_record
+      ? ownPaste.continuity(buildContinuityCurrent(service, session, name), prior.paste_record)
+      : { ok: false, reason: 'no_paste_record' };
     const isSameLiveRetry = Boolean(
       prior &&
       prior.request_id === input.request_id &&
       prior.text === input.text &&
       prior.deadline === input.deadline &&
       Date.now() < prior.deadline &&
-      composer?.focused &&
-      typeof composer.draft === 'string' &&
-      composer.draft === input.text
+      obsNow?.focused &&
+      !obsNow.overlay &&
+      (!obsNow.empty || obsNow.paste_indicator) &&
+      (prior.paste_record
+        ? (priorCont.ok && !ownPaste.contradicts(obsNow.text, input.text))
+        : (typeof composer?.draft === 'string' && composer.draft === input.text))
     );
 
+    let consultPasteRecord = prior?.paste_record || null;
     if (!isSameLiveRetry) {
       if (!composer || !composer.focused || !composer.empty) {
         throw Object.assign(new Error('composer is not empty or focused'), { status: 409 });
@@ -1620,15 +1808,37 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
         service.tmux(['delete-buffer', '-b', buffer]);
         throw Object.assign(new Error('tmux paste failed'), { status: 409 });
       }
-      if ((service.pasteSettleMs ?? 50) > 0) {
-        await new Promise(resolve => setTimeout(resolve, service.pasteSettleMs ?? 50));
-      }
+      const timings = ownPasteTimings(service);
+      const remainingMs = Math.max(1, input.deadline - Date.now());
+      const landedRes = await ownPaste.pasteLanded(
+        () => observeForOwnPaste(session, adapter, safePane(service, name), service),
+        {
+          timeoutMs: Math.min(timings.timeoutMs, remainingMs),
+          stableMs: timings.stableMs,
+          pollMs: timings.pollMs,
+        },
+      );
+      consultPasteRecord = buildPasteRecord(service, session, name, landedRes.observation);
+      service.pendingConsultations.set(name, {
+        request_id: input.request_id,
+        text: input.text,
+        deadline: input.deadline,
+        paste_record: consultPasteRecord,
+      });
       if (Date.now() >= input.deadline) {
         throw Object.assign(new Error('consultation deadline expired'), { status: 409 });
       }
+      if (!landedRes.landed) {
+        throw Object.assign(new Error(landedRes.reason || 'paste_unconfirmed'), { status: 409 });
+      }
     }
 
-    service.pendingConsultations.set(name, { request_id: input.request_id, text: input.text, deadline: input.deadline });
+    service.pendingConsultations.set(name, {
+      request_id: input.request_id,
+      text: input.text,
+      deadline: input.deadline,
+      paste_record: consultPasteRecord,
+    });
     if (archiveInputClosed(service, session.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     if (!service.tmux(['send-keys', '-t', name, 'Enter']).ok) {
       throw Object.assign(new Error('tmux enter failed'), { status: 409 });

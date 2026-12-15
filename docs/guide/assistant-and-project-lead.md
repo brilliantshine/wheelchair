@@ -118,9 +118,9 @@ Source: `protocol/app/project-lead.md:89`, `protocol/app/lead.md:27`, `viewer/pa
 
 ### What happens to my message while the project lead is not running?
 
-It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
+It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages, and project-lead consultations verify landed pastes and continuity on retry. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:2705`, `viewer/pages/thread.js:2724`, `viewer/pages/thread.js:5752-5754`, `viewer/pages/thread.js:2724-2740`, `viewer/pages/assistant-popup.js:458-479`, `viewer/pages/assistant-popup.js:818`, `viewer/app/sessions.js:2907-2923`
+Source: `viewer/pages/thread.js:2705`, `viewer/pages/thread.js:2724`, `viewer/pages/thread.js:5752-5754`, `viewer/pages/thread.js:2724-2740`, `viewer/pages/assistant-popup.js:458-479`, `viewer/pages/assistant-popup.js:818`, `viewer/app/sessions.js:2917-2933`, `machine/lib/lead-input.js:1729`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -130,7 +130,7 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:4592-4599`, `viewer/app/project-lead.js:289-300`, `viewer/app/project-lead.js:303-335`, `viewer/app/project-follow-recovery.js:1028-1099`, `viewer/app/threads.js:729-751`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:5617`, `viewer/pages/settings.js:2526`
+Source: `viewer/app/sessions.js:4611-4618`, `viewer/app/project-lead.js:289-300`, `viewer/app/project-lead.js:303-335`, `viewer/app/project-follow-recovery.js:1028-1099`, `viewer/app/threads.js:729-751`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:5617`, `viewer/pages/settings.js:2526`
 
 ### Where do I see a failed start, and how do I restart?
 
