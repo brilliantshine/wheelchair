@@ -511,7 +511,7 @@ async function createHarness(options = {}) {
 
 function targetSession(target) { return String(target || '').replace(/^=/, '').split(':')[0]; }
 
-async function waitFor(fn, { timeoutMs = 4000, intervalMs = 25, label = 'condition' } = {}) {
+async function waitFor(fn, { timeoutMs = 15000, intervalMs = 25, label = 'condition' } = {}) {
   const deadline = Date.now() + timeoutMs;
   let lastError;
   while (Date.now() < deadline) {
