@@ -318,6 +318,27 @@ function clearTurnAuthority(session) {
   delete session._follow_update_turn;
 }
 
+function upgradeRequiredText(source) {
+  return source === 'lead'
+    ? 'Handoff updates are paused until the project lead restarts.'
+    : 'Handoff updates are paused until the machine service is updated.';
+}
+
+function isDelegatedFact(thread, entry) {
+  if (!entry) return false;
+  const del = thread?._project_delegations?.[entry.source_thread_id];
+  if (!del || del.status !== 'active') return false;
+  return !entry.delegation_id || del.delegation_id === entry.delegation_id;
+}
+
+function hasWaitingDelegated(thread, pending = pendingFacts(thread), entries = findEntries(thread)) {
+  if (pending.some((p) => isDelegatedFact(thread, p))) return true;
+  return entries.some(({ detached, entry }) => !detached && (
+    entry._lead_input?.follow_update_delegated === true
+    || (Array.isArray(entry.follow_update_facts) && entry.follow_update_facts.some((f) => isDelegatedFact(thread, f)))
+  ));
+}
+
 function pausedReasonText(reason) {
   if (reason === 'incompatible_machine') {
     return 'Thread update delivery is paused until the machine service is updated.';
@@ -381,6 +402,25 @@ function status(hub, thread) {
       blocks_send_now: false,
     };
   }
+  if (hasWaitingDelegated(thread, pending, entries)) {
+    if (liveLead && !supportsDelegatedFollow(liveLead.follow_update_protocol)) {
+      return {
+        state: 'paused',
+        text: upgradeRequiredText('lead'),
+        resume_chat: false,
+        blocks_send_now: false,
+      };
+    }
+    const recordedMachineProto = thread._follow_update_delivery?.machine_protocol;
+    if (recordedMachineProto != null && !supportsDelegatedFollow(recordedMachineProto)) {
+      return {
+        state: 'paused',
+        text: upgradeRequiredText('machine'),
+        resume_chat: false,
+        blocks_send_now: false,
+      };
+    }
+  }
   return null;
 }
 
@@ -406,10 +446,12 @@ async function deliveryStatus(hub, dest) {
       text: pausedReasonText(recorded),
     };
   }
+  let machineProtocol = null;
   if (hub?.call && dest.machine) {
     try {
       const machineStatus = await hub.call(dest.machine, '/v1/status', 'GET');
-      if (!supportsPlainFollow(machineStatus?.follow_update_protocol)) {
+      machineProtocol = Number(machineStatus?.follow_update_protocol) || 0;
+      if (!supportsPlainFollow(machineProtocol)) {
         return {
           paused: true,
           delivery_paused: true,
@@ -419,8 +461,28 @@ async function deliveryStatus(hub, dest) {
         };
       }
     } catch {
-      return null;
+      machineProtocol = null;
     }
+  }
+  const waitingDelegated = hasWaitingDelegated(dest);
+  if (waitingDelegated && liveLead && !supportsDelegatedFollow(liveLead.follow_update_protocol)) {
+    return {
+      paused: true,
+      delivery_paused: true,
+      reason: 'upgrade_required',
+      paused_reason: 'upgrade_required',
+      text: upgradeRequiredText('lead'),
+    };
+  }
+  const effectiveMachineProto = machineProtocol !== null ? machineProtocol : dest._follow_update_delivery?.machine_protocol;
+  if (waitingDelegated && effectiveMachineProto != null && !supportsDelegatedFollow(effectiveMachineProto)) {
+    return {
+      paused: true,
+      delivery_paused: true,
+      reason: 'upgrade_required',
+      paused_reason: 'upgrade_required',
+      text: upgradeRequiredText('machine'),
+    };
   }
   return null;
 }
@@ -492,8 +554,27 @@ async function checkMachineProtocol(hub, thread) {
     const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET');
     const protocol = Number(machineStatus?.follow_update_protocol) || 0;
     if (supportsPlainFollow(protocol)) {
-      if (thread._follow_update_delivery?.paused) delete thread._follow_update_delivery.paused;
-      return { ok: true, protocol };
+      let changed = false;
+      if (thread._follow_update_delivery?.paused) {
+        delete thread._follow_update_delivery.paused;
+        changed = true;
+      }
+      if (supportsDelegatedFollow(protocol) || !hasWaitingDelegated(thread)) {
+        if (thread._follow_update_delivery && Object.hasOwn(thread._follow_update_delivery, 'machine_protocol')) {
+          delete thread._follow_update_delivery.machine_protocol;
+          changed = true;
+        }
+      } else {
+        thread._follow_update_delivery ||= {};
+        if (thread._follow_update_delivery.machine_protocol !== protocol) {
+          thread._follow_update_delivery.machine_protocol = protocol;
+          changed = true;
+        }
+      }
+      if (thread._follow_update_delivery && !Object.keys(thread._follow_update_delivery).length) {
+        delete thread._follow_update_delivery;
+      }
+      return { ok: true, protocol, changed };
     }
     return { ok: false, protocol, reason: 'incompatible_machine', changed: pauseDelivery(thread, 'incompatible_machine', hub.now?.()) };
   } catch {
@@ -1056,8 +1137,9 @@ async function runSchedule(hub, threadId) {
     const queue = sessionQueue(thread, liveLead);
     const hasNonDetached = entries.some(({ detached }) => !detached);
     if (!pending.length && !hasNonDetached) {
-      if (thread._follow_update_delivery?.paused) {
+      if (thread._follow_update_delivery?.paused || Object.hasOwn(thread._follow_update_delivery || {}, 'machine_protocol')) {
         delete thread._follow_update_delivery.paused;
+        delete thread._follow_update_delivery.machine_protocol;
         if (!Object.keys(thread._follow_update_delivery).length) delete thread._follow_update_delivery;
         await hub.save(thread);
       }
@@ -1096,8 +1178,11 @@ async function runSchedule(hub, threadId) {
 
     const allowDelegated = supportsDelegatedFollow(liveLead.follow_update_protocol) && supportsDelegatedFollow(proto.protocol);
     if (!allowDelegated) {
-      const hasPlain = pending.some((p) => !(p.delegation_id || thread._project_delegations?.[p.source_thread_id]?.status === 'active'));
-      if (!hasPlain) return;
+      const hasPlain = pending.some((p) => !isDelegatedFact(thread, p));
+      if (!hasPlain) {
+        if (proto.changed) await hub.save(thread);
+        return;
+      }
     }
 
     const message = {
