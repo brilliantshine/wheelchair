@@ -89,8 +89,10 @@ test('1. CLI schedule runs once, hides its work until the reply, and advances', 
     await makeDue(h, lead, schedule);
     const sent = await beginRun(h, lead);
     assert.equal(pastes(h, 'Check the project').length, 1);
+    appendRollout(lead.rollout, [{ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Work in progress.' }] } }]);
     const during = await h.api(`/threads/${lead.threadId}/chat`);
     assert.equal(JSON.stringify(during.body).includes('Check the project'), false);
+    assert.equal(JSON.stringify(during.body).includes('Work in progress.'), false);
     await endRun(h, lead, sent, 'Schedule reply: all clear.');
     await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Schedule reply: all clear.'), { timeoutMs: 8000, label: 'scheduled reply visible' });
     const listed = await h.api(`/threads/${lead.threadId}/project-lead-schedules`);
@@ -223,7 +225,9 @@ test('6. machine returns after due time and a dropped submit reply settles from 
     const lead = await startProjectLead(h);
     const schedule = await createSchedule(h, lead);
     await h.stopMachine();
+    const callsBefore = h.proxy.calls.length;
     await makeDue(h, lead, schedule);
+    await waitFor(() => h.proxy.calls.slice(callsBefore).some(c => c.path === '/v1/status'), { timeoutMs: 8000, label: 'due pass reached stopped machine' });
     assert.equal(pastes(h, 'Check the project').length, 0);
     let dropped = false;
     await h.installProxy(async ({ req, res, body, forward }) => {
