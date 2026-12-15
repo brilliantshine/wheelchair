@@ -186,11 +186,11 @@ test('18. earliest of two due schedules reserves alone until settlement', () => 
 
 test('20. schedule message includes its marker, request, facts and boundaries', () => {
   const dest = { _project_schedules: { s: directSchedule({ threads: [{ thread_id: 'target', target_finish: 'done', target_finish_label: 'Done', boundary_note: 'Keep API' }] }) },
-    _project_delegations: { target: { thread_id: 'target', delegation_id: 'handoff-1', status: 'active' } } };
+    _project_delegations: { target: { thread_id: 'target', delegation_id: 'handoff-1', status: 'active', target_finish: 'pr_built', target_finish_label: 'PR ready', boundary_note: 'Ask before pushing' } } };
   const run = schedule.reserveInPlace(dest, { submitId: 'sub', session: 'lead', nowMs: Date.parse('2026-12-16T09:00:00Z') });
   const text = followDelivery.formatScheduleText(run, dest);
   assert.match(text, /^\[wc:follow-update sub\]/);
-  for (const value of ['Check', 'Sun, Dec 13, 9:00 AM (UTC)', 'late', '3', 'Report', 'target', 'Done', 'Keep API', 'handoff-1']) assert.ok(text.includes(value), value);
+  for (const value of ['Check', 'Sun, Dec 13, 9:00 AM (UTC)', 'late', '3', 'Report', 'target', 'PR ready', 'Ask before pushing', 'handoff-1']) assert.ok(text.includes(value), value);
 });
 
 async function deliveryFixture(t, { mode = 'consumed', ended = false, legacy = false } = {}) {
