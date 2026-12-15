@@ -51,6 +51,12 @@ verified-by:
   - round: 8
     lane: Gemini gemini-4-neon
     checks: Standard GPT and Gemini implementation with T22 and T23 GPT remediation
+  - round: 9
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation with T24 Heavy GPT work
+  - round: 9
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation with T24 Heavy GPT work
 ---
 
 # Completion Report — Attach files in project-lead chat
@@ -356,3 +362,10 @@ I ran these on the integrated commit `58f7b2e936766240e2d195574eab2af7a147ffc6` 
 The T22 comparison checkpoint is still held and its source worktree is kept. The full run is still pending. The only completed one is the failed run in Remediation 5.
 
 Residual risk: Pi reads a message that starts with `/` or `!` as a command, with or without attachments. That is Pi's own behavior and predates this change.
+
+### Attempt 9 · Passed after two findings were settled
+
+Both verifiers checked `a42bdc735a63f1f37b2ca3743a4092c10e7d0a91`. Each passed C1, the Spec commands (62 browser, 202 hub, 31 machine), the 86 assistant popup tests and the 18 installed Pi editor tests. Gemini returned PASS. GPT returned FAIL with two findings, kept verbatim in [Verification 9](VERIFICATION-9.md).
+
+- The file path shown in the expanded details of Pi's own Read call is existing shared tool-step behavior, unchanged from the comparison commit. The lead confirmed that the Pi rule covers the delivery projection, and the Spec now says so.
+- The hidden file message text in the full response's sent list needs a saved state the app never writes for attached files. It is in Accepted Risks. The recorded publication rules are unchanged.
