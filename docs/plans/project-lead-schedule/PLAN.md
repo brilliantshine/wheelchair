@@ -1,6 +1,6 @@
 ---
 slug: project-lead-schedule
-status: implementing
+status: verifying
 created: 2026-12-15
 ---
 
@@ -616,3 +616,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-15 — Choice: T8, tests/helpers/hub-machine.js: a copy of the Codex turn-end harness, with the machine's real protocol 2, so the original test stays untouched; runs are made due by editing the stopped hub's saved time.
 - 2026-12-15 — T8 found a defect (C1): when the hub polled the machine's receipt before the limit event arrived, the run settled `finished` and the "stopped before it finished" line never showed. Fixed by me in project-follow-delivery.js: the receipt already carries the machine's completion, so its limit, failure or stop now decides the outcome. New test covers both receipt paths; without the fix it and end-to-end test 5 fail.
 - 2026-12-15 — T8 accepted (band: self, attempt 2): 7 end-to-end tests pass three times running on the real hub and machine code; 267 delivery, recovery and lead tests pass three times running. C1 confirmed, including that all five actions are refused during "Continue.". The worker's trace of injected test values covers the main ones, not every one.
+- 2026-12-15 — Integrated checks done. Two schedule tests were unsteady under load because of test mistakes; fixed and repeated under load. One machine test (name-guard) fails the same way on main. Known and not fixed: a hidden Board-placement turn that hits a limit after an earlier interrupted run could show its "Continue." reply (two unlikely things together).
