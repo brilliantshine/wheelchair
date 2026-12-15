@@ -161,3 +161,20 @@ test('3. Stop blocks the next relayed message and leaves the target unchanged', 
     assert.deepEqual(await fs.readFile(target), before);
   } finally { await h.close(); }
 });
+
+test('4. schedule-quiet leaves only the nothing-new line', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead);
+    await makeDue(h, lead, schedule);
+    const sent = await beginRun(h, lead);
+    const quiet = await relay(h, lead, { action: 'schedule-quiet' });
+    assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
+    await endRun(h, lead, sent, 'Private quiet reply.');
+    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('nothing new') && r.body; }, { timeoutMs: 8000, label: 'quiet line' });
+    assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
+    assert.equal(JSON.stringify(chat).includes('Private quiet reply.'), false);
+    assert.equal(JSON.stringify(chat).includes('Check the project'), false);
+  } finally { await h.close(); }
+});
