@@ -13,6 +13,11 @@ verified-by:
     lane: "gemini / gemini-4-neon (claude fallback)"
     checks: "claude / gemini"
     verdict: FAIL
+  - round: 3
+    commit: fc547220395c434d4f0b5e6ac45d108a4c567568
+    lane: "claude / claude-opus-5-5, gemini / gemini-4-neon"
+    checks: "claude / gemini"
+    verdict: PASS
 ---
 
 # Completion Report — Stop agents waiting on manual Enter
@@ -78,7 +83,27 @@ Full live run on hearth (`wheelchair-delivery-1797294797291.md`, commit `edf44b9
 
 ### Full run and later checks
 
-[PENDING STAGE 4 FULL RUN AFTER VERIFIER PASS]
+Full run on `b6423acf31d6e873c7ba999f5fa792093c66aa4d` (after fixing the last stale fake-tmux shim in `machine/test/project-tools-service.test.js` found by the initial full run at `fc5472203`, verified `8/8 pass`):
+
+```text
+commit b6423acf31d6e873c7ba999f5fa792093c66aa4d
+suite viewer-browser exit 0 seconds 1457
+suite viewer-node exit 1 seconds 500
+suite machine exit 1 seconds 821
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 88
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+- **Baseline failure confirmed on comparison commit `2265e1195339e4e425c2e4cf3ce7f60cf8015b8a`**: `machine/test/name-guard.test.js:143` (`viewer/pages/settings.js:2801` — untouched on this branch; fails identically `1/2` at `machine/test/name-guard.test.js:147` on `2265e1195`).
+- **Transient parallel-load flakes confirmed passing on `b6423acf3`** (and all passed in the earlier `fc5472203` full run where `viewer-node` exited 0):
+  - `node --test --test-name-pattern="an event timeout holds its own thread while another lead becomes ready|succession fence and terminal abort survive repeated requests" machine/test/service.test.js`: `2/2 pass` (exit 0).
+  - `npm --prefix viewer test -- test/app-lead-succession-init.test.js`: `26/26 pass` (exit 0).
+  - `node --test --test-name-pattern="case 6: delayed first guarded" viewer/test/app-codex-missed-turn-end.test.js`: `1/1 pass` (exit 0).
+- All 3,435+ Playwright tests in `viewer-browser` (Chromium + Firefox), `test-support`, `sensitivity`, `codex`, `install`, `sudo-helper`, and `secret-helper` exited 0 in the full run on `b6423acf3`.
 
 ## Known gaps / residual risks
 
