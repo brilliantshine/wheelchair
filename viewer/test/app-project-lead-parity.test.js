@@ -704,7 +704,7 @@ test('11. new target actions refused during plain follow-update turn and on non-
   }, 'hub')).id, srcStubOpen.id);
 });
 
-test('12. PUT /threads/:id/verification route behaviour unchanged', async (t) => {
+test('12. PUT /threads/:id/verification shares threads.setVerification, including default -> null', async (t) => {
   const c = await setup();
   t.after(() => close(c));
   const thread = await seedThread(c, { title: 'Route Verify' });
@@ -719,7 +719,13 @@ test('12. PUT /threads/:id/verification route behaviour unchanged', async (t) =>
   assert.equal(r2.status, 200);
   assert.equal(r2.body.verification, null);
 
-  const rBad = await api(c, `/threads/${thread.id}/verification`, { method: 'PUT', body: { verification: 'default' } });
+  assert.equal((await api(c, `/threads/${thread.id}/verification`, { method: 'PUT', body: { verification: 'quick' } })).body.verification, 'quick');
+  const rDefault = await api(c, `/threads/${thread.id}/verification`, { method: 'PUT', body: { verification: 'default' } });
+  assert.equal(rDefault.status, 200);
+  assert.equal(rDefault.body.verification, null);
+  assert.equal(rDefault.body.effective_verification, 'full');
+
+  const rBad = await api(c, `/threads/${thread.id}/verification`, { method: 'PUT', body: { verification: 'bogus' } });
   assert.equal(rBad.status, 400);
 
   const archived = await seedThread(c, { title: 'Archived Verify', archived: true });

@@ -1229,7 +1229,6 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (bits[2] === 'verification' && bits.length === 3 && request.method === 'PUT') {
-    if (body?.verification === 'default') throw appError(400, 'invalid verification level');
     return send(response, 200, await require('./threads.js').setVerification(hub, id, body?.verification));
   }
   if (bits[2] === 'try' && bits.length === 3 && ['GET', 'POST'].includes(request.method)) {
