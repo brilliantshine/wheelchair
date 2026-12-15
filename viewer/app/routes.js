@@ -1570,23 +1570,24 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const projectFollow = hub.followList ? { list: hub.followList } : require('./project-follow.js');
     const listed = await projectFollow.list(hub, thread);
     const projectDelegation = require('./project-delegation.js');
+    const rows = (listed?.follows || []).map((row) => {
+      const active = projectDelegation.activeDelegation(thread, row.thread_id);
+      return {
+        id: row.thread_id,
+        title: row.title,
+        delegation: active ? {
+          delegation_id: active.delegation_id,
+          status: 'active',
+          target_finish: active.target_finish,
+          target_finish_label: active.target_finish_label,
+          boundary_note: active.boundary_note ?? null,
+          activated_at: active.activated_at,
+          origin: active.origin,
+        } : null,
+      };
+    });
     return send(response, 200, {
-      follows: (listed?.follows || []).map((row) => {
-        const active = projectDelegation.activeDelegation(thread, row.thread_id);
-        return {
-          id: row.thread_id,
-          title: row.title,
-          delegation: active ? {
-            delegation_id: active.delegation_id,
-            status: 'active',
-            target_finish: active.target_finish,
-            target_finish_label: active.target_finish_label,
-            boundary_note: active.boundary_note ?? null,
-            activated_at: active.activated_at,
-            origin: active.origin,
-          } : null,
-        };
-      }),
+      follows: [...rows.filter((r) => r.delegation), ...rows.filter((r) => !r.delegation)],
     });
   }
   if (request.method === 'POST' && bits.length === 4 && bits[2] === 'project-lead-delegation' && bits[3] === 'stop') {

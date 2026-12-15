@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
-const { api, card } = require('./helpers/app');
+const { api, card, machinePost } = require('./helpers/app');
 
 const SIZES = [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]];
 const captureDir = process.env.WHEELCHAIR_PROJECT_MEMORY_CAPTURES;
@@ -25,7 +25,7 @@ test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreEr
 
 async function settings(value) {
   const res = await api(ctx, '/settings/preferences', { method: 'PUT', body: value });
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  expect([200, 202]).toContain(res.status);
 }
 const make = (project, title) => ctx.make({ cli: 'claude', project, title });
 const statusOf = async (threadId) => (await api(ctx, '/project-lead?thread=' + threadId)).body;
@@ -33,8 +33,20 @@ const assistantId = async () => (await api(ctx, '/assistant')).body.thread;
 const records = async () => (await api(ctx, '/threads?view=list')).body.threads.filter((t) => t.project_lead);
 async function leadFor(project, machine = 'hub') {
   const res = await api(ctx, '/project-leads', { method: 'POST', body: { machine, path: project } });
-  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  expect([200, 202]).toContain(res.status);
   return res.body.thread;
+}
+async function startLiveLead(leadId) {
+  const res = await api(ctx, `/threads/${leadId}/messages`, { method: 'POST', body: { text: 'Start project lead' } });
+  expect([200, 202]).toContain(res.status);
+  let name = null;
+  await expect.poll(async () => {
+    const t = await api(ctx, `/threads/${leadId}/chat`);
+    const s = (t.body?.thread?.sessions || []).find((row) => row.role === 'lead' && row.live);
+    name = s?.name || null;
+    return Boolean(name);
+  }).toBe(true);
+  return name;
 }
 // Gives a conversation thread a lead session (a copy of an ordinary one) and a transcript.
 async function seed(id, from, lines, live = true) {
@@ -1004,22 +1016,24 @@ test('full-page project-lead chat renders delegation_finished notice with summar
   const target = await make('/tmp/work/wheelchair', 'Fix mobile header wrapping');
   await settings({ project_leads: 'on' });
   const leadId = await leadFor('/tmp/work/wheelchair');
+  const leadName = await startLiveLead(leadId);
 
-  await page.route(`**/api/threads/${leadId}/chat**`, async (route) => {
-    const { response, json: data } = await fetchUnconditionalChat(route);
-    data.items.push({
-      type: 'notice',
-      id: 'notice-del-full-1',
-      at: '2026-12-14T03:00:00.000Z',
-      kind: 'delegation_finished',
-      thread: target.id,
-      title: 'Fix mobile header wrapping',
-      target_finish_label: 'Built PR',
-      summary: 'Opened PR #42 and verified all checks pass.',
-      text: 'Finished: Fix mobile header wrapping — Built PR',
-    });
-    await fulfillChatJson(route, response, data);
+  const delRes = await machinePost(ctx, '/machine/project-lead', {
+    calling_session: leadName,
+    action: 'delegate',
+    thread: target.id,
+    target_finish: 'pr_built',
   });
+  expect(delRes.status, JSON.stringify(delRes.body)).toBe(200);
+
+  const stopRes = await machinePost(ctx, '/machine/project-lead', {
+    calling_session: leadName,
+    action: 'stop-delegation',
+    thread: target.id,
+    reason: 'finish_reached',
+    summary: 'Opened PR #42 and verified all checks pass.',
+  });
+  expect(stopRes.status, JSON.stringify(stopRes.body)).toBe(200);
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await thread(page, leadId);
@@ -1031,6 +1045,59 @@ test('full-page project-lead chat renders delegation_finished notice with summar
   await expect(notice).toContainText('Built PR');
   await expect(notice).toContainText('Opened PR #42 and verified all checks pass.');
   await expect(notice.locator('a')).toHaveAttribute('href', `/wheelchair/app/thread?id=${encodeURIComponent(target.id)}`);
+});
+
+test('full-page WCNotices.isFinished rejects Kimi transcript warning notices', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Notice Check Target');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, leadId);
+  const checks = await page.evaluate(() => ({
+    warningIsFinished: window.WCNotices.isFinished({ type: 'notice', text: "Couldn't read this Kimi Code transcript", at: '2026-12-14T00:00:00.000Z' }),
+    delegationIsFinished: window.WCNotices.isFinished({ type: 'notice', kind: 'delegation_finished', id: 'n1', thread: 't1', at: '2026-12-14T00:00:00.000Z' }),
+  }));
+  expect(checks.warningIsFinished).toBe(false);
+  expect(checks.delegationIsFinished).toBe(true);
+});
+
+test('full-page banner and Driving row from real delegation and /chat?compact=1 clear on real Stop', async ({ page }) => {
+  const target = await make('/tmp/work/wheelchair', 'Fix mobile header wrapping');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+  const leadName = await startLiveLead(leadId);
+
+  const delRes = await machinePost(ctx, '/machine/project-lead', {
+    calling_session: leadName,
+    action: 'delegate',
+    thread: target.id,
+    target_finish: 'pr_built',
+    boundary_note: 'Ask before pushing',
+  });
+  expect(delRes.status, JSON.stringify(delRes.body)).toBe(200);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, target.id);
+  const banner = page.locator('.delegation-bar');
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText('Target: Built PR');
+  await expect(banner).toContainText('Ask before pushing');
+
+  await thread(page, leadId);
+  await page.locator('.follow-toggle').click();
+  const list = page.locator('.follow-list');
+  const delegatedItem = list.locator('.follow-item.delegated');
+  await expect(delegatedItem).toHaveCount(1);
+  await expect(delegatedItem.locator('.badge.driving')).toContainText('Driving');
+  await expect(delegatedItem.locator('.follow-item-finish')).toContainText('Built PR');
+  await expect(delegatedItem.locator('.follow-item-finish')).toContainText('Ask before pushing');
+
+  await delegatedItem.locator('.follow-stop-btn').click();
+  await expect(list.locator('.follow-item.delegated')).toHaveCount(0);
+  await expect(list.locator('.follow-item')).toHaveCount(1);
+
+  await thread(page, target.id);
+  await expect(page.locator('.delegation-bar')).toBeHidden();
 });
 
 test.describe('remediation 1 handoff UI regressions', () => {

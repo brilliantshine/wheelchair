@@ -127,8 +127,12 @@ function isFinishSatisfied(source, planStatus, target_finish) {
   return false;
 }
 
+function isRecordActive(d) {
+  return Boolean(d && d.status === 'active');
+}
+
 function effectiveLimitPausedAt(dest, d) {
-  if (!d || d.status !== 'active' || !d.limit_paused_at) return null;
+  if (!isRecordActive(d) || !d.limit_paused_at) return null;
   if (!dest) return d.limit_paused_at;
   const budget = pairBudget(dest, d.thread_id);
   const pausedMs = Date.parse(d.limit_paused_at) || 0;
@@ -139,7 +143,7 @@ function reconcileLimitPauses(dest) {
   if (!dest?.project_lead || !dest._project_delegations || typeof dest._project_delegations !== 'object') return false;
   let changed = false;
   for (const d of Object.values(dest._project_delegations)) {
-    if (d && d.status === 'active' && d.limit_paused_at != null && effectiveLimitPausedAt(dest, d) === null) {
+    if (isRecordActive(d) && d.limit_paused_at != null && effectiveLimitPausedAt(dest, d) === null) {
       d.limit_paused_at = null;
       changed = true;
     }
@@ -171,7 +175,14 @@ function publicDelegationRow(d, source = null, dest = null) {
 
 function activeDelegation(dest, sourceId) {
   const d = dest?._project_delegations?.[sourceId];
-  return d && d.status === 'active' ? d : null;
+  return isRecordActive(d) ? d : null;
+}
+
+function activeDelegationFor(dest, sourceId, delegationId = null) {
+  const d = activeDelegation(dest, sourceId);
+  if (!d) return null;
+  if (delegationId && d.delegation_id !== delegationId) return null;
+  return d;
 }
 
 function isActive(dest, sourceId) {
@@ -179,8 +190,7 @@ function isActive(dest, sourceId) {
 }
 
 function isDelegationActive(dest, sourceId, delegationId) {
-  const d = activeDelegation(dest, sourceId);
-  return Boolean(d && delegationId && d.delegation_id === delegationId);
+  return Boolean(delegationId && activeDelegationFor(dest, sourceId, delegationId));
 }
 
 function list(dest) {
@@ -280,7 +290,7 @@ async function delegate(hub, destId, sourceId, {
     dest._project_delegations ||= {};
     dest._project_follow_pending ||= {};
     const prev = dest._project_delegations[sourceId];
-    const alreadyActive = Boolean(prev && prev.status === 'active');
+    const alreadyActive = isRecordActive(prev);
 
     const delegation = alreadyActive
       ? {
@@ -414,7 +424,7 @@ async function stop(hub, destId, sourceId, {
 
     await authorize?.(dest, delegation);
 
-    if (!delegation || delegation.status !== 'active') {
+    if (!isRecordActive(delegation)) {
       result = {
         ok: true,
         already_stopped: true,
@@ -541,6 +551,7 @@ module.exports = {
   isActive,
   isDelegationActive,
   activeDelegation,
+  activeDelegationFor,
   onFollowRetired,
   publicForTarget,
   cacheKeyOf,

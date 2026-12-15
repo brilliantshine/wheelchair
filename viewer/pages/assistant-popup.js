@@ -504,21 +504,10 @@
         convo.append(by, ans);
       } else if (e.item && c.kind === 'assistant' && window.WCNotices.isSourceNotice(e.item)) {
         convo.append(window.WCNotices.row(e.item, 'wc-asst-context'));
+      } else if (e.item && c.kind === 'lead' && window.WCNotices.isFinished(e.item)) {
+        convo.append(window.WCNotices.finishedRow(e.item, 'wc-asst-context'));
       } else if (e.item && c.kind === 'lead' && e.item.type === 'notice') {
-        const row = el('div', 'wc-asst-context delegation-notice');
-        if (e.item.id) row.dataset.noticeId = e.item.id;
-        const top = el('div', 'delegation-notice-head');
-        const dateObj = new Date(e.item.at);
-        const stamp = Number.isNaN(dateObj.getTime()) ? '' : dateObj.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-        if (stamp) top.append(document.createTextNode(stamp + ' · '));
-        top.append(document.createTextNode('Finished: '));
-        const link = el(/^[a-z0-9][a-z0-9-]*$/.test(e.item.thread || '') ? 'a' : 'span', '', e.item.title || 'Untitled thread');
-        if (link.tagName === 'A') link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(e.item.thread);
-        top.append(link);
-        if (e.item.target_finish_label) top.append(document.createTextNode(' — ' + e.item.target_finish_label));
-        row.append(top);
-        if (e.item.summary) row.append(el('div', 'delegation-notice-summary', e.item.summary));
-        convo.append(row);
+        convo.append(el('div', 'wc-asst-context', e.item.text || ''));
       } else if (e.item && e.item.type === 'context') {
         const context = el('div', 'wc-asst-context');
         if (e.item.context === 'stub') { const details = el('details'); details.append(el('summary', '', e.item.text), el('div', '', (d.thread.title ? d.thread.title + ': ' : '') + (d.thread.context || ''))); context.append(details); }

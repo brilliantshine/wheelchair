@@ -330,3 +330,96 @@ test('5. GET /threads?view=list carries driven_by_project_lead and project_lead_
   assert.equal(Object.hasOwn(unfollowed, 'followed_by_project_lead'), false);
   assert.equal(Object.hasOwn(stoppedPl, 'project_lead_handoffs'), false);
 });
+
+test('6. (R6-1) finish_reached Stop with summary appears once in GET /chat?compact=1 and GET /chat; assistant source notice stays out of compact chat', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const src = await seedThread(c, { title: 'Compact Notice Target' });
+  const pl = await createProjectLead(c);
+  const asst = await seedThread(c, {
+    assistant: true,
+    project: null,
+    title: 'Assistant',
+  });
+  await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
+  const asstSrc = await seedThread(c, {
+    title: 'Assistant Notice Source',
+    _assistant_notices: [{
+      type: 'notice',
+      id: 'asst-src-1',
+      at: '2026-12-14T02:30:00.000Z',
+      text: 'Source thread posted Done',
+      title: 'Assistant Notice Source',
+      project: '/tmp/project',
+    }],
+  });
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+
+  await projectDelegation.delegate(hub, pl, src.id, {
+    target_finish: 'pr_built',
+    nowIso: '2026-12-14T02:00:00.000Z',
+  });
+  await projectDelegation.stop(hub, pl, src.id, {
+    reason: 'finish_reached',
+    summary: 'Opened PR #99 and verified all tests pass.',
+    nowIso: '2026-12-14T03:00:00.000Z',
+  });
+
+  const compactRes = await routeCall(hub, 'GET', `/threads/${pl}/chat?compact=1`);
+  assert.equal(compactRes.status, 200);
+  const compactNotices = compactRes.body.page.rows.filter((r) => r.item?.type === 'notice' && r.item?.kind === 'delegation_finished');
+  assert.equal(compactNotices.length, 1);
+  assert.equal(compactNotices[0].item.summary, 'Opened PR #99 and verified all tests pass.');
+  assert.equal(compactNotices[0].item.thread, src.id);
+
+  const fullRes = await routeCall(hub, 'GET', `/threads/${pl}/chat`);
+  assert.equal(fullRes.status, 200);
+  const fullNotices = fullRes.body.items.filter((i) => i.type === 'notice' && i.kind === 'delegation_finished');
+  assert.equal(fullNotices.length, 1);
+  assert.equal(fullNotices[0].summary, 'Opened PR #99 and verified all tests pass.');
+
+  const asstCompact = await routeCall(hub, 'GET', `/threads/${asst.id}/chat?compact=1`);
+  assert.equal(asstCompact.status, 200);
+  const asstCompactNotices = asstCompact.body.page.rows.filter((r) => r.item?.type === 'notice' && r.item?.id === 'asst-src-1');
+  assert.equal(asstCompactNotices.length, 0);
+  void asstSrc;
+});
+
+test('7. (R6-3) GET /threads/:id/project-lead-follows lists Driving rows first, keeping follow order within each group, and returns stopped row to plain group', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const f1 = await seedThread(c, { title: 'Plain Follow One' });
+  const f2 = await seedThread(c, { title: 'Plain Follow Two' });
+  const h1 = await seedThread(c, { title: 'Handoff One' });
+  const h2 = await seedThread(c, { title: 'Handoff Two' });
+  const pl = await createProjectLead(c);
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+
+  await projectFollow.follow(hub, pl, f1.id);
+  await projectFollow.follow(hub, pl, f2.id);
+  await projectDelegation.delegate(hub, pl, h1.id, {
+    target_finish: 'pr_built',
+  });
+  await projectDelegation.delegate(hub, pl, h2.id, {
+    target_finish: 'merged_done',
+  });
+
+  const beforeStop = await routeCall(hub, 'GET', `/threads/${pl}/project-lead-follows`);
+  assert.equal(beforeStop.status, 200);
+  assert.deepEqual(beforeStop.body.follows.map((r) => r.id), [h1.id, h2.id, f1.id, f2.id]);
+  assert.equal(beforeStop.body.follows[0].delegation?.status, 'active');
+  assert.equal(beforeStop.body.follows[1].delegation?.status, 'active');
+  assert.equal(beforeStop.body.follows[2].delegation, null);
+  assert.equal(beforeStop.body.follows[3].delegation, null);
+
+  const stopRes = await routeCall(hub, 'POST', `/threads/${pl}/project-lead-delegation/stop`, { thread: h1.id });
+  assert.equal(stopRes.status, 200);
+
+  const afterStop = await routeCall(hub, 'GET', `/threads/${pl}/project-lead-follows`);
+  assert.equal(afterStop.status, 200);
+  assert.deepEqual(afterStop.body.follows.map((r) => r.id), [h2.id, f1.id, f2.id, h1.id]);
+  assert.equal(afterStop.body.follows[0].delegation?.status, 'active');
+  assert.equal(afterStop.body.follows[3].delegation, null);
+});

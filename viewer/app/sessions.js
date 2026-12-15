@@ -697,6 +697,13 @@ async function resumeUnanswered(hub, thread, session) {
   return adoptUnanswered(hub, thread, session, pending, started);
 }
 
+function applyProjectLeadCapabilities(session, started) {
+  session.consultation_supported = started.project_lead_consultation === true;
+  const proto = started?.follow_update_protocol;
+  if (Number.isInteger(proto) && proto >= 1) session.follow_update_protocol = proto;
+  else delete session.follow_update_protocol;
+}
+
 async function adoptUnanswered(hub, thread, session, pending, started) {
   const build = hasUnansweredBuild(session); delete session.unanswered_start;
   delete session.error;
@@ -711,10 +718,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
     live: true,
     first_message: pending.first_message,
   });
-  if (thread.project_lead) {
-    session.consultation_supported = started.project_lead_consultation === true;
-    if (started.follow_update_protocol === 1) session.follow_update_protocol = 1;
-  }
+  if (thread.project_lead) applyProjectLeadCapabilities(session, started);
   delete session.project_tools;
   if ((build || session._launch_binding) && ['stopped', 'ended'].includes(started.status)) {
     session.live = false;
@@ -1223,10 +1227,7 @@ async function startSession(hub, thread, input) {
     // session is ready; without one, a ready session is idle and may take the queue at once.
     first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief),
   });
-  if (thread.project_lead) {
-    session.consultation_supported = started.project_lead_consultation === true;
-    if (started.follow_update_protocol === 1) session.follow_update_protocol = 1;
-  }
+  if (thread.project_lead) applyProjectLeadCapabilities(session, started);
   delete session.project_tools;
   if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
   delete session.ended_at;
