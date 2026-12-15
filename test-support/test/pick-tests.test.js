@@ -46,6 +46,8 @@ test('real repository changes include readers across suites', () => {
   git('add', 'test-support/test-map.json');
   git('commit', '--quiet', '--allow-empty', '-m', 'map under test');
   const cases = [
+    ['viewer/app/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js']]],
+    ['viewer/pages/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js']]],
     ['connectors/pi/guard.js', [['machine', 'machine/test/pi-guard.test.js']]],
     ['viewer/doc.js', [['viewer-node', 'viewer/test/routes.test.js'], ['viewer-browser']]],
     ['protocol/sensitivity.md', [['sensitivity']]],
@@ -150,6 +152,19 @@ function realTree() {
   const reset = () => { git('reset', '--quiet', '--hard', tested); git('clean', '-qfd'); };
   return { dir, git, tested, run, reuse, normal, edit, reset };
 }
+test('both schedule modules select the schedule node tests and browser spec', () => {
+  const t = realTree();
+  const expected = ['viewer/test/app-project-schedule.test.js', 'viewer/test/app-project-schedule-delivery.test.js', 'viewer/test/app-project-schedule-routes.test.js'];
+  for (const file of ['viewer/app/project-schedule.js', 'viewer/pages/project-schedule.js']) {
+    t.reset(); t.edit(file);
+    const suites = t.normal().suites;
+    const node = suites.find(s => s.suite === 'viewer-node');
+    const browser = suites.find(s => s.suite === 'viewer-browser');
+    assert.ok(node && browser, file);
+    for (const reader of expected) assert.ok(node.files.includes(reader), `${file}: ${reader}`);
+    assert.ok(browser.files.includes('viewer/test/app-project-schedule.spec.js'), file);
+  }
+});
 const selected = r => r.suites.flatMap(s => s.files.length ? s.files : [s.suite]).sort();
 const rules = 'viewer/test/protocol-rules.test.js';
 const prompts = ['machine/test/assistant.test.js', 'machine/test/package.test.js', 'machine/test/service.test.js'];
