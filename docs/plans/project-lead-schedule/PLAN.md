@@ -57,6 +57,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D17 | A run cut off by a usage limit counts as stopped. When the limit lifts, the lead can finish its report but takes no further action for that run. | Carrying permission into a second turn needs new fencing on both services; chat says the run stopped, and a repeat picks it up next time. | defaulted |
 | D18 | Changing schedules from chat is guarded by the same turn fence as handing over a thread, with no separate proof that Collin typed the request. | The fence already keeps runs and thread updates from changing schedules. The extra proof needed a machine change, a version gate and a Pi-only path, for less than `delegate` requires today. Replaces the fixes for F10 and F14. | review-round-2 |
 | D19 | A run's reply appears when the run ends, not while it is being written. | Until the end, the run may still turn out to have nothing new (D5). | review-round-2 |
+| D20 | Continue plan review after the Round 3 check-in. | Collin pressed Keep going (card 57ce10a6-d41d-4238-8aaf-ec3221506b81, Round 3). | user |
 
 ## Spec
 
@@ -399,6 +400,23 @@ a round's reports for a reopened plan.
 | mechanics | major | H8: a cancelled run left as a draft can block chat. | upheld (`project-follow-delivery.js:955-959`) | Fixed by removing the rule: S2 Cancelled while still being sent |
 | mechanics | minor | H9: same as H1. | upheld at H1's severity | Fixed: S1 Editing |
 
+### Round 4 — 2026-12-15
+
+**Lanes:** pending.
+
+**Input:** `0865d1aa7`. **State:** reserved.
+
+**Changed since Round 3** (`git diff a1c95de05 0865d1aa7 -- docs/plans/project-lead-schedule/PLAN.md`):
+
+- S1: changing a repeat to Once; `starts` states.
+- S2: a run cancelled while being sent is left to finish, read-only and hidden; the timer no longer covers thread starts.
+- S4 and S5: a schedule's own Stop mark applies even when another handoff is active; any chat unfollow sets it.
+- S5: opening a thread is never recovered after a restart; hub startup marks it interrupted and chat says so.
+- S7: lines for cancelled and cut-off work; an unconfirmed run's reply shows. S10 row to match.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
@@ -433,4 +451,4 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
 
-- 2026-12-15 — Pending review check-in after Round 3 (three rounds without a clean one): ask Collin whether to keep reviewing. Card: 57ce10a6-d41d-4238-8aaf-ec3221506b81.
+- 2026-12-15 — Pending review check-in after Round 3 (three rounds without a clean one): ask Collin whether to keep reviewing. Card: 57ce10a6-d41d-4238-8aaf-ec3221506b81. Answered: keep going (D20).
