@@ -133,7 +133,7 @@ test('project lead clone refreshes, contains local branches, and enforces its ag
     await write(path.join(repo, 'README.md'), 'new'); git(['-C', repo, 'add', '.']); git(['-C', repo, 'commit', '-m', 'new']);
     const refresh = await api(env, 'POST', '/v1/project-lead/refresh', { thread_id: 'abc', project_dir: repo }, hubHeader);
     assert.equal(refresh.status, 200); assert.equal(await fs.readFile(path.join(clone, 'README.md'), 'utf8'), 'base\n');
-    for (const route of ['session', 'git', 'screen', 'win']) assert.equal((await api(env, 'POST', `/v1/agent/${route}`, {}, { 'x-wheelchair-session-token': 'alpha' })).status, 403);
+    for (const route of ['git', 'screen', 'win', 'assistant']) assert.equal((await api(env, 'POST', `/v1/agent/${route}`, {}, { 'x-wheelchair-session-token': 'alpha' })).status, 403);
     assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'file', title: 'x', path: path.join(repo, 'README.md') }, { 'x-wheelchair-session-token': 'alpha' })).status, 403);
     assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'file', title: 'x', path: path.join(clone, 'README.md') }, { 'x-wheelchair-session-token': 'alpha' })).status, 202);
     assert.equal((await api(env, 'POST', '/v1/agent/hooks', {}, { 'x-wheelchair-session-token': 'alpha' })).status, 202);
@@ -409,13 +409,13 @@ test('refresh removes modified and untracked excluded paths before detached chec
   } finally { await env.close(); }
 });
 
-test('follow_update_protocol: 1 is advertised on status and pinned on project-lead start while hiding private fields', async () => {
+test('follow_update_protocol: 2 is advertised on status and pinned on project-lead start while hiding private fields', async () => {
   const root = await temp();
   const env = await service(root, { realGit: true, pane: readyClaude });
   try {
     const statusRes = await api(env, 'GET', '/v1/status', undefined, hubHeader);
     assert.equal(statusRes.status, 200);
-    assert.equal(statusRes.body.follow_update_protocol, 1);
+    assert.equal(statusRes.body.follow_update_protocol, 2);
 
     const repo = await localRepo(root, 'main');
     const started = await api(env, 'POST', '/v1/sessions', {
@@ -423,12 +423,12 @@ test('follow_update_protocol: 1 is advertised on status and pinned on project-le
       restart_attempt: 'pl-attempt-1',
     }, hubHeader);
     assert.equal(started.status, 201, JSON.stringify(started.body));
-    assert.equal(started.body.follow_update_protocol, 1);
+    assert.equal(started.body.follow_update_protocol, 2);
     assert.equal(started.body.follow_updates, undefined);
 
     const sessionsRes = await api(env, 'GET', '/v1/sessions', undefined, hubHeader);
     const listed = sessionsRes.body.find(s => s.name === started.body.name);
-    assert.equal(listed.follow_update_protocol, 1);
+    assert.equal(listed.follow_update_protocol, 2);
     assert.equal(listed.follow_updates, undefined);
     assert.equal(listed.lead_input, undefined);
 

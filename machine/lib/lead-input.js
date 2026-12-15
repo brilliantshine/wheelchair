@@ -152,20 +152,86 @@ function hasUnsettledLeadInput(session, { excludeId = null } = {}) {
   return false;
 }
 
+function activeFollowUpdateReceipts(session, { excludeId = null } = {}) {
+  const active = [];
+  for (const rec of Object.values(session?.lead_input?.receipts || {})) {
+    if (!rec || rec.kind !== 'follow_update' || rec.terminal_transferred || (excludeId && rec.id === excludeId)) continue;
+    if (rec.disposition === 'pending' || rec.disposition === 'queued'
+        || (rec.disposition === 'buffered' && rec.enter_attempted)
+        || (rec.disposition === 'accepted' && (!hasFollowInputProof(rec) || rec.turn_state !== 'ended'))) {
+      active.push({ kind: 'enrolled', rec });
+    }
+  }
+  for (const rec of Object.values(session?.follow_updates || {})) {
+    if (!rec || (excludeId && rec.id === excludeId)) continue;
+    if (rec.fenced) active.push({ kind: 'legacy', rec });
+  }
+  return active;
+}
+
 function isFollowUpdateFenced(session, { excludeId = null } = {}) {
   if (!session) return false;
   if (session.follow_update_recovery_stop) return true;
-  for (const rec of Object.values(session.lead_input?.receipts || {})) {
-    if (!rec || rec.kind !== 'follow_update' || rec.terminal_transferred || (excludeId && rec.id === excludeId)) continue;
-    if (rec.disposition === 'pending' || rec.disposition === 'queued') return true;
-    if (rec.disposition === 'buffered' && rec.enter_attempted) return true;
-    if (rec.disposition === 'accepted' && (!hasFollowInputProof(rec) || rec.turn_state !== 'ended')) return true;
+  return activeFollowUpdateReceipts(session, { excludeId }).length > 0;
+}
+
+async function followUpdateFenceMode(session, { service = null, adapters = null, defaultAccount = null } = {}) {
+  if (!session) return { mode: 'none', submit_id: null };
+  const active = activeFollowUpdateReceipts(session);
+  if (session.follow_update_recovery_stop) {
+    return { mode: 'read-only', submit_id: session.follow_update_recovery_stop.submit_id || active[0]?.rec?.id || null };
   }
-  for (const rec of Object.values(session.follow_updates || {})) {
-    if (!rec || (excludeId && rec.id === excludeId)) continue;
-    if (rec.fenced) return true;
+  if (active.length === 0) return { mode: 'none', submit_id: null };
+  if (active.length > 1) return { mode: 'read-only', submit_id: active[0].rec.id || null };
+  const { kind, rec } = active[0];
+  const submitId = rec.id || null;
+  if (rec.follow_update_delegated !== true) {
+    return { mode: 'read-only', submit_id: submitId };
   }
-  return false;
+  if (kind === 'enrolled') {
+    if (rec.disposition === 'accepted' && hasFollowInputProof(rec) && rec.turn_state !== 'ended') {
+      return { mode: 'delegated', submit_id: submitId };
+    }
+    if (service && adapters && defaultAccount && (rec.disposition === 'pending' || rec.disposition === 'queued' || (rec.disposition === 'accepted' && !hasFollowInputProof(rec)))) {
+      try {
+        await readReceiptEvidence(service, session.name, rec.id, adapters, defaultAccount);
+      } catch {}
+      const updated = session.lead_input?.receipts?.[rec.id];
+      if (!updated || updated.terminal_transferred || updated.disposition === 'unsent' || updated.disposition === 'no_effect'
+          || (updated.disposition === 'accepted' && hasFollowInputProof(updated) && updated.turn_state === 'ended')) {
+        return { mode: 'none', submit_id: null };
+      }
+      if (updated.disposition === 'accepted' && hasFollowInputProof(updated) && updated.turn_state !== 'ended') {
+        return { mode: 'delegated', submit_id: submitId };
+      }
+    }
+    return { mode: 'read-only', submit_id: submitId };
+  }
+  if (rec.state === 'consumed' && !rec.turn_ended) {
+    return { mode: 'delegated', submit_id: submitId };
+  }
+  if (service && adapters && rec.state === 'uncertain') {
+    try {
+      const adapter = adapters[session.cli];
+      const ev = await service.checkFollowUpdateEvidence(session, rec, adapter);
+      if (ev?.consumed) {
+        await service.withSessionLock(session.name, () => service.withHookLock(session.name, async () => {
+          if (session.follow_updates?.[rec.id] === rec && rec.state === 'uncertain') {
+            rec.state = 'consumed';
+            rec.turn_ended = Boolean(ev.turn_ended);
+            rec.fenced = !rec.turn_ended;
+            if (ev.transcript_path) rec.transcript_path = ev.transcript_path;
+            if (rec.turn_ended) delete rec.text;
+            rec.updated_at = new Date().toISOString();
+            await service.persistSessions();
+          }
+        }));
+        if (rec.turn_ended) return { mode: 'none', submit_id: null };
+        if (rec.state === 'consumed' && !rec.turn_ended) return { mode: 'delegated', submit_id: submitId };
+      }
+    } catch {}
+  }
+  return { mode: 'read-only', submit_id: submitId };
 }
 
 function archiveInputClosed(service, threadId) {
@@ -827,7 +893,12 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     }
     if (input.kind === 'follow_update') {
       if (!session.project_lead) throw Object.assign(new Error('follow_update is only supported for project leads'), { status: 403 });
-      if (session.follow_update_protocol !== 1) throw Object.assign(new Error('session does not support follow_update_protocol'), { status: 409 });
+      if (!Number.isInteger(session.follow_update_protocol) || session.follow_update_protocol < 1) {
+        throw Object.assign(new Error('session does not support follow_update_protocol'), { status: 409 });
+      }
+      if (input.follow_update_delegated === true && session.follow_update_protocol < 2) {
+        throw Object.assign(new Error('session does not support delegated follow_update_protocol v2'), { status: 409 });
+      }
     }
     const li = ensureLeadInputState(session);
     if (!li.enrolled) {
@@ -847,7 +918,8 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           existing.pane_generation !== input.pane_generation ||
           existing.account !== input.account ||
           existing.kind !== input.kind ||
-          existing.text_fingerprint !== fp) {
+          existing.text_fingerprint !== fp ||
+          (input.kind === 'follow_update' && Boolean(existing.follow_update_delegated) !== Boolean(input.follow_update_delegated))) {
         throw Object.assign(new Error('receipt identity mismatch'), { status: 409 });
       }
       if (existing.terminal_transferred || service.leadInputVerifying?.has(existing)) return formatReceipt(session, input.id, existing, defaultAcct);
@@ -883,6 +955,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       const rec = existing || {
         id: input.id,
         kind: input.kind,
+        ...(input.kind === 'follow_update' ? { follow_update_delegated: Boolean(input.follow_update_delegated) } : {}),
         initial_intent: input.intent,
         intent: input.intent,
         session_instance: input.session_instance,
@@ -1142,6 +1215,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     const rec = existing || {
       id: input.id,
       kind: input.kind,
+      ...(input.kind === 'follow_update' ? { follow_update_delegated: Boolean(input.follow_update_delegated) } : {}),
       initial_intent: input.intent,
       intent: input.intent,
       session_instance: input.session_instance,
@@ -2211,8 +2285,10 @@ module.exports = {
   isLeadInputEligible,
   isEnrolled,
   hasUnsettledLeadInput,
+  hasFollowInputProof,
   formatFollowUpdate,
   isFollowUpdateFenced,
+  followUpdateFenceMode,
   markLegacyPromptObserved,
   markLegacyPromptCleared,
   markLegacyClearAcknowledged,

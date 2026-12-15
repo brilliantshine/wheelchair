@@ -198,7 +198,7 @@ function reservationTimestamp(item) {
 function isReservationActive(item, source, now = Date.now()) {
   if (!item || item.status !== 'pending' || item.peer_log_recorded) return false;
   const { PAIR_WINDOW_MS } = require('./peer-log.js');
-  const since = Date.parse(source?.user_at) || 0;
+  const since = require('./assistant-actions.js').pairBudgetStart(source, item.thread);
   const cutoff = now - PAIR_WINDOW_MS;
   const at = reservationTimestamp(item);
   return Number.isFinite(at) && at > since && at > cutoff;
@@ -521,9 +521,7 @@ async function sendHandoff(hub, {
           const currentSource = await hub.thread(source.id);
           const state = pairLimitState(currentSource, op.thread);
           if (state.committedLimited && !state.paused) {
-            currentSource.peer_pauses ||= {};
-            currentSource.peer_pauses[op.thread] = new Date().toISOString();
-            await hub.save(currentSource);
+            await enforcePairLimit(hub, currentSource, op.thread);
           }
         }).catch(() => {});
       }

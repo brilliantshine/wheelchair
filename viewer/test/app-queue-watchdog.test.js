@@ -341,3 +341,20 @@ test('dismissing an idle notice does not hide the later ended notice', () => {
   assert.equal(stalledCards(thread).length, 2);
   assert.match(stalledCards(thread)[1].body, /ended with 1 message/);
 });
+
+test('a notice for an ended session dismissed by project-lead stays dismissed for that head', () => {
+  const { hub, thread, target, nowMs } = makeState();
+  target.live = false;
+  target.role = 'worker';
+  const check = minutes => checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + minutes * 60_000 });
+
+  check(0);
+  check(3);
+  assert.equal(stalledCards(thread).length, 1);
+  resolveCard(stalledCards(thread)[0], 'project-lead', 'Dismissed by project lead');
+  assert.equal(sessions.needsQueueRetry(thread), false);
+
+  for (let minutes = 4; minutes <= 15; minutes += 1) check(minutes);
+  assert.equal(stalledCards(thread).length, 1);
+  assert.equal(sessions.needsQueueRetry(thread), false);
+});

@@ -24,9 +24,14 @@ async function dispatch(hub, input) {
   }, include: (t) => !assistantHelpers.special(t) });
 }
 
+function pairBudgetStart(source, targetId) {
+  const delegation = source?.project_lead && require('./project-delegation.js').pairBudget(source, targetId);
+  return delegation?.resetAt ?? (Date.parse(source?.user_at) || 0);
+}
+
 function pairLimitState(source, targetId, { reservedCount = 0, now = Date.now() } = {}) {
   const { PAIR_LIMIT, PAIR_WINDOW_MS } = require('./peer-log.js');
-  const since = Date.parse(source?.user_at) || 0;
+  const since = pairBudgetStart(source, targetId);
   const cutoff = now - PAIR_WINDOW_MS;
   const count = (source?.peer_log || []).filter((entry) =>
     entry.direction === 'sent'
@@ -47,14 +52,25 @@ function pairLimitState(source, targetId, { reservedCount = 0, now = Date.now() 
 
 async function enforcePairLimit(hub, source, targetId, { reservedCount = 0, keepPending = false, now = Date.now() } = {}) {
   const state = pairLimitState(source, targetId, { reservedCount, now });
+  const delegation = source.project_lead && require('./project-delegation.js');
+  const active = delegation && delegation.activeDelegation(source, targetId);
+  const limitMessage = active
+    ? 'message limit reached: 20 messages within an hour; escalate to the user in project chat to continue or stop delegation'
+    : 'message limit reached: 20 messages within an hour';
   if (state.committedLimited) {
     source.peer_pauses ||= {};
     if (!state.paused) source.peer_pauses[targetId] = new Date(now).toISOString();
+    if (active && delegation.markLimitPaused(source, targetId, source.peer_pauses[targetId])) {
+      require('./project-follow.js').authorizeFollowWrite(source);
+    }
     await hub.save(source);
-    throw Object.assign(appError(422, 'message limit reached: 20 messages within an hour'), keepPending ? { keepPending: true } : {});
+    throw Object.assign(appError(422, limitMessage), keepPending ? { keepPending: true } : {});
   }
   if (state.reservedLimited) {
-    throw Object.assign(appError(422, 'message limit reached: 20 messages within an hour'), keepPending ? { keepPending: true } : {});
+    throw Object.assign(appError(422, limitMessage), keepPending ? { keepPending: true } : {});
+  }
+  if (active && delegation.clearLimitPaused(source, targetId)) {
+    require('./project-follow.js').authorizeFollowWrite(source);
   }
   return state;
 }
@@ -151,7 +167,15 @@ async function run(hub, input, policy) {
     if (policy.start) input = { ...input, ...policy.start };
     if (typeof input.message !== 'string' || !input.message.trim() || !input.machine || !input.project) throw appError(400, 'project, machine and message are required');
     try {
-      const thread = await hub.createThread({ project: input.project, machine: input.machine, message: `${marker} ${input.message}`, _assistant_title: input.title ?? input.message, _initial_lane: 'up_next' });
+      const thread = await hub.createThread({
+        project: input.project,
+        machine: input.machine,
+        message: `${marker} ${input.message}`,
+        _assistant_title: input.title ?? input.message,
+        _initial_lane: 'up_next',
+        ...(input.verification !== undefined ? { verification: input.verification } : {}),
+        ...(input.group !== undefined ? { group: input.group } : {}),
+      });
       return { ok: true, thread: thread.id, url: `/wheelchair/app/thread?id=${thread.id}` };
     } catch (error) {
       if (!error.savedThread) throw error;
@@ -162,6 +186,17 @@ async function run(hub, input, policy) {
   if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
   if (action === 'message') return hub.withThread(assistant.id, async () => {
     const source = await hub.thread(assistant.id);
+    if (source.project_lead && input.calling_session) {
+      const scope = require('./project-follow-delivery.js').followTurnScope(source, input.calling_session, input.follow_update_submit_id);
+      if (scope.fenced) {
+        if (scope.mode !== 'delegated') {
+          throw appError(403, 'follow update turns are read-only');
+        }
+        if (!scope.allowedTargets.has(input.thread)) {
+          throw appError(403, 'follow update turns may only act on the delegated thread');
+        }
+      }
+    }
     const reservedCount = attribution === 'project-lead' && !source.assistant
       ? require('./project-lead-handoffs.js').countPendingReservations(source, input.thread)
       : 0;
@@ -251,4 +286,4 @@ async function changeSetting(hub, input) {
   const [method, path, body = p => p] = routeTable[target];
   return { ok: true, result: (await routes.invokeSettings(hub, method, path(payload), body(payload))).body };
 }
-module.exports = { dispatch, run, pairLimitState, enforcePairLimit, recordPeerMessage };
+module.exports = { dispatch, run, pairBudgetStart, pairLimitState, enforcePairLimit, recordPeerMessage };

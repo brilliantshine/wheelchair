@@ -69,7 +69,7 @@ async function authenticateExtendedSource(hub, threads, input, machine) {
   if (hub.removingProjects?.has(settings.projectKey(canonical, source.project))) throw appError(409, 'This project is being removed');
   if (settings.isDisconnected(settingsValue, canonical, source.project)) throw appError(409, 'this project is disconnected');
   await projectLead.checkCurrent(hub, source);
-  if (require('./project-follow.js').isBoundUpdateSession(source, input.calling_session)) {
+  if (resolveFollowScope(source, input.calling_session, input.follow_update_submit_id).fenced) {
     throw appError(403, 'follow update turns are read-only');
   }
   return { source, registry, canonical };
@@ -219,6 +219,18 @@ async function projectPolicy(hub, source) {
     }
     if (!value || typeof value !== 'object') return value;
     if (['reach', 'permit'].includes(value.kind)) return { id: value.id, kind: value.kind, text: value.kind === 'reach' ? "a request to talk to another project's lead" : "a request to push to someone else's pull request" };
+    if (value.kind === 'private_secret') {
+      return {
+        id: value.id,
+        kind: 'private_secret',
+        state: value.state ?? value.data?.state ?? null,
+        answered: Boolean(value.answered),
+        label: 'Private credential needed (requires you)',
+      };
+    }
+    if (value.private_secret_notice) return undefined;
+    // A delivered notice comes back as a card bubble that names the tool.
+    if (value.type === 'human' && value.card && typeof value.text === 'string' && /^private secret supplied for /.test(value.text)) value = { ...value, text: 'private secret supplied' };
     if ((value.thread && containsOutside(value.thread)) || (value.thread_id && containsOutside(value.thread_id)) || (value.to && containsOutside(value.to)) || (value.text && containsOutside(value.text))) return undefined;
     const result = {};
     for (const [name, item] of Object.entries(value)) {
@@ -238,26 +250,148 @@ async function projectPolicy(hub, source) {
     },
     clean,
     cleanChat: (items) => clean(items),
-    waitingText: (n) => n.kind === 'reach' ? "a request to talk to another project's lead" : n.kind === 'permit' ? "a request to push to someone else's pull request" : null,
+    waitingText: (n) => n.kind === 'reach' ? "a request to talk to another project's lead" : n.kind === 'permit' ? "a request to push to someone else's pull request" : n.kind === 'private_secret' ? 'Private credential needed (requires you)' : null,
     start: { project: source.project, machine: source.machine },
     allowed,
   };
 }
 
+const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'follows', 'follow-history', 'delegations', 'board', 'memory']);
+const DELEGATED_TURN_TARGET_ACTIONS = new Set([
+  'message',
+  'press',
+  'dismiss',
+  'restart',
+  'retry-delivery',
+  'open-stub',
+  'edit-stub',
+  'verification',
+  'stop-delegation',
+]);
+
+function resolveFollowScope(thread, callingSession, submitId) {
+  const delivery = require('./project-follow-delivery.js');
+  if (typeof delivery?.followTurnScope === 'function') {
+    return delivery.followTurnScope(thread, callingSession, submitId);
+  }
+  if (require('./project-follow.js').isBoundUpdateSession(thread, callingSession)) {
+    return { fenced: true, mode: 'read-only', allowedTargets: new Set() };
+  }
+  return { fenced: false };
+}
+
+/**
+ * Reusable non-reentrant lock-ordered admission helper for target-bearing project-lead actions
+ * (used by press, restart, and T5's dismiss, open-stub, edit-stub, verification, retry-delivery).
+ *
+ * Acquires hub.withThread(source.id) once to re-verify live project-lead session and followTurnScope
+ * (so a concurrent Stop immediately revokes delegated authority).
+ * - When releaseBeforeDispatch is false (default): invokes fn(targetId, scope, current) inside the
+ *   hub.withThread(source.id) lock (strict destId -> targetId lock order when fn locks targetId).
+ * - When releaseBeforeDispatch is true (e.g. retry-delivery): runs fn(targetId, scope, current) inside
+ *   destId to perform target-lock admission and return a dispatch callback, then releases
+ *   withThread(source.id) before invoking that callback for slow network dispatch.
+ */
+async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = false } = {}) {
+  let postDispatch = null;
+  const result = await hub.withThread(source.id, async () => {
+    const current = await hub.thread(source.id);
+    if (!current?.project_lead || current.sessions.filter((s) => s.role === 'lead' && s.live).at(-1)?.name !== input.calling_session) {
+      throw appError(403, 'only a project lead may do that');
+    }
+    const scope = resolveFollowScope(current, input.calling_session, input.follow_update_submit_id);
+    if (scope.fenced) {
+      if (scope.mode !== 'delegated') {
+        throw appError(403, 'follow update turns are read-only');
+      }
+      if (!input.thread || !scope.allowedTargets.has(input.thread)) {
+        throw appError(403, 'follow update turns may only act on the delegated thread');
+      }
+    }
+    const out = await fn(input.thread, scope, current);
+    if (releaseBeforeDispatch && typeof out === 'function') {
+      postDispatch = out;
+      return undefined;
+    }
+    return out;
+  });
+  if (postDispatch) {
+    return postDispatch();
+  }
+  return result;
+}
+
 async function runAction(hub, input, source) {
   const policy = await projectPolicy(hub, source);
   const { allowed, clean } = policy;
-  const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'follows', 'follow-history', 'board']);
-  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (!READ_ONLY_ACTIONS.has(input.action)) {
-    const projectFollow = require('./project-follow.js');
     const current = await hub.threadSnapshot(source.id);
     if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
       throw appError(403, 'only a project lead may do that');
     }
-    if (projectFollow.isBoundUpdateSession(current, input.calling_session)) {
-      throw appError(403, 'follow update turns are read-only');
+    const scope = resolveFollowScope(current, input.calling_session, input.follow_update_submit_id);
+    if (scope.fenced) {
+      if (scope.mode !== 'delegated') {
+        throw appError(403, 'follow update turns are read-only');
+      }
+      if (input.action !== 'refresh') {
+        if (!DELEGATED_TURN_TARGET_ACTIONS.has(input.action) || !input.thread || !scope.allowedTargets.has(input.thread)) {
+          throw appError(403, 'follow update turns may only act on the delegated thread');
+        }
+      }
     }
+  }
+  if (['delegate', 'stop-delegation', 'delegations'].includes(input.action)) {
+    const projectDelegation = require('./project-delegation.js');
+    if (input.action === 'delegations') {
+      const listed = projectDelegation.list(source);
+      const delegations = await Promise.all(listed.map(async (d) => {
+        const src = await hub.threadSnapshot(d.thread_id).catch(() => null);
+        const title = src?.title ? ((await clean(src.title)) ?? '[redacted]') : undefined;
+        const label = (await clean(d.target_finish_label)) ?? '[redacted]';
+        const boundary = d.boundary_note ? ((await clean(d.boundary_note)) ?? '[redacted]') : null;
+        return {
+          ...d,
+          ...(title ? { thread_title: title } : {}),
+          target_finish_label: label,
+          boundary_note: boundary,
+        };
+      }));
+      return { ok: true, delegations };
+    }
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    if (input.action === 'delegate') {
+      return projectDelegation.delegate(hub, source.id, input.thread, {
+        target_finish: input.target_finish,
+        target_finish_label: input.target_finish_label,
+        boundary_note: input.boundary_note,
+        origin: 'chat',
+      });
+    }
+    const reason = input.reason ?? 'lead_stop';
+    if (!['lead_stop', 'finish_reached'].includes(reason)) {
+      throw appError(400, 'invalid stop reason');
+    }
+    return projectDelegation.stop(hub, source.id, input.thread, {
+      reason,
+      summary: input.summary,
+      authorize: async (dest, delegation) => {
+        if (!dest?.project_lead || dest.sessions.filter((s) => s.role === 'lead' && s.live).at(-1)?.name !== input.calling_session) {
+          throw appError(403, 'only a project lead may do that');
+        }
+        const scope = require('./project-follow-delivery.js').followTurnScope(dest, input.calling_session, input.follow_update_submit_id);
+        if (scope.fenced) {
+          if (scope.mode !== 'delegated') {
+            throw appError(403, 'follow update turns are read-only');
+          }
+          if (!scope.allowedTargets.has(input.thread) || !require('./project-delegation.js').activeDelegationFor(dest, input.thread, delegation?.delegation_id)) {
+            throw appError(403, 'follow update turns may only act on the delegated thread');
+          }
+        }
+      },
+    });
   }
   if (['follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) {
     const projectFollow = require('./project-follow.js');
@@ -321,7 +455,7 @@ async function runAction(hub, input, source) {
       group = boards.resolveGroup(await boards.getBoard(hub, scope), input.group)?.id;
       if (!group) throw appError(404, 'group not found');
     }
-    const thread = await hub.createThread({ ...scope, stub: true, _skip_auto_group: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}) });
+    const thread = await hub.createThread({ ...scope, stub: true, _skip_auto_group: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}), ...(input.verification !== undefined ? { verification: input.verification } : {}) });
     const url = `/wheelchair/app/thread?id=${thread.id}`;
     try { await boards.moveItems(hub, { ...scope, moves: [{ thread: thread.id, lane, ...(input.group !== undefined ? { group } : {}) }] }); }
     catch (err) { return { ok: false, error: err.message, thread: thread.id, url }; }
@@ -337,13 +471,103 @@ async function runAction(hub, input, source) {
       return { ok: true, ...(result.commits ? { commits: result.commits } : { commit: result.commit }) };
     } catch (error) { if (error.status === 422 && require('./multi-repo.js').isMultiRepoKey(source.project)) throw error; return { ok: false, error: error.message }; }
   }
+  if (input.action === 'dismiss') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    if (!input.card || typeof input.card !== 'string') throw appError(400, 'card is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, () => hub.withThread(input.thread, () => require('./threads.js').dismiss(hub, input.thread, input.card, { by: 'project-lead' })));
+  }
+  if (input.action === 'open-stub') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, async () => {
+      const existing = await hub.threadSnapshot(input.thread);
+      if (existing?.package_of) throw appError(409, 'the coordinator opens this part');
+      const result = await hub.openStub(input.thread, { start_now: Boolean(input.start_now) });
+      const thread = result?.waiting && result?.thread ? result.thread : result;
+      const waitingOnParent = Boolean(result?.waiting || (!thread.sessions?.length && thread.waiting_on_parent));
+      const status = waitingOnParent ? 'waiting' : (thread.sessions?.length ? 'open' : 'stub');
+      const title = thread.title ? ((await clean(thread.title)) ?? null) : null;
+      return {
+        id: thread.id,
+        title,
+        status,
+        waiting_on_parent: waitingOnParent,
+        url: `/wheelchair/app/thread?id=${thread.id}`,
+      };
+    });
+  }
+  if (input.action === 'edit-stub') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, async () => {
+      const result = await hub.updateStub(input.thread, {
+        title: input.title,
+        context: input.context ?? input.text,
+        ...(input.expected_title !== undefined ? { expected_title: input.expected_title } : {}),
+        ...(input.expected_text !== undefined ? { expected_text: input.expected_text } : {}),
+      });
+      if (result?.conflict) throw appError(409, result.error || 'this stub changed while you were editing it');
+      return { ok: true, ...result };
+    });
+  }
+  if (input.action === 'verification') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    if (input.level === undefined) throw appError(400, 'level is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, async () => ({
+      ok: true,
+      ...(await require('./threads.js').setVerification(hub, input.thread, input.level)),
+    }));
+  }
+  if (input.action === 'live-restart') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, async () => {
+      let expectedLead = typeof input.expected_lead === 'string' ? input.expected_lead.trim() : '';
+      if (!expectedLead) {
+        const target = await hub.thread(input.thread);
+        require('./handoff.js').refuseFrozen(hub, target);
+        if (target.archived) throw appError(409, 'this thread is archived');
+        const liveLead = require('./lead-recipient.js').currentLiveLead(target)
+          || (target.sessions || []).filter((s) => s.role === 'lead' && s.live).at(-1);
+        if (!liveLead) throw appError(409, 'that thread has no live lead');
+        expectedLead = liveLead.name;
+      }
+      const attemptId = input.attempt_id || require('node:crypto').randomUUID();
+      return { ok: true, ...(await hub.liveRestartLead(input.thread, { expected_lead: expectedLead, attempt_id: attemptId })) };
+    });
+  }
+  if (input.action === 'retry-delivery') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    const sessions = require('./sessions.js');
+    return admitTarget(hub, source, input, () => require('./retry-delivery.js').admitRetryDelivery(hub, input.thread, input.token, {
+      recoverReady: (...args) => sessions.retryRosterReadiness(hub, ...args),
+      submitHead: (...args) => sessions.retryOrdinaryHead(hub, ...args),
+    }), { releaseBeforeDispatch: true });
+  }
+  if (input.action === 'press') {
+    return admitTarget(hub, source, input, (_targetId, scope, current) => {
+      if (scope.fenced && scope.mode === 'delegated' && input.press_action === 'start-building') {
+        const delegation = require('./project-delegation.js').activeDelegation(current, input.thread);
+        if (delegation?.target_finish === 'plan_ready') {
+          throw appError(403, 'this handoff stops at the approved-plan gate; Start building needs the user');
+        }
+      }
+      return runPolicy(hub, input, policy);
+    });
+  }
+  if (input.action === 'restart') {
+    return admitTarget(hub, source, input, () => runPolicy(hub, input, policy));
+  }
   return runPolicy(hub, input, policy);
 }
 async function runPolicy(hub, input, policy) {
   policy.press = async (request) => {
     const target = await hub.thread(request.thread);
-    if (['sudo', 'command', 'reach', 'permit'].includes(target.cards.find(card => card.id === request.card)?.kind)) throw appError(403, 'that needs you');
+    if (['sudo', 'command', 'private_secret', 'reach', 'permit'].includes(target.cards.find(card => card.id === request.card)?.kind)) throw appError(403, 'that needs you');
   };
   return require('./assistant-actions.js').run(hub, input, policy);
 }
-module.exports = { dispatch, projectPolicy, runPolicy };
+module.exports = { dispatch, projectPolicy, runPolicy, admitTarget };

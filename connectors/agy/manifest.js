@@ -7,6 +7,7 @@ module.exports = {
   "displayName": "Antigravity",
   "typesRoleMessage": true,
   "singleAccount": true,
+  "readOnlyHelper": false,
   "capabilities": {
     "runtimeCompact": true,
     "usageProbe": true,

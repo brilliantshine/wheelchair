@@ -44,7 +44,7 @@ function inspectItem(item) {
   const bodyText = structured ? String(item.text || '') : parts?.text;
   const detail = {
     key,
-    visible: ['assistant', 'tool', 'peer', 'context'].includes(item.type) || (item.type === 'human' && (item.card || (structured ? Boolean(bodyText || (Array.isArray(item.attachments) && item.attachments.length)) : Boolean(parts.text || parts.files.length)))),
+    visible: ['assistant', 'tool', 'peer', 'context'].includes(item.type) || (item.type === 'notice' && item.kind === 'delegation_finished') || (item.type === 'human' && (item.card || (structured ? Boolean(bodyText || (Array.isArray(item.attachments) && item.attachments.length)) : Boolean(parts.text || parts.files.length)))),
     exposed: Boolean(bodyText && containsCredential(bodyText)),
   };
   if (Object.isFrozen(item)) itemDetails.set(item, detail);
@@ -73,7 +73,7 @@ class RevisionIndex {
     return revision;
   }
 }
-const shownItems = (result, cutoff) => result.items.filter((i) => since(i.at, cutoff) && !(i.type === 'notice' && i.id && i.thread));
+const shownItems = (result, cutoff) => result.items.filter((i) => since(i.at, cutoff) && !(i.type === 'notice' && i.id && i.thread && i.kind !== 'delegation_finished'));
 // The one place design replies are assembled, so the full (non-compact) chat and every compact page agree.
 function mockupReplyRows(result) {
   const cutoff = result.thread.imported?.at || null;

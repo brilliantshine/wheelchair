@@ -1050,3 +1050,100 @@ for (const hold of ['reconnect', 'handoff abort']) {
     assert.equal(delivery.pendingFacts(resumed).length, 1);
   });
 }
+
+test('(R1-2) unreconciled question delegated then reconcileSource keeps one ordinary record that survives Stop', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const source = await seedThread(c, { title: 'Reconcile Dedup Source' });
+  const leadId = await createProjectLead(c);
+  const hub = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  const projectDelegation = require('../app/project-delegation.js');
+
+  await projectFollow.follow(hub, leadId, source.id);
+  // Write a question to the source (which journals the fact) WITHOUT calling reconcileSource yet.
+  await hub.updateThread(source.id, (doc) => {
+    doc.cards.push({ id: 'q-unrec-1', kind: 'question', question: 'Ready to ship?', created_at: '2026-12-14T01:00:00.000Z' });
+  });
+
+  await projectDelegation.delegate(hub, leadId, source.id, { target_finish: 'pr_built' });
+  let dest = await hub.thread(leadId);
+  const beforeReconcile = Object.values(dest._project_follow_pending || {}).filter((e) => e.card_id === 'q-unrec-1');
+  assert.equal(beforeReconcile.length, 1);
+  const factId = beforeReconcile[0].fact_id;
+
+  await projectFollow.reconcileSource(hub, source.id);
+  dest = await hub.thread(leadId);
+  const afterReconcile = Object.values(dest._project_follow_pending || {}).filter((e) => e.fact_id === factId);
+  assert.equal(afterReconcile.length, 1);
+  assert.equal(afterReconcile[0].delegation_only, undefined);
+
+  await projectDelegation.stopFromUi(hub, leadId, source.id);
+  dest = await hub.thread(leadId);
+  const afterStop = Object.values(dest._project_follow_pending || {}).filter((e) => e.fact_id === factId);
+  assert.equal(afterStop.length, 1);
+  assert.equal(afterStop[0].status, 'pending');
+});
+
+test('(R1-4) obsolete broken check for older Done with same commit on different PR is ignored; current broken check still yields fact', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const oldDone = {
+    id: 'done-1',
+    kind: 'done',
+    head: 'abc1234',
+    pr_url: 'https://github.com/org/repo/pull/1',
+    created_at: '2026-12-14T01:00:00.000Z',
+  };
+  const oldBrokenCheck = {
+    id: 'check-old',
+    kind: 'check',
+    head: 'abc1234',
+    steps: [{ agent: 'broken', label: 'Lint failed' }],
+    created_at: '2026-12-14T01:01:00.000Z',
+  };
+  const newDone = {
+    id: 'done-2',
+    kind: 'done',
+    head: 'abc1234',
+    pr_url: 'https://github.com/org/repo/pull/2',
+    created_at: '2026-12-14T01:02:00.000Z',
+  };
+  const source = await seedThread(c, {
+    title: 'Obsolete Check Source',
+    cards: [oldDone, oldBrokenCheck, newDone],
+  });
+  const leadId = await createProjectLead(c);
+  const hub = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  const projectDelegation = require('../app/project-delegation.js');
+
+  // 1. Activation should NOT queue a check fact for oldBrokenCheck.
+  await projectDelegation.delegate(hub, leadId, source.id, { target_finish: 'merged_done' });
+  const dest = await hub.thread(leadId);
+  const checkPending = Object.values(dest._project_follow_pending || {}).filter((e) => e.card_id === 'check-old');
+  assert.equal(checkPending.length, 0);
+
+  // 2. deriveSourceFacts should NOT emit a check fact when oldBrokenCheck is evaluated against a newer Done.
+  const prevThread = structuredClone({ ...source, cards: [oldDone, newDone] });
+  const afterObsolete = structuredClone(source);
+  projectFollow.deriveSourceFacts(prevThread, afterObsolete);
+  assert.equal((afterObsolete._project_follow_journal?.facts || []).some((f) => f.card_id === 'check-old'), false);
+
+  // 3. computeFactOpenState must return false for a queued fact whose check has become obsolete.
+  const queuedOldFact = { card_id: 'check-old', card_kind: 'check', category: 'decision' };
+  assert.equal(projectFollow.computeFactOpenState(queuedOldFact, source), false);
+
+  // 4. A current broken check after newDone still yields the fact and computes open: true.
+  const currentBrokenCheck = {
+    id: 'check-new',
+    kind: 'check',
+    head: 'abc1234',
+    steps: [{ agent: 'broken', label: 'Test failed' }],
+    created_at: '2026-12-14T01:03:00.000Z',
+  };
+  const withCurrentCheck = structuredClone({ ...source, cards: [oldDone, oldBrokenCheck, newDone, currentBrokenCheck] });
+  projectFollow.deriveSourceFacts(structuredClone(source), withCurrentCheck);
+  assert.equal((withCurrentCheck._project_follow_journal?.facts || []).some((f) => f.card_id === 'check-new'), true);
+  assert.equal(projectFollow.computeFactOpenState({ card_id: 'check-new', card_kind: 'check', category: 'decision' }, withCurrentCheck), true);
+});

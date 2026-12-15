@@ -1262,6 +1262,34 @@ test('concurrent text-only send respects active file reservation, at most 20 acc
   }
 });
 
+test('file reservations and text sends share the active delegation budget', async () => {
+  const now = Date.now();
+  const previous = new Date(now - 20_000).toISOString();
+  const reset = new Date(now - 10_000).toISOString();
+  const recent = new Date(now - 5_000).toISOString();
+  const hub = createTestHub();
+  const source = seedProjectLead(hub, { extra: {
+    user_at: new Date(now - 30_000).toISOString(),
+    _project_delegations: { 'ord-1': { status: 'active', activated_at: reset } },
+    peer_log: [
+      { at: previous, direction: 'sent', thread: 'ord-1' },
+      ...Array.from({ length: PAIR_LIMIT - 1 }, () => ({ at: recent, direction: 'sent', thread: 'ord-1' })),
+    ],
+    project_lead_handoffs: [
+      { status: 'pending', thread: 'ord-1', reserved_at: previous },
+      { status: 'pending', thread: 'ord-1', reserved_at: recent },
+    ],
+  } });
+  const { countPendingReservations } = require('../app/project-lead-handoffs.js');
+  const { pairLimitState } = require('../app/assistant-actions.js');
+  const reservedCount = countPendingReservations(source, 'ord-1', { now });
+  assert.equal(reservedCount, 1);
+  const budget = pairLimitState(source, 'ord-1', { now, reservedCount });
+  assert.equal(budget.count, PAIR_LIMIT - 1);
+  assert.equal(budget.committedLimited, false);
+  assert.equal(budget.reservedLimited, true);
+});
+
 test('expired and pre-window pending reservations observe current limit on replay and final admission without invalidating accepted replay', async () => {
   // 1. Expired (> 1h) pending reservation cannot bypass full window, stays pending, and succeeds once window clears.
   {

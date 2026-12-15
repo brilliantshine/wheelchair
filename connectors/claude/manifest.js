@@ -7,6 +7,7 @@ module.exports = {
   "displayName": "Claude Code",
   "typesRoleMessage": false,
   "singleAccount": false,
+  "readOnlyHelper": true,
   "capabilities": {
     "runtimeCompact": false,
     "usageProbe": true,

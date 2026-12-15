@@ -16,6 +16,31 @@
   // Notice identities are shared by the full assistant thread and its popup.
   window.WCNotices = {
     isSourceNotice(item) { return item.type === 'notice' && typeof item.id === 'string' && !!item.id && typeof item.thread === 'string' && !!item.thread; },
+    isFinished(item) { return Boolean(item && item.type === 'notice' && item.kind === 'delegation_finished'); },
+    finishedRow(item, cls) {
+      const row = document.createElement('div');
+      row.className = (cls ? cls + ' ' : '') + 'delegation-notice';
+      if (item.id) row.dataset.noticeId = item.id;
+      const top = document.createElement('div');
+      top.className = 'delegation-notice-head';
+      const dateObj = new Date(item.at);
+      const stamp = Number.isNaN(dateObj.getTime()) ? '' : dateObj.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      if (stamp) top.append(document.createTextNode(stamp + ' · '));
+      top.append(document.createTextNode('Finished: '));
+      const link = document.createElement(/^[a-z0-9][a-z0-9-]*$/.test(item.thread || '') ? 'a' : 'span');
+      link.textContent = item.title || 'Untitled thread';
+      if (link.tagName === 'A') link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.thread);
+      top.append(link);
+      if (item.target_finish_label) top.append(document.createTextNode(' — ' + item.target_finish_label));
+      row.append(top);
+      if (item.summary) {
+        const summary = document.createElement('div');
+        summary.className = 'delegation-notice-summary';
+        summary.textContent = item.summary;
+        row.append(summary);
+      }
+      return row;
+    },
     seen(thread) { try { const value = JSON.parse(localStorage.getItem('wc-seen-notices:' + thread) || '[]'); return new Set(Array.isArray(value) ? value : []); } catch (e) { return new Set(); } },
     unread(thread, items) { const seen = this.seen(thread); return (items || []).some(i => this.isSourceNotice(i) && !seen.has(i.id)); },
     mark(thread, root, top, bottom) {

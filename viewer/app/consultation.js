@@ -102,6 +102,10 @@ async function stillNewest(hub, request, value) {
 }
 async function reply(hub, input, machine) {
   const { source } = await caller(hub, input, machine, 'project_lead');
+  const fullSource = await hub.thread(source.id);
+  if (require('./project-follow-delivery.js').followTurnScope(fullSource, input.calling_session, input.follow_update_submit_id).fenced) {
+    throw appError(403, 'follow update turns cannot settle consultations');
+  }
   if (typeof input.text !== 'string' || !input.text.trim()) throw appError(400, 'text is required');
   return hub.state.withSettingsLock(async () => {
     const request = hub.consultations.get(input.request_id);

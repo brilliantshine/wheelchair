@@ -8,6 +8,7 @@ module.exports = {
   "displayName": "Codex",
   "typesRoleMessage": true,
   "singleAccount": false,
+  "readOnlyHelper": true,
   "capabilities": {
     "runtimeCompact": false,
     "usageProbe": true,
