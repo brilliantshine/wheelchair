@@ -61,6 +61,56 @@ function getSchedule(dest, id) { return dest?._project_schedules?.[id] || null; 
 function getRun(dest, id) { return dest?._project_schedule_runs?.[id] || null; }
 function unsettledRun(dest) { return Object.values(dest?._project_schedule_runs || {}).find(r => r.state !== 'settled') || null; }
 function dueSchedules(dest, nowMs) { return Object.values(dest?._project_schedules || {}).filter(s => s.status === 'active' && s.next_at && Date.parse(s.next_at) <= nowMs).sort((a, b) => a.next_at.localeCompare(b.next_at)); }
+function hasDueWork(dest, nowMs) { return !unsettledRun(dest) && dueSchedules(dest, nowMs).length > 0; }
+function reserveInPlace(dest, { submitId, session, nowMs }) {
+  if (!hasDueWork(dest, nowMs)) return null;
+  const schedule = dueSchedules(dest, nowMs)[0];
+  let missed = 0, cursor = schedule.next_at;
+  while (schedule.days && cursor) {
+    const next = nextAt(schedule, Date.parse(cursor));
+    if (!next || Date.parse(next) > nowMs) break;
+    missed++; cursor = next;
+  }
+  const run = { run_id: randomUUID(), schedule_id: schedule.schedule_id, due_at: schedule.next_at,
+    submit_id: submitId, session, state: 'sending', reserved_at: new Date(nowMs).toISOString(),
+    sent_at: null, late: nowMs - Date.parse(schedule.next_at) >= 300000, missed,
+    quiet: false, must_report: false, cancelled_at: null, title: schedule.title,
+    instruction: schedule.instruction, threads: structuredClone(schedule.threads || []), outcome: null, settled_at: null };
+  dest._project_schedule_runs ||= {}; dest._project_schedule_runs[run.run_id] = run;
+  return run;
+}
+function moveOn(dest, run, nowIso) {
+  const schedule = getSchedule(dest, run.schedule_id);
+  if (schedule?.next_at === run.due_at) schedule.next_at = schedule.days ? nextAt(schedule, Date.parse(nowIso)) : null;
+}
+function acceptedInPlace(dest, runId, nowIso) {
+  const run = getRun(dest, runId);
+  if (!run || run.state !== 'sending') return false;
+  run.state = 'running'; run.sent_at = nowIso; moveOn(dest, run, nowIso); return true;
+}
+function unsentInPlace(dest, runId) {
+  const run = getRun(dest, runId);
+  if (!run || run.state !== 'sending') return false;
+  delete dest._project_schedule_runs[runId]; return true;
+}
+function settleInPlace(dest, runId, outcome, nowIso) {
+  const run = getRun(dest, runId);
+  if (!run || run.state === 'settled') return false;
+  if (outcome === 'unconfirmed') moveOn(dest, run, nowIso);
+  run.state = 'settled'; run.outcome = run.cancelled_at && outcome !== 'unconfirmed' ? 'cancelled' : outcome; run.settled_at = nowIso;
+  const schedule = getSchedule(dest, run.schedule_id);
+  if (schedule?.status === 'active' && schedule.next_at === null) {
+    schedule.status = 'finished'; schedule.updated_at = nowIso;
+  }
+  pruneInPlace(dest, Date.parse(nowIso)); return true;
+}
+async function tick(hub) {
+  const delivery = require('./project-follow-delivery.js');
+  for (const thread of await require('./thread-work.js').snapshotsFor(hub, 'project_schedule')) {
+    if (hasDueWork(thread, hub.now()) || unsettledRun(thread)) delivery.schedule(hub, thread.id);
+  }
+  await delivery.whenIdle(hub);
+}
 function markStoppedInPlace(dest, threadId, nowIso) {
   let changed = false;
   for (const s of Object.values(dest?._project_schedules || {})) if (s.status === 'active') for (const t of s.threads || []) if (t.thread_id === threadId && !t.stopped_at) { t.stopped_at = nowIso; changed = true; }
@@ -187,4 +237,4 @@ async function cancel(hub, destId, id, { handoffs: ids = [], authorize } = {}) {
     follow.authorizeFollowWrite(dest); await hub.save(dest); result = { ok: true, already_cancelled: false, stopped_handoffs: active };
   }); return result;
 }
-module.exports = { hubZone, nextAt, localLabel, create, change, cancel, list, rowState, markStoppedInPlace, clearStoppedInPlace, cancelAllInPlace, pruneInPlace, getSchedule, getRun, unsettledRun, dueSchedules };
+module.exports = { hubZone, nextAt, localLabel, create, change, cancel, list, rowState, markStoppedInPlace, clearStoppedInPlace, cancelAllInPlace, pruneInPlace, getSchedule, getRun, unsettledRun, dueSchedules, hasDueWork, reserveInPlace, acceptedInPlace, unsentInPlace, settleInPlace, tick };

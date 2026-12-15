@@ -1723,6 +1723,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     const retrying = Boolean(next.submit_id);
     let followUpdateDelegated = false;
     let delegatedTargets = [];
+    let scheduleRunId = null;
     if (isFollowUpdate) {
       const reserved = await require('./project-follow-delivery.js').reserveForDelivery(hub, thread, target, next);
       if (!reserved.ok) {
@@ -1732,6 +1733,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       submitted = reserved.submitted;
       followUpdateDelegated = Boolean(reserved.follow_update_delegated);
       delegatedTargets = Array.isArray(reserved.delegated_targets) ? reserved.delegated_targets : [];
+      scheduleRunId = reserved.schedule_run_id;
     } else {
       next.submit_id ||= crypto.randomUUID();
       const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
@@ -1750,7 +1752,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       initial_intent: submitIntent,
       intent: submitIntent,
       ...(isFollowUpdate
-        ? (followUpdateDelegated ? { follow_update_delegated: true, delegated_targets: delegatedTargets } : {})
+        ? (followUpdateDelegated ? { follow_update_delegated: true, delegated_targets: delegatedTargets, ...(scheduleRunId ? { schedule_run_id: scheduleRunId } : {}) } : {})
         : { follow_show: followThrough.publication(thread, target, next, { midTurn: sendNowMode }), follow_mid_turn: sendNowMode }),
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
@@ -2566,6 +2568,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   const unmarked = submitted;
   let followUpdateDelegated = Boolean(savedPayload?.follow_update_delegated);
   let delegatedTargets = Array.isArray(savedPayload?.delegated_targets) ? savedPayload.delegated_targets : [];
+  let scheduleRunId = savedPayload?.schedule_run_id;
   if (priorDelivery) {
     submitted = priorDelivery.payload;
     deliveredStyleVersion = priorDelivery.style_version;
@@ -2578,6 +2581,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     submitted = reserved.submitted;
     followUpdateDelegated = Boolean(reserved.follow_update_delegated);
     delegatedTargets = Array.isArray(reserved.delegated_targets) ? reserved.delegated_targets : [];
+    scheduleRunId = reserved.schedule_run_id;
   } else if (!savedPayload && next.submit_id) {
     submitted = followThrough.publish(thread, target, next, followRecord, submitted, { show });
   }
@@ -2604,7 +2608,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       account: target.account ?? null,
       kind: next.source,
       intent: (midTurn || next.send_now_priority) ? 'send_now' : 'ordinary',
-      ...(isFollowUpdate && followUpdateDelegated ? { follow_update_delegated: true, delegated_targets: delegatedTargets } : {}),
+      ...(isFollowUpdate && followUpdateDelegated ? { follow_update_delegated: true, delegated_targets: delegatedTargets, ...(scheduleRunId ? { schedule_run_id: scheduleRunId } : {}) } : {}),
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
@@ -3822,6 +3826,10 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const followEndReason = type === 'turn-failed' ? 'failed'
     : type === 'limit-hit' || downgradeHandled || target.recovery || (limit && !staleOrMismatchedLimit) ? 'limit'
       : payload.interrupted ? 'stopped' : null;
+  if (appliedTurnEnd && eventSubmitId) {
+    const entry = (target.queue || []).find(item => item.submit_id === eventSubmitId && item.schedule_run_id);
+    if (entry) { entry._follow_update_ended = true; entry._follow_update_end_reason = followEndReason; }
+  }
   if (!wasInitializing && target.role === 'lead' && !endedRestartIdentity && appliedTurnEnd) {
     const reason = followEndReason;
     if (reason) followThrough.interrupt(thread, target, reason);
@@ -3875,6 +3883,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       );
       if (matchesExactEvent) {
         target._follow_update_turn.state = 'ended';
+        target._follow_update_turn.end_reason = followEndReason;
+        require('./project-follow-delivery.js').settleScheduleTurn(thread, target._follow_update_turn, new Date(hub.now()).toISOString());
       }
     }
   }
