@@ -63,7 +63,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. Other waiting messages can resume in order after Typing ends, once the terminal is ready and its composer is positively empty.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1467-1476`, `viewer/app/sessions.js:1526-1569`, `viewer/app/sessions.js:1691-1714`, `viewer/app/sessions.js:3096-3157`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3196-3209`, `machine/lib/lead-input.js:413-417`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1467-1476`, `viewer/app/sessions.js:1526-1569`, `viewer/app/sessions.js:1691-1714`, `viewer/app/sessions.js:3097-3158`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3196-3209`, `machine/lib/lead-input.js:413-417`
 
 ### What does the queue delivery status mean?
 
@@ -79,7 +79,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:3196-3209`, `viewer/app/sessions.js:3047-3062`, `viewer/app/sessions.js:3067`, `viewer/pages/thread.js:3393`, `viewer/pages/thread.js:3396-3398`, `viewer/pages/thread.js:3403`, `viewer/pages/thread.js:3405`, `viewer/pages/thread.js:6650-6662`, `viewer/pages/thread.js:6849-6863`, `viewer/pages/assistant-popup.js:1231`, `viewer/pages/assistant-popup.js:1233`, `viewer/pages/thread.js:3476`, `viewer/pages/assistant-popup.js:1320`, `viewer/pages/thread.js:3200`, `viewer/pages/assistant-popup.js:922`
+Source: `viewer/pages/thread.js:3196-3209`, `viewer/app/sessions.js:3048-3063`, `viewer/app/sessions.js:3068`, `viewer/pages/thread.js:3393`, `viewer/pages/thread.js:3396-3398`, `viewer/pages/thread.js:3403`, `viewer/pages/thread.js:3405`, `viewer/pages/thread.js:6650-6662`, `viewer/pages/thread.js:6849-6863`, `viewer/pages/assistant-popup.js:1231`, `viewer/pages/assistant-popup.js:1233`, `viewer/pages/thread.js:3476`, `viewer/pages/assistant-popup.js:1320`, `viewer/pages/thread.js:3200`, `viewer/pages/assistant-popup.js:922`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -95,7 +95,7 @@ For other holds, respond to a prompt or clear or send unfinished text that belon
 
 Separately, a queue watchdog posts **Queued messages are stalled** when a queued message waits with nothing moving it: after about 3 minutes if the agent is idle or its session ended (leads keep their existing ended-session card), or after about 30 minutes if the agent is busy with no new transcript activity (healthy long turns making progress are not flagged). Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. If you dismiss it for an ended session, it stays dismissed for that message; a new one appears only if a different message becomes first in that session's queue.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3332`, `machine/service.js:3364`, `viewer/app/sessions.js:3320-3321`, `viewer/app/delivery-checks.js:70`, `viewer/app/delivery-checks.js:161-173`, `viewer/app/delivery-checks.js:182-185`, `viewer/app/delivery-checks.js:188-190`, `viewer/app/sessions.js:1505-1506`, `viewer/app/sessions.js:1545`, `viewer/app/sessions.js:1558`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3332`, `machine/service.js:3364`, `viewer/app/sessions.js:3321-3322`, `viewer/app/delivery-checks.js:70`, `viewer/app/delivery-checks.js:161-173`, `viewer/app/delivery-checks.js:182-185`, `viewer/app/delivery-checks.js:188-190`, `viewer/app/sessions.js:1505-1506`, `viewer/app/sessions.js:1545`, `viewer/app/sessions.js:1558`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
 
 ### What if an agent may have missed a message?
 
