@@ -1,6 +1,6 @@
 ---
 slug: project-lead-attachments
-status: implementing
+status: verifying
 created: 2026-12-13
 ---
 
@@ -361,3 +361,4 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Independent verification attempt 8 on 71d43b942 passed C1, the approved Spec commands and prior full-run browser rechecks. One verifier’s installed Pi editor probe reproduced the delivered transcript gap after T21 and T22/T23. The sub-lead independently reproduced both failures on the same commit. Left the build in verification on the finishing rule requiring a lead decision before a third remediation. See REMEDIATION-8.md.
 
 - 2026-12-14 — Build resumed by a new sub-lead on 3bfca97ef after Collin chose Revise the plan on card 8bc7e234-285e-4f48-8470-a6f2f36b3bef. T1–T23 stay done: each has a recorded acceptance and a merged branch, and no worker is live. T24 is the only open work. The probe scratch directory from attempt 8 no longer exists, so T24 rebuilds the reproduction in the checked-in tests.
+- 2026-12-14 — Kept status at verifying while T24 runs. The machine accepts a new task for this build during verification only, and T24 is the repair from verification attempt 8. Its worker lane is Heavy GPT as the revised plan names.
