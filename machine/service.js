@@ -4807,7 +4807,13 @@ class MachineService {
           }
           if (attempt < (this.submitMaxRetries ?? 2)) {
             if (!allowStarting && this.typing.isActive(session)) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
-            if (verdict === 'pending-enter' || verdict === 'dropped') await stageWrite(verdict === 'dropped');
+            try {
+              if (verdict === 'pending-enter' || verdict === 'dropped') await stageWrite(verdict === 'dropped');
+            } catch (error) {
+              // The turn can start just after a 'dropped' verdict. Nothing was re-pasted, so
+              // check the first paste again rather than leave it looking unsent.
+              if (verdict !== 'dropped' || error.reason !== 'not_ready' || error.detail !== 'working') throw error;
+            }
             return null;
           }
           if (allowStarting && verdict === 'pending-enter') this.pendingPastes.set(name, text);
