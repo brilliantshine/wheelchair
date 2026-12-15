@@ -299,6 +299,17 @@ before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcom
 with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
 a round's reports for a reopened plan.
 
+### Round 1 — 2026-12-15
+
+**Lanes:** pending.
+
+**Input:** `0b15d5de2`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
