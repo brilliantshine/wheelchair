@@ -1,0 +1,214 @@
+# Replace tmux for agent sessions
+
+**Implementation plan · 15 December 2026 · Baseline `f78ec313b`**
+
+This is a standalone engineering plan. It has no Wheelchair thread, stage status or implied review approval. The checklist below tracks work on the redesign. Nothing in this document authorizes changes to a running installation.
+
+[Scope](#decisions-and-scope) · [Provider findings](#provider-behavior-to-preserve-and-verify) · [Delivery](#delivery-contract) · [Runtime](#runtime-design) · [Build checklist](#build-order-and-exit-criteria) · [Verification](#verification-and-completion-record)
+
+## What success looks like
+
+Send a thought to a working lead, then immediately send a correction. Both messages appear in order. The lead can act on the correction during its current work where the CLI supports it. If it has to wait, the chat says why. A broken session on the same machine cannot stall that exchange.
+
+After a service restart, the same lead continues wherever possible. If delivery is uncertain, Wheelchair shows which message needs attention and avoids silently sending it twice. The user can inspect the agent and regain control.
+
+## Decisions and scope
+
+| Settled decision | Consequence for the build |
+|---|---|
+| Retire tmux for agent sessions across all five CLIs and all roles. | Existing sessions may finish on their original transport. Remove agent TUI driving after migration. No permanent fallback or transport preference. |
+| **Leave account login and management untouched.** | Keep interactive login terminals, tmux, account setup, sign-in recovery, configuration and credentials exactly as they work today. Keep installer support for login. Agent cleanup must never target a login session. |
+| Use each installed CLI and its own authentication. | Preserve the selected account, provider, model, effort and permission settings. Pi continues to use the configured OpenRouter account. Never extract credentials or route one provider's subscription through another. |
+| The hub owns message ordering. Direct conversation with a lead takes priority. | Save input immediately. Send eligible corrections during work by default. Explicitly queued messages, worker reports and automation wait for their appropriate boundary. |
+| Providers report execution state. Sessions run independently. | Each agent has an isolated owner for its CLI connection. A control request, message receipt, turn ending and task success are different facts. |
+
+**Scope rule.** Include a change only if it implements a decision above, preserves an existing behavior affected by the migration, or proves a phase complete. Record unrelated findings separately. If an exception is genuinely required, record the failed scenario, smallest proposed change and affected exit test here before expanding scope.
+
+Keep the existing hub, workflow, thread and role rules, cards, project policy, worktrees, chat history and machine trust boundaries. Exclude a general UI refresh, new providers, a database migration, a rewrite of planning or review, new model routing, and a general terminal emulator. Limit stabilization work to measured failures that affect this delivery path. No deletion of live spool files, old histories or unresolved receipts as a shortcut.
+
+**Separate follow-up.** [Personal assistant emergency repair](../assistant-recovery/proposal.md) covers owner-directed repairs when Wheelchair itself fails. Keep recovery possible without a working hub, machine service or session runner. Do not expand routine assistant permissions as part of this migration.
+
+## Evidence behind the design
+
+The experiments below describe observed behavior on the baseline. Repeat them when CLI versions change. Tests used synthetic content. The relay experiment exchanged markers through a harness. Real Wheelchair card delivery and sustained load still need verification.
+
+- The [composer](../../../viewer/pages/thread.js) waits for the message response before adding the pending bubble and keeps its sending guard through a chat poll. The [route](../../../viewer/app/routes.js) saves under the thread lock, then awaits the first delivery pass. [Send now](../../../viewer/app/hub.js) can hold the thread lock through a machine call.
+- With a real isolated hub and one fake machine submit held for one second, the ordinary response took 1,060 ms. Send now took 1,028 ms and the next same-thread request returned at 1,031 ms. Returning after save in an experimental wrapper took 3 ms. There was one machine write and one remaining queued thought. This measured HTTP handling, excluding browser rendering and model time.
+- One Antigravity startup had a genuine Stop event and over 2,300 idle observations while its receipt remained pending. The machine repeatedly rewrote a 2.2 MB registry. Repeated screen teardown failures were independent of CLI transport. The historical memory peak alone does not establish a heap leak.
+- All five CLIs completed two authenticated turns and recalled a marker after process restart. Codex and Antigravity also recovered a marker after a mid-response crash. These tests do not establish recovery of every tool side effect.
+
+### Provider behavior to preserve and verify
+
+| CLI tested | Native interface | Direct follow-up and completion |
+|---|---|---|
+| Codex 0.178.0 | App Server | Use `turn/start`, then `turn/steer` with the expected turn ID. Two inputs shared one turn. A correction prevented the next test read. Wait for the started event before interrupting. Inspect completion status, including interruption and failure. |
+| Claude Code 2.1.348 | Bidirectional stream JSON | Send a user event with a UUID. The correction prevented a second tool call, but a text-only answer finished first. Correlate echoed input and results. Echo can be late. Do not assume one result per input or durable deduplication by UUID. |
+| Pi 1.10.0 | RPC | Use steering for direct input and distinguish started, queued and handled dispositions. The test skipped the next tool call. Track individual replies and wait for `agent_settled` before automatic work. A handled input may start no run. |
+| Antigravity 1.5.31 | ACP | Overlapping prompts produced an early `end_turn` followed by further tool activity. The correction did not prevent the second read in either test. Keep ordinary follow-ups in the hub until the active request settles unless the adapter can prove correlation and safe overlap. Preserve explicit cancellation. Reapply and verify model and effort on resume. |
+| Kimi Code 2.10.1 | ACP | Queue while busy. An explicit `turn.agent_busy` rejected the second request. Retrying after completion succeeded. Handle cancellation separately. Verify selected model through available native evidence. |
+
+The tested versions are a starting point. Record versions and capabilities on launch. Require a passing contract test for each supported combination. An unknown or incompatible CLI should show an actionable error and preserve queued input. Do not silently change models, accounts, permissions or transports.
+
+## Delivery contract
+
+### What the user sees
+
+| Action | Expected result |
+|---|---|
+| Send | Save immediately and steer a working lead where supported. Otherwise show the specific reason for waiting. No extra Send now click. |
+| Queue | Save for the next eligible turn even if steering is available. |
+| Stop | Request cancellation of the intended turn. Show pending until confirmed. Preserve unsent input and prevent automatic continuation from undoing the stop. |
+| Stop and send | Save the replacement, cancel the intended turn and submit only after the old work is confirmed settled. On uncertainty show the hold. Never imply previously executed actions were undone. |
+
+Use the existing composer and chat. Show **Saving** locally, **Saved** after hub persistence, **Waiting** with a reason when blocked, **Accepted** only on evidence from the provider, and **Delivery uncertain** when the outcome cannot be proved. An accepted steering request does not promise the next tool call will stop. Do not cancel automatically to simulate steering.
+
+Keep draft recovery, attachment upload progress, credential checks, take-back and message history. Allow take-back only before any possibly effective dispatch or after confirmed non-delivery. Preserve intentional duplicate text, even after reload. When a chat poll fails after a save, report refresh trouble and keep the receipt.
+
+### How a message moves
+
+The browser assigns a stable message ID before posting and reuses it for retries. The hub validates and saves the message under the thread lock. A successful save returns the existing 202 receipt and frees the composer immediately. A background task selects and reserves eligible work. The hub releases its lock for machine I/O and checks the reservation again on return. An explicit rejection can wait for a readiness change. An ambiguous result requires reconciliation.
+
+```mermaid
+flowchart TD
+  A[Send a thought] --> B[Save it once in the thread queue]
+  B --> C[Return the receipt and free the composer]
+  B --> D{Can this input go now?}
+  D -->|Held| E[Show why it is waiting]
+  E -->|Condition changes| D
+  D -->|Yes| F[Reserve the message and release the lock]
+  F --> G[Start or steer through the native CLI]
+  G --> H{What did the provider confirm?}
+  H -->|Accepted| I[Record acceptance and follow the turn]
+  H -->|Busy and rejected| E
+  H -->|Unknown| J[Check the original session and history]
+  J -->|Accepted| I
+  J -->|Proven unsent| D
+  J -->|Still unclear| K[Show the unresolved message]
+```
+
+1. **Save once.** Scope the client ID to the thread and sender. Compare the original text, attachment identities and intent. A matching retry returns the original receipt even after dispatch or take-back. Reject conflicting reuse. Persist enough information through history compaction. Older clients without IDs retain server-generated IDs.
+2. **Choose eligible work.** Resolve the current lead, required context and holds first. Preserve order among immediate user inputs. An explicit next-turn item retains its position among next-turn items while a later immediate correction may steer now. Automatic continuation never overtakes human input. Permission, archive, succession, account change and uncertain earlier submissions retain their existing protections.
+3. **Reserve before I/O.** Persist message ID, submit ID, intent, exact rendered input or immutable reference, style version, machine, session instance, launch generation and expected turn. Serialize dispatch decisions per session. Do not hold a thread or session lock across remote waits or model execution. A prompt awaiting completion must leave the control channel available for steering, permission replies and cancellation.
+4. **Apply evidence.** Reload the reservation under lock. Match its identity before updating queue, history or turn ownership. Keep one acceptance per submit ID and one completion owner per turn, even with multiple messages. Merge later transcript rows using native identity or proven coordinates. Never deduplicate by text alone. Persist early completions until their matching acceptance is known.
+5. **Retry deliberately.** An explicit refusal before effect permits a new attempt. A steering race that conclusively missed the target can become ordinary next-turn delivery. A timeout, disconnect or missing transcript does not establish refusal. Query the original runner and native history. If ambiguity remains, stop automatic retries, explain the evidence and offer explicit recovery with duplicate risk disclosed. Unrelated sessions continue.
+
+## Runtime design
+
+The following implementation choices are proposed defaults. Change them if a phase test exposes a better way to meet the same requirement. Keep the decisions above intact.
+
+| Owner | Responsibilities and first places to inspect |
+|---|---|
+| Hub | [Routes](../../../viewer/app/routes.js), [sessions](../../../viewer/app/sessions.js) and [lead input](../../../viewer/app/lead-input.js) retain queue policy, receipt reconciliation, sent history, active turns, restart and succession. Reuse ordinary split dispatch for steering with equivalent identity checks. |
+| Machine service | [service.js](../../../machine/service.js) keeps authenticated routes, worktrees, git, tool setup, session tokens, launch and stop authority. Locate runners and relay durable events. Separate high-frequency session changes from the global registry. |
+| Session runner | A proposed small process per agent owns the native CLI pipes, request correlation, cancellation, permission requests, output limits and a per-session journal. It remains reachable across machine-service restarts. It never chooses the next thread message. |
+| Connector | Extend the [connector contract](../../../connectors/contract.js) with native capabilities and provider-specific implementations. Keep CLI names and wire formats inside [connectors](../../../connectors/README.md). Preserve existing provider IDs and hub transcript readers. |
+
+### Minimal interface and persistence
+
+- Add a versioned native runtime capability to machine discovery. Store transport and protocol version per launch. Use the existing machine API authority and durable event spool. Run the runner behind a private local connection restricted to the machine service. No new public listener.
+- Implement start, resume, inspect, submit, steer, interrupt, answer permission, read receipt, replay events and stop. Unsupported actions return explicit refusals. Bind controls to the intended instance, generation and turn or permission request. Reject stale commands even if the session name has been reused.
+- Before any possible CLI write, record its submit ID and immutable payload digest. Repeated calls with the same ID and digest return the known outcome or uncertainty without another write. Reject conflicting payloads. Store provider conversation, request and turn IDs when available. Use local sequence numbers where the provider has no matching identifier.
+- Separate process state (running, stopped, unknown), input outcome (pending, accepted, refused, uncertain), and work state (idle, active, blocked, cancelling, settled). Record success, failure or interruption independently of whether the requested task was accomplished. Never infer idle solely from a quiet stream or a single request ending.
+- Number durable events per instance and generation. Acknowledge after durable receipt, replay gaps, deduplicate repeats, and compact only after acknowledgement and recovery needs are satisfied. Keep unresolved attempts across rotation. Bound output buffers, coalesce display updates and apply backpressure. On disk failure, stop admitting new work and surface the reason. Never discard a permission request or completion to save space.
+- Keep transcripts for chat, tools, reports and recovery. Read incrementally with file identity, offset and incomplete-record handling. Keep Stop hooks only for independent features that still need them. A missing hook cannot veto a confirmed native completion. Suppress duplicate legacy events for native launches.
+
+### Lifecycle and access
+
+**Service restart.** Persist the runner location and verified launch identity. The runner retains the CLI streams while the machine restarts. Reconnect, replay from the acknowledged sequence and settle open attempts before dispatch. A PID alone proves neither identity nor ownership. Support Linux and macOS service lifecycles. If the runner itself dies, verify the old process tree is gone before resuming the same provider conversation. Never grant a token to an unverified recovered process.
+
+**Stop and archive.** Replace assumptions based on `liveTmux()` with an exact-instance liveness check. An unreachable runner is unknown. Fence new launches and writes before stopping, include in-flight launches, confirm process exit and preserve unsettled evidence before releasing worktrees. Apply this to [archive](../../../machine/lib/archive-confirmed.js), handoff, comparison workers, verifier recovery, invisible screens, Windows bridge and temporary cleanup. During migration check both transports.
+
+**Permissions and tools.** Preserve account selection, role prompts, project trust, sandboxing, tool allowlists, MCP, Windows integration and the current [agent command channel](../../../viewer/app/wc.js). Pass the scoped session token only to the correct agent. Never expose the machine secret. Bind each permission reply to one live request. Preserve pending prompts across reconnect or report them as unresolved. Never broaden permissions to make a provider pass.
+
+**Inspection and takeover.** Show the current provider, version, last meaningful event, waiting reason, outstanding messages and redacted activity independently of chat rendering. Pause automated input before handing control to a supported native client. Confirm exclusive ownership before rejoining, reconcile manual changes and resume queueing. Where simultaneous access is unavailable, offer a controlled stop and native resume only when tested. Otherwise explain the limitation. Codex displayed the recovered conversation in its TUI. Antigravity reached a trust prompt. Neither establishes universal live attachment.
+
+**Large context.** Start with a proposed 16 KiB threshold for rendered restart and succession context, including style trailers and both initialization and queued delivery. Write the full context atomically on the agent's machine in a private, per-attempt file accessible under the existing sandbox. Send a short header, reference, length and digest. Verify access and require evidence of context consumption before freeing held user messages. For the first implementation, have the replacement lead acknowledge a handoff ID and a random marker stored only at the end of the file through its authenticated agent channel. Bind the acknowledgement to the expected instance and attempt. This tests access to the tail. Validate semantic continuity separately with a task that depends on earlier content. If the acknowledgement is missing, fail visibly and preserve the queue. Retain the file through recovery, then clean it up. Keep internal payloads out of chat and avoid duplicate prompt bodies in hooks, receipts and spool events. Preserve user-authored attachments and text.
+
+A 202 KB inline Antigravity test lost the last marker despite normal completion. A 210 KB file test recovered three markers with a permitted targeted read. That proves access to those markers only. The build must separately verify the actual handoff, including information near the end.
+
+**Resource limits.** Give each runner a bounded queue for events awaiting disk, a bounded parser and a limit on retained diagnostics. Choose the limits against the phase 1 fixtures, document them in the machine API, and test both sides of each limit. Keep control messages responsive during output floods. Wake on evidence changes and use capped backoff for transient failures. Keep at most one reconciliation pass per session active.
+
+## Build order and exit criteria
+
+Work in order. Keep each phase independently testable. Mark it complete only with a commit, checks and observed results. If an exit check fails, fix that phase or keep its rollout disabled. Do not use unrelated refactors to unblock a later phase.
+
+### 1. Stabilize and measure
+
+- [ ] Extend the [durable delivery fixture](../../../viewer/test/app-durable-lead-delivery.test.js) using its held-submit helper. Hold ordinary and mid-turn submission separately for one second, issue a second message and time a same-thread lock acquisition. Capture time to save, return the receipt, enter provider dispatch, accept, act on a correction and settle. Record lock waits, event-loop delay, child launches, registry writes, queue age and per-process memory. Keep prompt contents out of metrics.
+- [ ] Reuse any already-landed fixes from the separate `agy-machine-stopgaps` effort. Check repeated archive teardown, zombie non-leads, overlapping timer passes, unchanged idle counters, full transcript reads and duplicate Stop payloads. Limit fixes to reproduced cases. Stop rechecking unchanged terminal records. Never treat a failed listing as proof of death.
+- [ ] **Exit:** A pending receipt with unchanged evidence produces no repeated registry rewrite. A dead non-lead stops generating idle events. A completed screen cleanup stays complete. A stuck fixture leaves an unrelated session responsive. Preserve the baseline for comparison.
+
+### 2. Make sending independent of delivery
+
+- [ ] Implement stable IDs, durable 202 responses, prompt composer release and background dispatch. Cover thread chat, assistant and project lead, including attachments, failed startup and held restart queues. Extend the existing Send now path to release locks around admission and dispatch before making it automatic for capable native leads.
+- [ ] Track background jobs through shutdown and resume saved queues after a crash between save and wake. Keep existing TUI delivery behavior for old sessions. Test old clients and a dropped HTTP response.
+- [ ] **Exit:** With submission held behind a test barrier, two saves, both HTTP responses and a same-thread event finish before release. After release, verify one dispatch per intended message in order. Reload, retry and take-back do not create duplicates. The composer remains usable during a stalled chat refresh.
+
+### 3. Introduce the session runner and prove recovery
+
+- [ ] Define the common connector surface, transport discovery, identity, liveness and event schema. Implement a deterministic fake CLI and runner before using paid calls. Retain the existing terminal implementation only for old launches during migration. Exclude native sessions from terminal polling and lost-pane recovery from day one.
+- [ ] Exercise service restart with live pipes, runner crash before and after write, duplicate and reordered events, version mismatch, malformed or oversized output, disk exhaustion, delayed shutdown, permission prompts and archive racing launch.
+- [ ] **Exit:** One verified owner can write per session. No injected failure silently loses an acknowledged message or causes an automatic duplicate. A stale generation cannot affect a replacement. Unknown liveness blocks destructive cleanup. Both transports can coexist on one machine without interfering with login.
+
+### 4. Prove a complete Codex thread
+
+- [ ] Enable native execution only for a new opt-in Codex lead on a scratch project. Keep existing workers during this test. Use the real hub, machine, agent commands and browser. Exercise two rapid thoughts, a correction during a tool call, explicit Queue, Stop, Stop and send, late acceptance and a permission decision.
+- [ ] Have the lead launch a worker, receive its report, ask another thread a question, accept a card answer and survive machine restart. Verify chat history after reload, manual takeover and return, context handoff, account limit handling and archive.
+- [ ] **Exit:** The real thread completes with matching receipts, visible history and no agent pane for the native lead. Compare against the delayed-machine baseline. No direct injection into the hub's saved state counts as an end-to-end pass.
+
+### 5. Cover every provider and role
+
+- [ ] Add Claude and Pi steering, Kimi busy handling, then Antigravity request tracking and file-based handoff. Share ACP framing where useful. Keep each provider's completion and permission rules independent. Run the same tests on every provider, including Codex.
+- [ ] Extend through the supported role combinations for leads, assistant, project lead, sub-leads, workers, reviewers, verifiers and helpers. Inventory asides, consultations, comparison runs, recovery and one-shot commands. Preserve already-native one-shot paths where they meet the contract. Record unsupported combinations explicitly.
+- [ ] **Exit:** Each supported provider passes consecutive input, repeated identical text, active follow-up, cancellation, fresh-process recall, disconnect, permission, context, tool access, reporter identity, model selection and archive tests. Verify actual card and cross-thread delivery, remote machine paths and role restrictions. Unsupported steering queues visibly. No missing capability silently weakens access controls.
+
+### 6. Roll out, drain and remove
+
+- [ ] Upgrade compatible machines before enabling new native launches. Persist the selected transport. Expand from the scratch cohort to new sessions by provider and role. Keep older live sessions pinned until normal exit or deliberate handoff. Report counts by transport, incompatible machines, unresolved attempts and remaining dependencies.
+- [ ] Run the load and failure checks below. Before removal, confirm zero agent sessions still need the terminal path on upgraded machines, account for disconnected machines, and preserve old history and receipt readers. Require a compatible machine version for new native launches after cutover.
+- [ ] Delete agent-only pane scraping, paste and Enter handling, terminal typing, idle heuristics, readiness loops, overlay dismissal, agent tmux launch and legacy dispatch. Remove temporary rollout flags and obsolete fixtures. Audit each remaining tmux call for login or an unrelated existing use. Keep the login terminal and its tests unchanged.
+- [ ] **Exit:** A clean installation runs the supported agent matrix with no agent tmux session. Existing login, sign-in recovery and account controls work normally. The same checks pass after upgrading an installation with historical TUI threads. Update affected routers, API docs, connector documentation, user guide and index with the behavior changes.
+
+### Rollback and stop conditions
+
+During rollout, stop expanding on duplicate or missing input, unverified launch ownership, lost approvals, broken agent permissions, failed archive, login regressions or sustained latency growth. Disable native launches for the affected cohort. Leave running sessions on their recorded transport. Preserve journals and receipts, reconcile ambiguous attempts and drain before replacing a session. Never replay an entire queue into a different provider.
+
+Before legacy removal, exercise a rollback with both transports present. After removal, restore only a known compatible release that can read the stored state, or fix forward with affected launches paused. Keep migration readers until the last unresolved record can be recovered. Do not downgrade across incompatible state or resurrect terminal driving as a permanent fallback.
+
+## Verification and completion record
+
+Use isolated fixtures by default. Keep live quota-consuming tests separate, with synthetic data, scoped permissions, a fixed turn budget and disposable projects. Record CLI versions, OS, role matrix, failures and measurements for each rollout cohort. The external experiments are evidence, not build dependencies. Land reproducible fixtures in the repository.
+
+| Failure or workload | Required observation |
+|---|---|
+| Ten concurrent agents, one hung, a large transcript and a 200 KB restart | Healthy agents continue. Report median and p95 save, dispatch and acceptance times separately. No global queue stall, runaway timer overlap or repeated full-history scan. |
+| One-second machine barrier across 100 ordinary and mid-turn sends | As an initial local target, p95 saved receipt under 250 ms excluding upload time. No receipt depends on releasing the barrier. Measure browser guard release separately. |
+| Thirty-minute mixed load followed by ten minutes idle | Track runner and service RSS separately from filesystem cache. Report growth, event-loop delay and writes per idle minute. No accumulating retry backlog, zombie processes, orphaned contexts or writes for unchanged observations. |
+| Crash at every transition from save through completion | One visible message per ID, no unsafe retry, and eventual settlement or an actionable uncertainty state. Dropped, repeated and stale events cannot start another turn. |
+| Login open while agents start, stop, restart and archive | Login terminal remains usable and keeps its original account and session identity. No agent runner takes ownership of it. |
+
+The timings and workload sizes are proposed engineering targets. Establish a reproducible baseline before tuning. If a target changes, record why and keep the original results for comparison.
+
+Start with these existing checks from the repository root. Add new runtime and browser cases to the relevant suites and test picker as each phase lands. Keep the supervised wrappers and isolated server fixtures. Update focused commands when obsolete tests are retired.
+
+```bash
+bash machine/test/run.sh machine/test/lead-delivery-integration.test.js machine/test/connectors-contract.test.js
+npm --prefix viewer test -- test/app-durable-lead-delivery.test.js
+npm --prefix viewer test -- test/app-live-restart.test.js
+npm --prefix viewer test -- test/app-archive-confirmed.test.js
+npm --prefix viewer run test:browser -- test/app-send-now.spec.js
+bash install/test/run.sh
+```
+
+Use the repository's [verification instructions](../../../AGENTS.md#verification) for full coverage and platform checks. Confirm Linux, macOS and relevant Windows bridge behavior before retiring the original paths. Keep the evidence for each phase alongside this plan or link its test report here.
+
+| Phase | Commit or change | Evidence and remaining limits |
+|---|---|---|
+| 1 · Baseline and stabilization | Pending | |
+| 2 · Responsive send | Pending | |
+| 3 · Runner and recovery | Pending | |
+| 4 · Codex thread | Pending | |
+| 5 · Provider and role coverage | Pending | |
+| 6 · Cutover and removal | Pending | |
+
+**Done means** all six exits are met, the supported agent matrix runs without tmux, the user can follow up promptly and recover uncertain work, and account login still works through its original interactive terminal.
