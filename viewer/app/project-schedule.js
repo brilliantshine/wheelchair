@@ -86,7 +86,10 @@ function moveOn(dest, run, nowIso) {
 function acceptedInPlace(dest, runId, nowIso) {
   const run = getRun(dest, runId);
   if (!run || run.state !== 'sending') return false;
-  run.state = 'running'; run.sent_at = nowIso; moveOn(dest, run, nowIso); return true;
+  run.state = 'running'; run.sent_at = nowIso;
+  const schedule = getSchedule(dest, run.schedule_id);
+  if (schedule) delete schedule._start_retry;
+  moveOn(dest, run, nowIso); return true;
 }
 function unsentInPlace(dest, runId) {
   const run = getRun(dest, runId);
@@ -138,21 +141,22 @@ async function handoffs(hub, dest, id) {
   return Promise.all(Object.values(dest._project_delegations || {}).filter(d => d.status === 'active' && d.schedule_id === id).map(async d => ({ delegation_id: d.delegation_id, thread_id: d.thread_id, title: (await hub.threadSnapshot(d.thread_id).catch(() => null))?.title || 'Untitled thread' })));
 }
 async function rowState(hub, dest, schedule) {
-  const startError = schedule._start_retry?.message || null;
+  const lead = [...(dest.sessions || [])].reverse().find(s => s.role === 'lead' && s.live);
+  const startError = lead ? null : schedule._start_retry?.message || null;
   if (Object.values(dest._project_schedule_runs || {}).some(r => r.schedule_id === schedule.schedule_id && r.state !== 'settled')) return { state: 'running', waiting: null, start_error: startError };
   if (!schedule.next_at || Date.parse(schedule.next_at) > hub.now()) return { state: 'scheduled', waiting: null, start_error: null };
   let waiting;
-  if (typeof hub.state?.settings === 'function' && !await projectLead.isOn(hub)) waiting = 'Project leads are off.';
+  if (!await projectLead.isOn(hub)) waiting = 'Project leads are off.';
+  else if (await projectLead.guard(hub, dest, { save: false }).then(() => false, () => true)) waiting = 'This project lead is no longer available.';
   else if (dest.stop_pending) waiting = 'Waiting for the project lead to stop.';
   else if (require('./project-follow-recovery.js').hasActiveRecovery(hub, dest)) waiting = 'Waiting for project lead recovery.';
   else if (require('./project-follow-recovery.js').hasUncertainFollowUpdate(dest)) waiting = 'Waiting for an unclear update to be resolved.';
   else {
-    const lead = [...(dest.sessions || [])].reverse().find(s => s.role === 'lead' && s.live);
-    if (!lead) waiting = startError ? 'Waiting to retry starting the project lead.' : 'Waiting for the project lead to start.';
-    else if (Number(lead.follow_update_protocol) < 2) waiting = 'Restart the project lead to run scheduled work.';
+    if (!lead || ['pending', 'starting', 'waiting'].includes(lead.status)) waiting = startError ? 'Waiting to retry starting the project lead.' : 'Waiting for the project lead to start.';
+    else if (!(Number(lead.follow_update_protocol) >= 2)) waiting = 'Restart the project lead to run scheduled work.';
     else if (dest._follow_update_delivery?.paused?.reason === 'incompatible_machine' || (dest._follow_update_delivery?.machine_protocol != null && Number(dest._follow_update_delivery.machine_protocol) < 2)) waiting = 'Update the machine to run scheduled work.';
     else if ((lead.queue || dest.queues?.[lead.name] || []).length) waiting = 'Waiting for queued messages.';
-    else if (lead.limited_until && Date.parse(lead.limited_until) > Date.now()) waiting = 'Waiting for the usage limit to lift.';
+    else if (lead.limited_until && Date.parse(lead.limited_until) > hub.now()) waiting = 'Waiting for the usage limit to lift.';
     else if (lead.prompt_hold || lead.permission_open || lead.needs_open) waiting = 'Waiting for the open prompt.';
     else if (!lead.turn_ended || lead._follow_update_turn?.state === 'active') waiting = 'Waiting for the project lead to finish.';
     else waiting = 'Waiting to run.';

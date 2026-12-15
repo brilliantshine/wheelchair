@@ -393,7 +393,9 @@ async function startLead(hub, current, prompt = null) {
     if (prompt && started.status !== 'waiting') await hub.deliver(current, started.name);
     lead = started;
   } else {
-    lead = await require('./threads.js').restartLead(hub, current.id, undefined, { silent: true });
+    lead = lead.unanswered_start
+      ? await sessions.resumeUnanswered(hub, current, lead)
+      : await require('./threads.js').restartLead(hub, current.id, undefined, { silent: true });
     if (prompt) {
       const updated = await hub.thread(current.id);
       await hub.enqueue(updated, lead.name, prompt, 'app', false, { autoGroup: true, deliver: lead.status !== 'waiting' });

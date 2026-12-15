@@ -5324,6 +5324,7 @@ module.exports = {
   verificationOpen,
   verificationOmit,
   startSession,
+  resumeUnanswered,
   stopManagedSession,
   exactStopped,
   confirmOriginalStopped,

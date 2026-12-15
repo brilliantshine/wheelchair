@@ -174,9 +174,10 @@ function formatUpdateText(submitId, items, options = {}) {
 }
 
 function formatScheduleText(run, thread) {
+  const zone = projectSchedule.getSchedule(thread, run.schedule_id)?.zone || projectSchedule.hubZone();
   const lines = [`${MARKER_PREFIX}${run.submit_id}]`, '[wc:from app]',
     'Scheduled work: your reply will be visible to Collin.',
-    `Title: ${run.title}`, `Due: ${projectSchedule.localLabel(run.due_at, run.zone || projectSchedule.getSchedule(thread, run.schedule_id)?.zone || 'UTC')} (${run.zone || projectSchedule.getSchedule(thread, run.schedule_id)?.zone || 'UTC'})`,
+    `Title: ${run.title}`, `Due: ${projectSchedule.localLabel(run.due_at, zone)} (${zone})`,
     ...(run.late ? ['This run is late.'] : []),
     ...(run.missed ? [`Missed repeats: ${run.missed}`] : []),
     `Instruction from Collin: ${run.instruction}`];
@@ -1171,6 +1172,12 @@ async function runSchedule(hub, threadId) {
       changed = true;
       closedActiveTurn = true;
     }
+    if (currentLive) {
+      for (const schedule of Object.values(thread._project_schedules || {})) {
+        if (schedule._start_retry) { delete schedule._start_retry; changed = true; }
+      }
+      if (changed) getFollowModule(hub)?.authorizeFollowWrite(thread);
+    }
     if (changed) await hub.save(thread);
 
     if (isRecoveryActive(hub, thread)) {
@@ -1192,7 +1199,7 @@ async function runSchedule(hub, threadId) {
     const due = projectSchedule.hasDueWork(thread, now);
 
     if (!liveLead) {
-      if (leads.some(s => s.unanswered_start || (['pending', 'starting', 'waiting'].includes(s.status) && (s.live || s.pending_start)))) return;
+      if (leads.some(s => !s.unanswered_start && ['pending', 'starting', 'waiting'].includes(s.status))) return;
       // Existing follow recovery owns an unexpected exit with pending updates.
       if (pending.length && leads.length && leads.at(-1).status === 'ended' && !leads.at(-1).follow_update_recovery_attempted) {
         needsUnexpectedRecovery = true;

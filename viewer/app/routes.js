@@ -957,7 +957,10 @@ async function handleSettings(hub, request, response, url, bits, body) {
     let assistantError;
     if (value.project_leads !== beforeProjectLeads) {
       await projectLead.change(hub, value.project_leads === 'on');
-      if (value.project_leads === 'on') await require('./project-schedule.js').tick(hub);
+      if (value.project_leads === 'on' && !hub.closed) {
+        const work = Promise.resolve(hub.schedulePromise).catch(() => {}).then(() => { if (!hub.closed) return require('./project-schedule.js').tick(hub); }).catch(() => {}).finally(() => { if (hub.schedulePromise === work) hub.schedulePromise = null; });
+        hub.schedulePromise = work;
+      }
     }
     if (value.assistant !== beforeAssistant) {
       try { await require('./assistant.js').change(hub, value.assistant === 'on'); }
