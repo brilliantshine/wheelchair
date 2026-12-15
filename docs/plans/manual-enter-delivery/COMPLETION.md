@@ -2,7 +2,12 @@
 slug: manual-enter-delivery
 date: 2026-12-14
 implemented-by: "standard (gemini / gemini-4-hydrogen: T1–T6), sub-lead (claude / claude-opus-5-5, gemini / gemini-4-neon: integration, Decision 15, T7)"
-verified-by: []
+verified-by:
+  - round: 1
+    commit: 48f36c75cfa6be888a6480ab0eb4ee57be6ac0ed
+    lane: "gemini / gemini-4-neon (claude fallback)"
+    checks: "claude / gemini"
+    verdict: FAIL
 ---
 
 # Completion Report — Stop agents waiting on manual Enter
@@ -27,7 +32,7 @@ verified-by: []
 - **Codex narrow scrolled composer arrows**: During the live S9 run on hearth, Codex at `30x20` drew a right-margin `↑` scroll indicator on the top composer line (`› C0253BF5                   ↑`), which initially triggered `foreign_text` in `contradicts()`. Updated `inspectCodexComposer` (`connectors/codex/managed-turn.js:121-139`) to strip trailing `[ \t]+[↑↓]$` on scrolled multi-line composers and mark `truncated: true`, with a unit test in `machine/test/connector-s4-observe.test.js:127-147`.
 - **Antigravity narrow scrolled composer indicator**: During the live S9 run on hearth, Antigravity at `30x20` drew `> ↑ 3 more lines` inside the top of its scrolled box, which initially triggered `foreign_text`. Updated `extractInputBox` (`connectors/agy/machine.js:22-26`) to strip leading/trailing `[↑↓] N more line(s)` lines, with a unit test in `machine/test/connector-s4-observe.test.js:149-170`.
 - **Kimi `[paste #N ...]` chip**: During the live S9 run on hearth, Kimi rendered `[paste #1 +18 lines]` (without `d`). Updated `connectors/kimi/machine.js:192` and `machine/lib/own-paste.js:126,129` to accept `pasted?`, with a unit test in `machine/test/connector-s4-observe.test.js:172-187`.
-- **Browser typing takeover during in-flight `pasteLanded`**: During the live S9 run on hearth, `typing.acquire` queued behind `withSessionLock` held across `pasteLanded` (150 ms), so Enter could fire before `acquire` marked `r.owner`. Updated `machine/lib/terminal-typing.js:25,116-127,210-220` to track valid pending `acquire` requests in `pendingAcquires` so `isActive(s)` returns `true` immediately and in-flight pastes withhold Enter as `held_takeover`.
+- **Browser typing takeover during in-flight `pasteLanded`**: During the live S9 run on hearth, `typing.acquire` queued behind `withSessionLock` held across `pasteLanded` (150 ms), so Enter could fire before `acquire` marked `r.owner`. Updated `machine/lib/terminal-typing.js` to track valid pending `acquire` requests in `pendingAcquires` and expose `hasPendingAcquire(s)`, checked alongside `isActive(s)` in `messageStartController` (`machine/service.js`) and post-paste takeover checks (`machine/lib/lead-input.js`) so in-flight pastes withhold Enter as `held_takeover` while `isActive(s)` stays `false` until `acquire` holds `r.owner`.
 
 ## Routers
 
@@ -78,4 +83,13 @@ Full live run on hearth (`wheelchair-delivery-1797294797291.md`, commit `edf44b9
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1 (after verification attempt 1 at `48f36c75c`)
+
+Attempt 1 failed on two gaps (`docs/plans/manual-enter-delivery/REMEDIATION-1.md`):
+
+1. **GAP 1 (S7 `service.test.js:324`)**: `pendingAcquires` had made `typing.isActive(session)` return `true` while `acquire` was queued behind `withSessionLock`, breaking `manual Typing transfers the exact managed-turn write while verification waits`.
+   - **Fix (`R1-1`, worker commit `4ca1947b7`)**: Reverted `isActive(s)` in `machine/lib/terminal-typing.js` to `Boolean(r.owner)`, added `hasPendingAcquire(s)`, and checked `isActive(s) || hasPendingAcquire?.(s)` in `machine/service.js` (`messageStartController` `isTakeoverLive`) and `machine/lib/lead-input.js` post-paste takeover checks.
+   - **Validation on merged HEAD**: `bash machine/test/run.sh machine/test/service.test.js machine/test/service-own-paste.test.js` (`257/257 pass`, exit 0); `bash machine/test/run.sh machine/test/lead-terminal.test.js machine/test/lead-input-s3.test.js` (`48/48 pass`, exit 0).
+2. **GAP 2 (S5/S2 idle user draft before paste)**: `machine/lib/message-start.js` dropped `settled.detail === 'not_empty'` to `reason: 'not_ready'`, causing `viewer/app/sessions.js` `blockedInitial` to skip `prompt_hold` (`draft`) and never post the `prompt_stuck` card.
+   - **Fix (`R1-2`, worker commit `3fa919091`)**: In `machine/lib/message-start.js` `guard`, return `reason: 'draft_not_empty'` when `!res.ok && res.detail === 'not_empty' && !res.observation?.working`, keeping `not_ready` for busy panes. Updated existing machine assertions and added focused tests in `machine/test/message-start-own-paste.test.js` (test 17) and `viewer/test/app-message-start-recovery.test.js` (test L).
+   - **Validation on merged HEAD**: `bash machine/test/run.sh machine/test/message-start-core.test.js machine/test/message-start.test.js machine/test/message-start-evidence.test.js machine/test/message-start-own-paste.test.js` (`65/65 pass`, exit 0); `npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-message-start-recovery.test.js` (`35/35 pass`, exit 0).
