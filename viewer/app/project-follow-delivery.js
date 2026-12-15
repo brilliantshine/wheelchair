@@ -156,12 +156,15 @@ function formatUpdateText(submitId, items, options = {}) {
   if (options?.delegated && options.delegation) {
     const del = options.delegation;
     const finishLabel = sanitizeLine(del.target_finish_label, 'Delegated goal');
+    const finishKind = sanitizeLine(del.target_finish, '');
+    const finishDesc = finishKind ? `${finishLabel} [${finishKind}]` : finishLabel;
     const boundary = del.boundary_note ? sanitizeLine(del.boundary_note, '') : '';
     const header = [
       `${MARKER_PREFIX}${submitId}]`,
       '[wc:from app]',
-      `Delegated thread update (delegation ${del.delegation_id} on ${del.thread_id}; target finish: ${finishLabel}):`,
+      `Delegated thread update (delegation ${del.delegation_id} on ${del.thread_id}; target finish: ${finishDesc}):`,
       ...(boundary ? [`Boundary: ${boundary}`] : []),
+      ...(finishKind === 'plan_ready' ? ['Stop at the approval gate: do not press Start building; finish with stop-delegation.'] : []),
       `Scoped rules: you may act only on the delegated thread (${del.thread_id}) using message, press, dismiss, restart, retry-delivery, open-stub, edit-stub, verification, stop-delegation, targetless refresh, or question/needs/resolve/retract cards. Plain reply text is hidden from the user; finish via stop-delegation --reason finish_reached --summary "<text>".`,
     ];
     return `${header.join('\n')}\n${lines.join('\n')}`;

@@ -129,18 +129,29 @@ function isFinishSatisfied(source, planStatus, target_finish) {
   return false;
 }
 
-function publicDelegationRow(d, source = null, dest = null) {
-  if (!d) return null;
-  let limitPausedAt = null;
-  if (d.limit_paused_at && d.status === 'active') {
-    if (dest) {
-      const budget = pairBudget(dest, d.thread_id);
-      const pausedMs = Date.parse(d.limit_paused_at) || 0;
-      limitPausedAt = budget && pausedMs > budget.resetAt ? d.limit_paused_at : null;
-    } else {
-      limitPausedAt = d.limit_paused_at;
+function effectiveLimitPausedAt(dest, d) {
+  if (!d || d.status !== 'active' || !d.limit_paused_at) return null;
+  if (!dest) return d.limit_paused_at;
+  const budget = pairBudget(dest, d.thread_id);
+  const pausedMs = Date.parse(d.limit_paused_at) || 0;
+  return budget && pausedMs > budget.resetAt ? d.limit_paused_at : null;
+}
+
+function reconcileLimitPauses(dest) {
+  if (!dest?.project_lead || !dest._project_delegations || typeof dest._project_delegations !== 'object') return false;
+  let changed = false;
+  for (const d of Object.values(dest._project_delegations)) {
+    if (d && d.status === 'active' && d.limit_paused_at != null && effectiveLimitPausedAt(dest, d) === null) {
+      d.limit_paused_at = null;
+      changed = true;
     }
   }
+  return changed;
+}
+
+function publicDelegationRow(d, source = null, dest = null) {
+  if (!d) return null;
+  const limitPausedAt = effectiveLimitPausedAt(dest, d);
   return {
     delegation_id: d.delegation_id,
     thread_id: d.thread_id,
@@ -486,10 +497,13 @@ async function publicForTarget(hub, targetId) {
   return null;
 }
 
-async function cacheKeyForTarget(hub, targetId) {
-  const info = await publicForTarget(hub, targetId);
+function cacheKeyOf(info) {
   if (!info) return '';
   return `${info.delegation_id}|${info.updated_at || info.activated_at || ''}|${info.status}`;
+}
+
+async function cacheKeyForTarget(hub, targetId) {
+  return cacheKeyOf(await publicForTarget(hub, targetId));
 }
 
 function pairBudget(dest, targetId) {
@@ -531,8 +545,11 @@ module.exports = {
   activeDelegation,
   onFollowRetired,
   publicForTarget,
+  cacheKeyOf,
   cacheKeyForTarget,
   pairBudget,
+  effectiveLimitPausedAt,
+  reconcileLimitPauses,
   markLimitPaused,
   clearLimitPaused,
 };

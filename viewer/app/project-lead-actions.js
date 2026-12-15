@@ -473,7 +473,18 @@ async function runAction(hub, input, source) {
       submitHead: (...args) => sessions.retryOrdinaryHead(hub, ...args),
     }), { releaseBeforeDispatch: true });
   }
-  if (['press', 'restart'].includes(input.action)) {
+  if (input.action === 'press') {
+    return admitTarget(hub, source, input, (_targetId, scope, current) => {
+      if (scope.fenced && scope.mode === 'delegated' && input.press_action === 'start-building') {
+        const delegation = require('./project-delegation.js').activeDelegation(current, input.thread);
+        if (delegation?.target_finish === 'plan_ready') {
+          throw appError(403, 'this handoff stops at the approved-plan gate; Start building needs the user');
+        }
+      }
+      return runPolicy(hub, input, policy);
+    });
+  }
+  if (input.action === 'restart') {
     return admitTarget(hub, source, input, () => runPolicy(hub, input, policy));
   }
   return runPolicy(hub, input, policy);

@@ -1670,4 +1670,187 @@ test.describe('fence and delegated turn enforcement', () => {
     rows = projectDelegation.list(dest);
     assert.equal(rows[0].limit_paused_at, null);
   });
+
+  test('16. (R4-2) plan_ready delegated update turn refuses press start-building with 403; pr_built and user-started turns admit it', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, {
+      title: 'Approval Gate Source',
+      cards: [{
+        id: 'app-1',
+        kind: 'approval',
+        summary: 'Ready to build',
+        ready: { ok: false, reasons: ['plan check'] },
+        created_at: '2026-12-14T01:00:00.000Z',
+      }],
+    });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const del1 = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'plan_ready' });
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-r4-2');
+      doc.sessions[0]._follow_update_turn = {
+        submit_id: 'sub-r4-2',
+        protocol: 'enrolled',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: src.id, delegation_id: del1.delegation.delegation_id }],
+        state: 'active',
+        at: '2026-12-14T01:00:00.000Z',
+      };
+    });
+
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'press',
+        thread: src.id,
+        card: 'app-1',
+        press_action: 'start-building',
+        calling_session: 'wc-pl-r4-2',
+        follow_update_submit_id: 'sub-r4-2',
+      }, 'hub'),
+      { status: 403, message: 'this handoff stops at the approved-plan gate; Start building needs the user' },
+    );
+    const srcAfterBlock = await hub.thread(src.id);
+    assert.equal(Boolean(srcAfterBlock.cards.find((card) => card.id === 'app-1')?.answered), false);
+
+    // In a turn the user started (not fenced), start-building is admitted even for plan_ready.
+    await hub.updateThread(pl, (doc) => {
+      delete doc.sessions[0]._follow_update_turn;
+    });
+    const userTurnRes = await projectLeadActions.dispatch(hub, {
+      action: 'press',
+      thread: src.id,
+      card: 'app-1',
+      press_action: 'start-building',
+      calling_session: 'wc-pl-r4-2',
+    }, 'hub');
+    assert.equal(userTurnRes.ok, true);
+
+    // In a delegated update turn for pr_built, start-building is admitted.
+    const del2 = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    await hub.updateThread(pl, (doc) => {
+      doc.sessions[0]._follow_update_turn = {
+        submit_id: 'sub-r4-2b',
+        protocol: 'enrolled',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: src.id, delegation_id: del2.delegation.delegation_id }],
+        state: 'active',
+        at: '2026-12-14T01:05:00.000Z',
+      };
+    });
+    const prBuiltRes = await projectLeadActions.dispatch(hub, {
+      action: 'press',
+      thread: src.id,
+      card: 'app-1',
+      press_action: 'start-building',
+      calling_session: 'wc-pl-r4-2',
+      follow_update_submit_id: 'sub-r4-2b',
+    }, 'hub');
+    assert.equal(prBuiltRes.ok, true);
+  });
+
+  test('17. (R4-3) saved limit_paused_at clears to null on user reply via real enqueue path', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Enqueue Clear Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-r4-3');
+    });
+    await projectDelegation.delegate(hub, pl, src.id, {
+      target_finish: 'pr_built',
+      nowIso: '2026-12-14T01:00:00.000Z',
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      await projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: `msg ${i}`,
+        calling_session: 'wc-pl-r4-3',
+      }, 'hub');
+    }
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: 'msg 20',
+        calling_session: 'wc-pl-r4-3',
+      }, 'hub'),
+      { status: 422 },
+    );
+
+    const beforeReply = await hub.thread(pl);
+    assert.ok(beforeReply._project_delegations[src.id].limit_paused_at);
+
+    await hub.withThread(pl, async () => {
+      const doc = await hub.thread(pl);
+      await hub.enqueue(doc, 'wc-pl-r4-3', 'Please continue', 'user');
+    });
+
+    const afterReply = await hub.thread(pl);
+    assert.equal(afterReply._project_delegations[src.id].limit_paused_at, null);
+  });
+
+  test('18. (R4-4) saved limit_paused_at clears on user card press in project-lead thread and stays set on non-user save', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Card Press Clear Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-r4-4');
+      doc.cards.push({
+        id: 'q-pl-1',
+        kind: 'question',
+        question: 'Continue?',
+        options: [{ id: 'yes', label: 'Yes', consequence: 'Continues' }],
+        at: '2026-12-14T01:00:00.000Z',
+      });
+    });
+    await projectDelegation.delegate(hub, pl, src.id, {
+      target_finish: 'pr_built',
+      nowIso: '2026-12-14T01:00:00.000Z',
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      await projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: `msg ${i}`,
+        calling_session: 'wc-pl-r4-4',
+      }, 'hub');
+    }
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: 'msg 20',
+        calling_session: 'wc-pl-r4-4',
+      }, 'hub'),
+      { status: 422 },
+    );
+
+    const pausedAt = (await hub.thread(pl))._project_delegations[src.id].limit_paused_at;
+    assert.ok(pausedAt);
+
+    // Non-user save keeps the saved limit_paused_at marker.
+    await hub.updateThread(pl, (doc) => {
+      doc.title = 'Saved without user activity';
+    });
+    const afterNonUserSave = await hub.thread(pl);
+    assert.equal(afterNonUserSave._project_delegations[src.id].limit_paused_at, pausedAt);
+
+    // User card press in the project-lead thread clears limit_paused_at on disk.
+    await hub.press(pl, 'q-pl-1', { action: 'picked', value: 'Yes' });
+    const afterPress = await hub.thread(pl);
+    assert.equal(afterPress._project_delegations[src.id].limit_paused_at, null);
+  });
 });

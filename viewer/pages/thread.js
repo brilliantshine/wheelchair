@@ -660,6 +660,7 @@
   let archiveRequest = readArchiveRequest();
   let archiveSending = false;   // a confirmed Archive POST is in flight (both surfaces share it)
   let archiveEpoch = 0;         // bumped on each accepted Archive; a read started before it is dropped
+  let delegationEpoch = 0;      // bumped when banner Stop succeeds; a read started before it is dropped
   let archiveFocusHead = false; // a merged-card confirmation moved to the header: focus its Confirm
   let groupSaving = false;
   let groupSeq = 0;
@@ -5705,6 +5706,7 @@
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+      delegationEpoch++;
       if (data?.thread) data.thread.project_lead_delegation = null;
       delegationStopping = false;
       renderDelegationBar();
@@ -6097,7 +6099,7 @@
     try { return await pollInFlight; } finally { pollInFlight = null; }
   }
   async function fetchChat() {
-    const seq = verifySeq, groupStart = groupSeq, refreshAtStart = commandRefreshSeq, archiveStart = archiveEpoch;
+    const seq = verifySeq, groupStart = groupSeq, refreshAtStart = commandRefreshSeq, archiveStart = archiveEpoch, delegationStart = delegationEpoch;
     try {
       const sentEtag = data && chatEtags[id] ? chatEtags[id] : null;
       const headers = {};
@@ -6109,7 +6111,7 @@
       if (pendingTimes.length) params.set('pending_at', pendingTimes.join(','));
       const res = await fetch(T + '/chat?' + params, Object.keys(headers).length ? { headers } : undefined);
       // An Archive was accepted while this read was out: it may predate it (200, 304 or a page), so the forced poll reads again.
-      if (archiveStart !== archiveEpoch) return false;
+      if (archiveStart !== archiveEpoch || delegationStart !== delegationEpoch) return false;
       if (res.status === 304) {
         if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
         const etag = res.headers.get('etag');
@@ -6118,7 +6120,7 @@
           throw new Error('http 304');
         }
         await refreshPackageInfo(data.thread, true);
-        if (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq || archiveStart !== archiveEpoch) return false;
+        if (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq || archiveStart !== archiveEpoch || delegationStart !== delegationEpoch) return false;
         showError('');
         const cleared = clearCoveredCommandRefreshes(refreshAtStart);
         if (cleared.length) refreshCommandCards(cleared);
@@ -6128,13 +6130,13 @@
         return true;
       }
       const out = await res.json().catch(() => ({}));
-      if (archiveStart !== archiveEpoch) return false;
+      if (archiveStart !== archiveEpoch || delegationStart !== delegationEpoch) return false;
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       // Read before or during a verification change: the next poll has the newer value.
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
       await refreshPackageInfo(out.thread, false);
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
-      if (archiveStart !== archiveEpoch) return false;
+      if (archiveStart !== archiveEpoch || delegationStart !== delegationEpoch) return false;
       const etag = res.headers.get('etag');
       if (out.page && Array.isArray(out.page.rows)) {
         const latest = pageView(out), previous = compactView;
@@ -6152,7 +6154,7 @@
           if (followingBottom && !joinLatest(previous, latest)) installView(latest);
           else {
             const refreshed = await refreshInterval(previous, out, reconcileEpoch);
-            if (reconcileEpoch !== viewEpoch || refreshed === false || archiveStart !== archiveEpoch) return false;
+            if (reconcileEpoch !== viewEpoch || refreshed === false || archiveStart !== archiveEpoch || delegationStart !== delegationEpoch) return false;
             installView(refreshed ? joinLatest(refreshed, latest) || refreshed : latest);
           }
         } else {

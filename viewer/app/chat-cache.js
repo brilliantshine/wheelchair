@@ -257,11 +257,6 @@ function canReadDelegation(hub, isSpecial) {
   return !isSpecial && typeof hub?.threadSnapshot === 'function' && typeof hub?.allThreads === 'function';
 }
 
-function delegationKeyOf(info) {
-  if (!info) return '';
-  return `${info.delegation_id}|${info.updated_at || info.activated_at || ''}|${info.status}`;
-}
-
 function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } = {}) {
   const machineState = machineStateOf(hub, thread);
   const sampleNow = now !== undefined ? now : (typeof hub.now === 'function' ? hub.now() : Date.now());
@@ -366,7 +361,7 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   }
   if (canReadDelegation(hub, entry.deps.isSpecial)) {
     const projectLeadDelegation = await require('./project-delegation.js').publicForTarget(hub, id);
-    if (delegationKeyOf(projectLeadDelegation) !== entry.deps.delegationKey) {
+    if (require('./project-delegation.js').cacheKeyOf(projectLeadDelegation) !== entry.deps.delegationKey) {
       return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, packageParts, projectLeadDelegation } };
     }
   }
@@ -478,7 +473,7 @@ async function conditionalChat(hub, id, {
     }
 
     const sample = captureDynamicSample(hub, id, deps.thread, { restartCanQueue });
-    const delegationKey = canReadDelegation(hub, deps.isSpecial) ? delegationKeyOf(deps.projectLeadDelegation) : '';
+    const delegationKey = canReadDelegation(hub, deps.isSpecial) ? require('./project-delegation.js').cacheKeyOf(deps.projectLeadDelegation) : '';
     const { result, thread, expiresAt } = assembleChatFromDeps(hub, deps, sample);
     if (decorate) await decorate(result, thread, sample, hub);
     if (thread.project_lead) {

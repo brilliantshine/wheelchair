@@ -1979,3 +1979,39 @@ test('(R1-7) v2 lead on v1 machine reports upgrade_required after schedule, whil
   assert.equal(followDelivery.status(hub, current), null);
   assert.equal(await followDelivery.deliveryStatus(hub, current), null);
 });
+
+test('formatUpdateText includes [target_finish] and stop-at-approval line for plan_ready, and omits stop line for pr_built', () => {
+  const customLabel = 'Custom milestone label';
+  const planReady = followDelivery.formatUpdateText(
+    'sub-plan-ready',
+    [{ source_thread_id: 'src-1', label: 'Approval needed' }],
+    {
+      delegated: true,
+      delegation: {
+        delegation_id: 'del-1',
+        thread_id: 'src-1',
+        target_finish: 'plan_ready',
+        target_finish_label: customLabel,
+      },
+    },
+  );
+  assert.ok(planReady.includes(`target finish: ${customLabel} [plan_ready]`));
+  assert.ok(planReady.includes('Stop at the approval gate: do not press Start building; finish with stop-delegation.'));
+
+  const prBuilt = followDelivery.formatUpdateText(
+    'sub-pr-built',
+    [{ source_thread_id: 'src-1', label: 'Approval needed' }],
+    {
+      delegated: true,
+      delegation: {
+        delegation_id: 'del-2',
+        thread_id: 'src-1',
+        target_finish: 'pr_built',
+        target_finish_label: customLabel,
+      },
+    },
+  );
+  assert.ok(prBuilt.includes(`target finish: ${customLabel} [pr_built]`));
+  assert.equal(prBuilt.includes('Stop at the approval gate'), false);
+  assert.equal(prBuilt.includes('do not press Start building'), false);
+});
