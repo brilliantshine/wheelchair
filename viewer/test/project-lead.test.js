@@ -2946,13 +2946,14 @@ test('spilled structured sent items, handoff attribution, exact reconciliation, 
   assert.equal(ordSearch.body.hits[0].author, 'Project lead');
 });
 
-test('POST /api/project-lead passes authenticatedMachine to project-lead-actions.dispatch without altering text-only permissions', async (t) => {
+test('POST /api/machine/project-lead passes authenticatedMachine to project-lead-actions.dispatch and requires the caller machine', async (t) => {
   const c = await setup();
   t.after(() => close(c));
   await seed(c);
   const id = await enableAndCreate(c);
   await post(c, `/threads/${id}/messages`, { text: 'warm up' });
   const hub = new Hub({ stateDir: c.state });
+  t.after(() => hub.close());
   await hub.state.init();
   const leadName = (await hub.thread(id)).sessions.find(s => s.role === 'lead').name;
 
@@ -2974,10 +2975,10 @@ test('POST /api/project-lead passes authenticatedMachine to project-lead-actions
   const url = new URL('http://localhost/wheelchair/api/machine/project-lead');
   const r1 = makeRes();
   await routes.handle(hub, makeReq({}, { action: 'threads', calling_session: leadName }), r1, url, true);
-  assert.equal(r1.status, 200);
+  assert.equal(r1.status, 403);
   const r2 = makeRes();
   await routes.handle(hub, makeReq({ 'x-wheelchair-machine-secret': secret }, { action: 'threads', calling_session: leadName }), r2, url, true);
-  assert.equal(r2.status, 200);
+  assert.equal(r2.status, 200, String(r2.body));
   assert.deepEqual(seen, [
     { action: 'threads', machine: null },
     { action: 'threads', machine: 'hub' },
@@ -3525,27 +3526,14 @@ for (const symlinkState of [false, true]) test(`end-to-end HTTP project-lead han
     assert.doesNotMatch(JSON.stringify(chatRes.body), /project_lead_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
   }
 
-  // Replacement project lead discovers and replays the same operation_key without creating a second copy.
-  const replacementLeadName = `${sourceLeadName}-2`;
-  await edit(c, sourceId, (rec) => {
-    for (const s of rec.sessions) {
-      if (s.role === 'lead') {
-        s.live = false;
-        s.status = 'ended';
-        s.ended_at = new Date().toISOString();
-      }
-    }
-    rec.sessions.push({
-      name: replacementLeadName,
-      role: 'lead',
-      live: true,
-      ready: true,
-      status: 'running',
-      cli: 'claude',
-      provider: 'claude',
-      started_at: new Date().toISOString(),
-    });
-  });
+  // Start a real replacement session in the fixture so hub polling sees it on the machine.
+  assert.equal((await preferences(c, { project_leads: 'off' })).body.project_leads, 'off');
+  assert.equal((await preferences(c, { project_leads: 'on' })).body.project_leads, 'on');
+  const restarted = await post(c, `/threads/${sourceId}/restart`);
+  assert.equal(restarted.status, 201, JSON.stringify(restarted.body));
+  const replacementLeadName = restarted.body.name;
+  assert.ok(replacementLeadName);
+  assert.notEqual(replacementLeadName, sourceLeadName);
 
   const handoffsList = await machinePost(c, '/machine/project-lead', {
     action: 'handoffs',

@@ -153,7 +153,7 @@ function sessionRequest(operation, tail) {
 }
 
 function assistantRequest(operation, tail, projectLead = false) {
-  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history', 'memory', 'memory-save', 'memory-correct'] : ['projects', 'threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
+  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history', 'memory', 'memory-save', 'memory-correct'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
   if (projectLead && ['attachments', 'handoffs'].includes(operation)) {
     if (tail.length && (tail.length !== 2 || tail[0] !== '--cursor' || !tail[1] || tail[1].startsWith('--'))) throw new Error(`${operation} accepts only --cursor <cursor>`);
     return { path: '/project-lead', body: { action: operation, ...(tail.length ? { cursor: tail[1] } : {}) } };
