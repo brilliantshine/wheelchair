@@ -212,7 +212,7 @@ exit 0
 
 ### Full run and later checks
 
-Pending a clean independent verification round. The comparison commit is `16bca475165285b189c210b9c828c1637c15b5fe`.
+The passing full run tested `40e258a10a0e651117554df443b2ec6e56b72572`. See [Full run after attempt 9](#full-run-after-attempt-9). The comparison commit is `16bca475165285b189c210b9c828c1637c15b5fe`.
 
 ## Known gaps / residual risks
 
@@ -359,7 +359,7 @@ I ran these on the integrated commit `58f7b2e936766240e2d195574eab2af7a147ffc6` 
 | Machine Pi and connector tests, on `d00fe0e29` | 73 passed |
 | `bash machine/test/run.sh machine/test/name-guard.test.js`, on `d00fe0e29` | Reports only `viewer/pages/settings.js:2801` and `:2803`, as on the comparison commit |
 
-The T22 comparison checkpoint is still held and its source worktree is kept. The full run is still pending. The only completed one is the failed run in Remediation 5.
+The T22 comparison checkpoint is still held and its source worktree is kept. The full run was still pending at that point.
 
 Residual risk: Pi reads a message that starts with `/` or `!` as a command, with or without attachments. That is Pi's own behavior and predates this change.
 
@@ -369,3 +369,31 @@ Both verifiers checked `a42bdc735a63f1f37b2ca3743a4092c10e7d0a91`. Each passed C
 
 - The file path shown in the expanded details of Pi's own Read call is existing shared tool-step behavior, unchanged from the comparison commit. The lead confirmed that the Pi rule covers the delivery projection, and the Spec now says so.
 - The hidden file message text in the full response's sent list needs a saved state the app never writes for attached files. It is in Accepted Risks. The recorded publication rules are unchanged.
+
+### Full run after attempt 9
+
+`bash test-support/full-run.sh <log-dir>` on `40e258a10a0e651117554df443b2ec6e56b72572`, which differs from the verified `a42bdc735` only in this plan's records:
+
+```text
+commit 40e258a10a0e651117554df443b2ec6e56b72572
+suite viewer-browser exit 1 seconds 1864
+suite viewer-node exit 1 seconds 579
+suite machine exit 1 seconds 967
+suite test-support exit 0 seconds 96
+suite sensitivity exit 0 seconds 21
+suite codex exit 0 seconds 65
+suite install exit 0 seconds 361
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 46
+```
+
+Four tests failed. Each also fails on the comparison commit `16bca475165285b189c210b9c828c1637c15b5fe` with the same error, in a separate clone, so the run passes. None of these test files changed on this branch.
+
+| Failed test | Error in both | On the comparison commit |
+|---|---|---|
+| `viewer/test/background-network.spec.js:219`, failed late save cannot affect a new section visit (Chromium) | Line 233, expected `true`, received `false` | 6 of 60 repeats. The branch failed 5 of 60 |
+| `viewer/test/app-follow-through-r19-check.test.js`, multi-repo member change refuses Check before offer | Line 175, `202 !== 422` | 9 of 76 runs under parallel load |
+| `viewer/test/app-private-secret-card.test.js`, §3.7 Round 14 + HTTP handoff | Line 727, `500 !== 200` | Reproduced under parallel load, at least twice in 76 runs |
+| `machine/test/name-guard.test.js`, tool names do not dispatch outside connectors | Only `viewer/pages/settings.js:2801` and `:2803` | Fails every time |
+
+The two Node files passed three times in a row on the branch when run without parallel copies. Both Remediation 5 browser failures, C1 and the installed Pi editor tests passed in this full run.
