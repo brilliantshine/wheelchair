@@ -1087,7 +1087,21 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       }
       return send(response, 200, result);
     }
-    catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    catch (error) {
+      if (!error.status) throw error;
+      const result = { error: error.message };
+      if (error.status === 409 && ['schedule-change', 'schedule-cancel'].includes(body.action) && (error.schedule !== undefined || error.handoffs !== undefined)) {
+        const source = (await hub.allThreads()).find(thread => thread.project_lead && (thread.sessions || []).some(session => session.role === 'lead' && session.live && session.name === body.calling_session));
+        if (source) {
+          const { clean } = await require('./project-lead-actions.js').projectPolicy(hub, source);
+          for (const key of ['schedule', 'handoffs']) if (error[key] !== undefined) {
+            const value = await clean(error[key]);
+            if (value !== undefined) result[key] = value;
+          }
+        }
+      }
+      return send(response, error.status, result);
+    }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
     try {
@@ -1669,7 +1683,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       } else if (candidate.machine !== thread.machine || candidate.project !== thread.project) {
         continue;
       }
-      if (candidate._project_delegations?.[id]) {
+      if (candidate._project_delegations?.[id] || Object.values(candidate._project_schedules || {}).some(s => s.status === 'active' && s.threads?.some(t => t.thread_id === id))) {
         return send(response, 200, await projectDelegation.stopFromUi(hub, candidate.id, id));
       }
     }

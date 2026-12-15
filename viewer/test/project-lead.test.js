@@ -3852,3 +3852,29 @@ test('protocol negotiation: start and pending/waiting start record follow_update
     }
   }
 });
+
+test('schedule conflict responses include only cleaned schedule and handoff fields', async t => {
+  const c = await setup(); t.after(() => close(c));
+  await seed(c);
+  const outside = await seed(c, { project: '/tmp/other-private-project', title: 'Outside' });
+  const id = await enableAndCreate(c);
+  await post(c, `/threads/${id}/messages`, { text: 'warm up' });
+  const hub = new Hub({ stateDir: c.state }); t.after(() => hub.close()); await hub.state.init();
+  const leadName = (await hub.thread(id)).sessions.find(s => s.role === 'lead').name;
+  const routes = require('../app/routes.js'); const actions = require('../app/project-lead-actions.js');
+  const original = actions.dispatch;
+  actions.dispatch = async (_hub, body) => { throw Object.assign(new Error('changed'), { status: body.test_status || 409, schedule: { schedule_id: 'safe-id', instruction: `private ${outside.id}` }, handoffs: [{ thread_id: outside.id, title: '/tmp/other-private-project' }, { thread_id: 'safe-thread', title: 'Safe' }], hidden: 'must not escape' }); };
+  t.after(() => { actions.dispatch = original; });
+  const { Readable } = require('node:stream');
+  const send = async body => {
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify({ ...body, calling_session: leadName }))]), { method: 'POST', url: '/wheelchair/api/machine/project-lead', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': c.machine.secret } });
+    const response = { status: 0, body: null, setHeader() {}, writeHead(status) { this.status = status; }, end(raw) { this.body = JSON.parse(raw); } };
+    await routes.handle(hub, request, response, new URL('http://localhost/wheelchair/api/machine/project-lead'), true); return response;
+  };
+  for (const action of ['schedule-change', 'schedule-cancel']) {
+    const result = await send({ action }); assert.equal(result.status, 409);
+    assert.deepEqual(result.body, { error: 'changed', schedule: { schedule_id: 'safe-id' }, handoffs: [{ thread_id: 'safe-thread', title: 'Safe' }] });
+  }
+  assert.deepEqual((await send({ action: 'schedule-change', test_status: 400 })).body, { error: 'changed' });
+  assert.deepEqual((await send({ action: 'delegate' })).body, { error: 'changed' });
+});

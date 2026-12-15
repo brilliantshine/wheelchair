@@ -1006,10 +1006,9 @@ async function unfollow(hub, destinationId, sourceId, options = {}) {
 
     const existing = dest._project_follows[sourceId];
     if (!existing || !['active', 'paused'].includes(existing.status)) {
-      if (opId) {
-        recordOp(dest, opId, { action: 'unfollow', source_id: sourceId, generation: existing?.generation || 0, at: nowIso });
-        await hub.save(dest);
-      }
+      const mark = require('./project-schedule.js').markStoppedInPlace(dest, sourceId, nowIso);
+      if (opId) recordOp(dest, opId, { action: 'unfollow', source_id: sourceId, generation: existing?.generation || 0, at: nowIso });
+      if (opId || mark) { authorizeFollowWrite(dest); await hub.save(dest); }
       result = {
         ok: true,
         already_unfollowed: true,
@@ -1029,6 +1028,7 @@ async function unfollow(hub, destinationId, sourceId, options = {}) {
       };
       return;
     }
+    require('./project-schedule.js').markStoppedInPlace(dest, sourceId, nowIso);
     existing.status = 'unfollowed';
     existing.retire_reason = 'unfollow';
     existing.unfollowed_at = nowIso;

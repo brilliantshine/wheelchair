@@ -82,7 +82,7 @@ test('10. stop marks survive edits and resume or clear', async () => {
   row = (await s.change(hub, 'lead', row.schedule_id, { revision: row.revision, resume: ['a'] })).schedule; assert.equal(row.threads[0].stopped_at, null);
   s.markStoppedInPlace(records.lead, 'a', 'now'); assert.equal(s.clearStoppedInPlace(records.lead, 'a'), true); assert.equal(records.lead._project_schedules[row.schedule_id].threads[0].stopped_at, null);
 });
-test('11. cancel requires all handoffs and stops only its own in one save', async () => {
+test('15. cancel requires all handoffs and stops only its own in one save', async () => {
   const { hub, records } = fixture(); const row = (await s.create(hub, 'lead', { ...base, threads: [target('a')] })).schedule;
   records.lead._project_delegations = { a: { delegation_id: 'd1', thread_id: 'a', status: 'active', schedule_id: row.schedule_id }, b: { delegation_id: 'd2', thread_id: 'b', status: 'active', schedule_id: 'other' } };
   records.lead._project_schedule_runs = { r: { run_id: 'r', schedule_id: row.schedule_id, state: 'running', cancelled_at: null } };
@@ -126,4 +126,17 @@ test('F1-F6: edits preserve archived rows, report changed agreements, normalize 
   result = await s.change(hub, 'lead', row.schedule_id, { revision: row.revision, threads: [] });
   assert.deepEqual(result.handoffs.map(x => x.delegation_id), ['d']);
   assert.equal(s.localLabel('2026-12-16T14:00:00Z', 'America/New_York'), 'Wed, Dec 16, 9:00 AM');
+});
+
+test('run message gives the active agreement terms and says when Collin stopped a thread', () => {
+  const { formatScheduleText } = require('../app/project-follow-delivery.js');
+  const run = { submit_id: 'submit', schedule_id: 'sched', title: 'Title', due_at: '2026-12-15T12:00:00Z', instruction: 'Instruction', threads: [
+    { thread_id: 'a', target_finish: 'pr_built', boundary_note: 'schedule boundary' },
+    { thread_id: 'b', target_finish: 'pr_built', boundary_note: 'old boundary' },
+  ] };
+  const dest = { _project_schedules: { sched: { threads: [{ thread_id: 'a' }, { thread_id: 'b', stopped_at: 'now' }] } }, _project_delegations: { a: { delegation_id: 'd', thread_id: 'a', status: 'active', target_finish: 'plan_ready', target_finish_label: 'Plan ready', boundary_note: 'chat boundary' } } };
+  const text = formatScheduleText(run, dest);
+  assert.match(text, /Thread a: finish Plan ready; boundary chat boundary; existing handoff d/);
+  assert.match(text, /Thread b: stopped; needs Collin's agreement again/);
+  assert.doesNotMatch(text, /schedule boundary|old boundary/);
 });
