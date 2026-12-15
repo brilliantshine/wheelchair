@@ -1854,4 +1854,53 @@ test.describe('fence and delegated turn enforcement', () => {
     const afterPress = await hub.thread(pl);
     assert.equal(afterPress._project_delegations[src.id].limit_paused_at, null);
   });
+
+  test('21. consecutive follow-updates: ended prior turn does not block a newly reserved delegated submit_id', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Consecutive Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-consec');
+    });
+    const del = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    const delegationId = del.delegation.delegation_id;
+
+    await hub.updateThread(pl, (doc) => {
+      const lead = doc.sessions.find((s) => s.name === 'wc-pl-consec');
+      lead._follow_update_turn = {
+        state: 'ended',
+        submit_id: 'sub-prev',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: src.id, delegation_id: delegationId }],
+      };
+      lead.queue = [{
+        id: 'q-next',
+        source: 'follow_update',
+        text: '[wc:follow-update att-next] update',
+        submit_id: 'sub-next',
+        _lead_input: {
+          id: 'sub-next',
+          kind: 'follow_update',
+          state: 'reserved',
+          follow_update_delegated: true,
+          delegated_targets: [{ thread_id: src.id, delegation_id: delegationId }],
+        },
+      }];
+    });
+
+    const followDelivery = require('../app/project-follow-delivery.js');
+    const doc = await hub.thread(pl);
+    const nextScope = followDelivery.followTurnScope(doc, 'wc-pl-consec', 'sub-next');
+    assert.equal(nextScope.fenced, true);
+    assert.equal(nextScope.mode, 'delegated');
+    assert.equal(nextScope.allowedTargets.has(src.id), true);
+
+    const prevScope = followDelivery.followTurnScope(doc, 'wc-pl-consec', 'sub-prev');
+    assert.equal(prevScope.fenced, true);
+    assert.equal(prevScope.mode, 'read-only');
+  });
 });

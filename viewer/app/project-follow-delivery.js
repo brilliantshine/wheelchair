@@ -279,7 +279,7 @@ function followTurnScope(thread, sessionName, submitId = null) {
   const turn = session._follow_update_turn;
   if (turn?.state === 'active' && turn.submit_id === submitId && turn.follow_update_delegated === true) {
     delegatedTargets = turn.delegated_targets;
-  } else if (turn?.state !== 'ended') {
+  } else if (!(turn?.state === 'ended' && turn.submit_id === submitId)) {
     const head = queue[0];
     const headId = head?._lead_input?.id || head?.submit_id;
     if (

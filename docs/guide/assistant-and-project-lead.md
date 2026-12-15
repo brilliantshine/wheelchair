@@ -108,7 +108,7 @@ Source: `protocol/app/project-lead.md:199-214`, `protocol/app/project-lead.md:98
 
 Yes, from project chat (never during a background follow-update turn), a project lead can start read-only `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on providers with an enforced read-only mode (Codex, Claude, or OpenRouter); coding always stays in ordinary threads.
 
-Source: `protocol/app/project-lead.md:170-185`, `viewer/app/sessions.js:743`, `viewer/app/sessions.js:4098-4119`
+Source: `protocol/app/project-lead.md:170-185`, `viewer/app/sessions.js:743`, `viewer/app/sessions.js:4108-4129`
 
 ### What does a project lead remember, and how can I correct it?
 
