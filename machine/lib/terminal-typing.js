@@ -22,6 +22,7 @@ function createTerminalTyping(service, options = {}) {
   const epoch = (options.randomUUID || randomUUID)();
   const now = options.now || Date.now;
   const panes = new Map();
+  const pendingAcquires = new Map();
   const keyFor = s => JSON.stringify([s.name, s.session_instance, s.pane_generation || 1]);
   function record(s) {
     const key = keyFor(s);
@@ -112,7 +113,19 @@ function createTerminalTyping(service, options = {}) {
     if (input.op === 'rotate' && (!validId(input.next_generation) || input.next_generation === input.generation)) invalid('invalid next generation');
     if (input.op === 'action' && (!(validKey(input.keys) || input.keys === 'y' || input.keys === 'n') || Boolean(input.permission_prompt) === Boolean(input.interrupt))) invalid('scoped action required');
     if (['batch', 'action'].includes(input.op) && (!Number.isSafeInteger(input.seq) || input.seq < 1)) invalid('invalid batch sequence');
-    return service.withSessionLock(name, () => service.withHookLock(name, async () => {
+    let pendingAcquireMarked = false;
+    if (input.op === 'acquire' && input.epoch === epoch) {
+      const s0 = service.sessions?.[name];
+      if (s0 && s0.session_instance === input.session_instance && (s0.pane_generation || 1) === input.pane_generation) {
+        const r0 = record(s0);
+        if (input.revision === r0.revision && !r0.retired.has(`${input.view}\0${input.generation}`)) {
+          pendingAcquires.set(name, (pendingAcquires.get(name) || 0) + 1);
+          pendingAcquireMarked = true;
+        }
+      }
+    }
+    try {
+      return await service.withSessionLock(name, () => service.withHookLock(name, async () => {
       const s = service.managed(name); identity(s, name, input);
       const r = record(s); expire(r);
       if (input.op === 'release' && input.cancel === true) {
@@ -195,6 +208,13 @@ function createTerminalTyping(service, options = {}) {
       writer.rotationRequired = false;
       return { ...actionResult, ok: true, typing: metadata(s, input.view, input.generation) };
     }));
+    } finally {
+      if (pendingAcquireMarked) {
+        const next = (pendingAcquires.get(name) || 1) - 1;
+        if (next <= 0) pendingAcquires.delete(name);
+        else pendingAcquires.set(name, next);
+      }
+    }
   }
   return {
     execute, metadata,
@@ -205,6 +225,7 @@ function createTerminalTyping(service, options = {}) {
       return metadata(s, view, generation);
     },
     isActive(s) { if (!s) return false; const r = record(s); expire(r); return Boolean(r.owner); },
+    hasPendingAcquire(s) { return Boolean(s && (pendingAcquires.get(s.name) || 0) > 0); },
     hasTakenOver(s) { return Boolean(s?.typing_takeover && s.typing_takeover.session_instance === s.session_instance && s.typing_takeover.pane_generation === (s.pane_generation || 1)); },
     assertUnattended(s) { if (this.isActive(s)) throw Object.assign(new Error('terminal typing is active'), { status: 409, code: 'typing_paused' }); },
   };

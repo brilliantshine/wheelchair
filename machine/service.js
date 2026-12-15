@@ -18,6 +18,7 @@ const { windowsTarget, rewriteUrl } = require('./lib/win-mark');
 const { missingPrograms } = require('./lib/project-programs');
 const { projectIdentity, readKeyStore, launchKeys, keyReferences, usableReason } = require('./lib/project-keys');
 const leadInput = require('./lib/lead-input');
+const ownPaste = require('./lib/own-paste');
 const { createMessageStart, messageStartNow } = require('./lib/message-start');
 const { createTerminalTyping } = require('./lib/terminal-typing');
 const {
@@ -574,13 +575,19 @@ class MachineService {
     this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { scope: input => this.asideScope(input), gate: { enter: id => this.archiveConfirmed.enterAdmission(id), fenced: id => this.archiveFenced(id) }, admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
     this.sessions = {};
     this.pasteSettleMs = options.pasteSettleMs ?? 50;
+    const fastPaste = options.pasteSettleMs === 0;
+    this.handoffSettleMs = options.handoffSettleMs ?? (fastPaste ? 0 : 1500);
+    this.pasteLandTimeoutMs = options.pasteLandTimeoutMs ?? (fastPaste ? 50 : 3000);
+    this.pasteStableMs = options.pasteStableMs ?? (fastPaste ? 0 : 150);
+    this.pastePollMs = options.pastePollMs ?? (fastPaste ? 0 : 100);
+    this.pendingPasteStuckGraceMs = options.pendingPasteStuckGraceMs ?? 120_000;
     this.submitVerifyTimeoutMs = options.submitVerifyTimeoutMs ?? 1000;
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
     this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
-    this.pendingPastes = new Map(); this.readyChecks = new Set();
+    this.pendingPastes = new Map(); this.pendingPasteMeta = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
     this.sessionWrites = Promise.resolve();
     this.managedTurnKey = null;
@@ -2869,10 +2876,33 @@ class MachineService {
     catch (error) { this.log(error); }
   }
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
+  async dismissSafeOverlay(session, target = session?.name) {
+    const adapter = session && adapters[session.cli];
+    if (typeof adapter?.dismissOverlayKeys !== 'function') return false;
+    if (this.typing?.isActive?.(session)) return false;
+    const readPane = () => this.pane(session.name, false, 0, target);
+    const pane = readPane();
+    const keys = typeof pane === 'string' ? adapter.dismissOverlayKeys(session, pane) : null;
+    if (!Array.isArray(keys) || !keys.length) return false;
+    this.typing?.assertUnattended?.(session);
+    for (const key of keys) {
+      if (!this.tmux(['send-keys', '-t', target, key]).ok) return false;
+    }
+    const timeoutMs = Math.min(1000, this.pasteLandTimeoutMs ?? 1000);
+    const pollMs = this.pastePollMs ?? 100;
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const nextPane = readPane();
+      if (typeof nextPane !== 'string' || !adapter.dismissOverlayKeys(session, nextPane)) break;
+      if (Date.now() >= deadline || pollMs <= 0) break;
+      await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, Math.max(1, deadline - Date.now()))));
+    }
+    return true;
+  }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
     this.legacySubmitClaims?.delete(name);
-    for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
+    for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.pendingPasteMeta, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
     if (this.hasMessageStart(session)) await this.messageStartController().stop(session.session_instance).catch(error => this.log(error.message));
@@ -3095,7 +3125,16 @@ class MachineService {
     }
     const age = Date.now() - new Date(session.relaunched_at || session.created_at).getTime();
     if (age >= 30_000 && session.active_switch) { await this.failedResume(session); return false; }
-    if (age >= 30_000 && session.status !== 'stuck') {
+    const pendingMeta = this.pendingPasteMeta?.get(session.name);
+    const pendingGraceActive = Boolean(
+      session.pending_initial &&
+      pendingMeta?.text === session.pending_initial &&
+      (Date.now() - pendingMeta.firstUnconfirmedAt) < (this.pendingPasteStuckGraceMs ?? 120_000) &&
+      (this.pendingPastes?.get(session.name) === session.pending_initial || pendingMeta.awaitingRepaste)
+    ) || Boolean(
+      !pendingMeta && session.pending_initial && this.pendingPastes?.get(session.name) === session.pending_initial
+    );
+    if (age >= 30_000 && session.status !== 'stuck' && !pendingGraceActive) {
       session.status = 'stuck'; await this.persistSessions();
       await this.emitEvent({ type: 'stuck', session: session.name, thread_id: session.thread_id, ...(adapters[session.cli]?.failureNote?.(session) ? { note: adapters[session.cli].failureNote(session) } : {}) });
     }
@@ -3679,22 +3718,35 @@ class MachineService {
       if (!s || (s.pane_generation || 1) !== generation || !this.liveTmux()?.has(s.name)) throw new Error('pane unavailable');
       return s;
     };
-    const pane = (instance, generation, keys) => {
+    const pane = (instance, generation, keys, opts) => {
       const s = exact(instance, generation);
       if (!keys) return this.pane(s.name);
-      const target = writablePane(s, keys);
+      const target = writablePane(s, keys, opts);
       return this.pane(s.name, false, 0, target);
     };
-    const writablePane = (s, keys) => {
-      this.typing.assertUnattended(s);
+    const writablePane = (s, keys, { allowTypingActive = false, allowTakeoverChange = false } = {}) => {
+      if (!allowTypingActive) this.typing.assertUnattended(s);
       const physical = this.legacySubmitPane(s);
       const takeover = s.typing_takeover?.stamp;
       keys.physical ??= { ...physical, takeover };
-      if (physical.target !== keys.physical.target || physical.server !== keys.physical.server || takeover !== keys.physical.takeover) throw new Error('session pane changed during watched submission');
+      if (physical.target !== keys.physical.target || physical.server !== keys.physical.server || (!allowTakeoverChange && takeover !== keys.physical.takeover)) throw new Error('session pane changed during watched submission');
       return physical.target;
     };
     this.messageStart = createMessageStart({
       now: this.options.messageStartNow || messageStartNow, cadenceMs: this.options.messageStartSampleMs ?? 10000,
+      settleMs: this.handoffSettleMs,
+      settlePollMs: this.pastePollMs,
+      pasteLandTimeoutMs: this.pasteLandTimeoutMs,
+      pasteLandStableMs: this.pasteStableMs,
+      pasteLandPollMs: this.pastePollMs,
+      isTakeoverLive: instance => {
+        const s = current(instance);
+        return Boolean(s && (this.typing.isActive(s) || this.typing.hasPendingAcquire?.(s)));
+      },
+      dismissOverlay: async (instance, generation, keys) => {
+        const s = exact(instance, generation), target = writablePane(s, keys);
+        return this.dismissSafeOverlay(s, target);
+      },
       load: async instance => (await this.messageStartRecord(instance))?.data || null,
       save: async (instance, data) => {
         const existing = await this.messageStartRecord(instance), s = current(instance);
@@ -3737,19 +3789,35 @@ class MachineService {
         return proof;
       },
       observe: async (instance, generation, keys) => {
-        const s = exact(instance, generation), screen = pane(instance, generation, keys), adapter = adapters[s.cli];
-        const o = adapter.observeTerminalState(s, screen), c = o?.composer;
+        const s = exact(instance, generation);
+        const screen = pane(instance, generation, keys, { allowTypingActive: true, allowTakeoverChange: true });
+        const adapter = adapters[s.cli];
+        const o = adapter.observeTerminalState(s, screen);
         let successionOpen = true;
         try { this.assertSuccessionInput(s); } catch { successionOpen = false; }
         const eligible = successionOpen && s.role !== 'lead' && s.status === 'ready' && !s.end_reason && !s.archived_pending && !s.compacting && !s.prompt_open && !s.active_switch && !s.lead_terminal?.active_prompt && !s.lead_input?.enrolled && !this.archiveInputClosed(s.thread_id);
-        return { session_instance: instance, pane_generation: generation, eligible, readable: typeof screen === 'string' && !!screen.trim(), working: o?.run?.active === true, focused: o?.focus === 'composer' && c?.found === true && c?.focused === true, draft: c?.empty === true ? '' : c?.draft_text, collapsed: c?.paste_indicator === true, wrappedPaste: c?.wrapped_paste_text };
+        const physical = this.legacySubmitPane(s);
+        const activityRes = this.tmux(['display-message', '-p', '-t', physical.target, ownPaste.CLIENT_ACTIVITY_FORMAT]);
+        const client_activity = activityRes.ok ? ownPaste.parseClientActivity(activityRes.stdout) : null;
+        return {
+          ...ownPaste.normalize(o, screen),
+          eligible,
+          session_instance: instance,
+          pane_generation: generation,
+          continuityNow: () => ({
+            session_instance: s.session_instance,
+            pane_generation: s.pane_generation || 1,
+            physical: { server: physical.server, target: physical.target },
+            typing_stamp: s.typing_takeover?.stamp ?? null,
+            client_activity,
+          }),
+        };
       },
       paste: async (instance, generation, text, keys) => {
         const s = exact(instance, generation), target = writablePane(s, keys), buffer = `wc-${crypto.randomUUID()}`;
         if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) throw new Error('load failed');
         if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', target]).ok) { this.tmux(['delete-buffer', '-b', buffer]); throw new Error('paste failed'); }
       },
-      pasteDelay: () => new Promise(resolve => setTimeout(resolve, this.pasteSettleMs)),
       enter: async (instance, generation, keys) => {
         const s = exact(instance, generation), target = writablePane(s, keys);
         if (!this.tmux(['send-keys', '-t', target, 'Enter']).ok) throw new Error('enter failed');
@@ -3955,6 +4023,7 @@ class MachineService {
     }
     if (changed) {
       this.pendingPastes?.delete(session.name);
+      this.pendingPasteMeta?.delete(session.name);
       await this.persistSessions();
       const claim = this.legacySubmitClaims?.get(session.name);
       if (claim?.session === session && claim.intent?.state === 'terminal_transferred') {
@@ -4271,6 +4340,7 @@ class MachineService {
     this.legacySubmitClaims ||= new Map();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
+    this.pendingPasteMeta ||= new Map();
     this.acceptedSubmits ||= new Map();
     if (restartContext && !submitId) die('submit_id required for restart_context');
     if (typeof submitId !== 'string' || !submitId) submitId = null;
@@ -4394,9 +4464,31 @@ class MachineService {
     // Completion hooks must see the earlier protected receipt until Enter
     // succeeds or the prepared receipt is rolled back. Archive uses its own fence.
     const enter = () => protectedSubmit ? this.withHookLock(name, sendEnter) : sendEnter();
+    const hasOwnPaste = typeof adapter?.observeTerminalState === 'function';
+    const observeLegacy = () => {
+      const pane = this.pane(name, false, 0, physical.target);
+      return ownPaste.normalize(adapter.observeTerminalState(session, pane), pane);
+    };
     const stageWrite = async (paste) => {
       assertTarget();
       if (paste) {
+        if (hasOwnPaste) {
+          await this.dismissSafeOverlay(session, physical.target);
+          assertTarget();
+          const settledRes = await ownPaste.settled(observeLegacy, {
+            settleMs: this.handoffSettleMs,
+            pollMs: this.pastePollMs,
+            sendNow: midTurn,
+          });
+          if (!settledRes.ok) {
+            throw Object.assign(new Error(`session terminal is not ready: ${settledRes.detail || settledRes.reason}`), {
+              status: 409,
+              reason: 'not_ready',
+              detail: settledRes.detail,
+            });
+          }
+          assertTarget();
+        }
         const buffer = `wc-${crypto.randomUUID()}`;
         const previouslyWritten = Boolean(intent);
         let attemptedPaste = false;
@@ -4419,6 +4511,13 @@ class MachineService {
             prep.followRec.paste_attempted = true;
             prep.followRec.updated_at = new Date().toISOString();
           }
+          if (allowStarting) {
+            const meta = this.pendingPasteMeta.get(name);
+            if (meta && meta.text === text && meta.awaitingRepaste) {
+              meta.awaitingRepaste = false;
+              meta.repasted = true;
+            }
+          }
           if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', physical.target]).ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
         } catch (error) {
           this.tmux(['delete-buffer', '-b', buffer]);
@@ -4429,11 +4528,65 @@ class MachineService {
           if (previouslyWritten && error.code === 'typing_draft') throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
           throw error;
         }
-        if ((this.pasteSettleMs ?? 50) > 0) await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50));
-      } else if (intent) {
-        claim.intent = intent;
-        intent.state = 'pending';
-        await this.persistSessions();
+        if (hasOwnPaste) {
+          const landedRes = await ownPaste.pasteLanded(observeLegacy, {
+            timeoutMs: this.pasteLandTimeoutMs,
+            stableMs: this.pasteStableMs,
+            pollMs: this.pastePollMs,
+          });
+          if (!landedRes.landed) {
+            if (allowStarting) {
+              this.pendingPastes.set(name, text);
+              const existingMeta = this.pendingPasteMeta.get(name);
+              if (!existingMeta || existingMeta.text !== text) {
+                this.pendingPasteMeta.set(name, { text, firstUnconfirmedAt: Date.now(), repasted: false, awaitingRepaste: false });
+              }
+            }
+            throw Object.assign(new Error('paste_unconfirmed'), {
+              status: 503,
+              code: 'paste_unconfirmed',
+              reason: 'paste_unconfirmed',
+            });
+          }
+        } else if ((this.pasteSettleMs ?? 50) > 0) {
+          await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50));
+        }
+      } else {
+        if (intent) {
+          claim.intent = intent;
+          intent.state = 'pending';
+          await this.persistSessions();
+        }
+        if (hasOwnPaste && allowStarting && this.pendingPastes.get(name) === text) {
+          const landedRes = await ownPaste.pasteLanded(observeLegacy, {
+            timeoutMs: this.pasteLandTimeoutMs,
+            stableMs: this.pasteStableMs,
+            pollMs: this.pastePollMs,
+          });
+          if (!landedRes.landed) {
+            const obs = landedRes.observation;
+            const droppedEmpty = Boolean(
+              obs && obs.empty && obs.focused && !obs.overlay && !obs.paste_indicator &&
+              !obs.working && !session.turn_active && (session.turn_end_seq || 0) === attemptEndSeq
+            );
+            const meta = this.pendingPasteMeta.get(name);
+            if (droppedEmpty && (!meta || (meta.text === text && !meta.repasted))) {
+              this.pendingPastes.delete(name);
+              if (meta) {
+                meta.awaitingRepaste = true;
+              } else {
+                this.pendingPasteMeta.set(name, { text, firstUnconfirmedAt: Date.now(), repasted: false, awaitingRepaste: true });
+              }
+            } else {
+              this.pendingPastes.set(name, text);
+            }
+            throw Object.assign(new Error('paste_unconfirmed'), {
+              status: 503,
+              code: 'paste_unconfirmed',
+              reason: 'paste_unconfirmed',
+            });
+          }
+        }
       }
       attemptEndSeq = session.turn_end_seq || 0;
       try { await enter(); } catch (error) {
@@ -4448,6 +4601,7 @@ class MachineService {
     const finishAccepted = async (transcriptOffset = null, proven = false) => {
       if (session.idle_backstop) session.idle_backstop.submitted_since = true;
       this.pendingPastes.delete(name);
+      this.pendingPasteMeta.delete(name);
       recordAccepted(attemptEndSeq, proven);
       if (session.project_lead && submitId && proven && !midTurn && (session.turn_end_seq || 0) === attemptEndSeq) {
         session.memory_active_submit = { submit_id: submitId, turn_end_seq: attemptEndSeq, forwarded_turn_end_seq: attemptForwardedEndSeq, ...binding, physical, takeover: JSON.stringify(session.typing_takeover ?? null) };
@@ -4608,7 +4762,7 @@ class MachineService {
           attemptEndSeq = session.turn_end_seq || 0;
           attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
           if (session.project_lead) delete session.memory_active_submit;
-          await stageWrite(!(resume || (allowStarting && baseline?.hasPendingText && this.pendingPastes.get(name) === text)));
+          await stageWrite(!(resume || (allowStarting && this.pendingPastes.get(name) === text && (baseline?.hasPendingText || hasOwnPaste))));
           if (!baseline) {
             if (allowStarting && adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
             if (followUpdate) {
@@ -4661,6 +4815,7 @@ class MachineService {
                 return null;
               }
               this.pendingPastes.delete(name);
+              this.pendingPasteMeta.delete(name);
               return settle(null, null, { followDropped: true, intent, removeIntent });
             }
             if (verdict === 'pending-enter' && attempt < (this.submitMaxRetries ?? 2)) {
@@ -4674,6 +4829,7 @@ class MachineService {
               return null;
             }
             this.pendingPastes.delete(name);
+            this.pendingPasteMeta.delete(name);
             return settle(null, null, { intent, removeIntent });
           }
           if (accepted) return settle(await finishAccepted(baseline.transcriptSize ?? 0, proven));
@@ -4684,11 +4840,20 @@ class MachineService {
           }
           if (attempt < (this.submitMaxRetries ?? 2)) {
             if (!allowStarting && this.typing.isActive(session)) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
-            if (verdict === 'pending-enter' || verdict === 'dropped') await stageWrite(verdict === 'dropped');
+            try {
+              if (verdict === 'pending-enter' || verdict === 'dropped') await stageWrite(verdict === 'dropped');
+            } catch (error) {
+              // The turn can start just after a 'dropped' verdict. Nothing was re-pasted, so
+              // check the first paste again rather than leave it looking unsent.
+              if (verdict !== 'dropped' || error.reason !== 'not_ready' || error.detail !== 'working') throw error;
+            }
             return null;
           }
           if (allowStarting && verdict === 'pending-enter') this.pendingPastes.set(name, text);
-          if (verdict !== 'pending-enter') this.pendingPastes.delete(name);
+          if (verdict !== 'pending-enter') {
+            this.pendingPastes.delete(name);
+            this.pendingPasteMeta.delete(name);
+          }
           if (intent && verdict === 'dropped') {
             removeIntent();
             await this.persistSessions();

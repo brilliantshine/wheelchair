@@ -175,3 +175,9 @@ test('split usage capability requires a probe and pool names', () => {
   assert.equal(adapter.poolForModel('gemini-test', { label: 'Claude model' }), null);
   assert.throws(() => contract.validate(agy, 'machine', { ...adapter, poolForModel: undefined }), /splitQuotas\/poolForModel/);
 });
+
+test('all four non-Pi connectors export messageStartRecoverDraftMismatch === true', () => {
+  for (const cli of ['claude', 'codex', 'agy', 'kimi']) {
+    assert.equal(connectors.machine(cli).messageStartRecoverDraftMismatch, true, cli);
+  }
+});

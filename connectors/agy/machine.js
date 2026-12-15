@@ -20,7 +20,10 @@ function extractInputBox(pane) {
   if (borders.length < 2) return null;
   const [bottomIdx, topIdx] = borders;
   const boxLines = lines.slice(topIdx + 1, bottomIdx);
-  const box = boxLines.join('\n').replace(/^> ?/, '').trim();
+  const cleanedBoxLines = boxLines.map((line, idx) => (idx === 0 ? line.replace(/^> ?/, '') : line));
+  if (cleanedBoxLines.length > 1 && /^\s*[↑↓]\s+\d+\s+more\s+lines?\s*$/i.test(cleanedBoxLines[0])) cleanedBoxLines.shift();
+  if (cleanedBoxLines.length > 1 && /^\s*[↑↓]\s+\d+\s+more\s+lines?\s*$/i.test(cleanedBoxLines[cleanedBoxLines.length - 1])) cleanedBoxLines.pop();
+  const box = cleanedBoxLines.join('\n').trim();
   const footer = lines.slice(bottomIdx + 1).join('\n');
   const hasFooter = footer.includes('? for shortcuts') || /\b(?:auto|plan|safe)\s+·\s+/i.test(footer);
   const firstClean = (boxLines[0] || '').replace(/^> ?/, '').trimEnd();
@@ -38,6 +41,43 @@ function footerText(pane, extracted) { return extracted ? extracted.footer : pan
 function isWorkingPane(pane, extracted) { return footerText(pane, extracted).includes('esc to cancel') || module.exports.promptText(pane); }
 function isIdleFooter(pane, extracted) { return footerText(pane, extracted).includes('? for shortcuts') && !isWorkingPane(pane, extracted) && !onboarding.some(s => pane.includes(s)); }
 function isEmptyOrPlaceholder(box) { return box === '' || /^Auto mode:/i.test(box); }
+const FEEDBACK_SURVEY_HEADER = "How's the CLI experience so far?";
+function findFeedbackSurveyLine(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].includes(FEEDBACK_SURVEY_HEADER)) return i;
+  }
+  return -1;
+}
+function hasFeedbackSurveyOverlay(pane, extracted) {
+  if (typeof pane !== 'string' || !pane.includes(FEEDBACK_SURVEY_HEADER)) return false;
+  const lines = pane.split('\n');
+  const surveyIdx = findFeedbackSurveyLine(lines);
+  if (surveyIdx < 0) return false;
+  // If a real composer box appears below the survey text (e.g. scrollback), it is not an active overlay.
+  if (extracted && extracted.bottomIdx > surveyIdx) return false;
+  return true;
+}
+function isExactFeedbackSurvey(pane) {
+  if (typeof pane !== 'string' || !pane.includes(FEEDBACK_SURVEY_HEADER)) return false;
+  const extracted = extractInputBox(pane);
+  if (onboarding.some(s => pane.includes(s)) || module.exports.promptText(pane) || isWorkingPane(pane, extracted)) return false;
+  const lines = pane.split('\n');
+  const surveyIdx = findFeedbackSurveyLine(lines);
+  if (surveyIdx < 0) return false;
+  if (extracted && extracted.bottomIdx > surveyIdx) return false;
+  const tail = lines.slice(surveyIdx).map(line => line.trim()).filter(Boolean);
+  if (!tail.length) return false;
+  const allowedLine = line =>
+    line === FEEDBACK_SURVEY_HEADER ||
+    line === 'Help us improve:' ||
+    /^(?:Help us improve:\s*)?\[1\]\s*Good\s+\[2\]\s*Fine\s+\[3\]\s*Bad\s+\[0\]\s*Skip$/.test(line) ||
+    /^How's the CLI experience so far\?\s+(?:Help us improve:\s*)?\[1\]\s*Good\s+\[2\]\s*Fine\s+\[3\]\s*Bad\s+\[0\]\s*Skip$/.test(line) ||
+    /^─{10,}$/.test(line);
+  if (!tail.every(allowedLine)) return false;
+  const joined = tail.join(' ');
+  return joined.includes(FEEDBACK_SURVEY_HEADER) &&
+    /\[1\]\s*Good\s+\[2\]\s*Fine\s+\[3\]\s*Bad\s+\[0\]\s*Skip/.test(joined);
+}
 function parseUsage(raw) {
   if (typeof raw === 'string') raw = JSON.parse(raw);
   if (raw?.status !== 'SUCCESS' || raw?.command?.name !== 'usage' || !Array.isArray(raw.command?.data?.groups)) throw new Error('invalid Antigravity usage response');
@@ -236,6 +276,7 @@ function compactRows(session, baseline) {
   } catch { return { readable: false, rows: [] }; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 module.exports = {
+  messageStartRecoverDraftMismatch: true,
   splitQuotas: { defaultPool: manifest.provider, pools: manifest.usage.pools },
   poolForModel,
   recognizePane: text => text.includes('Antigravity CLI'),
@@ -498,7 +539,7 @@ module.exports = {
   leadInputComposer(session, pane) {
     if (typeof pane !== 'string') return { focused: false, empty: false };
     const extracted = extractInputBox(pane);
-    if (onboarding.some(s => pane.includes(s)) || module.exports.promptText(pane)) {
+    if (onboarding.some(s => pane.includes(s)) || module.exports.promptText(pane) || hasFeedbackSurveyOverlay(pane, extracted)) {
       return { focused: false, empty: extracted ? isEmptyOrPlaceholder(extracted.box) : false };
     }
     if (!extracted) return { focused: false, empty: false };
@@ -506,11 +547,14 @@ module.exports = {
     if (isAgyPasteIndicator(extracted.box)) return { focused: true, empty: false, pasteIndicator: true };
     return { focused: true, empty: false, draft: extracted.box, ...(extracted.wrappedPaste !== undefined ? { wrappedPaste: extracted.wrappedPaste } : {}) };
   },
+  dismissOverlayKeys(session, pane) {
+    return isExactFeedbackSurvey(pane) ? ['0'] : null;
+  },
   observeTerminalState(session, pane) {
     const composerState = module.exports.leadInputComposer(session, pane);
     const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
     const prompt = agyPromptDetails(pane);
-    const hasModal = typeof pane === 'string' && onboarding.some(s => pane.includes(s));
+    const hasModal = typeof pane === 'string' && (onboarding.some(s => pane.includes(s)) || hasFeedbackSurveyOverlay(pane, extracted));
     const focus = prompt ? 'prompt' : (hasModal ? 'modal' : (composerState.focused ? 'composer' : 'unknown'));
     const working = typeof pane === 'string' && isWorkingPane(pane, extracted);
     return {
@@ -868,11 +912,13 @@ module.exports = {
         ...(evSrc?.limited_until ? { limited_until: evSrc.limited_until } : {}),
       };
     }
-    const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
+    const hasReadablePane = typeof pane === 'string' && pane.trim().length > 0;
+    const extracted = hasReadablePane ? extractInputBox(pane) : null;
     const hasDraft = Boolean(extracted && !isEmptyOrPlaceholder(extracted.box));
-    const idleProvesEnd = typeof pane === 'string' && isIdleFooter(pane, extracted) && !hasIntermediateToolCall && !(hasDraft && !hasTerminalPlannerInTurn);
+    const paneIdle = hasReadablePane && isIdleFooter(pane, extracted) && !isWorkingPane(pane, extracted);
+    const idleProvesEnd = paneIdle && !hasIntermediateToolCall && !(hasDraft && !hasTerminalPlannerInTurn);
     const stableAcceptedIdle = event?.implicit === true && origTurnId && String(state?.stable_idle_turn_id) === String(origTurnId) && Object.values(state?.receipts || {}).some(r => r?.disposition === 'accepted' && String(r.turn_id) === String(origTurnId) && !r.completion && !r.no_completion_due);
-    if (event?.type === 'turn-ended' && (event.payload?.continuationActive === false || event.synthetic === true || hasSuccessor || idleProvesEnd || stableAcceptedIdle)) {
+    if (event?.type === 'turn-ended' && ((event.payload?.continuationActive === false && (!hasReadablePane || paneIdle)) || event.synthetic === true || hasSuccessor || idleProvesEnd || stableAcceptedIdle)) {
       return {
         turn_id: origTurnId,
         disposition: 'terminal',
@@ -881,7 +927,11 @@ module.exports = {
         ...(reading ? { reading } : {}),
       };
     }
-    return { turn_id: origTurnId, disposition: 'pending' };
+    return {
+      turn_id: origTurnId,
+      disposition: 'pending',
+      ...(event?.type === 'turn-ended' && event.payload?.continuationActive === false && hasReadablePane && !paneIdle ? { reason: 'pane_not_idle' } : {}),
+    };
   },
   loginCommand() { return ['agy']; },
   loginCwd(stateDir) { const dir = path.join(stateDir, 'agy-login'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir; },

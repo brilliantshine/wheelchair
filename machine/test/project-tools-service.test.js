@@ -13,11 +13,43 @@ const agy = require('../../connectors/agy/machine.js');
 test('project tools launch privately and stale Antigravity files are swept', async () => {
   const root = await makeTemp('project-tools-service-'), bin = path.join(root, 'bin'), state = path.join(root, 'state'), work = path.join(root, 'work'), log = path.join(root, 'commands');
   await fsp.mkdir(bin); await fsp.mkdir(work);
-  const script = `#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\nprintf '%s %s\n' "$(basename "$0")" "$*" >> "$FAKE_TOOLS_LOG"\ncase "$(basename "$0"):$1" in\n systemd-run:*) exit 1;;\n tmux:capture-pane) printf 'Ask Codex to do anything\\n? for shortcuts\\n';;\n git:*) echo deadbeef;;\nesac\n`;
+  const script = `#!/bin/sh
+printf '%s %s\n' "$(basename "$0")" "$*" >> "$FAKE_TOOLS_LOG"
+case "$(basename "$0"):$1" in
+  systemd-run:*) exit 1;;
+  tmux:new-session|tmux:respawn-pane)
+    case "$*" in
+      *agy*) printf '────────────────────────────────\\n> \\n────────────────────────────────\\n? for shortcuts\\n' > '${root}/idle' ;;
+      *) printf '› Ask Codex to do anything\\n? for shortcuts\\n' > '${root}/idle' ;;
+    esac
+    rm -f '${root}/pane' ;;
+  tmux:load-buffer) cat > '${root}/buf' ;;
+  tmux:paste-buffer)
+    buf=$(tr '\\n' ' ' < '${root}/buf' | cut -c1-80)
+    if grep -q '^> ' '${root}/idle' 2>/dev/null; then
+      printf '────────────────────────────────\\n> %s\\n────────────────────────────────\\n? for shortcuts\\n' "$buf" > '${root}/pane'
+    else
+      printf '› %s\\n? for shortcuts\\n' "$buf" > '${root}/pane'
+    fi ;;
+  tmux:send-keys)
+    case " $* " in *" Enter "*)
+      if grep -q '^> ' '${root}/idle' 2>/dev/null; then
+        printf 'Working...\\nesc to cancel\\n' > '${root}/pane'
+      else
+        rm -f '${root}/pane'
+      fi ;; esac ;;
+  tmux:capture-pane)
+    if [ -f '${root}/pane' ]; then cat '${root}/pane'
+    elif [ -f '${root}/idle' ]; then cat '${root}/idle'
+    else printf '› Ask Codex to do anything\\n? for shortcuts\\n'
+    fi ;;
+  git:*) echo deadbeef;;
+esac
+`;
   for (const name of ['git', 'tmux', 'systemd-run']) await fsp.writeFile(path.join(bin, name), script, { mode: 0o755 });
   const oldPath = process.env.PATH, oldLog = process.env.FAKE_TOOLS_LOG, oldPrepare = agy.prepare, oldError = console.error, lines = [];
   process.env.PATH = `${bin}:${oldPath}`; process.env.FAKE_TOOLS_LOG = log; agy.prepare = () => {}; console.error = (...args) => lines.push(args.join(' '));
-  const service = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0 });
+  const service = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0, handoffSettleMs: 0, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10 });
   try {
     await service.init();
     await fsp.writeFile(path.join(work, '.mcp.json'), JSON.stringify({ mcpServers: { gh: { type: 'http', url: 'https://example.test/?x=secret', headers: { Authorization: 'Bearer ${TOK}', 'X-Literal': 'literal-secret' } }, local: { command: 'runner', args: ['https://example.test/secret'] } } }));

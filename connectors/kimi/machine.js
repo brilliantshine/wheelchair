@@ -189,11 +189,11 @@ function inspectKimiComposer(pane) {
     while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
     const raw = parts.join('\n').trim();
     if (!raw) return { focused: true, empty: true };
-    if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
+    if (/\[pasted?(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
       return { focused: true, empty: false, pasteIndicator: true };
     }
     if (/…\s*$/.test(raw)) {
-      return { focused: true, empty: false };
+      return { focused: true, empty: false, draft: raw, truncated: true };
     }
     const hasFooter = footerIdx < lines.length &&
       lines.slice(footerIdx).some(line => /^\s*(?:Ask When Needed|Never Ask)\b/i.test(line) || /^\s*context:\s*\d+%/i.test(line));
@@ -475,6 +475,7 @@ const poller = {
   }
 };
 module.exports = {
+  messageStartRecoverDraftMismatch: true,
   internalAgentSource,
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
@@ -667,6 +668,7 @@ module.exports = {
           focused: true,
           empty: comp.empty,
           ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+          ...(comp.truncated ? { truncated: true } : {}),
           ...(comp.wrappedPaste !== undefined ? { wrapped_paste_text: comp.wrappedPaste } : {}),
           ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
           idle_footer: !isWorking && /^\s*context:\s*\d+%/im.test(pane),

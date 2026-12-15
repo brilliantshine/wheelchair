@@ -1,28 +1,60 @@
 # Map: message delivery runtime
 
-Checked against: `91316a22d0e501b0f3fd540fed317cc06b370a1e` (origin/main and HEAD).
-Files covered: `viewer/app/sessions.js`, `viewer/app/lead-input.js`, `viewer/app/lead-recovery.js`, `viewer/app/quiet.js`, `viewer/app/follow-through.js`, `viewer/app/routes.js`, `viewer/app/hub.js`, `machine/service.js`, `machine/lib/lead-input.js`, `machine/lib/structured-turns.js`, `machine/lib/hook-in.js`, `machine/lib/hook-post.js`, `machine/hook.sh`, `connectors/codex/machine.js`, `connectors/codex/stop-launch.js`, `connectors/codex/stop-evidence.js`, `connectors/claude/machine.js`, `connectors/agy/machine.js`, `connectors/kimi/machine.js`, `connectors/pi/machine.js`.
+Checked against: `2265e1195` (`origin/main` and `HEAD`, 2026-12-14).
+Files covered: `viewer/app/sessions.js`, `viewer/app/message-start.js`, `viewer/app/lead-input.js`, `viewer/app/delivery-checks.js`, `viewer/app/quiet.js`, `viewer/app/hub.js`, `machine/service.js`, `machine/lib/message-start.js`, `machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`, `machine/lib/terminal-typing.js`, `connectors/message-start-evidence.js`, `connectors/codex/managed-turn.js`, `connectors/codex/machine.js`, `connectors/claude/machine.js`, `connectors/agy/machine.js`, `connectors/kimi/machine.js`, `connectors/pi/machine.js`.
+
+## Flow
 
 ```text
-message / result / user input -> per-session queue -> delivery gate -> machine submit
-                                               |                          |
-                                               |                      receipt or success
-                                               |                          |
-                                               -> retry timer       sent record + busy state
-                                                                          |
-CLI hook / supported idle evidence -> machine spool -> hub end event -> queue gate
+startup role message -> machine pending_initial -> legacy submit(allowStarting) -> tmux paste + Enter
+
+hub enqueue -> target.queue -> canDeliver gate -> deliver()
+                                  |
+          +-----------------------+-----------------------+
+          |                       |                       |
+   enrollable lead         non-lead (supported)     legacy / Pi / midTurn /
+   (non-Pi lead)           (Codex/Claude/Agy/Kimi)  restart_context / consultation
+          |                       |                       |
+   deliverEnrolled()       startWatchedDelivery()   POST /v1/sessions/:name/submit
+   POST /v1/lead-input/    POST /message-start/     (tmux paste + Enter + baseline)
+     :name/submit            v1/submit
+          |                       |
+   guard + paste + Enter   guard(paste) -> paste -> pasteDelay(50ms) -> guard(enter)
+   (no exact-draft check      |                                            |
+    on fresh paste;           | draft_mismatch / screen_unsafe             | match / collapsed / wrappedPaste
+    exact on buffered)        v                                            v
+                           withhold Enter (blocked)                    send Enter -> poll transcript (60s)
+                           set retain_queue + needs card               -> started / unstarted
 ```
 
-A queue entry gets a UUID, source, text and time, lives in `session.queue`, and is mirrored under `thread.queues[name]`; enqueue saves and normally tries delivery (`viewer/app/sessions.js:1049`). Ordinary delivery requires a live, ready, ended session and a nonempty queue. It also checks archive/handoff, succession, other lead receipts, compaction, switching, recovery, permission, needs, restart, retention, completion, end-sequence, account-limit, managed-generation and ambiguous-head holds (`viewer/app/sessions.js:1100`, `viewer/app/sessions.js:1133`). `midTurn` bypasses the end wait only, not the other holds. The user-selected Send now path moves a user entry forward and invokes that mode; enrolled sends additionally check the original turn or idle boundary (`viewer/app/sessions.js:1968`, `viewer/app/sessions.js:2001`, `viewer/app/sessions.js:1261`). Ordinary messages, session results, reminders and follow-through use ordinary delivery unless explicitly routed through that Send now path (`viewer/app/sessions.js:1087`, `viewer/app/quiet.js:76`, `viewer/app/follow-through.js:497`).
+## Queueing and protocol selection
 
-For enrolled leads, dispatch persists a submit ID, exact text, session identity and possible-dispatch state before calling the machine; accepted, buffered, queued and no-effect outcomes have distinct handling (`viewer/app/sessions.js:1300`, `viewer/app/sessions.js:1340`, `viewer/app/sessions.js:1382`, `viewer/app/sessions.js:1437`). Reconciliation checks the original session's receipt, finalizes absence before retry, and retains unresolved or buffered/queued entries (`viewer/app/lead-input.js:807`, `viewer/app/lead-input.js:901`, `viewer/app/lead-input.js:983`). The accepted entry is settled into `thread.sent` with queue and submit IDs (`viewer/app/lead-input.js:571`, `viewer/app/lead-input.js:624`). Pi is excluded from enrollment; non-leads use the other submit paths (`viewer/app/lead-input.js:49`, `viewer/app/sessions.js:1575`).
+1. **Startup role messages (`[wc:role]`)** do not go through the hub queue: `machine/service.js:2824-2828` stores `session.pending_initial`, and `pollReadiness` (`machine/service.js:3013-3016`) calls `this.submit(session.name, session.pending_initial, { allowStarting: true })` once `readyText` matches.
+2. **Hub-queued messages** enter `target.queue` via `enqueue()` (`viewer/app/sessions.js:1418-1462`) and are dispatched by `deliver()` (`viewer/app/sessions.js:2366`) when `canDeliver()` (`viewer/app/sessions.js:1506-1553`) passes (`target.live`, `target.ready`, `target.turn_ended || midTurn`, no `retain_queue`, `prompt_hold`, `permission_open`, `needs_open`, `compacting`, `switching`, `recovery`, `restart_hold`, completion hold, or succession/archive/follow-update blocks).
+3. **Protocol routing inside `deliver()` (`viewer/app/sessions.js:2430-2463`)**:
+   - **Enrolled lead input (`lead-input`)**: `isEnrollableLead()` (`viewer/app/lead-input.js:52-59`) enrolls `role === 'lead'` for all providers except Pi/OpenRouter (`manifest.capabilities?.spend === true`). Routed to `deliverEnrolled()` (`viewer/app/sessions.js:1637`).
+   - **Watched non-lead delivery (`message-start/v1`)**: `startWatchedDelivery()` (`viewer/app/sessions.js:2341-2364`) claims non-lead, non-`midTurn`, non-`restart_context`, non-`send_now_priority`, non-`consultation` messages when `GET /message-start/v1/capability` returns `supported: true` (true for Codex, Claude, Antigravity, Kimi; false for Pi, which lacks `observeTerminalState` and `messageStartBoundary`/`messageStartEvidence` per `connectors/README.md:81`).
+   - **Legacy `POST /v1/sessions/:name/submit`**: handles Pi leads, Pi non-leads, `midTurn`/`send_now_priority`, `restart_context` on non-leads, and `consultation`.
 
-Legacy/managed dispatch assigns a submit ID, calls managed or ordinary submit, then removes the head and records `sent`, usually setting `turn_ended = false` at the hub (`viewer/app/sessions.js:1640`, `viewer/app/sessions.js:1680`, `viewer/app/sessions.js:1808`, `viewer/app/sessions.js:1871`, `viewer/app/sessions.js:1893`). The machine's ordinary submit pastes a tmux buffer and presses Enter; a connector may check the pane/transcript, but an **inconclusive** check is also returned as accepted (`machine/service.js:2974`, `machine/service.js:2988`, `machine/service.js:3037`, `machine/service.js:3058`). Thus successful transport here is not universal proof the CLI started a turn.
+## Machine paste, draft checks, Enter, and retries
 
-The retry timer defaults to five seconds and first reconciles special receipt/recovery cases, then applies the same ordinary delivery gate (`viewer/app/hub.js:89`, `viewer/app/hub.js:171`, `viewer/app/sessions.js:2857`, `viewer/app/sessions.js:3260`). `pollDead` checks machine session existence, including confirmation of missing sessions, rather than proving a live CLI is idle (`viewer/app/sessions.js:2914`, `viewer/app/sessions.js:2946`, `viewer/app/sessions.js:2973`). Quiet detection itself requires `turn_ended` and an empty queue, so it cannot detect the described false-busy queue (`viewer/app/quiet.js:9`). Follow-through likewise requires an ended lead and an empty queue before its continuation (`viewer/app/follow-through.js:301`, `viewer/app/follow-through.js:484`).
+- **`message-start/v1` (`machine/lib/message-start.js:61-155`)**:
+  - Pre-paste `guard(session, pane, text, 'paste', false)` (`:112`) requires `eligible`, `working === false`, `focused === true`, `readable === true`, and `s.draft === ''` (or, for retries when `draft_not_empty`, `guard(..., 'enter', false)` requires exact `s.draft.trimEnd() === text.trimEnd()`).
+  - After `deps.paste` (`tmux paste-buffer -p -d`) and `deps.pasteDelay()` (`this.pasteSettleMs ?? 50` ms, `machine/service.js:575,3732`), post-paste `guard(session, pane, text, 'enter', !standalone)` (`:140`) requires `s.draft.trimEnd() === text.trimEnd()` OR (`freshPaste && (s.collapsed === true || s.wrappedPaste === text.trimEnd())`). Otherwise it returns `'draft_mismatch'`, withholds Enter (`may_enter` stays `false`, `no_keys` is `false`), and emits `blocked` (`draft_mismatch`).
+  - On the hub (`viewer/app/message-start.js:102-107`), `blocked` with `no_keys !== true` does **not** clear the queue or auto-retry (`bind()` at `:157-165` only auto-retries `unstarted`, not `blocked`); it posts a `message_start_failed` `needs` card and holds `target.retain_queue = true`.
+  - **Post-paste recovery (`scan()`, `machine/lib/message-start.js:35-59`)**: When `messageStartRecoverDraftMismatch === true` (Codex `connectors/codex/machine.js:434`, Claude `connectors/claude/machine.js:340`; **absent** on Antigravity and Kimi), `status?scan=1` checks the bound transcript for `no_keys === false` attempts even when `may_enter === false`. A manual Enter that starts the turn settles the chain as `started`, closes the alert, and releases `retain_queue`.
+- **`lead-input` (`machine/lib/lead-input.js:946-1406`)**:
+  - Fresh paste requires empty composer (`checkComposerForPasteLocked`, `machine/lib/lead-terminal.js:1281-1295`), pastes, waits `pasteSettleMs` (50 ms), then checks `checkComposerForEnterLocked(..., { allowPasteIndicator: true })` (`:1114`) and `!postPasteComposer.empty || postPasteComposer.pasteIndicator` (`:1123`)—it does **not** compare `draft === input.text` on fresh paste.
+  - Buffered retries (`isRetryBuffered`) require `preEnterComposer.draft === input.text` (`:1199-1200`). If Enter cannot run, `bufferWithoutEnter` sets `disposition: 'buffered'` and the hub retries on `queueRetry` (`viewer/app/hub.js:98,190-195`, 5 s interval). If Enter runs and transcript proof is not yet present after `submitVerifyTimeoutMs` (1000 ms, `:1332`), `rec.reason = 'evidence_pending'` (`:1406`).
 
-Hook input can be spooled locally and retried; structured hook intake verifies evidence and spools events (`machine/lib/hook-in.js:16`, `machine/lib/hook-post.js:260`, `machine/lib/structured-turns.js:196`, `machine/lib/structured-turns.js:275`, `machine/service.js:5307`). Hub event handling deduplicates `delivery_id` against the last 500, applies structured and sequence/generation checks and records terminal state; rejected or staged events deliberately remain replayable (`viewer/app/sessions.js:2101`, `viewer/app/sessions.js:2134`, `viewer/app/sessions.js:2198`, `viewer/app/sessions.js:2505`). Machine submit ID dedup includes a bounded 20-entry in-memory cache and persisted records for protected cases; it is not one universal permanent receipt ledger (`machine/service.js:2922`, `machine/service.js:2943`, `machine/service.js:2947`). Enrolled receipt IDs are checked under machine admission and repeated pending/accepted/queued submissions return their existing state (`machine/lib/lead-input.js:436`, `machine/lib/lead-input.js:477`).
+## Alerts
 
-Machine readiness polling can synthesize an end only for adapters exposing `idleTurnState`, with an active turn or unresolved accepted receipt and a stable idle observation across a grace period (`machine/service.js:2419`, `machine/service.js:2426`, `machine/service.js:2441`). Claude checks pane idle plus bound transcript evidence (`connectors/claude/machine.js:407`, `connectors/claude/machine.js:429`); Antigravity, the Gemini provider connector, also has pane and transcript checks (`connectors/agy/manifest.js:5`, `connectors/agy/machine.js:26`, `connectors/agy/machine.js:449`). Codex has receipt/turn readers for rollout events and terminal state, but does not expose that `idleTurnState` method (`connectors/codex/machine.js:593`, `connectors/codex/machine.js:612`, `connectors/codex/machine.js:735`). Codex structured-stop launch is conditional on version and configuration; stop evidence scans matching rollout `task_complete` / `turn_aborted` events (`connectors/codex/stop-launch.js:12`, `connectors/codex/stop-launch.js:49`, `connectors/codex/stop-evidence.js:151`). Claude, Antigravity and Kimi also implement lead-input transcript evidence; Pi uses a legacy hook path (`connectors/claude/machine.js:514`, `connectors/agy/machine.js:529`, `connectors/kimi/machine.js:673`, `connectors/pi/machine.js:178`). A pane or transcript observation is conditional evidence, not a guaranteed receipt for all providers and roles.
+- **Message-start alerts (`viewer/app/message-start.js:64-73,101-110`, `viewer/app/sessions.js:2268-2295`)**: Raised on `blocked` (when `no_keys !== true`), `unstarted` (after `WINDOW_MS` 60 s, `:6`), `unavailable`, or `stopped`. Replaces any `prompt_hold` card (`viewer/app/sessions.js:2276-2277`).
+- **Idle-blocked screen alerts (`viewer/app/delivery-checks.js:7-57`)**: `sampleActivity` (`machine/service.js:3161`) emits `idle-blocked` (`prompt`, `model_picker`, `draft`, `unknown`), which posts `prompt_stuck` only when `!target._message_start?.alert` (`delivery-checks.js:36`) and `target.queue?.length` (`:9`).
+- **Quiet-session alerts (`viewer/app/quiet.js:5-88`)**: `isQuiet` (`:9`) requires `watched(s)` (`live`, `started_by`, non-lead role), `owes_reply`, `turn_ended`, `!s.queue?.length`, `!s.permission_open`, `!s.needs_open`, and no waiting child (`waiting()`). Sends agent reminder -> starter reminder -> `quiet_agent` `needs` card.
 
-Not checked: live incident state, all connector internals and all browser rendering paths; no claim of universal exactly-once delivery is made.
+## What was not checked
+
+- `viewer/app/lead-recovery.js` internals for GPT downgrade recovery.
+- `machine/lib/structured-turns.js` structured Stop verification details beyond `message-start` / `lead-input` boundaries.
+- `viewer/app/follow-through.js` and `viewer/app/project-follow-delivery.js` internals.

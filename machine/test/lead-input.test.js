@@ -257,9 +257,9 @@ test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary r
     assert.equal(buf.status, 200);
     assert.equal(buf.body.disposition, 'buffered');
 
-    // Without verified full draft (prefix only / missing draft), Enter-only retry refuses to press Enter
+    // With foreign draft text, Enter-only retry refuses to press Enter
     env.setEnterFail(false);
-    composerState = { focused: true, empty: false, draft: 'steer' };
+    composerState = { focused: true, empty: false, draft: 'something else' };
     const badDraft = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
       id: 'r-steer', text: 'steer me', kind: 'user',
       pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary', retry: true,
@@ -412,9 +412,15 @@ test('archive, switch, compact, and consultation admission guards + discovered s
     s.status = 'ready';
     env.setLive(new Set([s.name]));
     env.setPane('❯\nauto mode on\n');
+    const origTmux = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') env.setPane('❯ secret question\nauto mode on\n');
+      return origTmux(args, opts);
+    };
     const consOk = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
       request_id: 'c2', text: 'secret question', deadline: Date.now() + 10000, pane_generation: 1, session_instance: 'inst-1',
     });
+    env.instance.tmux = origTmux;
     assert.equal(consOk.status, 200);
     const savedRaw = await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8');
     assert.equal(savedRaw.includes('secret question'), false);
