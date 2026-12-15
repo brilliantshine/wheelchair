@@ -1,5 +1,9 @@
 [
   {
+    "glob": "viewer/{app,pages}/project-schedule.js",
+    "tests": ["viewer/test/app-project-schedule.test.js", "viewer/test/app-project-schedule-delivery.test.js", "viewer/test/app-project-schedule-routes.test.js", "viewer/test/app-project-schedule.spec.js"]
+  },
+  {
     "glob": "machine/lib/{archive-confirmed,writer-ledger}.js",
     "tests": ["machine/test/service.test.js", "machine/test/lead-input.test.js", "machine/test/commands.test.js", "machine/test/sudo.test.js", "machine/test/planning-sub-lead.test.js", "machine/test/multi-repo-workspace.test.js"]
   },
