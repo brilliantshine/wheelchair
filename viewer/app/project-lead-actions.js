@@ -298,7 +298,7 @@ function checkScope(scope, input) {
   if (scope.run && input.thread && scope.stoppedTargets.has(input.thread)) throw appError(409, 'Collin stopped this handoff');
   if (scope.run?.quiet) throw appError(403, 'follow update turns are read-only');
   if (scope.run && input.action === 'schedule-quiet') return;
-  if (!scope.run && input.action === 'refresh') return;
+  if (input.action === 'refresh') return;
   const targets = scope.run && ['delegate', 'open-stub'].includes(input.action) ? scope.namedTargets : scope.allowedTargets;
   if ((!DELEGATED_TURN_TARGET_ACTIONS.has(input.action) && !(scope.run && input.action === 'delegate')) || !input.thread || !targets.has(input.thread)) throw appError(403, 'follow update turns may only act on the delegated thread');
 }
