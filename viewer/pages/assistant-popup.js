@@ -1,10 +1,14 @@
-(function () {
+(async function () {
   'use strict';
   // The conversation pop-up: a floating button on every app page (nav.js says which conversations
   // this page offers: the assistant, and on a project thread's page that project's lead), opening
   // one of them in a sheet (under 900px) or a side panel, with a switch when there are two. It
   // reads the same chat route and posts to the same messages, restart and card press routes as the
   // thread page, including context and card answers.
+  if (!window.WCSchedules) {
+    await new Promise(resolve => { const script = document.createElement('script'); script.src = '/wheelchair/assets/pages/project-schedule.js'; script.onload = resolve; script.onerror = resolve; document.head.append(script); });
+  }
+  if (!document.querySelector('link[href="/wheelchair/assets/pages/project-schedule.css"]')) { const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/wheelchair/assets/pages/project-schedule.css'; document.head.append(css); }
   const API = '/wheelchair/api';
   if (window.WCPopup) return;
   const OFF = { assistant: 'the assistant is off', lead: 'project leads are off' };
@@ -92,7 +96,12 @@
   const followBar = el('div', 'wc-asst-follow-bar'); followBar.hidden = true;
   const followBtn = el('button', 'wc-asst-follow-btn'); followBtn.type = 'button';
   followBtn.setAttribute('aria-expanded', 'false'); followBtn.setAttribute('aria-controls', 'wc-asst-follow-list');
-  followBar.append(followBtn);
+  const schedules = window.WCSchedules ? window.WCSchedules.create({ onOpen: () => closeFollows(cur, false) }) : {
+    button: el('span'), panel: el('span'), setThread() {}, close() {}, has() { return false; },
+    open() {}, noteRunLines() {}
+  };
+  window.wcPopupSchedules = schedules;
+  followBar.append(followBtn, schedules.button);
   const followList = el('div', 'wc-asst-follow-list'); followList.id = 'wc-asst-follow-list'; followList.hidden = true;
   const chat = el('div', 'wc-asst-chat');
   const convo = el('div', 'wc-asst-convo');
@@ -109,7 +118,7 @@
   const attachBtn = el('button', 'wc-asst-attach', '📎'); attachBtn.type = 'button'; attachBtn.hidden = true; attachBtn.setAttribute('aria-label', 'Attach files'); attachBtn.title = 'Attach files';
   const send = el('button', 'wc-asst-send', '➜'); send.type = 'submit'; send.disabled = true; send.setAttribute('aria-label', 'Send');
   box.append(input, attachBtn, send); form.append(attachInput, attachmentsEl, attachErrorEl, box);
-  panel.append(head, switcher, followBar, followList, stopped, chat, errorEl, waitEl, noteEl, form);
+  panel.append(head, switcher, followBar, followList, schedules.panel, stopped, chat, errorEl, waitEl, noteEl, form);
   document.body.append(shade, panel);
   const mobile = window.matchMedia('(width < 900px)');
   function mountButton() {
@@ -249,6 +258,7 @@
   }
   function renderFollows(c) {
     const showBar = Boolean(c && c.kind === 'lead' && c.thread);
+    schedules.setThread(showBar ? c.thread : null);
     followBar.hidden = !showBar;
     if (!showBar) {
       followBtn.setAttribute('aria-expanded', 'false');
@@ -375,6 +385,7 @@
     if (c.followsOpen) {
       closeFollows(c, false);
     } else {
+      schedules.close(false);
       c.followsOpen = true;
       followList.dataset.sig = '';
       renderFollows(c);
@@ -754,8 +765,9 @@
       if (cur.kind === 'lead') { if (cur.plDraftReady) void flushPlDraft(cur); }
       else if (input.value !== cur.draft) setDraft(cur, input.value);
     }
-    if (cur && cur !== c) cur.followsOpen = false;
+    if (cur && cur !== c) { cur.followsOpen = false; schedules.close(false); }
     cur = c;
+    schedules.setThread(c.kind === 'lead' ? c.thread : null);
     if (c.kind === 'lead') {
       c.draft = c.plSnap ? (c.plSnap.text || '') : '';
       input.value = c.draft;
@@ -1397,6 +1409,7 @@
   }
   function shut() {
     pendingOpenFocus = null;
+    schedules.close(false);
     if (cur && cur.followsOpen) {
       cur.followsOpen = false;
       renderFollows(cur);
@@ -1728,6 +1741,8 @@
   document.addEventListener('visibilitychange', refreshVisibleFollows);
 
   function destroy() {
+    schedules.close(false);
+    schedules.setThread(null);
     gone = true;
     closePlDraft(conversations.lead);
     if (poller) poller.stop();

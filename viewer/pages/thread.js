@@ -1498,6 +1498,11 @@
   const followList = el('div', 'follow-list'); followList.id = 'thread-follow-list'; followList.hidden = true;
   followWrap.append(followBtn, followList);
 
+  const scheduleWrap = el('div', 'schedule-wrap');
+  const schedules = window.WCSchedules.create({ threadId: id, onOpen: () => closeFollows(false) });
+  window.wcThreadSchedules = schedules;
+  scheduleWrap.append(schedules.button, schedules.panel);
+
   async function loadFollows(force = false) {
     if (!id || (!force && followsLoading)) return;
     const targetId = id;
@@ -1672,6 +1677,7 @@
   followBtn.addEventListener('click', () => {
     if (followsOpen) closeFollows(false);
     else {
+      schedules.close(false);
       followsOpen = true;
       followListSig = '';
       renderFollowControls();
@@ -1702,6 +1708,7 @@
     const active = document.activeElement;
     const focusKey = active && headEl.contains(active) ? active.dataset.headFocus : '';
     const followFocus = captureFollowFocus(active);
+    const scheduleFocus = scheduleWrap.contains(active) ? active : null;
     headDirty = false; sigs.head = headSignature();
     // Wide screens: a one-line title over one line of chips and details. Special threads keep theirs.
     const wide = wideScreen.matches;
@@ -1864,6 +1871,9 @@
     if (t.project_lead) {
       renderFollowControls(followFocus);
       headEl.appendChild(followWrap);
+      schedules.setThread(id);
+      headEl.appendChild(scheduleWrap);
+      if (scheduleFocus && scheduleFocus.isConnected) scheduleFocus.focus();
       if (followFocus) restoreFollowFocus(followFocus);
       if (followsLoadedThread !== id) { followsLoadedThread = id; loadFollows(); }
     }
