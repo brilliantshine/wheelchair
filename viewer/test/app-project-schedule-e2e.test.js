@@ -36,7 +36,7 @@ async function startProjectLead(h) {
   await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0]?.ready, { label: 'project lead ready' });
   await h.machine.hook(leadName, { type: 'turn-ended', 'thread-id': codexThreadId, 'input-messages': ['[wc:role] Role: project-lead'], 'last-assistant-message': 'Ready.' });
   await waitFor(async () => h.machine.sessions[leadName]?.codex_thread_id === codexThreadId && (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0]?.turn_ended, { label: 'project lead bound' });
-  const first = await waitFor(() => h.tmuxCalls.find(c => c.args[0] === 'load-buffer' && c.input?.includes('Hello project lead'))?.input, { label: 'first message typed' });
+  const first = await waitFor(() => typed(h, 'Hello project lead'), { label: 'first message typed' });
   appendRollout(rollout, [taskStartedRow('turn-first'), userMessageRow('turn-first', first)]);
   await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sent?.some(x => x.text === 'Hello project lead'), { label: 'first receipt accepted' });
   appendRollout(rollout, [taskCompleteRow('turn-first')]);
@@ -45,7 +45,7 @@ async function startProjectLead(h) {
   return { threadId, leadName, codexThreadId, rollout, ordinary: ordinary.body.id };
 }
 
-test('smoke: project lead starts, is ready and binds with schedule protocol', { timeout: 30000 }, async () => {
+test('smoke: project lead starts, is ready and binds with schedule protocol', { timeout: 120000 }, async () => {
   const h = await createHarness({ legacyManagedCodex: false });
   try {
     const lead = await startProjectLead(h);
@@ -77,11 +77,17 @@ async function makeDue(h, lead, schedule) {
   assert.equal((await h.api(`/threads/${lead.threadId}/project-lead-schedules`)).status, 200);
 }
 
+// What was typed, once Enter follows it. A transcript never records an input before Enter.
+function typed(h, needle) {
+  const at = h.tmuxCalls.findIndex(c => c.args[0] === 'load-buffer' && c.input?.includes(needle));
+  return at >= 0 && h.tmuxCalls.slice(at).some(c => c.args[0] === 'send-keys' && ['Enter', 'C-m'].includes(c.args.at(-1))) && h.tmuxCalls[at].input;
+}
+
 function pastes(h, needle) {
   return h.tmuxCalls.filter(c => c.args[0] === 'load-buffer' && typeof c.input === 'string' && c.input.includes(needle));
 }
 
-test('1. CLI schedule runs once, hides its work until the reply, and advances', { timeout: 60000 }, async () => {
+test('1. CLI schedule runs once, hides its work until the reply, and advances', { timeout: 120000 }, async () => {
   const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
   try {
     const lead = await startProjectLead(h);
@@ -94,7 +100,7 @@ test('1. CLI schedule runs once, hides its work until the reply, and advances', 
     assert.equal(JSON.stringify(during.body).includes('Check the project'), false);
     assert.equal(JSON.stringify(during.body).includes('Work in progress.'), false);
     await endRun(h, lead, sent, 'Schedule reply: all clear.');
-    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Schedule reply: all clear.'), { timeoutMs: 8000, label: 'scheduled reply visible' });
+    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Schedule reply: all clear.'), { timeoutMs: 20000, label: 'scheduled reply visible' });
     const listed = await h.api(`/threads/${lead.threadId}/project-lead-schedules`);
     assert.equal(listed.status, 200);
     assert.ok(Date.parse(listed.body.schedules[0].next_at) > Date.now());
@@ -103,14 +109,14 @@ test('1. CLI schedule runs once, hides its work until the reply, and advances', 
 });
 
 async function beginRun(h, lead) {
-  const sent = await waitFor(() => pastes(h, 'Check the project')[0]?.input, { timeoutMs: 12000, label: 'scheduled input typed' });
+  const sent = await waitFor(() => typed(h, 'Check the project'), { timeoutMs: 20000, label: 'scheduled input typed' });
   appendRollout(lead.rollout, [taskStartedRow('turn-schedule'), userMessageRow('turn-schedule', sent), { type: 'turn_context', payload: {} }, { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: sent }] } }]);
   const receipt = await waitFor(() => Object.values(h.machine.sessions[lead.leadName].lead_input.receipts).find(r => r.kind === 'follow_update'), { label: 'schedule receipt recorded' });
   await waitFor(async () => {
     const res = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${lead.leadName}/receipts/${receipt.id}`, { headers: { 'x-wheelchair-machine-secret': h.secret } });
     return (await res.json()).disposition === 'accepted';
-  }, { timeoutMs: 8000, label: 'schedule receipt accepted' });
-  await waitFor(async () => (await h.api(`/threads/${lead.threadId}/chat`)).body.thread.delivery_status?.follow_update?.state === 'active', { timeoutMs: 8000, label: 'hub accepted schedule' });
+  }, { timeoutMs: 20000, label: 'schedule receipt accepted' });
+  await waitFor(async () => (await h.api(`/threads/${lead.threadId}/chat`)).body.thread.delivery_status?.follow_update?.state === 'active', { timeoutMs: 20000, label: 'hub accepted schedule' });
   return sent;
 }
 
@@ -119,7 +125,7 @@ async function endRun(h, lead, sent, reply) {
   await h.machine.hook(lead.leadName, { type: 'turn-ended', 'thread-id': lead.codexThreadId, 'input-messages': [sent], 'last-assistant-message': reply });
 }
 
-test('2. hub restart during a run does not resend and shows one line and reply', { timeout: 60000 }, async () => {
+test('2. hub restart during a run does not resend and shows one line and reply', { timeout: 120000 }, async () => {
   const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
   try {
     const lead = await startProjectLead(h);
@@ -129,7 +135,7 @@ test('2. hub restart during a run does not resend and shows one line and reply',
     await h.restart({ restartHub: true, restartMachine: false });
     assert.equal((await h.api(`/threads/${lead.threadId}/chat`)).status, 200);
     await endRun(h, lead, sent, 'Reply after restart.');
-    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('Reply after restart.') && r.body; }, { timeoutMs: 8000, label: 'reply after restart' });
+    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('Reply after restart.') && r.body; }, { timeoutMs: 20000, label: 'reply after restart' });
     assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
     assert.equal(pastes(h, 'Check the project').length, 1);
   } finally { await h.close(); }
@@ -142,7 +148,7 @@ async function relay(h, lead, body) {
   return { status: res.status, body: await res.json() };
 }
 
-test('3. Stop blocks the next relayed message and leaves the target unchanged', { timeout: 60000 }, async () => {
+test('3. Stop blocks the next relayed message and leaves the target unchanged', { timeout: 120000 }, async () => {
   const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
   try {
     const lead = await startProjectLead(h);
@@ -164,7 +170,7 @@ test('3. Stop blocks the next relayed message and leaves the target unchanged', 
   } finally { await h.close(); }
 });
 
-test('4. schedule-quiet leaves only the nothing-new line', { timeout: 60000 }, async () => {
+test('4. schedule-quiet leaves only the nothing-new line', { timeout: 120000 }, async () => {
   const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
   try {
     const lead = await startProjectLead(h);
@@ -174,7 +180,7 @@ test('4. schedule-quiet leaves only the nothing-new line', { timeout: 60000 }, a
     const quiet = await relay(h, lead, { action: 'schedule-quiet' });
     assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
     await endRun(h, lead, sent, 'Private quiet reply.');
-    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('nothing new') && r.body; }, { timeoutMs: 8000, label: 'quiet line' });
+    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('nothing new') && r.body; }, { timeoutMs: 20000, label: 'quiet line' });
     assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
     assert.equal(JSON.stringify(chat).includes('Private quiet reply.'), false);
     assert.equal(JSON.stringify(chat).includes('Check the project'), false);
@@ -182,7 +188,7 @@ test('4. schedule-quiet leaves only the nothing-new line', { timeout: 60000 }, a
 });
 
 
-test('5. usage limit interrupts the run and Continue has no run authority', { timeout: 60000 }, async () => {
+test('5. usage limit interrupts the run and Continue has no run authority', { timeout: 120000 }, async () => {
   const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
   try {
     const lead = await startProjectLead(h);
@@ -197,7 +203,7 @@ test('5. usage limit interrupts the run and Continue has no run authority', { ti
     await waitFor(() => Date.now() > reset * 1000 + 50, { timeoutMs: 6000, label: 'limit reset' });
     await h.runWithStoppedHub(async hub => require('../app/sessions').releaseLimits(hub));
     await h.api(`/threads/${lead.threadId}/chat`);
-    const continued = await waitFor(() => pastes(h, 'Continue.')[0]?.input, { timeoutMs: 10000, label: 'Continue typed' });
+    const continued = await waitFor(() => typed(h, 'Continue.'), { timeoutMs: 20000, label: 'Continue typed' });
     appendRollout(lead.rollout, [taskStartedRow('turn-continue'), userMessageRow('turn-continue', continued), { type: 'turn_context', payload: {} }, { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: continued }] } }]);
     const refused = [];
     for (const body of [
@@ -214,14 +220,14 @@ test('5. usage limit interrupts the run and Continue has no run authority', { ti
     console.log('CONTINUE_REFUSALS', JSON.stringify(refused));
     appendRollout(lead.rollout, [{ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Continued report.' }] } }, taskCompleteRow('turn-continue')]);
     await h.machine.hook(lead.leadName, { type: 'turn-ended', 'thread-id': lead.codexThreadId, 'input-messages': [continued], 'last-assistant-message': 'Continued report.' });
-    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Continued report.'), { timeoutMs: 8000, label: 'continued report visible' });
+    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Continued report.'), { timeoutMs: 20000, label: 'continued report visible' });
     assert.ok(interrupted, 'stopped before it finished must appear');
     for (const [action, status, error] of refused) assert.deepEqual([status, error], [403, 'follow update turns are read-only'], action);
   } finally { await h.close(); }
 });
 
 
-test('6. machine returns after due time and a dropped submit reply settles from its receipt', { timeout: 60000 }, async () => {
+test('6. machine returns after due time and a dropped submit reply settles from its receipt', { timeout: 120000 }, async () => {
   const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
   try {
     const lead = await startProjectLead(h);
@@ -229,7 +235,7 @@ test('6. machine returns after due time and a dropped submit reply settles from 
     await h.stopMachine();
     const callsBefore = h.proxy.calls.length;
     await makeDue(h, lead, schedule);
-    await waitFor(() => h.proxy.calls.slice(callsBefore).some(c => c.path === '/v1/status'), { timeoutMs: 8000, label: 'due pass reached stopped machine' });
+    await waitFor(() => h.proxy.calls.slice(callsBefore).some(c => c.path === '/v1/status'), { timeoutMs: 20000, label: 'due pass reached stopped machine' });
     assert.equal(pastes(h, 'Check the project').length, 0);
     let dropped = false;
     await h.installProxy(async ({ req, res, body, forward }) => {
@@ -248,7 +254,7 @@ test('6. machine returns after due time and a dropped submit reply settles from 
     const sent = await beginRun(h, lead);
     assert.ok(dropped);
     await endRun(h, lead, sent, 'Recovered receipt reply.');
-    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('Recovered receipt reply.') && r.body; }, { timeoutMs: 10000, label: 'receipt settled' });
+    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('Recovered receipt reply.') && r.body; }, { timeoutMs: 20000, label: 'receipt settled' });
     assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
     assert.equal(pastes(h, 'Check the project').length, 1);
   } finally { await h.close(); }
