@@ -8,8 +8,8 @@ const { privateFields: privateCompletionFields } = require('./completion-merges.
 const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.js');
 
 const connectors = require('../../connectors');
-const { mergeDurableSentItems } = require('./chat-sent.js');
-const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, memoryCall } = require('../../connectors/hub-common');
+const { mergeDurableSentItems, sentInputs, bindingCompatibleWithSession, fileDeliveryAdapter } = require('./chat-sent.js');
+const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, matchTranscriptRecord, memoryCall } = require('../../connectors/hub-common');
 const followThrough = require('./follow-through-publication.js');
 
 function transcriptItems(cli, raw, thread, sessionName) {
@@ -104,7 +104,16 @@ async function publicationView(hub, thread, raw, checkPrior = false) {
 }
 
 async function parseCurrent(hub, thread, session, raw) {
-  return module.exports.transcriptItems(session.cli, raw, await publicationView(hub, thread, raw), session.name);
+  const view = await publicationView(hub, thread, raw);
+  if (!thread.legacyFileDelivery || typeof hub.readSnapshot !== 'function') {
+    return module.exports.transcriptItems(session.cli, raw, view, session.name);
+  }
+  // Local-file fallback can also observe a paste after the initial snapshot.
+  const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
+  const current = latest?.sessions.find(candidate => candidate.name === session.name);
+  if (!current) return [];
+  const legacyFileDelivery = legacyFileDeliveryView(fileDeliveryAdapter(session.cli), latest, current, await sentInputs(hub, latest));
+  return module.exports.transcriptItems(session.cli, raw, { ...view, legacyFileDelivery }, session.name);
 }
 
 async function readLocalFallback(hub, session, store, key, expectedEntry, thread, parsedKey, now) {
@@ -123,11 +132,89 @@ async function readLocalFallback(hub, session, store, key, expectedEntry, thread
   return { items: await parseCurrent(hub, thread, session, text) };
 }
 
-async function sessionChatItemsWithProof(hub, thread, session) {
+// Index receipt coordinates once; matching still uses the reconciliation predicate, including
+// its conversation and turn guards, for every candidate.
+function literalReceiptMatcher(targets) {
+  const uuid = new Map(), offset = new Map(), ordinal = new Map();
+  const add = (map, key, target) => { if (!map.has(key)) map.set(key, []); map.get(key).push(target); };
+  for (const target of targets) {
+    const coord = target.coord;
+    if (typeof coord.uuid === 'string' && coord.uuid) add(uuid, coord.uuid, target);
+    if (Number.isInteger(coord.offset)) add(offset, coord.offset, target);
+    else if (Number.isInteger(coord.ordinal)) add(ordinal, coord.ordinal, target);
+  }
+  return turn => {
+    const coord = turn.coord;
+    if (!coord) return false;
+    const candidates = new Set();
+    if (typeof coord.uuid === 'string' && coord.uuid) for (const target of uuid.get(coord.uuid) || []) candidates.add(target);
+    if (Number.isInteger(coord.offset)) for (const target of offset.get(coord.offset) || []) candidates.add(target);
+    if (Array.isArray(coord.offsets)) for (const value of coord.offsets) for (const target of offset.get(value) || []) candidates.add(target);
+    if (Number.isInteger(coord.ordinal)) for (const target of ordinal.get(coord.ordinal) || []) candidates.add(target);
+    const item = { type: 'human', _transcript_record: coord };
+    return [...candidates].find(target => matchTranscriptRecord(item, target.coord)) || null;
+  };
+}
+
+function legacyFileDeliveryView(adapter, thread, session, sent) {
+  if (thread.assistant || !adapter?.fileDeliveryView) return null;
+  return adapter.fileDeliveryView(thread, session, sent, [...(session.queue || []), ...(thread.queues?.[session.name] || [])]);
+}
+
+function fileReferenceRedactors(thread, sessions, sent) {
+  const adapters = new Map();
+  const queued = sessions.flatMap(session => {
+    const adapter = fileDeliveryAdapter(session.cli);
+    if (!adapter) return [];
+    adapters.set(session.name, adapter);
+    return [...(session.queue || []), ...(thread.queues?.[session.name] || [])];
+  });
+  if (!adapters.size) return [];
+  const correlations = new Map();
+  for (const { _file_delivery: binding } of [...sent, ...queued]) {
+    if (!binding || binding.thread !== thread.id) continue;
+    const adapter = adapters.get(binding.session);
+    if (!adapter) continue;
+    if (!correlations.has(adapter)) correlations.set(adapter, new Set());
+    correlations.get(adapter).add(binding.correlation);
+  }
+  return [...correlations].map(([adapter, known]) => adapter.redactFileReferences(known));
+}
+
+function redactChat(value, redactors) {
+  if (typeof value === 'string') return redactors.reduce((text, redact) => redact(text), value);
+  if (!value || typeof value !== 'object') return value;
+  let result = value;
+  for (const [key, field] of Object.entries(value)) {
+    const redacted = redactChat(field, redactors);
+    if (redacted === field) continue;
+    if (result === value) result = Array.isArray(value) ? value.slice() : { ...value };
+    result[key] = redacted;
+  }
+  return result;
+}
+
+async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
-  const parsedKey = parsedKeyOf(session, thread);
+  const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
+  const entries = await sentInputs(hub, thread);
+  const legacy = legacyFileDeliveryView(adapter, thread, session, entries);
+  const legacyKey = legacy && JSON.stringify(legacy);
+  const targets = entries.filter(entry => !entry._file_delivery && entry.source === 'user' && entry.private !== true && Array.isArray(entry.attachments)
+    && !(adapter?.fileDeliveryView && entry.attachments.length)
+    && entry.to === session.name && bindingCompatibleWithSession(entry, session))
+    .map(entry => {
+      const coord = entry.transcript_record || thread._receipt_transcript_records?.[entry.submit_id];
+      const fallback = entry.receipt_binding?.cli_session_id || entry.receipt_binding?.agy_conversation_id || session.cli_session_id || session.agy_conversation_id;
+      if (!coord) return null;
+      const bound = !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
+      return { coord: bound, text: typeof entry.raw_text === 'string' ? entry.raw_text : '' };
+    }).filter(Boolean);
+  thread = { ...thread, literalStructuredTurn: literalReceiptMatcher(targets), legacyFileDelivery: legacy };
+  const receiptKey = '\0' + JSON.stringify(targets) + (legacyKey ? '\0' + legacyKey : '');
+  const parsedKey = parsedKeyOf(session, thread) + receiptKey;
   const now = () => hub.now ? hub.now() : Date.now();
   const ended = session.live === false && Boolean(session.ended_at);
   const sequence = ++readSequence;
@@ -141,14 +228,29 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       entry.lastRead = now();
       return { items: entry.parsed, proved: true };
     }
-    const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
     const fullRoute = adapter?.createChatState ? route + '?tail=1' : route;
     const compatible = compatibleParse(entry, parsedKey, thread);
     const tailSeed = compatible && entry.state && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
     const conditional = compatible && entry.gen
       ? route + `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}${adapter?.createChatState ? '&tail=1' : ''}${tailSeed ? `&offset=${entry.end}` : ''}`
       : fullRoute;
-    let result = await hub.call(thread.machine, conditional, 'GET');
+    const read = async route => {
+      const result = await hub.call(thread.machine, route, 'GET');
+      if (!legacy || typeof hub.readSnapshot !== 'function') return { result };
+      // A paste can land after the request's first snapshot, even in a tail.
+      // Load the current write-ahead evidence after reading the native rows.
+      const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
+      const current = latest?.sessions.find(candidate => candidate.name === session.name);
+      if (!current) return {};
+      const view = legacyFileDeliveryView(adapter, latest, current, await sentInputs(hub, latest));
+      return JSON.stringify(view) === legacyKey ? { result } : { latest, current };
+    };
+    const refresh = ({ latest, current }) => current && refreshes < 2
+      ? sessionChatItemsWithProof(hub, latest, current, refreshes + 1)
+      : { items: [], proved: false };
+    let fetched = await read(conditional);
+    if (!Object.hasOwn(fetched, 'result')) return refresh(fetched);
+    let { result } = fetched;
     if (result?.unchanged) {
       const current = store.get(key);
       if (
@@ -168,7 +270,9 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
       }
-      result = await hub.call(thread.machine, fullRoute, 'GET');
+      fetched = await read(fullRoute);
+      if (!Object.hasOwn(fetched, 'result')) return refresh(fetched);
+      result = fetched.result;
     }
     if (typeof result?.data === 'string' && tailSeed && result.start !== 0) {
       const valid = result.start === tailSeed.end && result.gen === tailSeed.gen &&
@@ -192,7 +296,9 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (ended) endedCheckedAt.set(stored, now());
         return { items: parsed, proved: true };
       }
-      result = await hub.call(thread.machine, fullRoute, 'GET');
+      fetched = await read(fullRoute);
+      if (!Object.hasOwn(fetched, 'result')) return refresh(fetched);
+      result = fetched.result;
     }
     if (typeof result?.data === 'string') {
       if (result.start !== 0 && result.start !== undefined) throw new Error('unproven transcript range');
@@ -253,7 +359,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
   }
   const entry = store.get(key);
-  if (entry && compatibleParse(entry, entry.parsedKey, thread)) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
+  if (entry && entry.parsedKey.endsWith(receiptKey) && compatibleParse(entry, entry.parsedKey, thread)) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
   if (text || !connectors.manifest(session.cli)) return { items: await parseCurrent(hub, thread, session, text), proved: false };
   return { items: [], proved: false };
@@ -365,8 +471,22 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionParsed = sessionResults.map((entry) => entry.items);
     sessionProved = sessionResults.map((entry) => entry.proved);
   }
-  const items = await mergeDurableSentItems(hub, thread, sessionParsed.flatMap((rows, index) =>
-    rows.map(item => attachSession(item, leadSessions[index].name))));
+  const sentEntries = await sentInputs(hub, thread);
+  const hasStructuredPublication = sentEntries.some(entry => {
+    const text = entry._file_delivery?.payload ?? entry.text;
+    return (Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution))
+      && typeof text === 'string' && text.includes('[wc:follow-through]');
+  });
+  const mergeThread = hasStructuredPublication ? await publicationView(hub, thread, '[wc:follow-through]') : thread;
+  // A publication recorded while transcripts were being read must govern both
+  // their parsed replies and the subsequently merged receipts.
+  if (JSON.stringify(mergeThread.follow_publication || {}) !== JSON.stringify(thread.follow_publication || {})) {
+    const refreshed = await Promise.all(leadSessions.map(session => sessionChatItemsWithProof(hub, mergeThread, session)));
+    sessionParsed = refreshed.map(entry => entry.items);
+    sessionProved = refreshed.map(entry => entry.proved);
+  }
+  const items = await mergeDurableSentItems(hub, mergeThread, sessionParsed.flatMap((rows, index) =>
+    rows.map(item => attachSession(item, leadSessions[index].name))), undefined, sentEntries);
   // A draft can be saved and read back after `thread` was taken, so compare with the newest record too.
   const latest = hub.readSnapshot && items.some((item) => item.type === 'tool')
     ? await hub.readSnapshot(id, { locked: false }).catch(() => null) : null;
@@ -434,6 +554,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionParsed,
     sessionProved,
     items,
+    fileReferenceRedactors: fileReferenceRedactors(thread, leadSessions, sentEntries),
     reports,
     settings,
     notices,
@@ -539,6 +660,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     publicThread.sent = comparisons.publicRecord(followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread));
   }
   if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back, thread);
+  for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete publicThread[field];
   if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, groupedCardIds.has(card.id) ? comparisons.publicCard(card) : followThrough.publicRecord(card)]));
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
@@ -579,7 +701,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   // Carried historical messages a reply targets, as ordinary user-message rows ({key, item}) the fallback merges by time.
   if (historical.length) result.mockup_history_rows = historical;
   if (result.thread.gallery) result.thread.gallery = require('./chat-mockups.js').publicGallery(result.thread.gallery);
-  return { result, thread, expiresAt };
+  return { result: deps.fileReferenceRedactors?.length ? redactChat(result, deps.fileReferenceRedactors) : result, thread, expiresAt };
 }
 
 async function chatWithSnapshot(hub, id) {
@@ -590,4 +712,4 @@ async function chatWithSnapshot(hub, id) {
   return { result, thread };
 }
 
-module.exports = { visibleConversationItems, assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { visibleConversationItems, literalReceiptMatcher, assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };

@@ -180,8 +180,9 @@ async function status(hub, query) {
   };
 }
 
-async function message(hub, thread, text) {
+async function message(hub, thread, text, attachments = []) {
   let queuedMessage;
+  const remember = item => { item.attachments = attachments; queuedMessage = item; };
   const { lead, first, held } = await settings.withProjectDispatch(hub, thread.machine, thread.project, async () => {
     await guard(hub, thread, { save: false });
     const followRecovery = require('./project-follow-recovery.js');
@@ -191,7 +192,7 @@ async function message(hub, thread, text) {
       if (!target) throw appError(409, 'no lead session available to queue message');
       await hub.enqueue(thread, target.name, text, 'user', false, {
         deliver: false,
-        onEnqueued: item => { queuedMessage = item; },
+        onEnqueued: remember,
       });
       return { held: true };
     }
@@ -203,7 +204,7 @@ async function message(hub, thread, text) {
       lead = { name: sessions.newSessionName(thread, 'lead'), role: 'lead', token: require('node:crypto').randomBytes(32).toString('hex'), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [] };
       thread.sessions.push(lead);
     }
-    await hub.enqueue(thread, lead.name, text, 'user', false, { deliver: false, onEnqueued: item => { queuedMessage = item; } });
+    await hub.enqueue(thread, lead.name, text, 'user', false, { deliver: false, onEnqueued: remember });
     return { lead, first };
   });
   if (held) return { queued: true, id: queuedMessage.id, at: queuedMessage.at };

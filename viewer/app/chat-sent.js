@@ -1,8 +1,10 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const connectors = require('../../connectors');
 const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
 const { internalEntry } = require('./follow-through-publication.js');
+const { publicChatAttachments } = require('./project-lead-attachments.js');
 
 // Cache only a successfully read spill whose file identity was stable across the read.
 const caches = new WeakMap();
@@ -42,10 +44,15 @@ async function sentInputs(hub, thread) {
     const prev = byKey.get(entry.submit_id);
     byKey.set(entry.submit_id, !prev ? { ...entry, visible_text: stripStyleTrailer(entry.visible_text || entry.text) } : {
       ...prev, ...entry, queue_id: entry.queue_id || prev.queue_id,
+      ...(prev.private === true || entry.private === true ? { private: true } : {}),
       visible_text: stripStyleTrailer(entry.visible_text || prev.visible_text || entry.text || prev.text),
       account: entry.account || prev.account, style_version: entry.style_version ?? prev.style_version,
       transcript_record: entry.transcript_record || prev.transcript_record,
       receipt_binding: entry.receipt_binding || prev.receipt_binding,
+      ...(entry._file_delivery || prev._file_delivery ? { _file_delivery: entry._file_delivery || prev._file_delivery } : {}),
+      ...(entry.raw_text !== undefined || prev.raw_text !== undefined ? { raw_text: entry.raw_text ?? prev.raw_text } : {}),
+      ...(Array.isArray(entry.attachments) || Array.isArray(prev.attachments) ? { attachments: entry.attachments ?? prev.attachments } : {}),
+      ...(entry.attribution || prev.attribution ? { attribution: entry.attribution || prev.attribution } : {}),
     });
   }
   const entries = [...byKey.values()];
@@ -58,9 +65,33 @@ async function sentInputs(hub, thread) {
 }
 
 function sentRow(entry, thread) {
+  const isStructured = Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution);
+  if (isStructured) {
+    const { trailer } = splitFollowTrailer(entry._file_delivery?.payload ?? entry.text);
+    const visibility = trailer && thread.follow_publication?.[followHash(trailer)];
+    if (entry.private === true || visibility === 'private' || visibility === 'replies') return null;
+    const context = JSON.stringify([thread.project_lead, entry.attribution, entry.raw_text, entry.attachments]);
+    const cached = renderedEntries.get(entry);
+    if (cached?.context === context) return cached.row;
+    const text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
+    const row = Object.freeze({
+      type: 'human',
+      text,
+      attachments: Array.isArray(entry.attachments) ? publicChatAttachments(entry.attachments) : [],
+      ...(entry.attribution ? { by: entry.attribution } : {}),
+      at: entry.at,
+      id: entry.queue_id || entry.submit_id,
+      ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
+      submit_id: entry.submit_id,
+      ...(entry.to ? { to: entry.to } : {}),
+    });
+    deliveryTimes.set(row, entry.at);
+    renderedEntries.set(entry, { context, row });
+    return row;
+  }
   const { trailer } = splitFollowTrailer(entry.text);
   const visibility = trailer && thread.follow_publication?.[followHash(trailer)];
-  const context = JSON.stringify([thread.parent, thread.parent_title, visibility]);
+  const context = JSON.stringify([thread.parent, thread.parent_title, visibility, Boolean(thread.project_lead)]);
   const cached = renderedEntries.get(entry);
   if (cached?.context === context) return cached.row;
   // Use the recorded trailer for visibility even when the sent row has separate display text.
@@ -68,6 +99,7 @@ function sentRow(entry, thread) {
   const [rendered] = renderTurn({ human, replies: [], at: entry.at }, thread);
   const row = rendered ? Object.freeze({
     ...rendered,
+    ...(thread.project_lead && rendered.type === 'human' && !rendered.card && !Array.isArray(rendered.attachments) ? { attachments: [] } : {}),
     id: entry.queue_id || entry.submit_id,
     ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
     submit_id: entry.submit_id,
@@ -78,17 +110,31 @@ function sentRow(entry, thread) {
   return row;
 }
 
-function matchedRow(item, entry) {
+function matchedRow(item, entry, thread) {
   const cached = Object.isFrozen(item) && matchedEntries.get(item);
-  if (cached?.entry === entry) return cached.row;
-  const row = Object.freeze({
-    ...stripPrivateChatFields(item),
+  const isProjectLead = Boolean(thread?.project_lead);
+  if (cached?.entry === entry && cached?.isProjectLead === isProjectLead) return cached.row;
+  const base = stripPrivateChatFields(item);
+  const isStructured = Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution);
+  const next = {
+    ...base,
     id: entry.queue_id || entry.submit_id,
     ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
     submit_id: entry.submit_id,
-  });
+  };
+  if (isStructured) {
+    // Pi's receipt proof already renders the original body with known references redacted.
+    if (!entry._file_delivery) next.text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
+    next.attachments = Array.isArray(entry.attachments) ? publicChatAttachments(entry.attachments) : [];
+    if (entry.attribution) next.by = entry.attribution;
+    else delete next.by;
+    delete next.card;
+  } else if (isProjectLead && next.type === 'human' && !next.card && !Array.isArray(next.attachments)) {
+    next.attachments = [];
+  }
+  const row = Object.freeze(next);
   deliveryTimes.set(row, entry.at);
-  if (Object.isFrozen(item)) matchedEntries.set(item, { entry, row });
+  if (Object.isFrozen(item)) matchedEntries.set(item, { entry, isProjectLead, row });
   return row;
 }
 
@@ -98,6 +144,11 @@ function bindingCompatibleWithSession(entry, s) {
   for (const key of ['pane_generation', 'session_instance']) if (b[key] != null && s[key] != null && b[key] !== s[key]) return false;
   for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (b[key] && s[key] && b[key] !== s[key]) return false;
   return true;
+}
+
+function fileDeliveryAdapter(cli) {
+  const adapter = connectors.manifest(cli) && connectors.hub(cli);
+  return adapter?.fileDeliveryView ? adapter : null;
 }
 
 function add(map, key, index) { if (!map.has(key)) map.set(key, []); map.get(key).push(index); }
@@ -127,11 +178,18 @@ function firstGreater(n, time, stats) {
 }
 function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row); flatten(n.right, out); }
 
-async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
-  const entries = await sentInputs(hub, thread);
-  if (!entries.length) return transcriptItemsList.map(stripPrivateChatFields);
+async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, sentEntries) {
+  const finalizeRow = (item) => {
+    const pub = stripPrivateChatFields(item);
+    if (thread?.project_lead && pub?.type === 'human' && !pub.card && !Array.isArray(pub.attachments)) {
+      return Object.freeze({ ...pub, attachments: [] });
+    }
+    return pub;
+  };
+  const entries = sentEntries || await sentInputs(hub, thread);
+  if (!entries.length) return transcriptItemsList.map(finalizeRow);
   const result = transcriptItemsList.slice();
-  const uuid = new Map(), offset = new Map(), ordinal = new Map();
+  const uuid = new Map(), offset = new Map(), ordinal = new Map(), legacy = new Map();
   for (let i = 0; i < result.length; i++) {
     const item = result[i], c = item._transcript_record;
     if (item.type !== 'human' || !c) continue;
@@ -139,6 +197,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
     if (Number.isInteger(c.offset)) add(offset, c.offset, i);
     if (Array.isArray(c.offsets)) for (const o of new Set(c.offsets)) if (Number.isInteger(o) && o !== c.offset) add(offset, o, i);
     if (Number.isInteger(c.ordinal)) add(ordinal, c.ordinal, i);
+    if (c.legacy_submit_id && item.session) add(legacy, JSON.stringify([item.session, c.legacy_submit_id]), i);
   }
   const sessions = new Map((thread.sessions || []).map((s) => [s.name, s]));
   const used = new Set(), gaps = Array.from({ length: result.length + 1 }, () => null);
@@ -153,7 +212,10 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
     const fallback = entry.receipt_binding?.cli_session_id || entry.receipt_binding?.agy_conversation_id || session?.cli_session_id || session?.agy_conversation_id || null;
     const target = coord && !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
     let matched;
-    if (target && bindingCompatibleWithSession(entry, session)) {
+    if (entry._file_delivery) {
+      const candidates = legacy.get(JSON.stringify([entry.to, entry.submit_id]));
+      if (candidates?.length === 1 && !used.has(candidates[0])) matched = candidates[0];
+    } else if (target && !(entry.attachments?.length && fileDeliveryAdapter(session?.cli)) && bindingCompatibleWithSession(entry, session)) {
       const candidates = new Set();
       if (typeof target.uuid === 'string' && target.uuid) for (const i of uuid.get(target.uuid) || []) candidates.add(i);
       const list = Number.isInteger(target.offset) ? offset.get(target.offset) : Number.isInteger(target.ordinal) ? ordinal.get(target.ordinal) : null;
@@ -166,7 +228,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
     }
     if (matched !== undefined) {
       used.add(matched);
-      result[matched] = matchedRow(result[matched], entry);
+      result[matched] = matchedRow(result[matched], entry, thread);
       continue;
     }
     const parsed = Date.parse(row.at), time = Number.isFinite(parsed) ? parsed : -Infinity;
@@ -182,7 +244,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
   }
   const out = [];
   for (let i = 0; i <= result.length; i++) { flatten(gaps[i], out); if (i < result.length) out.push(result[i]); }
-  return out.map(stripPrivateChatFields);
+  return out.map(finalizeRow);
 }
 
-module.exports = { mergeDurableSentItems, deliveredAt };
+module.exports = { mergeDurableSentItems, deliveredAt, sentInputs, bindingCompatibleWithSession, fileDeliveryAdapter };

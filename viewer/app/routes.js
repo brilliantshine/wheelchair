@@ -311,8 +311,9 @@ async function upload(hub, request, response, url, id) {
     await require('./follow-up-children.js').assertPublished(hub, current);
     require('./handoff.js').refuseFrozen(hub, current);
     if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
+    if (current.project_lead) await projectLead.guard(hub, current);
     const lead = require('./lead-recipient.js').currentLiveLead(current);
-    if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
+    if (current.archived || (!current.project_lead && !lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
@@ -322,13 +323,19 @@ async function upload(hub, request, response, url, id) {
     const result = await hub.client.stream(thread.machine, `/v1/uploads?${query}`, 'POST', request);
     const chunks = [];
     for await (const chunk of result.body) chunks.push(Buffer.from(chunk));
-    const bytes = Buffer.concat(chunks);
+    let bytes = Buffer.concat(chunks);
     if (result.status >= 200 && result.status < 300) {
       let parsed;
       try { parsed = JSON.parse(bytes.toString('utf8')); } catch {}
+      if (thread.project_lead && !(typeof parsed?.path === 'string' && parsed.path.trim())) throw appError(502, 'invalid upload response');
       if (typeof parsed?.path === 'string' && parsed.path.trim()) await hub.withThread(id, async () => {
         const current = await hub.thread(id);
-        if (require('./threads.js').isUnopenedStub(hub, current)) {
+        if (current.project_lead) {
+          await projectLead.guard(hub, current);
+          if (current.archived) throw appError(409, 'thread is archived');
+          const entry = await require('./project-lead-attachments.js').register(hub, current, parsed.path.trim(), name);
+          bytes = Buffer.from(JSON.stringify(entry));
+        } else if (require('./threads.js').isUnopenedStub(hub, current)) {
           current.uploaded_files = [...new Set([...(Array.isArray(current.uploaded_files) ? current.uploaded_files : []), parsed.path.trim()])];
           await hub.save(current);
         }
@@ -1070,6 +1077,10 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       const result = body.action === 'consult-reply'
         ? await require('./consultation.js').reply(hub, body, machine)
         : await require('./project-lead-actions.js').dispatch(hub, body, machine);
+      if (body.action === 'attachments') {
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        return response.end(JSON.stringify(result));
+      }
       return send(response, 200, result);
     }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
@@ -1180,13 +1191,14 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread._live_restart;
       delete thread._live_restart_history;
       delete thread._ended_restart_identities;
+      for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete thread[field];
       delete thread._project_follow_recovery;
       delete thread._proposal;
       delete thread.local_run_id;
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
-      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, archive_incarnation: thread.archive_incarnation ?? require('./archive-confirmed.js').incarnationOf(thread), ...withoutSentRefs(thread), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
+      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, archive_incarnation: thread.archive_incarnation ?? require('./archive-confirmed.js').incarnationOf(thread), ...withoutSentRefs(thread), ...(Array.isArray(thread.taken_back) ? { taken_back: require('./follow-through-publication.js').publicEntries(thread.taken_back, thread) } : {}), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete summary[key];
@@ -1208,11 +1220,8 @@ async function listThreads(hub, lean = true, options = {}) {
 // `text_bytes` in the hub only. Returns the fields to spread over a response copy.
 function withoutSentRefs(thread) {
   if (!Array.isArray(thread?.sent)) return {};
-  return { sent: thread.sent.map((entry) => {
-    if (!entry || typeof entry !== 'object' || !(Object.hasOwn(entry, 'text_ref') || Object.hasOwn(entry, 'text_bytes'))) return entry;
-    const { text_ref: _ref, text_bytes: _bytes, ...rest } = entry;
-    return rest;
-  }) };
+  const entries = thread.sent.filter(entry => entry?.source !== 'consultation');
+  return { sent: require('./follow-through-publication.js').publicEntries(entries, thread) };
 }
 
 async function handleThreads(hub, request, response, url, bits, body) {
@@ -1459,15 +1468,16 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (thread.archived) throw appError(409, 'thread is archived');
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
       else if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
+      const attachments = thread.project_lead ? await require('./project-lead-attachments.js').resolve(hub, thread, body.attachment_refs) : undefined;
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
       const followRecovery = require('./project-follow-recovery.js');
       const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
-      if (recoveryHold) return projectLead.message(hub, thread, messageText);
+      if (recoveryHold) return projectLead.message(hub, thread, messageText, attachments);
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
-      if (!lead) return require('./project-lead.js').message(hub, thread, String(body.text || ''));
+      if (!lead) return require('./project-lead.js').message(hub, thread, messageText, attachments);
       const queue = async () => {
         if (thread.project_lead && lead.silent_wake) {
           delete lead.silent_wake;
@@ -1475,7 +1485,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         }
         let message;
         // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
-        await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { message = item; } });
+        await hub.enqueue(thread, lead.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { if (attachments) item.attachments = attachments; message = item; } });
         wakeLead = lead.name;
         return { queued: true, id: message.id, at: message.at };
       };
@@ -1556,6 +1566,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       delete copy.private_secret_notice_keys;
       for (const field of privateCompletionFields) delete copy[field];
       for (const field of require('./packages.js').privateFields) delete copy[field];
+      for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete copy[field];
       return require('./chat-comparisons.js').publicSnapshot(copy);
     };
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));

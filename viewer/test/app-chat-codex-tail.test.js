@@ -56,3 +56,28 @@ test('Codex tail transfers and parses only new bytes at scale', async () => {
     console.log(`Codex bytes cold transferred/parsed ${cold}/${cold}; warm transferred/parsed ${transferred - cold}/${parsed - cold}`);
   } finally { adapter.appendChat = original; }
 });
+
+test('receipt-bound wrapper-shaped inputs retain their replies after delayed evidence', () => {
+  for (const prefix of ['# AGENTS.md', '<environment_context>']) {
+    const body = `${prefix}\nreal file question\n[attached: /private/sample.txt]`;
+    const wrapper = `${prefix}\ngenuine internal context`;
+    const first = event('task_started', { turn_id: 'file' }) + context('file') + message('user', wrapper) + message('user', body) + message('assistant', 'actual reply');
+    const later = receipt('file', body) + event('task_complete', { turn_id: 'file' });
+    const target = Buffer.byteLength(first);
+    const thread = { literalStructuredTurn: turn => turn.coord?.offsets?.includes(target) ? { text: body } : null };
+    const state = adapter.createChatState();
+    assert.deepEqual(adapter.appendChat(state, first, 0, thread, 'lead'), []);
+    const items = adapter.appendChat(state, later, target, thread, 'lead');
+    assert.deepEqual(items.map(item => [item.type, item.text]), [['human', body], ['assistant', 'actual reply']]);
+    assert.deepEqual(items, adapter.parseChat(first + later, thread, 'lead'));
+  }
+});
+
+test('duplicate wrapper-shaped rows cannot share a receipt event', () => {
+  const body = '# AGENTS.md\nsame';
+  const start = event('task_started', { turn_id: 'dup' }) + event('user_message', { message: body }) + context('dup');
+  const target = Buffer.byteLength(event('task_started', { turn_id: 'dup' }));
+  const raw = start + message('user', body) + message('user', body) + message('assistant', 'reply') + event('task_complete', { turn_id: 'dup' });
+  const thread = { literalStructuredTurn: turn => turn.coord?.offsets?.includes(target) ? { text: body } : null };
+  assert.deepEqual(adapter.parseChat(raw, thread, 'lead'), []);
+});

@@ -502,6 +502,95 @@
     writeDraft(mergeScrubbedDraft(pausedSafeDraft, pausedLiveDraft));
   }
   function syncComposerGuard() {
+    if (data && thread().project_lead) {
+      const visible = plSnap;
+      const paused = Boolean(plSnap && plSnap.paused);
+      const hasCred = hasCredential(msgEl.value);
+      const conflicts = (plSnap && Array.isArray(plSnap.conflicts)) ? plSnap.conflicts : [];
+      const hasConflict = conflicts.length > 0;
+      const blocked = paused || hasCred;
+      msgEl.classList.toggle('has-cred-warn', blocked || hasConflict);
+      if (blocked && composerWarnEl) { composerWarnEl.remove(); composerWarnEl = null; }
+      if (blocked && !composerWarnEl && composerBoxEl) {
+        composerWarnEl = makeDraftWarn({
+          onClear: async () => {
+            if (!plStore) return;
+            const value = msgEl.value;
+            const snap = await plStore.reconcile('', { expected: visible, clearPause: true });
+            applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
+            msgEl.focus();
+          },
+          onStrip: async () => {
+            if (!plStore) return;
+            const value = msgEl.value;
+            const base = visible?.paused?.base || '';
+            const cleaned = mergeScrubbedDraft(base, stripCredentials(msgEl.value));
+            const nextText = cleaned ? cleaned + '\n\nPlease request private entry for this tool.' : 'Please request private entry for this tool.';
+            const snap = await plStore.reconcile(nextText, { expected: visible, clearPause: true });
+            applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
+            msgEl.focus();
+          },
+        });
+        composerWarnEl.id = 'composer-cred-warn';
+        const sendRow = composerBoxEl.querySelector('.send-row');
+        composerBoxEl.insertBefore(composerWarnEl, sendRow || null);
+      } else if (!blocked && composerWarnEl) {
+        composerWarnEl.remove();
+        composerWarnEl = null;
+      }
+      if (hasConflict && composerBoxEl) {
+        if (!composerConflictEl) {
+          composerConflictEl = el('div', 'draft-warn');
+          composerConflictEl.id = 'composer-conflict-warn';
+          composerConflictEl.setAttribute('role', 'alert');
+          const sendRow = composerBoxEl.querySelector('.send-row');
+          composerBoxEl.insertBefore(composerConflictEl, sendRow || null);
+        }
+        composerConflictEl.textContent = '';
+        const headRow = el('div', 'draft-warn-head');
+        headRow.append(el('span', '', 'Draft conflict — resolve before sending'));
+        const body = el('div', 'draft-warn-body');
+        body.append(el('div', '', 'Saved: ' + (plSnap.text || '(empty)')));
+        conflicts.forEach((alt, idx) => {
+          body.append(el('div', '', (conflicts.length > 1 ? `Other (${idx + 1}): ` : 'Other: ') + (alt || '(empty)')));
+        });
+        const actions = el('div', 'draft-warn-actions');
+        actions.appendChild(button('Keep current', 'warn-action', async () => {
+          const value = msgEl.value;
+          const snap = await plStore.reconcile(visible.text || '', { expected: visible });
+          applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
+          msgEl.focus();
+        }));
+        conflicts.forEach((alt, idx) => {
+          const label = conflicts.length > 1 ? `Use other ${idx + 1}` : 'Use other version';
+          actions.appendChild(button(label, 'warn-action', async () => {
+            const value = msgEl.value;
+            const snap = await plStore.reconcile(alt, { expected: visible });
+            applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
+            msgEl.focus();
+          }));
+        });
+        actions.appendChild(button('Combine both', 'warn-action', async () => {
+          const value = msgEl.value;
+          const combined = [visible.text, ...conflicts].filter(Boolean).join('\n\n');
+          const snap = await plStore.reconcile(combined, { expected: visible });
+          applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
+          msgEl.focus();
+        }));
+        composerConflictEl.append(headRow, body, actions);
+      } else if (!hasConflict && composerConflictEl) {
+        composerConflictEl.remove();
+        composerConflictEl = null;
+      }
+      if (data) {
+        const canSend = canSendNow();
+        const t = thread();
+        const messageLabel = 'Message the project lead';
+        msgEl.placeholder = (canSend && blocked) ? 'Draft paused before sending…' : (canSend && hasConflict) ? 'Resolve draft conflict before sending…' : (canSend ? messageLabel : (t.archived ? 'Archived' : 'No live lead'));
+        sendBtn.disabled = !draftReady || !canSend || uploading || blocked || hasConflict;
+      }
+      return blocked || hasConflict;
+    }
     const raw = msgEl.value;
     if (hasCredential(raw)) {
       const sanitized = stripCredentials(raw);
@@ -558,33 +647,291 @@
       const t = thread();
       const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
       msgEl.placeholder = (canSend && blocked) ? 'Draft paused before sending…' : (canSend ? messageLabel : (t.archived ? 'Archived' : 'No live lead'));
-      sendBtn.disabled = !canSend || uploading || blocked;
+      sendBtn.disabled = !draftReady || !canSend || uploading || blocked;
     } else {
       msgEl.placeholder = blocked ? 'Draft paused before sending…' : 'Message the lead';
       if (blocked) sendBtn.disabled = true;
     }
     return blocked;
   }
-  const initialDraft = readDraft();
-  const savedPaused = readPausedDraft();
-  if (savedPaused && initialDraft === mergeScrubbedDraft(savedPaused.base, savedPaused.live)) {
-    composerPaused = true;
-    pausedSafeDraft = savedPaused.base;
-    pausedLiveDraft = savedPaused.live;
-    msgEl.value = pausedLiveDraft;
-    persistPausedState();
-  } else {
-    if (savedPaused) writePausedDraft(null);
-    msgEl.value = stripCredentials(initialDraft);
-    if (msgEl.value !== initialDraft) writeDraft(msgEl.value);
+  let draftReady = false;
+  let plStore = null;
+  let plUnsub = null;
+  let plSnap = null;
+  let plBaseText = '';
+  let plInitPromise = null;
+  let plFlushPromise = null;
+  let plFlushNeeded = false;
+  let plSignalPromise = null;
+  let plSignalNeeded = false;
+  let plReconcilePromise = null;
+  let plReconcileNeeded = false;
+  let plUploadingId = null;
+  const plFailedIds = new Set();
+  let composerConflictEl = null;
+  function newEntryId() {
+    return (typeof crypto === 'object' && crypto && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID()
+      : 'att-' + Date.now() + '-' + Math.random().toString(36).slice(2);
   }
-  sizeMsg();
-  syncComposerGuard();
+  function applyPlSnapshot(snap, { fromEdit = false, sentValue = null, forceInput = false } = {}) {
+    if (!snap) return;
+    if (!forceInput && plSnap && snap.revision < plSnap.revision) return;
+    const prevBase = plBaseText;
+    const nextText = snap.text || '';
+    const dirty = !forceInput && (fromEdit ? msgEl.value !== sentValue : msgEl.value !== prevBase);
+    plSnap = snap;
+    if (snap.paused && (fromEdit || forceInput)) {
+      msgEl.value = nextText;
+      plBaseText = nextText;
+      plFlushNeeded = false;
+    } else if (forceInput || !dirty) {
+      msgEl.value = nextText;
+      plBaseText = nextText;
+      if (forceInput) plFlushNeeded = false;
+    } else if (fromEdit) {
+      // User typed further while edit(base, sentValue) was in flight; diff next flush against sentValue.
+      plBaseText = (snap.conflicts && snap.conflicts.length) || nextText !== sentValue ? sentValue : nextText;
+    } else {
+      // Preserve dirty local edit and its diff base so metadata-only or remote updates never clobber it.
+      plBaseText = prevBase;
+    }
+    attachments = Array.isArray(snap.entries) ? snap.entries : [];
+    sizeMsg();
+    renderAttachments();
+    syncComposerControls();
+  }
+  function closePlDraft() {
+    if (!plStore && !plInitPromise) return;
+    if (plUnsub) { try { plUnsub(); } catch (_) {} plUnsub = null; }
+    if (plStore) { void plStore.close(); plStore = null; }
+    draftReady = false;
+    plInitPromise = null;
+    plFlushNeeded = false;
+    plFlushPromise = null;
+    plSignalNeeded = false;
+    plSignalPromise = null;
+    plReconcileNeeded = false;
+    plReconcilePromise = null;
+  }
+  function flushPlDraft() {
+    const store = plStore;
+    if (!store) return Promise.resolve(plSnap);
+    plFlushNeeded = true;
+    if (plFlushPromise) return plFlushPromise;
+    let done = false;
+    let run;
+    run = (async () => {
+      try {
+        while (plFlushNeeded) {
+          plFlushNeeded = false;
+          if (plStore !== store) return plSnap;
+          const current = msgEl.value;
+          if (current === plBaseText && !hasCredential(current)) continue;
+          const base = plBaseText;
+          const snap = await store.edit(base, current);
+          if (plStore !== store) return plSnap;
+          applyPlSnapshot(snap, { fromEdit: true, sentValue: current });
+        }
+        return plSnap;
+      } finally {
+        done = true;
+        if (plFlushPromise === run) plFlushPromise = null;
+      }
+    })();
+    if (!done) plFlushPromise = run;
+    return run;
+  }
+  function onPlSignal(rev) {
+    const store = plStore;
+    if (!store) return Promise.resolve();
+    if (plSnap && typeof rev === 'number' && rev <= plSnap.revision) return Promise.resolve();
+    plSignalNeeded = true;
+    if (plSignalPromise) return plSignalPromise;
+    let done = false;
+    let run;
+    run = (async () => {
+      try {
+        while (plSignalNeeded) {
+          plSignalNeeded = false;
+          if (plStore !== store) return;
+          if (plFlushPromise) await plFlushPromise;
+          if (plStore !== store) return;
+          if (msgEl.value !== plBaseText || hasCredential(msgEl.value)) await flushPlDraft();
+          if (plStore !== store) return;
+          const snap = await store.read();
+          if (plStore !== store) return;
+          if (!plSnap || snap.revision > plSnap.revision) {
+            applyPlSnapshot(snap);
+            if (plReconcilePromise && ((snap.pending && snap.pending.length) || Object.values(snap.restored || {}).some((info) => info && !info.ack))) {
+              plReconcileNeeded = true;
+            }
+          }
+        }
+      } finally {
+        done = true;
+        if (plSignalPromise === run) plSignalPromise = null;
+      }
+    })();
+    if (!done) plSignalPromise = run;
+    return run;
+  }
+  async function acknowledgePlTakeBack(msgId) {
+    const store = plStore;
+    if (!store || !msgId) return;
+    try {
+      const out = await post(T + '/take-back', { id: msgId, ack: true });
+      if (plStore !== store) return;
+      if (out && out.acknowledged === true) {
+        const snap = await store.acknowledge(msgId);
+        if (plStore !== store) return;
+        applyPlSnapshot(snap);
+      }
+    } catch (_) {
+      // Non-200 (e.g. 409 fence) or transient failure stays un-ACKed until acknowledged:true settles.
+    }
+  }
+  function reconcilePlPending() {
+    const store = plStore;
+    if (!store || !plSnap) return Promise.resolve();
+    plReconcileNeeded = true;
+    if (plReconcilePromise) return plReconcilePromise;
+    let done = false;
+    let run;
+    run = (async () => {
+      try {
+        while (plReconcileNeeded) {
+          plReconcileNeeded = false;
+          if (plSignalPromise) await plSignalPromise;
+          if (plStore !== store) return;
+          const attemptedAck = new Set();
+          for (const pendingId of [...(plSnap?.pending || [])]) {
+            if (plStore !== store) return;
+            if (takingBack[pendingId]) continue;
+            try {
+              const out = await post(T + '/take-back', { id: pendingId });
+              if (plStore !== store) return;
+              if (out && out.taken_back) {
+                const entries = (Array.isArray(out.attachments) ? out.attachments : []).map((a) => ({
+                  id: newEntryId(),
+                  ref: { ref: a.ref, file: a.file, name: a.name || a.file, path: a.path },
+                }));
+                const snap = await store.restore(pendingId, out.text || '', entries);
+                if (plStore !== store) return;
+                applyPlSnapshot(snap);
+                removePending({ id: pendingId });
+                showTakeBackNote('Taken back — draft restored.');
+                attemptedAck.add(pendingId);
+                await acknowledgePlTakeBack(pendingId);
+                if (plStore !== store) return;
+                sigs.chat = null;
+                render();
+              } else if (out && ['already_taken_back', 'delivered', 'missing'].includes(out.disposition)) {
+                const snap = await store.abandon(pendingId);
+                if (plStore !== store) return;
+                applyPlSnapshot(snap);
+                showTakeBackNote(out.disposition === 'delivered' ? 'That message was already sent to the lead.' : out.disposition === 'already_taken_back' ? 'That message was already taken back.' : 'No recoverable take-back was found.');
+              }
+            } catch (_) {
+              // Retain the ID until the server proves a disposition.
+            }
+          }
+          for (const [restoredId, info] of Object.entries(plSnap?.restored || {})) {
+            if (plStore !== store) return;
+            if (info && !info.ack && !attemptedAck.has(restoredId)) await acknowledgePlTakeBack(restoredId);
+          }
+        }
+      } finally {
+        done = true;
+        if (plReconcilePromise === run) plReconcilePromise = null;
+      }
+    })();
+    if (!done) plReconcilePromise = run;
+    return run;
+  }
+  function initLegacyDraft() {
+    const initialDraft = readDraft();
+    const savedPaused = readPausedDraft();
+    if (savedPaused && initialDraft === mergeScrubbedDraft(savedPaused.base, savedPaused.live)) {
+      composerPaused = true;
+      pausedSafeDraft = savedPaused.base;
+      pausedLiveDraft = savedPaused.live;
+      msgEl.value = pausedLiveDraft;
+      persistPausedState();
+    } else {
+      if (savedPaused) writePausedDraft(null);
+      msgEl.value = stripCredentials(initialDraft);
+      if (msgEl.value !== initialDraft) writeDraft(msgEl.value);
+    }
+    loadDraftFiles();
+    draftReady = true;
+    sizeMsg();
+    syncComposerControls();
+  }
+  function initDraftForThread() {
+    if (draftReady) return Promise.resolve();
+    if (plInitPromise) return plInitPromise;
+    if (!data || !thread().project_lead) {
+      initLegacyDraft();
+      return Promise.resolve();
+    }
+    let done = false;
+    let run;
+    run = (async () => {
+      let store = null;
+      try {
+        store = window.WCProjectLeadDraft.open(id);
+        plStore = store;
+        plUnsub = store.subscribe((rev) => { void onPlSignal(rev); });
+        const snap = await store.read();
+        if (plStore !== store) return;
+        draftReady = true;
+        applyPlSnapshot(snap, { forceInput: true });
+        await reconcilePlPending();
+      } catch (err) {
+        if (plStore === store) {
+          if (plUnsub) { try { plUnsub(); } catch (_) {} plUnsub = null; }
+          plStore = null;
+          if (store) void store.close();
+        }
+        throw err;
+      } finally {
+        done = true;
+        if (plInitPromise === run) plInitPromise = null;
+      }
+    })();
+    if (!done && !draftReady) plInitPromise = run;
+    return run;
+  }
   msgEl.addEventListener('input', () => {
+    if (!draftReady) return;
     showTakeBackNote('');
+    if (data && thread().project_lead) {
+      if (hasCredential(msgEl.value)) {
+        msgEl.classList.add('has-cred-warn');
+        sendBtn.disabled = true;
+      }
+      void flushPlDraft();
+      sizeMsg();
+      return;
+    }
     const blocked = syncComposerGuard();
     if (!blocked) writeDraft(msgEl.value);
     sizeMsg();
+  });
+  window.addEventListener('pagehide', () => {
+    if (data && thread().project_lead && draftReady && plStore && (msgEl.value !== plBaseText || hasCredential(msgEl.value))) void flushPlDraft();
+    closePlDraft();
+  });
+  window.addEventListener('pageshow', (ev) => {
+    if (data && thread().project_lead) {
+      if (!draftReady) void initDraftForThread();
+      else {
+        void onPlSignal();
+        void reconcilePlPending();
+      }
+    }
+    if (ev && ev.persisted) void poll();
   });
   window.addEventListener('resize', sizeMsg);
 
@@ -850,10 +1197,23 @@
 
   // Collin's own message to the lead: the composer's path, shared by the composer and spot comments.
   // Sends it, then shows the pending bubble; the caller refreshes the chat.
-  async function sendAsUser(message) {
+  async function sendAsUser(message, attachmentRefs, pendingAttachments) {
     const seen = humanCount(message);   // counted before sending: the reply may lag the transcript
-    const out = await post(T + '/messages', { text: message });
-    pending.push({ text: message, seen, id: out && out.id || null, at: out && out.at || null });
+    const payload = attachmentRefs && attachmentRefs.length
+      ? { text: message, attachment_refs: attachmentRefs }
+      : { text: message };
+    const out = await post(T + '/messages', payload);
+    const receiptText = out && typeof out.original_text === 'string'
+      ? out.original_text
+      : (out && typeof out.text === 'string' ? out.text : null);
+    pending.push({
+      text: message,
+      seen,
+      id: out && out.id || null,
+      at: out && out.at || null,
+      ...(receiptText !== null ? { receiptText } : {}),
+      ...(pendingAttachments && pendingAttachments.length ? { attachments: pendingAttachments } : {}),
+    });
     // A project lead's message is queued even when starting its lead failed: never resent.
     startError = out.start_error || '';
     sigs.dead = null;
@@ -2427,8 +2787,8 @@
     return by === 'project-lead' ? 'project lead' : by === 'assistant' ? 'assistant' : null;
   }
 
-  function pendingText(text) {
-    const by = text.startsWith('[wc:project-lead] ') ? 'project-lead' : text.startsWith('[wc:assistant] ') ? 'assistant' : null;
+  function pendingText(text, literal = false) {
+    const by = literal ? null : text.startsWith('[wc:project-lead] ') ? 'project-lead' : text.startsWith('[wc:assistant] ') ? 'assistant' : null;
     const prefix = by === 'project-lead' ? '[wc:project-lead] ' : by === 'assistant' ? '[wc:assistant] ' : '';
     const plain = by ? text.slice(prefix.length) : text;
     const match = by && /^\[card [^\]]+\] (.*)$/s.exec(plain);
@@ -2440,19 +2800,30 @@
     return { text: label + action, by, card: true };
   }
 
+  function humanMatchesText(item, target) {
+    if (!item || item.type !== 'human' || item.card) return false;
+    if (typeof item.original_text === 'string') return item.original_text === target;
+    if (item.text === target) return true;
+    return Boolean(thread().project_lead && target !== target.trim() && item.text === target.trim());
+  }
+
   function findWaitingIndex(p, left) {
     let at = left.findIndex((q) => p.id && q.id && q.id === p.id);
     if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && p.at && q.at && q.at === p.at);
-    if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && (!p.at || !q.at) && q.text === p.text);
+    if (at < 0) at = left.findIndex((q) => (!p.id || !q.id) && (!p.at || !q.at) && (
+      typeof q.original_text === 'string'
+        ? q.original_text === p.text
+        : (q.text === p.text || (p.receiptText != null && q.text === p.receiptText) || (thread().project_lead && p.text !== p.text.trim() && q.text === p.text.trim()))
+    ));
     return at;
   }
 
   const matchedLegacyRows = new Set();
   function reconcilePending(items = data.items.filter((i) => sinceImport(i.at))) {
     if (!pending.length) return;
+    const delivered = new Set(data.delivered || []), deliveredAt = new Set(data.delivered_at || []);
+    for (const item of items) if (item.type === 'human' && item.queue_id) delivered.add(item.queue_id);
     if (data._rows) {
-      const delivered = new Set(data.delivered || []), deliveredAt = new Set(data.delivered_at || []);
-      for (const item of items) if (item.type === 'human' && item.queue_id) delivered.add(item.queue_id);
       const queued = waitingEntries();
       pending = pending.filter((p) => {
         if (p.sending) return true;
@@ -2462,9 +2833,9 @@
         if (!Number.isFinite(submitted) || findWaitingIndex(p, queued) !== -1) return true;
         // Legacy queue items may have only a submission timestamp. Require an
         // unclaimed occurrence at or after that time, never an earlier equal bubble.
-        const text = pendingText(p.text).text;
-        const match = data._rows.find(({ key, item }) => item?.type === 'human' && !item.card &&
-          item.text === text && Date.parse(item.at) >= submitted && !matchedLegacyRows.has(key));
+        const text = pendingText(p.text, Boolean(thread().project_lead)).text;
+        const match = data._rows.find(({ key, item }) => humanMatchesText(item, text) &&
+          Date.parse(item.at) >= submitted && !matchedLegacyRows.has(key));
         if (!match) return true;
         matchedLegacyRows.add(match.key);
         return false;
@@ -2478,8 +2849,7 @@
     // send-now requests and messages still in the server queue cannot claim a transcript
     // occurrence; when one eligible entry claims an occurrence, every remaining entry with the
     // same words counts that occurrence as already seen.
-    const counts = new Map();
-    for (const i of items) if (i.type === 'human') counts.set(i.text, (counts.get(i.text) || 0) + 1);
+    const countMatches = (key) => items.filter((i) => humanMatchesText(i, key)).length;
     const left = waitingEntries().filter((q) => q.source === 'user');
     const inWaiting = new Set();
     for (const p of pending) {
@@ -2491,12 +2861,14 @@
     for (const p of pending) {
       if (data._rows && (p.id || p.at)) continue;
       if (p.sending || (!p.sent && inWaiting.has(p))) continue;
-      const key = pendingText(p.text).text;
-      if ((counts.get(key) || 0) <= (p.seen || 0)) continue;
+      if (p.id && delivered.has(p.id)) { claimed.add(p); continue; }
+      if (p.at && deliveredAt.has(p.at)) { claimed.add(p); continue; }
+      const key = pendingText(p.text, Boolean(thread().project_lead)).text;
+      if (countMatches(key) <= (p.seen || 0)) continue;
       const claimPos = (p.seen || 0) + 1;
       claimed.add(p);
       for (const other of pending) {
-        if (other !== p && !claimed.has(other) && pendingText(other.text).text === key && claimPos > (other.seen || 0)) {
+        if (other !== p && !claimed.has(other) && pendingText(other.text, Boolean(thread().project_lead)).text === key && claimPos > (other.seen || 0)) {
           other.seen = (other.seen || 0) + 1;
         }
       }
@@ -2504,8 +2876,8 @@
     pending = pending.filter((p) => {
       if (claimed.has(p)) return false;
       if (!p.sending && inWaiting.has(p)) {
-        const key = pendingText(p.text).text;
-        p.seen = Math.max(p.seen || 0, counts.get(key) || 0);
+        const key = pendingText(p.text, Boolean(thread().project_lead)).text;
+        p.seen = Math.max(p.seen || 0, countMatches(key));
       }
       return true;
     });
@@ -2516,7 +2888,10 @@
   function humanParts(item) {
     let parts = humanDetails.get(item);
     if (!parts) {
-      parts = splitAttached(item.card ? '' : item.text);
+      parts = item.card ? { text: '', files: [] }
+        : (Array.isArray(item.attachments) || thread().project_lead || item.by === 'project-lead')
+          ? { text: typeof item.original_text === 'string' ? item.original_text : (item.text || ''), files: Array.isArray(item.attachments) ? item.attachments : [] }
+          : splitAttached(item.text);
       parts.exposed = Boolean(parts.text && hasCredential(parts.text));
       humanDetails.set(item, parts);
     }
@@ -2789,7 +3164,7 @@
       left.splice(at, 1);
       return false;
     });
-    const shown = [...delivered.map((p) => ({ text: p.text, queued: null, sent: p.sent })), ...waiting.map((q) => ({ text: q.text, queued: q }))];
+    const shown = [...delivered.map((p) => ({ text: p.text, queued: null, sent: p.sent, attachments: p.attachments })), ...waiting.map((q) => ({ text: typeof q.original_text === 'string' ? q.original_text : q.text, queued: q }))];
     entries.push(...archivedQueueEntries(uniq));
     const followUpdate = followUpdateOf();
     const retired = thread().project_lead_retired === true;
@@ -2797,15 +3172,17 @@
       && !['typing_paused', 'typing_draft'].includes(lead.delivery?.state)
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
-      const shownText = pendingText(p.text);
-      const parts = splitAttached(shownText.text);
-      const pkey = uniq('pending:' + p.text);
+      const structuredBy = p.queued && typeof p.queued.by === 'string' && p.queued.by ? p.queued.by : null;
+      const shownText = structuredBy || Array.isArray(p.queued?.attachments) || Array.isArray(p.attachments) ? { text: p.text, by: structuredBy, card: false } : pendingText(p.text, Boolean(thread().project_lead && (!p.queued || p.queued.source === 'user')));
+      const parts = Array.isArray(p.queued?.attachments) || Array.isArray(p.attachments) || thread().project_lead || shownText.by === 'project-lead'
+        ? { text: shownText.text, files: p.queued?.attachments || p.attachments || [] } : splitAttached(shownText.text);
+      const pkey = uniq('pending:' + (structuredBy ? structuredBy + ':' : '') + p.text);
       const at = p.queued && p.queued.at;
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const transferred = Boolean(p.queued?.terminal_transferred);
-      const canTakeBack = Boolean(p.queued && !retired && !transferred && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
-      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, retired, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
+      const canTakeBack = Boolean(p.queued && !retired && !transferred && !isCardQueue && !thread().archived && !structuredBy && p.queued.source === 'user' && (thread().project_lead || Array.isArray(p.queued.attachments) || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || ''))));
+      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, structuredBy, retired, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
@@ -2835,8 +3212,9 @@
     const out = [];
     for (const item of items) {
       if (!item || typeof item.text !== 'string') continue;
-      const shownText = pendingText(item.text);
-      const parts = splitAttached(shownText.text);
+      const structured = Array.isArray(item.attachments);
+      const shownText = structured ? { text: item.text, by: item.by } : pendingText(item.text);
+      const parts = structured ? { text: item.text, files: item.attachments } : splitAttached(shownText.text);
       const files = [...parts.files];
       for (const f of Array.isArray(item.files) ? item.files : []) {
         const ref = typeof f === 'string' ? f : f && (f.file || f.path || f.name);
@@ -2918,8 +3296,9 @@
   function attachedRow(paths, pending) {
     const row = el('div', 'sent-attachments' + (pending ? ' pending' : ''));
     for (const full of paths) {
-      const file = full.split('/').pop();
-      const name = file.replace(/^[0-9]+-/, '');
+      const file = typeof full === 'string' ? full.split('/').pop() : full.file;
+      if (typeof file !== 'string') continue;
+      const name = typeof full === 'object' && typeof full.name === 'string' ? full.name : file.replace(/^[0-9]+-/, '');
       const state = archiveFileState(file);
       const servable = SAFE_STORED.test(file) && Boolean(state);
       const url = T + '/files/' + encodeURIComponent(file);
@@ -2939,7 +3318,8 @@
 
   // How many times the transcript (since any import) already shows these words from the user.
   function humanCount(text) {
-    return data.items.filter((i) => sinceImport(i.at) && i.type === 'human' && i.text === pendingText(text).text).length;
+    const target = pendingText(text, Boolean(thread().project_lead)).text;
+    return data.items.filter((i) => sinceImport(i.at) && humanMatchesText(i, target)).length;
   }
 
   // Hand one queued message to the lead mid-turn instead of waiting for the turn to end.
@@ -3023,6 +3403,54 @@
   }
   async function takeBack(q) {
     const key = q.id || q.at;
+    if (data && thread().project_lead && q.id && plStore) {
+      showTakeBackNote('');
+      takingBack[key] = true; sigs.chat = null; render();
+      let errStatus = undefined, errMsg = '', dispositionNote = '', succeeded = false;
+      try {
+        const store = plStore;
+        const pendingSnap = await store.pending(q.id);
+        if (plStore !== store) return;
+        applyPlSnapshot(pendingSnap);
+        const out = await post(T + '/take-back', { id: q.id });
+        if (plStore !== store) return;
+        if (out && out.taken_back) {
+          succeeded = true;
+          const entries = (Array.isArray(out.attachments) ? out.attachments : []).map((a) => ({
+            id: newEntryId(),
+            ref: { ref: a.ref, file: a.file, name: a.name || a.file, path: a.path },
+          }));
+          const snap = await store.restore(q.id, out.text || '', entries);
+          if (plStore !== store) return;
+          applyPlSnapshot(snap);
+          removePending(q);
+          await acknowledgePlTakeBack(q.id);
+          if (!msgEl.disabled) msgEl.focus();
+        } else if (out && ['already_taken_back', 'delivered', 'missing'].includes(out.disposition)) {
+          const snap = await store.abandon(q.id);
+          applyPlSnapshot(snap);
+          dispositionNote = out.disposition === 'delivered' ? 'That message was already sent to the lead.' : out.disposition === 'already_taken_back' ? 'That message was already taken back.' : 'No recoverable take-back was found.';
+        }
+      } catch (e) {
+        errStatus = e.status; errMsg = e.message;
+      } finally {
+        delete takingBack[key]; sigs.chat = null;
+        const refreshed = await poll(true);
+        if (!succeeded && !plSnap?.restored?.[q.id]) {
+          if (dispositionNote) {
+            showTakeBackNote(dispositionNote);
+          } else if (errStatus !== undefined && errStatus < 500) {
+            showTakeBackNote('Could not take it back: ' + errMsg);
+          } else if (!refreshed) {
+            showTakeBackNote('Connection dropped while taking back — checking status…');
+          } else if (plSnap?.pending?.includes(q.id)) {
+            showTakeBackNote('Still checking whether that message was taken back…');
+          }
+        }
+        render();
+      }
+      return;
+    }
     showTakeBackNote(''); pendingRecoveries.delete(key);
     takingBack[key] = true; sigs.chat = null; render();
     let errStatus = undefined, errMsg = '', succeeded = false;
@@ -5893,7 +6321,9 @@
     const canSend = canSendNow();
     document.querySelectorAll('#chat .spot-btn').forEach((b) => { b.style.visibility = canSend ? '' : 'hidden'; });
     const credBlocked = syncComposerGuard();
-    msgEl.disabled = !canSend || uploading; sendBtn.disabled = !canSend || uploading || credBlocked; $('attach').disabled = !canSend || uploading;
+    msgEl.disabled = !draftReady || !canSend || uploading;
+    sendBtn.disabled = !draftReady || !canSend || uploading || credBlocked;
+    $('attach').disabled = !draftReady || !canSend || uploading;
     const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
     document.querySelector('label[for=msg]').textContent = messageLabel;
     msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
@@ -6116,6 +6546,10 @@
         const cleared = clearCoveredCommandRefreshes(refreshAtStart);
         if (cleared.length) refreshCommandCards(cleared);
         refreshLocalDisplays();
+        if (thread().project_lead) {
+          if (!draftReady) await initDraftForThread();
+          else void reconcilePlPending();
+        }
         void syncCompactNotices();
         if (reconcileArchiveRequest() === 'retry') void sendArchive(archiveRequest);
         return true;
@@ -6170,7 +6604,8 @@
         updateOlderButton();
       }
       if (etag) chatEtags[id] = etag; else delete chatEtags[id];
-      if (!draftFilesLoaded) loadDraftFiles();
+      if (!draftReady) await initDraftForThread();
+      if (thread().project_lead && draftReady) void reconcilePlPending();
       const waiting = waitingEntries();
       for (const [key, rec] of pendingRecoveries) {
         const matched = (data.taken_back || []).some((tb) => rec.id ? tb.id === rec.id : tb.at === rec.at);
@@ -6222,6 +6657,35 @@
   }
   function renderAttachments() {
     chips.textContent = '';
+    if (data && thread().project_lead) {
+      attachments.forEach((entry) => {
+        const uploaded = Boolean(entry.ref);
+        const fileObj = entry.file;
+        const fileName = uploaded ? (entry.ref.file || '') : (fileObj?.name || '');
+        const displayName = uploaded ? (entry.ref.name || fileName) : fileName;
+        const chip = el('span', 'attachment-chip');
+        if (plUploadingId === entry.id) chip.classList.add('uploading');
+        else if (plFailedIds.has(entry.id)) chip.classList.add('failed');
+        if (uploaded && /^[0-9]+-[A-Za-z0-9._-]+$/.test(fileName) && /\.(png|jpe?g|gif|webp)$/i.test(fileName) && !thread().archived) {
+          const img = el('img', 'attachment-thumb'); img.alt = ''; img.src = T + '/files/' + encodeURIComponent(fileName); chip.appendChild(img);
+        } else if (!uploaded && fileObj && /^image\/(png|jpeg|gif|webp)$/.test(fileObj.type)) {
+          const img = el('img', 'attachment-thumb'); img.alt = ''; chip.appendChild(img);
+          const reader = new FileReader(); reader.onload = () => { img.src = reader.result; }; reader.readAsDataURL(fileObj);
+        }
+        const size = fileObj ? (fileObj.size < 1024 ? fileObj.size + ' B' : fileObj.size < 1048576 ? (fileObj.size / 1024).toFixed(1) + ' KB' : (fileObj.size / 1048576).toFixed(1) + ' MB') : '';
+        chip.appendChild(el('span', '', uploaded ? displayName : displayName + ' · ' + size));
+        if (plUploadingId === entry.id) chip.appendChild(el('span', 'attachment-status', 'Uploading…'));
+        else if (plFailedIds.has(entry.id)) chip.appendChild(el('span', 'attachment-status failed', 'Failed'));
+        const remove = button('×', 'attachment-remove', () => {
+          if (uploading || !plStore) return;
+          plFailedIds.delete(entry.id);
+          void plStore.remove(entry.id).then((snap) => applyPlSnapshot(snap));
+        });
+        remove.disabled = uploading;
+        remove.setAttribute('aria-label', 'Remove ' + displayName); chip.appendChild(remove); chips.appendChild(chip);
+      });
+      return;
+    }
     attachments.forEach((file, i) => {
       const chip = el('span', 'attachment-chip');
       if (file.uploaded && /^[0-9]+-[A-Za-z0-9._-]+$/.test(file.file) && /\.(png|jpe?g|gif|webp)$/i.test(file.file) && !thread().archived) {
@@ -6238,10 +6702,11 @@
       remove.setAttribute('aria-label', 'Remove ' + file.name); chip.appendChild(remove); chips.appendChild(chip);
     });
   }
-  function addFiles(files, pasted) {
-    if (special(thread())) return;
-    if (uploading) return;
+  async function addFiles(files, pasted) {
+    if (data && thread().assistant) return;
+    if (!draftReady || uploading) return;
     const errors = [];
+    const accepted = [];
     for (let file of files) {
       if (hasCredential(file.name)) {
         errors.push('Remove the credential from the attachment name before uploading.');
@@ -6253,12 +6718,20 @@
         const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' })[file.type] || file.type.slice(6).replace(/[^a-z0-9]/gi, '') || 'bin';
         file = new File([file], 'pasted-' + stamp + '.' + ext, { type: file.type });
       }
-      if (file.size > 25 * 1024 * 1024) errors.push(file.name + ' is over 25 MB'); else attachments.push(file);
+      if (file.size > 25 * 1024 * 1024) errors.push(file.name + ' is over 25 MB'); else accepted.push(file);
     }
+    if (data && thread().project_lead && plStore) {
+      let snap = plSnap;
+      for (const file of accepted) snap = await plStore.add({ id: newEntryId(), file });
+      attachmentError.textContent = errors.join(' · ');
+      if (accepted.length && snap) applyPlSnapshot(snap);
+      return;
+    }
+    attachments.push(...accepted);
     attachmentError.textContent = errors.join(' · '); renderAttachments();
   }
-  $('attach').addEventListener('click', () => { if (!uploading && !special(thread())) fileInput.click(); });
-  fileInput.addEventListener('change', () => { addFiles(fileInput.files, false); fileInput.value = ''; });
+  $('attach').addEventListener('click', () => { if (draftReady && !uploading && !(data && thread().assistant)) fileInput.click(); });
+  fileInput.addEventListener('change', () => { void addFiles(fileInput.files, false); fileInput.value = ''; });
   // Enter sends and Shift+Enter starts a new line, when this browser's Settings switch is on.
   // Unset, it is on for a mouse-and-keyboard device and off for a touch one (no Shift+Enter there).
   function enterSends() {
@@ -6270,12 +6743,86 @@
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.keyCode === 229 || !enterSends()) return;
     ev.preventDefault(); composerEl.requestSubmit();
   });
-  msgEl.addEventListener('paste', (ev) => { if (data && data.thread && !special(data.thread) && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); addFiles(ev.clipboardData.files, true); } });
+  msgEl.addEventListener('paste', (ev) => { if (draftReady && data && data.thread && !data.thread.assistant && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); void addFiles(ev.clipboardData.files, true); } });
   composerEl.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('Files')) ev.preventDefault(); });
-  composerEl.addEventListener('drop', (ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); if (data && data.thread && !special(data.thread)) addFiles(ev.dataTransfer.files, false); } });
+  composerEl.addEventListener('drop', (ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); if (draftReady && data && data.thread && !data.thread.assistant) void addFiles(ev.dataTransfer.files, false); } });
   composerEl.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    if (!draftReady) return;
     showTakeBackNote('');
+    if (data && thread().project_lead && plStore) {
+      const displayedText = msgEl.value;
+      const orderedIds = attachments.map((e) => e.id);
+      if (uploading || (!displayedText.trim() && !orderedIds.length)) return;
+      if (syncComposerGuard()) return;
+      const flushed = await flushPlDraft();
+      if (syncComposerGuard()) return;
+      const sameIds = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+      const currentIds = attachments.map((e) => e.id);
+      const flushedIds = (flushed && Array.isArray(flushed.entries) ? flushed.entries : []).map((e) => e.id);
+      if (msgEl.value !== displayedText || !sameIds(currentIds, orderedIds) || !flushed || flushed.text !== displayedText || !sameIds(flushedIds, orderedIds)) {
+        if (flushed) applyPlSnapshot(flushed, { forceInput: true });
+        showTakeBackNote('Draft changed in another view — review and press Send again.');
+        return;
+      }
+      const start = await plStore.startSend(displayedText, orderedIds);
+      if (!start.accepted) {
+        applyPlSnapshot(start.snapshot, { forceInput: true });
+        showTakeBackNote('Draft changed in another view — review and press Send again.');
+        return;
+      }
+      let capture = start;
+      uploading = true; plUploadingId = null; plFailedIds.clear(); attachmentError.textContent = '';
+      renderAttachments(); syncComposerControls(); render();
+      try {
+        for (const entry of capture.entries) {
+          if (entry.ref) continue;
+          plUploadingId = entry.id;
+          renderAttachments();
+          try {
+            const res = await fetch(T + '/uploads?name=' + encodeURIComponent(entry.file.name), { method: 'POST', headers: { 'content-type': entry.file.type || 'application/octet-stream' }, body: entry.file });
+            let out;
+            try { out = await res.json(); } catch { out = null; }
+            if (!res.ok) throw new Error((out && (out.detail || out.error)) || 'http ' + res.status);
+            if (!out || typeof out !== 'object' || typeof out.ref !== 'string' || !out.ref || typeof out.file !== 'string' || !out.file || typeof out.name !== 'string' || !out.name) {
+              throw new Error('incomplete upload response');
+            }
+            const uploadedRef = {
+              ref: out.ref,
+              file: out.file,
+              name: out.name,
+              ...(typeof out.path === 'string' && out.path ? { path: out.path } : {}),
+            };
+            const replaced = await plStore.replaceUploaded(capture, entry.id, uploadedRef);
+            capture = replaced.capture;
+            applyPlSnapshot(replaced.snapshot);
+          } catch (e) {
+            plFailedIds.add(entry.id);
+            throw new Error('Upload failed: ' + e.message);
+          }
+        }
+        plUploadingId = null;
+        renderAttachments();
+        const incomplete = capture.entries.find((e) => !e.ref || typeof e.ref.ref !== 'string' || !e.ref.ref || typeof e.ref.file !== 'string' || !e.ref.file || typeof e.ref.name !== 'string' || !e.ref.name);
+        if (incomplete) {
+          plFailedIds.add(incomplete.id);
+          throw new Error('Upload failed: missing staged file reference');
+        }
+        const attachmentRefs = capture.entries.map((e) => e.ref.ref);
+        const pendingAttachments = capture.entries.map((e) => ({ file: e.ref.file, name: e.ref.name }));
+        await sendAsUser(capture.text, attachmentRefs, pendingAttachments);
+        const doneSnap = await plStore.finishSend(capture);
+        applyPlSnapshot(doneSnap);
+        attachmentError.textContent = '';
+        sigs.chat = null; await poll(); render();
+      } catch (e) {
+        showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message);
+      } finally {
+        uploading = false; plUploadingId = null;
+        renderAttachments(); syncComposerControls(); render();
+      }
+      return;
+    }
     const rawDraft = msgEl.value;
     if (syncComposerGuard()) return;
     const text = rawDraft.trim();

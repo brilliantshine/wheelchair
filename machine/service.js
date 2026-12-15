@@ -879,11 +879,12 @@ class MachineService {
     for (;;) {
       const target = path.join(dir, `${n}-${uploadName(name)}`);
       try {
-        // Reserve both the final name and its temporary name against existing files.
-        const file = await fsp.open(`${target}.part`, 'wx', 0o600);
-        try { await fsp.access(target); await file.close(); await fsp.unlink(`${target}.part`); n++; continue; }
-        catch (error) { if (error.code !== 'ENOENT') { await file.close(); await fsp.unlink(`${target}.part`); throw error; } }
-        return { target, file };
+        // Temporary names are outside the public stored-basename namespace.
+        const temporary = path.join(dir, `.upload-${crypto.randomUUID()}.part`);
+        const file = await fsp.open(temporary, 'wx', 0o600);
+        try { await fsp.access(target); await file.close(); await fsp.unlink(temporary); n++; continue; }
+        catch (error) { if (error.code !== 'ENOENT') { await file.close(); await fsp.unlink(temporary); throw error; } }
+        return { target, temporary, file };
       } catch (error) { if (error.code !== 'EEXIST') throw error; n++; }
     }
   }
@@ -899,7 +900,7 @@ class MachineService {
       return await this.withThreadLock(id, async () => {
         const lead = Object.values(this.sessions).some(s => s.thread_id === id && s.role === 'lead' && !s.archived_pending && s.status !== 'stopped');
         if (this.closingThreads.has(id) || this.archivedThreads.has(id) || !(vouched || lead)) throw Object.assign(new Error('thread is not writable'), { status: 409 });
-        const { target, file } = await this.reserveUpload(id, name);
+        const { target, temporary, file } = await this.reserveUpload(id, name);
         try {
           let size = 0;
           for await (const chunk of request.iterator({ destroyOnReturn: false })) {
@@ -910,11 +911,11 @@ class MachineService {
           }
           if (this.closingThreads.has(id)) throw Object.assign(new Error('thread is closing'), { status: 409 });
           await file.close();
-          await fsp.rename(`${target}.part`, target);
+          await fsp.rename(temporary, target);
           return target;
         } catch (error) {
           await file.close().catch(() => {});
-          await fsp.unlink(`${target}.part`).catch(() => {});
+          await fsp.unlink(temporary).catch(() => {});
           if (this.closingThreads.has(id)) throw Object.assign(new Error('thread is closing'), { status: 409 });
           throw error;
         }
@@ -923,6 +924,113 @@ class MachineService {
       requests.delete(request);
       if (!requests.size) this.uploadRequests.delete(id);
     }
+  }
+  validateUploadSelection(files) {
+    if (!Array.isArray(files) || files.length < 1 || files.length > 100 || files.some(name => !storedName(name) || name.length > 255)) die('invalid upload selection');
+  }
+  async requireCompletedHandoff(id, name) {
+    if (!name.startsWith('0-wc-handoff-')) return;
+    const match = /^0-wc-handoff-([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-/.exec(name);
+    const record = match && await readJson(path.join(this.stateDir, 'upload-handoffs', match[1], 'record.json'), null);
+    if (!record?.complete || record.request?.target_thread_id !== id || !Array.isArray(record.files) || !record.files.some(item => item.file === name && item.path === path.join(this.stateDir, 'uploads', id, name))) throw Object.assign(new Error('not found'), { status: 404 });
+  }
+  async openStoredUpload(id, name) {
+    await this.requireCompletedHandoff(id, name);
+    const dir = path.join(this.stateDir, 'uploads', id), source = path.join(dir, name);
+    let st;
+    try { st = await fsp.lstat(source); } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw Object.assign(new Error(`upload not found: ${name}`), { status: 404 });
+      throw error;
+    }
+    if (!st.isFile() || st.isSymbolicLink()) throw Object.assign(new Error(`unsafe upload: ${name}`), { status: 422 });
+    return openUploadSource({ sourcePath: source, stateDir: this.stateDir, sessionRoots: [dir], allowedRoots: [dir], maxBytes: UPLOAD_LIMIT, credentialPaths: this.uploadCredentialPaths() });
+  }
+  async resolveUploads(input) {
+    const id = threadName(input.thread_id); this.validateUploadSelection(input.files);
+    const leave = this.archiveConfirmed.enterAdmission(id);
+    try { return await this.withThreadLock(id, async () => {
+      if (this.archiveInputClosed(id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      const files = [];
+      for (const name of input.files) {
+        const opened = await this.openStoredUpload(id, name);
+        try { files.push({ file: name, path: path.join(this.stateDir, 'uploads', id, name) }); } finally { await opened.handle.close(); }
+      }
+      if (this.archiveInputClosed(id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      return { files };
+    }); } finally { leave(); }
+  }
+  async handoffUploads(input) {
+    const source = threadName(input.source_thread_id), target = threadName(input.target_thread_id);
+    this.validateUploadSelection(input.files);
+    if (typeof input.operation_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.operation_id) || typeof input.message !== 'string') die('invalid handoff');
+    const request = { source_thread_id: source, target_thread_id: target, operation_id: input.operation_id, message: input.message, files: input.files };
+    const journal = path.join(this.stateDir, 'upload-handoffs', input.operation_id.toLowerCase());
+    const staging = path.join(this.stateDir, 'uploads', target, `.handoff-${input.operation_id.toLowerCase()}`);
+    return this.withThreadLock(`\0handoff:${input.operation_id.toLowerCase()}`, async () => {
+      let record = await readJson(path.join(journal, 'record.json'), null);
+      if (record && JSON.stringify(record.request) !== JSON.stringify(request)) throw Object.assign(new Error('handoff operation payload changed'), { status: 409 });
+      if (record?.complete) return { files: record.files };
+      const leaves = [];
+      try {
+        for (const id of [...new Set([source, target])]) leaves.push(this.archiveConfirmed.enterAdmission(id));
+        const ids = [...new Set([source, target])].sort();
+        const locked = async index => index === ids.length ? execute() : this.withThreadLock(ids[index], () => locked(index + 1));
+        const execute = async () => {
+          const check = () => { if (this.archiveInputClosed(source) || this.archiveInputClosed(target)) throw Object.assign(new Error('thread is archiving'), { status: 409 }); };
+          check();
+          if (!record) {
+            await mkdir(journal);
+            record = { request, staged: false };
+            await atomicWrite(path.join(journal, 'record.json'), json(record));
+          }
+          if (!record.staged) {
+            const files = [];
+            await mkdir(staging);
+            for (let i = 0; i < input.files.length; i++) {
+              check(); const opened = await this.openStoredUpload(source, input.files[i]);
+              try {
+                const data = Buffer.alloc(Number(opened.stat.size) + 1);
+                let size = 0;
+                while (size < data.length) {
+                  const { bytesRead } = await opened.handle.read(data, size, data.length - size, size);
+                  if (!bytesRead) break;
+                  size += bytesRead;
+                }
+                if (BigInt(size) !== opened.stat.size) throw Object.assign(new Error('upload changed during read'), { status: 422 });
+                const bytes = data.subarray(0, size);
+                const name = `0-wc-handoff-${input.operation_id.toLowerCase()}-${i}-${uploadName(input.files[i].replace(/^\d+-/, ''))}`;
+                const stage = path.join(staging, `stage-${i}`);
+                await atomicWrite(stage, bytes);
+                files.push({ file: name, path: path.join(this.stateDir, 'uploads', target, name), hash: crypto.createHash('sha256').update(bytes).digest('hex') });
+              } finally { await opened.handle.close(); }
+            }
+            check(); record = { request, staged: true, files };
+            await atomicWrite(path.join(journal, 'record.json'), json(record));
+          }
+          check(); await mkdir(path.join(this.stateDir, 'uploads', target));
+          for (let i = 0; i < record.files.length; i++) {
+            check(); const item = record.files[i], stage = path.join(staging, `stage-${i}`);
+            try {
+              const st = await fsp.lstat(item.path);
+              if (!st.isFile() || st.isSymbolicLink() || st.size > UPLOAD_LIMIT || crypto.createHash('sha256').update(await fsp.readFile(item.path)).digest('hex') !== item.hash) throw Object.assign(new Error('handoff destination collision'), { status: 409 });
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+              const part = path.join(staging, `publish-${crypto.randomUUID()}`);
+              try {
+                await fsp.copyFile(stage, part, fs.constants.COPYFILE_EXCL);
+                await fsp.rename(part, item.path);
+              } finally { await fsp.unlink(part).catch(e => { if (e.code !== 'ENOENT') throw e; }); }
+            }
+          }
+          check();
+          record = { request, complete: true, files: record.files.map(({ file, path: p }) => ({ file, path: p })) };
+          await atomicWrite(path.join(journal, 'record.json'), json(record));
+          await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
+          return { files: record.files };
+        };
+        return await locked(0);
+      } finally { for (const leave of leaves.reverse()) leave(); }
+    });
   }
   // Capture authority comes only from machine-owned session records.
   uploadCaptureSources(agent) {
@@ -968,16 +1076,16 @@ class MachineService {
       if (!before.isFile()) throw Object.assign(new Error(label + ' is not a regular file'), { status: 422 });
       if (before.size > UPLOAD_LIMIT) throw Object.assign(new Error(label + ' exceeds 25 MB'), { status: 422 });
       const opened = await this.openCardSource(current, input.path, image);
-      let target, file;
+      let target, temporary, file;
       try {
         if (this.options.afterUploadOpen) await this.options.afterUploadOpen();
-        ({ target, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path)));
+        ({ target, temporary, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path)));
         await pipeline(opened.handle.createReadStream({ autoClose: false }), file.createWriteStream());
         if (this.archiveFenced(agent.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
-        await fsp.rename(target + '.part', target);
+        await fsp.rename(temporary, target);
       } catch (error) {
         if (file) await file.close().catch(() => {});
-        if (target) await fsp.unlink(target + '.part').catch(() => {});
+        if (temporary) await fsp.unlink(temporary).catch(() => {});
         throw error;
       } finally { await opened.handle.close().catch(() => {}); }
       if (image) return { ...input, path: target };
@@ -7734,6 +7842,8 @@ class MachineService {
         return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token'], url.searchParams.get('started_by'), url.searchParams.get('started_by_instance')));
       }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.sessionList()); }
+      if (request.method === 'POST' && url.pathname === '/v1/uploads/resolve') { await this.authorize(request, 'hub'); return send(response, 200, await this.resolveUploads(await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/uploads/handoff') { await this.authorize(request, 'hub'); return send(response, 200, await this.handoffUploads(await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/uploads') {
         await this.authorize(request, 'hub');
         const stored = await this.upload(url.searchParams.get('thread_id'), url.searchParams.get('name'), request, url.searchParams.get('vouched') === '1');
@@ -7743,6 +7853,7 @@ class MachineService {
         await this.authorize(request, 'hub');
         const id = threadName(decodeURIComponent(pathBits[2])); const name = decodeURIComponent(pathBits[3]);
         if (!/^[0-9]+-[A-Za-z0-9._-]+$/.test(name)) die('invalid file name');
+        await this.requireCompletedHandoff(id, name);
         let file;
         for (const dir of ['uploads', 'kept']) {
           try { file = await fsp.open(path.join(this.stateDir, dir, id, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); break; }
