@@ -1227,7 +1227,7 @@ test('scoped read returns discovered on-disk status while the thread lock is hel
   } finally { release(); await lock; }
 });
 
-test('list and chat polls complete during slow project lead startup', async (t) => {
+for (const keyed of [false, true]) test('list and chat polls complete during slow project lead startup, keyed=' + keyed, async (t) => {
   const http = require('node:http');
   const c = await setup(); t.after(() => close(c));
   let release, entered; const gate = new Promise(r => { release = r; }); const started = new Promise(r => { entered = r; });
@@ -1244,11 +1244,17 @@ test('list and chat polls complete during slow project lead startup', async (t) 
   await fs.writeFile(path.join(c.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: c.machine.secret } }));
   await seed(c); const id = await enableAndCreate(c);
   let settled = false;
-  const send = sendMessage(c, id, 'hello').finally(() => { settled = true; });
+  const send = (keyed ? post(c, `/threads/${id}/messages`, { text: 'hello', client_id: 'cold' }) : sendMessage(c, id, 'hello')).finally(() => { settled = true; });
   try {
     await Promise.race([started, new Promise((_, reject) => setTimeout(() => reject(new Error('startup did not begin')), 5000))]);
     const polls = await Promise.race([Promise.all([api(c, '/threads?view=list'), api(c, `/threads/${id}/chat`)]), new Promise((_, reject) => setTimeout(() => reject(new Error('poll blocked')), 2000))]);
-    assert.equal(settled, false); assert.deepEqual(polls.map(p => p.status), [200, 200]);
+    if (keyed) {
+      const next = await Promise.race([post(c, `/threads/${id}/messages`, { text: 'second', client_id: 'warm' }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('second save blocked')), 2000))]);
+      assert.equal(next.status, 202);
+      assert.deepEqual((await savedLead(c, id)).sessions.at(-1).queue.map(item => item.text), ['hello', 'second']);
+    }
+    assert.equal(settled, keyed); assert.deepEqual(polls.map(p => p.status), [200, 200]);
     assert.ok(polls[1].body.thread.export); assert.ok(Object.hasOwn(polls[1].body.thread, 'handoff_op'));
   } finally { release(); await send; }
 });
@@ -3851,4 +3857,20 @@ test('protocol negotiation: start and pending/waiting start record follow_update
       assert.equal(await followDelivery.deliveryStatus(hub, afterWait), null);
     }
   }
+});
+
+test('a project lead saves the first receipt before startup and publishes a later failure once', async t => {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const id = await enableAndCreate(c);
+  c.machine.startOk = false;
+  const send = () => post(c, `/threads/${id}/messages`, { text: 'First', client_id: 'lost-reply' });
+  const response = await send();
+  assert.equal(response.status, 202);
+  assert.equal(response.body.start_error, undefined);
+  await waitForHubEffect(async () => (await savedLead(c, id)).lead_start_error?.message?.includes('start refused'), 'publish start error');
+  assert.deepEqual((await send()).body, response.body);
+  assert.equal(starts(c, id).length, 1);
+  const record = await savedLead(c, id);
+  assert.deepEqual(record.sessions.at(-1).queue.map(item => item.id), [response.body.id]);
+  assert.equal(record._queued_start, undefined);
 });

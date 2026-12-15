@@ -3628,10 +3628,10 @@ test('legacy fallback retains exact transcript evidence requirement', { timeout:
 });
 
 // Ordinary enrolled queue wakes make their machine call with no thread lock held.
-async function postMessage(hub, id, text) {
+async function postMessage(hub, id, text, options = {}) {
   const { Readable } = require('node:stream');
   const { handle } = require('../app/hub.js');
-  const req = Readable.from([Buffer.from(JSON.stringify({ text }))]);
+  const req = Readable.from([Buffer.from(JSON.stringify({ text, ...options }))]);
   req.method = 'POST';
   let status, output;
   const res = { writeHead(code) { status = code; }, end(bytes) { output = JSON.parse(bytes); } };
@@ -3805,26 +3805,28 @@ for (const midTurn of [false, true]) {
       held = holdLeadSubmits(h, h.leadName);
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
-      const initial = (midTurn ? h.hub.sendNow(h.threadId, queued.body.at) : postMessage(h.hub, h.threadId, 'First'))
+      const initial = (midTurn ? h.hub.sendNow(h.threadId, queued.body.at, { background: true }) : postMessage(h.hub, h.threadId, 'First', { client_id: 'one' }))
         .then(result => ({ result, ms: elapsed() }));
       await waitFor(() => held.ids.length === 1, { label: 'held submit' });
       const heldAt = elapsed();
       const delay = require('node:perf_hooks').monitorEventLoopDelay({ resolution: 10 });
       delay.enable();
-      const release = setTimeout(held.release, 1000);
+      let released = false;
+      const release = setTimeout(() => { released = true; held.release(); }, 1000);
       try {
         const saved = await h.hub.thread(h.threadId);
         assert.equal(saved.sessions[0].queue.length, 1);
         assert.equal(saved.sessions[0].queue[0].text, midTurn ? 'Correction' : 'First');
         const lock = h.hub.withThread(h.threadId, elapsed);
-        const next = postMessage(h.hub, h.threadId, 'Next thought').then(result => ({ result, ms: elapsed() }));
+        const next = postMessage(h.hub, h.threadId, 'Next thought', { client_id: 'two' }).then(result => ({ result, ms: elapsed() }));
         const [response, lockAt, second] = await Promise.all([initial, lock, next]);
         t.diagnostic(JSON.stringify({
           dispatchObservedMs: heldAt, responseMs: response.ms, lockMs: lockAt, nextMs: second.ms,
           loopMaxMs: Math.round(delay.max / 1e6), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
         }));
         assert.equal(second.result.status, 202);
-        if (midTurn) assert.equal(response.result, true);
+        assert.equal(released, false, 'receipt, thread lock and next message all precede dispatch release');
+        if (midTurn) assert.deepEqual(response.result, { queued: true });
         else assert.equal(response.result.status, 202);
         await waitFor(() => h.machineState.terminalWrites.some(write => write.id === held.ids[0]));
         assert.equal(held.ids.length, 1);
@@ -3837,3 +3839,65 @@ for (const midTurn of [false, true]) {
     } finally { held?.release(); await h.close(); }
   });
 }
+
+test('concurrent retries share a receipt through delivery and take-back without merging intentional repeats', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const send = (client_id, text = 'Repeat', fields) => postMessage(h.hub, h.threadId, text, { client_id, ...fields });
+  const [first, retry] = await Promise.all([send('first'), send('first')]);
+  assert.equal(first.status, 202);
+  assert.deepEqual(first, retry);
+  await waitFor(async () => !(await h.hub.thread(h.threadId)).sessions[0].queue.length);
+  assert.deepEqual(await send('first'), first);
+  assert.equal(h.machineState.terminalWrites.length, 1);
+  await assert.rejects(send('first', 'Changed'), { status: 409 });
+  await assert.rejects(send('first', 'Repeat', { attachment_refs: ['different'] }), { status: 409 });
+  await assert.rejects(send('first', 'Repeat', { intent: 'next' }), { status: 409 });
+  await assert.rejects(send(''), { status: 400 });
+  const second = await send('repeat');
+  assert.notEqual(second.body.id, first.body.id);
+  await h.hub.takeBack(h.threadId, { id: second.body.id });
+  assert.deepEqual(await send('repeat'), second);
+  assert.deepEqual((await h.hub.thread(h.threadId)).sessions[0].queue, []);
+});
+
+test('saved input survives shutdown between queue commit and wake', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const track = h.hub.trackDelivery;
+  h.hub.trackDelivery = () => {};
+  const receipt = await postMessage(h.hub, h.threadId, 'Survive', { client_id: 'crash' });
+  h.hub.trackDelivery = track;
+  assert.equal(receipt.status, 202);
+  assert.equal(h.machineState.terminalWrites.length, 0);
+  await h.hub.retryQueues();
+  await waitFor(() => h.machineState.terminalWrites.length === 1);
+  assert.deepEqual(await postMessage(h.hub, h.threadId, 'Survive', { client_id: 'crash' }), receipt);
+  assert.equal(h.machineState.terminalWrites.length, 1);
+});
+
+test('Send now admission releases the lock and checks the launch again before dispatch', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  await postMessage(h.hub, h.threadId, 'Start');
+  const queued = await postMessage(h.hub, h.threadId, 'Correction');
+  const call = h.hub.call.bind(h.hub);
+  let entered, release;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  h.hub.call = async (...args) => {
+    if (args[1].startsWith('/v1/lead-input/') && args[2] === 'GET') { entered(); await gate; }
+    return call(...args);
+  };
+  const sending = h.hub.sendNow(h.threadId, queued.body.at);
+  try {
+    await within(waiting, 2000, 'admission');
+    await within(h.hub.withThread(h.threadId, async () => {
+      const current = await h.hub.thread(h.threadId);
+      current.sessions[0].pane_generation = 42;
+      await h.hub.save(current);
+    }), 2000, 'replace pane');
+  } finally { release(); }
+  assert.equal(await sending, false);
+  assert.equal(h.machineState.terminalWrites.length, 1);
+});

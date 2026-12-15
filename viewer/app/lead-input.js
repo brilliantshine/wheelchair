@@ -397,7 +397,7 @@ function replayPendingEnrollmentEvents(hub, thread, target, enrollment) {
   }
 }
 
-async function ensureEnrollment(hub, thread, target, { isCompacting = () => false } = {}) {
+async function ensureEnrollment(hub, thread, target, { isCompacting = () => false, admission } = {}) {
   if (!isEnrollableLead(thread, target)) {
     return { mode: 'legacy', reason: 'excluded' };
   }
@@ -410,7 +410,8 @@ async function ensureEnrollment(hub, thread, target, { isCompacting = () => fals
 
   let status;
   try {
-    status = await fetchAdmissionStatus(hub, thread, target);
+    if (admission?.error) throw admission.error;
+    status = admission ? admission.value : await fetchAdmissionStatus(hub, thread, target);
   } catch (error) {
     if (!hasPendingReservation && !hasEnrolledPinnedOp && isUnsupportedStatus(error)) {
       if (existing?.state !== 'unsupported') {

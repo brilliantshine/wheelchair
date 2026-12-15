@@ -781,8 +781,8 @@
     poll();
   }
 
-  async function post(path, body) {
-    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  async function post(path, body, headers = {}) {
+    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body || {}) });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) { const err = new Error(out.detail || out.error || 'http ' + res.status); err.status = res.status; throw err; }
     return out;
@@ -1642,7 +1642,7 @@
           ? { text: capture.text, attachment_refs: attachmentRefs }
           : { text: capture.text };
         const seen = ((c.data && c.data.items) || []).filter((i) => humanMatchesText(i, capture.text, true)).length;
-        const out = await post(threadApi(c) + '/messages', payload);
+        const out = await window.wcSendMessage(post, threadApi(c) + '/messages', payload, 'popup');
         const receiptText = out && typeof out.original_text === 'string'
           ? out.original_text
           : (out && typeof out.text === 'string' ? out.text : null);
@@ -1661,7 +1661,7 @@
         c.startError = out.start_error || '';
         if (c === cur) sig = '';
         showError(c, '');
-        await poll(c);
+        void poll(c);
       } catch (e) {
         if (!gone && conversations[c.kind] === c && c.thread === targetThread) {
           showError(c, e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message);
@@ -1680,7 +1680,7 @@
     c.sending = true; send.disabled = true;
     try {
       const seen = (c.data.items || []).filter((i) => i.type === 'human' && i.text === text).length;
-      const out = await post(threadApi(c) + '/messages', { text });
+      const out = await window.wcSendMessage(post, threadApi(c) + '/messages', { text }, 'popup');
       // Queued even when the lead failed to start, so the draft goes either way.
       if (c !== cur) {
         if (c.draft === draft) { c.draft = ''; if (getDraft(c) === draft) setDraft(c, ''); }
@@ -1689,7 +1689,7 @@
       }
       if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
       c.pending.push({ text, seen, id: out && out.id || null, at: out && out.at || null }); c.startError = out.start_error || ''; if (c === cur) sig = ''; showError(c, '');
-      await poll(c);
+      void poll(c);
     } catch (e) {
       if (!gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Message not sent: ' + e.message);
     }

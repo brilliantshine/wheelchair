@@ -1461,9 +1461,30 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (require('../pages/credential-guard.js').containsCredential(messageText)) {
       throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
     }
+    const headerId = request.headers?.['idempotency-key'];
+    if (headerId !== undefined && body.client_id !== undefined && body.client_id !== headerId) {
+      throw appError(400, 'conflicting client message IDs');
+    }
+    const clientId = headerId ?? body.client_id;
+    if (clientId !== undefined && (typeof clientId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(clientId))) {
+      throw appError(400, 'invalid client message ID');
+    }
+    const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    // The thread owns the ledger and this route has a single human sender.
+    const key = clientId && hash(['user', clientId]);
+    const fingerprint = key && hash([messageText, body.attachment_refs ?? [], body.intent ?? 'ordinary']);
     let wakeLead = null;
+    let startLead = false;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
+      const previous = key && thread._user_receipts?.[key];
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) throw appError(409, 'message ID already used for different input');
+        return { queued: true, id: previous.id, at: previous.at };
+      }
+      const remember = item => {
+        if (key) (thread._user_receipts ||= {})[key] = { fingerprint, id: item.id, at: item.at };
+      };
       require('./handoff.js').refuseFrozen(hub, thread);
       if (thread.archived) throw appError(409, 'thread is archived');
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
@@ -1472,12 +1493,15 @@ async function handleThreads(hub, request, response, url, bits, body) {
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
       const followRecovery = require('./project-follow-recovery.js');
       const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
-      if (recoveryHold) return projectLead.message(hub, thread, messageText, attachments);
+      if (recoveryHold) return projectLead.message(hub, thread, messageText, attachments, { remember });
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
-      if (!lead) return require('./project-lead.js').message(hub, thread, messageText, attachments);
+      if (!lead) {
+        startLead = Boolean(key);
+        return projectLead.message(hub, thread, messageText, attachments, { remember, defer: startLead });
+      }
       const queue = async () => {
         if (thread.project_lead && lead.silent_wake) {
           delete lead.silent_wake;
@@ -1485,7 +1509,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         }
         let message;
         // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
-        await hub.enqueue(thread, lead.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { if (attachments) item.attachments = attachments; message = item; } });
+        await hub.enqueue(thread, lead.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { remember(item); if (attachments) item.attachments = attachments; message = item; } });
         wakeLead = lead.name;
         return { queued: true, id: message.id, at: message.at };
       };
@@ -1495,7 +1519,12 @@ async function handleThreads(hub, request, response, url, bits, body) {
         return queue();
       });
     });
-    if (wakeLead) await require('./sessions.js').wakeOrdinary(hub, id, wakeLead).catch(() => {});
+    if (startLead) hub.trackDelivery(() => hub.withThread(id, async () => projectLead.startQueued(hub, await hub.thread(id))));
+    if (wakeLead) {
+      const wake = () => require('./sessions.js').wakeOrdinary(hub, id, wakeLead);
+      if (key) hub.trackDelivery(wake);
+      else await wake().catch(() => {}); // old clients wait for their first pass
+    }
     return send(response, 202, result);
   }
   if (request.method === 'POST' && bits[2] === 'retry-delivery' && bits.length === 3) {
@@ -1512,7 +1541,8 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, await hub.takeBack(id, body));
   }
   if (request.method === 'POST' && bits[2] === 'send-now') {
-    return send(response, 202, { sent: await hub.sendNow(id, body.at) });
+    const outcome = await hub.sendNow(id, body.at, { background: body.background === true });
+    return send(response, 202, outcome?.queued ? outcome : { sent: outcome });
   }
   if (request.method === 'POST' && bits[2] === 'cards' && bits[3] && bits[4] === 'press') {
     return send(response, 202, await hub.press(id, bits[3], body));

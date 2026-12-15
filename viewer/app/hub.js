@@ -213,6 +213,16 @@ class Hub {
     await sessions.retryWaiting(this);
   }
 
+  trackDelivery(operation) {
+    if (this.closed) return;
+    this.deliveryJobs ||= new Set();
+    const job = Promise.resolve().then(() => {
+      if (!this.closed) return operation();
+    }).catch(() => { /* saved work remains eligible for queue retry */ })
+      .finally(() => this.deliveryJobs.delete(job));
+    this.deliveryJobs.add(job);
+  }
+
   async close() {
     this.closed = true;
     for (const field of ['asideTimer', 'archiveTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
@@ -222,7 +232,7 @@ class Hub {
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();
-    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await Promise.allSettled([...(this.deliveryJobs || []), this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     await require('./project-follow.js').whenIdle(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
@@ -385,7 +395,7 @@ class Hub {
     return sessions.enqueue(this, thread, name, text, source, first, options);
   }
   takeBack(id, body) { return this.withThread(id, async () => { const thread = await this.thread(id); handoff.refuseFrozen(this, thread); return sessions.takeBack(this, thread, body || {}); }); }
-  sendNow(id, at) { return this.withThread(id, async () => { const thread = await this.thread(id); handoff.refuseFrozen(this, thread); return sessions.sendNow(this, thread, String(at || '')); }); }
+  sendNow(id, at, options) { return sessions.requestSendNow(this, id, String(at || ''), options); }
   deliver(thread, name, options) { return sessions.deliver(this, thread, sessions.session(thread, name), options); }
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
   readSent(thread) { return this.state.readSent(thread.id); }

@@ -87,6 +87,7 @@ test('a regular composer send already shown by a poll does not get a queued dupl
   await page.route('**/messages', async (route) => {
     const response = await route.fetch();
     expect(response.status()).toBe(202);
+    await expect.poll(() => ctx.machine.sessions.get(made.sessions[0].name).raw_submits?.length).toBe(1);
     const [input] = expectEnrolledSubmits(made.sessions[0], ['regular fast prompt'], ['ordinary']);
     await fs.appendFile(file, row(input));
     await expect(page.locator('#chat .human:not(.pending)')).toHaveText('regular fast prompt');
@@ -130,6 +131,7 @@ test('Enter sends, Shift+Enter starts a new line, and the switch turns Enter-to-
   await msg.press('Enter');
   expect((await sent).status()).toBe(202);
   await expect(msg).toHaveValue('');
+  await expect.poll(() => ctx.machine.sessions.get(made.sessions[0].name).raw_submits?.length).toBe(1);
   expectEnrolledSubmits(made.sessions[0], ['first line\nsecond line'], ['ordinary']);
 
   await page.goto(ctx.server.url + '/app/settings#you');
@@ -475,4 +477,46 @@ test('Send now is hidden when delivery_status.follow_update.blocks_send_now is t
 
   blocked = false;
   await expect(page.locator('.send-now')).toHaveCount(1, { timeout: 6000 });
+});
+
+test('a lost save response survives reload and a held chat refresh does not block the next thought', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  const input = page.locator('#msg');
+  const send = page.locator('#send');
+  const requests = [];
+  await page.route('**/messages', async route => {
+    const response = await route.fetch();
+    requests.push({ key: route.request().headers()['idempotency-key'], receipt: await response.json() });
+    if (requests.length === 1) return route.abort('failed');
+    await route.fulfill({ response });
+  });
+  await input.fill('a thought');
+  await send.click();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(send).toBeEnabled();
+  await page.reload();
+  await expect(input).toHaveValue('a thought');
+  await expect(send).toBeEnabled();
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const held = new Promise(resolve => { entered = resolve; });
+  await page.route(url => isChatPoll(url, made.id), async route => {
+    entered();
+    await gate;
+    await route.continue();
+  });
+  try {
+    await send.click();
+    await held;
+    await expect(input).toHaveValue('');
+    expect(requests[0].key).toMatch(/^[a-f0-9]{32}$/);
+    expect(requests[1]).toEqual(requests[0]);
+    await input.fill('a thought');
+    await send.click({ timeout: 3000 });
+    await expect(input).toHaveValue('');
+    expect(requests[2].key).not.toBe(requests[0].key);
+    expect(requests[2].receipt.id).not.toBe(requests[0].receipt.id);
+    const record = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json')));
+    expect(record.sessions[0].queue.map(item => item.id)).toEqual([requests[0].receipt.id, requests[2].receipt.id]);
+  } finally { release(); }
 });

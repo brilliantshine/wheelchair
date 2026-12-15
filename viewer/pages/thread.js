@@ -1202,7 +1202,7 @@
     const payload = attachmentRefs && attachmentRefs.length
       ? { text: message, attachment_refs: attachmentRefs }
       : { text: message };
-    const out = await post(T + '/messages', payload);
+    const out = await window.wcSendMessage(post, T + '/messages', payload, 'thread');
     const receiptText = out && typeof out.original_text === 'string'
       ? out.original_text
       : (out && typeof out.text === 'string' ? out.text : null);
@@ -1235,9 +1235,9 @@
     });
     return btn;
   }
-  async function post(path, body) {
+  async function post(path, body, headers = {}) {
     const res = await fetch(path, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body || {}),
     });
     const out = await res.json().catch(() => ({}));
@@ -6814,7 +6814,7 @@
         const doneSnap = await plStore.finishSend(capture);
         applyPlSnapshot(doneSnap);
         attachmentError.textContent = '';
-        sigs.chat = null; await poll(); render();
+        sigs.chat = null; render(); void poll();
       } catch (e) {
         showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message);
       } finally {
@@ -6852,7 +6852,7 @@
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
       await sendAsUser(message);
       if (msgEl.value === rawDraft) { msgEl.value = ''; sizeMsg(); if (readDraft() === rawDraft) writeDraft(''); } attachments = attachments.filter((file) => !sending.includes(file)); saveDraftFiles(); attachmentError.textContent = ''; renderAttachments();
-      sigs.chat = null; await poll(); render();
+      sigs.chat = null; render(); void poll();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }
   });

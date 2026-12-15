@@ -1,5 +1,10 @@
 [
   {
+    "glob": "viewer/{pages/message-send.js,app/sessions.js,app/project-lead.js,app/routes.js}",
+    "additive": true,
+    "tests": ["viewer/test/app-durable-lead-delivery.test.js", "viewer/test/project-lead.test.js", "viewer/test/app-send-now.spec.js", "viewer/test/app-assistant-popup.spec.js", "viewer/test/app-project-lead.spec.js"]
+  },
+  {
     "glob": "{machine/service.js,machine/lib/lead-input.js,machine/lib/archive-confirmed.js,machine/lib/screen.js,connectors/agy/machine.js}",
     "additive": true,
     "tests": ["machine/test/runtime-stability.test.js"]

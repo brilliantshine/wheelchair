@@ -951,7 +951,7 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
   session._comparison_plan = plan;
 }
 
-async function startSession(hub, thread, input) {
+async function startSession(hub, thread, input, { backgroundLead = false } = {}) {
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
@@ -1124,7 +1124,6 @@ async function startSession(hub, thread, input) {
   if (selection.note) session.note = selection.note;
   delete session.pending_start; clearWait(session);
   const firstMessage = PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief);
-  let started;
   const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   if (binding) {
     if (session.dispatch_attempt_id) {
@@ -1182,11 +1181,44 @@ async function startSession(hub, thread, input) {
     return heldSplitStart(session);
   }
   const startObservedAt = Date.now();
+  const launch = () => binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody);
+  const context = { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt };
+  if (backgroundLead && thread.project_lead && role === 'lead' && !binding) {
+    // Start under the removal fence, then settle against the saved launch. Never
+    // overwrite a message, stop or machine event that arrived during the POST.
+    const pending = await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      await projectLead.checkCurrent(hub, thread);
+      return { result: launch().then(started => ({ started }), error => ({ error })) };
+    });
+    hub.trackDelivery(async () => {
+      const outcome = await pending.result;
+      const wake = await hub.withThread(thread.id, async () => {
+        const fresh = await hub.thread(thread.id);
+        const current = currentLiveLead(fresh);
+        if (fresh.archived || fresh.machine !== thread.machine || fresh.stop_pending
+            || current?.name !== session.name || current.token !== token
+            || current.status !== 'starting' || current.attempt_id !== session.attempt_id) return false;
+        try {
+          await finishStart(hub, fresh, current, context, outcome);
+          await projectLead.recordStart(hub, fresh.id, null);
+          return true;
+        } catch (error) {
+          await projectLead.recordStart(hub, fresh.id, error, { publish: true });
+          return false;
+        }
+      });
+      if (wake && !hub.closed) await wakeOrdinary(hub, thread.id, session.name);
+    });
+    return session;
+  }
+  const outcome = await projectLeadStart(hub, thread, launch).then(started => ({ started }), error => ({ error }));
+  return finishStart(hub, thread, session, context, outcome);
+}
+
+async function finishStart(hub, thread, session, context, { started, error }) {
+  const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt } = context;
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
-  try {
-    started = await projectLeadStart(hub, thread, () => binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody));
-    if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
-  } catch (error) {
+  if (error) {
     if (session._launch_binding) {
       launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
     }
@@ -1211,6 +1243,7 @@ async function startSession(hub, thread, input) {
     await hub.save(thread);
     throw error;
   }
+  if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   delete session.unanswered_start;
   applyProjectTools(thread, started);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue };
@@ -1677,7 +1710,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   const sendNowMode = Boolean(midTurn || (next.send_now_priority && !target.turn_ended));
   let status = admissionStatus;
   if (sendNowMode && !status) {
-    status = await leadInput.fetchAdmissionStatus(hub, thread, target).catch(() => null);
+    status = split?.status ? split.status.value : await leadInput.fetchAdmissionStatus(hub, thread, target).catch(() => null);
     if (!status) return false;
   }
   if (status) {
@@ -1808,7 +1841,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   const route = `/v1/lead-input/${encodeURIComponent(target.name)}/submit`;
   // Ordinary queue wakes hand the machine call to the caller, which makes it after the thread lock is
   // released and settles the outcome under a fresh read (runSplitJob).
-  if (split && !initializing && !sendNowMode && !midTurn) {
+  if (split && !initializing) {
     const job = {
       threadId: thread.id,
       machine: thread.machine,
@@ -1816,7 +1849,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       name: target.name,
       route,
       body,
-      safeTypingRefusal,
+      safeTypingRefusal, sendNowMode,
       fence: {
         entry_id: next.id,
         state: next._lead_input.state,
@@ -2033,18 +2066,19 @@ async function runSplitJob(hub, job) {
     try { return { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
     catch (error) { return { error }; }
   };
-  let more = false;
+  let more = false, accepted = false;
   try {
     try {
       if (job.projectDispatch) {
-        outcome = await settingsStore.withProjectDispatch(hub, job.projectDispatch.machine, job.projectDispatch.project, async () => {
+        const started = await settingsStore.withProjectDispatch(hub, job.projectDispatch.machine, job.projectDispatch.project, async () => {
           const fresh = await hub.thread(job.threadId);
           if (!fresh.project_lead || fresh.machine !== job.projectDispatch.machine || fresh.project !== job.projectDispatch.project) {
             throw appError(409, 'project dispatch scope changed');
           }
           await projectLead.checkCurrent(hub, fresh);
-          return dispatch();
+          return { result: dispatch() };
         });
+        outcome = await started.result;
       } else outcome = await dispatch();
     } catch (error) { outcome = { error }; }
     await hub.withCoordinatedThread(job.threadId, async () => {
@@ -2055,14 +2089,16 @@ async function runSplitJob(hub, job) {
         if (!found) return;
         const applied = job.legacy
           ? await applyLegacyResult(hub, fresh, found.target, found.next, job.legacy.details, outcome, { split: true })
-          : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: false, safeTypingRefusal: job.safeTypingRefusal, ...outcome });
-        more = Boolean(found.target.queue?.length && (applied
+          : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: job.sendNowMode, safeTypingRefusal: job.safeTypingRefusal, ...outcome });
+        accepted = Boolean(applied);
+        more = Boolean(!job.manual && found.target.queue?.length && (applied
           || (found.next.source === 'follow_update' && found.target.queue[0] !== found.next)));
       } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
     });
   } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
   if (more && !hub.closed) setImmediate(() => { if (!hub.closed) wakeOrdinary(hub, job.threadId, job.name).catch(() => {}); });
   else if (!hub.closed) setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, job.threadId); });
+  return accepted;
 }
 
 // Deliver to a thread's sessions on a fresh read, keeping the machine call of an ordinary
@@ -2445,7 +2481,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   }
   if (successionOnly || !canDeliver(hub, thread, target, midTurn)) return false;
   const pending = splitState(hub).inflight.get(thread.id);
-  if (!midTurn && next.source !== 'consultation' && pending && (split || pending.name === target.name)) return false;
+  if (next.source !== 'consultation' && pending && (split || pending.name === target.name)) return false;
   const transfers = require('./typing-transfers.js');
   const admission = transfers.admittedAttempt(thread, target, next);
   if (admission && transfers.needsHold(admission, await transfers.queryAttempt(hub, admission))) {
@@ -2471,7 +2507,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   let pinLegacy = false;
   if (next._lead_input?.protocol === 'enrolled') {
     if (!enrollable) return false;
-    const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
+    const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting, admission: split?.status });
     if (enrollment.mode !== 'enrolled') return false;
     return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null, split });
   }
@@ -2479,7 +2515,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     return false;
   }
   if (enrollable && next._lead_input?.protocol !== 'legacy') {
-    const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
+    const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting, admission: split?.status });
     if (enrollment.mode === 'pending' || enrollment.mode === 'deferred') {
       return false;
     }
@@ -2618,7 +2654,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     existingLegacyPin.dispatched_at = now;
     legacyTransitionToDispatch = true;
   }
-  const splitOrdinary = split && !midTurn && !next.send_now_priority && !next.restart_context
+  const splitOrdinary = split && (split.manual || (!midTurn && !next.send_now_priority)) && !next.restart_context
     && next.source !== 'consultation' && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name);
   if (reserveFileDelivery || (splitOrdinary && !hadSubmitId) || (marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
   const guard = managedEligible && target.managed_turn_guard
@@ -3077,7 +3113,57 @@ async function takeBack(hub, thread, { id, at, ack }) {
 // The user's "Send now" on one of their queued messages: it goes to the lead at once instead of
 // at the turn's end. Both CLIs take input typed mid-turn and read it at their next step, so
 // the message joins the running turn rather than interrupting it.
+// Save priority first. Status reads and submits run without the thread lock. Recheck
+// the exact queue head and launch on every re-entry, including after restart context.
+async function requestSendNow(hub, id, at, { background = false } = {}) {
+  const plan = await hub.withThread(id, async () => {
+    const thread = await hub.thread(id);
+    require('./handoff.js').refuseFrozen(hub, thread);
+    return prioritize(hub, thread, at);
+  });
+  if (!plan) return false;
+  const execute = async () => {
+    for (const entry of plan.entries) {
+      if (hub.closed) return false;
+      const split = { jobs: [], manual: true };
+      if (plan.enrollable) {
+        try { split.status = { value: await leadInput.fetchAdmissionStatus(hub, plan, plan) }; }
+        catch (error) { split.status = { error }; }
+      }
+      const result = await hub.withThread(id, async () => {
+        const thread = await hub.thread(id);
+        const lead = currentLiveLead(thread);
+        if (thread.archived || thread._archive_input_hold || require('./handoff.js').frozen(hub, thread)
+            || thread.machine !== plan.machine || !lead || lead.name !== plan.name
+            || lead.session_instance !== plan.session_instance || lead.pane_generation !== plan.pane_generation
+            || lead.restart_attempt !== plan.restart_attempt || lead.account !== plan.account
+            || lead.queue?.[0]?.id !== entry || splitState(hub).inflight.has(id)
+            || require('./live-restart.js').isSendNowBlocked(thread, lead)
+            || require('./project-follow-delivery.js').blocksSendNow(thread, lead)) return false;
+        return deliver(hub, thread, lead, { midTurn: true, split, expectedEntry: entry });
+      });
+      const job = split.jobs[0];
+      if (job) job.manual = true;
+      if (!(job ? await runSplitJob(hub, job) : result)) return false;
+    }
+    return true;
+  };
+  if (!background) return execute();
+  hub.trackDelivery(execute);
+  return { queued: true };
+}
+
+// For internal callers that already own the thread lock.
 async function sendNow(hub, thread, at) {
+  const plan = await prioritize(hub, thread, at);
+  if (!plan) return false;
+  for (const expectedEntry of plan.entries) {
+    if (!await deliver(hub, thread, currentLiveLead(thread), { midTurn: true, expectedEntry })) return false;
+  }
+  return true;
+}
+
+async function prioritize(hub, thread, at) {
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   if (require('./typing-transfers.js').matches(thread, '', at)) throw appError(409, 'this message may already have been sent to the lead');
   const lead = currentLiveLead(thread);
@@ -3113,6 +3199,7 @@ async function sendNow(hub, thread, at) {
     || (lead.limited_until && Date.parse(lead.limited_until) > Date.now()),
   );
   if (!lead.ready || blockedForSendNow) throw appError(409, 'the lead cannot take a message right now');
+  if (splitState(hub).inflight.has(thread.id)) return false;
   const targetEntry = lead.queue[index];
   targetEntry.send_now_priority = true;
   targetEntry.send_now_at ||= new Date().toISOString();
@@ -3124,18 +3211,16 @@ async function sendNow(hub, thread, at) {
     const [userMsg] = lead.queue.splice(index, 1);
     const [restartEntry] = lead.queue.splice(restartIndex, 1);
     lead.queue.unshift(restartEntry, userMsg);
-    thread.queues ||= {};
-    thread.queues[lead.name] = lead.queue;
-    await hub.save(thread);
-    if (!await deliver(hub, thread, lead, { midTurn: true })) return false;
-    return deliver(hub, thread, lead, { midTurn: true });
-  }
-  lead.queue.unshift(...lead.queue.splice(index, 1));
+  } else lead.queue.unshift(...lead.queue.splice(index, 1));
   thread.queues ||= {};
   thread.queues[lead.name] = lead.queue;
   await hub.save(thread);
-  // A failed submit leaves it first in the queue, so it still goes when the turn ends.
-  return deliver(hub, thread, lead, { midTurn: true });
+  return {
+    machine: thread.machine, name: lead.name, session_instance: lead.session_instance,
+    pane_generation: lead.pane_generation, restart_attempt: lead.restart_attempt, account: lead.account,
+    enrollable: leadInput.isEnrollableLead(thread, lead),
+    entries: lead.queue.slice(0, lead.queue.indexOf(targetEntry) + 1).map(item => item.id),
+  };
 }
 
 const CARRY_ON = '[wc:context switch] Your account hit its usage limit, so this conversation was moved to another account. Carry on from where you stopped.';
@@ -4527,6 +4612,7 @@ function needsQueueRetry(thread) {
   if (!thread || !Array.isArray(thread.sessions)) return false;
   if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
+  if (thread._queued_start) return true;
   if (require('./report-lookup.js').needsWork(thread)) return true;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
@@ -5200,6 +5286,7 @@ async function retryQueues(hub) {
           await hub.withCoordinatedThread(id, async () => {
             const thread = await readThreadForWork(hub, id);
             if (!thread || thread.archived) return;
+            if (thread._queued_start) return projectLead.startQueued(hub, thread);
             const pendingOrdinary = splitState(hub).inflight.get(id);
             const reconciled = await reconcileLeadThread(hub, thread, { pendingOrdinary });
             if (reconciled && thread.project_lead) followReconcileWake = true;
@@ -5291,7 +5378,7 @@ module.exports = {
   splitTargetGate,
   admittedSplitReceipt,
   notifyEnded,
-  sendNow,
+  sendNow, requestSendNow,
   takeBack,
   isTakeBackableUserEntry,
   releaseLimits,
