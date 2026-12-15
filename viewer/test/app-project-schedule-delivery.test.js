@@ -694,3 +694,79 @@ test('S3-16. accepting a run clears a saved start error', () => {
   assert.equal(schedule.acceptedInPlace(dest, run.run_id, '2026-12-16T10:00:00.000Z'), true);
   assert.equal(dest._project_schedules.s._start_retry, undefined);
 });
+
+const lines = rows => rows.map(row => JSON.stringify(row)).join('\n');
+const WRITERS = {
+  claude: (turns) => turns.flatMap(([input, replies], t) => [
+    { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: input } },
+    ...replies.flatMap((reply, r) => (typeof reply === 'string'
+      ? [{ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: reply }] } }]
+      : [{ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `c${t}-${r}`, name: reply.tool, input: reply.input }] } },
+        { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `c${t}-${r}`, content: reply.result || 'ok' }] } }])),
+  ]),
+  codex: (turns) => turns.flatMap(([input, replies], t) => [
+    { type: 'turn_context', payload: {} },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: input }] } },
+    ...replies.flatMap((reply, r) => (typeof reply === 'string'
+      ? [{ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: reply }] } }]
+      : [{ type: 'response_item', payload: { type: 'function_call', call_id: `c${t}-${r}`, name: reply.tool, arguments: JSON.stringify(reply.input) } },
+        { type: 'response_item', payload: { type: 'function_call_output', call_id: `c${t}-${r}`, output: reply.result || 'ok' } }])),
+  ]),
+  agy: (turns) => turns.flatMap(([input, replies]) => [
+    { type: 'USER_INPUT', content: `<USER_REQUEST>\n${input}\n</USER_REQUEST>` },
+    ...replies.flatMap((reply) => (typeof reply === 'string'
+      ? [{ type: 'PLANNER_RESPONSE', content: reply }]
+      : [{ type: 'PLANNER_RESPONSE', content: '', tool_calls: [{ name: reply.tool, args: reply.input }] }, { type: 'GENERIC', content: reply.result || 'ok' }])),
+  ]),
+  kimi: (turns) => turns.flatMap(([input, replies], t) => [
+    { type: 'turn.prompt', origin: { kind: 'user' }, turnId: t, input: [{ type: 'text', text: input }] },
+    ...replies.flatMap((reply, r) => (typeof reply === 'string'
+      ? [{ type: 'context.append_loop_event', event: { type: 'content.part', stepUuid: `s${t}-${r}`, part: { type: 'text', text: reply } } }]
+      : [{ type: 'context.append_loop_event', event: { type: 'tool.call', toolCallId: `c${t}-${r}`, name: reply.tool, args: reply.input } },
+        { type: 'context.append_loop_event', event: { type: 'tool.result', toolCallId: `c${t}-${r}`, result: { output: reply.result || 'ok' } } }])),
+  ]),
+  pi: (turns) => turns.flatMap(([input, replies], t) => [
+    { type: 'message', message: { role: 'user', content: [{ type: 'text', text: input }] } },
+    ...replies.flatMap((reply, r) => (typeof reply === 'string'
+      ? [{ type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: reply }] } }]
+      : [{ type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: `c${t}-${r}`, name: reply.tool, arguments: reply.input }] } },
+        { type: 'message', message: { role: 'toolResult', toolCallId: `c${t}-${r}`, content: [{ type: 'text', text: reply.result || 'ok' }] } }])),
+  ]),
+};
+const write = (cli, turns) => lines(WRITERS[cli](turns));
+const shown = (cli, turns, thread) => transcriptItems(cli, write(cli, turns), thread, 'lead').map((item) => `${item.type}:${item.text}`);
+
+
+test('T4 1. actual scheduled submission and reused reservation stay hidden until settlement on each connector', { timeout: 10000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  const submitted = f.machine.text[0];
+  const entry = current.sessions[0].queue.find(e => e.submit_id === run.submit_id);
+  assert.ok(entry?._lead_input?.text);
+  const retried = await followDelivery.reserveForDelivery(f.hub, current, current.sessions[0], entry);
+  assert.equal(retried.reused, true); assert.equal(retried.submitted, submitted);
+  assert.equal(current._follow_update_publications[run.submit_id], followUpdateHash(submitted));
+  const { splitFollowTrailer, followHash } = require('../../connectors/hub-common');
+  assert.equal(run.publication_hash, followHash(splitFollowTrailer(submitted).trailer));
+  for (const cli of Object.keys(WRITERS)) assert.deepEqual(shown(cli, [[submitted, ['Run reply']]], current), [], cli);
+  f.machine.mode = 'consumed'; f.machine.ended = true;
+  await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id });
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished');
+  for (const cli of Object.keys(WRITERS)) assert.deepEqual(shown(cli, [[submitted, ['Run reply']]], current), ['assistant:Run reply'], cli);
+});
+
+test('T4 2. actual quiet run remains private on every connector', { timeout: 10000 }, async t => {
+  const f = await deliveryFixture(t);
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  current = await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'running');
+  const submitted = f.machine.text[0];
+  const transcript = [[submitted, ['Quiet secret', { tool: 'Bash', input: { command: 'secret-step' } }]]];
+  for (const cli of Object.keys(WRITERS)) assert.deepEqual(shown(cli, transcript, current), [], cli);
+  await require('../app/project-lead-actions.js').dispatch(f.hub, { action: 'schedule-quiet', calling_session: f.leadName, follow_update_submit_id: run.submit_id }, 'hub');
+  await eventFor(f, 'turn-ended', run.submit_id);
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].quiet, true);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished');
+  for (const cli of Object.keys(WRITERS)) assert.deepEqual(shown(cli, transcript, current), [], cli);
+});

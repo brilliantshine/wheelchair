@@ -96,7 +96,7 @@
   const followBar = el('div', 'wc-asst-follow-bar'); followBar.hidden = true;
   const followBtn = el('button', 'wc-asst-follow-btn'); followBtn.type = 'button';
   followBtn.setAttribute('aria-expanded', 'false'); followBtn.setAttribute('aria-controls', 'wc-asst-follow-list');
-  const schedules = window.WCSchedules ? window.WCSchedules.create({ onOpen: () => closeFollows(cur, false) }) : {
+  const schedules = window.WCSchedules ? window.WCSchedules.create({ onOpen: () => closeFollows(cur, false), onChange: () => queueMicrotask(() => { if (cur && isOpen) { sig = ''; render(); } }) }) : {
     button: el('span'), panel: el('span'), setThread() {}, close() {}, has() { return false; },
     open() {}, noteRunLines() {}
   };

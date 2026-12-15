@@ -711,6 +711,9 @@ test('6. run lines format times, lateness, repeats and outcomes in the schedule 
   const { run, thread } = scheduledFixture();
   const now = Date.parse('2026-12-15T20:00:00Z');
   assert.equal(schedule.runLines(thread, now)[0].detail, 'Today at 10:32 AM, late (due 9:00 AM)');
+  run.due_at = '2026-12-14T17:00:00.000Z';
+  assert.equal(schedule.runLines(thread, now)[0].detail, 'Today at 10:32 AM, late (due Mon, Dec 14, 9:00 AM)');
+  run.due_at = '2026-12-15T17:00:00.000Z';
   run.missed = 1;
   assert.match(schedule.runLines(thread, now)[0].detail, /1 repeat missed$/);
   run.missed = 2;

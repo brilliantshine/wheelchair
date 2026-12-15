@@ -122,7 +122,7 @@ function runLines(dest, nowMs) {
     }
     if (run.sent_at) {
       let detail = when(run.sent_at);
-      if (run.late) detail += `, late (due ${clock(run.due_at)})`;
+      if (run.late) detail += `, late (due ${localDate(Date.parse(run.due_at), zone) === localDate(Date.parse(run.sent_at), zone) ? clock(run.due_at) : localLabel(run.due_at, zone)})`;
       if (run.missed > 0) detail += `, ${run.missed} ${run.missed === 1 ? 'repeat' : 'repeats'} missed`;
       if (run.state === 'settled' && run.outcome === 'cancelled') detail += ', cancelled';
       else if (run.state === 'settled' && run.quiet) detail += ', nothing new';

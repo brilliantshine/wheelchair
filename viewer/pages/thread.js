@@ -1499,7 +1499,7 @@
   followWrap.append(followBtn, followList);
 
   const scheduleWrap = el('div', 'schedule-wrap');
-  const schedules = window.WCSchedules.create({ threadId: id, onOpen: () => closeFollows(false) });
+  const schedules = window.WCSchedules.create({ threadId: id, onOpen: () => closeFollows(false), onChange: () => queueMicrotask(() => { if (data) renderChat(); }) });
   window.wcThreadSchedules = schedules;
   scheduleWrap.append(schedules.button, schedules.panel);
 
@@ -2916,6 +2916,7 @@
   function renderChat() {
     chatRenderSeq += 1;
     const items = data.items.filter((i) => !comparisonOf(i) && sinceImport(i.at));
+    if (thread().project_lead) schedules.noteRunLines(items.filter(window.WCNotices.isScheduled).map((i) => i.id));
     // An import that moves the cutoff makes every bubble sent before it moot (Advance needs an
     // empty queue), so this tab's pending bubbles are dropped then, transcript or not; after
     // that, only messages since the import can match one. The same move redraws the chat whole.
@@ -3128,8 +3129,7 @@
       } else if (thread().assistant && window.WCNotices.isSourceNotice(it)) {
         add(uniq(base), itemSig(it), () => window.WCNotices.row(it, 'ctx'));
       } else if (thread().project_lead && window.WCNotices.isScheduled(it)) {
-        schedules.noteRunLines([it.id]);
-        add(uniq(base), itemSig(it), () => window.WCNotices.scheduledRow(it, 'ctx', schedules));
+        add(uniq(base), itemSig(it) + ':' + schedules.has(it.schedule_id), () => window.WCNotices.scheduledRow(it, 'ctx', schedules));
       } else if (thread().project_lead && window.WCNotices.isFinished(it)) {
         add(uniq(base), itemSig(it), () => window.WCNotices.finishedRow(it, 'ctx'));
       } else if (thread().project_lead && it.type === 'notice') {
