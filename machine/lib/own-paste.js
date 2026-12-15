@@ -123,10 +123,10 @@ function parseClientActivity(stdout) {
 function contradicts(visible, payload) {
   if (typeof visible !== 'string' || visible.length === 0) return false;
   const cleanedVisible = visible
-    .replace(/\[pasted[^\]]*\]/gi, '')
+    .replace(/\[pasted?[^\]]*\]/gi, '')
     .replace(/\[\+\d+\s*lines?\]/gi, '')
     // A chip cut off by truncation (`[Pasted text #1 +1…`) or by the box edge.
-    .replace(/\[(?:pasted|\+\d)[^\]…\n]*(?:…|$)/gim, '')
+    .replace(/\[(?:pasted?|\+\d)[^\]…\n]*(?:…|$)/gim, '')
     .replace(/…/g, '')
     .replace(/\s+/g, '');
   if (cleanedVisible.length === 0) return false;
