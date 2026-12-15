@@ -364,6 +364,25 @@ a round's reports for a reopened plan.
 | mechanics | major | G12: the proof refuses question answers routed to a replacement lead. | upheld | Fixed: proof removed, D18 |
 | mechanics | minor | G13: text and steps written before `schedule-quiet` are already public. | upheld | Fixed: S7, D19 |
 
+### Round 3 — 2026-12-15
+
+**Lanes:** pending.
+
+**Input:** `a1c95de05`. **State:** reserved.
+
+**Changed since Round 2** (`git diff 3aac86265 a1c95de05 -- docs/plans/project-lead-schedule/PLAN.md`):
+
+- D18 (no separate proof for schedule changes in chat) and D19 (a run's reply appears when it ends); one Accepted Risk (Pi).
+- S1: what the form sends for a date. `starts` keeps the title and message until started.
+- S2: timer covers unfinished starts; settling an already-ended turn; cancel while still being sent.
+- S4: the run branch in `followTurnScope` and its two target sets.
+- S5: Stop and unfollow, where they are read and how they clear; finishing an interrupted thread start.
+- S6: turn proof and older-machine rules removed; `resume` on `schedule-change`.
+- S7: the run's trailer is private until it settles. S10 rows to match.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
