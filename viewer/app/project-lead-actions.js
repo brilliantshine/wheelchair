@@ -312,7 +312,7 @@ async function runAction(hub, input, source) {
           if (scope.mode !== 'delegated') {
             throw appError(403, 'follow update turns are read-only');
           }
-          if (!scope.allowedTargets.has(input.thread) || !delegation || delegation.status !== 'active') {
+          if (!scope.allowedTargets.has(input.thread) || !require('./project-delegation.js').activeDelegationFor(dest, input.thread, delegation?.delegation_id)) {
             throw appError(403, 'follow update turns may only act on the delegated thread');
           }
         }

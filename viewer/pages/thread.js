@@ -2742,22 +2742,13 @@
         });
       } else if (thread().assistant && window.WCNotices.isSourceNotice(it)) {
         add(uniq(base), itemSig(it), () => window.WCNotices.row(it, 'ctx'));
+      } else if (thread().project_lead && window.WCNotices.isFinished(it)) {
+        add(uniq(base), itemSig(it), () => window.WCNotices.finishedRow(it, 'ctx'));
       } else if (thread().project_lead && it.type === 'notice') {
         add(uniq(base), itemSig(it), () => {
-          const row = el('div', 'ctx delegation-notice');
-          if (it.id) row.dataset.noticeId = it.id;
-          const top = el('div', 'delegation-notice-head');
-          const d = new Date(it.at);
-          const stamp = Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-          if (stamp) top.append(document.createTextNode(stamp + ' · '));
-          top.append(document.createTextNode('Finished: '));
-          const link = el(/^[a-z0-9][a-z0-9-]*$/.test(it.thread || '') ? 'a' : 'span', '', it.title || 'Untitled thread');
-          if (link.tagName === 'A') link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(it.thread);
-          top.append(link);
-          if (it.target_finish_label) top.append(document.createTextNode(' — ' + it.target_finish_label));
-          row.append(top);
-          if (it.summary) row.append(el('div', 'delegation-notice-summary', it.summary));
-          return row;
+          const c = el('div', 'ctx');
+          c.appendChild(el('span', '', it.text || ''));
+          return c;
         });
       } else if (it.type === 'context') {
         add(uniq(base), JSON.stringify([it, thread().title, thread().context]), () => {

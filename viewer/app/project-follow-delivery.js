@@ -328,10 +328,7 @@ function upgradeRequiredText(source) {
 }
 
 function isDelegatedFact(thread, entry) {
-  if (!entry) return false;
-  const del = thread?._project_delegations?.[entry.source_thread_id];
-  if (!del || del.status !== 'active') return false;
-  return !entry.delegation_id || del.delegation_id === entry.delegation_id;
+  return Boolean(entry && getDelegationModule().activeDelegationFor(thread, entry.source_thread_id, entry.delegation_id));
 }
 
 function hasWaitingDelegated(thread, pending = pendingFacts(thread), entries = findEntries(thread)) {
@@ -662,10 +659,8 @@ async function reserveForDelivery(hub, thread, target, next) {
   next.submit_id = submitId;
   next.follow_update_facts = [fact];
   const delegationMod = getDelegationModule();
-  const delegation = delegationMod?.activeDelegation(thread, res.entry.source_thread_id) || null;
-  const follow_update_delegated = Boolean(
-    delegation && (!res.entry.delegation_id || delegation.delegation_id === res.entry.delegation_id),
-  );
+  const delegation = delegationMod?.activeDelegationFor(thread, res.entry.source_thread_id, res.entry.delegation_id) || null;
+  const follow_update_delegated = Boolean(delegation);
   const delegated_targets = follow_update_delegated
     ? [{ thread_id: res.entry.source_thread_id, delegation_id: delegation.delegation_id }]
     : [];

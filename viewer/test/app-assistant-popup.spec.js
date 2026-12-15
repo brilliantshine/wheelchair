@@ -7,6 +7,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { api, machinePost } = require('./helpers/app');
 
 const OLD = '2026-01-01T10:00:00.000Z';
 const NEW = '2026-01-01T11:00:00.000Z';
@@ -1648,24 +1649,32 @@ test('popup project-lead chat renders delegation_finished notice with summary', 
     return (await res.json()).thread;
   });
 
-  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [] }) });
+  const msgRes = await api(ctx, `/threads/${leadId}/messages`, { method: 'POST', body: { text: 'Start project lead' } });
+  expect([200, 202]).toContain(msgRes.status);
+  let leadName = null;
+  await expect.poll(async () => {
+    const t = await api(ctx, `/threads/${leadId}/chat`);
+    const s = (t.body?.thread?.sessions || []).find((row) => row.role === 'lead' && row.live);
+    leadName = s?.name || null;
+    return Boolean(leadName);
+  }).toBe(true);
+
+  const delRes = await machinePost(ctx, '/machine/project-lead', {
+    calling_session: leadName,
+    action: 'delegate',
+    thread: target.id,
+    target_finish: 'pr_built',
   });
-  await page.route(`**/api/threads/${leadId}/chat**`, async (route) => {
-    const { response, json: data } = await fetchUnconditionalChat(route);
-    data.items.push({
-      type: 'notice',
-      id: 'notice-del-popup-1',
-      at: '2026-12-14T03:00:00.000Z',
-      kind: 'delegation_finished',
-      thread: target.id,
-      title: 'Fix mobile header wrapping',
-      target_finish_label: 'Built PR',
-      summary: 'Opened PR #42 and verified all checks pass.',
-      text: 'Finished: Fix mobile header wrapping — Built PR',
-    });
-    await fulfillChatJson(route, response, data);
+  expect(delRes.status, JSON.stringify(delRes.body)).toBe(200);
+
+  const stopRes = await machinePost(ctx, '/machine/project-lead', {
+    calling_session: leadName,
+    action: 'stop-delegation',
+    thread: target.id,
+    reason: 'finish_reached',
+    summary: 'Opened PR #42 and verified all checks pass.',
   });
+  expect(stopRes.status, JSON.stringify(stopRes.body)).toBe(200);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${ctx.server.url}/app/thread?id=${target.id}`);
@@ -1678,6 +1687,43 @@ test('popup project-lead chat renders delegation_finished notice with summary', 
   await expect(notice).toContainText('Built PR');
   await expect(notice).toContainText('Opened PR #42 and verified all checks pass.');
   await expect(notice.locator('a')).toHaveAttribute('href', `/wheelchair/app/thread?id=${encodeURIComponent(target.id)}`);
+});
+
+test('popup project-lead chat shows Kimi transcript warning text and never Finished', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+    await fetch('/wheelchair/api/settings/balancing', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lead_order: ['kimi'] }) });
+  });
+  const target = await ctx.make({ cli: 'kimi', project: '/tmp/work/wheelchair', title: 'Kimi Target' });
+  const leadId = await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+    return (await res.json()).thread;
+  });
+
+  const msgRes = await api(ctx, `/threads/${leadId}/messages`, { method: 'POST', body: { text: 'Start kimi lead' } });
+  expect([200, 202]).toContain(msgRes.status);
+  let sessionName = null;
+  await expect.poll(async () => {
+    const t = await api(ctx, `/threads/${leadId}/chat`);
+    const s = (t.body?.thread?.sessions || []).find((row) => row.role === 'lead');
+    sessionName = s?.name || null;
+    return Boolean(sessionName);
+  }).toBe(true);
+  const transcriptFile = path.join(ctx.state, `${leadId}.jsonl`);
+  await fs.writeFile(transcriptFile, '{not valid kimi json\n');
+  await ctx.patch(leadId, (t) => {
+    const s = t.sessions.find((row) => row.role === 'lead');
+    s.cli = 'kimi';
+    s.transcript_path = transcriptFile;
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${target.id}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-context')).toContainText("Couldn't read this Kimi Code transcript");
+  await expect(panel).not.toContainText('Finished');
 });
 
 test.describe('popup Followed threads Stop race', () => {

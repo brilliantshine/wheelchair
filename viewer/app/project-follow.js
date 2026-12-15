@@ -1321,10 +1321,10 @@ async function reserveNextPendingInPlace(hub, dest, { attempt_id, session_name, 
     return { reserved: false, entry: null, reason: destCheck.reason, skipped, delegated_waiting: false };
   }
   dest._project_follow_pending ||= {};
+  const projectDelegation = require('./project-delegation.js');
   for (const [key, entry] of Object.entries(dest._project_follow_pending)) {
     if (!entry || !entry.delegation_only || entry.status !== 'pending') continue;
-    const del = dest._project_delegations?.[entry.source_thread_id];
-    const active = Boolean(del && del.status === 'active' && (!entry.delegation_id || del.delegation_id === entry.delegation_id));
+    const active = Boolean(projectDelegation.activeDelegationFor(dest, entry.source_thread_id, entry.delegation_id));
     if (!active) {
       delete dest._project_follow_pending[key];
       dest[ALLOW_FOLLOW_WRITE] = true;
@@ -1337,7 +1337,7 @@ async function reserveNextPendingInPlace(hub, dest, { attempt_id, session_name, 
   const nowIso = new Date(now).toISOString();
   let delegated_waiting = false;
   for (const entry of candidates) {
-    const isDelegatedCandidate = Boolean(entry.delegation_id || dest._project_delegations?.[entry.source_thread_id]?.status === 'active');
+    const isDelegatedCandidate = Boolean(entry.delegation_id || projectDelegation.isActive(dest, entry.source_thread_id));
     if (!allowDelegated && isDelegatedCandidate) {
       delegated_waiting = true;
       skipped.push({ key: entry.key, reason: 'upgrade_required' });
@@ -1585,8 +1585,8 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
           const fresh = facts
             .filter((f) => f.seq > observedSeq)
             .sort((a, b) => a.seq - b.seq);
-          const activeDel = dest._project_delegations?.[sourceId];
-          const isDelegationActive = Boolean(activeDel && activeDel.status === 'active');
+          const activeDel = require('./project-delegation.js').activeDelegation(dest, sourceId);
+          const isDelegationActive = Boolean(activeDel);
           for (const fact of fresh) {
             if (fact.delegation_only && !isDelegationActive) {
               if (fact.seq > followEntry.observed_through_seq) {

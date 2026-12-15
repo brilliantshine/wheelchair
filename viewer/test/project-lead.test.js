@@ -2590,3 +2590,101 @@ test('deterministic project-lead dispatcher fences refresh through downstream co
   await removal;
   await assert.rejects(call('board'), /being removed/);
 });
+
+test('protocol negotiation: start and pending/waiting start record follow_update_protocol >= 1 and delete absent/invalid', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const projectDelegation = require('../app/project-delegation.js');
+  const followDelivery = require('../app/project-follow-delivery.js');
+  const src = await seed(c, { title: 'Delegated target' });
+  await projectDelegation.delegate(hub, id, src.id, { target_finish: 'pr_built' });
+  await hub.withThread(id, async () => {
+    const doc = await hub.thread(id);
+    doc._project_follow_pending[`${src.id}:1:f1`] = {
+      key: `${src.id}:1:f1`,
+      source_thread_id: src.id,
+      generation: 1,
+      fact_id: 'f1',
+      seq: 1,
+      category: 'decision',
+      at: new Date().toISOString(),
+      label: 'Decision',
+      delegation_only: true,
+      delegation_id: doc._project_delegations[src.id].delegation_id,
+      status: 'pending',
+      retry_count: 0,
+    };
+    await hub.save(doc);
+  });
+
+  let startProto = 2;
+  const origCall = hub.call.bind(hub);
+  hub.call = async (machine, route, method, body) => {
+    const out = await origCall(machine, route, method, body);
+    if (route === '/v1/status') return { ...out, follow_update_protocol: 2 };
+    if (route === '/v1/sessions' && method === 'POST' && out) {
+      const next = { ...out };
+      if (startProto === undefined) delete next.follow_update_protocol;
+      else next.follow_update_protocol = startProto;
+      return next;
+    }
+    return out;
+  };
+
+  // 1. Real normal start path with follow_update_protocol: 2
+  await hub.withThread(id, async () => {
+    await projectLead.message(hub, await hub.thread(id), 'Start v2');
+  });
+  let saved = await savedLead(c, id);
+  let lead = leadsOf(saved).at(-1);
+  assert.equal(lead.follow_update_protocol, 2);
+  assert.equal(await followDelivery.deliveryStatus(hub, saved), null);
+
+  // 2. Real normal start path with follow_update_protocol: 1
+  kill(c, lead.name);
+  await edit(c, id, (r) => { const s = leadsOf(r).at(-1); s.live = false; s.status = 'ended'; });
+  startProto = 1;
+  await hub.withThread(id, async () => {
+    await projectLead.message(hub, await hub.thread(id), 'Start v1');
+  });
+  saved = await savedLead(c, id);
+  lead = leadsOf(saved).at(-1);
+  assert.equal(lead.follow_update_protocol, 1);
+
+  // 3. Real normal start path with no follow_update_protocol
+  kill(c, lead.name);
+  await edit(c, id, (r) => { const s = leadsOf(r).at(-1); s.live = false; s.status = 'ended'; });
+  startProto = undefined;
+  await hub.withThread(id, async () => {
+    await projectLead.message(hub, await hub.thread(id), 'Start none');
+  });
+  saved = await savedLead(c, id);
+  lead = leadsOf(saved).at(-1);
+  assert.equal(Object.hasOwn(lead, 'follow_update_protocol'), false);
+
+  // 4. Real pending/waiting start path (adoptUnanswered via retryWaiting) with 2, 1, and none (even when record had one)
+  for (const [proto, expected] of [[2, 2], [1, 1], [undefined, undefined]]) {
+    kill(c, leadsOf(await savedLead(c, id)).at(-1).name);
+    await edit(c, id, (r) => { const s = leadsOf(r).at(-1); s.live = false; s.status = 'stopped'; });
+    await pauseAccounts(hub, true);
+    await hub.withThread(id, async () => {
+      await projectLead.message(hub, await hub.thread(id), `Wait ${String(proto)}`);
+    });
+    if (proto === undefined) {
+      await edit(c, id, (r) => { leadsOf(r).at(-1).follow_update_protocol = 2; });
+    }
+    startProto = proto;
+    await pauseAccounts(hub, false);
+    await sessions.retryWaiting(hub);
+    const afterWait = await savedLead(c, id);
+    const adopted = leadsOf(afterWait).at(-1);
+    assert.notEqual(adopted.status, 'waiting');
+    if (expected === undefined) {
+      assert.equal(Object.hasOwn(adopted, 'follow_update_protocol'), false);
+    } else {
+      assert.equal(adopted.follow_update_protocol, expected);
+    }
+    if (expected === 2) {
+      assert.equal(await followDelivery.deliveryStatus(hub, afterWait), null);
+    }
+  }
+});
