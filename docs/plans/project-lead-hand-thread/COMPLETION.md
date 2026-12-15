@@ -229,3 +229,38 @@ app-assistant-popup.spec, app-project-lead.spec (Chromium, Firefox)             
 An earlier run of the two browser specs had 12 failures, all 30-second Firefox timeouts, while another thread's load test was running (load average about 100 on 16 cores). The re-run above was on a quiet machine with the same code.
 
 `docs/guide/*` `Source:` references were remapped by script from `3c12ac0bd`.
+
+### Verification 5 and the full run
+
+Attempt 5 checked `52253b29c`. Its report listed five gaps; none is left after triage, so the attempt passed:
+
+- The stale `304` is a rare path: Stop has to save between a poll's last check and its reply, and the next poll returns the right state. It is in PLAN.md Accepted Risks (round verification-5).
+- The four mockup differences are not gaps of this build, for the reasons in `REMEDIATION-2.md` and `REMEDIATION-3.md`: the dropdown, badges, banner and Stop controls match, and what differs is the app around them. Two details were new. The banner fills its column as in the mockup; the column is narrower because the app's own sidebar and documents panel are wider. The pop-up dropdown starts 16 px lower because the existing header has a two-line subtitle.
+
+`bash test-support/full-run.sh` ran on `52253b29c`:
+
+```text
+commit 52253b29cd0775379bb9681427ee30fc641b8243
+suite viewer-browser exit 1 seconds 1442
+suite viewer-node exit 1 seconds 494
+suite machine exit 1 seconds 822
+suite test-support exit 0 seconds 81
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 91
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 35
+```
+
+Three tests failed, one in each failing suite. All three were confirmed on the comparison commit with the same test and error, so the run passes:
+
+```text
+Full run on 52253b29cd0775379bb9681427ee30fc641b8243. Comparison commit 2265e1195339e4e425c2e4cf3ce7f60cf8015b8a.
+Each failure was reproduced at the comparison commit, same test and same error:
+1. machine: "tool names do not dispatch outside connectors" (viewer/pages/settings.js:2801, :2803). Fails every time.
+2. viewer-node: "an initialized lead recovers dropped ready and its first completion from the offline bridge spool",
+   "Timed out waiting for the first queued user input to settle". Load-dependent. 36 copies at once, 5 rounds each:
+   comparison commit 8 of 180, this branch 8 of 180. Passes alone.
+3. viewer-browser: app-mockups.spec.js:2537 (chromium), "page.waitForURL: Test timeout of 30000ms exceeded".
+   Load-dependent. 24 workers, 240 repeats: comparison commit 31 timeouts. Passes 80 of 80 at normal load on each commit.
+```
