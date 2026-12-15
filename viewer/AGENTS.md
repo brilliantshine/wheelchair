@@ -56,6 +56,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/background.js` | Shared appearance metadata, bounded authenticated image requests, immutable image storage, revision checks and cleanup, both through the settings file queue; one hub writer per state directory. |
 | `app/theme.js` | Shared theme settings (`mode`, `preset`, `accent`, `custom` themes, `revision`), strict validation, revision-checked updates and `GET`/`PUT /settings/theme` routes through the settings file queue. |
 | `pages/background-format.js` | Pure bounded image-container validation and GIF loop normalization shared by hub and local previews. |
+| `pages/project-lead-draft.js` | Revisioned IndexedDB project-lead draft store shared by browser views, with serialized edits, files, send captures and take-back recovery. |
 | `pages/credential-guard.js` | Recognized credential patterns shared by browser draft guards and hub ingress validation. |
 | `pages/private-entry.js` | Pure strict HTTPS origin parser and origin-scoped per-machine browser storage helper for private entry enrollment. |
 | `pages/background.js`, `pages/background.css` | Saved appearance renderer, token-scoped local preview ownership, Settings editor and opaque content surfaces; signed-in top-level pages only. |
@@ -86,10 +87,14 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/project-follow.js` | Same-project follow membership and generations, the source fact journal, durable intake, and recent activity reads. |
 | `app/project-follow-delivery.js` | Private follow-update delivery through the lead queue, exact receipt reconciliation, and chat delivery status. |
 | `app/project-follow-recovery.js` | Follow-update recovery ownership, confirmed replacement, and saved user input through the Resume chat action. |
+| `app/project-lead-attachments.js` | Scoped project-lead upload registry, reference resolution, delivery trailer formatting, and public chat attachment projection. |
 | `app/project-delegation.js` | Active thread delegations on a project lead: target finishes, boundary notes, stop/retirement lifecycle, `PAIR_LIMIT` budget helpers, and public/cache projections. |
 | `app/package-completion.js` | Current merge evidence and reopened work for owned package members. |
 | `app/packages.js` | Package roadmap, member actions, and durable finish reconciliation after Archive and handoff ownership settle. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
+| `app/project-lead-handoffs.js` | Durable project-lead file handoff operations, machine copy dispatch, pair-limit reservations, and target queue/receipt recovery. |
+| `app/project-lead-attachment-history.js` | Paginated project-lead sent-attachment history lookup and trusted reference resolution across current and spilled turns. |
+| `test/project-lead-handoffs.test.js`, `test/project-lead-attachment-history.test.js` | Focused project-lead handoff transaction, reservation, and attachment-history lookup fixtures. |
 | `app/assistant-actions.js` | Personal assistant action authorization, reads and writes. |
 | `app/chat.js`, `threads.js`, `views.js` | Transcript tail proof and chat assembly, thread lifecycle, and view data. |
 | `app/chat-cache.js` | Conditional `/chat` response variants and cache, dependency proof validation, and public JSON privacy filtering (`serializeChatJson`); search bypasses response caching. |
@@ -159,7 +164,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 
 | Directory | What it holds |
 |---|---|
-| `test/` | The node and Playwright suites; `fixtures/` holds the graph files they open, `helpers/server.js` starts a server on a free port with its own cache root, `helpers/app-planning.js` puts a holdable proxy with the planning start and retirement contract in front of the machine double, separate temporary hub state and cache directories from `test-support/run-dir.js`, and `hooks/` holds fault seams selected by an environment variable, used only by tests |
+| `test/` | The node and Playwright suites; `fixtures/` holds the graph files they open, `helpers/server.js` starts a server on a free port with its own cache root, `helpers/pi-editor.js` submits fixture inputs through the installed Pi editor, `helpers/app-planning.js` puts a holdable proxy with the planning start and retirement contract in front of the machine double, separate temporary hub state and cache directories from `test-support/run-dir.js`, and `hooks/` holds fault seams selected by an environment variable, used only by tests |
 
 ## Tests
 

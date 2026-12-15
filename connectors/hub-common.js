@@ -264,6 +264,13 @@ function snapshotTurn(turn, thread) {
 function renderTurn(turn, thread) {
   thread?.collectTurn?.(turn);
   const published = publication(turn.human, thread);
+  // Publication rules remain authoritative even for a receipt-bound user message.
+  const literal = (!published.show || published.show === 'chat' || published.show === 'input') && thread?.literalStructuredTurn?.(turn);
+  if (literal) {
+    turn.repliesHidden = published.show === 'input' || Boolean(turn.after?.repliesHidden);
+    return [attachTranscriptRecord({ type: 'human', text: literal.text, at: turn.at }, turn.coord),
+      ...(turn.repliesHidden ? [] : publicReplies(turn.replies))];
+  }
   let humanText = stripStyleTrailer(published.text);
   if (humanText.startsWith('[wc:init]\n')) humanText = humanText.slice('[wc:init]\n'.length);
   const trustedFollowUpdate = published.show !== 'replies' && isTrustedFollowUpdateTurn(humanText, thread);

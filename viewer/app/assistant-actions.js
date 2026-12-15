@@ -24,6 +24,61 @@ async function dispatch(hub, input) {
   }, include: (t) => !assistantHelpers.special(t) });
 }
 
+function pairBudgetStart(source, targetId) {
+  const delegation = source?.project_lead && require('./project-delegation.js').pairBudget(source, targetId);
+  return delegation?.resetAt ?? (Date.parse(source?.user_at) || 0);
+}
+
+function pairLimitState(source, targetId, { reservedCount = 0, now = Date.now() } = {}) {
+  const { PAIR_LIMIT, PAIR_WINDOW_MS } = require('./peer-log.js');
+  const since = pairBudgetStart(source, targetId);
+  const cutoff = now - PAIR_WINDOW_MS;
+  const count = (source?.peer_log || []).filter((entry) =>
+    entry.direction === 'sent'
+    && entry.thread === targetId
+    && Date.parse(entry.at) > since
+    && Date.parse(entry.at) > cutoff
+  ).length;
+  const paused = Date.parse(source?.peer_pauses?.[targetId]) > since;
+  return {
+    since,
+    cutoff,
+    count,
+    paused,
+    committedLimited: count >= PAIR_LIMIT || paused,
+    reservedLimited: count + reservedCount >= PAIR_LIMIT,
+  };
+}
+
+async function enforcePairLimit(hub, source, targetId, { reservedCount = 0, keepPending = false, now = Date.now() } = {}) {
+  const state = pairLimitState(source, targetId, { reservedCount, now });
+  const delegation = source.project_lead && require('./project-delegation.js');
+  const active = delegation && delegation.activeDelegation(source, targetId);
+  const limitMessage = active
+    ? 'message limit reached: 20 messages within an hour; escalate to the user in project chat to continue or stop delegation'
+    : 'message limit reached: 20 messages within an hour';
+  if (state.committedLimited) {
+    source.peer_pauses ||= {};
+    if (!state.paused) source.peer_pauses[targetId] = new Date(now).toISOString();
+    if (active && delegation.markLimitPaused(source, targetId, source.peer_pauses[targetId])) {
+      require('./project-follow.js').authorizeFollowWrite(source);
+    }
+    await hub.save(source);
+    throw Object.assign(appError(422, limitMessage), keepPending ? { keepPending: true } : {});
+  }
+  if (state.reservedLimited) {
+    throw Object.assign(appError(422, limitMessage), keepPending ? { keepPending: true } : {});
+  }
+  if (active && delegation.clearLimitPaused(source, targetId)) {
+    require('./project-follow.js').authorizeFollowWrite(source);
+  }
+  return state;
+}
+
+function recordPeerMessage(source, targetId, sessionName, text, at = new Date().toISOString()) {
+  require('./peer-log.js').append(source, { at, thread: targetId, direction: 'sent', session: sessionName, text });
+}
+
 async function run(hub, input, policy) {
   const assistant = policy.source;
   const attribution = policy.attribution || 'assistant';
@@ -142,38 +197,10 @@ async function run(hub, input, policy) {
         }
       }
     }
-    const { PAIR_LIMIT, PAIR_WINDOW_MS, append } = require('./peer-log.js');
-    const projectDelegation = source.project_lead ? require('./project-delegation.js') : null;
-    const delegation = projectDelegation ? projectDelegation.activeDelegation(source, input.thread) : null;
-    if (delegation) {
-      const { resetAt } = projectDelegation.pairBudget(source, input.thread);
-      const since = Math.max(resetAt, Date.now() - PAIR_WINDOW_MS);
-      const count = (source.peer_log || []).filter((entry) => entry.direction === 'sent' && entry.thread === input.thread && Date.parse(entry.at) > since).length;
-      const pausedAt = Date.parse(source.peer_pauses?.[input.thread]) || 0;
-      const isPaused = pausedAt > resetAt;
-      if (count >= PAIR_LIMIT || isPaused) {
-        const nowIso = new Date().toISOString();
-        source.peer_pauses ||= {};
-        if (!isPaused) source.peer_pauses[input.thread] = nowIso;
-        if (projectDelegation.markLimitPaused(source, input.thread, source.peer_pauses[input.thread])) {
-          require('./project-follow.js').authorizeFollowWrite(source);
-        }
-        await hub.save(source);
-        throw appError(422, 'message limit reached: 20 messages within an hour; escalate to the user in project chat to continue or stop delegation');
-      }
-      if (projectDelegation.clearLimitPaused(source, input.thread)) {
-        require('./project-follow.js').authorizeFollowWrite(source);
-      }
-    } else {
-      const since = Date.parse(source.user_at) || 0;
-      const count = (source.peer_log || []).filter((entry) => entry.direction === 'sent' && entry.thread === input.thread && Date.parse(entry.at) > since && Date.parse(entry.at) > Date.now() - PAIR_WINDOW_MS).length;
-      if (count >= PAIR_LIMIT || Date.parse(source.peer_pauses?.[input.thread]) > since) {
-        source.peer_pauses ||= {};
-        if (!(Date.parse(source.peer_pauses[input.thread]) > since)) source.peer_pauses[input.thread] = new Date().toISOString();
-        await hub.save(source);
-        throw appError(422, 'message limit reached: 20 messages within an hour');
-      }
-    }
+    const reservedCount = attribution === 'project-lead' && !source.assistant
+      ? require('./project-lead-handoffs.js').countPendingReservations(source, input.thread)
+      : 0;
+    await enforcePairLimit(hub, source, input.thread, { reservedCount });
     if (typeof input.text !== 'string' || !input.text.trim()) throw appError(400, 'text is required');
     await hub.withThread(input.thread, async () => {
       const target = await hub.thread(input.thread);
@@ -182,7 +209,7 @@ async function run(hub, input, policy) {
       const targetLead = target.sessions.filter((s) => s.role === 'lead' && s.live).at(-1);
       if (!targetLead) throw appError(409, 'that thread has no live lead; restart it first');
       await hub.enqueue(target, targetLead.name, `${marker} ${input.text}`, 'user');
-      append(source, { at: new Date().toISOString(), thread: target.id, direction: 'sent', session: targetLead.name, text: input.text });
+      recordPeerMessage(source, target.id, targetLead.name, input.text);
       await hub.save(source);
     });
     return { ok: true, queued: true };
@@ -259,4 +286,4 @@ async function changeSetting(hub, input) {
   const [method, path, body = p => p] = routeTable[target];
   return { ok: true, result: (await routes.invokeSettings(hub, method, path(payload), body(payload))).body };
 }
-module.exports = { dispatch, run };
+module.exports = { dispatch, run, pairBudgetStart, pairLimitState, enforcePairLimit, recordPeerMessage };

@@ -8,6 +8,8 @@ const path = require('node:path');
 const { MachineService } = require('../service.js');
 const { makeTemp } = require('../../test-support/run-dir');
 const { closeHttpServer } = require('../../test-support/http-teardown');
+const { spawnSync } = require('node:child_process');
+const codex = spawnSync('sh', ['-c', 'command -v codex'], { encoding: 'utf8' }).stdout.trim();
 
 const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
 const readyClaude = 'auto mode on\n❯ Try anything\n';
@@ -198,5 +200,90 @@ test('legacy direct children bind only when saved lifetimes match the starter', 
   try {
     assert.equal(env.instance.sessions[child.name].started_by_instance, env.instance.sessions[parent.name].session_instance);
     assert.equal(env.instance.sessions[stale.name].started_by_instance, undefined);
+  } finally { await env.close(); }
+});
+
+for (const symlinkState of [false, true]) test(`uploaded selections resolve and hand off atomically with durable ordered replay (symlink state: ${symlinkState})`, async () => {
+  const root = await temp();
+  if (symlinkState) {
+    await fs.mkdir(path.join(root, 'canonical-state'));
+    await fs.symlink(path.join(root, 'canonical-state'), path.join(root, 'state'), 'dir');
+  }
+  let env = await service(root);
+  const upload = async (name, text) => {
+    const r = await fetch(`${env.base}/v1/uploads?thread_id=source&vouched=1&name=${name}`, { method: 'POST', headers: hubHeader, body: text });
+    assert.equal(r.status, 201); return path.basename((await r.json()).path);
+  };
+  try {
+    const a = await upload('notes.part', 'alpha'), b = await upload('b.txt', 'bravo');
+    assert.ok(a.endsWith('notes.part'));
+    const resolve = files => api(env, 'POST', '/v1/uploads/resolve', { thread_id: 'source', files }, hubHeader);
+    const selected = await resolve([b, a]); assert.equal(selected.status, 200);
+    assert.deepEqual(selected.body.files.map(x => x.file), [b, a]);
+    assert.deepEqual(selected.body.files.map(x => x.path), [b, a].map(name => path.join(env.state, 'uploads', 'source', name)));
+    assert.equal(await fs.readFile(selected.body.files[0].path, 'utf8'), 'bravo');
+    if (codex) {
+      const sandbox = spawnSync(codex, ['sandbox', '-c', 'sandbox_mode="workspace-write"', '-c', 'sandbox_workspace_write.network_access=true', '--', '/bin/cat', selected.body.files[0].path], { encoding: 'utf8' });
+      assert.equal(sandbox.status, 0, sandbox.stderr); assert.equal(sandbox.stdout, 'bravo');
+    }
+
+    assert.equal((await resolve([a, '99-missing'])).status, 404);
+    assert.equal((await resolve(['../escape'])).status, 400);
+    const operation_id = 'e4f7ab57-bd5d-4d9b-9285-591f974f330c';
+    const payload = { source_thread_id: 'source', target_thread_id: 'target', operation_id, message: 'hello', files: [b, a] };
+    const send = body => api(env, 'POST', '/v1/uploads/handoff', body, hubHeader);
+    assert.equal((await send({ ...payload, files: [a, '99-missing'] })).status, 404);
+    assert.deepEqual((await fs.readdir(path.join(env.state, 'uploads', 'target')).catch(() => [])).filter(name => !name.startsWith('.handoff-')), []);
+    const conflict = await send(payload); assert.equal(conflict.status, 409);
+    const good = { ...payload, operation_id: 'f0f7ab57-bd5d-4d9b-9285-591f974f330c' };
+    const first = await send(good); assert.equal(first.status, 200, JSON.stringify(first));
+    assert.deepEqual(await Promise.all(first.body.files.map(x => fs.readFile(x.path, 'utf8'))), ['bravo', 'alpha']);
+    assert.deepEqual((await api(env, 'POST', '/v1/uploads/resolve', { thread_id: 'target', files: first.body.files.map(x => x.file) }, hubHeader)).body.files, first.body.files);
+    assert.equal((await send({ ...good, message: 'different' })).status, 409);
+    await env.close(); await fs.rm(path.join(env.state, 'uploads', 'source'), { recursive: true });
+    env = await service(root);
+    assert.deepEqual(await api(env, 'POST', '/v1/uploads/handoff', good, hubHeader), first);
+  } finally { await env.close(); }
+});
+
+test('an interrupted publication resumes without duplicate files and an archive fence refuses pending admission', async () => {
+  const root = await temp(); let env = await service(root);
+  try {
+    const upload = async name => {
+      const r = await fetch(`${env.base}/v1/uploads?thread_id=source&vouched=1&name=${name}`, { method: 'POST', headers: hubHeader, body: name });
+      return path.basename((await r.json()).path);
+    };
+    const files = [await upload('one.txt'), await upload('two.txt')];
+    const payload = { source_thread_id: 'source', target_thread_id: 'target', operation_id: 'a0f7ab57-bd5d-4d9b-9285-591f974f330c', message: '', files };
+    const rename = fs.rename; let injected = false;
+    fs.rename = async (from, to) => {
+      if (!injected && to.includes('0-wc-handoff-') && to.includes('-1-')) { injected = true; throw new Error('interrupted'); }
+      return rename(from, to);
+    };
+    try { assert.equal((await api(env, 'POST', '/v1/uploads/handoff', payload, hubHeader)).status, 500); } finally { fs.rename = rename; }
+    assert.equal(injected, true);
+    const names = files.map((file, i) => `0-wc-handoff-${payload.operation_id}-${i}-${file.replace(/^\d+-/, '')}`);
+    const get = (thread, name) => fetch(`${env.base}/v1/uploads/${thread}/${name}`, { headers: hubHeader });
+    const resolveTarget = selected => api(env, 'POST', '/v1/uploads/resolve', { thread_id: 'target', files: selected }, hubHeader);
+    assert.equal((await get('target', names[0])).status, 404);
+    assert.equal((await resolveTarget([names[0]])).status, 404);
+    assert.equal((await resolveTarget(names)).status, 404);
+    await env.close(); env = await service(root);
+    const replay = await api(env, 'POST', '/v1/uploads/handoff', payload, hubHeader);
+    assert.equal(replay.status, 200, JSON.stringify(replay));
+    assert.deepEqual(await Promise.all(replay.body.files.map(x => fs.readFile(x.path, 'utf8'))), files.map(x => x.replace(/^\d+-/, '')));
+    assert.deepEqual(replay.body.files.map(x => x.file), names);
+    assert.deepEqual((await resolveTarget(names)).body.files.map(x => x.file), names);
+    assert.deepEqual(await Promise.all(names.map(async name => { const response = await get('target', name); assert.equal(response.status, 200); return response.text(); })), ['one.txt', 'two.txt']);
+    assert.equal((await get('source', names[0])).status, 404);
+    await fs.mkdir(path.join(env.state, 'kept', 'target'), { recursive: true });
+    await fs.rename(replay.body.files[0].path, path.join(env.state, 'kept', 'target', names[0]));
+    assert.equal(await (await get('target', names[0])).text(), 'one.txt');
+    await fs.rename(path.join(env.state, 'kept', 'target', names[0]), replay.body.files[0].path);
+    assert.deepEqual((await fs.readdir(path.join(env.state, 'uploads', 'target'))).filter(name => !name.startsWith('.handoff-')).sort(), replay.body.files.map(x => x.file).sort());
+    const original = env.instance.openStoredUpload.bind(env.instance);
+    env.instance.openStoredUpload = async (...args) => { const result = await original(...args); env.instance.archivedThreads.add('target'); return result; };
+    const refused = await api(env, 'POST', '/v1/uploads/handoff', { ...payload, operation_id: 'b0f7ab57-bd5d-4d9b-9285-591f974f330c' }, hubHeader);
+    assert.equal(refused.status, 409); assert.deepEqual((await fs.readdir(path.join(env.state, 'uploads', 'target'))).filter(name => !name.startsWith('.handoff-')).sort(), replay.body.files.map(x => x.file).sort());
   } finally { await env.close(); }
 });

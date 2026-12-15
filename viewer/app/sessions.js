@@ -304,7 +304,8 @@ function refusedBeforeTypingWrite(entry) {
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  const { _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...publicEntry } = entry;
+  const { _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...rest } = entry;
+  const publicEntry = require('./project-lead-attachments.js').publicStructuredEntry(rest);
   // Keep the private reservation for retry. The app uses the public ID to mark uncertain delivery.
   if (_message_start_submit || refusedBeforeTypingWrite(entry)) delete publicEntry.submit_id;
   if (leadInput.isPermanentNoEffect(_lead_input)) {
@@ -1700,7 +1701,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   }
 
   const isFollowUpdate = next.source === 'follow_update';
-  let submitted = next._lead_input?.text ?? next.text;
+  let submitted = next._lead_input?.text ?? require('./project-lead-attachments.js').deliveryText(next.text, next.attachments);
   let deliveredStyleVersion = next._lead_input?.style_version;
   if (!initializing && !isFollowUpdate && !next._lead_input && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
@@ -2515,7 +2516,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     }
   }
   const savedPayload = existingLegacyPin ?? retryState;
-  let submitted = savedPayload ? savedPayload.text : next.text;
+  let submitted = savedPayload ? savedPayload.text : require('./project-lead-attachments.js').deliveryText(next.text, next.attachments);
   let deliveredStyleVersion = savedPayload ? savedPayload.style_version : undefined;
   if (!savedPayload && next.source !== 'consultation' && next.source !== 'follow_update' && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
@@ -2542,12 +2543,33 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     delete next._managed_retry;
     next.submit_id = crypto.randomUUID();
   }
+  const cli = target.cli || cliOf(target.provider);
+  const handoff = !special(thread) && next.attribution === 'project-lead' && next.handoff_operation_id
+    && thread.project_lead_handoff_receipts?.[next.handoff_operation_id]?.message_id === next.id;
+  const directProjectFile = thread.project_lead && !next.attribution;
+  const deliveryMarker = !managedEligible && !thread.assistant && (directProjectFile || handoff) && target.role === 'lead'
+    && next.source === 'user' && next.attachments?.length
+    && next.attachments.every(item => item?.ref && item.file && typeof item.path === 'string' && item.path)
+    && cli && connectors.hub(cli).fileDeliveryMarker;
+  const priorDelivery = next._file_delivery;
+  if (priorDelivery && (!deliveryMarker || priorDelivery.submit_id !== next.submit_id
+    || priorDelivery.session !== target.name || priorDelivery.machine !== thread.machine
+    || priorDelivery.thread !== thread.id || priorDelivery.entry_id !== next.id
+    || priorDelivery.session_instance !== (target.session_instance ?? null))) return false;
+  // A submit with an unknown legacy outcome must replay its original bytes.
+  const reserveFileDelivery = deliveryMarker && !hadSubmitId;
+  const correlation = reserveFileDelivery ? crypto.randomBytes(24).toString('hex') : null;
+  const marker = correlation ? deliveryMarker(correlation) : '';
+  if (marker) submitted += marker;
   const followRecord = isFollowUpdate ? null : followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
   const show = isFollowUpdate ? 'private' : followThrough.publication(thread, target, next, { midTurn });
   const unmarked = submitted;
   let followUpdateDelegated = Boolean(savedPayload?.follow_update_delegated);
   let delegatedTargets = Array.isArray(savedPayload?.delegated_targets) ? savedPayload.delegated_targets : [];
-  if (isFollowUpdate && !savedPayload) {
+  if (priorDelivery) {
+    submitted = priorDelivery.payload;
+    deliveredStyleVersion = priorDelivery.style_version;
+  } else if (isFollowUpdate && !savedPayload) {
     const reserved = await require('./project-follow-delivery.js').reserveForDelivery(hub, thread, target, next);
     if (!reserved.ok) {
       await hub.save(thread);
@@ -2559,7 +2581,15 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   } else if (!savedPayload && next.submit_id) {
     submitted = followThrough.publish(thread, target, next, followRecord, submitted, { show });
   }
-  const marked = Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked;
+  const marked = priorDelivery?.marked ?? (Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked);
+  if (reserveFileDelivery) {
+    next.raw_text ??= next.text;
+    next._file_delivery = {
+      thread: thread.id, machine: thread.machine, session: target.name,
+      session_instance: target.session_instance ?? null, entry_id: next.id, submit_id: next.submit_id,
+      correlation, payload: submitted, marked, style_version: deliveredStyleVersion,
+    };
+  }
   const submittedAt = new Date().toISOString();
   let legacyTransitionToDispatch = false;
   const now = new Date().toISOString();
@@ -2590,7 +2620,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   }
   const splitOrdinary = split && !midTurn && !next.send_now_priority && !next.restart_context
     && next.source !== 'consultation' && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name);
-  if ((splitOrdinary && !hadSubmitId) || (marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
+  if (reserveFileDelivery || (splitOrdinary && !hadSubmitId) || (marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
   const guard = managedEligible && target.managed_turn_guard
     ? { generation: target.managed_turn_guard.generation, delivery_id: target.managed_turn_guard.delivery_id }
     : undefined;
@@ -2923,16 +2953,21 @@ async function recordDelivery(hub, thread, target, next, {
   }
   thread.sent ||= [];
   if (!next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE && next.source !== 'follow_update') {
+    if (submitResult?.transcript_record && next.submit_id) {
+      leadInput.recordTranscriptCoordinate(thread, next.submit_id, submitResult.transcript_record);
+    }
     thread.sent.push({
       to: target.name,
-      text: marked ? followThrough.strip(submitted) : submitted,
+      text: next._file_delivery ? next.text : marked ? followThrough.strip(submitted) : submitted,
       ...(followRecord ? { follow_id: followRecord.id } : {}),
       ...(typeof next.private === 'boolean' ? { private: next.private } : {}),
       source: next.source,
       at: new Date().toISOString(),
       ...(next.id ? { queue_id: next.id } : {}),
       ...((!watch && (protectedLead || next.submit_id)) ? { submit_id: next.submit_id } : {}),
+      ...(submitResult?.transcript_record ? { transcript_record: submitResult.transcript_record } : {}),
       ...(next.private_secret_notice ? { private_secret_notice: true } : {}),
+      ...require('./project-lead-attachments.js').sentMetadata(next),
     });
   }
   const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
@@ -2940,21 +2975,46 @@ async function recordDelivery(hub, thread, target, next, {
   await hub.appendSent(thread, trimmed);
 }
 
-function isTakeBackableUserEntry(entry) {
-  return Boolean(entry && entry.source === 'user' && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || '')));
+function isTakeBackableUserEntry(entry, thread) {
+  return Boolean(
+    entry
+    && entry.source === 'user'
+    && !entry.attribution
+    && !entry.handoff_operation_id
+    && ((thread && (thread.project_lead || Array.isArray(entry.attachments) || typeof entry.raw_text === 'string')) || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || ''))),
+  );
 }
 
-async function takeBack(hub, thread, { id, at }) {
+async function takeBack(hub, thread, { id, at, ack }) {
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   if (thread.archived) throw appError(409, 'thread is archived');
+  if (thread.project_lead) {
+    await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
+    await projectLead.guard(hub, thread);
+  }
   const msgId = typeof id === 'string' && id.trim() ? id.trim() : '';
   const msgAt = typeof at === 'string' && at.trim() ? at.trim() : '';
   if (!msgId && !msgAt) throw appError(400, 'missing message id or timestamp');
+  if (thread.project_lead && msgId) {
+    const recoveryMap = thread._take_back_recovery;
+    const recovery = recoveryMap && typeof recoveryMap === 'object' && !Array.isArray(recoveryMap) && Object.hasOwn(recoveryMap, msgId)
+      ? recoveryMap[msgId]
+      : null;
+    if (ack === true) {
+      if (recovery) {
+        delete recoveryMap[msgId];
+        await hub.save(thread);
+      }
+      return { acknowledged: true };
+    }
+    if (recovery) return { taken_back: true, text: recovery.text, attachments: require('./project-lead-attachments.js').publicAttachments(recovery.attachments) };
+    if ((thread.taken_back || []).some(entry => entry.id === msgId)) return { disposition: 'already_taken_back' };
+  }
   if (require('./typing-transfers.js').matches(thread, msgId, msgAt)) throw appError(409, 'this message may already have been sent to the lead');
   const leads = [...thread.sessions].reverse().filter(s => s.role === 'lead');
   for (const lead of [...leads.filter(s => s.live), ...leads.filter(s => !s.live)]) {
     if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) throw appError(409, 'terminal input is being reconciled');
-    const index = (lead.queue || []).findIndex(item => isTakeBackableUserEntry(item) && (msgId ? item.id === msgId : item.at === msgAt));
+    const index = (lead.queue || []).findIndex(item => isTakeBackableUserEntry(item, thread) && (msgId ? item.id === msgId : item.at === msgAt));
     if (index < 0) continue;
     const candidate = lead.queue[index];
     if (candidate.submit_id && !refusedBeforeTypingWrite(candidate)) {
@@ -2978,6 +3038,7 @@ async function takeBack(hub, thread, { id, at }) {
             transcriptRecord: finalized.transcript_record || null,
           });
           await hub.save(thread);
+          if (thread.project_lead && msgId) return { disposition: 'delivered' };
           throw appError(409, 'this message may already have been sent to the lead');
         }
         if (!['unsent', 'no_effect', 'absent'].includes(disp)) {
@@ -2989,8 +3050,26 @@ async function takeBack(hub, thread, { id, at }) {
     thread.queues ||= {};
     thread.queues[lead.name] = lead.queue;
     thread.taken_back = [...(thread.taken_back || []), { id: removed.id || null, at: removed.at, taken_back_at: new Date().toISOString() }].slice(-50);
+    if (thread.project_lead) {
+      const recovery = { text: removed.text, attachments: Array.isArray(removed.attachments) ? removed.attachments : [] };
+      thread._take_back_recovery ||= {};
+      if (removed.id) {
+        Object.defineProperty(thread._take_back_recovery, removed.id, {
+          value: recovery,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+      await hub.save(thread);
+      return { taken_back: true, text: recovery.text, attachments: require('./project-lead-attachments.js').publicAttachments(recovery.attachments) };
+    }
     await hub.save(thread);
     return { taken_back: true, text: removed.text };
+  }
+  if (thread.project_lead && msgId) {
+    if (leads.some(lead => (lead.queue || []).some(entry => entry.id === msgId))) throw appError(409, 'this message cannot be taken back');
+    return { disposition: (thread.sent || []).some(entry => entry.queue_id === msgId) ? 'delivered' : 'missing' };
   }
   throw appError(404, 'message is no longer queued');
 }

@@ -91,6 +91,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What will and won't a project lead do on a handed-off thread?](assistant-and-project-lead.md#what-will-and-wont-a-project-lead-do-on-a-handed-off-thread)
 - [Can a project lead start its own research helpers?](assistant-and-project-lead.md#can-a-project-lead-start-its-own-research-helpers)
 - [What does a project lead remember, and how can I correct it?](assistant-and-project-lead.md#what-does-a-project-lead-remember-and-how-can-i-correct-it)
+- [Can I send files to a project lead or ask it to pass them on?](assistant-and-project-lead.md#can-i-send-files-to-a-project-lead-or-ask-it-to-pass-them-on)
 - [Can a project lead manage the Board?](assistant-and-project-lead.md#can-a-project-lead-manage-the-board)
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
 - [How do I tell a message from my project lead from one I typed?](assistant-and-project-lead.md#how-do-i-tell-a-message-from-my-project-lead-from-one-i-typed)

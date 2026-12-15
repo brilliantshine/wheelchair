@@ -73,8 +73,13 @@ function fileRefs(text) {
 function publicQueue(thread) {
   if (!operationOf(thread)) return [];
   return (thread._archived_queue || []).filter((entry) => entry.state !== 'delivered').map((entry) => {
+    const state = entry.state === 'uncertain' ? 'uncertain' : 'unsent';
+    if (Array.isArray(entry.attachments) && typeof entry.raw_text === 'string') {
+      const attachments = verifiedAttachments(thread, entry);
+      return { text: entry.raw_text, at: entry.at, state, by: entry.attribution, attachments: require('./project-lead-attachments.js').publicChatAttachments(attachments) };
+    }
     const { text, files } = fileRefs(entry.text);
-    return { text, at: entry.at, state: entry.state === 'uncertain' ? 'uncertain' : 'unsent', files };
+    return { text, at: entry.at, state, files };
   });
 }
 
@@ -221,6 +226,10 @@ function moveQueues(thread) {
       history.push({
         id: entry.id,
         text: entry.text,
+        ...(Array.isArray(entry.attachments) && typeof entry.raw_text === 'string' ? {
+          attachments: structuredClone(entry.attachments), raw_text: entry.raw_text, attribution: entry.attribution,
+          ...(entry.handoff_operation_id ? { handoff_operation_id: entry.handoff_operation_id } : {}),
+        } : {}),
         at: entry.at,
         state: receipted ? 'uncertain' : 'unsent',
         v: 1,
@@ -237,9 +246,22 @@ function moveQueues(thread) {
   for (const session of thread.sessions || []) if (session.queue) session.queue = [];
 }
 
+// Structured associations are trusted only when the recorded path names this thread's upload.
+function verifiedAttachments(thread, entry) {
+  if (!Array.isArray(entry?.attachments)) return [];
+  return entry.attachments.filter(item => item && typeof item.file === 'string' && UPLOAD_NAME.test(item.file)
+    && typeof item.path === 'string' && path.isAbsolute(item.path) && path.normalize(item.path) === item.path
+    && path.basename(item.path) === item.file && path.basename(path.dirname(item.path)) === thread.id
+    && path.basename(path.dirname(path.dirname(item.path))) === 'uploads');
+}
+
 function uploadReferences(thread, entries) {
   const names = [];
   for (const entry of entries) {
+    if (Array.isArray(entry?.attachments)) {
+      names.push(...verifiedAttachments(thread, entry).map(item => item.file));
+      continue;
+    }
     for (const text of [entry?.text, entry?.visible_text]) {
       for (const ref of fileRefs(text).files) {
         const match = /(?:^|\/)uploads\/([^/]+)\/([^/]+)$/.exec(ref);

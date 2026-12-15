@@ -19,7 +19,7 @@
 .wc-asst-float:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-hover-ink); }
 .wc-asst-unread { position: absolute; right: 2px; top: 1px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--warn); border: 2px solid var(--bg); }
-.wc-asst-float[hidden], .lead-switch[hidden], .wc-asst-unread[hidden], .wc-asst-panel[hidden], .wc-asst-shade[hidden], .wc-asst-stopped[hidden], .wc-asst-error[hidden], .wc-asst-wait[hidden], .wc-asst-follow-bar[hidden], .wc-asst-follow-list[hidden] { display: none !important; }
+.wc-asst-float[hidden], .lead-switch[hidden], .wc-asst-unread[hidden], .wc-asst-panel[hidden], .wc-asst-shade[hidden], .wc-asst-stopped[hidden], .wc-asst-error[hidden], .wc-asst-wait[hidden], .wc-asst-follow-bar[hidden], .wc-asst-follow-list[hidden], .wc-asst-attach[hidden], .wc-asst-attachments[hidden], .wc-asst-attach-error[hidden] { display: none !important; }
 .wc-asst-shade { display: none; }
 .wc-asst-panel { position: fixed; right: 20px; bottom: 20px; z-index: 50; width: 410px; height: 690px; max-height: calc(100vh - 40px);
   display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line-2); border-radius: 12px;
@@ -114,8 +114,15 @@
 .wc-asst-follow-retry { flex-shrink: 0; padding: 4px 10px; font-size: 12px; border-radius: 7px;
   border: 1px solid var(--line-2); background: var(--bg); color: var(--ink); cursor: pointer; }
 .wc-asst-compose { padding: 10px 12px 14px; }
+.wc-asst-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.wc-asst-attachments .attachment-chip.uploading { opacity: .75; }
+.wc-asst-attachments .attachment-chip.failed { border-color: var(--warn-line); }
+.wc-asst-attachments .attachment-status { font-size: 11px; color: var(--dim); margin-left: 4px; }
+.wc-asst-attachments .attachment-status.failed { color: var(--warn); }
+.wc-asst-attach-error { color: var(--bad-text); font-size: 12px; margin-bottom: 6px; overflow-wrap: anywhere; }
 .wc-asst-box { border: 1px solid var(--line-2); background: var(--panel); border-radius: 10px; padding: 10px; display: flex; align-items: flex-end; gap: 8px; }
 .wc-asst-input { flex: 1; min-height: 36px; max-height: 120px; resize: none; border: 0; background: transparent; font-size: 13px; }
+.wc-asst-attach { flex: none; width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 8px; font-size: 15px; display: grid; place-items: center; }
 .wc-asst-send { background: var(--accent); color: var(--accent-ink); border: 0; font-weight: 700; }
 .wc-asst-send:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-hover-ink); }
 @media (width < 900px) {

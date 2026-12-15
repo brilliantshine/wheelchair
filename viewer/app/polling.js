@@ -8,7 +8,7 @@ function projectThread(record) {
   const { publicSession } = require('./sessions.js');
   const { publicAside } = require('./asides.js');
   const { PRIVATE_KEYS, publicEntries, publicRecord } = require('./follow-through-publication.js');
-  const omitted = new Set(['cards', 'sent', 'delivered_ids', 'context', 'pinned', 'archive', 'queues', 'sudo_index', 'uploaded_files', 'sessions', 'asides', '_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities', 'local_run_id', 'private_secret_admissions', 'private_secret_admissions_by_delivery', 'private_secret_notice_keys', ...PRIVATE_KEYS, ...require('./chat-comparisons.js').PRIVATE_KEYS, ...require('./completion-merges.js').privateFields, ...require('./packages.js').privateFields]);
+  const omitted = new Set(['cards', 'sent', 'delivered_ids', 'context', 'pinned', 'archive', 'queues', 'sudo_index', 'uploaded_files', 'sessions', 'asides', '_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities', 'local_run_id', 'private_secret_admissions', 'private_secret_admissions_by_delivery', 'private_secret_notice_keys', ...PRIVATE_KEYS, ...require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS, ...require('./chat-comparisons.js').PRIVATE_KEYS, ...require('./completion-merges.js').privateFields, ...require('./packages.js').privateFields]);
   for (const field of require('./lead-input.js').PRIVATE_THREAD_FIELDS) omitted.add(field);
   omitted.add('pending_quota');
   const projection = Object.fromEntries(Object.entries(record).filter(([key]) => !omitted.has(key)));

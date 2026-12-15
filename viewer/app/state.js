@@ -105,6 +105,10 @@ function retainEndedChildren(thread) {
 function normalizeThread(record) {
   if (!record || typeof record !== 'object') return record;
   if (typeof record.project === 'string' && record.project) record.project = normalizeProjectPath(record.project);
+  if (Array.isArray(record.project_lead_handoffs)) {
+    record._project_lead_file_handoffs ??= record.project_lead_handoffs;
+    delete record.project_lead_handoffs;
+  }
   if (Object.hasOwn(record, 'collin_at')) {
     if (!Object.hasOwn(record, 'user_at') || record.user_at < record.collin_at) record.user_at = record.collin_at;
     delete record.collin_at;

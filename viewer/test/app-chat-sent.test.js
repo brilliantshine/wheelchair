@@ -148,3 +148,15 @@ test('unproved spill failures are retried', async () => {
   assert.equal((await mergeDurableSentItems(hub, thread, [])).length, 1);
   assert.equal(calls, 2);
 });
+
+test('structured receipts cannot restore input hidden by recorded publication or private flag', async () => {
+  const { mergeDurableSentItems } = require('../app/chat-sent.js');
+  const { FOLLOW_MARKER, followHash } = require('../../connectors/hub-common.js');
+  const trailer = FOLLOW_MARKER + 'ref: hidden';
+  const base = { submit_id: 'x', to: 'lead', source: 'user', text: 'body' + trailer, raw_text: 'body', attachments: [{ file: 'f', name: 'f' }] };
+  for (const show of ['private', 'replies']) {
+    const thread = { id: 't', sent: [base], sessions: [{ name: 'lead' }], follow_publication: { [followHash(trailer)]: show } };
+    assert.deepEqual(await mergeDurableSentItems({}, thread, []), []);
+  }
+  assert.deepEqual(await mergeDurableSentItems({}, { id: 't', sent: [{ ...base, private: true }], sessions: [] }, []), []);
+});

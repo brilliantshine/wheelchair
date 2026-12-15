@@ -650,6 +650,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
       ...(transcriptRecord ? { transcript_record: transcriptRecord } : {}),
       ...(Object.keys(binding).length ? { receipt_binding: binding } : {}),
       ...(entry.private_secret_notice ? { private_secret_notice: true } : {}),
+      ...require('./project-lead-attachments.js').sentMetadata(entry),
     });
     const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
     if (trimmed.length) {
@@ -820,6 +821,7 @@ function clearEntryReservation(entry, { preservePriority = false } = {}) {
   delete entry.submit_id;
   delete entry._lead_input;
   delete entry._managed_retry;
+  delete entry._file_delivery;
   if (!preservePriority) {
     delete entry.send_now_priority;
     delete entry.send_now_at;

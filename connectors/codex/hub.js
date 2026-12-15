@@ -5,7 +5,7 @@ function isCodexHuman(row, codexTurn, text) {
   const payload = row.payload || row;
   const role = payload.type === 'message' ? payload.role : row.message?.role;
   if (row.type !== 'response_item' || role !== 'user' || !codexTurn) return false;
-  return !text.startsWith('# AGENTS.md') && !text.startsWith('<environment_context>');
+  return true;
 }
 
 function identifiers(value) {
@@ -73,7 +73,7 @@ function finalizeCodexTurnCoord(turn) {
 function createChatState() {
   return { turns: [], calls: new Map(), privateIds: new Set(), internalIds: new Set(), memoryIds: new Set(), codexTurn: false,
     codexHumanSeen: false, currentTurnId: null, humanOrdinal: 0, activeHumanTurn: null,
-    pendingIntervalEvents: [], at: null, rendered: [], nextId: 0 };
+    pendingIntervalEvents: [], wrapperCandidates: [], at: null, rendered: [], nextId: 0 };
 }
 
 function appendChat(state, raw, offset, thread, sessionName) {
@@ -90,6 +90,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
       finalizeCodexTurnCoord(state.activeHumanTurn);
       state.activeHumanTurn = null;
       state.pendingIntervalEvents = [];
+      state.wrapperCandidates = [];
       state.currentTurnId = typeof payload.turn_id === 'string' && payload.turn_id ? payload.turn_id : null;
       state.codexTurn = false;
       state.codexHumanSeen = false;
@@ -103,6 +104,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
         state.pendingIntervalEvents = [];
       }
       if (typeof payload.turn_id === 'string' && payload.turn_id) state.currentTurnId = payload.turn_id;
+      state.wrapperCandidates = [];
       state.codexTurn = true;
       state.codexHumanSeen = false;
       continue;
@@ -132,6 +134,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
         finalizeCodexTurnCoord(state.activeHumanTurn);
         state.activeHumanTurn = null;
         state.pendingIntervalEvents = [];
+        state.wrapperCandidates = [];
         state.currentTurnId = null;
         state.codexTurn = false;
         state.codexHumanSeen = false;
@@ -141,6 +144,11 @@ function appendChat(state, raw, offset, thread, sessionName) {
     const user = row.type === 'response_item' && (payload.type === 'message' ? payload.role : row.message?.role) === 'user';
     if (user && state.codexHumanSeen) { state.codexTurn = false; state.codexHumanSeen = false; }
     if (isCodexHuman(row, state.codexTurn, text)) {
+      const wrapper = text.startsWith('# AGENTS.md') || text.startsWith('<environment_context>');
+      if (state.activeHumanTurn) {
+        dirty.add(activeIndex);
+        finalizeCodexTurnCoord(state.activeHumanTurn);
+      }
       const turn = {
         human: text,
         replies: [],
@@ -149,15 +157,26 @@ function appendChat(state, raw, offset, thread, sessionName) {
           provider: 'gpt',
           offset: rec.offset,
           end: rec.end,
-          ordinal: state.humanOrdinal++,
+          ...(!wrapper ? { ordinal: state.humanOrdinal++ } : {}),
           ...(state.currentTurnId ? { turn_id: state.currentTurnId } : {}),
         },
-        intervalEvents: state.pendingIntervalEvents,
+        intervalEvents: [...state.pendingIntervalEvents],
+        wrapper,
       };
-      state.pendingIntervalEvents = [];
+      if (!wrapper) state.pendingIntervalEvents = [];
       state.activeHumanTurn = turn;
       state.turns.push(turn);
-      state.codexHumanSeen = true;
+      if (wrapper) {
+        for (const previous of state.wrapperCandidates) {
+          if (normalizeCodexCoordText(previous.turn.human) === normalizeCodexCoordText(text)) {
+            previous.turn.ambiguousWrapper = true;
+            turn.ambiguousWrapper = true;
+            dirty.add(previous.index);
+          }
+        }
+        state.wrapperCandidates.push({ turn, index: state.turns.length - 1 });
+      }
+      state.codexHumanSeen = !wrapper;
     } else {
       if (['function_call_output', 'custom_tool_call_output'].includes(payload.type)) {
         const call = state.calls.get(payload.call_id);
@@ -184,7 +203,10 @@ function appendChat(state, raw, offset, thread, sessionName) {
       ? { ...turn, coord: { ...turn.coord }, intervalEvents: [...turn.intervalEvents] }
       : turn;
     finalizeCodexTurnCoord(view);
-    state.rendered[i] = snapshotTurn(view, thread);
+    // Equal wrapper-shaped response rows make event-text correlation ambiguous.
+    // Their own response offsets remain independently usable.
+    if (view.ambiguousWrapper) view.coord = { ...view.coord, offsets: [view.coord.offset] };
+    state.rendered[i] = view.wrapper && !thread?.literalStructuredTurn?.(view) ? [] : snapshotTurn(view, thread);
   }
   return state.rendered.flat();
 }

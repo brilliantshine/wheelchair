@@ -1,0 +1,17 @@
+# Remediation 2 · project-lead attachments
+
+Checked commit 32037e74f5c5a2ef7cdba6886249c633b73e9a8a. GPT returned FAIL, Gemini returned PASS, and both passed C1 and the four previous rechecks.
+
+## Verbatim gap
+
+GAP: Attachment admission and handoff — A symlinked machine state directory makes the hub reject valid attachments. In the isolated real hub and machine probe, upload returned `201` and machine resolution returned `200`. Send returned `400 attachment unavailable`, and handoff returned `502 target upload resolution mismatch`. Upload and copy return paths through the symlink, while resolution returns canonical paths. Both hub checks require exact path equality. The same probe with a direct state path returned `202` for Send and `200` for handoff. [Probe log](/tmp/wc-1000/4152063d8ea1/wc-scratch-51G4ra/symlink-state.log) · [Control log](/tmp/wc-1000/4152063d8ea1/wc-scratch-51G4ra/state-path-control.log) · [Send check](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-e2825bec7f77-verifier-3/viewer/app/project-lead-attachments.js:53) · [Handoff check](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-e2825bec7f77-verifier-3/viewer/app/project-lead-handoffs.js:188)
+
+## Task brief
+
+### T16
+
+Project-lead-attachments T16, remediation of verification attempt 2. Lead wc-e2825bec7f77-lead. Base the change on the current verifying feature branch. Own the machine stored upload resolution and narrow machine/API tests, and the real hub/machine attachment integration regression in viewer/test/project-lead.test.js. Update directly shifted citations and routers only where required. No mockups.
+
+A healthy machine using a symlinked state directory can upload bytes, yet Send and file handoff fail because machine resolution returns a different path representation from upload and copy. Keep one machine-owned pathname contract for an accepted stored file across upload, resolution and handoff, including persisted refs and completed copy receipts. Prefer matching the existing stable configured stored path after the opened source has passed all containment, credential, type, size and custody checks. Never loosen those checks, treat file names alone as proof, perform remote-path resolution on the hub, or change global state directory behavior. Ensure the resulting path works for lead reading under the existing sandbox/attachment policy and remains consistent for archive and receipt handling.
+
+Reproduce the failure before changing it via real hub and machine services, testing both source Send and target handoff with a symlinked state root. The verifier probe is at /tmp/wc-1000/4152063d8ea1/wc-scratch-51G4ra/symlink-state.cjs if still available. Prefer extending the existing signed-in real custody fixture. Assert accepted Send, accepted handoff, target bytes and replay, with input refs or receipts generated on the same configured path. Keep ordinary root and unsafe upload regressions passing. Note any fixture seams. Run the exact focused regression, bash machine/test/run.sh machine/test/upload-source-integration.test.js machine/test/upload-source.test.js machine/test/project-lead.test.js, npm --prefix viewer test -- test/project-lead.test.js test/project-lead-known-paths.test.js test/app-uploads-archive.test.js test/protocol-rules.test.js and git diff --check. If either gate fails twice, stop and report. Record choices and exact evidence and send result on the full 40-char checked revision.

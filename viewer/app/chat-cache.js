@@ -8,6 +8,12 @@ const {
   sessionChatItemsWithProof,
 } = require('./chat.js');
 const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry, publicContext, publicText, publicSteps } = require('./follow-through-publication.js');
+const {
+  PRIVATE_THREAD_FIELDS: PROJECT_LEAD_PRIVATE_FIELDS,
+  publicChatAttachments,
+  isStructuredRecord,
+  publicStructuredEntry,
+} = require('./project-lead-attachments.js');
 
 const PRIVATE_CHAT_KEYS = new Set([
   '_assistant_notices',
@@ -18,6 +24,10 @@ const PRIVATE_CHAT_KEYS = new Set([
   '_typing_transferred',
   '_typing_admissions',
   '_typing_admission',
+  'handoff_operation_id',
+  'raw_text',
+  'attribution',
+  ...PROJECT_LEAD_PRIVATE_FIELDS,
   'sourceGeneration',
   'project_lead_generation',
   ...FOLLOW_THROUGH_KEYS,
@@ -33,7 +43,18 @@ function serializeChatJson(body) {
     const owner = (value && typeof value === 'object' && value.follow_publication) ? value : owners.get(this);
     if (value && typeof value === 'object' && owner) owners.set(value, owner);
     if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || hidden(value)) return undefined;
-    if ((key === 'text' || key === 'visible_text') && owner) return publicText(value, owner);
+    if (
+      value && typeof value === 'object' && !Array.isArray(value)
+      && value.taken_back !== true
+      && isStructuredRecord(value)
+      && (Object.hasOwn(value, 'raw_text') || Object.hasOwn(value, 'attribution') || Object.hasOwn(value, 'handoff_operation_id'))
+    ) {
+      const projected = publicStructuredEntry(value);
+      if (owner) owners.set(projected, owner);
+      return projected;
+    }
+    if (key === 'attachments' && Array.isArray(value) && !(this && typeof this === 'object' && this.taken_back === true) && value.some(item => item && typeof item === 'object')) return publicChatAttachments(value);
+    if ((key === 'text' || key === 'visible_text') && owner && !(this && typeof this === 'object' && (Array.isArray(this.attachments) || this.by === 'project-lead'))) return publicText(value, owner);
     if (key === 'steps' && Array.isArray(value)) return publicSteps(value);
     const result = Array.isArray(value) ? value.filter((entry) => !hidden(entry)) : publicContext(value);
     if (result && typeof result === 'object' && owner) owners.set(result, owner);

@@ -13,7 +13,7 @@ agents own neither tmux nor the machine secret.
 | `lib/comparison-authority.js`, `lib/comparison-worker-results.js`, `lib/comparison-service.js` | Trusted session and cohort authority, worker result identity and checkpoint proof, and authenticated intake, preparation, status and checkpoint policy. |
 | `lib/comparison-runtime.js`, `lib/comparison-cleanup.js` | Machine-authenticated comparison HTTP and relay adapters, scoped capture sources, and restart-safe deferred worker retirement. |
 | `lib/verifier-report-lookup.js`, `lib/verifier-recovery-custody.js`, `lib/verifier-replacement.js`, `lib/verifier-launch-gate.js` | Durable original verifier Stop reservation and private lookup, historical source custody, and the exact replacement launch fence. |
-| `lib/upload-source.js`, `lib/upload-scope.js` | Shared opened-source and protected-identity checks, and capture scope for ordinary and comparison uploads. |
+| `lib/upload-source.js`, `lib/upload-scope.js` | Shared opened-source and protected-identity checks, and capture scope for ordinary and comparison uploads. `service.js` resolves thread uploads and journals staged, restart-safe handoff copies under the upload and archive locks. |
 | `test/comparison-{authority,custody,exact-entrypoint,fallback,launch,runtime,service,worker-cleanup,worker-results}.test.js`, `test/upload-{scope,source,source-integration}.test.js` | Focused comparison authority, custody, launch, provider fallback, HTTP, cleanup, exact mockup read and upload guard fixtures. |
 | `update-runner.js` | Detached self-update runner and shared Git safety checks; records update results and scrubs tokens from logs. |
 | `test/update.test.js` | Update endpoints and detached runner tests against isolated repositories. |

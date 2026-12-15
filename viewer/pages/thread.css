@@ -698,7 +698,7 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
 body.assistant-thread .aside-selection, body.assistant-thread .aside-handoff, body.assistant-thread #aside-panel { display: none !important; }
 body.assistant-thread #composer .hint { display: none; }
 .bubble.human .by-assistant { display: block; margin-bottom: 4px; font-size: 11px; color: var(--ink-2); }
-body.assistant-thread .col-side, body.assistant-thread #files-toggle, body.assistant-thread #files-sheet, body.assistant-thread #attach { display: none !important; }
+body.assistant-thread .col-side, body.assistant-thread #files-toggle, body.assistant-thread #files-sheet, body.personal-assistant-thread #attach { display: none !important; }
 @media (min-width: 900px) {
   body.assistant-thread .shell.on-thread, body.assistant-thread .shell.on-thread.side-collapsed {
     --list-track: clamp(240px, var(--list-w, 310px), 400px);
@@ -707,7 +707,8 @@ body.assistant-thread .col-side, body.assistant-thread #files-toggle, body.assis
 }
 
 body.assistant-thread #composer .composer-box:has(textarea:focus-visible) { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
-body.assistant-thread #composer .send-row { grid-template-columns: 1fr auto; grid-template-areas: "ta btn"; align-items: end; }
+body.personal-assistant-thread #composer .send-row { grid-template-columns: 1fr auto; grid-template-areas: "ta btn"; align-items: end; }
+body.assistant-thread:not(.personal-assistant-thread) #composer .send-row { grid-template-columns: 1fr auto auto; grid-template-areas: "ta attach btn"; align-items: end; }
 body.assistant-thread #composer textarea { height: 36px; min-height: 36px; max-height: 120px; line-height: 20px; overflow-y: hidden; border: 0; padding: 8px 0; }
 body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 body.personal-assistant-thread #attachments, body.personal-assistant-thread #attachment-error { display: none; }
@@ -1005,6 +1006,10 @@ html[data-theme-mode="light"][data-theme-preset="default"] .warning-card .setup-
 }
 textarea.has-cred-warn { border-color: var(--warn-line) !important; }
 textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
+.attachment-chip.uploading { opacity: .75; }
+.attachment-chip.failed { border-color: var(--warn-line); }
+.attachment-status { font-size: 11px; color: var(--dim); margin-left: 4px; }
+.attachment-status.failed { color: var(--warn); }
 
 .gallery { width: 90%; border-radius: 12px; background: var(--figure); box-shadow: inset 0 0 0 1px var(--line); }
 .gallery-top { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; }
