@@ -227,7 +227,7 @@ async function deliveryFixture(t, { mode = 'consumed', ended = false, legacy = f
     const base = { id, session_instance: 'inst-1', pane_generation: 7, account: machine.receiptAccount || 'acct-1' };
     if (machine.mode === 'uncertain') return base;
     if (machine.mode === 'buffered') return { ...base, disposition: 'buffered', follow_update: { state: 'no_effect', turn_ended: false } };
-    return { ...base, disposition: machine.mode === 'no_effect' ? 'unsent' : 'accepted', follow_update: { state: machine.mode, turn_ended: machine.ended } };
+    return { ...base, disposition: machine.mode === 'no_effect' ? 'unsent' : 'accepted', follow_update: { state: machine.mode, turn_ended: machine.ended }, ...(machine.completion ? { completion: machine.completion } : {}) };
   }
   hub.call = machine.call;
   return { hub, stateDir, thread, leadName: thread.sessions[0].name, clock, machine, network, originalCall };
@@ -962,4 +962,30 @@ test('account-switch context after an interrupted run keeps its existing reply v
   const { result } = await chatWithSnapshot(f.hub, f.thread.id);
   assert.deepEqual(result.items.filter(i => i.type === 'assistant').map(i => i.text), ['Partial run', 'Report after switch']);
   assert.ok(!result.items.some(i => i.type === 'human'));
+});
+
+test('a receipt read before the limit, failure or stop event still settles the run interrupted', { timeout: 15000 }, async t => {
+  const limitedUntil = '2026-12-16T15:00:00.000Z';
+  for (const [name, completion, outcome, reason] of [
+    ['limit', { type: 'limit-hit', limited_until: limitedUntil }, 'interrupted', 'limit'],
+    ['limit in the reading', { type: 'turn-ended', reading: { limited_until: limitedUntil } }, 'interrupted', 'limit'],
+    ['failure', { type: 'turn-failed' }, 'interrupted', 'failed'],
+    ['stop', { type: 'turn-ended', interrupted: true }, 'interrupted', 'stopped'],
+    ['ordinary end', { type: 'turn-ended' }, 'finished', undefined],
+  ]) for (const uncertain of [false, true]) await t.test(`${name}${uncertain ? ', send still unclear' : ''}`, async t => {
+    const f = await deliveryFixture(t, { mode: uncertain ? 'uncertain' : 'consumed' });
+    const { run_id: id } = uncertain ? schedule.unsettledRun(await sendDue(f)) : await activeRun(f);
+    if (uncertain) await awaitRun(f.hub, f.thread.id, d => d.sessions[0].queue[0]?._lead_input?.state === 'uncertain');
+    f.machine.mode = 'consumed'; f.machine.ended = true; f.machine.completion = completion;
+    if (uncertain) await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: schedule.getRun(await f.hub.thread(f.thread.id), id).submit_id });
+    else await f.hub.withCoordinatedThread(f.thread.id, async () => {
+      // The pass that sent the run may already have read the ended receipt; either way it is the only evidence.
+      const thread = await f.hub.thread(f.thread.id);
+      await followDelivery.reconcileActiveTurn(f.hub, thread, thread.sessions[0]);
+      await saveFixture(f.hub, thread);
+    });
+    const thread = await f.hub.thread(f.thread.id);
+    assert.equal(schedule.getRun(thread, id).outcome, outcome);
+    assert.equal(thread.sessions[0]._follow_update_turn.end_reason, reason);
+  });
 });
