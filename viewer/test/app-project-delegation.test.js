@@ -311,7 +311,7 @@ test('8. isFinishSatisfied true/false table for all five finishes', () => {
   assert.equal(projectDelegation.isFinishSatisfied(merged, 'done', 'custom'), false);
 });
 
-test('9. already_satisfied returned; origin: schedule enqueues finish_already_met', async (t) => {
+test('4. finish already met saves nothing and produces no finish_already_met fact', async (t) => {
   const c = await setup();
   t.after(() => close(c));
   const src = await seedThread(c, {
@@ -331,7 +331,11 @@ test('9. already_satisfied returned; origin: schedule enqueues finish_already_me
   assert.equal(Object.values(savedPl._project_follow_pending || {}).some((p) => p.milestone === 'finish_already_met'), false);
 
   await projectDelegation.stop(hub, pl, src.id, { reason: 'user_stop' });
+  await hub.updateThread(pl, doc => { doc.user_at = '2026-12-14T00:00:00Z'; doc.peer_pauses = { [src.id]: '2026-12-15T00:00:00Z' }; });
 
+  const beforeSchedule = await hub.thread(pl);
+  assert.ok(beforeSchedule._project_follows[src.id]);
+  assert.ok(beforeSchedule.peer_pauses[src.id]);
   const schedRes = await projectDelegation.delegate(hub, pl, src.id, {
     target_finish: 'pr_built',
     origin: 'schedule',
@@ -339,10 +343,8 @@ test('9. already_satisfied returned; origin: schedule enqueues finish_already_me
   });
   assert.equal(schedRes.already_satisfied, true);
   savedPl = await hub.thread(pl);
-  const met = Object.values(savedPl._project_follow_pending || {}).find((p) => p.milestone === 'finish_already_met');
-  assert.ok(met);
-  assert.equal(met.delegation_only, true);
-  assert.equal(met.delegation_id, schedRes.delegation.delegation_id);
+  assert.deepEqual(savedPl, beforeSchedule);
+  assert.equal(Object.values(savedPl._project_follow_pending || {}).some((p) => p.milestone === 'finish_already_met'), false);
 });
 
 test('10. baseline replay delivers an already-consumed open question again for a new delegation', async (t) => {
@@ -1903,4 +1905,226 @@ test.describe('fence and delegated turn enforcement', () => {
     assert.equal(prevScope.fenced, true);
     assert.equal(prevScope.mode, 'read-only');
   });
+});
+
+async function scheduleRunFixture(t, { active = false } = {}) {
+  const c = await setup(); t.after(() => close(c));
+  const src = await seedThread(c, { title: 'Named' });
+  const other = await seedThread(c, { title: 'Other' });
+  const pl = await createProjectLead(c);
+  const { hub } = await makeHubFromSetup(c); t.after(() => hub.close());
+  hub.now = () => Date.parse('2026-12-15T12:00:00Z');
+  if (active) await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'plan_ready', boundary_note: 'chat boundary' });
+  await hub.updateThread(pl, doc => {
+    addReadyProjectLead(doc, 'wc-scheduled');
+    const terms = { thread_id: src.id, target_finish: 'pr_built', target_finish_label: 'PR built', boundary_note: 'schedule boundary', stopped_at: null };
+    doc._project_schedules = { sched: { schedule_id: 'sched', status: 'active', threads: [terms] } };
+    doc._project_schedule_runs = { run: { run_id: 'run', schedule_id: 'sched', submit_id: 'submit', session: 'wc-scheduled', state: 'running', threads: [structuredClone(terms)], quiet: false, must_report: false } };
+    doc.sessions.at(-1)._follow_update_turn = { submit_id: 'submit', state: 'active', follow_update_delegated: true, schedule_run_id: 'run' };
+    projectFollow.authorizeFollowWrite(doc);
+  });
+  const call = (action, extras = {}) => require('../app/project-lead-actions.js').dispatch(hub, { action, calling_session: 'wc-scheduled', follow_update_submit_id: 'submit', ...extras }, 'hub');
+  return { hub, src, other, pl, call };
+}
+
+test('1. run refuses actions outside its authority', async t => {
+  const { call, src } = await scheduleRunFixture(t);
+  for (const action of ['start', 'archive', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'schedule-create', 'schedule-change', 'schedule-cancel', 'consult-reply', 'memory-save', 'memory-correct', 'live-restart', 'refresh']) {
+    await assert.rejects(call(action, { thread: src.id }), e => [400, 403].includes(e.status), action);
+  }
+});
+
+test('2. a run refuses unnamed threads even with an active handoff', async t => {
+  const { hub, pl, other, call } = await scheduleRunFixture(t);
+  await projectDelegation.delegate(hub, pl, other.id, { target_finish: 'pr_built' });
+  await assert.rejects(call('message', { thread: other.id, text: 'hello' }), e => e.status === 403);
+});
+
+test('3. a run preserves an existing chat or other schedule handoff', async t => {
+  for (const origin of ['chat', 'schedule']) {
+    const { hub, pl, src, call } = await scheduleRunFixture(t, { active: true });
+    if (origin === 'schedule') await hub.updateThread(pl, doc => { doc._project_delegations[src.id].origin = 'schedule'; doc._project_delegations[src.id].schedule_id = 'other'; projectFollow.authorizeFollowWrite(doc); });
+    const before = await hub.thread(pl);
+    assert.equal((await call('delegate', { thread: src.id })).already_active, true);
+    assert.deepEqual(await hub.thread(pl), before);
+    hub.updateStub = async () => ({ updated: true });
+    assert.equal((await call('edit-stub', { thread: src.id, title: 'Allowed' })).ok, true);
+    await assert.rejects(call('press', { thread: src.id, card: 'approval', press_action: 'start-building' }), e => e.status === 403 && /Start building/.test(e.message));
+  }
+});
+
+test('5. a run cannot clear a message-limit pause newer than Collin’s message', async t => {
+  const { hub, pl, src, call } = await scheduleRunFixture(t);
+  await hub.updateThread(pl, doc => { doc.user_at = '2026-12-15T10:00:00Z'; doc.peer_pauses = { [src.id]: '2026-12-15T11:00:00Z' }; });
+  const before = (await hub.thread(pl)).peer_pauses;
+  await assert.rejects(call('delegate', { thread: src.id }), e => e.status === 409);
+  assert.deepEqual((await hub.thread(pl)).peer_pauses, before);
+});
+
+test('6. a run creates a handoff from schedule terms and refuses supplied finish', async t => {
+  const { hub, pl, src, call } = await scheduleRunFixture(t);
+  await assert.rejects(call('delegate', { thread: src.id, target_finish: 'plan_ready' }), e => e.status === 400);
+  const result = await call('delegate', { thread: src.id });
+  assert.equal(result.delegation.origin, 'schedule');
+  const dest = await hub.thread(pl); const d = dest._project_delegations[src.id];
+  assert.equal(d.schedule_id, 'sched'); assert.equal(d.target_finish, 'pr_built'); assert.equal(d.boundary_note, 'schedule boundary');
+  assert.equal(dest._project_schedule_runs.run.must_report, true);
+  const q = await scheduleRunFixture(t);
+  await q.hub.updateThread(q.src.id, doc => { doc.cards = [
+    { id: 'approved', kind: 'approval', answered: true, answered_action: 'start-building', created_at: '2026-12-14T01:00:00Z' },
+    { id: 'question', kind: 'question', question: 'Blocker?', created_at: '2026-12-14T01:01:00Z' },
+  ]; });
+  await q.hub.updateThread(q.pl, doc => { doc._project_schedule_runs.run.threads[0].target_finish = 'plan_ready'; doc._project_schedule_runs.run.threads[0].target_finish_label = 'Plan ready'; projectFollow.authorizeFollowWrite(doc); });
+  assert.equal((await q.call('delegate', { thread: q.src.id })).already_satisfied, false);
+  const withQuestion = await q.hub.thread(q.pl);
+  assert.ok(Object.values(withQuestion._project_follow_pending).some(f => f.card_id === 'question'));
+  assert.equal(withQuestion._project_schedule_runs.run.must_report, true);
+  await assert.rejects(q.call('schedule-quiet'), e => e.status === 409);
+});
+
+test('8. Stop during a run refuses its next message, press, delegate and open-stub', async t => {
+  const { hub, pl, src, call } = await scheduleRunFixture(t, { active: true });
+  await projectDelegation.stopFromUi(hub, pl, src.id);
+  for (const action of ['message', 'press', 'delegate', 'open-stub']) await assert.rejects(call(action, { thread: src.id, text: 'hello', card: 'x' }), e => e.status === 409 && /Collin stopped/.test(e.message), action);
+});
+
+test('13. cancelled, settled, mismatched and ended runs are read-only', async t => {
+  const { hub, pl, src, call } = await scheduleRunFixture(t, { active: true });
+  await assert.rejects(require('../app/project-lead-actions.js').dispatch(hub, { action: 'message', thread: src.id, text: 'x', calling_session: 'wc-scheduled', follow_update_submit_id: 'wrong' }, 'hub'), e => e.status === 403);
+  for (const patch of [{ cancelled_at: 'now' }, { cancelled_at: null, state: 'settled' }]) {
+    await hub.updateThread(pl, doc => { Object.assign(doc._project_schedule_runs.run, patch); projectFollow.authorizeFollowWrite(doc); });
+    await assert.rejects(call('message', { thread: src.id, text: 'x' }), e => e.status === 403);
+  }
+  await hub.updateThread(pl, doc => { doc._project_schedule_runs.run.state = 'running'; doc._project_schedule_runs.run.cancelled_at = null; doc.sessions.at(-1)._follow_update_turn.state = 'ended'; projectFollow.authorizeFollowWrite(doc); });
+  await assert.rejects(call('message', { thread: src.id, text: 'x' }), e => e.status === 403);
+});
+
+test('7. Stop, chat stop and unfollow mark named threads with and without handoffs', async t => {
+  for (const method of ['stop-project', 'stop-thread', 'chat-stop', 'unfollow']) for (const active of [false, true]) {
+    const { hub, pl, src, call } = await scheduleRunFixture(t, { active });
+    await hub.updateThread(pl, doc => { delete doc.sessions.at(-1)._follow_update_turn; });
+    if (method.startsWith('stop-')) {
+      const body = Buffer.from(JSON.stringify(method === 'stop-project' ? { thread: src.id } : {})); let status;
+      const request = { method: 'POST', headers: { 'content-type': 'application/json' }, async *[Symbol.asyncIterator]() { yield body; } };
+      const response = { getHeader() {}, setHeader() {}, writeHead(code) { status = code; }, end() {} };
+      await require('../app/routes.js').handle(hub, request, response, new URL(`http://localhost/wheelchair/api/threads/${method === 'stop-project' ? pl : src.id}/project-lead-delegation/stop`), false);
+      assert.equal(status, 200);
+    }
+    if (method === 'chat-stop') await require('../app/project-lead-actions.js').dispatch(hub, { action: 'stop-delegation', thread: src.id, calling_session: 'wc-scheduled' }, 'hub');
+    if (method === 'unfollow') await require('../app/project-lead-actions.js').dispatch(hub, { action: 'unfollow', thread: src.id, calling_session: 'wc-scheduled' }, 'hub');
+    await hub.updateThread(pl, doc => {
+      doc._project_delegations ||= {}; doc._project_delegations[src.id] = { delegation_id: 'other', thread_id: src.id, status: 'active', schedule_id: 'other' };
+      doc.sessions.at(-1)._follow_update_turn = { submit_id: 'submit', state: 'active', follow_update_delegated: true, schedule_run_id: 'run' };
+      projectFollow.authorizeFollowWrite(doc);
+    });
+    await assert.rejects(call('message', { thread: src.id, text: 'x' }), e => e.status === 409 && /Collin stopped/.test(e.message), `${method} ${active}`);
+  }
+});
+
+test('9. Stop between admission and locked recheck leaves target untouched', async t => {
+  for (const action of ['message', 'stop-delegation']) {
+    const { hub, pl, src, call } = await scheduleRunFixture(t, { active: true });
+    const before = await hub.thread(src.id);
+    const original = hub.threadSnapshot.bind(hub); let injected = false;
+    hub.threadSnapshot = async id => {
+      const snapshot = await original(id);
+      if (id === pl && !injected) { injected = true; await projectDelegation.stopFromUi(hub, pl, src.id); }
+      return snapshot;
+    };
+    await assert.rejects(call(action, { thread: src.id, text: 'x', reason: 'finish_reached' }), e => e.status === 409 && /Collin stopped this handoff/.test(e.message));
+    assert.deepEqual(await hub.thread(src.id), before);
+  }
+});
+
+test('10. chat delegate takes over and clears Stop, and schedule resume clears it', async t => {
+  const { hub, pl, src } = await scheduleRunFixture(t, { active: true });
+  await projectDelegation.stopFromUi(hub, pl, src.id);
+  await hub.updateThread(pl, doc => { doc._project_delegations[src.id].schedule_id = 'sched'; projectFollow.authorizeFollowWrite(doc); });
+  await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'plan_ready' });
+  let doc = await hub.thread(pl);
+  assert.equal(doc._project_schedules.sched.threads[0].stopped_at, null); assert.equal(doc._project_delegations[src.id].schedule_id, null);
+  await projectDelegation.stopFromUi(hub, pl, src.id);
+  await hub.updateThread(pl, d => { Object.assign(d._project_schedules.sched, { revision: 'rev', title: 'T', instruction: 'I', days: [1], date: '2026-12-15', time: '13:00', zone: 'UTC', next_at: '2026-12-21T13:00:00Z' }); projectFollow.authorizeFollowWrite(d); });
+  await require('../app/project-schedule.js').change(hub, pl, 'sched', { revision: 'rev', resume: [src.id] });
+  doc = await hub.thread(pl); assert.equal(doc._project_schedules.sched.threads[0].stopped_at, null);
+});
+
+test('12. quiet is last and opening an idea, including failure, or a new handoff forbids it', async t => {
+  const a = await scheduleRunFixture(t); await a.call('delegate', { thread: a.src.id }); await assert.rejects(a.call('schedule-quiet'), e => e.status === 409);
+  const b = await scheduleRunFixture(t); b.hub.openStub = async () => { throw Object.assign(new Error('failed'), { status: 409 }); };
+  await assert.rejects(b.call('open-stub', { thread: b.src.id })); await assert.rejects(b.call('schedule-quiet'), e => e.status === 409);
+  const opened = await scheduleRunFixture(t); opened.hub.openStub = async id => opened.hub.thread(id);
+  await opened.call('open-stub', { thread: opened.src.id }); await assert.rejects(opened.call('schedule-quiet'), e => e.status === 409);
+  const c = await scheduleRunFixture(t, { active: true }); await c.call('schedule-quiet');
+  for (const action of ['delegate', 'message']) await assert.rejects(c.call(action, { thread: c.src.id, text: 'x' }), e => e.status === 403);
+  await projectDelegation.stopFromUi(c.hub, c.pl, c.src.id);
+  await assert.rejects(c.call('message', { thread: c.src.id, text: 'x' }), e => e.status === 409 && /Collin stopped/.test(e.message));
+  await c.hub.updateThread(c.pl, doc => { delete doc.sessions.at(-1)._follow_update_turn; });
+  await assert.rejects(require('../app/project-lead-actions.js').dispatch(c.hub, { action: 'schedule-quiet', calling_session: 'wc-scheduled' }, 'hub'), e => [403, 409].includes(e.status));
+});
+
+test('11. a one-off opens its named saved idea and then delegates it', async t => {
+  const { hub, pl, src, call } = await scheduleRunFixture(t);
+  await hub.updateThread(src.id, doc => { doc.stub = true; doc.sessions = []; });
+  await assert.rejects(call('delegate', { thread: src.id }), e => e.status === 409 && /open-stub first/.test(e.message));
+  hub.call = async (_machine, route) => route === '/v1/sessions/start' ? { name: 'wc-opened-lead', status: 'running', live: true } : { ok: true };
+  await call('open-stub', { thread: src.id });
+  assert.equal((await call('delegate', { thread: src.id })).delegation.origin, 'schedule');
+  assert.equal((await hub.thread(pl))._project_schedule_runs.run.must_report, true);
+});
+
+test('14. chat changes schedules while update and run turns and their aftermath cannot', async t => {
+  const { hub, pl, call } = await scheduleRunFixture(t);
+  const action = require('../app/project-lead-actions.js');
+  const input = { title: 'Chat', instruction: 'Check', date: '2026-12-16', time: '12:00', zone: 'UTC' };
+  for (const turn of ['run', 'update', 'ended']) {
+    await hub.updateThread(pl, doc => { doc.sessions.at(-1)._follow_update_turn = turn === 'run' ? { submit_id: 'submit', state: 'active', follow_update_delegated: true, schedule_run_id: 'run' } : { submit_id: 'submit', state: turn === 'ended' ? 'ended' : 'active' }; });
+    for (const op of ['schedule-create', 'schedule-change', 'schedule-cancel']) await assert.rejects(call(op, { schedule: input, schedule_id: 'sched' }), e => e.status === 403);
+  }
+  await hub.updateThread(pl, doc => { delete doc.sessions.at(-1)._follow_update_turn; });
+  const chat = (op, extra) => action.dispatch(hub, { action: op, calling_session: 'wc-scheduled', ...extra }, 'hub');
+  let row = (await chat('schedule-create', { schedule: input })).schedule;
+  row = (await chat('schedule-change', { schedule_id: row.schedule_id, schedule: { revision: row.revision, title: 'Changed' } })).schedule;
+  assert.equal(row.title, 'Changed'); assert.equal((await chat('schedule-cancel', { schedule_id: row.schedule_id, handoffs: [] })).ok, true);
+});
+
+test('16. Board placement after a run matches an ended follow update and no run', async t => {
+  const { hub, pl, src, other } = await scheduleRunFixture(t);
+  const boards = require('../app/boards.js');
+  for (const id of [src.id, other.id]) await hub.updateThread(id, doc => { doc.stub = true; });
+  const group = (await boards.createGroup(hub, { machine: 'hub', project: PROJECT, name: 'Topic' })).group;
+  const place = async id => {
+    const calling_session = (await hub.thread(id)).sessions[0].name;
+    let status, payload;
+    const body = Buffer.from(JSON.stringify({ action: 'place', group: group.id, calling_session }));
+    const request = { method: 'POST', url: '/wheelchair/api/machine/board', headers: { 'content-type': 'application/json' }, async *[Symbol.asyncIterator]() { yield body; } };
+    const response = { getHeader() {}, setHeader() {}, writeHead(code) { status = code; }, end(raw) { payload = JSON.parse(raw); } };
+    await require('../app/routes.js').handle(hub, request, response, new URL('http://localhost/wheelchair/api/machine/board'), true);
+    assert.equal(status, 200); return payload;
+  };
+  const normal = await place(src.id);
+  await hub.updateThread(pl, doc => { doc.sessions.at(-1)._follow_update_turn = { submit_id: 'update', state: 'ended' }; });
+  const update = await place(other.id);
+  await boards.moveItems(hub, { machine: 'hub', project: PROJECT, moves: [{ thread: src.id, group: null }] });
+  // Restore an unplaced automatic row, as a new saved idea would have.
+  const boardPath = require('../app/boards.js');
+  await boardPath.setThreadBoard(hub, await hub.thread(src.id), { group: null, group_explicit: false });
+  await hub.updateThread(pl, doc => { doc._project_schedule_runs.run.state = 'settled'; doc.sessions.at(-1)._follow_update_turn = { submit_id: 'submit', state: 'ended', schedule_run_id: 'run' }; projectFollow.authorizeFollowWrite(doc); });
+  const afterRun = await place(src.id);
+  assert.equal(normal.placed, true); assert.equal(normal.group, group.id);
+  assert.deepEqual(update, normal); assert.deepEqual(afterRun, normal);
+});
+
+test('schedules read redacts another project’s text', async t => {
+  const c = await setup(); t.after(() => close(c));
+  const outside = await seedThread(c, { project: OTHER_PROJECT, title: 'Secret other project' });
+  await seedThread(c, { title: 'Local thread' });
+  const pl = await createProjectLead(c); const { hub } = await makeHubFromSetup(c); t.after(() => hub.close());
+  await hub.updateThread(pl, doc => {
+    addReadyProjectLead(doc, 'wc-scheduled-read');
+    doc._project_schedules = { s: { schedule_id: 's', status: 'active', title: `Reference ${outside.id}`, instruction: `Check ${OTHER_PROJECT}`, zone: 'UTC', threads: [], next_at: null } };
+    projectFollow.authorizeFollowWrite(doc);
+  });
+  const result = await require('../app/project-lead-actions.js').dispatch(hub, { action: 'schedules', calling_session: 'wc-scheduled-read' }, 'hub');
+  assert.equal(result.schedules.length, 1); assert.doesNotMatch(JSON.stringify(result), new RegExp(outside.id)); assert.doesNotMatch(JSON.stringify(result), /other-delegation-project/);
 });

@@ -265,8 +265,9 @@ async function delegate(hub, destId, sourceId, {
   origin = 'chat',
   schedule_id = null,
   nowIso,
+  authorize,
 } = {}) {
-  const normalized = normalizeTarget({ target_finish, target_finish_label, boundary_note });
+  let normalized = origin === 'schedule' && target_finish === undefined ? null : normalizeTarget({ target_finish, target_finish_label, boundary_note });
   if (!VALID_ORIGINS.has(origin)) {
     throw appError(400, 'invalid origin');
   }
@@ -292,6 +293,21 @@ async function delegate(hub, destId, sourceId, {
       throw appError(409, `cannot delegate thread (${check.reason})`);
     }
 
+    const scope = await authorize?.(dest);
+    if (scope?.run || origin === 'schedule') {
+      if (scope?.run) normalized = normalizeTarget(scope.run.threads.find(t => t.thread_id === sourceId));
+      const active = activeDelegation(dest, sourceId);
+      if (active) { result = { ok: true, already_active: true, delegation: publicDelegationRow(active, source, dest) }; return; }
+      const isRemote = await require('./remote-plan.js').isRemote(hub, source).catch(() => false);
+      const status = await require('./views.js').readStatus(source, { isRemote }).catch(() => source.last_status || null);
+      if (isFinishSatisfied(source, status, normalized.target_finish) && projectFollow.collectOpenBaselineFacts(source, nowIso ? Date.parse(nowIso) : hub.now(), { includeDelegationOnly: true }).length === 0) {
+        result = { ok: true, already_satisfied: true }; return;
+      }
+      if (Date.parse(dest.peer_pauses?.[sourceId]) > (Date.parse(dest.user_at) || 0)) throw appError(409, 'message limit paused until Collin writes');
+      if (scope?.run) scope.run.must_report = true;
+    } else if (origin === 'chat') {
+      require('./project-schedule.js').clearStoppedInPlace(dest, sourceId);
+    }
     const effectiveNowMs = nowIso ? Date.parse(nowIso) : hub.now();
     const effectiveNowIso = nowIso || new Date(effectiveNowMs).toISOString();
 
@@ -309,7 +325,7 @@ async function delegate(hub, destId, sourceId, {
           target_finish_label: normalized.target_finish_label,
           boundary_note: normalized.boundary_note,
           origin,
-          schedule_id: schedule_id !== undefined ? schedule_id : (prev.schedule_id ?? null),
+          schedule_id: origin === 'chat' ? null : schedule_id,
           follow_generation: follow.generation,
           updated_at: effectiveNowIso,
           budget_reset_at: effectiveNowIso,
@@ -377,28 +393,6 @@ async function delegate(hub, destId, sourceId, {
       }
     }
 
-    if (already_satisfied && baselineFacts.length === 0 && origin === 'schedule') {
-      const fKey = `finish_already_met:${delegation.delegation_id}`;
-      const pKey = `${sourceId}:${follow.generation}:del:${delegation.delegation_id}:${fKey}`;
-      if (!dest._project_follow_pending[pKey]) {
-        dest._project_follow_pending[pKey] = {
-          key: pKey,
-          source_thread_id: sourceId,
-          generation: follow.generation,
-          fact_id: projectFollow.makeFactId(sourceId, fKey),
-          seq: source._project_follow_journal?.seq || 0,
-          category: 'completion',
-          milestone: 'finish_already_met',
-          at: effectiveNowIso,
-          label: `Target finish already met (${delegation.target_finish_label})`,
-          baseline: true,
-          delegation_only: true,
-          delegation_id: delegation.delegation_id,
-          status: 'pending',
-          retry_count: 0,
-        };
-      }
-    }
 
     projectFollow.authorizeFollowWrite(dest);
     await hub.save(dest);
@@ -432,9 +426,12 @@ async function stop(hub, destId, sourceId, {
     const dest = await hub.thread(destId);
     const delegation = dest._project_delegations?.[sourceId] || null;
 
-    await authorize?.(dest, delegation);
+    const scope = await authorize?.(dest, delegation);
+    const effectiveNowIso = nowIso || new Date(hub.now()).toISOString();
+    const mark = (reason === 'user_stop' || (reason === 'lead_stop' && !scope?.run)) && require('./project-schedule.js').markStoppedInPlace(dest, sourceId, effectiveNowIso);
 
     if (!isRecordActive(delegation)) {
+      if (mark) { projectFollow.authorizeFollowWrite(dest); await hub.save(dest); }
       result = {
         ok: true,
         already_stopped: true,
@@ -443,7 +440,6 @@ async function stop(hub, destId, sourceId, {
       return;
     }
 
-    const effectiveNowIso = nowIso || new Date(hub.now()).toISOString();
     delegation.status = reason === 'finish_reached' ? 'completed' : 'stopped';
     delegation.ended_at = effectiveNowIso;
     delegation.updated_at = effectiveNowIso;
