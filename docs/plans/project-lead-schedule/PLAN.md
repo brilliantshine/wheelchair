@@ -328,6 +328,21 @@ a round's reports for a reopened plan.
 | mechanics | minor | F18: a run can declare itself quiet and then start a thread or handoff. | upheld | Fixed: S4 `schedule-quiet` |
 | mechanics | minor | F19: no integrated check of real transcript publication for hidden prompts and quiet replies. | upheld | Fixed: S10 S7 row |
 
+### Round 2 — 2026-12-15
+
+**Lanes:** pending.
+
+**Input:** `3aac86265`. **State:** reserved.
+
+**Changed since Round 1** (`git diff 0b15d5de2 3aac86265 -- docs/plans/project-lead-schedule/PLAN.md`):
+
+- D14-D17 added; D14 supersedes D8.
+- S1-S10 rewritten around the follow-update transport. Mockups table, D1-D13 and the repeat and time-zone rules unchanged in substance.
+- Two Accepted Risks and Check Once Built C1-C2 updated.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
