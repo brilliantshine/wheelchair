@@ -316,6 +316,7 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | A plain follow can miss one fact when the handoff's copy of it is already reserved before the fact is reconciled, that delivery then settles as unsent, and the handoff is stopped. | Needs an unreconciled fact, a failed delivery and a Stop together inside one delivery attempt; the thread itself still shows the card. | verification-1 |
+| A target thread's poll can answer "unchanged" once when Stop saves between that poll's last check and its reply, so the banner stays until the next poll. | Needs Stop to land inside one poll's final check; the next poll shows the right state and nothing is lost. | verification-5 |
 
 ## Check Once Built
 
@@ -592,3 +593,4 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 - 2026-12-14 — Choice: R6, `project-follow.js` / `polling.js`: `project-delegation.js` is required inside functions to avoid a load cycle.
 - 2026-12-14 — Choice: R6, `app-project-lead.spec.js`: the full page's transcript-warning case is tested through `WCNotices.isFinished`, because compact chat never sends those warnings.
 - 2026-12-14 — Choice: R6, tests: the protocol test is in `project-lead.test.js`; the compact and order tests are in `app-project-delegation-ui.test.js`.
+- 2026-12-15 — Verification 5 on `52253b29c`: passed after triage (one rare path accepted, four mockup differences in existing app layout ruled not gaps). Full run on the same commit passed: its three failures were confirmed on the comparison commit (COMPLETION.md).
