@@ -1154,10 +1154,20 @@ async function listThreads(hub, lean = true, options = {}) {
 
     const visibility = await require('./boards.js').threadListVisibility(hub, registry, refreshed);
     const byId = new Map(refreshed.map(t => [t.id, t]));
+    const leadRetired = new Map();
+    const drivenIds = new Set();
+    for (const r of (lean ? allVisible.map(t => byId.get(t.id) || t) : refreshed)) {
+      if (!r.project_lead) continue;
+      const retired = (r.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, r)).generation || await projectLead.deleted(hub, r.project);
+      leadRetired.set(r.id, retired);
+      if (!retired) {
+        for (const targetId of r[POLLING_FACTS]?.projectLeadHandoffs?.drivingIds || []) drivenIds.add(targetId);
+      }
+    }
     const packages = require('./packages.js');
     return Promise.all(selected.map(({ id }) => byId.get(id)).filter(Boolean).map(async (record) => {
       const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
-      if (thread.project_lead) thread.project_lead_retired = (thread.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, thread)).generation || await projectLead.deleted(hub, thread.project);
+      if (thread.project_lead) thread.project_lead_retired = leadRetired.has(record.id) ? leadRetired.get(record.id) : ((thread.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, thread)).generation || await projectLead.deleted(hub, thread.project));
       delete thread.project_lead_generation;
       delete thread.sourceGeneration;
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
@@ -1184,7 +1194,12 @@ async function listThreads(hub, lean = true, options = {}) {
       const pStage = facts ? facts.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
       delete summary[POLLING_FACTS];
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
-      return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
+      const handoffs = thread.project_lead && !thread.project_lead_retired ? facts?.projectLeadHandoffs : null;
+      const handoffFields = {
+        ...(drivenIds.has(record.id) ? { driven_by_project_lead: true } : {}),
+        ...(handoffs && handoffs.drivingIds.length ? { project_lead_handoffs: { driving: handoffs.drivingIds.length, following: handoffs.followingCount } } : {}),
+      };
+      return { ...summary, ...handoffFields, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     }));
 }
 

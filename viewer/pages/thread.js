@@ -1129,7 +1129,7 @@
       || null;
   }
 
-  let follows = [], followsLoaded = false, followsLoading = false, followsError = '', followsOpen = false, followsLoadedThread = null, followListSig = '', followStopping = {};
+  let follows = [], followsLoaded = false, followsLoading = false, followsError = '', followsOpen = false, followsLoadedThread = null, followListSig = '', followStopping = {}, followsSeq = 0;
   let delegationStopping = false, delegationStopError = '';
   const followWrap = el('div', 'follow-wrap');
   const followBtn = el('button', 'follow-toggle'); followBtn.type = 'button';
@@ -1137,26 +1137,29 @@
   const followList = el('div', 'follow-list'); followList.id = 'thread-follow-list'; followList.hidden = true;
   followWrap.append(followBtn, followList);
 
-  async function loadFollows() {
-    if (!id || followsLoading) return;
+  async function loadFollows(force = false) {
+    if (!id || (!force && followsLoading)) return;
     const targetId = id;
+    const seq = ++followsSeq;
     followsLoading = true;
     followsError = '';
     renderFollowControls();
     try {
       const res = await fetch(T + '/project-lead-follows');
       const out = await res.json().catch(() => ({}));
-      if (id !== targetId) return;
+      if (id !== targetId || seq !== followsSeq) return;
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       follows = Array.isArray(out.follows) ? out.follows : [];
       followsLoaded = true;
       followsError = '';
     } catch (e) {
-      if (id !== targetId) return;
+      if (id !== targetId || seq !== followsSeq) return;
       followsError = e.message;
     } finally {
-      followsLoading = false;
-      renderFollowControls();
+      if (seq === followsSeq) {
+        followsLoading = false;
+        renderFollowControls();
+      }
     }
   }
   function closeFollows(restoreFocus) {
@@ -1214,7 +1217,7 @@
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       delete followStopping[targetThreadId];
-      await loadFollows();
+      await loadFollows(true);
     } catch (e) {
       delete followStopping[targetThreadId];
       followsError = e.message;
@@ -1249,7 +1252,7 @@
     const refreshBtn = el('button', 'follow-refresh', '↻');
     refreshBtn.type = 'button'; refreshBtn.disabled = followsLoading;
     refreshBtn.setAttribute('aria-label', 'Refresh followed threads'); refreshBtn.title = 'Refresh followed threads';
-    refreshBtn.addEventListener('click', loadFollows);
+    refreshBtn.addEventListener('click', () => loadFollows());
     const closeBtn = el('button', 'follow-close', '×');
     closeBtn.type = 'button'; closeBtn.setAttribute('aria-label', 'Close followed threads');
     closeBtn.addEventListener('click', () => closeFollows(true));
@@ -1263,7 +1266,7 @@
       errBox.setAttribute('role', 'alert');
       errBox.append(el('span', '', 'Could not load followed threads: ' + followsError));
       const retryBtn = el('button', 'follow-retry', 'Retry');
-      retryBtn.type = 'button'; retryBtn.addEventListener('click', loadFollows);
+      retryBtn.type = 'button'; retryBtn.addEventListener('click', () => loadFollows());
       errBox.append(retryBtn);
       followList.append(errBox);
     } else if (followsLoaded && follows.length === 0) {
@@ -5730,7 +5733,9 @@
     const titleRow = el('div', 'delegation-title-row');
     const leadLink = el('a', 'delegation-lead');
     leadLink.href = '/wheelchair/app/thread?id=' + encodeURIComponent(d.project_lead_thread_id);
-    leadLink.append(el('span', 'dotmark blue'), el('span', '', 'Project lead is driving'));
+    const leadText = el('span', 'delegation-lead-text');
+    leadText.append(document.createTextNode('Project lead is driving'), el('span', 'delegation-lead-phone', ' this thread'));
+    leadLink.append(el('span', 'dotmark blue'), leadText);
     titleRow.append(leadLink, el('span', 'delegation-sep', '·'));
     const meta = el('div', 'delegation-meta');
     meta.append(el('span', 'delegation-target', 'Target: ' + (d.target_finish_label || '')));
