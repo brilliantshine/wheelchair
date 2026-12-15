@@ -22,7 +22,7 @@ function localDate(ms, zone) { const p = parts(ms, zone); return `${p.year}-${p.
 function hubZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; }
 function localLabel(iso, zone) {
   if (!iso) return null;
-  return new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+  return new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).replace(/\u202f/g, ' ');
 }
 // Resolve a wall minute by testing offsets around the date. For a gap, advance to the
 // first representable wall minute; sorting candidates chooses the first repeated instant.
@@ -85,7 +85,7 @@ function pruneInPlace(dest, nowMs) {
   return changed;
 }
 async function handoffs(hub, dest, id) {
-  return Promise.all(Object.values(dest._project_delegations || {}).filter(d => d.status === 'active' && d.schedule_id === id).map(async d => ({ delegation_id: d.delegation_id, thread_id: d.thread_id, title: (await hub.thread(d.thread_id).catch(() => null))?.title || 'Untitled thread' })));
+  return Promise.all(Object.values(dest._project_delegations || {}).filter(d => d.status === 'active' && d.schedule_id === id).map(async d => ({ delegation_id: d.delegation_id, thread_id: d.thread_id, title: (await hub.threadSnapshot(d.thread_id).catch(() => null))?.title || 'Untitled thread' })));
 }
 function rowState(hub, dest, schedule) {
   if (Object.values(dest._project_schedule_runs || {}).some(r => r.schedule_id === schedule.schedule_id && r.state !== 'settled')) return { state: 'running', waiting: null, start_error: null };
@@ -96,7 +96,7 @@ async function row(hub, dest, s) {
   const out = {};
   for (const k of ['schedule_id', 'revision', 'status', 'title', 'instruction', 'days', 'date', 'time', 'zone', 'next_at', 'created_at', 'updated_at']) out[k] = s[k];
   out.next_local = localLabel(s.next_at, s.zone);
-  out.threads = await Promise.all((s.threads || []).map(async t => ({ ...t, title: (await hub.thread(t.thread_id).catch(() => null))?.title || 'Untitled thread' })));
+  out.threads = await Promise.all((s.threads || []).map(async t => ({ ...t, title: (await hub.threadSnapshot(t.thread_id).catch(() => null))?.title || 'Untitled thread' })));
   out.handoffs = await handoffs(hub, dest, s.schedule_id);
   return Object.assign(out, rowState(hub, dest, s));
 }
@@ -105,14 +105,16 @@ async function list(hub, destId) {
   return { zone: hubZone(), schedules: await Promise.all(Object.values(dest._project_schedules || {}).filter(s => s.status === 'active').map(s => row(hub, dest, s))) };
 }
 function dateValid(date) { return typeof date === 'string' && /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date; }
-async function validate(hub, dest, values, old) {
+async function validate(hub, dest, values, old, checkThreads = true) {
   if (typeof values.title !== 'string' || !values.title.trim() || values.title.length > 80 || /[\r\n]/.test(values.title)) throw appError(400, 'invalid title');
-  if (typeof values.instruction !== 'string' || values.instruction.length > 2000) throw appError(400, 'invalid instruction');
+  if (typeof values.instruction !== 'string' || !values.instruction.trim() || values.instruction.length > 2000) throw appError(400, 'invalid instruction');
   if (containsCredential(JSON.stringify(values))) throw appError(400, 'credential text is not allowed');
   if (values.days !== null && (!Array.isArray(values.days) || !values.days.length || values.days.some(d => !Number.isInteger(d) || d < 0 || d > 6) || new Set(values.days).size !== values.days.length)) throw appError(400, 'invalid days');
   if (!dateValid(values.date) || typeof values.time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.time)) throw appError(400, 'invalid date or time');
   try { formatter(values.zone); } catch { throw appError(400, 'invalid time zone'); }
   if (!Array.isArray(values.threads) || values.threads.length > 5) throw appError(400, 'invalid threads');
+  if (values.days) values.days = [...values.days].sort((a, b) => a - b);
+  if (!checkThreads) return;
   const seen = new Set();
   const registry = await hub.machines();
   const key = await projectLead.identity(hub, registry, dest.machine, dest.project);
@@ -153,14 +155,21 @@ async function change(hub, destId, id, input, { authorize } = {}) {
     const values = Object.fromEntries([...fields].map(k => [k, input[k] === undefined ? s[k] : input[k]]));
     if (input.days === null && s.days !== null && input.date === undefined && s.next_at) values.date = localDate(Date.parse(s.next_at), s.zone);
     if (!Array.isArray(values.threads)) throw appError(400, 'invalid threads');
-    values.threads = values.threads.map(t => Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'stopped_at')));
-    await validate(hub, dest, values, s);
+    if (input.threads !== undefined) values.threads = values.threads.map(t => Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'stopped_at')));
+    else values.threads = values.threads.map(t => ({ ...t }));
+    await validate(hub, dest, values, s, input.threads !== undefined);
     for (const t of values.threads) if (input.resume?.includes(t.thread_id)) t.stopped_at = null;
-    const timeChanged = ['days', 'date', 'time', 'zone'].some(k => JSON.stringify(values[k]) !== JSON.stringify(s[k]));
+    const timeChanged = ['days', 'date', 'time', 'zone'].some(k => JSON.stringify(values[k]) !== JSON.stringify(k === 'days' && s[k] ? [...s[k]].sort((a, b) => a - b) : s[k]));
     const now = hub.now(), next = timeChanged ? nextAt(values, now) : s.next_at;
     if (timeChanged && !next) throw appError(400, 'time must be in the future');
+    const oldHandoffs = await handoffs(hub, dest, id);
+    const changedHandoffs = oldHandoffs.filter(h => {
+      const d = Object.values(dest._project_delegations || {}).find(x => x.delegation_id === h.delegation_id);
+      const t = values.threads.find(x => x.thread_id === h.thread_id);
+      return !t || ['target_finish', 'target_finish_label', 'boundary_note'].some(k => (d[k] ?? null) !== (t[k] ?? null));
+    });
     Object.assign(s, values, { next_at: next, revision: randomUUID(), updated_at: new Date(now).toISOString() });
-    follow.authorizeFollowWrite(dest); await hub.save(dest); result = { ok: true, schedule: await row(hub, dest, s), handoffs: await handoffs(hub, dest, id) };
+    follow.authorizeFollowWrite(dest); await hub.save(dest); result = { ok: true, schedule: await row(hub, dest, s), handoffs: changedHandoffs };
   }); return result;
 }
 async function cancel(hub, destId, id, { handoffs: ids = [], authorize } = {}) {
