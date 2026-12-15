@@ -192,9 +192,12 @@ function isStartBuildingApprovalCard(card) {
 }
 
 function isOpenBrokenCurrentCheck(thread, card) {
-  if (!card || card.kind !== 'check' || card.replaced || card.answered || card.retracted_at) return false;
+  if (!thread || !card || card.kind !== 'check' || card.replaced || card.answered || card.retracted_at) return false;
   if (!Array.isArray(card.steps) || !card.steps.some((s) => s.agent === 'broken')) return false;
-  const checkDone = doneBoundary(thread)?.card;
+  const cards = thread.cards || [];
+  const checkIndex = cards.indexOf(card);
+  if (checkIndex < 0) return false;
+  const checkDone = cards.slice(0, checkIndex).findLast((item) => item.kind === 'done' && !item.retracted_at && !item.replaced);
   if (!checkDone || checkDone.head !== card.head) return false;
   return require('./follow-through-consent.js').sameCheckCompletion(thread, checkDone);
 }
@@ -1596,27 +1599,38 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
             const pKey = pendingKey(sourceId, followEntry.generation, fact.fact_id);
             const alreadyRecent = (followEntry.recent_facts || []).some((r) => r.fact_id === fact.fact_id);
             if (!dest._project_follow_pending[pKey] && !alreadyRecent) {
-              dest._project_follow_pending[pKey] = {
-                key: pKey,
-                source_thread_id: sourceId,
-                generation: followEntry.generation,
-                fact_id: fact.fact_id,
-                seq: fact.seq,
-                category: fact.category,
-                at: fact.at,
-                label: fact.label,
-                ...(fact.card_id ? { card_id: fact.card_id } : {}),
-                ...(fact.card_kind ? { card_kind: fact.card_kind } : {}),
-                ...(fact.reason ? { reason: fact.reason } : {}),
-                ...(fact.blocker_type ? { blocker_type: fact.blocker_type } : {}),
-                ...(fact.session ? { session: fact.session } : {}),
-                ...(fact.milestone ? { milestone: fact.milestone } : {}),
-                ...(fact.kind ? { kind: fact.kind } : {}),
-                ...(fact.delegation_only ? { delegation_only: true, delegation_id: activeDel.delegation_id } : {}),
-                status: 'pending',
-                retry_count: 0,
-              };
-              if (!check.runtime_hold) shouldSchedule = true;
+              const matchingDel = Object.entries(dest._project_follow_pending).filter(
+                ([k, e]) => k !== pKey && e && e.source_thread_id === sourceId && e.generation === followEntry.generation && e.fact_id === fact.fact_id,
+              );
+              const blockedByDel = matchingDel.some(
+                ([, e]) => fact.delegation_only || e.status === 'reserved' || e.status === 'uncertain',
+              );
+              if (!blockedByDel) {
+                for (const [k, e] of matchingDel) {
+                  if (e.status === 'pending') delete dest._project_follow_pending[k];
+                }
+                dest._project_follow_pending[pKey] = {
+                  key: pKey,
+                  source_thread_id: sourceId,
+                  generation: followEntry.generation,
+                  fact_id: fact.fact_id,
+                  seq: fact.seq,
+                  category: fact.category,
+                  at: fact.at,
+                  label: fact.label,
+                  ...(fact.card_id ? { card_id: fact.card_id } : {}),
+                  ...(fact.card_kind ? { card_kind: fact.card_kind } : {}),
+                  ...(fact.reason ? { reason: fact.reason } : {}),
+                  ...(fact.blocker_type ? { blocker_type: fact.blocker_type } : {}),
+                  ...(fact.session ? { session: fact.session } : {}),
+                  ...(fact.milestone ? { milestone: fact.milestone } : {}),
+                  ...(fact.kind ? { kind: fact.kind } : {}),
+                  ...(fact.delegation_only ? { delegation_only: true, delegation_id: activeDel.delegation_id } : {}),
+                  status: 'pending',
+                  retry_count: 0,
+                };
+                if (!check.runtime_hold) shouldSchedule = true;
+              }
             }
             if (fact.seq > followEntry.observed_through_seq) {
               followEntry.observed_through_seq = fact.seq;

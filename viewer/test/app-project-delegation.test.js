@@ -1487,4 +1487,187 @@ test.describe('fence and delegated turn enforcement', () => {
     assert.equal(reqList.path, '/project-lead');
     assert.deepEqual(reqList.body, { action: 'delegations' });
   });
+
+  test('12. (R1-1) plain-follow pending question is not duplicated on delegate and survives Stop', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Plain Pending Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    await projectFollow.follow(hub, pl, src.id);
+    await hub.updateThread(src.id, (doc) => {
+      doc.cards.push({ id: 'q-plain-1', kind: 'question', question: 'Proceed?', created_at: '2026-12-14T01:00:00.000Z' });
+    });
+    await projectFollow.reconcileSource(hub, src.id);
+
+    let dest = await hub.thread(pl);
+    addReadyProjectLead(dest, 'wc-pl-r1-1');
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-r1-1');
+    });
+
+    const beforeEntries = Object.values(dest._project_follow_pending || {}).filter((e) => e.card_id === 'q-plain-1');
+    assert.equal(beforeEntries.length, 1);
+    const factId = beforeEntries[0].fact_id;
+
+    await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    dest = await hub.thread(pl);
+    const afterEntries = Object.values(dest._project_follow_pending || {}).filter((e) => e.fact_id === factId);
+    assert.equal(afterEntries.length, 1);
+    assert.equal(afterEntries[0].status, 'pending');
+
+    // Reserving twice yields it once.
+    const r1 = await projectFollow.reserveNextPendingInPlace(hub, dest, { attempt_id: 'att-1', session_name: 'wc-pl-r1-1' });
+    assert.equal(r1.reserved, true);
+    assert.equal(r1.entry.fact_id, factId);
+    const r2 = await projectFollow.reserveNextPendingInPlace(hub, dest, { attempt_id: 'att-2', session_name: 'wc-pl-r1-1' });
+    assert.equal(r2.reserved, false);
+
+    // Re-delegate while active also must not duplicate.
+    await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'merged_done' });
+    dest = await hub.thread(pl);
+    const afterRedel = Object.values(dest._project_follow_pending || {}).filter((e) => e.fact_id === factId);
+    assert.equal(afterRedel.length, 1);
+
+    // After Stop, the ordinary record is still pending.
+    await projectDelegation.stopFromUi(hub, pl, src.id);
+    dest = await hub.thread(pl);
+    const afterStop = Object.values(dest._project_follow_pending || {}).filter((e) => e.fact_id === factId);
+    assert.equal(afterStop.length, 1);
+    assert.equal(afterStop[0].status, 'pending');
+    assert.equal(afterStop[0].delegation_only, undefined);
+  });
+
+  test('13. (R1-3) reserved plain record still gets :del: copy on delegate', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Reserved Plain Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    await projectFollow.follow(hub, pl, src.id);
+    await hub.updateThread(src.id, (doc) => {
+      doc.cards.push({ id: 'q-res-1', kind: 'question', question: 'Confirm?', created_at: '2026-12-14T01:00:00.000Z' });
+    });
+    await projectFollow.reconcileSource(hub, src.id);
+
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-r1-3');
+    });
+    let dest = await hub.thread(pl);
+    const plainEntry = Object.values(dest._project_follow_pending || {}).find((e) => e.card_id === 'q-res-1');
+    assert.ok(plainEntry);
+    const factId = plainEntry.fact_id;
+
+    // Reserve the plain record (simulating an earlier read-only turn).
+    await hub.withThread(pl, async () => {
+      const doc = await hub.thread(pl);
+      const res = await projectFollow.reserveNextPendingInPlace(hub, doc, { attempt_id: 'att-ro', session_name: 'wc-pl-r1-3' });
+      assert.equal(res.reserved, true);
+      await hub.save(doc);
+    });
+
+    await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    dest = await hub.thread(pl);
+    const entries = Object.values(dest._project_follow_pending || {}).filter((e) => e.fact_id === factId);
+    assert.equal(entries.length, 2);
+    assert.ok(entries.some((e) => e.status === 'reserved' && !e.delegation_only));
+    assert.ok(entries.some((e) => e.status === 'pending' && e.delegation_only === true));
+  });
+
+  test('14. (R1-5) plan_ready with open approval returns already_satisfied: false; past planning returns true; schedule with open question queues no finish_already_met', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const srcApproval = await seedThread(c, {
+      title: 'Open Approval Source',
+      cards: [{ id: 'app-open', kind: 'approval', answered: false, created_at: '2026-12-14T01:00:00.000Z' }],
+    });
+    const srcPast = await seedThread(c, {
+      title: 'Past Planning Source',
+      cards: [{ id: 'app-done', kind: 'approval', answered: true, answered_action: 'start-building', created_at: '2026-12-14T01:00:00.000Z' }],
+    });
+    const srcPastWithQ = await seedThread(c, {
+      title: 'Past Planning With Question',
+      cards: [
+        { id: 'app-done-2', kind: 'approval', answered: true, answered_action: 'start-building', created_at: '2026-12-14T01:00:00.000Z' },
+        { id: 'q-open-2', kind: 'question', question: 'Blocker?', created_at: '2026-12-14T01:01:00.000Z' },
+      ],
+    });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const rApproval = await projectDelegation.delegate(hub, pl, srcApproval.id, { target_finish: 'plan_ready' });
+    assert.equal(rApproval.already_satisfied, false);
+    const destAfterApp = await hub.thread(pl);
+    const queuedApp = Object.values(destAfterApp._project_follow_pending || {}).filter((e) => e.source_thread_id === srcApproval.id);
+    assert.ok(queuedApp.some((e) => e.card_id === 'app-open'));
+
+    const rPast = await projectDelegation.delegate(hub, pl, srcPast.id, { target_finish: 'plan_ready' });
+    assert.equal(rPast.already_satisfied, true);
+
+    const rSched = await projectDelegation.delegate(hub, pl, srcPastWithQ.id, {
+      target_finish: 'plan_ready',
+      origin: 'schedule',
+      schedule_id: 'sched-1',
+    });
+    assert.equal(rSched.already_satisfied, false);
+    const destAfterSched = await hub.thread(pl);
+    const finishFacts = Object.values(destAfterSched._project_follow_pending || {})
+      .filter((e) => e.source_thread_id === srcPastWithQ.id && e.milestone === 'finish_already_met');
+    assert.equal(finishFacts.length, 0);
+  });
+
+  test('15. (R1-8) list(dest) clears limit_paused_at at read time once user_at is later', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Budget Read Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-r1-8');
+    });
+    await projectDelegation.delegate(hub, pl, src.id, {
+      target_finish: 'pr_built',
+      nowIso: '2026-12-14T01:00:00.000Z',
+    });
+
+    const projectLeadActions = require('../app/project-lead-actions.js');
+    for (let i = 0; i < 20; i += 1) {
+      await projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: `msg ${i}`,
+        calling_session: 'wc-pl-r1-8',
+      }, 'hub');
+    }
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: 'msg 20',
+        calling_session: 'wc-pl-r1-8',
+      }, 'hub'),
+      { status: 422 },
+    );
+
+    let dest = await hub.thread(pl);
+    let rows = projectDelegation.list(dest);
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0].limit_paused_at);
+
+    // Collin replies, advancing user_at past limit_paused_at without sending another message.
+    const pausedMs = Date.parse(rows[0].limit_paused_at);
+    await hub.updateThread(pl, (doc) => {
+      doc.user_at = new Date(pausedMs + 5000).toISOString();
+    });
+    dest = await hub.thread(pl);
+    rows = projectDelegation.list(dest);
+    assert.equal(rows[0].limit_paused_at, null);
+  });
 });

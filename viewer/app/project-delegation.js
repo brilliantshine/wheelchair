@@ -129,8 +129,18 @@ function isFinishSatisfied(source, planStatus, target_finish) {
   return false;
 }
 
-function publicDelegationRow(d, source = null) {
+function publicDelegationRow(d, source = null, dest = null) {
   if (!d) return null;
+  let limitPausedAt = null;
+  if (d.limit_paused_at && d.status === 'active') {
+    if (dest) {
+      const budget = pairBudget(dest, d.thread_id);
+      const pausedMs = Date.parse(d.limit_paused_at) || 0;
+      limitPausedAt = budget && pausedMs > budget.resetAt ? d.limit_paused_at : null;
+    } else {
+      limitPausedAt = d.limit_paused_at;
+    }
+  }
   return {
     delegation_id: d.delegation_id,
     thread_id: d.thread_id,
@@ -146,7 +156,7 @@ function publicDelegationRow(d, source = null) {
     updated_at: d.updated_at,
     ended_at: d.ended_at ?? null,
     end_reason: d.end_reason ?? null,
-    limit_paused_at: d.limit_paused_at ?? null,
+    limit_paused_at: limitPausedAt,
   };
 }
 
@@ -169,7 +179,7 @@ function list(dest) {
   if (!map || typeof map !== 'object') return [];
   return Object.values(map)
     .filter(Boolean)
-    .map((d) => publicDelegationRow(d))
+    .map((d) => publicDelegationRow(d, null, dest))
     .sort((a, b) =>
       String(b.activated_at || '').localeCompare(String(a.activated_at || ''))
       || String(b.updated_at || '').localeCompare(String(a.updated_at || ''))
@@ -301,12 +311,18 @@ async function delegate(hub, destId, sourceId, {
 
     const isRemote = await require('./remote-plan.js').isRemote(hub, source).catch(() => false);
     const planStatus = await require('./views.js').readStatus(source, { isRemote }).catch(() => source.last_status || null);
-    const already_satisfied = isFinishSatisfied(source, planStatus, delegation.target_finish);
-
     const baselineFacts = projectFollow.collectOpenBaselineFacts(source, effectiveNowMs, { includeDelegationOnly: true });
+    const already_satisfied = isFinishSatisfied(source, planStatus, delegation.target_finish) && baselineFacts.length === 0;
     for (const fact of baselineFacts) {
       const pKey = `${sourceId}:${follow.generation}:del:${delegation.delegation_id}:${fact.key}`;
-      if (!dest._project_follow_pending[pKey]) {
+      const hasPendingSameFact = Object.values(dest._project_follow_pending).some(
+        (e) => e
+          && e.source_thread_id === sourceId
+          && e.generation === follow.generation
+          && e.fact_id === fact.fact_id
+          && e.status === 'pending',
+      );
+      if (!dest._project_follow_pending[pKey] && !hasPendingSameFact) {
         dest._project_follow_pending[pKey] = {
           key: pKey,
           source_thread_id: sourceId,
@@ -361,7 +377,7 @@ async function delegate(hub, destId, sourceId, {
     result = {
       ok: true,
       already_satisfied,
-      delegation: publicDelegationRow(delegation, source),
+      delegation: publicDelegationRow(delegation, source, dest),
       follow: projectFollow.publicFollowSummary(follow, source, dest._project_follow_pending),
     };
   });
@@ -393,7 +409,7 @@ async function stop(hub, destId, sourceId, {
       result = {
         ok: true,
         already_stopped: true,
-        delegation: delegation ? publicDelegationRow(delegation, sourceSnap) : null,
+        delegation: delegation ? publicDelegationRow(delegation, sourceSnap, dest) : null,
       };
       return;
     }
@@ -426,7 +442,7 @@ async function stop(hub, destId, sourceId, {
     result = {
       ok: true,
       already_stopped: false,
-      delegation: publicDelegationRow(delegation, sourceSnap),
+      delegation: publicDelegationRow(delegation, sourceSnap, dest),
     };
   });
 

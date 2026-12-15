@@ -1822,3 +1822,160 @@ test('retired buffered attempts never retry, and only exact evidence settles the
     assert.equal(finalizes, ['draft', 'unsent', 'mismatch', 'refused'].includes(result) ? 1 : 0, result);
   }
 });
+
+test('(R1-6) v1 lead with delegated fact pending reports upgrade_required, clears on Stop and when lead becomes v2', async (t) => {
+  const { hub } = await setupHub(t);
+  const projectDelegation = require('../app/project-delegation.js');
+  const thread = await makeProjectLeadThread(hub);
+  await projectDelegation.delegate(hub, thread.id, 'src-1', { target_finish: 'pr_built' });
+
+  hub.call = async (_machine, route) => {
+    if (route === '/v1/status') return { follow_update_protocol: 2 };
+    return {};
+  };
+
+  let current = await hub.thread(thread.id);
+  const st1 = followDelivery.status(hub, current);
+  assert.deepEqual(st1, {
+    state: 'paused',
+    text: 'Handoff updates are paused until the project lead restarts.',
+    resume_chat: false,
+    blocks_send_now: false,
+  });
+  const ds1 = await followDelivery.deliveryStatus(hub, current);
+  assert.deepEqual(ds1, {
+    paused: true,
+    delivery_paused: true,
+    reason: 'upgrade_required',
+    paused_reason: 'upgrade_required',
+    text: 'Handoff updates are paused until the project lead restarts.',
+  });
+
+  // After Stop, both return to null (note src-1 still has a plain-follow pending fact, which v1 lead can handle).
+  await projectDelegation.stopFromUi(hub, thread.id, 'src-1');
+  current = await hub.thread(thread.id);
+  assert.equal(followDelivery.status(hub, current), null);
+  assert.equal(await followDelivery.deliveryStatus(hub, current), null);
+
+  // Re-delegate -> upgrade_required again; then lead becomes v2 -> null.
+  await projectDelegation.delegate(hub, thread.id, 'src-1', { target_finish: 'pr_built' });
+  current = await hub.thread(thread.id);
+  assert.equal(followDelivery.status(hub, current)?.state, 'paused');
+  assert.equal((await followDelivery.deliveryStatus(hub, current))?.reason, 'upgrade_required');
+
+  await hub.withThread(thread.id, async () => {
+    const doc = await hub.thread(thread.id);
+    doc.sessions[0].follow_update_protocol = 2;
+    await saveFixture(hub, doc);
+  });
+  current = await hub.thread(thread.id);
+  assert.equal(followDelivery.status(hub, current), null);
+  assert.equal(await followDelivery.deliveryStatus(hub, current), null);
+});
+
+test('(R1-7) v2 lead on v1 machine reports upgrade_required after schedule, while plain-follow fact from another thread is still delivered', async (t) => {
+  const { hub } = await setupHub(t);
+  const projectDelegation = require('../app/project-delegation.js');
+
+  const srcPlain = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  srcPlain.id = 'src-plain';
+  srcPlain.title = 'Plain thread';
+  srcPlain.cards = [{ id: 'card-plain', kind: 'question', text: 'Plain question', answered: false, created_at: '2026-12-13T00:00:02.000Z' }];
+  await hub.save(srcPlain);
+
+  const thread = await makeProjectLeadThread(hub);
+  await hub.withThread(thread.id, async () => {
+    const doc = await hub.thread(thread.id);
+    doc.sessions[0].follow_update_protocol = 2;
+    doc._project_follows['src-plain'] = {
+      thread_id: 'src-plain',
+      generation: 1,
+      status: 'active',
+      followed_at: '2026-12-13T00:00:00.000Z',
+      updated_at: '2026-12-13T00:00:00.000Z',
+      baseline_seq: 0,
+      observed_through_seq: 1,
+      recent_facts: [],
+      truncated: false,
+    };
+    doc._project_follow_pending['src-plain:1:fact-plain'] = {
+      key: 'src-plain:1:fact-plain',
+      source_thread_id: 'src-plain',
+      generation: 1,
+      fact_id: 'fact-plain',
+      seq: 2,
+      category: 'decision',
+      at: '2026-12-13T00:00:02.000Z',
+      label: 'Plain question needs an answer',
+      card_id: 'card-plain',
+      card_kind: 'question',
+      status: 'pending',
+      retry_count: 0,
+    };
+    await saveFixture(hub, doc);
+  });
+
+  // Delegate src-1 only (removing src-1's plain pending fact so only delegated fact remains on src-1).
+  await hub.withThread(thread.id, async () => {
+    const doc = await hub.thread(thread.id);
+    delete doc._project_follow_pending['src-1:1:fact-1'];
+    await saveFixture(hub, doc);
+  });
+  await projectDelegation.delegate(hub, thread.id, 'src-1', { target_finish: 'pr_built' });
+
+  let machineProtocol = 1;
+  const submittedBodies = [];
+  hub.call = async (_machine, route, _method, body) => {
+    if (route === '/v1/status') return { follow_update_protocol: machineProtocol };
+    if (route.endsWith('/submit')) {
+      submittedBodies.push(body);
+      return {
+        disposition: 'accepted',
+        id: body.id,
+        session_instance: 'inst-1',
+        pane_generation: 7,
+        account: 'acct-1',
+        follow_update: { state: 'consumed', turn_ended: true },
+      };
+    }
+    return {};
+  };
+
+  // Run schedule: plain-follow fact from src-plain is delivered, while delegated src-1 waits on v1 machine.
+  followDelivery.schedule(hub, thread.id);
+  const deadline = Date.now() + 3000;
+  let afterPlain = await hub.thread(thread.id);
+  while (!afterPlain._project_follows['src-plain'].recent_facts.length && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    afterPlain = await hub.thread(thread.id);
+  }
+  await followDelivery.whenIdle(hub);
+
+  assert.equal(submittedBodies.length, 1);
+  assert.equal(Boolean(submittedBodies[0].follow_update_delegated), false);
+
+  // Run schedule again with only the delegated fact pending.
+  await followDelivery.schedule(hub, thread.id);
+  await followDelivery.whenIdle(hub);
+
+  let current = await hub.thread(thread.id);
+  assert.deepEqual(followDelivery.status(hub, current), {
+    state: 'paused',
+    text: 'Handoff updates are paused until the machine service is updated.',
+    resume_chat: false,
+    blocks_send_now: false,
+  });
+  assert.deepEqual(await followDelivery.deliveryStatus(hub, current), {
+    paused: true,
+    delivery_paused: true,
+    reason: 'upgrade_required',
+    paused_reason: 'upgrade_required',
+    text: 'Handoff updates are paused until the machine service is updated.',
+  });
+
+  // After Stop, both return to null.
+  await projectDelegation.stopFromUi(hub, thread.id, 'src-1');
+  current = await hub.thread(thread.id);
+  assert.equal(followDelivery.status(hub, current), null);
+  assert.equal(await followDelivery.deliveryStatus(hub, current), null);
+});
