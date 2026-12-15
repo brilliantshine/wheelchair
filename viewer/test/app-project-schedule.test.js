@@ -9,7 +9,7 @@ const { WORK_PREDICATES } = require('../app/thread-work.js');
 function fixture() {
   let now = Date.parse('2026-12-15T12:00:00Z');
   const records = { lead: { id: 'lead', project_lead: true, machine: 'hub', project: '/p' }, a: { id: 'a', title: 'A', machine: 'hub', project: '/p' }, b: { id: 'b', title: 'B', machine: 'hub', project: '/p' } };
-  const hub = { now: () => now, machines: async () => ({ hub: { name: 'hub' } }), state: { resolveMachine: async (r, name) => r[name] }, withThread: async (_, fn) => fn(), thread: async id => { if (!records[id]) throw Error('missing'); return structuredClone(records[id]); }, save: async doc => { records[doc.id] = structuredClone(doc); } };
+  const hub = { now: () => now, machines: async () => ({ hub: { name: 'hub' } }), state: { resolveMachine: async (r, name) => r[name] }, withThread: async (_, fn) => fn(), thread: async id => { if (!records[id]) throw Error('missing'); return structuredClone(records[id]); }, threadSnapshot: async id => records[id] ? structuredClone(records[id]) : null, save: async doc => { records[doc.id] = structuredClone(doc); } };
   return { hub, records, setNow: value => { now = Date.parse(value); } };
 }
 const base = { title: 'Report', instruction: 'Check', days: [1,2,3,4,5], date: '2026-12-15', time: '09:00', zone: 'America/New_York' };
@@ -107,4 +107,23 @@ test('14. work bucket tracks active next times and unsettled runs', () => {
 test('15. an unopened saved idea can be named', async () => {
   const { hub, records } = fixture(); records.a.sessions = []; records.a.stub = true;
   assert.equal((await s.create(hub, 'lead', { ...base, threads: [target('a')] })).schedule.threads[0].thread_id, 'a');
+});
+
+
+test('F1-F6: edits preserve archived rows, report changed agreements, normalize days and read snapshots', async () => {
+  const { hub, records, setNow } = fixture();
+  await assert.rejects(s.create(hub, 'lead', { ...base, instruction: '  ' }), err(400));
+  let row = (await s.create(hub, 'lead', { ...base, days: [5, 1], threads: [target('a')] })).schedule;
+  assert.deepEqual(row.days, [1, 5]);
+  records.lead._project_delegations = { d: { delegation_id: 'd', thread_id: 'a', status: 'active', schedule_id: row.schedule_id, ...row.threads[0] } };
+  records.a.archived = true;
+  setNow('2026-12-22T15:00:00Z');
+  const due = row.next_at;
+  let result = await s.change(hub, 'lead', row.schedule_id, { revision: row.revision, instruction: 'New wording', days: [5, 1] });
+  assert.equal(result.schedule.next_at, due); assert.deepEqual(result.handoffs, []);
+  assert.equal(result.schedule.threads[0].title, 'A');
+  row = result.schedule;
+  result = await s.change(hub, 'lead', row.schedule_id, { revision: row.revision, threads: [] });
+  assert.deepEqual(result.handoffs.map(x => x.delegation_id), ['d']);
+  assert.equal(s.localLabel('2026-12-16T14:00:00Z', 'America/New_York'), 'Wed, Dec 16, 9:00 AM');
 });
