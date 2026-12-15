@@ -145,6 +145,16 @@ async function projectPolicy(hub, source) {
     }
     if (!value || typeof value !== 'object') return value;
     if (['reach', 'permit'].includes(value.kind)) return { id: value.id, kind: value.kind, text: value.kind === 'reach' ? "a request to talk to another project's lead" : "a request to push to someone else's pull request" };
+    if (value.kind === 'private_secret') {
+      return {
+        id: value.id,
+        kind: 'private_secret',
+        state: value.state ?? value.data?.state ?? null,
+        answered: Boolean(value.answered),
+        label: 'Private credential needed (requires you)',
+      };
+    }
+    if (value.private_secret_notice) return undefined;
     if ((value.thread && containsOutside(value.thread)) || (value.thread_id && containsOutside(value.thread_id)) || (value.to && containsOutside(value.to)) || (value.text && containsOutside(value.text))) return undefined;
     const result = {};
     for (const [name, item] of Object.entries(value)) {
@@ -164,7 +174,7 @@ async function projectPolicy(hub, source) {
     },
     clean,
     cleanChat: (items) => clean(items),
-    waitingText: (n) => n.kind === 'reach' ? "a request to talk to another project's lead" : n.kind === 'permit' ? "a request to push to someone else's pull request" : null,
+    waitingText: (n) => n.kind === 'reach' ? "a request to talk to another project's lead" : n.kind === 'permit' ? "a request to push to someone else's pull request" : n.kind === 'private_secret' ? 'Private credential needed (requires you)' : null,
     start: { project: source.project, machine: source.machine },
     allowed,
   };
@@ -455,16 +465,10 @@ async function runAction(hub, input, source) {
   if (input.action === 'retry-delivery') {
     if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
     await policy.target(input.thread);
-    return admitTarget(hub, source, input, () => hub.withCoordinatedThread(input.thread, async () => {
-      const target = await hub.thread(input.thread);
-      require('./handoff.js').refuseFrozen(hub, target);
-      const token = input.token || require('./delivery-status.js').publicDelivery(hub, target)?.delivery?.retry_token;
-      if (!token) throw appError(409, 'no retryable delivery failure on this thread');
-      const sessions = require('./sessions.js');
-      return () => require('./retry-delivery.js').retryDelivery(hub, input.thread, token, {
-        recoverReady: (...args) => sessions.retryRosterReadiness(hub, ...args),
-        submitHead: (...args) => sessions.retryOrdinaryHead(hub, ...args),
-      });
+    const sessions = require('./sessions.js');
+    return admitTarget(hub, source, input, () => require('./retry-delivery.js').admitRetryDelivery(hub, input.thread, input.token, {
+      recoverReady: (...args) => sessions.retryRosterReadiness(hub, ...args),
+      submitHead: (...args) => sessions.retryOrdinaryHead(hub, ...args),
     }), { releaseBeforeDispatch: true });
   }
   if (['press', 'restart'].includes(input.action)) {
