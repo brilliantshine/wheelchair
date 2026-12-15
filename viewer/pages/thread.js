@@ -1399,7 +1399,7 @@
     const barControls = el('div', 'head-phone-controls');
     if (!wide && !special(t)) barControls.appendChild(filesToggle);
     if (data.gallery) barControls.appendChild(galleryShortcut());
-    if (t.project_lead && !t.project_lead_retired) barControls.appendChild(button('Memory', 'btn small memory-open', () => window.WCProjectMemory.open(id, projectName(t), t.machine)));
+    if (t.project_lead && !t.project_lead_retired) barControls.appendChild(headControl(button('Memory', 'btn small memory-open', () => window.WCProjectMemory.open(id, projectName(t), t.machine)), 'memory-open'));
     if (t.project_lead_retired) {
       window.WCProjectMemory.close();
       block.appendChild(el('div', 'meta', 'Project removed · This conversation is retired'));
