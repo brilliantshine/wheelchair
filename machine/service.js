@@ -8272,7 +8272,7 @@ class MachineService {
         if (url.pathname === '/v1/agent/board' && (agent.project_lead || agent.assistant)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
         if (url.pathname === '/v1/agent/project-lead') {
           const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
-          if (fence.mode === 'read-only' && !['threads', 'thread', 'board', 'follows', 'follow-history', 'delegations', 'memory'].includes(input?.action)) {
+          if (fence.mode === 'read-only' && !['threads', 'thread', 'board', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'].includes(input?.action)) {
             throw Object.assign(new Error('project lead cannot perform state-changing actions during a follow-update turn'), { status: 403 });
           }
           if (fence.mode === 'delegated') {

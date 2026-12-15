@@ -183,3 +183,26 @@ test('session launch shares one deadline across retry and a partial response', a
     await new Promise(resolve => server.close(resolve));
   } finally { server.closeAllConnections(); server.close(); }
 });
+
+test('project lead schedule actions parse bodies, reject bad input, and expose conflicts', async () => {
+  const dir = makeTempSync('wc schedules '), file = path.join(dir, 'schedule.json');
+  const schedule = { title: 'Check', threads: [{ thread_id: 't' }] };
+  fs.writeFileSync(file, JSON.stringify(schedule));
+  const calls = []; let conflict = false;
+  const server = http.createServer(async (req, res) => { let text = ''; for await (const c of req) text += c; calls.push(JSON.parse(text)); res.statusCode = conflict ? 409 : 200; res.end(JSON.stringify(conflict ? { error: 'changed', schedule: { revision: 2 }, handoffs: [{ delegation_id: 'h' }] } : { ok: true })); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const run = args => new Promise((resolve, reject) => { const child = spawn(process.execPath, [cli, 'project-lead', ...args], { env: { ...process.env, WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}`, WHEELCHAIR_SESSION_TOKEN: 'test' } }); let out = ''; child.stdout.on('data', c => out += c); child.on('error', reject); child.on('close', () => resolve(JSON.parse(out))); });
+  try {
+    for (const [args, body] of [
+      [['schedules'], { action: 'schedules' }], [['schedule-quiet'], { action: 'schedule-quiet' }],
+      [['schedule-create', file], { action: 'schedule-create', schedule }], [['schedule-change', 's1', file], { action: 'schedule-change', schedule_id: 's1', schedule }],
+      [['schedule-cancel', 's1'], { action: 'schedule-cancel', schedule_id: 's1', handoffs: [] }], [['schedule-cancel', 's1', '--handoffs', 'h1,h2'], { action: 'schedule-cancel', schedule_id: 's1', handoffs: ['h1', 'h2'] }],
+      [['delegate', 't'], { action: 'delegate', thread: 't' }], [['delegate', 't', '--finish', 'done'], { action: 'delegate', thread: 't', target_finish: 'done' }],
+    ]) { calls.length = 0; assert.deepEqual(await run(args), { ok: true }); assert.deepEqual(calls, [body]); }
+    for (const args of [['schedule-create'], ['schedule-create', path.join(dir, 'missing')], ['schedule-change'], ['schedule-change', 's1'], ['schedule-cancel'], ['schedule-cancel', 's1', '--unknown', 'x'], ['schedules', '--unknown'], ['schedule-quiet', '--unknown']]) {
+      calls.length = 0; assert.ok((await run(args)).error, args.join(' ')); assert.equal(calls.length, 0);
+    }
+    for (const value of ['null', '[]', '123', '"text"', '{']) { fs.writeFileSync(file, value); assert.match((await run(['schedule-create', file])).error, /JSON object/); }
+    conflict = true; assert.deepEqual(await run(['schedule-cancel', 's1']), { ok: false, error: 'changed', schedule: { revision: 2 }, handoffs: [{ delegation_id: 'h' }] });
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
