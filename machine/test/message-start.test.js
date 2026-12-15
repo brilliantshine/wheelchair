@@ -136,7 +136,7 @@ test('Codex submits a freshly pasted designer message wrapped above a warning', 
     const message = { ...input, text: `${first} ${second}` };
     const send = async payload => (await h.api('POST', `${prefix}/submit`, payload)).body;
     h.setPane(`› ${first}\n  ${second}\n\n${footer}\n${warning}\n`);
-    assert.equal((await send(message)).reason, 'not_ready');
+    assert.equal((await send(message)).reason, 'draft_not_empty');
     assert.equal(enters(h), 0);
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n${warning}\n`);
     const mismatched = await send({ ...message, chain_id: 'other', attempt_id: 'other', text: `${first} Different text.` });
@@ -406,7 +406,7 @@ test('Codex does not paste over a blank first composer row with text below it', 
   const h = await fixture({ cli: 'codex', emptyPane: occupied, pastedPane: `› hello\n\n${footer}\n` });
   try {
     const { body } = await h.api('POST', `${prefix}/submit`, input);
-    assert.equal(body.reason, 'not_ready');
+    assert.equal(body.reason, 'draft_not_empty');
     assert.equal(enters(h), 0);
     assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
     assert.equal(h.service.pane(), occupied);
@@ -414,7 +414,7 @@ test('Codex does not paste over a blank first composer row with text below it', 
     const occupiedBelowPlaceholder = await h.api('POST', `${prefix}/submit`, {
       ...input, chain_id: 'occupied-placeholder', attempt_id: 'occupied-placeholder',
     });
-    assert.equal(occupiedBelowPlaceholder.body.reason, 'not_ready');
+    assert.equal(occupiedBelowPlaceholder.body.reason, 'draft_not_empty');
     assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
     h.setPane('› \n  Ask Codex to do anything\n');
     const emptyPlaceholder = await h.api('POST', `${prefix}/submit`, {

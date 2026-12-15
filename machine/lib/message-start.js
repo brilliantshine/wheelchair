@@ -171,7 +171,12 @@ function createMessageStart(deps) {
         sleep: deps.sleep,
       });
       if (settledError) return { ok: false, reason: settledError };
-      if (!res.ok) return { ok: false, reason: 'not_ready', detail: res.detail };
+      if (!res.ok) {
+        if (res.detail === 'not_empty' && !res.observation?.working) {
+          return { ok: false, reason: 'draft_not_empty', detail: res.detail };
+        }
+        return { ok: false, reason: 'not_ready', detail: res.detail };
+      }
       return { ok: true, norm: res.observation, continuityNow: lastContinuity };
     }
     if (mode === 'landed') {

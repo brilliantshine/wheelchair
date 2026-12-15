@@ -560,3 +560,33 @@ test('16. Retry mid-submit typing_paused error -> held_takeover (never screen_un
     assert.equal(started.body.state, 'started');
   } finally { await h.close(); }
 });
+
+test('17. Idle non-empty user draft before paste returns draft_not_empty (no_keys), while busy pane returns not_ready', async () => {
+  const h = await fixture();
+  try {
+    h.setPane('auto mode on\n❯ user draft here\n');
+    const draft = await h.api('POST', `${prefix}/submit`, {
+      ...baseInput,
+      chain_id: 'draft-1',
+      attempt_id: 'draft-1',
+    });
+    assert.equal(draft.status, 200, JSON.stringify(draft.body));
+    assert.equal(draft.body.state, 'blocked');
+    assert.equal(draft.body.reason, 'draft_not_empty');
+    assert.equal(draft.body.no_keys, true);
+    assert.equal(pastes(h), 0);
+    assert.equal(enters(h), 0);
+
+    h.setPane('auto mode on\n* Thinking… (esc to interrupt)\n❯ user draft here\n');
+    const busy = await h.api('POST', `${prefix}/submit`, {
+      ...baseInput,
+      chain_id: 'busy-1',
+      attempt_id: 'busy-1',
+    });
+    assert.equal(busy.body.state, 'blocked');
+    assert.equal(busy.body.reason, 'not_ready');
+    assert.equal(busy.body.no_keys, true);
+    assert.equal(pastes(h), 0);
+    assert.equal(enters(h), 0);
+  } finally { await h.close(); }
+});
