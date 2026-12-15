@@ -1,6 +1,6 @@
 ---
 slug: project-lead-hand-thread
-status: verifying
+status: done
 created: 2026-12-14
 ---
 
