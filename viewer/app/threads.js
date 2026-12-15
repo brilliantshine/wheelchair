@@ -127,8 +127,14 @@ async function createThread(hub, input) {
     if (title) thread.title = title;
   }
   await require('./settings.js').withProject(hub, thread.machine, thread.project, async () => {
-    await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
-    await hub.save(thread);
+    await require('./settings.js').withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
+      if (!thread.assistant && !thread.project_lead) {
+        thread.sourceGeneration = (await require('./project-lead.js').currentGeneration(hub, thread)).generation;
+        thread.created_at = new Date().toISOString();
+      }
+      await hub.save(thread);
+    });
     if (explicitGroup) await boards.setThreadBoard(hub, thread, { lane: input._initial_lane || (isStub ? 'backlog' : 'active'), group: resolvedGroup?.id || null, group_explicit: true });
     else if (input._initial_lane) await boards.setThreadLane(hub, thread, input._initial_lane);
     await hub.state.addProject(thread.project);
@@ -211,7 +217,12 @@ async function createStub(hub, parent, card, reservation = null) {
           return;
         }
       }
-      await hub.save(child);
+      await require('./settings.js').withProjectDispatch(hub, child.machine, child.project, async () => {
+        await require('./settings.js').projectAdmission(hub, child.machine, child.project);
+        child.sourceGeneration = (await require('./project-lead.js').currentGeneration(hub, child)).generation;
+        child.created_at = new Date().toISOString();
+        await hub.save(child);
+      });
     });
     if (reservation) return;
     if (resolvedGroup) await boards.setThreadBoard(hub, child, { lane: 'up_next', group: resolvedGroup.id, group_explicit: false, ifAuto: true });
@@ -453,26 +464,70 @@ function mergeQueuesByHead(queues) {
   return merged;
 }
 
-function filterLeadQueueItems(thread, raw) {
+function filterLeadQueueItems(thread, raw, { followUpdateRecovery = false } = {}) {
   // An old lead's continuation is not carried over: the guarded path decides again for the new one.
   const followThrough = require('./follow-through.js');
+  const excludedSources = ['context', 'initialize', followThrough.SOURCE];
+  if (followUpdateRecovery) excludedSources.push('follow_update');
   const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
-    || (!require('./planning.js').unsentNotice(message) && message.restart_context !== true && !['context', 'initialize', followThrough.SOURCE].includes(message.source)
-      && (!special(thread) || (message.source !== 'card' && message.auto_group !== true))));
+    || (!require('./planning.js').unsentNotice(message) && message.restart_context !== true && !excludedSources.includes(message.source)
+      && (!special(thread) || (message.auto_group !== true && (followUpdateRecovery || message.source !== 'card')))));
   for (const message of kept) if (followThrough.unsentFirst(thread, message)) message.follow.carried = true;
   return kept;
 }
 
-function endedLeadQueueItems(thread, session) {
-  const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
-  return filterLeadQueueItems(thread, thread.lead_succession?.length
-    ? raw.filter(entry => !require('./lead-input.js').shouldPreserveOnEndedLead(entry, session)) : raw);
+function attachCardDecisionProvenance(thread, entry) {
+  if (!entry || entry.source !== 'card' || typeof entry.text !== 'string') return entry;
+  const match = /^\[card ([^\]]+)\]\s*(.*)$/s.exec(entry.text);
+  if (!match) return entry;
+  const card = (thread.cards || []).find((c) => c.id === match[1]);
+  if (!card || !['question', 'needs'].includes(card.kind)) return entry;
+  const { FOLLOW_MARKER, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
+  const pub = require('./follow-through-publication.js');
+  const question = card.question || card.body || card.text || card.title || '';
+  const choices = Array.isArray(card.options)
+    ? card.options.map((o) => (typeof o === 'string' ? o : o.label || o.id || String(o)))
+    : Array.isArray(card.actions)
+      ? card.actions.map((a) => (typeof a === 'string' ? a : a.label || a.action || String(a)))
+      : undefined;
+  const provenance = {
+    card_id: card.id,
+    kind: card.kind,
+    ...(question ? { question } : {}),
+    ...(card.title && card.title !== question ? { title: card.title } : {}),
+    ...(choices?.length ? { choices } : {}),
+    action: card.answered_action || (card.dismissed ? 'dismissed' : null),
+    answer: card.answered_value ?? (card.dismissed ? 'dismissed' : match[2] || null),
+  };
+  const { trailer } = splitFollowTrailer(entry.text);
+  if (trailer) {
+    if (trailer.includes('decision:')) return entry;
+    const prevShow = thread.follow_publication?.[followHash(trailer)] || 'chat';
+    const nextText = pub.recordTrailer(thread, `${entry.text}\ndecision: ${JSON.stringify(provenance)}`, prevShow);
+    return { ...entry, text: nextText };
+  }
+  const safeRef = `card-${String(card.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+  const nextText = pub.appendTrailer(thread, entry.text, {
+    show: 'chat',
+    ref: safeRef,
+    body: `decision: ${JSON.stringify(provenance)}`,
+  });
+  return nextText !== entry.text && nextText.includes(FOLLOW_MARKER) ? { ...entry, text: nextText } : entry;
 }
 
-function clearMigratedLeadQueue(thread, session, { preserveUntracked = false } = {}) {
+function endedLeadQueueItems(thread, session, { followUpdateRecovery = false } = {}) {
+  const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
+  const unresolvedFiltered = (thread.lead_succession?.length || followUpdateRecovery)
+    ? raw.filter((entry) => !require('./lead-input.js').shouldPreserveOnEndedLead(entry, session))
+    : raw;
+  const filtered = filterLeadQueueItems(thread, unresolvedFiltered, { followUpdateRecovery });
+  return followUpdateRecovery ? filtered.map((entry) => attachCardDecisionProvenance(thread, entry)) : filtered;
+}
+
+function clearMigratedLeadQueue(thread, session, { preserveUntracked = false, followUpdateRecovery = false } = {}) {
   const raw = (session.queue?.length ? session.queue : thread.queues?.[session.name]) || [];
   const { shouldPreserveOnEndedLead } = require('./lead-input.js');
-  session.queue = raw.filter((entry) => (preserveUntracked || thread.lead_succession?.length || entry._lead_input)
+  session.queue = raw.filter((entry) => (preserveUntracked || followUpdateRecovery || thread.lead_succession?.length || entry._lead_input)
     && shouldPreserveOnEndedLead(entry, session));
   if (session.queue.length) thread.queues[session.name] = session.queue;
   else delete thread.queues[session.name];
@@ -483,17 +538,18 @@ function recordRestartLead(thread, lead) {
   thread.active_lead = lead.name;
 }
 
-function migrateEndedLeadQueues(hub, thread, targetLead, by = null, { contextEntry: includeContext = true } = {}) {
+function migrateEndedLeadQueues(hub, thread, targetLead, by = null, { contextEntry: includeContext = true, followUpdateRecovery = false } = {}) {
   const { hasInheritedPermissionHold, shouldPreserveOnEndedLead } = require('./lead-input.js');
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
     && !session.live && session.name !== targetLead.name && !hasInheritedPermissionHold(thread, session));
   const endedLeadNames = new Set(endedLeads.map((session) => session.name));
-  const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !(entry._lead_input && shouldPreserveOnEndedLead(entry, session))));
+  const endedQueues = endedLeads.map((session) => endedLeadQueueItems(thread, session, { followUpdateRecovery })
+    .filter((entry) => !(followUpdateRecovery ? shouldPreserveOnEndedLead(entry, session) : (entry._lead_input && shouldPreserveOnEndedLead(entry, session)))));
   // Unfinished requests move to the replacement with their budgets, behind what the user queued.
   require('./follow-through.js').transfer(thread, targetLead.name);
   thread.queues ||= {};
   for (const session of endedLeads) {
-    clearMigratedLeadQueue(thread, session);
+    clearMigratedLeadQueue(thread, session, { followUpdateRecovery });
   }
   for (const card of thread.cards) {
     if (
@@ -507,12 +563,17 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null, { contextEnt
   }
   targetLead.queue ||= [];
   const followThrough = require('./follow-through.js');
-  const existingWithoutContext = targetLead.queue.filter((entry) => followThrough.unsentFirst(thread, entry) || (entry.restart_context !== true && entry.source !== 'context'));
+  const existingWithoutContext = targetLead.queue
+    .filter((entry) => followThrough.unsentFirst(thread, entry)
+      || (entry.restart_context !== true && entry.source !== 'context' && (!followUpdateRecovery || entry.source !== 'follow_update')))
+    .map((entry) => (followUpdateRecovery ? attachCardDecisionProvenance(thread, entry) : entry));
   const allQueued = followThrough.firstLast(thread, mergeQueuesByHead([...endedQueues, existingWithoutContext]));
-  const context = buildRestartContext(thread, by, allQueued);
-  const contextEntry = { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() };
+  const context = includeContext ? buildRestartContext(thread, by, allQueued) : null;
+  const contextEntry = includeContext
+    ? { id: crypto.randomUUID(), text: context, source: 'context', ...(isFirstImport(thread) ? {} : { restart_context: true }), at: new Date().toISOString() }
+    : null;
   require('./planning.js').inherit(targetLead, endedQueues.flat());
-  targetLead.queue = includeContext ? [contextEntry, ...allQueued] : allQueued;
+  targetLead.queue = contextEntry ? [contextEntry, ...allQueued] : allQueued;
   thread.queues[targetLead.name] = targetLead.queue;
   return { context, queued: allQueued };
 }
@@ -578,9 +639,14 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
 
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
+  if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
   const liveRestart = require('./live-restart.js');
   const succession = require('./succession.js');
   if (liveRestart.isPending(thread) || succession.gatedPending(thread)) throw appError(409, 'A lead restart is already in progress');
+  const followRecovery = require('./project-follow-recovery.js');
+  if (followRecovery.hasPendingRecovery(thread) || (options.followUpdateRecovery !== true && followRecovery.hasActiveRecovery(hub, thread))) {
+    throw appError(409, 'A follow-update recovery restart is already in progress');
+  }
   if (require('./succession.js').pending(thread)) throw appError(409, 'Lead succession is settling');
   if (thread.sessions.some(session => session.role === 'lead' && session.live && session.switching)) throw appError(409, 'A lead account switch is in progress');
   if (!thread.assistant) await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
@@ -675,17 +741,19 @@ async function restartLead(hub, id, by, options = {}) {
   });
   recordRestartLead(thread, lead);
   liveRestart.settleReplacedPermissionHolds(thread, lead);
+  const isFollowUpdateRecovery = options.followUpdateRecovery === true && Boolean(thread.project_lead);
   const endedLeads = thread.sessions.filter((session) => session.role === 'lead'
     && !session.live && !leadInput.hasInheritedPermissionHold(thread, session));
   // Move, not copy: each ended lead's waiting messages go to the new lead once, and an older
   // restart's context note is dropped because the fresh one below replaces it.
-  const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session).filter((entry) => !(entry._lead_input && leadInput.shouldPreserveOnEndedLead(entry, session))))));
+  const queued = require('./follow-through.js').firstLast(thread, mergeQueuesByHead(endedLeads.map((session) => endedLeadQueueItems(thread, session, { followUpdateRecovery: isFollowUpdateRecovery })
+    .filter((entry) => !(isFollowUpdateRecovery ? leadInput.shouldPreserveOnEndedLead(entry, session) : (entry._lead_input && leadInput.shouldPreserveOnEndedLead(entry, session)))))));
   require('./follow-through.js').transfer(thread, lead.name);
   for (const session of endedLeads) {
-    clearMigratedLeadQueue(thread, session);
+    clearMigratedLeadQueue(thread, session, { followUpdateRecovery: isFollowUpdateRecovery });
   }
   const activeSignInCardId = lead.status === 'waiting' ? lead.sign_in_request?.card_id : null;
-  if (special(thread) && !(options.silent === true && thread.project_lead)) for (const card of thread.cards) {
+  if (special(thread) && !(options.silent === true && thread.project_lead) && !isFollowUpdateRecovery) for (const card of thread.cards) {
     if (card.id === activeSignInCardId) continue;
     if (thread.sessions.some((session) => session.needs_card === card.id && leadInput.hasInheritedPermissionHold(thread, session))) continue;
     if (['question', 'needs'].includes(card.kind) && !card.answered && !card.retracted_at && !card.replaced) require('./cards.js').retractCard(card, 'app', thread.project_lead ? 'The project lead restarted' : 'The assistant restarted');
@@ -697,7 +765,9 @@ async function restartLead(hub, id, by, options = {}) {
   require('./planning.js').inherit(lead, queued);
   lead.queue.push(...queued);
   thread.queues[lead.name] = lead.queue;
-  if (options.silent === true && thread.project_lead && !queued.some((message) => message.source === 'user')) {
+  if (isFollowUpdateRecovery) {
+    await hub.save(thread);
+  } else if (options.silent === true && thread.project_lead && !queued.some((message) => message.source === 'user')) {
     lead.silent_wake = true;
     await hub.save(thread);
   } else await hub.enqueue(thread, lead.name, context, 'context', true, { restartContext: true });
@@ -978,13 +1048,22 @@ function requireLiveLead(thread, lead) {
   throw appError(409, 'no live lead');
 }
 
+function recoveryHoldTarget(thread) {
+  const followRecovery = require('./project-follow-recovery.js');
+  const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
+  const lead = recoveryHold
+    ? requireLiveLead(thread, followRecovery.heldQueueTarget(thread))
+    : requireLiveLead(thread, currentLiveLead(thread));
+  return { recoveryHold, lead };
+}
+
 // state then moves only through applySudoState, which tells the lead.
 async function pressSudo(hub, thread, card, input) {
   if (!['talk', 'decline'].includes(input.action)) throw appError(400, 'unknown card press');
   if (card.state !== 'waiting') throw appError(409, 'this sudo request is no longer waiting');
   if (input.action === 'talk') {
-    const lead = requireLiveLead(thread, currentLiveLead(thread));
-    await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: sudo request`, 'card');
+    const { recoveryHold, lead } = recoveryHoldTarget(thread);
+    await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: sudo request`, 'card', false, recoveryHold ? { deliver: false } : {});
     return { queued: true, text: 'talk about: sudo request' };
   }
   const failure = () => appError(502, `Couldn't reach ${thread.machine} to decline. Try again.`);
@@ -1026,8 +1105,8 @@ async function pressCommand(hub, thread, card, input) {
   if (!['waiting', 'starting'].includes(card.state)) throw appError(409, 'this command is no longer waiting');
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
   if (input.action === 'talk') {
-    const lead = requireLiveLead(thread, currentLiveLead(thread));
-    await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: command request`, 'card');
+    const { recoveryHold, lead } = recoveryHoldTarget(thread);
+    await hub.enqueue(thread, lead.name, `[card ${card.id}] talk about: command request`, 'card', false, recoveryHold ? { deliver: false } : {});
     return { queued: true, text: 'talk about: command request' };
   }
   const { applyCommandState, validCommandStatus } = require('./cards.js');
@@ -1125,9 +1204,8 @@ async function press(hub, id, cardId, input, by) {
       if (['supplied', 'expired', 'cancelled', 'unconfirmed', 'refused'].includes(state)) {
         throw appError(409, `this private secret request is already ${state}`);
       }
-      const lead = currentLiveLead(thread);
-      if (!lead) throw appError(409, 'no live lead');
-      await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] talk about: private secret request`, 'card');
+      const { recoveryHold, lead } = recoveryHoldTarget(thread);
+      await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] talk about: private secret request`, 'card', false, recoveryHold ? { deliver: false } : {});
       return { queued: true, text: 'talk about: private secret request' };
     }
     if (input.action !== 'decline') throw appError(400, 'a private_secret card takes decline or talk');
@@ -1141,7 +1219,7 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'reach') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = requireLiveLead(thread, currentLiveLead(thread));
+    const { recoveryHold, lead } = recoveryHoldTarget(thread);
     let text = `picked: ${input.value}`;
     if (input.value === 'allow') {
       const peers = require('./peers.js');
@@ -1158,13 +1236,13 @@ async function press(hub, id, cardId, input, by) {
     card.answered_action = 'picked';
     card.answered_value = input.value;
     thread.user_at = new Date().toISOString();
-    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card');
+    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, recoveryHold ? { deliver: false } : {});
     return { queued: true, text };
   }
   if (card.kind === 'permit') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = requireLiveLead(thread, currentLiveLead(thread));
+    const { recoveryHold, lead } = recoveryHoldTarget(thread);
     let text = `picked: ${input.value}`;
     if (input.value === 'allow') {
       const { others, multiMachines } = await require('./cards.js').permitContext(hub, thread);
@@ -1179,7 +1257,7 @@ async function press(hub, id, cardId, input, by) {
     card.answered_action = 'picked';
     card.answered_value = input.value;
     thread.user_at = new Date().toISOString();
-    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card');
+    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, recoveryHold ? { deliver: false } : {});
     return { queued: true, text };
   }
   // A press is the user acting in the thread, so it moves the thread up the list like a message.
@@ -1199,14 +1277,17 @@ async function press(hub, id, cardId, input, by) {
     const checkDone = thread.cards.slice(0, checkIndex).findLast(item => item.kind === 'done' && !item.retracted_at && !item.replaced);
     if (checkDone?.head !== card.head || !require('./follow-through-consent.js').sameCheckCompletion(thread, checkDone)) throw appError(422, 'a newer version was finished since');
     if (card.answered) throw appError(422, 'card is already answered');
-    const lead = requireLiveLead(thread, currentLiveLead(thread));
+    const { recoveryHold, lead } = recoveryHoldTarget(thread);
     card.answered = true;
     card.answered_at = new Date().toISOString();
     attribute();
     card.answered_action = input.action;
     card.answered_value = input.value ?? null;
     const text = input.action === 'fix' ? 'fix what the check found' : 'leave it';
-    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, input.action === 'fix' ? { followThrough: { card_id: card.id, choice: 'fix', check_done: checkDone.id } } : {});
+    await hub.enqueue(thread, lead.name, `${prefix}[card ${card.id}] ${text}`, 'card', false, {
+      ...(recoveryHold ? { deliver: false } : {}),
+      ...(input.action === 'fix' ? { followThrough: { card_id: card.id, choice: 'fix', check_done: checkDone.id } } : {}),
+    });
     return { queued: true, text };
   }
   if (input.action === 'removed') {
@@ -1264,7 +1345,7 @@ async function press(hub, id, cardId, input, by) {
       throw appError(400, 'start thread requires a row on a visible done card');
     }
   }
-  const lead = requireLiveLead(thread, currentLiveLead(thread));
+  const { recoveryHold, lead } = recoveryHoldTarget(thread);
   if (input.action === 'start-thread') {
     thread._done_row_presses ||= [];
     if (!thread._done_row_presses.some(item => item.card === card.id && item.text === input.value)) {
@@ -1315,14 +1396,15 @@ async function press(hub, id, cardId, input, by) {
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
   const notice = `${prefix}[card ${card.id}] ${suffixes[input.action]}`;
+  const enqueueOpts = recoveryHold ? { deliver: false } : {};
   if (card.review_stub && input.action === 'answered') {
-    await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: (message) => { card._review_answer = { option: card.review_stub.option, notification: message.id }; } });
+    await hub.enqueue(thread, lead.name, notice, 'card', false, { ...enqueueOpts, followThrough: { card_id: card.id, choice: input.value }, onEnqueued: (message) => { card._review_answer = { option: card.review_stub.option, notification: message.id }; } });
   } else if (card.review_stub && input.action === 'picked') {
     const option = card.options.find(item => item.label === input.value);
     if (!option) throw appError(400, 'that is not one of the card options');
-    await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: (message) => { card._review_press = { option: option.id, notification: message.id }; } });
-  } else if (saveConsent) await hub.enqueue(thread, lead.name, notice, 'card', false, { followThrough: { card_id: card.id, choice: input.value }, onEnqueued: saveConsent });
-  else await hub.enqueue(thread, lead.name, notice, 'card');
+    await hub.enqueue(thread, lead.name, notice, 'card', false, { ...enqueueOpts, followThrough: { card_id: card.id, choice: input.value }, onEnqueued: (message) => { card._review_press = { option: option.id, notification: message.id }; } });
+  } else if (saveConsent) await hub.enqueue(thread, lead.name, notice, 'card', false, { ...enqueueOpts, followThrough: { card_id: card.id, choice: input.value }, onEnqueued: saveConsent });
+  else await hub.enqueue(thread, lead.name, notice, 'card', false, enqueueOpts);
   if (card.kind === 'question' && card.roadmap_rev !== undefined && thread.package) await require('./packages.js').recompute(hub, thread);
   return { queued: true, text: suffixes[input.action] };
 }
@@ -1346,8 +1428,10 @@ async function dismiss(hub, id, cardId) {
   thread.user_at = new Date().toISOString();
   await hub.save(thread);
   // A dismissal is the user's answer, like a press: the live lead hears it so it stops waiting.
-  const lead = currentLiveLead(thread);
-  if (lead) await hub.enqueue(thread, lead.name, `[card ${cardId}] dismissed`, 'card');
+  const followRecovery = require('./project-follow-recovery.js');
+  const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
+  const lead = recoveryHold ? followRecovery.heldQueueTarget(thread) : currentLiveLead(thread);
+  if (lead) await hub.enqueue(thread, lead.name, `[card ${cardId}] dismissed`, 'card', false, recoveryHold ? { deliver: false } : {});
   return { ok: true };
 }
 
@@ -1563,6 +1647,8 @@ module.exports = {
   press,
   publicSession,
   restartLead,
+  recordRestartLead,
+  resolveStoppedRestartQuotaPool,
   buildRestartContext,
   restartContextState,
   filterLeadQueueItems,

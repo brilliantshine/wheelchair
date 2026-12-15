@@ -68,6 +68,7 @@ async function authenticateExtendedSource(hub, threads, input, machine) {
   const settingsValue = await settings.load(hub);
   if (hub.removingProjects?.has(settings.projectKey(canonical, source.project))) throw appError(409, 'This project is being removed');
   if (settings.isDisconnected(settingsValue, canonical, source.project)) throw appError(409, 'this project is disconnected');
+  await projectLead.checkCurrent(hub, source);
   return { source, registry, canonical };
 }
 
@@ -117,10 +118,20 @@ async function dispatch(hub, input, machine, deps = {}) {
     });
   }
   const source = threads.find((thread) => thread.project_lead &&
-    thread.sessions.filter((s) => s.role === 'lead' && s.live).at(-1)?.name === input.calling_session);
+    (thread.sessions || []).some(s => s.role === 'lead' && s.live && s.name === input.calling_session));
   if (source && await projectLead.deleted(hub, source.project)) throw appError(422, 'this multi-repo project was deleted');
   if (!await projectLead.isOn(hub)) throw appError(403, 'project leads are off');
   if (!source) throw appError(403, 'only a project lead may do that');
+  const memory = require('./project-lead-memory.js');
+  if (memory.isMemoryAction(input.action)) return memory.agent(hub, source.id, input, machine);
+  return require('./project-lead-fence.js').withActionFence(hub, source.machine, source.project, async () => {
+    const current = await hub.withThread(source.id, () => memory.admittedAgent(hub, source.id, input.calling_session, machine));
+    return runAction(hub, input, current.thread);
+  });
+}
+
+async function projectPolicy(hub, source) {
+  const threads = await hub.allThreads();
   const registry = await hub.machines();
   const key = await projectLead.identity(hub, registry, source.machine, source.project);
   const allowed = new Set();
@@ -215,7 +226,7 @@ async function dispatch(hub, input, machine, deps = {}) {
     }
     return result;
   }
-  const policy = {
+  return {
     source,
     attribution: 'project-lead',
     include: (thread) => allowed.has(thread.id),
@@ -226,9 +237,60 @@ async function dispatch(hub, input, machine, deps = {}) {
     cleanChat: (items) => clean(items),
     waitingText: (n) => n.kind === 'reach' ? "a request to talk to another project's lead" : n.kind === 'permit' ? "a request to push to someone else's pull request" : null,
     start: { project: source.project, machine: source.machine },
-
+    allowed,
   };
-  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+}
+
+async function runAction(hub, input, source) {
+  const policy = await projectPolicy(hub, source);
+  const { allowed, clean } = policy;
+  const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'follows', 'follow-history', 'board']);
+  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!READ_ONLY_ACTIONS.has(input.action)) {
+    const projectFollow = require('./project-follow.js');
+    const current = await hub.threadSnapshot(source.id);
+    if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
+      throw appError(403, 'only a project lead may do that');
+    }
+    if (projectFollow.isBoundUpdateSession(current, input.calling_session)) {
+      throw appError(403, 'follow update turns are read-only');
+    }
+  }
+  if (['follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) {
+    const projectFollow = require('./project-follow.js');
+    if (input.action === 'follows') {
+      const listed = await projectFollow.list(hub, source);
+      const follows = await Promise.all(listed.follows.map(async (f) => ({ ...f, title: (await clean(f.title)) ?? '[redacted]' })));
+      return {
+        ok: true,
+        follows,
+        ...(listed.delivery_paused ? { delivery_paused: true, paused_reason: listed.paused_reason } : {}),
+      };
+    }
+    if (input.action === 'follow-history') {
+      if (input.thread !== undefined) {
+        if (typeof input.thread !== 'string' || !input.thread.trim()) throw appError(400, 'thread is required');
+        await policy.target(input.thread);
+      }
+      const hist = await projectFollow.followHistory(hub, source, { thread: input.thread });
+      const follows = await Promise.all(hist.follows.map(async (entry) => ({
+        ...entry,
+        title: (await clean(entry.title)) ?? '[redacted]',
+        facts: await Promise.all(entry.facts.map(async (f) => ({ ...f, label: (await clean(f.label)) ?? '[redacted]' }))),
+      })));
+      return { ok: true, follows };
+    }
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    const opOptions = {
+      operation_id: input.operation_id ?? input.operation,
+      expected_generation: input.expected_generation ?? input.generation,
+    };
+    if (input.action === 'follow') {
+      return projectFollow.follow(hub, source.id, input.thread, opOptions);
+    }
+    return projectFollow.unfollow(hub, source.id, input.thread, opOptions);
+  }
   if (['board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) {
     const boards = require('./boards.js');
     const scope = { machine: source.machine, project: source.project };
@@ -281,4 +343,4 @@ async function runPolicy(hub, input, policy) {
   };
   return require('./assistant-actions.js').run(hub, input, policy);
 }
-module.exports = { dispatch, runPolicy };
+module.exports = { dispatch, projectPolicy, runPolicy };

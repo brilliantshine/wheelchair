@@ -1,0 +1,11 @@
+# Remediation 5
+
+Checked commit `2442c302f71808d1a626d73daee8651296d1f22c`. Runtime and visual verification passed. This source citation finding is mandatory under the repository editing conventions.
+
+## Verifier gap
+
+GAP: repo law CONTRIBUTING.md:43 — The queue change shifted `sessions.js` source references in the guide. The project-lead recovery answer still cites `sessions.js:4535`, which now sets `changed = true`. The exit notification it cited moved to line 4536. Several thread and project-tool references shifted as well. — [Guide citation](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-20356466d8cb-verifier-9/docs/guide/assistant-and-project-lead.md:123) · [Current source](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-20356466d8cb-verifier-9/viewer/app/sessions.js:4536)
+
+## T19
+
+Plan project-lead-thread-updates, task T19, Lead wc-20356466d8cb-lead. Repair source citations shifted by this build, keeping the guide text and index behavior intact. The round-five verifiers passed the runtime and browser checks. The mandatory repo law in CONTRIBUTING.md line 43 requires every moved guide reference to point to the intended source. Audit all Source lines in docs/guide against the original comparison commit 16bca475165285b189c210b9c828c1637c15b5fe and the pre-T16 candidate d1a2718a2dae580079278d91636b9ce319b49963, and manually inspect guide references authored by this feature including the Recovery answer and Following section. Scratch read-only locator /tmp/wc-20356466d8cb-build/guide-source-moves.py lists potential moves. The two scratch findings files guide-source-moves.txt and guide-t16-moves.txt give 21 original citation occurrences and 13 items shifted by T16. Source diffs, not an arbitrary offsets rule, establish the intended locations. Use a whole-guide link and range check and validate source contents against the specific claim, preserving valid refs and avoiding unrelated pre-existing adjustments. Own only docs/guide and docs/plans/project-lead-thread-updates/reports/T19.md. The repo has no doc test suite, so show evidence of the source/link checks. If the same gate fails twice, stop and report. Return a result listing any unsupplied decisions and affected files, or 'none'.

@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "title": "Should followed updates show in project-lead chat?",
+  "source": "plan-proposal",
+  "source_detail": "PLAN.md, question about updates in project-lead chat",
+  "explanation": "The project lead receives the update in both options. The choice is whether the app also adds a short line to your chat, and the picture leaves out how updates survive a restart.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "event",
+      "label": "A followed thread has a question, blocker, or completion",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "lead",
+      "label": "The project lead receives the update",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "quiet",
+      "label": "Chat stays focused on your conversation",
+      "kind": "note",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "shown",
+      "label": "The app adds a short update to chat",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "event-lead",
+      "from": "event",
+      "to": "lead",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "lead-quiet",
+      "from": "lead",
+      "to": "quiet",
+      "label": "Keep chat quiet",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "lead-shown",
+      "from": "lead",
+      "to": "shown",
+      "label": "Show updates in chat",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

@@ -9,7 +9,7 @@ const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.
 
 const connectors = require('../../connectors');
 const { mergeDurableSentItems, sentInputs, bindingCompatibleWithSession, fileDeliveryAdapter } = require('./chat-sent.js');
-const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, matchTranscriptRecord } = require('../../connectors/hub-common');
+const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, matchTranscriptRecord, memoryCall } = require('../../connectors/hub-common');
 const followThrough = require('./follow-through-publication.js');
 
 function transcriptItems(cli, raw, thread, sessionName) {
@@ -51,6 +51,7 @@ const ENDED_REVALIDATE_MS = 30_000;
 const EMPTY_HASH = createHash('sha256').update('').digest('hex');
 const publishedReads = new WeakMap();
 const parsedPublication = new WeakMap();
+const parsedFollowUpdates = new WeakMap();
 let readSequence = 0;
 const sessionRows = new WeakMap();
 
@@ -74,19 +75,32 @@ function compatibleParse(entry, parsedKey, thread) {
   for (const [hash, show] of parsedPublication.get(entry) || []) {
     if (thread.follow_publication?.[hash] !== show) return false;
   }
+  for (const [submitId, expected] of parsedFollowUpdates.get(entry) || []) {
+    if ((thread._follow_update_publications?.[submitId] ?? null) !== expected) return false;
+  }
   return true;
 }
 
-function trackPublication(thread, publication) {
-  return { ...thread, collectPublication(hash, show) { publication.set(hash, show); } };
+function trackPublication(thread, publication, followUpdates) {
+  return {
+    ...thread,
+    collectPublication(hash, show) { publication.set(hash, show); },
+    ...(followUpdates ? { collectFollowUpdate(submitId, hash) { followUpdates.set(submitId, hash); } } : {}),
+  };
 }
 
 // A trailer can reach the transcript after `thread` was read. Its visibility is saved before the
 // submit, so a transcript carrying one is parsed against the newest saved record.
 async function publicationView(hub, thread, raw, checkPrior = false) {
-  if ((!checkPrior && !raw.includes('[wc:follow-through]')) || typeof hub.readSnapshot !== 'function') return thread;
+  const hasMarker = raw.includes('[wc:follow-through]') || raw.includes('[wc:follow-update ');
+  if ((!checkPrior && !hasMarker) || typeof hub.readSnapshot !== 'function') return thread;
   const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
-  return latest?.follow_publication ? { ...thread, follow_publication: latest.follow_publication } : thread;
+  if (!latest) return thread;
+  const next = { ...thread };
+  let changed = false;
+  if (latest.follow_publication) { next.follow_publication = latest.follow_publication; changed = true; }
+  if (latest._follow_update_publications) { next._follow_update_publications = latest._follow_update_publications; changed = true; }
+  return changed ? next : thread;
 }
 
 async function parseCurrent(hub, thread, session, raw) {
@@ -263,7 +277,7 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
     if (typeof result?.data === 'string' && tailSeed && result.start !== 0) {
       const valid = result.start === tailSeed.end && result.gen === tailSeed.gen &&
         result.end === result.start + Buffer.byteLength(result.data) && (!result.data || result.data.endsWith('\n'));
-      const view = valid ? await publicationView(hub, thread, result.data, Boolean(parsedPublication.get(tailSeed)?.size)) : thread;
+      const view = valid ? await publicationView(hub, thread, result.data, Boolean(parsedPublication.get(tailSeed)?.size || parsedFollowUpdates.get(tailSeed)?.size)) : thread;
       const current = store.get(key);
       // A visibility change can affect previously rendered turns. Reparse from the start in that case.
       if (valid && current?.state && current.gen === result.gen && compatibleParse(current, parsedKey, view) && current.end >= result.start) {
@@ -272,9 +286,11 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
         const suffix = current.end === result.start ? result.data
           : Buffer.from(result.data).subarray(current.end - result.start).toString('utf8');
         const publication = parsedPublication.get(current) || new Map();
-        const parsed = adapter.appendChat(current.state, suffix, current.end, trackPublication(view, publication), session.name);
+        const followUpdates = parsedFollowUpdates.get(current) || new Map();
+        const parsed = adapter.appendChat(current.state, suffix, current.end, trackPublication(view, publication, followUpdates), session.name);
         const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
         if (publication.size) parsedPublication.set(stored, publication);
+        if (followUpdates.size) parsedFollowUpdates.set(stored, followUpdates);
         publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
         store.set(key, stored);
         if (ended) endedCheckedAt.set(stored, now());
@@ -310,7 +326,8 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
       }
       const hash = createHash('sha256').update(result.data).digest('hex');
       const publication = currentCompatible && current.hash === hash ? parsedPublication.get(current) || new Map() : new Map();
-      const parseView = trackPublication(view, publication);
+      const followUpdates = currentCompatible && current.hash === hash ? parsedFollowUpdates.get(current) || new Map() : new Map();
+      const parseView = trackPublication(view, publication, followUpdates);
       let state;
       let parsed;
       if (currentCompatible && current.hash === hash) {
@@ -322,6 +339,7 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
       } else parsed = module.exports.transcriptItems(session.cli, result.data, parseView, session.name);
       const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
       if (publication.size) parsedPublication.set(stored, publication);
+      if (followUpdates.size) parsedFollowUpdates.set(stored, followUpdates);
       publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
       store.set(key, stored);
       if (ended) endedCheckedAt.set(stored, now());
@@ -412,6 +430,18 @@ function parentPrKey(parent) {
   const prUrl = require('./handoff.js').donePr(parent, { includeReplaced: true });
   const prs = require('./multi-repo.js').isMultiRepoThread(parent) ? require('./cards.js').currentDone(parent)?.prs : undefined;
   return JSON.stringify([prUrl, prs]);
+}
+
+// Memory carries references to visible messages, so resolve them with the same
+// transcript visibility and durable sent-item matching as conversation history.
+async function visibleConversationItems(hub, thread) {
+  const leads = (thread.sessions || []).filter(session => session.role === 'lead');
+  const rows = await Promise.all(leads.map(async session => {
+    const { items, proved } = await sessionChatItemsWithProof(hub, thread, session);
+    return proved ? items.map(item => attachSession(item, session.name)) : [];
+  }));
+  const items = await mergeDurableSentItems(hub, thread, rows.flat());
+  return items.filter(item => item.type === 'human' || item.type === 'assistant');
 }
 
 async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched, compact = false } = {}) {
@@ -532,7 +562,11 @@ function assembleChatFromDeps(hub, deps, sample) {
   const { tool_steps: toolSteps } = settings;
   const published = toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool')
     : followThrough.withoutReportSteps(items, deps.reports || followThrough.savedReports(thread));
-  const shown = withPeerItems(published, thread).map(stripPrivateChatFields);
+  const shown = withPeerItems(published, thread).map(stripPrivateChatFields).map(item => {
+    if (item.type !== 'tool') return item;
+    if (memoryCall(item.text) || memoryCall(item.detail)) return { ...item, text: 'Project memory', detail: '' };
+    return item;
+  });
   if (thread.assistant && (notices || deps.compact)) {
     if (notices) shown.push(...notices);
     shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
@@ -658,4 +692,4 @@ async function chatWithSnapshot(hub, id) {
   return { result, thread };
 }
 
-module.exports = { literalReceiptMatcher, assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { visibleConversationItems, literalReceiptMatcher, assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };

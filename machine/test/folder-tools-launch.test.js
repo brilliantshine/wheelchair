@@ -44,10 +44,18 @@ async function fixture(t) {
 case "$1" in
   new-session|respawn-pane)
     for argument do :; done
-    printf '%s\\n' "$argument" >> '${launchLog}';;
+    printf '%s\\n' "$argument" >> '${launchLog}'
+    case "$argument" in
+      *claude*) printf 'auto mode on\\n❯ Try anything\\n' > '${root}/idle';;
+      *) printf '› Ask Codex to do anything\\n' > '${root}/idle';;
+    esac;;
   capture-pane)
-    printf 'auto mode on\\n❯ Try anything\\nAsk Codex to do anything\\n? for shortcuts\\n';;
-  load-buffer) cat >/dev/null;;
+    if [ -e '${root}/pane' ]; then cat '${root}/pane'; elif [ -e '${root}/idle' ]; then cat '${root}/idle'; else printf '› Ask Codex to do anything\\n'; fi;;
+  load-buffer) cat > '${root}/buf';;
+  paste-buffer)
+    if grep -q '❯' '${root}/idle' 2>/dev/null; then printf '❯ %s\\n' "$(cat '${root}/buf')" > '${root}/pane'; else printf '› %s\\n' "$(cat '${root}/buf')" > '${root}/pane'; fi;;
+  send-keys)
+    case " $* " in *" Enter "*) rm -f '${root}/pane';; esac;;
 esac
 `);
   for (const cli of ['claude', 'codex', 'agy', 'pi']) await shim(cli, 'exit 0\n');
@@ -59,7 +67,7 @@ esac
     process.env.PATH = oldPath;
     if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
   });
-  const machine = new MachineService({ stateDir, win: { procRoot: root, etcRoot: root, runRoot: root } });
+  const machine = new MachineService({ stateDir, handoffSettleMs: 0, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10, win: { procRoot: root, etcRoot: root, runRoot: root } });
   const events = [];
   machine.emitEvent = async event => events.push(event);
   machine.versionGate = async () => ({ version: '1.0.0' });

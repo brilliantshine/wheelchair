@@ -74,6 +74,7 @@ const WORK_PREDICATES = {
   queue_retry: needsQueueRetry,
   quiet_check: needsQuietCheck,
   follow_through: needsFollowThrough,
+  project_follow_reconcile: (thread) => require('./project-follow.js').needsFollowReconcile(thread),
   live_restart: needsLiveRestart,
   post_verify_cancel: needsPostVerifyCancel,
   non_archived: isNonArchived,

@@ -163,7 +163,33 @@ case "$cmd:\${1:-}" in
     cat "$FAKE_PANE"
     ;;
   tmux:load-buffer)
-    cat >> "$FAKE_LOG"
+    buf="default"
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-b" ]; then buf="$arg"; break; fi
+      prev="$arg"
+    done
+    tee -a "$FAKE_LOG" > "$FAKE_PANE.buf.$buf"
+    ;;
+  tmux:paste-buffer)
+    buf="default"
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-b" ]; then buf="$arg"; break; fi
+      prev="$arg"
+    done
+    if [ -f "$FAKE_PANE.buf.$buf" ]; then
+      text="$(head -n 1 "$FAKE_PANE.buf.$buf")"
+      printf 'OpenAI Codex (v0.0.0-test)\\n› %s\\n? for shortcuts\\n' "$text" > "$FAKE_PANE"
+    fi
+    ;;
+  tmux:send-keys)
+    for arg in "$@"; do
+      if [ "$arg" = "Enter" ]; then
+        printf 'OpenAI Codex (v0.0.0-test)\\n› Ask Codex to do anything\\n? for shortcuts\\n' > "$FAKE_PANE"
+        break
+      fi
+    done
     ;;
   systemd-run:*)
     exit 1
@@ -246,6 +272,7 @@ async function createHarness(options = {}) {
   ];
 
   function attachMachineStubs(m) {
+    const tmuxBuffers = new Map();
     m.tmux = (args, opts) => {
       tmuxCalls.push({ args, input: opts?.input });
       if (tmuxHandler) {
@@ -285,6 +312,31 @@ async function createHarness(options = {}) {
         const tIdx = args.indexOf('-t');
         const target = tIdx >= 0 ? targetSession(args[tIdx + 1]) : '';
         return { ok: true, status: 0, stdout: panes.get(target) ?? IDLE_PANE, stderr: '' };
+      }
+      if (cmd === 'load-buffer') {
+        const bIdx = args.indexOf('-b');
+        const buf = bIdx >= 0 && args[bIdx + 1] ? args[bIdx + 1] : 'default';
+        tmuxBuffers.set(buf, String(opts?.input ?? ''));
+        return { ok: true, status: 0, stdout: '', stderr: '' };
+      }
+      if (cmd === 'paste-buffer') {
+        const bIdx = args.indexOf('-b');
+        const buf = bIdx >= 0 && args[bIdx + 1] ? args[bIdx + 1] : 'default';
+        const tIdx = args.indexOf('-t');
+        const target = tIdx >= 0 ? targetSession(args[tIdx + 1]) : '';
+        if (tmuxBuffers.has(buf) && target) {
+          const firstLine = tmuxBuffers.get(buf).split('\n')[0];
+          panes.set(target, `OpenAI Codex (v0.0.0-test)\n› ${firstLine}\n? for shortcuts\n`);
+        }
+        return { ok: true, status: 0, stdout: '', stderr: '' };
+      }
+      if (cmd === 'send-keys') {
+        if (args.includes('Enter')) {
+          const tIdx = args.indexOf('-t');
+          const target = tIdx >= 0 ? targetSession(args[tIdx + 1]) : '';
+          if (target) panes.set(target, IDLE_PANE);
+        }
+        return { ok: true, status: 0, stdout: '', stderr: '' };
       }
       return { ok: true, status: 0, stdout: '', stderr: '' };
     };

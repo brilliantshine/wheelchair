@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
+const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { PHYSICAL_CLI } = require('../../connectors').antigravitySelection;
 
@@ -49,7 +50,7 @@ function flags(args) {
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '-m') output.message = args[++index];
     else if (!args[index].startsWith('--')) output._.push(args[index]);
-    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots', 'result'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
+    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots', 'result', 'generation', 'operation'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
   }
   return output;
 }
@@ -152,7 +153,7 @@ function sessionRequest(operation, tail) {
 }
 
 function assistantRequest(operation, tail, projectLead = false) {
-  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
+  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history', 'memory', 'memory-save', 'memory-correct'] : ['projects', 'threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
   if (projectLead && ['attachments', 'handoffs'].includes(operation)) {
     if (tail.length && (tail.length !== 2 || tail[0] !== '--cursor' || !tail[1] || tail[1].startsWith('--'))) throw new Error(`${operation} accepts only --cursor <cursor>`);
     return { path: '/project-lead', body: { action: operation, ...(tail.length ? { cursor: tail[1] } : {}) } };
@@ -200,8 +201,37 @@ function assistantRequest(operation, tail, projectLead = false) {
     else throw new Error('consult requires a thread or --machine and --project');
     body.text = fs.readFileSync(parsed['text-file'], 'utf8');
   }
+  if (operation === 'memory') {
+    for (let i = 0; i < tail.length; i += 2) {
+      const flag = tail[i];
+      if (!['--query', '--cursor'].includes(flag) || !tail[i + 1] || tail[i + 1].startsWith('--') || Object.hasOwn(body, flag.slice(2))) {
+        throw new Error('memory takes only --query <text> and --cursor <cursor>');
+      }
+      body[flag.slice(2)] = tail[i + 1];
+    }
+  }
+  if (operation === 'memory-save' || operation === 'memory-correct') {
+    if (tail.length !== 1 || parsed._.length !== 1) throw new Error(`${operation} requires a JSON file`);
+    const payload = JSON.parse(fs.readFileSync(parsed._[0], 'utf8'));
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('memory input must be a JSON object');
+    body.payload = payload;
+  }
   if (operation === 'threads') body.archived = tail.includes('--archived');
-  if (['thread', 'message', 'press', 'restart', 'archive'].includes(operation)) { if (!parsed._[0]) throw new Error('thread is required'); body.thread = parsed._[0]; }
+  if (['thread', 'message', 'press', 'restart', 'archive', 'follow', 'unfollow'].includes(operation)) { if (!parsed._[0]) throw new Error('thread is required'); body.thread = parsed._[0]; }
+  if (['follow', 'unfollow'].includes(operation)) {
+    if (parsed.generation !== undefined) {
+      const generation = Number(parsed.generation);
+      if (!Number.isInteger(generation) || generation < 0) throw new Error('generation must be a non-negative integer');
+      body.expected_generation = generation;
+    }
+    if (parsed.operation !== undefined) {
+      if (!parsed.operation) throw new Error('operation must be non-empty');
+      body.operation_id = parsed.operation;
+    } else {
+      body.operation_id = crypto.randomUUID();
+    }
+  }
+  if (operation === 'follow-history' && parsed._[0]) body.thread = parsed._[0];
   if (operation === 'start') {
     if ((!projectLead && (!parsed.project || !parsed.machine)) || !parsed['message-file']) throw new Error('start requires --project --machine --message-file');
     Object.assign(body, { project: parsed.project, machine: parsed.machine, message: fs.readFileSync(parsed['message-file'], 'utf8') });
@@ -345,18 +375,19 @@ async function main(argv) {
           ? winRequest(operation, tail)
       : null;
   if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
+  const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
-  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs'] : [])].includes(operation)))
+  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'memory'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, group === 'session' && operation === 'start')
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
     let failure; try { failure = JSON.parse(result.output); } catch { failure = {}; }
-    process.stdout.write(`${JSON.stringify({ ok: false, ...failure, ...(consultation ? { consultation_result: true } : {}), error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
+    process.stdout.write(`${JSON.stringify({ ok: false, ...(memory ? { memory_result: true } : {}), ...failure, ...(consultation ? { consultation_result: true } : {}), error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
   }
   if (result.status < 200 || result.status >= 300) {
     throw new Error(result.status === 503 ? 'hub unavailable' : result.output);
   }
-  if (['assistant', 'project-lead', 'package'].includes(group)) { process.stdout.write(`${JSON.stringify({ ...JSON.parse(result.output), ...(consultation ? { consultation_result: true } : {}) })}\n`); return; }
+  if (['assistant', 'project-lead', 'package'].includes(group)) { process.stdout.write(`${JSON.stringify({ ...(memory ? { memory_result: true } : {}), ...JSON.parse(result.output), ...(consultation ? { consultation_result: true } : {}) })}\n`); return; }
   if (group === 'win' && operation === 'info') {
     const response = JSON.parse(result.output);
     for (const warning of response.disk?.warnings || []) process.stderr.write(`${warning}\n`);
@@ -380,7 +411,7 @@ async function main(argv) {
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch((error) => {
-    if (['assistant', 'project-lead', 'package'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ok: false, ...((process.argv[2] === 'assistant' && process.argv[3] === 'consult') || (process.argv[2] === 'project-lead' && process.argv[3] === 'consult-reply') ? { consultation_result: true } : {}), error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
+    if (['assistant', 'project-lead', 'package'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ok: false, ...(process.argv[2] === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(process.argv[3]) ? { memory_result: true } : {}), ...((process.argv[2] === 'assistant' && process.argv[3] === 'consult') || (process.argv[2] === 'project-lead' && process.argv[3] === 'consult-reply') ? { consultation_result: true } : {}), error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
     else { process.stderr.write(`wc: ${error.message}\n`); process.exitCode = Number.isInteger(error.exitCode) && error.exitCode > 0 ? error.exitCode : 1; }
   });
 }

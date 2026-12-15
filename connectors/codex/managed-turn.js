@@ -33,55 +33,123 @@ function codexComposer(pane) {
   return { found: false, isEmpty: false, hasPendingText: false };
 }
 
-function hasCodexOverlay(pane) {
-  if (typeof pane !== 'string') return false;
-  return /Do you trust the contents|Choose your color scheme|Terms of Service|Requesting permission|Press enter to confirm|Select a model|\[y\/N\]|\(y\/n\)/i.test(pane);
+const CODEX_MODAL_RE = /Do you trust the contents|Choose your color scheme|Terms of Service|Select a model/i;
+const CODEX_PROMPT_OVERLAY_RE = /Requesting permission|Press enter to confirm|\[y\/N\]|\(y\/n\)/i;
+const CODEX_DIVIDER_RE = /^\s*[─━═]{3,}\s*$/;
+const CODEX_WARNING_RE = /^\s*⚠\uFE0F?\s+\d+ warnings? · f2 to view\s*$/;
+const CODEX_MODEL_STATUS_RE = /^ {2}GPT-[\w.-]+(?: [\w.-]+)* · (?:~\/|\/)\S.*$/;
+const CODEX_IDLE_FOOTER_RE = /^\s*(?:\?\s+for\s+shortcuts(?:\s+\d+%\s+context\s+left)?|\d+%\s+context\s+left|context:\s*\d+%(?:\s*\([^)]+\))?)\s*$/i;
+
+function isCodexFooterLine(line, { allowDivider = true } = {}) {
+  return /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)(?:\.{0,3}|\s*\([^)]*\))?\s*$/i.test(line) ||
+    CODEX_IDLE_FOOTER_RE.test(line) ||
+    (allowDivider && CODEX_DIVIDER_RE.test(line)) ||
+    /^\s*esc\s+to\s+(?:interrupt|cancel)\s*$/i.test(line);
 }
 
-function isCodexFooterLine(line) {
-  return /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)\b/i.test(line) ||
-    /^\s*\?\s+for\s+shortcuts\b/i.test(line) ||
-    /^\s*\d+%\s+context\s+left\b/i.test(line) ||
-    /^\s*context:\s*\d+%/i.test(line) ||
-    /^\s*[─━═]{3,}/.test(line) ||
-    /^\s*esc\s+to\s+(?:interrupt|cancel)\b/i.test(line);
+function findCodexComposerRegion(pane) {
+  if (typeof pane !== 'string' || !pane.trim()) return null;
+  const lines = pane.split(/\r?\n/);
+  const lastLine = lines.findLastIndex(line => line.trim() !== '');
+  if (lastLine < 0) return null;
+  // Codex can draw its warning shortcut on a separate row below the status line.
+  // Require the status line and its blank separator before excluding either row.
+  const statusLine = CODEX_WARNING_RE.test(lines[lastLine]) ? lastLine - 1 : lastLine;
+  const singleLineStatus = statusLine > 0 && lines[statusLine - 1].trim() === '' &&
+    CODEX_MODEL_STATUS_RE.test(lines[statusLine]);
+  const wrappedLineStatus = !singleLineStatus && statusLine > 1 && lines[statusLine - 2].trim() === '' &&
+    CODEX_MODEL_STATUS_RE.test(lines[statusLine - 1]) && /^ {2}\S+$/.test(lines[statusLine]);
+  const hasModelStatus = singleLineStatus || wrappedLineStatus;
+  const composerEnd = singleLineStatus ? statusLine : (wrappedLineStatus ? statusLine - 1 : lines.length);
+  for (let i = composerEnd - 1; i >= 0; i--) {
+    // Draft continuation rows are indented to the text column, including any
+    // prompt glyph the user typed there.
+    const match = /^ {0,1}›(?:[ \t]+(.*))?$/.exec(lines[i]);
+    if (!match) continue;
+    let draftEnd = composerEnd;
+    // Model-status layouts exclude their chrome at composerEnd. In legacy
+    // layouts, only unambiguous trailing footer lines can be excluded.
+    while (draftEnd > i + 1) {
+      const line = lines[draftEnd - 1];
+      if (line.trim() && (hasModelStatus || !isCodexFooterLine(line, { allowDivider: false }))) break;
+      draftEnd--;
+    }
+    const footerInDraftTail = !hasModelStatus &&
+      lines.slice(draftEnd, composerEnd).some(line => CODEX_IDLE_FOOTER_RE.test(line));
+    const hasComposerFooter = hasModelStatus || footerInDraftTail;
+    return { lines, promptLine: i, first: (match[1] || '').trimEnd(), draftEnd, composerEnd, hasModelStatus, hasComposerFooter };
+  }
+  return null;
+}
+
+function hasCodexOverlay(pane) {
+  if (typeof pane !== 'string') return false;
+  if (CODEX_MODAL_RE.test(pane)) return true;
+  if (!CODEX_PROMPT_OVERLAY_RE.test(pane)) return false;
+  if (observeCodexPrompt(pane).recognized) return true;
+  const region = findCodexComposerRegion(pane);
+  if (!region || !region.hasComposerFooter || /^\s*›\s*\d+\.\s/.test(region.lines[region.promptLine])) {
+    return true;
+  }
+  // A clipped confirmation drawn below an old footer is still an overlay.
+  if (region.lines.slice(region.promptLine + 1, region.composerEnd).some((line, index, rest) =>
+    isCodexFooterLine(line) && rest.slice(index + 1).some(next => /^\s*Press enter to confirm\b/i.test(next)))) return true;
+  const outside = [
+    ...region.lines.slice(0, region.promptLine),
+    ...region.lines.slice(region.draftEnd),
+  ].join('\n');
+  return CODEX_PROMPT_OVERLAY_RE.test(outside);
 }
 
 function inspectCodexComposer(pane) {
   if (typeof pane !== 'string' || !pane.trim() || hasCodexOverlay(pane)) {
     return { focused: false, empty: false };
   }
-  const lines = pane.split(/\r?\n/);
-  const lastLine = lines.findLastIndex(line => line.trim() !== '');
-  // Codex can show only the model and working directory in its status line.
-  // Match it at the bottom after the blank separator so a similar draft line stays in the draft.
-  const hasModelStatus = lastLine > 0 && lines[lastLine - 1].trim() === '' &&
-    /^ {2}GPT-[\w.-]+(?: [\w.-]+)* · (?:~\/|\/)\S.*$/.test(lines[lastLine]);
-  const composerEnd = hasModelStatus ? lastLine : lines.length;
-  for (let i = composerEnd - 1; i >= 0; i--) {
-    const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
-    if (!match) continue;
-    const first = (match[1] || '').trimEnd();
-    if (first.trim() === '' || first.trim() === 'Ask Codex to do anything') {
-      return { focused: true, empty: true };
-    }
-    const parts = [first];
-    for (let j = i + 1; j < composerEnd; j++) {
-      if (isCodexFooterLine(lines[j])) break;
-      parts.push(lines[j].trimEnd());
-    }
-    while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
-    const raw = parts.join('\n').trim();
-    if (!raw) return { focused: true, empty: true };
-    if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
-      return { focused: true, empty: false, pasteIndicator: true };
-    }
-    if (/…\s*$/.test(raw)) {
-      return { focused: true, empty: false };
-    }
-    return { focused: true, empty: false, draft: raw };
+  const region = findCodexComposerRegion(pane);
+  if (!region) return { focused: false, empty: false };
+  const { lines, promptLine: i, first, draftEnd, hasComposerFooter } = region;
+  const continuations = lines.slice(i + 1, draftEnd);
+  if (first.trim() === 'Ask Codex to do anything') {
+    return { focused: true, empty: true };
   }
-  return { focused: false, empty: false };
+  if (!first.trim()) {
+    // Older layouts draw the placeholder on its own indented row. Leave
+    // other text below a blank prompt untouched.
+    const start = /^ {2}Ask Codex to do anything[ \t]*$/.test(continuations[0] || '') ? 1 : 0;
+    return { focused: true, empty: continuations.slice(start).every(line => !line.trim()) };
+  }
+  const parts = [first, ...continuations.map(line => line.trimEnd())];
+  while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
+  let scrolled = false;
+  if (parts.length > 1) {
+    if (/[ \t]+[↑↓]$/.test(parts[0])) {
+      parts[0] = parts[0].replace(/[ \t]+[↑↓]$/, '');
+      scrolled = true;
+    }
+    if (/[ \t]+[↑↓]$/.test(parts[parts.length - 1])) {
+      parts[parts.length - 1] = parts[parts.length - 1].replace(/[ \t]+[↑↓]$/, '');
+      scrolled = true;
+    }
+  }
+  const raw = parts.join('\n').trim();
+  if (!raw) return { focused: true, empty: true };
+  if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
+    return { focused: true, empty: false, pasteIndicator: true };
+  }
+  if (/…\s*$/.test(raw) || scrolled) {
+    return { focused: true, empty: false, draft: raw, truncated: true };
+  }
+  // Word wraps indent the next row to the composer margin. This alternative
+  // is only for verifying a fresh paste, never a retained draft.
+  let wrappedPaste;
+  if (hasComposerFooter && parts.length > 1) {
+    if (parts.slice(1).every(line => /^ {2}\S/.test(line)) && !parts.slice(1).some(line => /^ {3}/.test(line))) {
+      wrappedPaste = parts.map(line => line.trimStart()).join(' ');
+    } else if (parts.slice(1).every(line => line === '' || /^ {2}/.test(line))) {
+      wrappedPaste = [parts[0], ...parts.slice(1).map(line => line.replace(/^ {2}/, ''))].join('\n').trim();
+    }
+  }
+  return { focused: true, empty: false, draft: raw, ...(wrappedPaste !== undefined ? { wrappedPaste } : {}) };
 }
 
 function isCodexIdleReady(pane, ownedDraft = null) {
@@ -89,7 +157,7 @@ function isCodexIdleReady(pane, ownedDraft = null) {
   const info = inspectCodexComposer(pane);
   if (!info.focused) return false;
   if (info.empty) return pane.includes('Ask Codex to do anything');
-  return typeof ownedDraft === 'string' && info.draft !== undefined && normalizeManagedText(info.draft) === normalizeManagedText(ownedDraft);
+  return typeof ownedDraft === 'string' && info.draft !== undefined && !info.truncated && normalizeManagedText(info.draft) === normalizeManagedText(ownedDraft);
 }
 
 function lastCompleteRowOffset(file) {
@@ -531,6 +599,8 @@ function observeCodexTerminalState(session, pane) {
         focused: true,
         empty: comp.empty,
         ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+        ...(comp.truncated ? { truncated: true } : {}),
+        ...(comp.wrappedPaste !== undefined ? { wrapped_paste_text: comp.wrappedPaste } : {}),
         ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
         idle_footer: idleFooter,
       },

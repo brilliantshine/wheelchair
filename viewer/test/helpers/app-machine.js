@@ -422,7 +422,7 @@ function startSession(response, sessions, input) {
     started_by_instance: sessions.get(input.started_by)?.session_instance,
     status: 'ready',
     running: true,
-    worktree: input.worktree || `/tmp/${input.name}`,
+    worktree: input.worktree || (input.project_lead ? `/tmp/project-lead-${input.thread_id}` : `/tmp/${input.name}`),
     default_branch: input.default_branch || 'main',
   };
   sessions.set(input.name, session);

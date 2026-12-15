@@ -25,10 +25,52 @@ async function setupRealMachine({ machineOptions, machineConfig, beforeViewerSta
   git('-C', project, 'commit', '-m', 'initial');
   git('-C', project, 'remote', 'add', 'origin', origin);
   git('-C', project, 'push', '-u', 'origin', 'main');
+  const panePrefix = path.join(root, 'tmux-pane-');
+  const bufPrefix = path.join(root, 'tmux-buf-');
   const script = `#!/bin/sh
+parse_target() {
+  t="default"
+  prev=""
+  for arg in "$@"; do
+    if [ "$prev" = "-t" ]; then t="$arg"; break; fi
+    prev="$arg"
+  done
+  t="\${t#=}"
+  printf '%s' "\${t%%:*}"
+}
 case "$(basename "$0"):$1" in
   systemd-run:*) exit 1 ;;
-  tmux:capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;
+  tmux:capture-pane)
+    t="$(parse_target "$@")"
+    if [ -f '${panePrefix}'"$t" ]; then cat '${panePrefix}'"$t"; else printf 'auto mode on\\n❯ \\n'; fi ;;
+  tmux:load-buffer)
+    buf="default"
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-b" ]; then buf="$arg"; break; fi
+      prev="$arg"
+    done
+    cat > '${bufPrefix}'"$buf" ;;
+  tmux:paste-buffer)
+    buf="default"
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-b" ]; then buf="$arg"; break; fi
+      prev="$arg"
+    done
+    t="$(parse_target "$@")"
+    if [ -f '${bufPrefix}'"$buf" ]; then
+      text="$(head -n 1 '${bufPrefix}'"$buf")"
+      printf 'auto mode on\\n❯ %s\\n' "$text" > '${panePrefix}'"$t"
+    fi ;;
+  tmux:send-keys)
+    for arg in "$@"; do
+      if [ "$arg" = "Enter" ]; then
+        t="$(parse_target "$@")"
+        printf 'auto mode on\\n❯ \\n' > '${panePrefix}'"$t"
+        break
+      fi
+    done ;;
   tmux:display-message)
     if [ "$5" = '#{session_name}\t#{pid}\t#{window_id}\t#{pane_id}\t#{pane_dead}' ]; then
       target=\${4#=}
@@ -50,7 +92,7 @@ esac
     const secretFile = path.join(root, 'secret');
     await fs.writeFile(secretFile, secret);
     await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secretFile, host: '127.0.0.1', port, ...machineConfig }));
-    instance = new MachineService({ stateDir: state, host: '127.0.0.1', port, ...machineOptions });
+    instance = new MachineService({ stateDir: state, host: '127.0.0.1', port, handoffSettleMs: 0, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10, ...machineOptions });
     await instance.listen();
     await fs.writeFile(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port, secret } }));
     const modelsCache = path.join(root, 'models-cache.json');

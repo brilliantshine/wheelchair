@@ -180,21 +180,32 @@ function inspectKimiComposer(pane) {
     if (!match) continue;
     const first = match[1].replace(/\s*│\s*$/, '').trimEnd();
     const parts = [first.replace(/^\s+/, '')];
+    let footerIdx = lines.length;
     for (let j = i + 1; j < lines.length; j++) {
-      if (isKimiFooterLine(lines[j])) break;
+      if (isKimiFooterLine(lines[j])) { footerIdx = j; break; }
       const cleaned = lines[j].replace(/^\s*│\s?/, '').replace(/\s*│\s*$/, '').trimEnd();
       parts.push(cleaned);
     }
     while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
     const raw = parts.join('\n').trim();
     if (!raw) return { focused: true, empty: true };
-    if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
+    if (/\[pasted?(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
       return { focused: true, empty: false, pasteIndicator: true };
     }
     if (/…\s*$/.test(raw)) {
-      return { focused: true, empty: false };
+      return { focused: true, empty: false, draft: raw, truncated: true };
     }
-    return { focused: true, empty: false, draft: raw };
+    const hasFooter = footerIdx < lines.length &&
+      lines.slice(footerIdx).some(line => /^\s*(?:Ask When Needed|Never Ask)\b/i.test(line) || /^\s*context:\s*\d+%/i.test(line));
+    let wrappedPaste;
+    if (hasFooter && parts.length > 1) {
+      if (parts.slice(1).every(line => /^ {2}\S/.test(line)) && !parts.slice(1).some(line => /^ {3}/.test(line))) {
+        wrappedPaste = parts.map(line => line.trimStart()).join(' ');
+      } else if (parts.slice(1).every(line => line === '' || /^ {2}/.test(line))) {
+        wrappedPaste = [parts[0], ...parts.slice(1).map(line => line.replace(/^ {2}/, ''))].join('\n').trim();
+      }
+    }
+    return { focused: true, empty: false, draft: raw, ...(wrappedPaste !== undefined ? { wrappedPaste } : {}) };
   }
   return { focused: false, empty: false };
 }
@@ -464,6 +475,7 @@ const poller = {
   }
 };
 module.exports = {
+  messageStartRecoverDraftMismatch: true,
   internalAgentSource,
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
@@ -653,6 +665,8 @@ module.exports = {
           focused: true,
           empty: comp.empty,
           ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+          ...(comp.truncated ? { truncated: true } : {}),
+          ...(comp.wrappedPaste !== undefined ? { wrapped_paste_text: comp.wrappedPaste } : {}),
           ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
           idle_footer: !isWorking && /^\s*context:\s*\d+%/im.test(pane),
         },

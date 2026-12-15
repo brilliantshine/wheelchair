@@ -6,22 +6,41 @@ const { execFileSync } = require('node:child_process');
 const { createHarness } = require('./harness');
 
 const options = {
-  '--only': { values: ['slow-start', 'tiers', 'permission'], selected: new Set() },
-  '--provider': { values: ['claude', 'gpt'], selected: new Set() },
-  '--tier': { values: ['light', 'standard', 'heavy', 'critical'], selected: new Set() },
+  '--only': { values: ['slow-start', 'tiers', 'permission', 'delivery'], defaultValues: ['slow-start', 'tiers', 'permission'], selected: new Set() },
+  '--provider': { values: ['claude', 'gpt', 'agy', 'kimi'], defaultValues: ['claude', 'gpt'], selected: new Set() },
+  '--tier': { values: ['light', 'standard', 'heavy', 'critical'], defaultValues: ['light', 'standard', 'heavy', 'critical'], selected: new Set() },
 };
 for (let i = 2; i < process.argv.length; i++) {
   const option = options[process.argv[i]];
   if (!option || !process.argv[i + 1] || process.argv[i + 1].startsWith('--')) {
-    console.error('usage: live.sh [--only slow-start|tiers|permission] [--provider claude|gpt] [--tier light|standard|heavy|critical]'); process.exit(2);
+    console.error('usage: live.sh [--only slow-start|tiers|permission|delivery] [--provider claude|gpt|agy|kimi] [--tier light|standard|heavy|critical]'); process.exit(2);
   }
   for (const value of process.argv[++i].split(',')) {
     if (!option.values.includes(value)) { console.error(`unknown ${process.argv[i - 1].slice(2)}: ${value}`); process.exit(2); }
     option.selected.add(value);
   }
 }
-for (const option of Object.values(options)) if (!option.selected.size) option.values.forEach(x => option.selected.add(x));
+if (!options['--only'].selected.size) options['--only'].defaultValues.forEach(x => options['--only'].selected.add(x));
 const selected = options['--only'].selected;
+const tierExplicit = options['--tier'].selected.size > 0;
+if (selected.has('delivery') && selected.size > 1) {
+  console.error('--only delivery cannot be combined with other modes');
+  process.exit(2);
+}
+if (selected.has('delivery') && tierExplicit) {
+  console.error('--tier cannot be combined with --only delivery');
+  process.exit(2);
+}
+const deliveryOnly = selected.size === 1 && selected.has('delivery');
+if (!options['--provider'].selected.size) {
+  const defaults = selected.has('delivery') && deliveryOnly ? options['--provider'].values : options['--provider'].defaultValues;
+  defaults.forEach(x => options['--provider'].selected.add(x));
+}
+if (!selected.has('delivery') && (options['--provider'].selected.has('agy') || options['--provider'].selected.has('kimi'))) {
+  console.error('provider agy and kimi are only supported with --only delivery');
+  process.exit(2);
+}
+if (!options['--tier'].selected.size) options['--tier'].defaultValues.forEach(x => options['--tier'].selected.add(x));
 const UNPROTECTED = { held_back: { worker: false, reviewer: true, verifier: true, mapper: true }, margin: 0, leave: 0 };
 const rows = [];
 function row(name, ok, detail) { rows.push({ name, ok, detail: String(detail).replace(/\s+/g, ' ') }); }
@@ -39,6 +58,12 @@ function transcriptModel(h, provider, id) {
   const model = models.filter(Boolean).at(-1); assert(model, `model missing in ${file}`); return model;
 }
 (async () => {
+  if (deliveryOnly) {
+    const { runDelivery } = require('./delivery-live');
+    const result = await runDelivery(options['--provider'].selected);
+    process.exitCode = result.exitCode;
+    return;
+  }
   let h;
   try {
     // The user's choice (PLAN.md D10): this private hub alone turns off the usage protections, so each

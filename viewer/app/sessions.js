@@ -112,11 +112,13 @@ function noteVisibility(s, submittedAt) {
 function privateStep(s, step) {
   if (s.role !== 'lead') return false;
   if (s.turn_visibility === 'private' && !s.turn_ended) return true;
+  if (s._follow_update_turn?.state === 'active') return true;
   // Private submissions can produce activity before their receipt makes it back.
   if (s.queue?.some((entry) => {
     const receipt = entry._lead_input;
-    return ['input', 'private'].includes(receipt?.follow_show) && receipt.state !== 'no_effect'
-      && leadInput.hasUnresolvedEntryReceipt(entry) && step.started_at >= receipt.dispatched_at;
+    const isPrivateSource = entry.source === 'follow_update' || ['input', 'private'].includes(receipt?.follow_show);
+    return isPrivateSource && receipt?.state !== 'no_effect'
+      && leadInput.hasUnresolvedEntryReceipt(entry) && (!receipt.dispatched_at || step.started_at >= receipt.dispatched_at);
   })) return true;
   return Boolean(s.private_spans?.some(span => step.started_at >= span.from && (!span.to || step.started_at <= span.to)));
 }
@@ -292,7 +294,7 @@ function refreshProjectTools(thread) {
   stored.card_names = names;
 }
 
-const isPublicEntry = (entry) => !entry.private_comparison_report && !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source) && !isPlanningNotice(entry);
+const isPublicEntry = (entry) => !entry.private_comparison_report && !['consultation', 'initialize', followThrough.SOURCE, 'follow_update'].includes(entry.source) && !isPlanningNotice(entry);
 
 function refusedBeforeTypingWrite(entry) {
   const receipt = entry._lead_input;
@@ -333,6 +335,8 @@ function publicSession(session) {
   delete value._message_start_busy;
   delete value._message_start_acks;
   delete value._message_start_gate;
+  delete value._follow_update_turn;
+  delete value._follow_update_detached;
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
@@ -391,14 +395,14 @@ async function assertLaunchQuota(hub, machine, body) {
   if (pending) throw appError(503, pending.reason);
 }
 
-async function startOnMachine(hub, machine, body) {
+async function startOnMachine(hub, machine, body, { retryOnTransportError = true } = {}) {
   let started;
   await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
   await assertLaunchQuota(hub, machine, body);
   try {
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
-    if (error.status) throw error;
+    if (error.status || !retryOnTransportError) throw error;
     await assertLaunchQuota(hub, machine, body);
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   }
@@ -595,7 +599,7 @@ async function resumeSplitStart(hub, thread, session) {
         if (session.role === 'sub-lead') await planning.assertBuild(hub, thread, { waiting: { pending_start: { build_press: pending.build_press } } });
         else assertBuildStarter(thread, session.started_by, pending.body.comparison_build);
         started = await provisionBuild(hub, thread, pending.body);
-      } else started = await startOnMachine(hub, machine, pending.body);
+      } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, machine, pending.body));
     } catch (error) {
       const reason = error.body?.error || error.message;
       if (error.status && error.status < 500 && error.status !== 409) {
@@ -612,6 +616,15 @@ async function resumeSplitStart(hub, thread, session) {
     }
   }
   return adoptUnanswered(hub, thread, session, pending, started);
+}
+
+// Serialize the final start admission with project removal, including frozen retries.
+async function projectLeadStart(hub, thread, start) {
+  if (!thread.project_lead) return start();
+  return settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+    await projectLead.checkCurrent(hub, thread);
+    return start();
+  });
 }
 
 async function resumeUnanswered(hub, thread, session) {
@@ -673,9 +686,9 @@ async function resumeUnanswered(hub, thread, session) {
       } else if (proof.status === 404 && proof.body?.error === 'start receipt not found') {
         const status = await hub.call(thread.machine, '/v1/status', 'GET');
         if (status.comparison_launch !== 1 || await outOfDate(hub, status)) throw appError(503, UNANSWERED);
-        started = await startOnMachine(hub, thread.machine, body);
+        started = await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, body));
       } else throw appError(503, UNANSWERED);
-    } else started = await startOnMachine(hub, thread.machine, pending.body);
+    } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, pending.body));
   } catch (error) {
     session.error = error.message;
     if (error.status && !build && !session._launch_binding) delete session.unanswered_start;
@@ -699,7 +712,10 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
     live: true,
     first_message: pending.first_message,
   });
-  if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
+  if (thread.project_lead) {
+    session.consultation_supported = started.project_lead_consultation === true;
+    if (started.follow_update_protocol === 1) session.follow_update_protocol = 1;
+  }
   delete session.project_tools;
   if ((build || session._launch_binding) && ['stopped', 'ended'].includes(started.status)) {
     session.live = false;
@@ -915,6 +931,7 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
 }
 
 async function startSession(hub, thread, input) {
+  if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
   if (input.post_verify) {
@@ -1146,7 +1163,7 @@ async function startSession(hub, thread, input) {
   const startObservedAt = Date.now();
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   try {
-    started = binding ? await provisionBuild(hub, thread, startBody) : await startOnMachine(hub, thread.machine, startBody);
+    started = await projectLeadStart(hub, thread, () => binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody));
     if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   } catch (error) {
     if (session._launch_binding) {
@@ -1190,7 +1207,10 @@ async function startSession(hub, thread, input) {
     // session is ready; without one, a ready session is idle and may take the queue at once.
     first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief),
   });
-  if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
+  if (thread.project_lead) {
+    session.consultation_supported = started.project_lead_consultation === true;
+    if (started.follow_update_protocol === 1) session.follow_update_protocol = 1;
+  }
   delete session.project_tools;
   if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
   delete session.ended_at;
@@ -1401,11 +1421,13 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
   thread.queues ||= {};
-  const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
+  const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
-  if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
-  followThrough.continuation(thread, target, message);
-  require('./follow-through-consent.js').associate(thread, target, message);
+  if (source !== 'follow_update') {
+    if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
+    followThrough.continuation(thread, target, message);
+    require('./follow-through-consent.js').associate(thread, target, message);
+  }
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
   if (source === 'user') thread.user_at = message.at;
   if (first) {
@@ -1426,6 +1448,10 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
     }
     if (insertAt < 0) target.queue.push(message);
     else target.queue.splice(insertAt, 0, message);
+  } else if (source !== 'follow_update') {
+    const unreservedFollowIdx = target.queue.findIndex((entry) => entry.source === 'follow_update' && !entry.submit_id && !entry._lead_input);
+    if (unreservedFollowIdx >= 0) target.queue.splice(unreservedFollowIdx, 0, message);
+    else target.queue.push(message);
   } else target.queue.push(message);
   thread.queues[name] = target.queue;
   if (restartContext) restoreUnresolvedEntriesToOriginals(hub, thread, target);
@@ -1478,7 +1504,7 @@ function isDefiniteLegacyPreEffectError(error) {
 }
 
 // `midTurn` skips only the wait for the turn to end; a held or unready session still waits.
-function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, revalidatingSuccession = false, { head = target.queue?.[0], ignoreRetainQueue = false } = {}) {
+function deliveryBlockReason(hub, thread, target, midTurn = false, ignoreLimit = false, revalidatingSuccession = false, { head = target.queue?.[0], ignoreRetainQueue = false } = {}) {
   const hasAmbiguousRetry = Boolean(head?.submit_id && head._managed_retry?.ambiguous && head._managed_retry.session === target.name);
   const legacyAmbiguousHead = isLegacyAmbiguousHead(head);
   const foreignUnresolvedHead = Boolean(head?._lead_input?.session && head._lead_input.session !== target.name && leadInput.hasUnresolvedEntryReceipt(head));
@@ -1490,36 +1516,41 @@ function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, r
     leadInput.hasUnsettledCompletionHold(thread, target)
     && (!midTurn || target.active_completion_hold?.ended_awaiting_completion || hasRestartContextHold),
   );
-  const heldForOrdinary = Boolean(
-    (!midTurn && !head?.send_now_priority && target.prompt_hold)
-    || isCompacting(target)
-    || target.switching
-    || target.recovery
-    || target.pending_submit_reconcile
-    || target.permission_open
-    || target.needs_open
-    || target.restart_hold
-    || (target.retain_queue && !ignoreRetainQueue && !(midTurn && target._message_start_gate === target._message_start?.chain_id && target._message_start_gate))
-    || blockedByCompletionHold
-    || Number.isInteger(target.awaiting_turn_end_seq)
-    || (!ignoreLimit && target.limited_until && Date.parse(target.limited_until) > Date.now()),
-  );
-  return Boolean(
-    !require('./handoff.js').frozen(hub, thread)
-    && !thread._archive_input_hold
-    && (revalidatingSuccession || !succession.blocksDelivery(thread, target))
-    && (target.role !== 'lead' || !leadInput.hasUnresolvedOtherLead(thread, target.name))
-    && !foreignUnresolvedHead
-    && target.live
-    && target.ready
-    && (target.turn_ended || midTurn)
-    && !heldForOrdinary
-    && (midTurn || !target.managed_turn_guard?.superseded || hasAmbiguousRetry)
-    && head
-    && !legacyAmbiguousHead
-    && !leadInput.isPermanentNoEffect(head._lead_input)
-    && head._lead_input?.state !== 'queued'
-  );
+  const followDelivery = require('./project-follow-delivery.js');
+  const blockedByFollowUpdate = head?.source === 'follow_update'
+    ? (midTurn || followDelivery.blocksDelivery(hub, thread, target, head))
+    : (Boolean(head) && followDelivery.blocksOrdinaryDelivery(hub, thread, target));
+  if (require('./handoff.js').frozen(hub, thread)) return 'handoff.frozen';
+  if (thread._archive_input_hold) return 'archive_input_hold';
+  if (blockedByFollowUpdate) return 'follow_update';
+  if (!revalidatingSuccession && succession.blocksDelivery(thread, target)) return 'succession';
+  if (target.role === 'lead' && leadInput.hasUnresolvedOtherLead(thread, target.name)) return 'unresolved_other_lead';
+  if (foreignUnresolvedHead) return 'foreign_unresolved_head';
+  if (!target.live) return 'not_live';
+  if (!target.ready) return 'not_ready';
+  if (!target.turn_ended && !midTurn) return 'turn_active';
+  if (!midTurn && !head?.send_now_priority && target.prompt_hold) return 'prompt_hold';
+  if (isCompacting(target)) return 'compacting';
+  if (target.switching) return 'switching';
+  if (target.recovery) return 'recovery';
+  if (target.pending_submit_reconcile) return 'pending_submit_reconcile';
+  if (target.permission_open) return 'permission_open';
+  if (target.needs_open) return 'needs_open';
+  if (target.restart_hold) return 'restart_hold';
+  if (target.retain_queue && !ignoreRetainQueue && !(midTurn && target._message_start_gate === target._message_start?.chain_id && target._message_start_gate)) return 'retain_queue';
+  if (blockedByCompletionHold) return 'completion_hold';
+  if (Number.isInteger(target.awaiting_turn_end_seq)) return 'awaiting_turn_end_seq';
+  if (!ignoreLimit && target.limited_until && Date.parse(target.limited_until) > Date.now()) return 'limited_until';
+  if (!midTurn && target.managed_turn_guard?.superseded && !hasAmbiguousRetry) return 'managed_turn_guard.superseded';
+  if (!head) return 'no_head';
+  if (legacyAmbiguousHead) return 'legacy_ambiguous_head';
+  if (leadInput.isPermanentNoEffect(head._lead_input)) return 'lead_input.no_effect';
+  if (head._lead_input?.state === 'queued') return 'lead_input.queued';
+  return null;
+}
+
+function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, revalidatingSuccession = false, { head = target.queue?.[0], ignoreRetainQueue = false } = {}) {
+  return !deliveryBlockReason(hub, thread, target, midTurn, ignoreLimit, revalidatingSuccession, { head, ignoreRetainQueue });
 }
 
 async function settleExpiredLimit(hub, thread, target, { deliver: deliverNow = false } = {}) {
@@ -1647,9 +1678,10 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     }
   }
 
+  const isFollowUpdate = next.source === 'follow_update';
   let submitted = next._lead_input?.text ?? require('./project-lead-attachments.js').deliveryText(next.text, next.attachments);
   let deliveredStyleVersion = next._lead_input?.style_version;
-  if (!initializing && !next._lead_input && target.role === 'lead' && target.live) {
+  if (!initializing && !isFollowUpdate && !next._lead_input && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
     const version = target.style_version ?? 0;
     if (version < settings.style_version) {
@@ -1667,10 +1699,19 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     : (sendNowMode ? 'send_now' : 'ordinary');
   if (!next._lead_input) {
     const retrying = Boolean(next.submit_id);
-    next.submit_id ||= crypto.randomUUID();
-    const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
-    const show = followThrough.publication(thread, target, next, { midTurn: sendNowMode });
-    submitted = followThrough.publish(thread, target, next, record, submitted, { show });
+    if (isFollowUpdate) {
+      const reserved = await require('./project-follow-delivery.js').reserveForDelivery(hub, thread, target, next);
+      if (!reserved.ok) {
+        await hub.save(thread);
+        return false;
+      }
+      submitted = reserved.submitted;
+    } else {
+      next.submit_id ||= crypto.randomUUID();
+      const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
+      const show = followThrough.publication(thread, target, next, { midTurn: sendNowMode });
+      submitted = followThrough.publish(thread, target, next, record, submitted, { show });
+    }
     next._lead_input = {
       id: next.submit_id,
       protocol: 'enrolled',
@@ -1682,24 +1723,26 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       kind: next.source,
       initial_intent: submitIntent,
       intent: submitIntent,
-      follow_show: show,
-      follow_mid_turn: sendNowMode,
+      ...(isFollowUpdate ? {} : { follow_show: followThrough.publication(thread, target, next, { midTurn: sendNowMode }), follow_mid_turn: sendNowMode }),
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
-      state: 'possible_dispatch',
+      state: isFollowUpdate ? 'reserved' : 'possible_dispatch',
       turn_id: sendNowMode ? (status?.turn_id || next._send_now_boundary?.turn_id || null) : null,
       idle_boundary: (sendNowMode && !status?.turn_id) ? (status?.idle_boundary || next._send_now_boundary?.idle_boundary || null) : null,
       reserved_at: now,
       dispatched_at: now,
     };
   } else {
+    if (isFollowUpdate && !isEnterOnlyRetry && !(next._lead_input.state === 'no_effect' && next._lead_input.typing_refusal === true)) {
+      return false;
+    }
     next.submit_id ||= next._lead_input.id || crypto.randomUUID();
     next._lead_input.id = next.submit_id;
     next._lead_input.protocol = 'enrolled';
     next._lead_input.initial_intent ||= next._lead_input.intent || submitIntent;
     next._lead_input.intent = submitIntent;
-    if (!isEnterOnlyRetry) next._lead_input.state = 'possible_dispatch';
+    if (!isEnterOnlyRetry) next._lead_input.state = isFollowUpdate ? 'reserved' : 'possible_dispatch';
     delete next._lead_input.typing_refusal;
     next._lead_input.dispatched_at ||= now;
   }
@@ -1740,6 +1783,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     const job = {
       threadId: thread.id,
       machine: thread.machine,
+      projectDispatch: thread.project_lead ? { machine: thread.machine, project: thread.project } : null,
       name: target.name,
       route,
       body,
@@ -1762,14 +1806,21 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     if (initializing) {
       const archive = require('./archive-confirmed.js');
       const send = await hub.prepareCall(thread.machine, route, 'POST', body, 10_000);
-      const dispatch = await archive.dispatchPrepared(hub, thread.id, send, { beforeDispatch: fresh => {
+      const admit = () => archive.dispatchPrepared(hub, thread.id, send, { beforeDispatch: async fresh => {
+        if (fresh.project_lead) { try { await projectLead.checkCurrent(hub, fresh); } catch { return false; } }
         const current = fresh.sessions.find(session => session.name === target.name && session.restart_attempt === target.restart_attempt);
         return fresh.active_lead === target.name && fresh.machine === thread.machine && current?.live
           && current.init_gate?.state === 'pending' && !current.init_gate.stop_decision && current.init_gate.submit_id === body.id;
       } });
+      const dispatch = thread.project_lead ? await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, admit) : await admit();
       if (!dispatch.promise) return false;
       res = await dispatch.promise;
       if (await archive.closedNow(hub, thread.id)) return false;
+    } else if (thread.project_lead) {
+      res = await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+        await projectLead.checkCurrent(hub, thread);
+        return hub.call(thread.machine, route, 'POST', body, 10_000);
+      });
     } else res = await hub.call(thread.machine, route, 'POST', body, 10_000);
   } catch (error) {
     if (initializing && await require('./archive-confirmed.js').closedNow(hub, thread.id)) return false;
@@ -1781,6 +1832,9 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
 // The outcome of one enrolled submit: a thrown error or the machine reply. It mutates the thread it
 // is given, so a split caller passes a fresh read taken under the lock.
 async function applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, safeTypingRefusal = false, res = null, error = null }) {
+  if (next.source === 'follow_update') {
+    return require('./project-follow-delivery.js').applyEnrolledResponse(hub, thread, target, next, { res, error, safeTypingRefusal });
+  }
   if (error) {
     if (['typing_paused', 'typing_draft'].includes(error.code)) {
       if (safeTypingRefusal) { next._lead_input.state = 'no_effect'; next._lead_input.typing_refusal = true; }
@@ -1872,6 +1926,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
   if (disp === 'buffered') {
     next._lead_input.state = 'buffered';
     target.delivery_error = { text: res.reason || 'draft buffered; Enter pending', at: new Date().toISOString() };
+    leadInput.surfaceBufferedReason(thread, target, res.reason);
     await hub.save(thread);
     return false;
   }
@@ -1944,13 +1999,25 @@ function splitFence(hub, fresh, job) {
 async function runSplitJob(hub, job) {
   const state = splitState(hub);
   let outcome;
-  if (job.legacy) outcome = await performLegacySubmit(hub, job.legacy.request);
-  else {
-    try { outcome = { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
-    catch (error) { outcome = { error }; }
-  }
+  const dispatch = async () => {
+    if (job.legacy) return performLegacySubmit(hub, job.legacy.request);
+    try { return { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
+    catch (error) { return { error }; }
+  };
   let more = false;
   try {
+    try {
+      if (job.projectDispatch) {
+        outcome = await settingsStore.withProjectDispatch(hub, job.projectDispatch.machine, job.projectDispatch.project, async () => {
+          const fresh = await hub.thread(job.threadId);
+          if (!fresh.project_lead || fresh.machine !== job.projectDispatch.machine || fresh.project !== job.projectDispatch.project) {
+            throw appError(409, 'project dispatch scope changed');
+          }
+          await projectLead.checkCurrent(hub, fresh);
+          return dispatch();
+        });
+      } else outcome = await dispatch();
+    } catch (error) { outcome = { error }; }
     await hub.withCoordinatedThread(job.threadId, async () => {
       try {
         if (hub.closed) return;
@@ -1960,11 +2027,13 @@ async function runSplitJob(hub, job) {
         const applied = job.legacy
           ? await applyLegacyResult(hub, fresh, found.target, found.next, job.legacy.details, outcome, { split: true })
           : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: false, safeTypingRefusal: job.safeTypingRefusal, ...outcome });
-        more = Boolean(applied && found.target.queue?.length);
+        more = Boolean(found.target.queue?.length && (applied
+          || (found.next.source === 'follow_update' && found.target.queue[0] !== found.next)));
       } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
     });
   } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
   if (more && !hub.closed) setImmediate(() => { if (!hub.closed) wakeOrdinary(hub, job.threadId, job.name).catch(() => {}); });
+  else if (!hub.closed) setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, job.threadId); });
 }
 
 // Deliver to a thread's sessions on a fresh read, keeping the machine call of an ordinary
@@ -2006,6 +2075,12 @@ function wakeOrdinary(hub, threadId, name) {
     } finally { if (state.wakes.get(threadId) === record) state.wakes.delete(threadId); }
   })();
   return record.promise;
+}
+
+function isFollowUpdateDispatching(hub, thread, target, entry) {
+  const job = splitState(hub).inflight.get(thread.id);
+  return job?.name === target.name && job.fence.entry_id === entry.id
+    && (job.legacy ? job.fence.submit_id : job.body.id) === entry.submit_id;
 }
 
 // A transferred exact attempt no longer owns the automatic dispatch slot. The old
@@ -2110,7 +2185,9 @@ async function filterDeliveryHead(hub, thread, target, midTurn = false) {
     const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
     const pinnedFollow = head._lead_input && head._lead_input.state !== 'no_effect' && leadInput.hasUnresolvedEntryReceipt(head);
     const staleFollow = head.source === followThrough.SOURCE && !pinnedFollow && !followThrough.mayDispatch(thread, target, head, { midTurn });
-    if (!obsoleteGroup && !invalidConsultation && !staleFollow) break;
+    const deferredUnreservedFollowUpdate = head.source === 'follow_update' && !head.submit_id && !head._lead_input
+      && target.queue.some((entry) => entry.source !== 'follow_update');
+    if (!obsoleteGroup && !invalidConsultation && !staleFollow && !deferredUnreservedFollowUpdate) break;
     if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
   }
@@ -2187,15 +2264,24 @@ function watchPolicy(hub) {
       beginTurn(target, target.turn_started_at);
     },
     blockedInitial(_thread, target, _chain, _attempt, evidence) {
+      if (evidence.reason === 'not_ready') return;
       require('./delivery-checks.js').blocked(_thread, target,
         ['draft_not_empty', 'draft_mismatch'].includes(evidence.reason) ? 'draft' : 'unknown');
     },
-    async alert(thread, target, chain, reason, previous) {
+    async alert(thread, target, chain, reason, previous, detailReason, { noKeys = false } = {}) {
       const stopped = reason === 'stopped';
       const open = previous && thread.cards.find(item => item.id === previous.card_id && !item.answered);
       const body = stopped
         ? `Wheelchair kept the message for ${target.name} after the agent stopped. Open its session from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start only.`
-        : `Wheelchair kept the message for ${target.name} because it could not confirm a start. Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`;
+        : detailReason === 'takeover_ended'
+          ? `Wheelchair kept the message for ${target.name}. The message was held because the terminal was taken over, and it was not sent. Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
+          : (reason === 'unstarted' || (detailReason === 'screen_unsafe' && !noKeys))
+            ? `Wheelchair kept the message for ${target.name} (may have sent, checking). Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
+            : detailReason === 'screen_unsafe'
+              ? `Wheelchair kept the message for ${target.name} (nothing typed, screen unreadable). Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
+              : detailReason === 'provider_queued'
+                ? `Wheelchair kept the message for ${target.name} because the provider has held it queued for over 10 minutes. Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
+                : `Wheelchair kept the message for ${target.name} because it could not confirm a start. Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`;
       const card = open || addCard(thread, { kind: 'needs', title: 'An agent may have missed a message', reason: 'message_start_failed', body }, { system: true, session: target.name });
       card.body = body;
       const redundant = target.prompt_hold && thread.cards.find(item => item.id === target.prompt_hold.card && !item.answered);
@@ -2289,6 +2375,7 @@ async function startWatchedDelivery(hub, thread, target, next, { managedEligible
 }
 
 async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false, split = null, expectedEntry = null } = {}) {
+  if (thread.project_lead) { try { await projectLead.checkCurrent(hub, thread); } catch { return false; } }
   // Do not create a new reservation while a manual mutation is identifying the
   // attempts it may have transferred. The reconciliation completion wakes us.
   if (require('./typing-transfers.js').active(hub, thread.id, target.name)) return false;
@@ -2342,6 +2429,15 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (next.restart_context && !next.submit_id && !next._lead_input) {
     refreshRestartContextEntry(hub, thread, target);
   }
+  if (next.source === 'follow_update') {
+    const followDelivery = require('./project-follow-delivery.js');
+    if (target.follow_update_protocol !== followDelivery.PROTOCOL_VERSION) return false;
+    const proto = await followDelivery.checkMachineProtocol(hub, thread);
+    if (!proto.ok) {
+      if (proto.changed) await hub.save(thread);
+      return false;
+    }
+  }
   const enrollable = next.source !== 'consultation' && leadInput.isEnrollableLead(thread, target);
   let pinLegacy = false;
   if (next._lead_input?.protocol === 'enrolled') {
@@ -2368,10 +2464,13 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null, split });
     }
   }
+  if (next.source === 'follow_update' && !next._lead_input) {
+    pinLegacy = true;
+  }
   const existingLegacyPin = next._lead_input?.protocol === 'legacy' ? next._lead_input : null;
   const guardedResume = target.hook_transport === 'structured-stop' && target.managed_turn_guard
     && next.source === 'app' && next.text === 'Continue.';
-  const managedEligible = !next.restart_context && !midTurn && (isManagedTurnEligibleSession(thread, target) || guardedResume);
+  const managedEligible = next.source !== 'follow_update' && !next.restart_context && !midTurn && (isManagedTurnEligibleSession(thread, target) || guardedResume);
   if (await startWatchedDelivery(hub, thread, target, next, { managedEligible, coordinated, midTurn })) return false;
   const retryState = next._managed_retry && next._managed_retry.session === target.name ? next._managed_retry : null;
   if (existingLegacyPin && existingLegacyPin.state !== 'no_effect' && existingLegacyPin.state !== 'unsent' && !retryState?.managed_ambiguous) {
@@ -2390,7 +2489,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   const savedPayload = existingLegacyPin ?? retryState;
   let submitted = savedPayload ? savedPayload.text : require('./project-lead-attachments.js').deliveryText(next.text, next.attachments);
   let deliveredStyleVersion = savedPayload ? savedPayload.style_version : undefined;
-  if (!savedPayload && next.source !== 'consultation' && target.role === 'lead' && target.live) {
+  if (!savedPayload && next.source !== 'consultation' && next.source !== 'follow_update' && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
     const version = target.style_version ?? 0;
     if (version < settings.style_version) {
@@ -2410,7 +2509,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     retryState?.ambiguous
     || (hadSubmitId && !wasLegacyNoEffect),
   );
-  if (!hadSubmitId) {
+  const isFollowUpdate = next.source === 'follow_update';
+  if (!hadSubmitId && !isFollowUpdate) {
     delete next._managed_retry;
     next.submit_id = crypto.randomUUID();
   }
@@ -2432,12 +2532,19 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   const correlation = reserveFileDelivery ? crypto.randomBytes(24).toString('hex') : null;
   const marker = correlation ? deliveryMarker(correlation) : '';
   if (marker) submitted += marker;
-  const followRecord = followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
-  const show = followThrough.publication(thread, target, next, { midTurn });
+  const followRecord = isFollowUpdate ? null : followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
+  const show = isFollowUpdate ? 'private' : followThrough.publication(thread, target, next, { midTurn });
   const unmarked = submitted;
   if (priorDelivery) {
     submitted = priorDelivery.payload;
     deliveredStyleVersion = priorDelivery.style_version;
+  } else if (isFollowUpdate && !savedPayload) {
+    const reserved = await require('./project-follow-delivery.js').reserveForDelivery(hub, thread, target, next);
+    if (!reserved.ok) {
+      await hub.save(thread);
+      return false;
+    }
+    submitted = reserved.submitted;
   } else if (!savedPayload && next.submit_id) {
     submitted = followThrough.publish(thread, target, next, followRecord, submitted, { show });
   }
@@ -2461,17 +2568,18 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       session: target.name,
       session_instance: target.session_instance ?? null,
       pane_generation: target.pane_generation ?? null,
+      account: target.account ?? null,
       kind: next.source,
       intent: (midTurn || next.send_now_priority) ? 'send_now' : 'ordinary',
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
-      state: 'possible_dispatch',
+      state: isFollowUpdate ? 'reserved' : 'possible_dispatch',
       reserved_at: now,
       dispatched_at: now,
     };
   } else if (existingLegacyPin) {
-    existingLegacyPin.state = 'possible_dispatch';
+    existingLegacyPin.state = isFollowUpdate ? 'reserved' : 'possible_dispatch';
     delete existingLegacyPin.typing_refusal;
     existingLegacyPin.dispatched_at = now;
     legacyTransitionToDispatch = true;
@@ -2491,10 +2599,17 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     text: submitted, guard, midTurn,
     managedEligible, managedAmbiguous: retryState?.managed_ambiguous,
     restartContext: next.restart_context,
+    ...(isFollowUpdate ? {
+      followUpdate: true,
+      session_instance: target.session_instance ?? null,
+      pane_generation: target.pane_generation ?? null,
+      account: target.account ?? null,
+    } : {}),
   };
   if (splitOrdinary) {
     const job = {
       threadId: thread.id, machine: thread.machine, name: target.name, legacy: { request, details },
+      projectDispatch: thread.project_lead ? { machine: thread.machine, project: thread.project } : null,
       fence: {
         submit_id: next.submit_id, entry_id: next.id,
         session_instance: target.session_instance ?? null, pane_generation: target.pane_generation ?? null,
@@ -2518,15 +2633,32 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       }
       outcome = { submitResult: result };
     } catch (error) { outcome = { error }; }
+  } else if (thread.project_lead) {
+    outcome = await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      try { await projectLead.checkCurrent(hub, thread); } catch (error) { return { error }; }
+      return performLegacySubmit(hub, request);
+    });
   } else outcome = await performLegacySubmit(hub, request);
   return applyLegacyResult(hub, thread, target, next, details, outcome, { split: false });
 }
 
 async function performLegacySubmit(hub, request) {
-  const { name, machine, text, id, guard, midTurn, managedEligible, managedAmbiguous, restartContext } = request;
+  const { name, machine, text, id, guard, midTurn, managedEligible, managedAmbiguous, restartContext, followUpdate, session_instance, pane_generation, account } = request;
   const stem = encodeURIComponent(name);
   let usedLegacyFallback = false;
   try {
+    if (followUpdate) {
+      const payload = {
+        submit_id: id,
+        text,
+        follow_update: true,
+        session_instance: session_instance ?? null,
+        pane_generation: pane_generation ?? null,
+        account: account ?? null,
+      };
+      const submitResult = await hub.call(machine, `/v1/sessions/${stem}/submit`, 'POST', payload, 10_000);
+      return { submitResult };
+    }
     if (managedEligible) {
       try {
         const submitResult = await hub.call(machine, `/v1/managed-turns/${stem}/submit`, 'POST', { text, submit_id: id, ...(guard ? { guard } : {}) }, 10_000);
@@ -2549,6 +2681,9 @@ async function performLegacySubmit(hub, request) {
 }
 
 async function applyLegacyResult(hub, thread, target, next, details, outcome, { split }) {
+  if (next.source === 'follow_update') {
+    return require('./project-follow-delivery.js').applyLegacyResponse(hub, thread, target, next, outcome);
+  }
   const { submitted, deliveredStyleVersion, hadSubmitId, hadAmbiguous, managedEligible,
     protectedLead, midTurn, marked, followRecord, show, submittedAt } = details;
   const { submitResult, error, usedLegacyFallback = false } = outcome;
@@ -2776,9 +2911,12 @@ async function recordDelivery(hub, thread, target, next, {
   thread.queues ||= {};
   thread.queues[target.name] = target.queue;
   followThrough.delivered(hub, thread, target, next, submitResult, { midTurn, show, ended });
-  if (target.role === 'lead') noteVisibility(target, submittedAt);
+  if (target.role === 'lead') {
+    noteVisibility(target, submittedAt);
+    if (['user', 'card'].includes(next.source)) require('./project-follow-delivery.js').clearTurnAuthority(target);
+  }
   thread.sent ||= [];
-  if (!next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
+  if (!next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE && next.source !== 'follow_update') {
     if (submitResult?.transcript_record && next.submit_id) {
       leadInput.recordTranscriptCoordinate(thread, next.submit_id, submitResult.transcript_record);
     }
@@ -2812,6 +2950,7 @@ function isTakeBackableUserEntry(entry, thread) {
 }
 
 async function takeBack(hub, thread, { id, at, ack }) {
+  if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   if (thread.archived) throw appError(409, 'thread is archived');
   if (thread.project_lead) {
     await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
@@ -2903,12 +3042,16 @@ async function takeBack(hub, thread, { id, at, ack }) {
 // at the turn's end. Both CLIs take input typed mid-turn and read it at their next step, so
 // the message joins the running turn rather than interrupting it.
 async function sendNow(hub, thread, at) {
+  if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   if (require('./typing-transfers.js').matches(thread, '', at)) throw appError(409, 'this message may already have been sent to the lead');
   const lead = currentLiveLead(thread);
   if (!lead) throw appError(409, 'no live lead');
   if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) throw appError(409, 'terminal input is being reconciled');
   if (succession.blocksDelivery(thread, lead)) throw appError(409, 'cannot send now during lead succession');
   if (require('./live-restart.js').isSendNowBlocked(thread, lead)) throw appError(409, 'cannot send now while restart is in progress');
+  if (require('./project-follow-delivery.js').blocksSendNow(thread, lead)) {
+    throw appError(409, 'cannot send now while a thread update is active or unresolved');
+  }
   const index = (lead.queue || []).findIndex((item) => item.source === 'user' && item.at === at);
   if (index < 0) throw appError(404, 'message is no longer queued');
   const hasOtherUnresolvedPinned = (lead.queue || []).some(
@@ -3131,6 +3274,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         ...(Number.isInteger(payload.context_tokens) ? { context_tokens: payload.context_tokens } : {}),
         ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
       }, receivedAt, { thread, deliver: shouldDeliver, deferDelivery }),
+      deliver: () => {
+        if (!shouldDeliver || !target.queue?.length) return;
+        if (deferDelivery) {
+          setImmediate(() => {
+            if (hub.closed) return;
+            wakeOrdinary(hub, thread.id, target.name).catch(() => {});
+          });
+          return;
+        }
+        return deliver(hub, thread, target);
+      },
     });
   }
   if (await succession.candidateEvent(hub, thread, target, payload)
@@ -3611,7 +3765,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (!needsRestartEndEvidence(target)) delete target.applied_turn_end_seqs;
-  if (appliedTurnEnd && legacyCompletion) delete target.legacy_completion_hold;
+  const eventSubmitId = receiptSubmitId || payload.submission?.id || payload.follow_update?.submit_id || payload.submit_id || null;
+  const matchesFollowHoldSubmit = Boolean(eventSubmitId && legacyHold?.submit_id && eventSubmitId === legacyHold.submit_id);
+  if (appliedTurnEnd && legacyCompletion && (legacyHold?.kind !== 'follow_update' || matchesFollowHoldSubmit)) {
+    delete target.legacy_completion_hold;
+  }
   if (appliedTurnEnd || matchesTrackedTurn) {
     if (appliedTurnEnd || turnEnded || type === 'turn-failed' || appliedLimit) {
       leadInput.clearCompletionHold(target, {
@@ -3671,8 +3829,23 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if ((turnEnded ? !effectiveStaleTurnEnd : appliedTurnEnd) && !stalePaneEvent) {
     if (idleBackstopEnd) { target.turn_end_reason = 'idle'; target.idle_ended_at = target.turn_ended_at; }
     else delete target.turn_end_reason;
+    if (target._follow_update_turn?.state === 'active') {
+      const expectedId = target._follow_update_turn.submit_id;
+      const matchesFollowPayload = !payload.follow_update
+        || (payload.follow_update.state === 'consumed' && payload.follow_update.turn_ended === true);
+      const matchesSubmissionState = !payload.submission?.state || ['done', 'aborted'].includes(payload.submission.state);
+      const matchesExactEvent = Boolean(
+        eventSubmitId && expectedId && eventSubmitId === expectedId && matchesFollowPayload && matchesSubmissionState,
+      );
+      if (matchesExactEvent) {
+        target._follow_update_turn.state = 'ended';
+      }
+    }
   }
   await hub.save(thread);
+  if (shouldDeliver && thread.project_lead && (appliedTurnEnd || type === 'ready' || type === 'prompt-cleared' || type === 'permission-cleared')) {
+    setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, thread.id); });
+  }
   if (appliedTurnEnd) {
     emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
   }
@@ -4302,6 +4475,12 @@ function needsQueueRetry(thread) {
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
   if ((thread.comparison_rounds || []).some(round => round.slots?.some(slot => slot.omission?.state === 'pending'))) return true;
   if (comparisonAttemptsToClose(thread).length) return true;
+  if ((thread.cards || []).some((c) => {
+    if (c.reason !== 'queue_stalled' || c.answered) return false;
+    const target = thread.sessions.find(s => s?.name === c.session);
+    const head = target?.queue?.[0];
+    return !target || !head || (c.head_id && head.id !== c.head_id);
+  })) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
     if (target._message_start || target._message_start_acks?.length) return true;
@@ -4309,13 +4488,18 @@ function needsQueueRetry(thread) {
     if (target.role === 'lead' && (
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
       || target.deferred_switch || (!target.live && leadInput.hasInheritedPermissionHold(thread, target))
+      || target._follow_update_turn?.state === 'active'
+      || target._follow_update_detached?.some(leadInput.hasUnresolvedEntryReceipt)
     )) return true;
     if (target.restart_hold) return false;
     if (target.live && (target.recovery || target.pending_submit_reconcile || target.limit_resume === true)) return true;
     if (target.managed_turn_guard) return true;
     if (target.live && target.turn_ended === false && isValidGeneration(target.managed_turn_generation)
       && target.managed_turn_retry_generation === target.managed_turn_generation) return true;
-    return Boolean(target.live && target.queue?.length);
+    const hasStalledCardForHead = !target.live && target.role !== 'lead' && target.queue?.length
+      && (thread.cards || []).some(c => c.reason === 'queue_stalled' && !c.answered && c.session === target.name
+        && (!c.head_id || c.head_id === target.queue[0]?.id));
+    return Boolean((target.live || (target.role !== 'lead' && !hasStalledCardForHead)) && target.queue?.length);
   });
 }
 
@@ -4508,7 +4692,10 @@ async function pollDead(hub) {
         if (changed) await hub.save(thread);
         if (wakeDelivery) setImmediate(() => { if (!hub.closed) hub.retryQueues().catch(() => {}); });
         // Detached from this sweep: the start may be slow and runs under its own lock turn.
-        if (recover.length) projectLead.scheduleRecovery(hub, thread.id);
+        if (recover.length) {
+          projectLead.scheduleRecovery(hub, thread.id);
+          require('./project-follow-delivery.js').schedule(hub, thread.id);
+        }
     });
   })).filter(Boolean);
   if (!state.reconcile) {
@@ -4636,9 +4823,9 @@ function migrateSettledEndedLeadQueues(hub, thread) {
     const stillUnresolved = [];
     for (const entry of raw) {
       if (leadInput.hasUnresolvedEntryReceipt(entry)) stillUnresolved.push(entry);
-      else settled.push(entry);
+      else if (entry.source !== 'follow_update') settled.push(entry);
     }
-    if (!settled.length) continue;
+    if (!settled.length && stillUnresolved.length === raw.length) continue;
     const filtered = threads.filterLeadQueueItems(thread, settled);
     s.queue = stillUnresolved;
     thread.queues ||= {};
@@ -4659,9 +4846,18 @@ function migrateSettledEndedLeadQueues(hub, thread) {
   return migrated;
 }
 
+async function retirementFenced(hub, thread) {
+  if (!thread.project_lead) return false;
+  const canonical = await settingsStore.canonicalMachine(hub, thread.machine);
+  return hub.removingProjects?.has(settingsStore.projectKey(canonical, thread.project))
+    || await projectLead.deleted(hub, thread.project)
+    || (thread.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, thread)).generation;
+}
+
 async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
+  const retirementFence = await retirementFenced(hub, thread);
   const applyCompletion = async (h, t, target, completion, receiptSubmitId = null) => {
     return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, receiptSubmitId });
   };
@@ -4692,12 +4888,12 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion: applyReceiptCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {
-        if (entry?._managed_retry && (entry._lead_input?.protocol !== 'legacy' || entry._managed_retry.managed_ambiguous) && !tgt.pending_submit_reconcile && !tgt.recovery && tgt.live) {
+        if (entry?._managed_retry && (entry._lead_input?.protocol !== 'legacy' || entry._managed_retry.managed_ambiguous) && !tgt.pending_submit_reconcile && !tgt.recovery && tgt.live && !retirementFence) {
           return { changed: false, unresolved: false };
         }
         return leadRecovery.reconcileLegacySubmit(h, t, tgt, entry, {
           allowUnknownClear: Boolean(
-            leadRecovery.isProtectedLead(tgt)
+            !retirementFence && leadRecovery.isProtectedLead(tgt)
             && entry?._lead_input?.protocol !== 'legacy'
             && (tgt.live || tgt.pending_submit_reconcile || tgt.recovery),
           ),
@@ -4711,6 +4907,11 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
     }
 
     if (await leadInput.reconcileCompletionHold(hub, thread, target, { applyCompletion })) {
+      changed = true;
+    }
+
+    if (target._follow_update_turn?.state === 'active'
+        && await require('./project-follow-delivery.js').reconcileActiveTurn(hub, thread, target)) {
       changed = true;
     }
   }
@@ -4728,6 +4929,11 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
     }
     if (remaining.length) thread._deferred_completions = remaining;
     else if (thread._deferred_completions) { delete thread._deferred_completions; changed = true; }
+  }
+
+  if (retirementFence) {
+    if (changed) await hub.save(thread);
+    return changed;
   }
 
   if (liveRestart.settleReplacedPermissionHolds(thread, currentLiveLead(thread))) changed = true;
@@ -4932,43 +5138,56 @@ async function retryQueues(hub) {
         if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
         if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
         const split = { jobs: [] };
+        let followReconcileWake = false;
         try {
           await hub.withCoordinatedThread(id, async () => {
             const thread = await readThreadForWork(hub, id);
             if (!thread || thread.archived) return;
             const pendingOrdinary = splitState(hub).inflight.get(id);
-            await reconcileLeadThread(hub, thread, { pendingOrdinary });
+            const reconciled = await reconcileLeadThread(hub, thread, { pendingOrdinary });
+            if (reconciled && thread.project_lead) followReconcileWake = true;
+            if (await retirementFenced(hub, thread)) return;
             const lead = thread.sessions.find(target => target.name === thread.active_lead);
             if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
             for (const target of thread.sessions) {
               if (target._message_start || target._message_start_acks?.length) await tickMessageStart(hub, thread, target);
               if (target.init_gate?.state === 'pending') await deliverInitialization(hub, thread, target);
-              if (target.name === pendingOrdinary?.name) continue;
-              if (target.restart_hold || succession.blocksDelivery(thread, target)) continue;
-              if (target.live && target.recovery) {
-                await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
-              } else if (target.live && target.pending_submit_reconcile) {
-                const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
-                if (!subReconcile.unresolved) {
-                  delete target.pending_submit_reconcile;
-                  await hub.save(thread);
-                } else if (subReconcile.changed) {
-                  await hub.save(thread);
+              if (target.name !== pendingOrdinary?.name && !target.restart_hold && !succession.blocksDelivery(thread, target)) {
+                if (target.live && target.recovery) {
+                  await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
+                } else if (target.live && target.pending_submit_reconcile) {
+                  const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
+                  if (!subReconcile.unresolved) {
+                    delete target.pending_submit_reconcile;
+                    await hub.save(thread);
+                  } else if (subReconcile.changed) {
+                    await hub.save(thread);
+                  }
+                }
+                const previous = thread._succession;
+                const ownedReset = target.limited_until && previous?.predecessor === target.name
+                  && previous.limit_owned?.limited_until === target.limited_until;
+                if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
+                if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
+                if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
+                  await deliver(hub, thread, target, { coordinated: true, split });
                 }
               }
-              const previous = thread._succession;
-              const ownedReset = target.limited_until && previous?.predecessor === target.name
-                && previous.limit_owned?.limited_until === target.limited_until;
-              if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
-              if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
-              if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
-                await deliver(hub, thread, target, { coordinated: true, split });
-              }
+              const blockReason = deliveryBlockReason(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)));
+              const watchdogChanged = require('./delivery-checks.js').checkQueueWatchdog(hub, thread, target, {
+                canDeliver: !blockReason,
+                blockReason,
+                isCompacting,
+              });
+              if (watchdogChanged) await hub.save(thread);
             }
           });
         } finally {
           // The machine call runs only after the thread lock is released.
           for (const job of split.jobs) await runSplitJob(hub, job).catch(() => {});
+          if (followReconcileWake && !split.jobs.length && !hub.closed) {
+            setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, id); });
+          }
         }
       } catch {
         // The next interval retries this queue; timer failures never escape the hub.
@@ -4993,8 +5212,10 @@ module.exports = {
   retryRosterReadiness,
   retryHeadIdentity,
   wakeOrdinary,
+  isFollowUpdateDispatching,
   releaseTransferred,
   canDeliver,
+  deliveryBlockReason,
   hasSuccessionWork,
   enqueue,
   event,

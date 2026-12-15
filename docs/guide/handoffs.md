@@ -17,7 +17,7 @@ already started, Archive keeps the checkout until handoff ownership settles. The
 thread shows the retained checkout while recovery is pending. A verified export stays
 available through Download after Archive.
 
-Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:422-434`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:131-140`, `viewer/app/handoff-ops.js:185`, `viewer/app/chat.js:631`, `viewer/app/handoff-ops.js:148-149`, `viewer/pages/thread.js:1657-1660`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:400`, `viewer/app/handoff-ops.js:349`, `viewer/app/handoff.js:552`
+Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:422-434`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:131-140`, `viewer/app/handoff-ops.js:185`, `viewer/app/chat.js:665`, `viewer/app/handoff-ops.js:148-149`, `viewer/pages/thread.js:1821-1824`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:400`, `viewer/app/handoff-ops.js:349`, `viewer/app/handoff.js:552`
 
 ### How do I import a handoff?
 
@@ -29,7 +29,7 @@ Source: `viewer/pages/new.js:1006`, `viewer/pages/new.js:1012`, `viewer/pages/ne
 
 It means that part is not owned by this app on this machine. Its package link stays visible, but the coordinator cannot act on it here. The hub checks GitHub and counts the part as finished once its pull request merges. Parts on another machine do not prevent you from archiving the coordinator.
 
-Source: `viewer/app/packages.js:46-65`, `viewer/app/packages.js:578-581`, `viewer/pages/threads.js:140-150`, `viewer/app/threads.js:755-776`, `viewer/app/threads.js:1471`, `viewer/app/threads.js:1479`
+Source: `viewer/app/packages.js:46-65`, `viewer/app/packages.js:578-581`, `viewer/pages/threads.js:142-152`, `viewer/app/threads.js:825-846`, `viewer/app/threads.js:1555`, `viewer/app/threads.js:1563`
 
 ### What if I already have the thread?
 
@@ -44,10 +44,10 @@ file again or press **Undo hand-off** to continue. If you archived the original,
 waits for earlier stops and any cleanup that shares the checkout or other resources
 needed to reopen it.
 
-Source: `viewer/app/handoff.js:190`, `viewer/app/handoff.js:193`, `viewer/app/handoff.js:555`, `viewer/app/handoff-ops.js:125`, `viewer/pages/thread.js:1654`, `viewer/app/handoff-ops.js:382`
+Source: `viewer/app/handoff.js:190`, `viewer/app/handoff.js:193`, `viewer/app/handoff.js:555`, `viewer/app/handoff-ops.js:125`, `viewer/pages/thread.js:1818`, `viewer/app/handoff-ops.js:382`
 
 ### What is the claim commit?
 
 A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
 
-Source: `viewer/app/handoff-ops.js:113`, `viewer/app/handoff-ops.js:119`, `machine/service.js:6552`
+Source: `viewer/app/handoff-ops.js:113`, `viewer/app/handoff-ops.js:119`, `machine/service.js:7293-7312`

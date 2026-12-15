@@ -18,6 +18,7 @@ async function retry(hub, threadId, token, { recoverReady, submitHead }) {
   const sessions = require('./sessions.js');
   const candidate = await hub.withCoordinatedThread(threadId, async () => {
     const thread = await hub.thread(threadId);
+    if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
     const action = resolveRetry(hub, thread, token);
     if (!action.eligible) return null;
     const { target, entry } = action;
@@ -42,7 +43,11 @@ async function retry(hub, threadId, token, { recoverReady, submitHead }) {
   if (candidate?.ready) await recoverReady(threadId, token, candidate.name, candidate.entryId);
   else if (candidate) await submitHead(threadId, candidate.name, candidate.entryId, candidate.identity);
   const current = publicDelivery(hub, await hub.thread(threadId));
-  return { ok: true, delivery: current?.delivery || null };
+  return {
+    ok: true,
+    delivery: current?.delivery || null,
+    ...(current?.follow_update ? { delivery_status: { follow_update: current.follow_update } } : {}),
+  };
 }
 
 module.exports = { retryDelivery };

@@ -49,9 +49,20 @@ async function projects(hub, registry, threads) {
   return groups;
 }
 
+function generationFor(value, canonical, project) {
+  return (value.project_lead_generations || []).find(e => settings.projectKey(e.machine, e.path) === settings.projectKey(canonical, project)) || { generation: 0, started_at: null };
+}
+
+async function currentGeneration(hub, thread) {
+  const canonical = await settings.canonicalMachine(hub, thread.machine);
+  const { generation, started_at } = generationFor(settings.normalize(await hub.state.settings(null)), canonical, thread.project);
+  return { generation, started_at };
+}
+
 async function find(hub, registry, threads, key) {
+  const value = await settings.load(hub);
   for (const thread of threads) {
-    if (thread.project_lead && await identity(hub, registry, thread.machine, thread.project) === key) return thread;
+    if (thread.project_lead && await identity(hub, registry, thread.machine, thread.project) === key && (thread.project_lead_generation || 0) === generationFor(value, await settings.canonicalMachine(hub, thread.machine, registry), thread.project).generation) return thread;
   }
   return null;
 }
@@ -62,6 +73,7 @@ function eligibility(thread, value, canonical, removingProjects) {
   if (!thread?.project_lead) return null;
   const multi = require('./multi-repo.js');
   if (multi.isMultiRepoKey(thread.project) && !(value.multi_repo_projects || []).some(group => group.id === multi.multiRepoId(thread.project))) return { status: 422, error: 'this multi-repo project was deleted' };
+  if ((thread.project_lead_generation || 0) !== generationFor(value, canonical, thread.project).generation) return { status: 409, error: 'This project lead conversation was retired when the project was removed. Open the current conversation.' };
   if (removingProjects?.has(settings.projectKey(canonical, thread.project))) return { status: 409, error: 'This project is being removed' };
   if (settings.isDisconnected(value, canonical, thread.project)) return { status: 409, error: 'this project is disconnected' };
   if (value.project_leads !== 'on') return { status: 404, error: 'project leads are off' };
@@ -80,7 +92,7 @@ async function discoverExisting(hub, query, value, registry, threads) {
   if (!key) return { status: 'unavailable' };
   const candidates = [];
   for (const thread of threads) {
-    if (thread.project_lead && !thread.assistant && !thread.handed_off && await identity(hub, registry, thread.machine, thread.project) === key) candidates.push(thread);
+    if (thread.project_lead && !thread.assistant && !thread.handed_off && await identity(hub, registry, thread.machine, thread.project) === key && !eligibility(thread, value, await settings.canonicalMachine(hub, thread.machine, registry), hub.removingProjects)) candidates.push(thread);
   }
   // Reuse the existing finder while preferring the newest matching live session.
   const live = candidates.flatMap(thread => (thread.sessions || []).map((session, index) => ({ thread, session, index })))
@@ -116,15 +128,26 @@ function ensure(hub, { machine, path }) {
     const project = (await projects(hub, registry, threads)).get(key);
     if (!project) throw appError(404, 'no such project');
     const existing = await find(hub, registry, threads, key);
-    if (existing) return hub.withThread(existing.id, async () => { const current = await hub.thread(existing.id); await guard(hub, current); if (current.stop_pending) { delete current.stop_pending; await hub.save(current); } return current; });
-    const thread = {
-      ...require('./threads.js').emptyThread({ project: project.path, machine: project.machine }),
-      project_lead: true,
-      title: `${project.name} lead`,
-      ...(require('./multi-repo.js').isMultiRepoKey(project.path) ? { multi_repo: structuredClone(await settings.getMultiRepoProject(hub, require('./multi-repo.js').multiRepoId(project.path))) } : {}),
-    };
-    await hub.save(thread);
-    return thread;
+    if (existing) return hub.withThread(existing.id, () => settings.withProjectDispatch(hub, existing.machine, existing.project, async () => {
+      const current = await hub.thread(existing.id);
+      await guard(hub, current);
+      if (current.stop_pending) {
+        delete current.stop_pending;
+        await hub.save(current);
+      }
+      return current;
+    }));
+    return settings.withProjectDispatch(hub, project.machine, project.path, async () => {
+      const thread = {
+        ...require('./threads.js').emptyThread({ project: project.path, machine: project.machine }),
+        project_lead: true,
+        title: `${project.name} lead`,
+      };
+      thread.project_lead_generation = (await currentGeneration(hub, thread)).generation;
+      await guard(hub, thread, { save: false });
+      await hub.save(thread);
+      return thread;
+    });
   });
 }
 
@@ -158,17 +181,33 @@ async function status(hub, query) {
 }
 
 async function message(hub, thread, text, attachments = []) {
-  await guard(hub, thread);
-  if (thread.stop_pending) { delete thread.stop_pending; await hub.save(thread); }
-  let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead');
-  const first = !lead;
-  if (first) {
-    const sessions = require('./sessions.js');
-    lead = { name: sessions.newSessionName(thread, 'lead'), role: 'lead', token: require('node:crypto').randomBytes(32).toString('hex'), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [] };
-    thread.sessions.push(lead);
-  }
   let queuedMessage;
-  await hub.enqueue(thread, lead.name, text, 'user', false, { deliver: false, onEnqueued: item => { item.attachments = attachments; queuedMessage = item; } });
+  const remember = item => { item.attachments = attachments; queuedMessage = item; };
+  const { lead, first, held } = await settings.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+    await guard(hub, thread, { save: false });
+    const followRecovery = require('./project-follow-recovery.js');
+    if (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)) {
+      const target = followRecovery.heldQueueTarget(thread)
+        || thread.sessions.findLast(item => item.role === 'lead');
+      if (!target) throw appError(409, 'no lead session available to queue message');
+      await hub.enqueue(thread, target.name, text, 'user', false, {
+        deliver: false,
+        onEnqueued: remember,
+      });
+      return { held: true };
+    }
+    delete thread.stop_pending;
+    let lead = thread.sessions.findLast(item => item.role === 'lead');
+    const first = !lead;
+    if (first) {
+      const sessions = require('./sessions.js');
+      lead = { name: sessions.newSessionName(thread, 'lead'), role: 'lead', token: require('node:crypto').randomBytes(32).toString('hex'), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [] };
+      thread.sessions.push(lead);
+    }
+    await hub.enqueue(thread, lead.name, text, 'user', false, { deliver: false, onEnqueued: remember });
+    return { lead, first };
+  });
+  if (held) return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
   try {
     if (first) {
       const started = await require('./sessions.js').startSession(hub, thread, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
@@ -208,8 +247,10 @@ async function waitingStart(hub, threadId, name, error) {
   const target = thread.project_lead && thread.sessions.find((item) => item.name === name);
   if (!target) return;
   const automatic = target.recovery_start === true;
+  const wakeFollowRecovery = Boolean(!error && target.status !== 'waiting' && target.follow_update_recovery_waiting === true);
   if (!error && target.status === 'waiting') return;
   delete target.recovery_start;
+  delete target.follow_update_recovery_waiting;
   if (automatic && error && target.live && target.status === 'waiting') {
     // An automatic recovery refused before the machine call has spent its attempt.
     Object.assign(target, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
@@ -217,6 +258,16 @@ async function waitingStart(hub, threadId, name, error) {
   }
   await hub.save(thread);
   await recordStart(hub, threadId, error, { publish: automatic });
+  if (wakeFollowRecovery) {
+    setImmediate(() => {
+      if (hub.closed) return;
+      require('./sessions.js').wakeOrdinary(hub, threadId, name).catch(() => {});
+      const delivery = hub.followDelivery || (() => {
+        try { return require('./project-follow-delivery.js'); } catch { return null; }
+      })();
+      delivery?.schedule?.(hub, threadId);
+    });
+  }
 }
 
 // Keep movable messages visible on the latest ended lead after a failed start.
@@ -251,9 +302,15 @@ function scheduleRecovery(hub, threadId) {
 }
 
 async function recover(hub, threadId) {
-  return hub.withThread(threadId, async () => {
+  let wakeLead = null;
+  let scheduleFollow = false;
+  const outcome = await hub.withThread(threadId, async () => {
     const thread = await hub.thread(threadId);
     if (!thread.project_lead || thread.archived || thread.stop_pending) return { started: false, reason: 'not-eligible' };
+    const followRecovery = require('./project-follow-recovery.js');
+    if (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread) || hub._followRecoveries?.has(threadId)) {
+      return { started: false, reason: 'recovery-or-uncertain' };
+    }
     try { await guard(hub, thread); } catch { return { started: false, reason: 'not-eligible' }; }
     const leads = thread.sessions.filter((item) => item.role === 'lead');
     // A live lead includes one still waiting for a slot: its start is pending, not failed.
@@ -264,14 +321,23 @@ async function recover(hub, threadId) {
     // Record the attempt before the machine call, so a crash or failure never repeats it.
     for (const item of fresh) item.recovery_attempted = true;
     await hub.save(thread);
+    const followUpdateRecovery = followRecovery.hasPendingFollowUpdates(thread, hub);
     try {
-      const lead = await require('./threads.js').restartLead(hub, threadId);
+      const lead = await require('./threads.js').restartLead(hub, threadId, undefined, followUpdateRecovery ? { followUpdateRecovery: true } : {});
       if (lead.status === 'waiting') {
         // Waiting for a slot is pending; the retry that finally starts it settles this attempt.
         const current = await hub.thread(threadId);
         const waiting = current.sessions.find((item) => item.name === lead.name);
-        if (waiting) { waiting.recovery_start = true; await hub.save(current); }
+        if (waiting) {
+          waiting.recovery_start = true;
+          if (followUpdateRecovery) waiting.follow_update_recovery_waiting = true;
+          await hub.save(current);
+        }
         return { started: false, reason: 'waiting' };
+      }
+      if (followUpdateRecovery) {
+        wakeLead = lead.name;
+        scheduleFollow = true;
       }
     } catch (error) {
       const failed = await hub.thread(threadId);
@@ -283,6 +349,16 @@ async function recover(hub, threadId) {
     await recordStart(hub, threadId, null);
     return { started: true };
   });
+  if (wakeLead) {
+    await require('./sessions.js').wakeOrdinary(hub, threadId, wakeLead).catch(() => {});
+  }
+  if (scheduleFollow) {
+    const delivery = hub.followDelivery || (() => {
+      try { return require('./project-follow-delivery.js'); } catch { return null; }
+    })();
+    delivery?.schedule?.(hub, threadId);
+  }
+  return outcome;
 }
 
 function hasPendingUserDecision(thread) {
@@ -295,7 +371,13 @@ function scheduleAutoGroup(hub, stubThread) {
   hub._pendingAutoGroups.add(work);
 }
 
-async function whenIdle(hub) { await Promise.allSettled([...(hub._pendingAutoGroups || []), ...[...(hub._recoveries?.values() || [])].map((state) => state.done)]); }
+async function whenIdle(hub) {
+  await Promise.allSettled([
+    ...(hub._pendingAutoGroups || []),
+    ...[...(hub._recoveries?.values() || [])].map((state) => state.done),
+    require('./project-follow-recovery.js').whenIdle(hub),
+  ]);
+}
 
 async function requestAutoGroup(hub, stubThread) {
   const threads = require('./threads.js');
@@ -373,7 +455,7 @@ function change(hub, on) {
       if (on) {
         const machine = await settings.canonicalMachine(hub, current.machine);
         let changed = trackPermissionStopRequests(current, false);
-        if (!await deleted(hub, current.project) && !settings.isDisconnected(await settings.load(hub), machine, current.project)) {
+        if (!await deleted(hub, current.project) && !eligibility(current, await settings.load(hub), machine, hub.removingProjects)) {
           delete current.stop_pending;
           changed = true;
         }
@@ -401,28 +483,38 @@ function machineSeen(hub, machine) {
         await hub.withThread(thread.id, async () => {
           const current = await hub.thread(thread.id);
           const canonical = await settings.canonicalMachine(hub, current.machine, registry);
-          if (current.stop_pending && (!await isOn(hub) || await deleted(hub, current.project) || settings.isDisconnected(await settings.load(hub), canonical, current.project))) await stop(hub, current);
+          if (current.stop_pending && (!await isOn(hub) || await deleted(hub, current.project) || settings.isDisconnected(await settings.load(hub), canonical, current.project) || (current.project_lead_generation || 0) !== (await currentGeneration(hub, current)).generation)) await stop(hub, current);
         });
       }
     } catch {} finally { hub.projectLeadRetries.delete(machine); }
   });
 }
 
-async function guard(hub, thread) {
+async function checkCurrent(hub, thread) {
+  const canonical = await settings.canonicalMachine(hub, thread.machine);
+  const value = settings.normalize(await hub.state.settings(null));
+  const refusal = eligibility(thread, value, canonical, hub.removingProjects);
+  if (refusal) throw appError(refusal.status, refusal.error);
+  const { generation, started_at } = generationFor(value, canonical, thread.project);
+  return { generation, started_at };
+}
+
+async function guard(hub, thread, { save = true } = {}) {
   if (!thread.project_lead) return;
+  await checkCurrent(hub, thread);
   const multi = require('./multi-repo.js');
   if (multi.isMultiRepoKey(thread.project)) {
     const group = await settings.getMultiRepoProject(hub, multi.multiRepoId(thread.project));
     if (!group) throw appError(422, 'this multi-repo project was deleted');
-    if (JSON.stringify(thread.multi_repo) !== JSON.stringify(group)) { thread.multi_repo = structuredClone(group); await hub.save(thread); }
+    if (JSON.stringify(thread.multi_repo) !== JSON.stringify(group)) {
+      thread.multi_repo = structuredClone(group);
+      if (save) await hub.save(thread);
+    }
   }
-  const canonical = await settings.canonicalMachine(hub, thread.machine);
-  const refusal = eligibility(thread, await settings.load(hub), canonical, hub.removingProjects);
-  if (refusal) throw appError(refusal.status, refusal.error);
 }
 
 async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { recordStart, waitingStart, recover, scheduleRecovery, hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };
+module.exports = { currentGeneration, checkCurrent, generationFor, recordStart, waitingStart, consolidateQueues, recover, scheduleRecovery, hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };

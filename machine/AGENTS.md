@@ -77,6 +77,7 @@ agents own neither tmux nor the machine secret.
 | `lib/activity.js` | Process-local pane, transcript and input activity tracker for periodic idle verdicts. |
 | `test/idle-backstop.test.js` | Idle backstop activity and event spool fixtures. |
 | `lib/message-start.js`, `test/message-start.test.js` | Durable ordinary-message watch, verdict and acknowledgement state; authenticated service route and transport integration coverage. |
+| `lib/own-paste.js`, `test/own-paste.test.js` | Shared own-paste Enter authority rule (`settled`, `pasteLanded`, `continuity`, `contradicts`, `mayEnter`, `normalize`) used by `message-start.js`, `lead-input.js`, and legacy `runSubmit`. |
 | `lib/managed-turns.js` | Managed-turn guard and baseline preparation in the shared legacy submission window, exact settlement, recovery, hook correlation and suppression, and metadata-only diagnostics. |
 | `lib/lead-input.js` | Durable lead-input enrollment, receipt persistence and finalization, safe paste/Enter and buffered draft retry, private consultation admission, stop/loss settlement, and atomic completion preparation/replay. |
 | `lib/terminal-typing.js` | Manual terminal ownership, per-pane generation and expiry fencing, pinned tmux pane targeting, bounded literal/key batches, and scoped action dispatch under the shared mutation locks. The focused lead-terminal tests exercise literal bytes on a detached, unique tmux socket. |

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const connectors = require('../../connectors');
 const { makeTempSync } = require('../../test-support/run-dir');
+const { MachineService } = require('../service');
 
 const root = makeTempSync('message-start-evidence-');
 function fixture(cli, initial = '') {
@@ -68,4 +69,44 @@ test('watch contract excludes Pi and rejects invalid UTF-8 and replacement', asy
   fs.renameSync(file, file + '.old');
   fs.writeFileSync(file, '');
   assert.equal((await adapter.messageStartEvidence(scope, boundary, 'hello', '')).disposition, 'unavailable');
+});
+
+test('S3 regression 4: service withholds replacement retry after old-pane manual start', async () => {
+  const { dir, file } = fixture('codex', row({ type: 'prior' }));
+  const service = new MachineService({ stateDir: path.join(dir, 'state'), pasteSettleMs: 0,
+    win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  const session = { name: 'wc-t-worker', role: 'worker', cli: 'codex', account: 'default-codex', thread_id: 't',
+    status: 'ready', pane_generation: 1, session_instance: 'instance-1', worktree: dir,
+    source_transcript: file, codex_thread_id: 'session', cli_session_id: 'session' };
+  service.sessions[session.name] = session;
+  service.liveTmux = () => new Set([session.name]);
+  const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example\n';
+  let pane = `› Ask Codex to do anything\n\n${footer}`;
+  const calls = [];
+  service.pane = () => pane;
+  service.tmux = (args, opts) => {
+    calls.push(args);
+    if (args[0] === 'paste-buffer') pane = `› unrelated\n\n${footer}`;
+    return { ok: true, status: 0, stdout: args[0] === 'display-message' ? `${session.name}\t1234\t@1\t%1\t0\n` : '', stderr: '' };
+  };
+  const controller = service.messageStartController();
+  const input = { version: 1, session_instance: 'instance-1', chain_id: 'a', attempt_id: 'a',
+    pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
+  const initial = await controller.submit(input);
+  assert.equal(initial.reason, 'foreign_text');
+  const record = await service.messageStartRecord('instance-1');
+  assert.equal(record.data.chains.a.attempts.a.no_keys, false);
+  assert.equal(record.data.chains.a.attempts.a.may_enter, false);
+  fs.appendFileSync(file, cases[0][1].map(row).join(''));
+  session.pane_generation = 2;
+  pane = `› Ask Codex to do anything\n\n${footer}`;
+  calls.length = 0;
+  await controller.sample('instance-1');
+  assert.equal((await controller.status({ session_instance: 'instance-1', chain_id: 'a', attempt_id: 'a', scan: true })).state, 'blocked');
+  const retry = await controller.submit({ ...input, attempt_id: 'b', kind: 'user', pane_generation: 2 });
+  assert.equal(retry.state, 'unavailable');
+  assert.equal(retry.reason, 'evidence_unavailable');
+  assert.equal(calls.filter(args => args[0] === 'paste-buffer').length, 0);
+  assert.equal(calls.filter(args => args[0] === 'send-keys' && args.includes('Enter')).length, 0);
+  assert.ok(retry.verdicts.every(v => v.state !== 'started'));
 });

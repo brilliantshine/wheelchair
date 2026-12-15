@@ -257,9 +257,9 @@ test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary r
     assert.equal(buf.status, 200);
     assert.equal(buf.body.disposition, 'buffered');
 
-    // Without verified full draft (prefix only / missing draft), Enter-only retry refuses to press Enter
+    // With foreign draft text, Enter-only retry refuses to press Enter
     env.setEnterFail(false);
-    composerState = { focused: true, empty: false, draft: 'steer' };
+    composerState = { focused: true, empty: false, draft: 'something else' };
     const badDraft = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
       id: 'r-steer', text: 'steer me', kind: 'user',
       pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary', retry: true,
@@ -412,9 +412,15 @@ test('archive, switch, compact, and consultation admission guards + discovered s
     s.status = 'ready';
     env.setLive(new Set([s.name]));
     env.setPane('❯\nauto mode on\n');
+    const origTmux = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') env.setPane('❯ secret question\nauto mode on\n');
+      return origTmux(args, opts);
+    };
     const consOk = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
       request_id: 'c2', text: 'secret question', deadline: Date.now() + 10000, pane_generation: 1, session_instance: 'inst-1',
     });
+    env.instance.tmux = origTmux;
     assert.equal(consOk.status, 200);
     const savedRaw = await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8');
     assert.equal(savedRaw.includes('secret question'), false);
@@ -1907,6 +1913,570 @@ test('targeted Kimi Stop polling reconciles the first initialize receipt under t
     assert.equal(init.completion.receipt_turn_id, '0');
   } finally {
     env.instance.server.closeAllConnections();
+    await env.close();
+  }
+});
+
+test('enrolled follow_update on /submit enforces authority fence, normalizes receipt, and reopens after exact turn end', async () => {
+  const root = await makeTemp('lead-input-follow-update-');
+  const claudeIdlePane = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const claudePastedPane = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: claudeIdlePane });
+  const transcript = path.join(root, 'claude-transcript.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, {
+    cli: 'claude',
+    cli_session_id: 'cli-fu-1',
+    account: 'default',
+    project_lead: true,
+    follow_update_protocol: 1,
+    source_transcript: transcript,
+    token: 'enrolled-pl-token',
+  });
+  const tmux = env.instance.tmux;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') env.setPane(claudePastedPane);
+    if (args[0] === 'send-keys' && args.includes('Enter')) env.setPane(claudeIdlePane);
+    return tmux(args, opts);
+  };
+  try {
+    const enrolled = await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'enr-fu-1' });
+    assert.equal(enrolled.status, 200);
+
+    // Unknown/missing receipt is uncertain.
+    const missing = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/fu-missing`);
+    assert.equal(missing.status, 200);
+    assert.equal(missing.body.disposition, 'absent');
+    assert.equal(Object.hasOwn(missing.body, 'follow_update'), false);
+
+    const submitId = 'fu-enr-1';
+    const text = `[wc:follow-update ${submitId}]\nThread t2 is blocked.`;
+    // /consultation no longer accepts follow_update without consultation fields.
+    const oldConsultation = await api(env, 'POST', `/v1/lead-input/${session.name}/consultation`, {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(oldConsultation.status, 400);
+
+    const postRes = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: submitId,
+      kind: 'follow_update',
+      intent: 'ordinary',
+      text,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(postRes.status, 200, JSON.stringify(postRes.body));
+    assert.equal(postRes.body.id, submitId);
+    assert.equal(postRes.body.session_instance, session.session_instance);
+    assert.equal(postRes.body.pane_generation, session.pane_generation);
+    assert.equal(postRes.body.account, 'default');
+    assert.equal(postRes.body.disposition, 'pending', JSON.stringify(postRes.body));
+    assert.deepEqual(postRes.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // Authority fence is active while uncertain: cards and state-changing actions are denied, read-only actions allowed.
+    const cardDenied = await api(env, 'POST', '/v1/agent/cards', { kind: 'needs', text: 'Nope' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(cardDenied.status, 403);
+    const spoolFiles = await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => []);
+    assert.equal(spoolFiles.length, 0);
+
+    const actionDenied = await api(env, 'POST', '/v1/agent/project-lead', { action: 'follow', thread: 't2' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(actionDenied.status, 403);
+
+    // Ordinary user submit is blocked while follow_update is uncertain.
+    const userBlocked = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'usr-enr-1',
+      kind: 'message',
+      intent: 'ordinary',
+      text: 'User message',
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(userBlocked.status, 200);
+    assert.equal(userBlocked.body.disposition, 'no_effect');
+    assert.equal(userBlocked.body.reason, 'pane_owned_by_receipt');
+
+    // Claude may first take custody in its queue. That is not consumption.
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'attachment', uuid: 'q-fu', sessionId: 'cli-fu-1',
+      attachment: { type: 'queued_command', id: 'queue-fu', commandMode: 'prompt', prompt: text, origin: { kind: 'human' } },
+    }) + '\n');
+    const queued = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.equal(queued.status, 200);
+    assert.equal(queued.body.disposition, 'queued');
+    assert.equal(queued.body.transcript_record.type, 'queued_command');
+    assert.deepEqual(queued.body.follow_update, { state: 'uncertain', turn_ended: false });
+    const queueDenied = await api(env, 'POST', '/v1/agent/cards', { kind: 'needs', text: 'Queued' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(queueDenied.status, 403);
+
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'user', uuid: 'unrelated', sessionId: 'cli-fu-1', origin: { kind: 'human' },
+      message: { role: 'user', content: 'Unrelated input' },
+    }) + '\n');
+    const unrelated = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.equal(unrelated.body.disposition, 'queued');
+    assert.deepEqual(unrelated.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // Even an already-positive receipt is not proof when it only names the queue.
+    const rec = session.lead_input.receipts[submitId];
+    rec.disposition = 'accepted';
+    rec.turn_state = 'ended';
+    const adapter = connectors.machine('claude');
+    const originalEvidence = adapter.leadInputEvidence;
+    const originalAssertUnattended = env.instance.typing.assertUnattended;
+    let unproven;
+    try {
+      adapter.leadInputEvidence = async () => ({ disposition: 'accepted', turn_state: 'ended' });
+      unproven = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+      env.instance.typing.assertUnattended = () => {
+        throw Object.assign(new Error('test typing hold'), { status: 409 });
+      };
+      const heldStop = await api(env, 'DELETE', `/v1/sessions/${session.name}/follow-update-recovery`, {
+        operation_id: 'resume-enrolled-1', thread_id: session.thread_id, submit_id: submitId,
+        session_instance: session.session_instance, pane_generation: session.pane_generation, protocol: 'enrolled',
+      });
+      assert.equal(heldStop.status, 409);
+      assert.equal(heldStop.body.error, 'test typing hold');
+      assert.equal(session.follow_update_recovery_stop, undefined);
+    } finally {
+      adapter.leadInputEvidence = originalEvidence;
+      env.instance.typing.assertUnattended = originalAssertUnattended;
+    }
+    assert.equal(unproven.body.disposition, 'accepted');
+    assert.deepEqual(unproven.body.follow_update, { state: 'uncertain', turn_ended: false });
+    const unprovenDenied = await api(env, 'POST', '/v1/agent/cards', { kind: 'needs', text: 'Unproven' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(unprovenDenied.status, 403);
+
+    // Write exact Claude user input to transcript.
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'user',
+      uuid: 'u-enr-1',
+      queued_command_id: 'queue-fu',
+      sessionId: 'cli-fu-1',
+      origin: { kind: 'human' },
+      message: { role: 'user', content: text },
+    }) + '\n');
+
+    const consumed = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.equal(consumed.status, 200);
+    assert.equal(consumed.body.id, submitId);
+    assert.equal(consumed.body.session_instance, session.session_instance);
+    assert.equal(consumed.body.pane_generation, session.pane_generation);
+    assert.equal(consumed.body.account, 'default');
+    assert.equal(consumed.body.disposition, 'accepted');
+    assert.deepEqual(consumed.body.follow_update, { state: 'consumed', turn_ended: false });
+    // Later discard evidence must never replace a proven consumed receipt.
+    adapter.leadInputEvidence = async () => ({ disposition: 'unsent', reason: 'queued_discarded', transcript_record: queued.body.transcript_record });
+    try {
+      const stillConsumed = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+      assert.deepEqual(stillConsumed.body.follow_update, { state: 'consumed', turn_ended: false });
+    } finally { adapter.leadInputEvidence = originalEvidence; }
+
+    // Still fenced while active; an unrelated earlier turn-ended does NOT close it.
+    const unrelatedHook = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      turn_id: 'u-ord-0',
+      transcript_path: transcript,
+    }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(unrelatedHook.status, 202);
+    const stillActive = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.deepEqual(stillActive.body.follow_update, { state: 'consumed', turn_ended: false });
+
+    const activeCardDenied = await api(env, 'POST', '/v1/agent/cards', { kind: 'needs', text: 'Still active' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(activeCardDenied.status, 403);
+
+    // Exact turn end arrives via hook.
+    await fs.appendFile(transcript, [
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'a-enr-1',
+        parentUuid: 'u-enr-1',
+        sessionId: 'cli-fu-1',
+        message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Noted.' }] },
+      }),
+      JSON.stringify({
+        type: 'system',
+        subtype: 'stop_hook_summary',
+        preventedContinuation: false,
+        sessionId: 'cli-fu-1',
+      }),
+    ].join('\n') + '\n');
+    const hookRes = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      turn_id: 'u-enr-1',
+      transcript_path: transcript,
+    }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(hookRes.status, 202);
+
+    const ended = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.equal(ended.status, 200);
+    assert.deepEqual(ended.body.follow_update, { state: 'consumed', turn_ended: true });
+
+    const cancelledStop = await api(env, 'DELETE', `/v1/sessions/${session.name}/follow-update-recovery`, {
+      operation_id: 'resume-enrolled-1',
+      thread_id: session.thread_id,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      submit_id: submitId,
+      protocol: 'enrolled',
+    });
+    assert.equal(cancelledStop.status, 200);
+    assert.equal(cancelledStop.body.state, 'settled');
+    assert.equal(cancelledStop.body.outcome, 'consumed');
+    assert.equal(session.follow_update_recovery_stop, undefined);
+
+    // Fence reopened immediately for next actual user input, preserving ordinary receipt shape.
+    const userAfter = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'usr-enr-2',
+      kind: 'message',
+      intent: 'ordinary',
+      text: 'User follow-up',
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(userAfter.status, 200);
+    assert.equal(Object.hasOwn(userAfter.body, 'follow_update'), false);
+    const userAfterLookup = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/usr-enr-2`);
+    assert.equal(userAfterLookup.status, 200);
+    assert.equal(Object.hasOwn(userAfterLookup.body, 'follow_update'), false);
+  } finally {
+    await env.close();
+  }
+});
+
+test('enrolled follow_update rejects incompatible session and allows retry after no_effect', async () => {
+  const root = await makeTemp('lead-input-follow-noeffect-');
+  const claudeIdlePane = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const claudePastedPane = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: claudeIdlePane });
+  const transcript = path.join(root, 'claude-noeffect.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, {
+    cli: 'claude',
+    cli_session_id: 'cli-fu-2',
+    account: 'default',
+    project_lead: true,
+    source_transcript: transcript,
+    token: 'enr-incompat-token',
+  });
+  try {
+    await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'enr-incompat' });
+    const submitId = 'fu-incompat-1';
+    const text = `[wc:follow-update ${submitId}]\nHello`;
+    const incompat = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: submitId,
+      kind: 'follow_update',
+      intent: 'ordinary',
+      text,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(incompat.status, 409);
+
+    // Enable protocol and test pre-paste no_effect (prompt_open, paste fail) then retry.
+    session.follow_update_protocol = 1;
+    session.prompt_open = true;
+    const blocked = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: submitId,
+      kind: 'follow_update',
+      intent: 'ordinary',
+      text,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(blocked.status, 200);
+    assert.equal(blocked.body.id, submitId);
+    assert.equal(blocked.body.session_instance, session.session_instance);
+    assert.equal(blocked.body.pane_generation, session.pane_generation);
+    assert.equal(blocked.body.account, 'default');
+    assert.equal(blocked.body.disposition, 'no_effect');
+    assert.equal(blocked.body.reason, 'prompt_open');
+    assert.deepEqual(blocked.body.follow_update, { state: 'no_effect', turn_ended: false });
+
+    session.prompt_open = false;
+    env.setPasteFail(true);
+    const pasteFail = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: submitId,
+      kind: 'follow_update',
+      intent: 'ordinary',
+      text,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(pasteFail.status, 200, JSON.stringify(pasteFail.body));
+    assert.equal(pasteFail.body.id, submitId);
+    assert.equal(pasteFail.body.session_instance, session.session_instance);
+    assert.equal(pasteFail.body.pane_generation, session.pane_generation);
+    assert.equal(pasteFail.body.account, 'default');
+    assert.deepEqual(pasteFail.body.follow_update, { state: 'no_effect', turn_ended: false });
+
+    // Retry with same id succeeds once paste & transcript work.
+    env.setPasteFail(false);
+    const origTmux = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') env.setPane(claudePastedPane);
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        env.setPane(claudeIdlePane);
+        require('node:fs').appendFileSync(transcript, JSON.stringify({
+          type: 'user', uuid: 'u-retry', sessionId: 'cli-fu-2', origin: { kind: 'human' }, message: { role: 'user', content: text },
+        }) + '\n');
+      }
+      return origTmux(args, opts);
+    };
+    const retried = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: submitId,
+      kind: 'follow_update',
+      intent: 'ordinary',
+      text,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(retried.status, 200);
+    assert.equal(retried.body.id, submitId);
+    assert.equal(retried.body.session_instance, session.session_instance);
+    assert.equal(retried.body.pane_generation, session.pane_generation);
+    assert.equal(retried.body.account, 'default');
+    assert.deepEqual(retried.body.follow_update, { state: 'consumed', turn_ended: false });
+  } finally {
+    await env.close();
+  }
+});
+
+test('enrolled follow update settles only its bound discarded queue before recovery stop admission', async () => {
+  const root = await makeTemp('lead-input-discard-');
+  const idle = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const pasted = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: idle });
+  const transcript = path.join(root, 'transcript.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, { cli_session_id: 'cli-discard', account: 'default', project_lead: true,
+    follow_update_protocol: 1, source_transcript: transcript });
+  const tmux = env.instance.tmux;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') env.setPane(pasted);
+    if (args[0] === 'send-keys' && args.includes('Enter')) env.setPane(idle);
+    return tmux(args, opts);
+  };
+  const adapter = connectors.machine('claude');
+  const originalEvidence = adapter.leadInputEvidence;
+  const originalAssert = env.instance.typing.assertUnattended;
+  try {
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'discard-enrollment' })).status, 200);
+    const id = 'discard-update';
+    const text = `[wc:follow-update ${id}]\nPrivate update`;
+    const posted = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, { id, kind: 'follow_update', intent: 'ordinary', text,
+      session_instance: session.session_instance, pane_generation: 1, account: 'default' });
+    assert.deepEqual(posted.body.follow_update, { state: 'uncertain', turn_ended: false });
+    await fs.appendFile(transcript, JSON.stringify({ type: 'attachment', uuid: 'queue-row', sessionId: 'cli-discard',
+      attachment: { type: 'queued_command', id: 'queue-one', commandMode: 'prompt', prompt: text, origin: { kind: 'human' } } }) + '\n');
+    const endpoint = `/v1/lead-input/${session.name}/receipts/${id}`;
+    const queued = await api(env, 'GET', endpoint);
+    assert.equal(queued.body.disposition, 'queued');
+    assert.equal(session.lead_input.receipts[id].enter_attempted, true);
+    const bound = queued.body.transcript_record;
+    const recovery = { operation_id: 'resume-discard', thread_id: session.thread_id, submit_id: id,
+      session_instance: session.session_instance, pane_generation: 1, protocol: 'enrolled' };
+    env.instance.typing.assertUnattended = () => { throw Object.assign(new Error('stop admission reached'), { status: 409 }); };
+    for (const evidence of [
+      { disposition: 'unsent', reason: 'queued_discarded' },
+      { disposition: 'unsent', reason: 'queued_discarded', transcript_record: { ...bound, offset: bound.offset + 1 } },
+      { disposition: 'unsent', reason: 'queued_discarded', transcript_record: { ...bound, queued_id: 'other' } },
+      { disposition: 'unsent', reason: 'stopped_unconsumed', transcript_record: bound },
+      { disposition: 'pending' },
+    ]) {
+      adapter.leadInputEvidence = async () => evidence;
+      const lookup = await api(env, 'GET', endpoint);
+      assert.equal(lookup.body.disposition, 'queued');
+      assert.deepEqual(lookup.body.follow_update, { state: 'uncertain', turn_ended: false });
+      const stop = await api(env, 'DELETE', `/v1/sessions/${session.name}/follow-update-recovery`, recovery);
+      assert.equal(stop.status, 409);
+      assert.equal(stop.body.error, 'stop admission reached');
+      assert.equal(session.follow_update_recovery_stop, undefined);
+    }
+    // Ordinary receipts keep their existing provider semantics.
+    const rec = session.lead_input.receipts[id];
+    rec.kind = 'message';
+    adapter.leadInputEvidence = async () => ({ disposition: 'unsent', reason: 'queued_discarded', transcript_record: bound });
+    assert.equal((await api(env, 'GET', endpoint)).body.disposition, 'queued');
+    rec.kind = 'follow_update';
+    adapter.leadInputEvidence = originalEvidence;
+    // A nonmatching discard is still uncertain through the real connector.
+    await fs.appendFile(transcript, JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command_discarded', queued_command_id: 'other', prompt: text } }) + '\n');
+    assert.deepEqual((await api(env, 'GET', endpoint)).body.follow_update, { state: 'uncertain', turn_ended: false });
+    await fs.appendFile(transcript, JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command_discarded', queued_command_id: 'queue-one', prompt: text } }) + '\n');
+    // Recovery itself refreshes evidence and settles before any stop is admitted.
+    const stop = await api(env, 'DELETE', `/v1/sessions/${session.name}/follow-update-recovery`, recovery);
+    assert.equal(stop.status, 200, JSON.stringify(stop.body));
+    assert.equal(stop.body.state, 'settled');
+    assert.equal(stop.body.outcome, 'no_effect');
+    assert.equal(session.follow_update_recovery_stop, undefined);
+    assert.equal(env.tmuxCalls.some(call => call.args[0] === 'kill-session'), false);
+    const settled = await api(env, 'GET', endpoint);
+    assert.equal(settled.body.disposition, 'unsent');
+    assert.equal(settled.body.permanent, true);
+    assert.equal(settled.body.reason, 'queued_discarded');
+    assert.deepEqual(settled.body.follow_update, { state: 'no_effect', turn_ended: false });
+    const persisted = JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'));
+    const saved = persisted[session.name].lead_input.receipts[id];
+    assert.equal(saved.disposition, 'unsent');
+    assert.equal(saved.permanent, true);
+    assert.equal(saved.reason, 'queued_discarded');
+    assert.equal(saved.text, undefined);
+  } finally {
+    adapter.leadInputEvidence = originalEvidence;
+    env.instance.typing.assertUnattended = originalAssert;
+    await env.close();
+  }
+});
+
+test('first scan settles a linked discard and cancels Resume chat without stopping', async () => {
+  const root = await makeTemp('lead-input-first-discard-');
+  const idle = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const pasted = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: idle });
+  const transcript = path.join(root, 'transcript.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, { cli_session_id: 'cli-first-discard', account: 'default', project_lead: true,
+    follow_update_protocol: 1, source_transcript: transcript });
+  const tmux = env.instance.tmux;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') env.setPane(pasted);
+    if (args[0] === 'send-keys' && args.includes('Enter')) env.setPane(idle);
+    return tmux(args, opts);
+  };
+  const adapter = connectors.machine('claude');
+  const originalEvidence = adapter.leadInputEvidence;
+  const originalFindTranscript = adapter.findTranscript;
+  try {
+    await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'first-discard' });
+    const id = 'first-discard-update';
+    const text = `[wc:follow-update ${id}]\nPrivate update`;
+    const posted = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, { id, kind: 'follow_update', intent: 'ordinary', text,
+      session_instance: session.session_instance, pane_generation: 1, account: 'default' });
+    assert.deepEqual(posted.body.follow_update, { state: 'uncertain', turn_ended: false });
+    const rec = session.lead_input.receipts[id];
+    assert.equal(rec.transcript_record, null);
+    const endpoint = `/v1/lead-input/${session.name}/receipts/${id}`;
+    const queue = { type: 'attachment', uuid: 'queue-row', sessionId: 'cli-first-discard',
+      attachment: { type: 'queued_command', id: 'queue-one', commandMode: 'prompt', prompt: text, origin: { kind: 'human' } } };
+    const discard = queued_command_id => ({ type: 'attachment', attachment: { type: 'queued_command_discarded', queued_command_id, prompt: text } });
+    await fs.appendFile(transcript, [queue, discard('other')].map(row => JSON.stringify(row) + '\n').join(''));
+    const mismatch = await originalEvidence(session, rec, idle);
+    assert.equal(mismatch.disposition, 'queued');
+    // Malformed, pre-baseline, and missing proof cannot settle an unproven acceptance.
+    rec.disposition = 'accepted';
+    for (const record of [null, { ...mismatch.transcript_record, offset: -1 },
+      { ...mismatch.transcript_record, end_offset: mismatch.transcript_record.offset },
+      { ...mismatch.transcript_record, offset: Number.MAX_SAFE_INTEGER + 1 }]) {
+      adapter.leadInputEvidence = async () => ({ disposition: 'unsent', reason: 'queued_discarded', transcript_record: record });
+      const lookup = await api(env, 'GET', endpoint);
+      assert.deepEqual(lookup.body.follow_update, { state: 'uncertain', turn_ended: false });
+      assert.equal(rec.transcript_record, null);
+    }
+    adapter.leadInputEvidence = originalEvidence;
+    rec.disposition = 'pending';
+    rec.boundary = { kind: 'absent', cli: 'claude', cli_session_id: session.cli_session_id, account: rec.account };
+    adapter.findTranscript = async ({ cli_session_id }) => {
+      assert.equal(cli_session_id, session.cli_session_id);
+      return transcript;
+    };
+    await fs.appendFile(transcript, JSON.stringify(discard('queue-one')) + '\n');
+    const evidence = await originalEvidence(session, rec, idle);
+    assert.equal(evidence.reason, 'queued_discarded');
+    const recovery = { operation_id: 'resume-first-discard', thread_id: session.thread_id, submit_id: id,
+      session_instance: session.session_instance, pane_generation: 1, protocol: 'enrolled' };
+    const stop = await api(env, 'DELETE', `/v1/sessions/${session.name}/follow-update-recovery`, recovery);
+    assert.equal(stop.status, 200, JSON.stringify(stop.body));
+    assert.equal(stop.body.state, 'settled');
+    assert.equal(stop.body.outcome, 'no_effect');
+    assert.equal(session.follow_update_recovery_stop, undefined);
+    assert.equal(env.tmuxCalls.some(call => call.args[0] === 'kill-session'), false);
+    const saved = JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'))[session.name].lead_input.receipts[id];
+    assert.equal(saved.disposition, 'unsent');
+    assert.equal(saved.reason, 'queued_discarded');
+    assert.equal(saved.boundary.file, transcript);
+    assert.deepEqual(saved.transcript_record, evidence.transcript_record);
+    assert.equal(saved.text, undefined);
+  } finally {
+    adapter.leadInputEvidence = originalEvidence;
+    adapter.findTranscript = originalFindTranscript;
+    await env.close();
+  }
+});
+
+test('initial follow update keeps malformed discard evidence uncertain until exact proof', async () => {
+  const root = await makeTemp('lead-input-initial-discard-');
+  const idle = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const pasted = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: idle });
+  const transcript = path.join(root, 'transcript.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, { cli_session_id: 'cli-initial-discard', account: 'default', project_lead: true,
+    follow_update_protocol: 1, source_transcript: transcript });
+  const tmux = env.instance.tmux;
+  let currentText;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') env.setPane(pasted);
+    if (args[0] === 'send-keys' && args.includes('Enter')) {
+      env.setPane(idle);
+      const queue = { type: 'attachment', uuid: 'queue-row', sessionId: session.cli_session_id,
+        attachment: { type: 'queued_command', id: 'queue-one', commandMode: 'prompt', prompt: currentText, origin: { kind: 'human' } } };
+      const discard = { type: 'attachment', sessionId: session.cli_session_id,
+        attachment: { type: 'queued_command_discarded', queued_command_id: 'queue-one', prompt: currentText } };
+      require('node:fs').appendFileSync(transcript, [queue, discard].map(row => JSON.stringify(row) + '\n').join(''));
+    }
+    return tmux(args, opts);
+  };
+  const adapter = connectors.machine('claude');
+  const originalEvidence = adapter.leadInputEvidence;
+  let malformed = true;
+  adapter.leadInputEvidence = async (...args) => {
+    const evidence = await originalEvidence(...args);
+    return malformed && evidence?.reason === 'queued_discarded'
+      ? { ...evidence, transcript_record: { ...evidence.transcript_record, offset: -1 } } : evidence;
+  };
+  try {
+    const base = `/v1/lead-input/${session.name}`;
+    assert.equal((await api(env, 'POST', `${base}/enroll`, { enrollment_id: 'initial-discard' })).status, 200);
+    const submit = async id => {
+      currentText = `[wc:follow-update ${id}]\nPrivate update`;
+      return api(env, 'POST', `${base}/submit`, { id, kind: 'follow_update', intent: 'ordinary', text: currentText,
+        session_instance: session.session_instance, pane_generation: 1, account: 'default' });
+    };
+    const uncertain = result => {
+      assert.equal(result.status, 200);
+      assert.equal(result.body.disposition, 'pending');
+      assert.deepEqual(result.body.follow_update, { state: 'uncertain', turn_ended: false });
+      assert.notEqual(result.body.permanent, true);
+      const rec = session.lead_input.receipts['malformed-discard'];
+      assert.equal(rec.enter_attempted, true);
+      assert.notEqual(rec.disposition, 'buffered');
+    };
+    uncertain(await submit('malformed-discard'));
+    uncertain(await api(env, 'GET', `${base}/receipts/malformed-discard`));
+    malformed = false;
+    const settled = await api(env, 'GET', `${base}/receipts/malformed-discard`);
+    assert.equal(settled.body.disposition, 'unsent');
+    assert.equal(settled.body.permanent, true);
+    assert.deepEqual(settled.body.follow_update, { state: 'no_effect', turn_ended: false });
+    const valid = await submit('valid-discard');
+    assert.equal(valid.status, 200);
+    assert.equal(valid.body.disposition, 'unsent');
+    assert.equal(valid.body.permanent, true);
+    assert.deepEqual(valid.body.follow_update, { state: 'no_effect', turn_ended: false });
+  } finally {
+    adapter.leadInputEvidence = originalEvidence;
     await env.close();
   }
 });

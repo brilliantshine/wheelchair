@@ -55,7 +55,13 @@ async function setup(options = {}) {
   const calls = [];
   const events = [];
   let pane = IDLE_PANE;
-  let tmuxHandler = () => ({ ok: true });
+  let bufferText = '';
+  let tmuxHandler = (args, opts) => {
+    if (args[0] === 'load-buffer') bufferText = opts?.input || '';
+    if (args[0] === 'paste-buffer') pane = `› ${bufferText}\n`;
+    if (args[0] === 'send-keys' && args.includes('Enter')) pane = IDLE_PANE;
+    return { ok: true };
+  };
 
   const service = new MachineService({
     stateDir: root,
@@ -69,7 +75,7 @@ async function setup(options = {}) {
   service.config.secret_file = secretFile;
   service.log = err => logs.push(String(err?.message || err));
   service.pane = () => pane;
-  service.tmux = args => { calls.push(args); return tmuxHandler(args); };
+  service.tmux = (args, opts) => { calls.push(args); return tmuxHandler(args, opts); };
   if (!options.realEmit) {
     service.emitEvent = async event => { events.push(event); };
   }

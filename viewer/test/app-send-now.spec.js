@@ -5,7 +5,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
 const { splitFollowTrailer } = require('../../connectors/hub-common.js');
 
@@ -436,4 +436,43 @@ test('an earlier held reply does not add a bubble when the first transcript row 
   } finally {
     releaseFirst();
   }
+});
+
+test('Send now is hidden when delivery_status.follow_update.blocks_send_now is true', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const file = path.join(ctx.state, made.id + '.jsonl');
+  await fs.writeFile(file, '');
+  ctx.enrollForSendNow(made.sessions[0]);
+  await ctx.patch(made.id, (t) => {
+    Object.assign(t.sessions[0], {
+      transcript_path: file,
+      cli: 'claude',
+      ready: true,
+      turn_ended: false,
+      queue: [{ text: 'queued user prompt', source: 'user', at: new Date().toISOString() }],
+    });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+
+  let blocked = true;
+  await page.route(`**/api/threads/${made.id}/chat*`, async (route) => {
+    const { response, json: data } = await fetchUnconditionalChat(route);
+    data.delivery_status = blocked ? {
+      follow_update: {
+        state: 'active',
+        text: 'Delivering a follow update…',
+        resume_chat: false,
+        blocks_send_now: true,
+      },
+    } : {};
+    await fulfillChatJson(route, response, data);
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#chat .pending')).toHaveCount(1);
+  await expect(page.locator('.send-now')).toHaveCount(0);
+  await expect(page.locator('.take-back')).toHaveCount(1);
+
+  blocked = false;
+  await expect(page.locator('.send-now')).toHaveCount(1, { timeout: 6000 });
 });

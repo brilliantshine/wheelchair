@@ -6,10 +6,16 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, card } = require('./helpers/app');
 
 const SIZES = [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]];
+const captureDir = process.env.WHEELCHAIR_PROJECT_MEMORY_CAPTURES;
+
+async function captureMemory(page, state) {
+  if (!captureDir || test.info().project.name !== 'chromium') return;
+  await page.screenshot({ path: path.join(captureDir, `project-memory-${state}.png`) });
+}
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -2055,3 +2061,290 @@ for (const mode of ['full', 'popup']) {
     expect((await read()).entries).toHaveLength(1);
   });
 }
+
+test('full project-lead thread Following list: error/retry, loaded empty, current title/link, refresh, focus/overlay, and reload', async ({ page }) => {
+  const t1 = await make('/tmp/work/wheelchair', 'Prepare the 1.4 release');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+  let mode = 'error';
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    if (mode === 'error') {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'follows load failed' }) });
+    } else if (mode === 'empty') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [] }) });
+    } else {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [{ id: t1.id, title: 'Prepare the 1.4 release' }] }) });
+    }
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, leadId);
+  const toggle = page.locator('.follow-toggle');
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await expect(page.locator('.follow-list-error')).toContainText('Could not load followed threads');
+
+  mode = 'empty';
+  await page.locator('.follow-list').getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('.follow-list-empty')).toContainText('No followed threads yet');
+  await expect(toggle).toContainText('0');
+
+  mode = 'populated';
+  await page.locator('.follow-list').getByRole('button', { name: 'Refresh followed threads' }).click();
+  await expect(toggle).toContainText('1');
+  const row = page.locator('.follow-row');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Prepare the 1.4 release');
+  await expect(row).toHaveAttribute('href', `/wheelchair/app/thread?id=${t1.id}`);
+
+  // Escape closes the overlay and returns focus to the toggle button.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.follow-list')).toBeHidden();
+  await expect(toggle).toBeFocused();
+
+  // Reloading fetches the list again without starting a session.
+  await page.reload();
+  await expect(toggle).toContainText('1');
+  const leadData = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${leadId}.json`), 'utf8'));
+  expect(leadData.sessions).toHaveLength(0);
+});
+
+test('C2: full project-lead thread Resume chat works with zero queued items and clears non-chat status after success', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+  let resumed = false;
+  let resumeBody = null;
+
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [] }) });
+  });
+  await page.route(`**/api/threads/${leadId}/chat*`, async (route) => {
+    const { response, json: data } = await fetchUnconditionalChat(route);
+    data.thread.sessions = [{ name: 'test-project-lead', role: 'lead', live: resumed, status: resumed ? 'ready' : 'ended' }];
+    data.delivery_status = resumed ? {} : {
+      follow_update: {
+        state: 'uncertain',
+        text: 'Follow update delivery could not be confirmed.',
+        resume_chat: true,
+        blocks_send_now: true,
+      },
+    };
+    await fulfillChatJson(route, response, data);
+  });
+  await page.route(`**/api/threads/${leadId}/project-lead-resume-chat`, async (route) => {
+    resumeBody = route.request().postData();
+    resumed = true;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+
+  await thread(page, leadId);
+  const note = page.locator('#queued-note');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('Follow update delivery could not be confirmed.');
+  await expect(page.locator('#chat .pending')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restart lead', exact: true })).toHaveCount(0);
+  await expect(page.locator('#msg')).toBeEnabled();
+
+  await note.getByRole('button', { name: 'Resume chat' }).click();
+  await expect.poll(() => resumed).toBe(true);
+  expect(resumeBody).toBe('{}');
+  await expect(note).toBeHidden();
+});
+
+test('full project-lead thread Following list keeps focus inside overlay across open, async load, and refresh on desktop', async ({ page }) => {
+  const t1 = await make('/tmp/work/wheelchair', 'Prepare the 1.4 release');
+  const t2 = await make('/tmp/work/wheelchair', 'Fix sign-in on mobile');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+
+  let pendingFulfill = null;
+  let calls = 0;
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    calls++;
+    const callNum = calls;
+    await new Promise((resolve) => { pendingFulfill = resolve; });
+    const follows = callNum === 1
+      ? [{ id: t1.id, title: 'Prepare the 1.4 release' }]
+      : [{ id: t1.id, title: 'Prepare the 1.4 release' }, { id: t2.id, title: 'Fix sign-in on mobile' }];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows }) });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, leadId);
+  const toggle = page.locator('.follow-toggle');
+  await expect(toggle).toBeVisible();
+  await expect.poll(() => Boolean(pendingFulfill)).toBe(true);
+
+  // Open while initial load is in flight (Refresh is disabled): focus lands on Close inside overlay.
+  await toggle.click();
+  const list = page.locator('.follow-list');
+  const refreshBtn = list.getByRole('button', { name: 'Refresh followed threads' });
+  const closeBtn = list.getByRole('button', { name: 'Close followed threads' });
+  await expect(list).toBeVisible();
+  await expect(refreshBtn).toBeDisabled();
+  await expect(closeBtn).toBeFocused();
+
+  // Completing async load rebuilds list without dropping focus.
+  pendingFulfill();
+  pendingFulfill = null;
+  await expect(list.locator('.follow-row')).toHaveCount(1);
+  await expect(refreshBtn).toBeEnabled();
+  await expect(closeBtn).toBeFocused();
+
+  // Refresh while focused on Refresh moves focus to Close while Refresh is disabled, and preserves focus after async reload.
+  await refreshBtn.click();
+  await expect.poll(() => Boolean(pendingFulfill)).toBe(true);
+  await expect(refreshBtn).toBeDisabled();
+  await expect(closeBtn).toBeFocused();
+  pendingFulfill();
+  pendingFulfill = null;
+  await expect(list.locator('.follow-row')).toHaveCount(2);
+  await expect(closeBtn).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(toggle).toBeFocused();
+});
+
+// Memory route doubles isolate the browser contract until the hub implementation lands.
+for (const [name, size] of SIZES) {
+  test(`project memory review, correction and repoll (${name})`, async ({ page }) => {
+    const ordinary = await make('/tmp/work/fieldnotes', 'Planning');
+    await settings({ project_leads: 'on' });
+    const id = await leadFor('/tmp/work/fieldnotes');
+    // Route double: the four approved sample entries, with stable source references.
+    await seed(id, ordinary.id, [['assistant', 'Fieldnotes should stay quick to use offline, especially when someone is in the field with a poor connection. I’ll keep the team’s preference for small, reviewable changes in mind as we plan.', '2026-12-13T00:00:00.000Z']], true);
+    await ctx.timedTranscript(id, [
+      ['human', 'What should we keep in mind as we plan the next release?', '2026-12-13T00:00:00.000Z'],
+      ['assistant', 'Fieldnotes should stay quick to use offline, especially when someone is in the field with a poor connection. I’ll keep the team’s preference for small, reviewable changes in mind as we plan.', '2026-12-13T00:00:01.000Z'],
+    ]);
+    let revision = 'r1', text = 'Keep changes small and reviewable; explain trade-offs before choosing.', gets = 0, patches = [], failSave = true;
+    const source = { label: 'Project Lead conversation · Nov 27', href: '/wheelchair/app/thread?id=' + id, excerpt: '“Let’s keep changes small enough to review easily, and talk through the trade-offs before we choose.”' };
+    const samples = [
+      { id: 'goal', category: 'Goal', text: 'Fieldnotes should be fast and usable offline, even on a poor connection.', revision: 'g1', source: { label: 'Project Lead conversation · Dec 8', href: '/wheelchair/app/thread?id=' + id } },
+      { id: 'decision', category: 'Decision', text: 'Store notes locally first; sync when a connection is available.', revision: 'd1', source: { label: 'Offline sync thread · Dec 5', href: '/wheelchair/app/thread?id=' + id } },
+      { id: 'preference', category: 'Preference', text: 'Use plain language in the interface and avoid technical jargon.', revision: 'p1', source: { label: 'Project Lead conversation · Nov 30', href: '/wheelchair/app/thread?id=' + id } },
+    ];
+    await page.route(`**/api/threads/${id}/memory**`, async route => {
+      if (route.request().method() === 'PATCH') {
+        const body = route.request().postDataJSON(); patches.push(body);
+        if (failSave) { failSave = false; return route.fulfill({ status: 500, json: { ok: false } }); }
+        if (body.revision !== revision) return route.fulfill({ status: 409, json: { ok: false } });
+        text = body.text; revision = 'r3';
+        return route.fulfill({ json: { ok: true, entry: { id: 'one', category: 'Working convention', text, revision, source, correction: {} } } });
+      }
+      gets++;
+      const query = new URL(route.request().url()).searchParams.get('query') || '';
+      return route.fulfill({ json: { ok: true, entries: [...samples, { id: 'one', category: 'Working convention', text, revision, source }].filter(entry => !query || entry.text.toLowerCase().includes(query.toLowerCase())), next_cursor: null } });
+    });
+    await page.setViewportSize(size);
+    await thread(page, ordinary.id);
+    if (name === 'desktop') { await page.locator('.wc-asst-float').click(); await page.locator('.wc-asst-panel').getByRole('link', { name: /Open thread/ }).click(); }
+    else await thread(page, id);
+    await page.getByRole('button', { name: 'Memory', exact: true }).click();
+    await expect(page.getByText('Keep changes small and reviewable; explain trade-offs before choosing.')).toBeVisible();
+    await captureMemory(page, `${name}-review`);
+    const search = page.getByRole('searchbox', { name: 'Search memory' });
+    await search.fill('missing'); await expect(page.getByText('No matching memories.')).toBeVisible();
+    await search.fill(''); await expect(page.getByText('Keep changes small and reviewable; explain trade-offs before choosing.')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Working convention' }).click();
+    await page.locator('#memory-draft').fill('Keep changes small and reviewable. Discuss trade-offs with Collin before choosing an approach.');
+    await captureMemory(page, `${name}-edit`);
+    await page.getByRole('button', { name: 'Save correction' }).click();
+    await expect(page.getByText('Could not save your correction. Try again.')).toBeVisible();
+    await expect(page.locator('#memory-draft')).toHaveValue('Keep changes small and reviewable. Discuss trade-offs with Collin before choosing an approach.');
+    revision = 'r2'; const before = gets; await expect.poll(() => gets, { timeout: 8000 }).toBeGreaterThan(before);
+    await expect(page.locator('#memory-draft')).toHaveValue('Keep changes small and reviewable. Discuss trade-offs with Collin before choosing an approach.');
+    await page.getByRole('button', { name: 'Save correction' }).click();
+    await expect(page.getByText(/changed since you started/)).toBeVisible();
+    expect(patches[1].revision).toBe('r1');
+    await page.getByRole('button', { name: 'Save correction' }).click();
+    await expect(page.getByText(/Correction saved/)).toBeVisible();
+    if (name === 'phone') await captureMemory(page, 'phone-saved');
+    const after = gets; await expect.poll(() => gets, { timeout: 8000 }).toBeGreaterThan(after);
+    await expect(page.getByText(/Correction saved/)).toBeVisible();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog', { name: 'Project memory' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Memory', exact: true })).toBeFocused();
+  });
+}
+
+test('Threads creates the current lead after re-addition and keeps the retired history readable', async ({ page }) => {
+  const project = '/tmp/work/fieldnotes';
+  const folder = { name: 'Fieldnotes', machine: 'hub', path: project };
+  const ordinary = await make(project, 'Planning');
+  await settings({ project_leads: 'on' });
+  const old = await leadFor(project);
+  await seed(old, ordinary.id, [['assistant', 'Retired history remains readable.', '2026-01-01T00:00:00.000Z']], false);
+  const removed = await api(ctx, '/projects/remove', { method: 'POST', body: { machine: 'hub', path: project } });
+  expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  const added = await api(ctx, '/settings/saved-dirs', { method: 'POST', body: folder });
+  expect(added.status, JSON.stringify(added.body)).toBe(201);
+  await ctx.patch(old, (record) => {
+    record.updated_at = '2099-01-01T00:00:00.000Z';
+    record.sessions[0].ended_at = record.updated_at;
+  });
+  const projectStatus = () => api(ctx, '/project-lead?' + new URLSearchParams({ machine: 'hub', project }));
+  expect((await projectStatus()).body.thread).toBeNull();
+  await open(page, 'threads');
+  await page.locator('.lead-row a.title').click();
+  await page.waitForURL(/\/thread\?id=/);
+  const current = new URL(page.url()).searchParams.get('id');
+  expect(current).not.toBe(old);
+  expect((await projectStatus()).body).toMatchObject({ thread: current, lead_live: false });
+  await thread(page, old);
+  await expect(page.getByLabel('Chat').getByText('Retired history remains readable.')).toBeVisible();
+  await expect(page.getByText(/Project removed/)).toBeVisible();
+  await expect(page.locator('#send')).toBeDisabled();
+  await page.getByRole('button', { name: 'Open current conversation' }).click();
+  await page.waitForURL(new RegExp('id=' + current));
+});
+
+test('memory route double preserves loaded pages and fences a save from a reopened panel', async ({ page }) => {
+  const ordinary = await make('/tmp/work/fieldnotes', 'Planning');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/fieldnotes');
+  let gets = 0, patches = 0, release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route(`**/api/threads/${id}/memory**`, async route => {
+    if (route.request().method() === 'PATCH') {
+      patches++; await pending;
+      return route.fulfill({ json: { ok: true, entry: { id: 'a', category: 'Goal', text: 'Old save', revision: '2', source: {} } } }).catch(() => {});
+    }
+    gets++;
+    const second = new URL(route.request().url()).searchParams.has('cursor');
+    return route.fulfill({ json: { ok: true, entries: [{ id: second ? 'b' : 'a', category: second ? 'Decision' : 'Goal', text: second ? 'Second page' : 'First page', revision: '1', source: {} }], next_cursor: second ? null : 'next' } });
+  });
+  await thread(page, id);
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.getByText('Second page')).toBeVisible();
+  const before = gets; await expect.poll(() => gets, { timeout: 8000 }).toBeGreaterThan(before + 1);
+  await expect(page.getByText('Second page')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Goal' }).click();
+  await page.locator('#memory-draft').fill('Old save');
+  await page.getByRole('button', { name: 'Save correction' }).click();
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+  expect(patches).toBe(1);
+  await page.getByRole('button', { name: 'Close project memory' }).click();
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  await expect(page.locator('#memory-draft')).toHaveValue('Old save');
+  release();
+  await expect(page.getByText('Correction saved')).toHaveCount(0);
+  await expect(page.locator('#memory-draft')).toHaveValue('Old save');
+});
+
+
+test('reviewing memory while stopped does not wake the lead (route double)', async ({ page }) => {
+  const ordinary = await make('/tmp/work/fieldnotes', 'Planning');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/fieldnotes');
+  await seed(id, ordinary.id, [], false);
+  await page.route(`**/api/threads/${id}/memory**`, route => route.fulfill({ json: { ok: true, entries: [], next_cursor: null } }));
+  await thread(page, id);
+  const before = (await api(ctx, '/threads/' + id + '/chat')).body.thread.sessions.filter(session => session.live).length;
+  expect(before).toBe(0);
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  await expect(page.getByText('No project memory yet.')).toBeVisible();
+  expect((await api(ctx, '/threads/' + id + '/chat')).body.thread.sessions.filter(session => session.live).length).toBe(0);
+});

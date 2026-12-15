@@ -12,6 +12,7 @@
   let cur = null;             // the one shown and sent to
   let picked = false;         // the user used the switch
   let gone = false;
+  let convSeq = 0;
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -88,6 +89,11 @@
     choices[kind] = choice; switcher.append(choice);
   }
   const stopped = el('div', 'wc-asst-stopped'); stopped.hidden = true;
+  const followBar = el('div', 'wc-asst-follow-bar'); followBar.hidden = true;
+  const followBtn = el('button', 'wc-asst-follow-btn'); followBtn.type = 'button';
+  followBtn.setAttribute('aria-expanded', 'false'); followBtn.setAttribute('aria-controls', 'wc-asst-follow-list');
+  followBar.append(followBtn);
+  const followList = el('div', 'wc-asst-follow-list'); followList.id = 'wc-asst-follow-list'; followList.hidden = true;
   const chat = el('div', 'wc-asst-chat');
   const convo = el('div', 'wc-asst-convo');
   chat.append(convo);
@@ -103,7 +109,7 @@
   const attachBtn = el('button', 'wc-asst-attach', '📎'); attachBtn.type = 'button'; attachBtn.hidden = true; attachBtn.setAttribute('aria-label', 'Attach files'); attachBtn.title = 'Attach files';
   const send = el('button', 'wc-asst-send', '➜'); send.type = 'submit'; send.disabled = true; send.setAttribute('aria-label', 'Send');
   box.append(input, attachBtn, send); form.append(attachInput, attachmentsEl, attachErrorEl, box);
-  panel.append(head, switcher, stopped, chat, errorEl, waitEl, noteEl, form);
+  panel.append(head, switcher, followBar, followList, stopped, chat, errorEl, waitEl, noteEl, form);
   document.body.append(shade, panel);
   const mobile = window.matchMedia('(width < 900px)');
   function mountButton() {
@@ -135,6 +141,11 @@
   const liveLead = (d) => leadsOf(d).some((s) => s.live);
   const working = (d) => leadsOf(d).some((s) => s.live && s.ready && s.turn_ended === false);
 
+  function followUpdateOf(d) {
+    return (d && d.delivery_status && d.delivery_status.follow_update)
+      || (d && d.thread && d.thread.delivery_status && d.thread.delivery_status.follow_update)
+      || null;
+  }
   function deliveryWait(d) {
     const lead = leadsOf(d).filter((s) => s.live).pop();
     if (waitingOf(d).some(entry => !entry.terminal_transferred)) {
@@ -144,11 +155,180 @@
     const reason = lead && lead.status === 'waiting' && lead.waiting_reason;
     return reason && reason.endsWith('in Settings → Models') ? reason + '.' : '';
   }
-  // Written only on a change, so the status is not announced again on every poll.
-  function renderWait(text) {
-    if (waitEl.textContent !== text) waitEl.textContent = text;
-    waitEl.hidden = !text;
+  async function resumeChat(c) {
+    if (!c || c.resumingChat || !c.thread || conversations[c.kind] !== c) return;
+    const targetThread = c.thread;
+    c.resumingChat = true;
+    showError(c, '');
+    if (c === cur) render();
+    try {
+      await post(threadApi(c) + '/project-lead-resume-chat', {});
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      await poll(c, true);
+    } catch (e) {
+      if (!gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Could not resume chat: ' + e.message);
+    } finally {
+      c.resumingChat = false;
+      if (!gone && conversations[c.kind] === c && c.thread === targetThread && c === cur) render();
+    }
   }
+  // Written only on a change, so the status is not announced again on every poll.
+  function renderWait(c, waitText, followUpdate) {
+    const hasFollow = Boolean(followUpdate && (followUpdate.text || followUpdate.resume_chat));
+    const text = hasFollow ? (followUpdate.text || '') : waitText;
+    const showResume = Boolean(hasFollow && followUpdate.resume_chat);
+    const nextSig = JSON.stringify([c && c.uid, c && c.thread, text, showResume, Boolean(c && c.resumingChat)]);
+    if (waitEl.dataset.sig === nextSig) return;
+    waitEl.dataset.sig = nextSig;
+    waitEl.textContent = '';
+    if (text) waitEl.append(el('span', 'wc-asst-wait-text', text));
+    if (showResume) {
+      const btn = el('button', 'wc-asst-resume', c && c.resumingChat ? 'Resuming…' : 'Resume chat');
+      btn.type = 'button';
+      btn.disabled = Boolean(c && c.resumingChat);
+      btn.addEventListener('click', () => resumeChat(c));
+      waitEl.append(btn);
+    }
+    waitEl.hidden = !text && !showResume;
+  }
+
+  async function loadFollows(c) {
+    if (!c || c.kind !== 'lead' || !c.thread || c.followsLoading) return;
+    const targetThread = c.thread;
+    c.followsLoading = true;
+    c.followsError = '';
+    if (c === cur) renderFollows(c);
+    try {
+      const res = await fetch(threadApi(c) + '/project-lead-follows');
+      const out = await res.json().catch(() => ({}));
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+      c.follows = Array.isArray(out.follows) ? out.follows : [];
+      c.followsLoaded = true;
+      c.followsError = '';
+    } catch (e) {
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      c.followsError = e.message;
+    } finally {
+      c.followsLoading = false;
+      if (!gone && conversations[c.kind] === c && c.thread === targetThread && c === cur) renderFollows(c);
+    }
+  }
+  function closeFollows(c, restoreFocus) {
+    if (!c || !c.followsOpen) return;
+    c.followsOpen = false;
+    if (c === cur) renderFollows(c);
+    if (restoreFocus && isOpen && !followBar.hidden && followBtn.isConnected) followBtn.focus();
+  }
+  function renderFollows(c) {
+    const showBar = Boolean(c && c.kind === 'lead' && c.thread);
+    followBar.hidden = !showBar;
+    if (!showBar) {
+      followBtn.setAttribute('aria-expanded', 'false');
+      followList.hidden = true;
+      followList.textContent = '';
+      followList.dataset.sig = '';
+      return;
+    }
+    followBtn.textContent = '';
+    followBtn.append(document.createTextNode('Followed threads'));
+    if (c.followsLoaded) followBtn.append(el('span', 'wc-asst-follow-count', String(c.follows.length)));
+    followBtn.append(el('span', 'wc-asst-follow-caret', c.followsOpen ? '▴' : '▾'));
+    followBtn.setAttribute('aria-expanded', String(Boolean(c.followsOpen)));
+    followList.hidden = !c.followsOpen;
+    if (!c.followsOpen) {
+      followList.textContent = '';
+      followList.dataset.sig = '';
+      return;
+    }
+    const nextSig = JSON.stringify([c.uid, c.thread, c.followsLoaded, c.followsLoading, c.followsError, c.follows]);
+    if (followList.dataset.sig === nextSig) return;
+    const active = document.activeElement;
+    let focusHint = null;
+    if (active && followList.contains(active)) {
+      if (active.classList.contains('wc-asst-follow-close')) focusHint = { kind: 'close' };
+      else if (active.classList.contains('wc-asst-follow-refresh')) focusHint = { kind: 'refresh' };
+      else if (active.classList.contains('wc-asst-follow-retry')) focusHint = { kind: 'retry' };
+      else if (active.classList.contains('wc-asst-follow-row')) focusHint = { kind: 'row', href: active.getAttribute('href') };
+      else focusHint = { kind: 'any' };
+    }
+    followList.dataset.sig = nextSig;
+    followList.textContent = '';
+    const listHead = el('div', 'wc-asst-follow-head');
+    listHead.append(el('span', '', 'Followed threads'));
+    const metaBox = el('span', 'wc-asst-follow-meta');
+    if (c.followsLoaded) {
+      metaBox.append(el('span', '', c.follows.length + (c.follows.length === 1 ? ' thread' : ' threads')));
+    }
+    const refreshBtn = el('button', 'wc-asst-follow-refresh', '↻');
+    refreshBtn.type = 'button';
+    refreshBtn.disabled = Boolean(c.followsLoading);
+    refreshBtn.setAttribute('aria-label', 'Refresh followed threads');
+    refreshBtn.title = 'Refresh followed threads';
+    refreshBtn.addEventListener('click', () => loadFollows(c));
+    const closeBtn = el('button', 'wc-asst-follow-close', '×');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close followed threads');
+    closeBtn.addEventListener('click', () => closeFollows(c, true));
+    metaBox.append(refreshBtn, closeBtn);
+    listHead.append(metaBox);
+    followList.append(listHead);
+    let retryBtn = null;
+    if (c.followsLoading && !c.followsLoaded) {
+      followList.append(el('div', 'wc-asst-follow-status', 'Loading followed threads…'));
+    } else if (c.followsError) {
+      const errBox = el('div', 'wc-asst-follow-error');
+      errBox.setAttribute('role', 'alert');
+      errBox.append(el('span', '', 'Could not load followed threads: ' + c.followsError));
+      retryBtn = el('button', 'wc-asst-follow-retry', 'Retry');
+      retryBtn.type = 'button';
+      retryBtn.addEventListener('click', () => loadFollows(c));
+      errBox.append(retryBtn);
+      followList.append(errBox);
+    } else if (c.followsLoaded && c.follows.length === 0) {
+      const empty = el('div', 'wc-asst-follow-empty');
+      empty.append(el('strong', '', 'No followed threads yet'), el('p', '', 'Ask the project lead to follow a thread in this project. It will appear here.'));
+      followList.append(empty);
+    } else if (c.followsLoaded) {
+      for (const item of c.follows) {
+        const row = el('a', 'wc-asst-follow-row');
+        row.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
+        row.append(el('span', '', item.title || item.id), el('span', 'wc-asst-follow-arrow', '›'));
+        followList.append(row);
+      }
+    }
+    if (focusHint && isOpen) {
+      let target = null;
+      if (focusHint.kind === 'close') target = closeBtn;
+      else if (focusHint.kind === 'refresh') target = !refreshBtn.disabled ? refreshBtn : closeBtn;
+      else if (focusHint.kind === 'retry') target = retryBtn && !retryBtn.disabled ? retryBtn : (followList.querySelector('a[href], button:not(:disabled)') || closeBtn);
+      else if (focusHint.kind === 'row') {
+        const rows = Array.from(followList.querySelectorAll('.wc-asst-follow-row'));
+        target = rows.find((r) => r.getAttribute('href') === focusHint.href) || rows[0] || closeBtn;
+      } else target = followList.querySelector('button:not(:disabled), a[href]') || closeBtn;
+      if (target && !target.disabled) target.focus();
+    }
+  }
+  followBtn.addEventListener('click', () => {
+    const c = cur;
+    if (!c || c.kind !== 'lead' || !c.thread) return;
+    if (c.followsOpen) {
+      closeFollows(c, false);
+    } else {
+      c.followsOpen = true;
+      followList.dataset.sig = '';
+      renderFollows(c);
+      loadFollows(c);
+      const firstTarget = followList.querySelector('button:not([disabled]), a[href]');
+      if (firstTarget) firstTarget.focus();
+    }
+  });
+  panel.addEventListener('click', (ev) => {
+    if (!cur || !cur.followsOpen) return;
+    const path = ev.composedPath ? ev.composedPath() : [];
+    if (path.includes(followList) || path.includes(followBtn) || followList.contains(ev.target) || followBtn.contains(ev.target)) return;
+    closeFollows(cur, false);
+  });
 
   // When an item last had activity: a folded peer line keeps its first entry's `at` for its place
   // and carries the newest entry's time as `last_at`.
@@ -514,6 +694,7 @@
       if (cur.kind === 'lead') { if (cur.plDraftReady) void flushPlDraft(cur); }
       else if (input.value !== cur.draft) setDraft(cur, input.value);
     }
+    if (cur && cur !== c) cur.followsOpen = false;
     cur = c;
     if (c.kind === 'lead') {
       c.draft = c.plSnap ? (c.plSnap.text || '') : '';
@@ -528,9 +709,14 @@
       input.value = c.draft;
     }
     sig = ''; convo.textContent = '';
+    followList.dataset.sig = '';
     showError(c, c.error);
     paintChrome();
-    if (isOpen) { opening = true; if (c.data) setSeen(c, c.newestAny); }
+    if (isOpen) {
+      opening = true;
+      if (c.data) setSeen(c, c.newestAny);
+      if (c.kind === 'lead' && c.thread && !c.followsLoaded && !c.followsLoading) loadFollows(c);
+    }
     render();
     poll();
   }
@@ -877,7 +1063,9 @@
     }
     attachBtn.hidden = c.kind !== 'lead';
     renderAttachments();
-    renderWait(deliveryWait(c.data));
+    renderFollows(c);
+    const followUpdate = followUpdateOf(c.data);
+    renderWait(c, deliveryWait(c.data), followUpdate);
     const blocked = syncPopupWarn();
     if (!c.data) {
       stopped.hidden = true;
@@ -891,7 +1079,8 @@
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
     const startError = (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || c.startError || '';
-    const dead = !live && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
+    const followRecovery = followUpdate?.resume_chat || followUpdate?.state === 'recovering';
+    const dead = !live && !followRecovery && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
     stopped.hidden = !dead;
     if (dead) {
       const what = el('p', '', c.kind === 'lead' ? "The project lead isn't running" : "The assistant isn't running");
@@ -943,7 +1132,11 @@
         else { c.draft = getDraft(c); if (c === cur && !input.value) input.value = c.draft; }
       }
       showError(c, '');
-      if (c === cur) paintChrome();
+      if (c === cur) {
+        paintChrome();
+        renderFollows(c);
+        if (isOpen && c.kind === 'lead' && !c.followsLoaded && !c.followsLoading) loadFollows(c);
+      }
       await poll(c);
     } catch (e) {
       c.ensuring = false;
@@ -1133,18 +1326,27 @@
       }
     }
     if (cur.data) { setSeen(cur, cur.newestAny); sig = ''; render(); }
+    if (cur.kind === 'lead' && cur.thread && !cur.followsLoaded && !cur.followsLoading) loadFollows(cur);
     poll(); startPolling(); input.focus();
     pendingOpenFocus = cur && cur.kind === 'lead' && !cur.plDraftReady && input.disabled ? cur : null;
   }
   function shut() {
     pendingOpenFocus = null;
+    if (cur && cur.followsOpen) {
+      cur.followsOpen = false;
+      renderFollows(cur);
+    }
     isOpen = false; panel.hidden = true; shade.hidden = true; button.hidden = false;
     startPolling(); button.focus();
   }
   button.addEventListener('click', open);
   close.addEventListener('click', shut);
   shade.addEventListener('click', shut);
-  function onKeydown(ev) { if (ev.key === 'Escape' && isOpen) shut(); }
+  function onKeydown(ev) {
+    if (ev.key !== 'Escape' || !isOpen) return;
+    if (cur && cur.followsOpen) { ev.preventDefault(); closeFollows(cur, true); return; }
+    shut();
+  }
   document.addEventListener('keydown', onKeydown);
 
   function enterSends() {
@@ -1479,12 +1681,13 @@
 
   function makeConversation(kind) {
     return {
-      kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false,
+      uid: ++convSeq, kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false,
       newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false,
       pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '',
       plStore: null, plUnsub: null, plSnap: null, plBaseText: '', plInitPromise: null, plFlushPromise: null, plFlushNeeded: false,
       plSignalPromise: null, plSignalNeeded: false, plReconcilePromise: null, plReconcileNeeded: false, plDraftReady: false, plUploading: false, plUploadingId: null,
       plFailedIds: new Set(), attachError: '', displayedIds: [],
+      follows: [], followsLoaded: false, followsLoading: false, followsError: '', followsOpen: false, resumingChat: false,
     };
   }
 

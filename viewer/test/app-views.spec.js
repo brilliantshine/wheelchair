@@ -387,25 +387,32 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.route('**/api/agents', route => route.fulfill({ json: { leads: [lead], machines: [] } }));
       await openPage(page, context, '/app/agents?lead=a');
       await page.locator('.agents-finished-toggle').click();
-      const cards = await page.locator('.agents-succession .agents-children .agents-box').all();
-      for (let i = 0; i < cards.length; i++) {
-        await cards[i].scrollIntoViewIfNeeded();
-        const hit = await cards[i].evaluate(el => { const r = el.getBoundingClientRect(); const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { name: el.dataset.session, x: r.x, y: r.y, hit: target?.outerHTML.slice(0, 150) || null, ok: target?.closest('.agents-box') === el }; });
-        expect(hit.ok, JSON.stringify(hit)).toBe(true);
-        for (let j = i + 1; j < cards.length; j++) { const a = await cards[i].boundingBox(), b = await cards[j].boundingBox(); expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true); }
-      }
-      const crossing = [];
-      for (const card of cards) {
-        await card.scrollIntoViewIfNeeded();
-        crossing.push(...await card.evaluate(card => {
+      const boxes = page.locator('.agents-succession .agents-children .agents-box');
+      await expect(boxes).toHaveCount(9);
+      // Measure one render so a live update cannot detach a box between browser actions.
+      const layout = await boxes.evaluateAll(cards => {
+        const obstructed = [], overlapping = [], crossing = [];
+        for (const [index, card] of cards.entries()) {
+          card.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
+          const r = card.getBoundingClientRect();
+          const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (target?.closest('.agents-box') !== card) {
+            obstructed.push({ card: card.dataset.session, hit: target?.outerHTML.slice(0, 150) || null });
+          }
+          for (const other of cards.slice(index + 1)) {
+            const b = other.getBoundingClientRect();
+            if (r.right > b.left && b.right > r.left && r.bottom > b.top && b.bottom > r.top) {
+              overlapping.push([card.dataset.session, other.dataset.session]);
+            }
+          }
           const row = card.closest('.agents-succession');
-          const r = card.getBoundingClientRect(), hits = [];
           for (const el of row.querySelectorAll('.agents-children, .agents-children > .agents-branch')) {
             const endpointBranch = el.matches('.agents-children') ? el.parentElement : el;
             const endpoint = endpointBranch.querySelector(':scope > .agents-box');
             if (endpoint === card) continue;
             for (const pseudo of ['::before', '::after']) {
-              const style = getComputedStyle(el, pseudo); if (style.display === 'none' || style.content === 'none') continue;
+              const style = getComputedStyle(el, pseudo);
+              if (style.display === 'none' || style.content === 'none') continue;
               const base = el.getBoundingClientRect();
               const x = base.left + (parseFloat(style.left) || 0), y = base.top + (parseFloat(style.top) || 0);
               const width = parseFloat(style.width) || 0, height = parseFloat(style.height) || 0;
@@ -416,15 +423,15 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
               if (parseFloat(style.borderBottomWidth)) segments.push([x, y + height, x + width, y + height]);
               for (const [x1, y1, x2, y2] of segments) {
                 if (Math.max(x1, x2) > r.left && Math.min(x1, x2) < r.right && Math.max(y1, y2) > r.top && Math.min(y1, y2) < r.bottom) {
-                  hits.push({ card: card.dataset.session, connector: endpoint.dataset.session, pseudo });
+                  crossing.push({ card: card.dataset.session, connector: endpoint.dataset.session, pseudo });
                 }
               }
             }
           }
-          return hits;
-        }));
-      }
-      expect(crossing).toEqual([]);
+        }
+        return { count: cards.length, obstructed, overlapping, crossing };
+      });
+      expect(layout).toEqual({ count: 9, obstructed: [], overlapping: [], crossing: [] });
       if (process.env.SUCCESSION_SCREENSHOTS && test.info().project.name === 'chromium') {
         await page.getByRole('button', { name: 'Fit', exact: true }).click();
         await page.locator('.agents-tree').evaluate(tree => {
@@ -1568,6 +1575,28 @@ test('Threads page picks the first project lead when duplicate path spellings ex
   const leadLink = page.locator('li.lead-row a.row-link');
   await expect(leadLink).toHaveCount(1);
   await expect(leadLink).toHaveAttribute('href', '/wheelchair/app/thread?id=lead-newest');
+});
+
+test('Threads cache selects legacy leads only when no retired record is known', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('wheelchair.threadList', JSON.stringify({ leadsOn: true, threads: [
+      { id: 'legacy-first', project_lead: true, machine: 'hub', machine_key: 'hub', project: '/srv/legacy/' },
+      { id: 'legacy-second', project_lead: true, machine: 'hub', machine_key: 'hub', project: '/srv/legacy' },
+      { id: 'work-legacy', machine: 'hub', machine_key: 'hub', project: '/srv/legacy', title: 'Legacy work' },
+      { id: 'retired', project_lead: true, project_lead_retired: true, machine: 'hub', machine_key: 'hub', project: '/srv/retired' },
+      { id: 'current', project_lead: true, project_lead_retired: false, machine: 'hub', machine_key: 'hub', project: '/srv/retired' },
+      { id: 'work-retired', machine: 'hub', machine_key: 'hub', project: '/srv/retired', title: 'Retired work' },
+    ] }));
+  });
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/threads?view=list', async r => { await pending; await r.fulfill({ json: { threads: [] } }); });
+  try {
+    await openPage(page, context, '/app/threads');
+    await expect(page.locator('.lead-row a[href$="id=legacy-first"]')).toHaveCount(1);
+    await expect(page.locator('.lead-row a[href$="id=retired"]')).toHaveCount(0);
+    await expect(page.locator('.lead-row a[href$="id=current"]')).toHaveCount(0);
+  } finally { release(); }
 });
 
 test.describe('feature pipeline', () => {

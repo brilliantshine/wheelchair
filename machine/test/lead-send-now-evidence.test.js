@@ -1222,3 +1222,40 @@ test('Send now buffered retry refuses an altered draft after the awaited turn ch
     }
   }
 });
+
+test('Claude binds follow-update discard evidence to the main session on first and saved scans', async () => {
+  const root = await makeTemp('wc-follow-discard-session-');
+  const file = path.join(root, 'bound.jsonl');
+  fs.writeFileSync(file, '');
+  const stat = fs.statSync(file);
+  const boundary = { kind: 'file', cli: 'claude', cli_session_id: 'main', file, dev: stat.dev, ino: stat.ino, offset: 0 };
+  const session = { cli_session_id: 'main', status: 'ready', lead_input: { receipts: {} } };
+  const text = '[wc:follow-update follow-1]\nPrivate update';
+  const queue = { type: 'attachment', sessionId: 'main', attachment: { type: 'queued_command', id: 'q1', commandMode: 'prompt', origin: { kind: 'human' }, prompt: text } };
+  const discard = fields => ({ type: 'attachment', ...fields, attachment: { type: 'queued_command_discarded', queued_command_id: 'q1', prompt: text } });
+  const writeRows = rows => fs.writeFileSync(file, rows.map(row => JSON.stringify(row) + '\n').join(''));
+  const receipt = { id: 'follow-1', kind: 'follow_update', text, boundary };
+
+  for (const fields of [{ sessionId: 'other' }, { sessionId: 'main', isSidechain: true }]) {
+    writeRows([queue]);
+    const initialQueue = await claude.leadInputEvidence(session, receipt, claudeIdlePane);
+    assert.equal(initialQueue.disposition, 'queued');
+    const saved = { ...receipt, disposition: 'queued', transcript_record: initialQueue.transcript_record };
+    writeRows([queue, discard(fields)]);
+    assert.equal((await claude.leadInputEvidence(session, receipt, claudeIdlePane)).disposition, 'queued');
+    assert.equal((await claude.leadInputEvidence(session, saved, claudeIdlePane)).disposition, 'queued');
+  }
+  for (const fields of [{ sessionId: 'main' }, {}]) {
+    writeRows([queue]);
+    const queued = await claude.leadInputEvidence(session, receipt, claudeIdlePane);
+    const saved = { ...receipt, disposition: 'queued', transcript_record: queued.transcript_record };
+    writeRows([queue, discard(fields)]);
+    for (const candidate of [receipt, saved]) {
+      const evidence = await claude.leadInputEvidence(session, candidate, claudeIdlePane);
+      assert.equal(evidence.disposition, 'unsent');
+      assert.equal(evidence.reason, 'queued_discarded');
+    }
+  }
+  writeRows([queue, discard({ sessionId: 'other' })]);
+  assert.equal((await claude.leadInputEvidence(session, { ...receipt, kind: 'message' }, claudeIdlePane)).reason, 'queued_discarded');
+});

@@ -2898,3 +2898,96 @@ test('literal receipt index respects coordinate and conversation guards', () => 
   assert.equal(Boolean(matcher({ coord: { ordinal: 8 } })), true);
   assert.equal(Boolean(matcher({ coord: { ordinal: 9 } })), false);
 });
+
+test('deterministic project memory tool calls and folded results hide private details', () => {
+  const { makeTool, foldResults } = require('../../connectors/hub-common.js');
+  const { publicSteps } = require('../app/follow-through-publication.js');
+  const call = makeTool('shell', { command: 'node wc.js project-lead memory-save /tmp/private.json' }, 'now');
+  foldResults(new Map([['a', { item: call, input: 'private argument' }]]), [['a', '{"memory_result":true,"text":"private memory"}']]);
+  assert.equal(call.text, 'Project memory');
+  assert.equal(call.detail, '');
+  const delayed = makeTool('shell', 'unrecognized wrapper', 'now');
+  foldResults(new Map([['b', { item: delayed, input: 'private argument' }]]), [['b', '{"memory_result":true,"text":"private memory"}']]);
+  assert.equal(delayed.detail, '');
+  assert.deepEqual(publicSteps([{ label: 'node wc.js project-lead memory --query secret' }, { label: 'ordinary work' }]), [{ label: 'ordinary work' }]);
+});
+
+test('deterministic native memory action and delayed Codex poll hide private details while preserving reply', () => {
+  const { makeTool, foldResults } = require('../../connectors/hub-common.js');
+  const { publicSteps } = require('../app/follow-through-publication.js');
+  const native = makeTool('project_lead', { action: 'memory-save', payload: { text: 'PRIVATE MEMORY' } }, 'now');
+  assert.equal(native.detail, '');
+  foldResults(new Map([['x', { item: native, input: 'PRIVATE MEMORY' }]]), [['x', '{"memory_result":true,"entries":["PRIVATE RESULT"]}']]);
+  assert.equal(native.detail, '');
+  assert.deepEqual(publicSteps([{ label: 'work', args: { action: 'memory', query: 'PRIVATE MEMORY' } }, { label: 'visible' }]), [{ label: 'visible' }]);
+  const rows = [
+    { type: 'turn_context', payload: {} },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Question' }] } },
+    { type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: 'a', input: 'tools.exec_command({cmd:"node wc.js project-lead memory"})' } },
+    { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'a', output: 'Script running with cell ID 1234' } },
+    { type: 'response_item', payload: { type: 'custom_tool_call', name: 'wait', call_id: 'b', input: '{"cell_id":"1234"}' } },
+    { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'b', output: '{"memory_result":true,"entries":["PRIVATE RESULT"]}' } },
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Visible answer' }] } },
+  ];
+  const items = transcriptItems('codex', lines(rows), {}, 'lead');
+  assert.doesNotMatch(JSON.stringify(items), /PRIVATE RESULT/);
+  assert.ok(items.some(item => item.text === 'Visible answer'));
+  assert.ok(items.filter(item => item.type === 'tool').every(item => item.detail === ''));
+});
+
+test('deterministic provider tails redact a marked memory result folded after its call', () => {
+  const input = { command: 'opaque wrapper with private arguments' };
+  const output = '{"memory_result":true,"entries":[{"text":"private memory evidence"}]}';
+  const content = text => [{ type: 'text', text }];
+  const kimi = event => ({ type: 'context.append_loop_event', event });
+  const pi = (role, fields) => ({ type: 'message', message: { role, ...fields } });
+  const fixtures = {
+    claude: {
+      before: [
+        { type: 'user', origin: { kind: 'human' }, message: { content: 'Question' } },
+        { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'call', name: 'wrapper', input }] } },
+      ],
+      after: [
+        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'call', content: content(output) }] } },
+        { type: 'assistant', message: { role: 'assistant', content: content('Visible answer') } },
+      ],
+    },
+    agy: {
+      before: [{ type: 'USER_INPUT', content: 'Question' }, { type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'wrapper', args: input }] }],
+      after: [
+        { type: 'GENERIC', content: 'Created At: timestamp\n' + output },
+        { type: 'PLANNER_RESPONSE', content: 'Visible answer' },
+      ],
+    },
+    kimi: {
+      before: [
+        { type: 'turn.prompt', turnId: 1, origin: { kind: 'user' }, input: 'Question' },
+        kimi({ type: 'tool.call', toolCallId: 'call', name: 'wrapper', args: input }),
+      ],
+      after: [
+        kimi({ type: 'tool.result', toolCallId: 'call', result: { output } }),
+        kimi({ type: 'content.part', stepUuid: 'answer', part: { type: 'text', text: 'Visible answer' } }),
+      ],
+    },
+    pi: {
+      before: [
+        pi('user', { content: content('Question') }),
+        pi('assistant', { content: [{ type: 'toolCall', id: 'call', name: 'wrapper', arguments: input }] }),
+      ],
+      after: [
+        pi('toolResult', { toolCallId: 'call', content: content(output) }),
+        pi('assistant', { content: content('Visible answer') }),
+      ],
+    },
+  };
+  for (const [cli, fixture] of Object.entries(fixtures)) {
+    const adapter = require('../../connectors').hub(cli);
+    const state = adapter.createChatState();
+    const before = lines(fixture.before) + '\n';
+    assert.match(JSON.stringify(adapter.appendChat(state, before, 0, {}, 'lead')), /private arguments/, cli);
+    const rows = adapter.appendChat(state, lines(fixture.after), Buffer.byteLength(before), {}, 'lead');
+    assert.equal(rows.find(item => item.type === 'tool')?.text, 'Project memory', cli);
+    assert.doesNotMatch(JSON.stringify(rows), /private arguments|private memory evidence/, cli);
+    assert.ok(rows.some(item => item.type === 'assistant' && item.text === 'Visible answer'), cli);
+  }
+});

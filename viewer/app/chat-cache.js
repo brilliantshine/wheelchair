@@ -28,6 +28,8 @@ const PRIVATE_CHAT_KEYS = new Set([
   'raw_text',
   'attribution',
   ...PROJECT_LEAD_PRIVATE_FIELDS,
+  'sourceGeneration',
+  'project_lead_generation',
   ...FOLLOW_THROUGH_KEYS,
   ...require('./chat-comparisons.js').PRIVATE_KEYS,
 ]);
@@ -126,6 +128,8 @@ function settingsSliceKey(settings, thread) {
   const settingsStore = require('./settings.js');
   return JSON.stringify([
     settings?.tool_steps,
+    thread.project_lead ? settings?.project_lead_generations : null,
+    thread.project_lead ? settings?.multi_repo_projects : null,
     settingsStore.projectVerificationFor(settings, thread.project),
     settingsStore.effectiveVerification(thread, settings),
   ]);
@@ -481,6 +485,11 @@ async function conditionalChat(hub, id, {
     const sample = captureDynamicSample(hub, id, deps.thread, { restartCanQueue });
     const { result, thread, expiresAt } = assembleChatFromDeps(hub, deps, sample);
     if (decorate) await decorate(result, thread, sample, hub);
+    if (thread.project_lead) {
+      result.thread.project_lead_retired = (thread.project_lead_generation || 0) !== (await require('./project-lead.js').currentGeneration(hub, thread)).generation || await require('./project-lead.js').deleted(hub, thread.project);
+      delete result.thread.project_lead_generation;
+    }
+    delete result.thread.sourceGeneration;
     const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence }) : result;
     if (compact?.mode === 'latest' && thread.assistant) responseResult.notice_revision = noticeIndex?.revision?.() ?? null;
     if (searching) {
