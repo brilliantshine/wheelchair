@@ -173,4 +173,10 @@ function parsePi(raw, thread, sessionName) { return appendChat(createChatState()
 
 
 function readReport(raw, payload = {}) { return { text: piReport(raw, payload.entry_id), settled: !payload.entry_id || hasPiEntry(raw, payload.entry_id) }; }
-module.exports = { parseChat: parsePi, createChatState, appendChat, readReport, fileDeliveryMarker, fileDeliveryView, redactFileReferences };
+module.exports = {
+  parseChat: parsePi, createChatState, appendChat, readReport, fileDeliveryMarker, fileDeliveryView,
+  redactFileReferences(correlations) {
+    const references = new Set([...correlations].map(correlation => `wc-pi-${correlation}`));
+    return text => redactFileReferences(text, references);
+  },
+};

@@ -46,7 +46,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:699-751`, `viewer/app/threads.js:1384-1391`, `viewer/app/state.js:512`, `viewer/app/state.js:546`, `viewer/app/chat.js:529-532`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:741-783`, `viewer/pages/settings.js:2519-2527`, `viewer/pages/thread.js:5865`
+Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:699-751`, `viewer/app/threads.js:1384-1391`, `viewer/app/state.js:512`, `viewer/app/state.js:546`, `viewer/app/chat.js:536-539`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:741-783`, `viewer/pages/settings.js:2519-2527`, `viewer/pages/thread.js:5865`
 
 ### When does the assistant consult a project lead?
 
@@ -66,7 +66,7 @@ Source: `viewer/pages/thread.js:1280-1287`, `viewer/pages/thread.js:2552-2564`, 
 
 The dot on the conversation launcher reflects the currently selected conversation and lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:154-187`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:510-534`, `viewer/pages/assistant-popup.js:1124-1136`, `viewer/app/chat.js:366`, `viewer/app/chat.js:382`, `viewer/app/chat.js:384`, `viewer/pages/thread.js:6118-6126`
+Source: `viewer/pages/assistant-popup.js:154-187`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:510-534`, `viewer/pages/assistant-popup.js:1124-1136`, `viewer/app/chat.js:373`, `viewer/app/chat.js:389`, `viewer/app/chat.js:391`, `viewer/pages/thread.js:6118-6126`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
