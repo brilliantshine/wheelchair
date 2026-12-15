@@ -1005,7 +1005,7 @@ function syncRecoveryNotice(thread) {
     if (!card.system || card.kind !== 'needs' || card.answered) continue;
     const exact = card.session === lead.name && card.init_submit_id === gate.submit_id;
     if (card.reason === 'initialization_recovery' && (closed || !exact || gate.state === 'open')) {
-      resolveCard(card, 'app', null);
+      resolveCard(card, card.answered_by === 'project-lead' ? 'project-lead' : 'app', null);
     } else if (!closed && card.reason === 'permission_prompt' && card.session === lead.name && gateClosed(lead)) {
       card.init_submit_id = gate.submit_id;
     }
@@ -1019,18 +1019,18 @@ function syncRecoveryNotice(thread) {
   gate.notice_id = card.id;
 }
 
-async function pressRecovery(hub, thread, card) {
+async function pressRecovery(hub, thread, card, { by } = {}) {
   const lead = thread.sessions.find(item => item.name === thread.active_lead);
   if (thread.archived || card.answered || card.retracted_at || !card.system
       || !['initialization_recovery', 'permission_prompt'].includes(card.reason)
       || !card.init_submit_id || card.session !== lead?.name || card.init_submit_id !== lead.init_gate?.submit_id
       || lead.init_gate.state !== 'recovering' || gatedPending(thread) || pending(thread)
       || lead.init_gate.stop_decision) return { ok: true };
-  await requestGatedRestart(hub, thread, lead, { recovery: true });
+  await requestGatedRestart(hub, thread, lead, { recovery: true, by, recoveryCardId: card.id });
   return { ok: true };
 }
 
-async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false, quotaPool: requestedPool } = {}) {
+async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false, quotaPool: requestedPool, recoveryCardId } = {}) {
   if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) throw appError(409, 'terminal input is being reconciled');
   if (gatedPending(thread)) throw appError(409, 'A gated lead restart is already in progress');
   if (thread.archived || thread._archive_input_hold || thread._gated_restart?.cancel_for === 'archive') {
@@ -1064,6 +1064,11 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     const fresh = await require('./archive-confirmed.js').freshThread(hub, thread.id);
     if (require('./typing-transfers.js').active(hub, thread.id, lead.name) || fresh.archived
         || fresh._archive_input_hold || require('./handoff.js').frozen(hub, fresh)) return false;
+    const recoveryCard = recoveryCardId ? (thread.cards || []).find((c) => c.id === recoveryCardId) : null;
+    if (recoveryCard) {
+      if (by === 'project-lead') recoveryCard.answered_by = 'project-lead';
+      else delete recoveryCard.answered_by;
+    }
     return Boolean(await hub.save(thread));
   });
   if (!saved) throw appError(409, 'terminal input or thread state changed');

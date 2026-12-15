@@ -1171,7 +1171,7 @@ async function press(hub, id, cardId, input, by) {
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
   if (input.action === 'stop-and-restart') {
     if (by === 'assistant' && attribution !== 'project-lead') throw appError(403, 'Restart needs you');
-    return require('./succession.js').pressRecovery(hub, thread, card);
+    return require('./succession.js').pressRecovery(hub, thread, card, attribution ? { by: attribution } : undefined);
   }
   if (card.kind === 'post_verify') {
     if (thread.archived) throw appError(409, 'thread is archived');

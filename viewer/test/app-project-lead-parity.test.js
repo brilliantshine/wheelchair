@@ -167,8 +167,8 @@ test('2. press stop-and-restart on system needs card allowed for project-lead (c
   const succession = require('../app/succession.js');
   const orig = succession.pressRecovery;
   let calledWith = null;
-  succession.pressRecovery = async (_hub, thread, card) => {
-    calledWith = { threadId: thread.id, cardId: card.id };
+  succession.pressRecovery = async (_hub, thread, card, opts) => {
+    calledWith = { threadId: thread.id, cardId: card.id, by: opts?.by ?? null };
     return { ok: true, recovered: true };
   };
   t.after(() => { succession.pressRecovery = orig; });
@@ -181,7 +181,7 @@ test('2. press stop-and-restart on system needs card allowed for project-lead (c
     calling_session: 'wc-pl-2',
   }, 'hub');
   assert.equal(res.ok, true);
-  assert.deepEqual(calledWith, { threadId: target.id, cardId: 'needs-rec' });
+  assert.deepEqual(calledWith, { threadId: target.id, cardId: 'needs-rec', by: 'project-lead' });
 });
 
 test('3. dismiss <t> <c>: only system needs cards (else 403), records answered_by/resolved_by project-lead without advancing target.user_at, preserves refusals', async (t) => {
@@ -522,32 +522,46 @@ test('9. retry-delivery <t> [--token]: resolves nested delivery.retry_token if o
   const deliveryStatus = require('../app/delivery-status.js');
   const retryMod = require('../app/retry-delivery.js');
   const sessions = require('../app/sessions.js');
-  const origPublicDelivery = deliveryStatus.publicDelivery;
-  const origRetryDelivery = retryMod.retryDelivery;
+  const origAdmitRetryDelivery = retryMod.admitRetryDelivery;
   const origRecover = sessions.retryRosterReadiness;
   const origSubmit = sessions.retryOrdinaryHead;
   t.after(() => {
-    deliveryStatus.publicDelivery = origPublicDelivery;
-    retryMod.retryDelivery = origRetryDelivery;
+    retryMod.admitRetryDelivery = origAdmitRetryDelivery;
     sessions.retryRosterReadiness = origRecover;
     sessions.retryOrdinaryHead = origSubmit;
   });
 
-  deliveryStatus.publicDelivery = () => ({ delivery: { retry_token: 'nested-tok-9' } });
+  const leadName = target.sessions[0].name;
+  await hub.updateThread(target.id, (doc) => {
+    doc.sessions[0].turn_ended = true;
+    doc.sessions[0].delivery_error = { at: '2026-12-14T00:01:00.000Z', message: 'failed' };
+    doc.sessions[0].queue = [{
+      id: 'e-9',
+      at: '2026-12-14T00:00:00.000Z',
+      submit_id: 'sub-9',
+      text: 'hello',
+      _lead_input: { id: 'sub-9', protocol: 'enrolled', reserved_at: '2026-12-14T00:00:00.000Z', state: 'possible_dispatch' },
+    }];
+  });
+  const expectedToken = deliveryStatus.publicDelivery(hub, await hub.thread(target.id)).delivery.retry_token;
+
   const calls = { recover: 0, submit: 0, deadlockFree: false, token: null };
   sessions.retryRosterReadiness = async () => { calls.recover += 1; };
   sessions.retryOrdinaryHead = async () => { calls.submit += 1; };
-  retryMod.retryDelivery = async (_hub, id, token, cbs) => {
-    calls.token = token;
-    calls.deadlockFree = await hub.withThread(pl, async () => true);
-    await cbs.recoverReady(id, token, 's', 'e1');
-    await cbs.submitHead(id, 's', 'e1', {});
-    return { ok: true, delivery: { state: 'ok' } };
+  retryMod.admitRetryDelivery = async (_hub, id, token, cbs) => {
+    const resolved = token || deliveryStatus.publicDelivery(hub, await hub.thread(id))?.delivery?.retry_token;
+    calls.token = resolved;
+    return async () => {
+      calls.deadlockFree = await hub.withThread(pl, async () => true);
+      await cbs.recoverReady(id, resolved, leadName, 'e1');
+      await cbs.submitHead(id, leadName, 'e1', {});
+      return { ok: true, delivery: { state: 'ok' } };
+    };
   };
 
   const res = await projectLeadActions.dispatch(hub, { action: 'retry-delivery', thread: target.id, calling_session: 'wc-pl-9' }, 'hub');
   assert.equal(res.ok, true);
-  assert.equal(calls.token, 'nested-tok-9');
+  assert.equal(calls.token, expectedToken);
   assert.equal(calls.deadlockFree, true);
   assert.equal(calls.recover, 1);
   assert.equal(calls.submit, 1);
@@ -731,4 +745,378 @@ test('12. PUT /threads/:id/verification shares threads.setVerification, includin
   const archived = await seedThread(c, { title: 'Archived Verify', archived: true });
   const rArch = await api(c, `/threads/${archived.id}/verification`, { method: 'PUT', body: { verification: 'skip' } });
   assert.equal(rArch.status, 422);
+});
+
+test('13 (R2-1 & R2-2). project-lead thread/threads read projects private_secret to 5 fields and strips metadata; assistant read unchanged', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const secrets = {
+    code: 'SECRET-CODE-9911',
+    tool_id: 'secret-tool-id-8822',
+    why: 'secret-why-7733',
+    operation_id: 'secret-op-id-6644',
+    operation_label: 'secret-op-label-5555',
+    reason: 'secret-reason-4466',
+    expires_at: 'secret-expiry-3377',
+  };
+  const leadName = 'wc-src-ps-lead';
+  const target = await seedThread(c, {
+    title: 'Private Secret Thread',
+    sessions: [{
+      name: leadName,
+      role: 'lead',
+      live: true,
+      status: 'running',
+      ready: true,
+      created_at: '2026-12-14T00:00:00.000Z',
+    }],
+    queues: {
+      [leadName]: [{
+        id: 'q-ps-1',
+        at: '2026-12-14T01:05:00.000Z',
+        private_secret_notice: true,
+        text: `[card ps-open-1] private secret supplied for ${secrets.tool_id}`,
+      }],
+    },
+    cards: [{
+      id: 'ps-open-1',
+      kind: 'private_secret',
+      tool_id: secrets.tool_id,
+      revision: 1,
+      why: secrets.why,
+      operation_id: secrets.operation_id,
+      answered: false,
+      at: '2026-12-14T01:00:00.000Z',
+      data: {
+        tool_id: secrets.tool_id,
+        revision: 1,
+        why: secrets.why,
+        operation_id: secrets.operation_id,
+        operation_label: secrets.operation_label,
+        reason: secrets.reason,
+        expires_at: secrets.expires_at,
+        state: 'waiting',
+        code: secrets.code,
+      },
+    }],
+  });
+  const pl = await createProjectLead(c);
+  const asst = await createAssistant(c);
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+
+  await hub.updateThread(pl, (doc) => addReadyLead(doc, 'wc-pl-ps'));
+  await hub.updateThread(asst, (doc) => addReadyLead(doc, 'wc-asst-ps'));
+
+  const plThread = await projectLeadActions.dispatch(hub, {
+    action: 'thread',
+    thread: target.id,
+    calling_session: 'wc-pl-ps',
+  }, 'hub');
+  assert.equal(plThread.cards.length, 1);
+  assert.deepEqual(plThread.cards[0], {
+    id: 'ps-open-1',
+    kind: 'private_secret',
+    state: 'waiting',
+    answered: false,
+    label: 'Private credential needed (requires you)',
+  });
+  const plThreadJson = JSON.stringify(plThread);
+  for (const [k, val] of Object.entries(secrets)) {
+    assert.equal(plThreadJson.includes(val), false, `project-lead thread leaked ${k}`);
+  }
+
+  const plThreads = await projectLeadActions.dispatch(hub, {
+    action: 'threads',
+    calling_session: 'wc-pl-ps',
+  }, 'hub');
+  const plThreadsJson = JSON.stringify(plThreads);
+  for (const [k, val] of Object.entries(secrets)) {
+    assert.equal(plThreadsJson.includes(val), false, `project-lead threads leaked ${k}`);
+  }
+
+  const policy = await projectLeadActions.projectPolicy(hub, await hub.thread(pl));
+  assert.equal(policy.waitingText({ kind: 'private_secret' }), 'Private credential needed (requires you)');
+
+  const asstThread = await assistantActions.dispatch(hub, {
+    action: 'thread',
+    thread: target.id,
+    calling_session: 'wc-asst-ps',
+  });
+  assert.equal(asstThread.cards[0].data.code, secrets.code);
+  assert.equal(asstThread.cards[0].tool_id, secrets.tool_id);
+  assert.equal(asstThread.cards[0].why, secrets.why);
+  assert.equal(asstThread.cards[0].operation_id, secrets.operation_id);
+  assert.equal(asstThread.cards[0].data.operation_label, secrets.operation_label);
+  assert.equal(asstThread.cards[0].data.reason, secrets.reason);
+  assert.equal(asstThread.cards[0].data.expires_at, secrets.expires_at);
+});
+
+test('14 (R2-3, R2-4, R2-5). retry-delivery Stop serialization, route/project-lead dedup, and wrong token', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const leadName = 'wc-src-retry-lead';
+  const makeRetrySeed = () => ({
+    title: 'Retry Race Target',
+    sessions: [{
+      name: leadName,
+      role: 'lead',
+      live: true,
+      ready: true,
+      turn_ended: true,
+      status: 'ready',
+      created_at: '2026-12-14T00:00:00.000Z',
+      delivery_error: { at: '2026-12-14T00:01:00.000Z', message: 'failed' },
+      queue: [{
+        id: 'e-retry-1',
+        at: '2026-12-14T00:00:00.000Z',
+        submit_id: 'sub-retry-1',
+        text: 'hello',
+        _lead_input: { id: 'sub-retry-1', protocol: 'enrolled', reserved_at: '2026-12-14T00:00:00.000Z', state: 'possible_dispatch' },
+      }],
+    }],
+  });
+  const targetA = await seedThread(c, makeRetrySeed());
+  const targetB = await seedThread(c, makeRetrySeed());
+  const pl = await createProjectLead(c);
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+
+  await hub.updateThread(pl, (doc) => addReadyLead(doc, 'wc-pl-retry'));
+  const delA = await projectDelegation.delegate(hub, pl, targetA.id, { target_finish: 'pr_built' });
+  const delB = await projectDelegation.delegate(hub, pl, targetB.id, { target_finish: 'pr_built' });
+  await hub.updateThread(pl, (doc) => {
+    doc.sessions.at(-1).follow_update_protocol = 2;
+    doc.sessions.at(-1)._follow_update_turn = {
+      submit_id: 'sub-fu-retry',
+      protocol: 'enrolled',
+      follow_update_delegated: true,
+      state: 'active',
+      delegated_targets: [
+        { thread_id: targetA.id, delegation_id: delA.delegation.delegation_id },
+        { thread_id: targetB.id, delegation_id: delB.delegation.delegation_id },
+      ],
+      at: '2026-12-14T01:00:00.000Z',
+    };
+  });
+
+  const deliveryStatus = require('../app/delivery-status.js');
+  const { retryDelivery } = require('../app/retry-delivery.js');
+  const sessions = require('../app/sessions.js');
+  const origRecover = sessions.retryRosterReadiness;
+  const origSubmit = sessions.retryOrdinaryHead;
+  let dispatchCount = 0;
+  let releaseNetwork = null;
+  const networkStarted = new Promise((resolve) => {
+    releaseNetwork = resolve;
+  });
+  let blockNetwork = false;
+  let unblockNetwork = null;
+  t.after(() => {
+    sessions.retryRosterReadiness = origRecover;
+    sessions.retryOrdinaryHead = origSubmit;
+  });
+
+  sessions.retryRosterReadiness = async () => { dispatchCount += 1; };
+  sessions.retryOrdinaryHead = async () => {
+    dispatchCount += 1;
+    if (blockNetwork) {
+      releaseNetwork();
+      await new Promise((resolve) => { unblockNetwork = resolve; });
+    }
+  };
+
+  // (5) Wrong token from project lead: no dispatch.
+  const wrongRes = await projectLeadActions.dispatch(hub, {
+    action: 'retry-delivery',
+    thread: targetA.id,
+    token: 'wc_retry_wrong-token',
+    calling_session: 'wc-pl-retry',
+    follow_update_submit_id: 'sub-fu-retry',
+  }, 'hub');
+  assert.equal(wrongRes.ok, true);
+  assert.equal(dispatchCount, 0);
+
+  // (3a) Stop committed before admission gets the project-lead lock: retry refused and neither callback runs.
+  await projectDelegation.stop(hub, pl, targetA.id, { reason: 'lead_stop' });
+  await assert.rejects(
+    projectLeadActions.dispatch(hub, {
+      action: 'retry-delivery',
+      thread: targetA.id,
+      calling_session: 'wc-pl-retry',
+      follow_update_submit_id: 'sub-fu-retry',
+    }, 'hub'),
+    { status: 403, message: 'follow update turns may only act on the delegated thread' },
+  );
+  assert.equal(dispatchCount, 0);
+
+  // (3b) Admission first, then slow network dispatch: Stop waits for admission, not for blocked network dispatch.
+  blockNetwork = true;
+  const retryPromise = projectLeadActions.dispatch(hub, {
+    action: 'retry-delivery',
+    thread: targetB.id,
+    calling_session: 'wc-pl-retry',
+    follow_update_submit_id: 'sub-fu-retry',
+  }, 'hub');
+  await networkStarted;
+  // Stop completes while network dispatch is still blocked.
+  const stopped = await projectDelegation.stop(hub, pl, targetB.id, { reason: 'lead_stop' });
+  assert.equal(stopped.ok, true);
+  assert.equal(dispatchCount, 1);
+  unblockNetwork();
+  const retryRes = await retryPromise;
+  assert.equal(retryRes.ok, true);
+
+  // (4) Two concurrent retries for one token (route + project lead) dispatch once.
+  blockNetwork = false;
+  dispatchCount = 0;
+  const delB2 = await projectDelegation.delegate(hub, pl, targetB.id, { target_finish: 'pr_built' });
+  await hub.updateThread(pl, (doc) => {
+    doc.sessions.at(-1)._follow_update_turn.delegated_targets = [{ thread_id: targetB.id, delegation_id: delB2.delegation.delegation_id }];
+  });
+  const tokenB = deliveryStatus.publicDelivery(hub, await hub.thread(targetB.id)).delivery.retry_token;
+  assert.ok(tokenB);
+  let holdConcurrent = null;
+  const concurrentEntered = new Promise((resolve) => {
+    sessions.retryOrdinaryHead = async () => {
+      dispatchCount += 1;
+      resolve();
+      await new Promise((r) => { holdConcurrent = r; });
+    };
+  });
+  const retryMod = require('../app/retry-delivery.js');
+  const origAdmit = retryMod.admitRetryDelivery;
+  let markPlAdmitted = null;
+  const plAdmitted = new Promise((resolve) => { markPlAdmitted = resolve; });
+  retryMod.admitRetryDelivery = async (...args) => {
+    const fn = await origAdmit(...args);
+    markPlAdmitted();
+    return fn;
+  };
+  t.after(() => { retryMod.admitRetryDelivery = origAdmit; });
+  const routeCall = retryDelivery(hub, targetB.id, tokenB, {
+    recoverReady: (...args) => sessions.retryRosterReadiness(hub, ...args),
+    submitHead: (...args) => sessions.retryOrdinaryHead(hub, ...args),
+  });
+  await concurrentEntered;
+  const plCall = projectLeadActions.dispatch(hub, {
+    action: 'retry-delivery',
+    thread: targetB.id,
+    token: tokenB,
+    calling_session: 'wc-pl-retry',
+    follow_update_submit_id: 'sub-fu-retry',
+  }, 'hub');
+  await plAdmitted;
+  holdConcurrent();
+  const [r1, r2] = await Promise.all([routeCall, plCall]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(dispatchCount, 1);
+});
+
+test('15 (R2-6 & R2-7). real recovery press attribution: project-lead vs Collin vs no-op', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+
+  const makeRecoveringSeed = (cardId, leadName) => ({
+    title: `Recovery ${cardId}`,
+    cli: 'claude',
+    provider: 'claude',
+    active_lead: leadName,
+    sessions: [{
+      name: leadName,
+      role: 'lead',
+      cli: 'claude',
+      provider: 'claude',
+      live: true,
+      ready: false,
+      status: 'running',
+      created_at: '2026-12-14T00:00:00.000Z',
+      init_gate: { state: 'recovering', submit_id: `sub-${cardId}` },
+    }],
+    cards: [{
+      id: cardId,
+      kind: 'needs',
+      system: true,
+      reason: 'initialization_recovery',
+      session: leadName,
+      init_submit_id: `sub-${cardId}`,
+      title: 'The new lead could not finish starting',
+      body: 'Queued work is held until the lead finishes starting.',
+      at: '2026-12-14T01:00:00.000Z',
+    }],
+  });
+
+  const targetPl = await seedThread(c, makeRecoveringSeed('rec-pl', 'wc-rec-lead-pl'));
+  const targetCollin = await seedThread(c, makeRecoveringSeed('rec-collin', 'wc-rec-lead-collin'));
+  const targetNoop = await seedThread(c, {
+    ...makeRecoveringSeed('rec-noop', 'wc-rec-lead-noop'),
+    sessions: [{
+      name: 'wc-rec-lead-noop',
+      role: 'lead',
+      cli: 'claude',
+      provider: 'claude',
+      live: true,
+      ready: false,
+      status: 'running',
+      created_at: '2026-12-14T00:00:00.000Z',
+      init_gate: { state: 'recovering', submit_id: 'sub-rec-noop', stop_decision: 'restart' },
+    }],
+  });
+  const pl = await createProjectLead(c);
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+
+  await hub.updateThread(pl, (doc) => addReadyLead(doc, 'wc-pl-rec'));
+
+  // Prevent background gated timer from mutating while we inspect.
+  hub.call = async () => ({ ok: true });
+
+  // (6) Project-lead real recovery press -> answered_by and resolved_by 'project-lead' after gate opens.
+  const plPress = await projectLeadActions.dispatch(hub, {
+    action: 'press',
+    thread: targetPl.id,
+    card: 'rec-pl',
+    press_action: 'stop-and-restart',
+    calling_session: 'wc-pl-rec',
+  }, 'hub');
+  assert.equal(plPress.ok, true);
+  await hub.withThread(targetPl.id, async () => {
+    const doc = await hub.thread(targetPl.id);
+    doc.sessions[0].init_gate.state = 'open';
+    delete doc._gated_restart;
+    await hub.save(doc);
+  });
+  const plCardAfter = (await hub.thread(targetPl.id)).cards.find((card) => card.id === 'rec-pl');
+  assert.equal(plCardAfter.answered, true);
+  assert.equal(plCardAfter.answered_by, 'project-lead');
+  assert.equal(plCardAfter.resolved_by, 'project-lead');
+
+  // (7a) Collin's press -> answered_by undefined and resolved_by 'app'.
+  const threadsMod = require('../app/threads.js');
+  const collinPress = await threadsMod.press(hub, targetCollin.id, 'rec-collin', { action: 'stop-and-restart' });
+  assert.equal(collinPress.ok, true);
+  await hub.withThread(targetCollin.id, async () => {
+    const doc = await hub.thread(targetCollin.id);
+    doc.sessions[0].init_gate.state = 'open';
+    delete doc._gated_restart;
+    await hub.save(doc);
+  });
+  const collinCardAfter = (await hub.thread(targetCollin.id)).cards.find((card) => card.id === 'rec-collin');
+  assert.equal(collinCardAfter.answered, true);
+  assert.equal(collinCardAfter.answered_by, undefined);
+  assert.equal(collinCardAfter.resolved_by, 'app');
+
+  // (7b) No-op press records nothing.
+  const noopPress = await projectLeadActions.dispatch(hub, {
+    action: 'press',
+    thread: targetNoop.id,
+    card: 'rec-noop',
+    press_action: 'stop-and-restart',
+    calling_session: 'wc-pl-rec',
+  }, 'hub');
+  assert.equal(noopPress.ok, true);
+  const noopCard = (await hub.thread(targetNoop.id)).cards.find((card) => card.id === 'rec-noop');
+  assert.equal(noopCard.answered_by, undefined);
+  assert.equal(noopCard.resolved_by, undefined);
 });
