@@ -37,6 +37,7 @@ function createTestHub({
     removingProjects: new Set(),
     state: {
       dir: stateDir,
+      async thread(id) { return hub.thread(id); },
       async settings() { return structuredClone(settingsData); },
       async machines() { return structuredClone(machines); },
       async resolveMachine(registry, name) {
@@ -105,7 +106,7 @@ function seedProjectLead(hub, {
     title: 'project-a lead',
     active_lead: sessionName,
     sessions: [
-      { name: sessionName, role: 'lead', live: true, status: 'idle', created_at: '2026-12-14T00:00:00.000Z', queue: [] },
+      { name: sessionName, role: 'lead', live: true, status: 'ready', worktree: `/tmp/project-lead-${id}`, created_at: '2026-12-14T00:00:00.000Z', queue: [] },
       ...extraSessions,
     ],
     ...extra,
@@ -919,7 +920,7 @@ test('final admission rechecks destination archive/reopen incarnation, custody l
   }
 });
 
-test('legacy assistant and project-lead text-only callers preserve exact comparison-branch behavior', async () => {
+test('legacy assistant behavior and current project-lead text admission survive file handoffs', async () => {
   // 1. Assistant message preserves legacy live-lead selection (accepts waiting/pending, ignores active_lead mismatch, ignores _archive_operation when archived=false).
   {
     const hub = new Hub({ stateDir: makeTempSync('pl-handoffs-legacy-asst-') });
@@ -972,7 +973,7 @@ test('legacy assistant and project-lead text-only callers preserve exact compari
     assert.deepEqual(closedRes, { ok: true, queued: true });
   }
 
-  // 2. Project-lead legacy actions (threads, thread, text-only message) succeed under conditions that block extended actions.
+  // 2. Project-lead actions respect main's current-copy admission.
   {
     const hub = new Hub({ stateDir: makeTempSync('pl-handoffs-legacy-pl-') });
     await hub.state.init();
@@ -1007,30 +1008,30 @@ test('legacy assistant and project-lead text-only callers preserve exact compari
     });
     hub.chat = async () => ({ items: [] });
 
-    // Legacy calls succeed even with status=waiting, active_lead mismatch, stop_pending, handed_off, wrong/omitted machine, and target status=pending!
-    const listRes = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'threads' }, 'remote');
+    const calling_session = 'wc-pl-1-lead-waiting';
+    await assert.rejects(() => dispatch(hub, { calling_session, action: 'threads' }, 'remote'), e => e.status === 404);
+    await assert.rejects(() => dispatch(hub, { calling_session, action: 'handoffs' }, 'hub'), e => e.status === 403);
+    await assert.rejects(() => dispatch(hub, { calling_session, action: 'attachments' }, 'hub'), e => e.status === 403);
+    const pl = await hub.thread('pl-1');
+    pl.active_lead = calling_session;
+    pl.sessions[1].status = 'ready';
+    pl.sessions[1].worktree = '/tmp/project-lead-pl-1';
+    delete pl.handed_off;
+    await hub.save(pl);
+    await assert.rejects(() => dispatch(hub, { calling_session, action: 'handoffs' }, 'hub'), e => e.status === 409);
+    await assert.rejects(() => dispatch(hub, { calling_session, action: 'threads' }, 'hub'), e => e.status === 403);
+    delete pl.stop_pending;
+    await hub.save(pl);
+    const listRes = await dispatch(hub, { calling_session, action: 'threads' }, 'hub');
     assert.equal(listRes.threads.length, 1);
 
-    const detailRes = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'thread', thread: 'ord-1' });
+    const detailRes = await dispatch(hub, { calling_session, action: 'thread', thread: 'ord-1' }, 'hub');
     assert.equal(detailRes.id, 'ord-1');
 
-    const msgRes = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'message', thread: 'ord-1', text: 'legacy pl msg' }, 'remote');
+    const msgRes = await dispatch(hub, { calling_session, action: 'message', thread: 'ord-1', text: 'legacy pl msg' }, 'hub');
     assert.deepEqual(msgRes, { ok: true, queued: true });
     assert.equal((await hub.thread('ord-1')).queues['ord-pending-lead'][0].text, '[wc:project-lead] legacy pl msg');
 
-    // Extended actions MUST reject those exact conditions!
-    await assert.rejects(() => dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'handoffs' }, 'hub'), e => e.status === 403);
-    await assert.rejects(() => dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'attachments' }, 'hub'), e => e.status === 403);
-
-    // Even with an active idle source lead, stop_pending or disconnected still blocks extended actions while legacy text-only succeeds.
-    const pl = await hub.thread('pl-1');
-    pl.active_lead = 'wc-pl-1-lead-waiting';
-    pl.sessions[1].status = 'idle';
-    delete pl.handed_off;
-    await hub.save(pl);
-    await assert.rejects(() => dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'handoffs' }, 'hub'), e => e.status === 409);
-    const legacyWhileStopping = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'threads' }, 'hub');
-    assert.equal(legacyWhileStopping.threads.length, 1);
   }
 });
 

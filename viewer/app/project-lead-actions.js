@@ -50,7 +50,7 @@ async function authenticateExtendedSource(hub, threads, input, machine) {
   const source = threads.find((thread) => {
     if (!thread.project_lead || thread.assistant) return false;
     const lead = currentLiveLead(thread);
-    return Boolean(lead && !['waiting', 'pending'].includes(lead.status) && lead.name === input.calling_session);
+    return Boolean(lead && !lead.retired_unadmitted && !['waiting', 'pending'].includes(lead.status) && lead.name === input.calling_session);
   });
   if (source && await projectLead.deleted(hub, source.project)) throw appError(422, 'this multi-repo project was deleted');
   if (!await projectLead.isOn(hub)) throw Object.assign(appError(403, 'project leads are off'), { keepPending: true });
@@ -69,6 +69,9 @@ async function authenticateExtendedSource(hub, threads, input, machine) {
   if (hub.removingProjects?.has(settings.projectKey(canonical, source.project))) throw appError(409, 'This project is being removed');
   if (settings.isDisconnected(settingsValue, canonical, source.project)) throw appError(409, 'this project is disconnected');
   await projectLead.checkCurrent(hub, source);
+  if (require('./project-follow.js').isBoundUpdateSession(source, input.calling_session)) {
+    throw appError(403, 'follow update turns are read-only');
+  }
   return { source, registry, canonical };
 }
 
