@@ -67,7 +67,7 @@ esac
     process.env.PATH = oldPath;
     if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
   });
-  const machine = new MachineService({ stateDir, win: { procRoot: root, etcRoot: root, runRoot: root } });
+  const machine = new MachineService({ stateDir, handoffSettleMs: 0, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10, win: { procRoot: root, etcRoot: root, runRoot: root } });
   const events = [];
   machine.emitEvent = async event => events.push(event);
   machine.versionGate = async () => ({ version: '1.0.0' });
