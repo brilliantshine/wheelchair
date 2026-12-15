@@ -114,13 +114,13 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:220-235`, `protocol/app/project-lead.md:102`, `protocol/app/project-lead.md:149`, `viewer/app/project-lead-actions.js:260-270`, `viewer/app/project-lead-actions.js:586`, `viewer/app/assistant-actions.js:193-196`
+Source: `protocol/app/project-lead.md:220-235`, `protocol/app/project-lead.md:102`, `protocol/app/project-lead.md:149`, `viewer/app/project-lead-actions.js:260-270`, `viewer/app/project-lead-actions.js:588`, `viewer/app/assistant-actions.js:193-196`
 
 ### Can a project lead start its own research helpers?
 
 Yes, from project chat (never during a background follow-update turn), a project lead can start read-only `researcher` helpers to investigate questions in the project and stop them once their report arrives. Helpers run only on providers with an enforced read-only mode (Codex, Claude, or OpenRouter); coding always stays in ordinary threads.
 
-Source: `protocol/app/project-lead.md:182-197`, `viewer/app/sessions.js:744`, `viewer/app/sessions.js:4216-4237`
+Source: `protocol/app/project-lead.md:182-197`, `viewer/app/sessions.js:744`, `viewer/app/sessions.js:4217-4238`
 
 ### What does a project lead remember, and how can I correct it?
 
@@ -160,7 +160,7 @@ Source: `protocol/app/project-lead.md:102`, `protocol/app/lead.md:27`, `viewer/p
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages, and project-lead consultations verify landed pastes and continuity on retry. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:3172`, `viewer/pages/thread.js:3193`, `viewer/pages/thread.js:6337-6341`, `viewer/pages/thread.js:3193-3209`, `viewer/pages/assistant-popup.js:905-929`, `viewer/pages/assistant-popup.js:1343`, `viewer/app/sessions.js:3029-3045`, `machine/lib/lead-input.js:1803`
+Source: `viewer/pages/thread.js:3172`, `viewer/pages/thread.js:3193`, `viewer/pages/thread.js:6337-6341`, `viewer/pages/thread.js:3193-3209`, `viewer/pages/assistant-popup.js:905-929`, `viewer/pages/assistant-popup.js:1343`, `viewer/app/sessions.js:3030-3046`, `machine/lib/lead-input.js:1803`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -170,7 +170,7 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:4776-4783`, `viewer/app/project-lead.js:290-301`, `viewer/app/project-lead.js:304-336`, `viewer/app/project-follow-recovery.js:1028-1099`, `viewer/app/threads.js:729-751`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:6202`, `viewer/pages/settings.js:2526`
+Source: `viewer/app/sessions.js:4777-4784`, `viewer/app/project-lead.js:290-301`, `viewer/app/project-lead.js:304-336`, `viewer/app/project-follow-recovery.js:1028-1099`, `viewer/app/threads.js:729-751`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:6202`, `viewer/pages/settings.js:2526`
 
 ### Where do I see a failed start, and how do I restart?
 
