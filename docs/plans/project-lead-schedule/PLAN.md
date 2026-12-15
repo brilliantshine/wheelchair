@@ -478,6 +478,21 @@ a round's reports for a reopened plan.
 | mechanics | minor | L5: a cancelled run released by Resume chat has two lines. | upheld | Fixed: S4 |
 | mechanics | minor | L6: Stop between a run's two checks. | check-once-built | C3 |
 
+### Round 8 — 2026-12-15
+
+**Lanes:** pending.
+
+**Input:** `b650ae0be`. **State:** reserved.
+
+**Changed since Round 7** (`git diff 8422a2fd6 b650ae0be -- docs/plans/project-lead-schedule/PLAN.md`):
+
+- Behavior in brief, S9, S10: a one-off may open a saved idea it names; what Start a thread about it does.
+- S1, S4, S10: `must_report` decides when `schedule-quiet` is refused.
+- S4: the line for a cancelled run released by Resume chat. Check Once Built: C3.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
