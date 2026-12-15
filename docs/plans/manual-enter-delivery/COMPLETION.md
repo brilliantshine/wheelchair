@@ -8,6 +8,11 @@ verified-by:
     lane: "gemini / gemini-4-neon (claude fallback)"
     checks: "claude / gemini"
     verdict: FAIL
+  - round: 2
+    commit: f1f4f34eab2611f34304a36400633c0ade2e7014
+    lane: "gemini / gemini-4-neon (claude fallback)"
+    checks: "claude / gemini"
+    verdict: FAIL
 ---
 
 # Completion Report — Stop agents waiting on manual Enter
@@ -93,3 +98,14 @@ Attempt 1 failed on two gaps (`docs/plans/manual-enter-delivery/REMEDIATION-1.md
 2. **GAP 2 (S5/S2 idle user draft before paste)**: `machine/lib/message-start.js` dropped `settled.detail === 'not_empty'` to `reason: 'not_ready'`, causing `viewer/app/sessions.js` `blockedInitial` to skip `prompt_hold` (`draft`) and never post the `prompt_stuck` card.
    - **Fix (`R1-2`, worker commit `3fa919091`)**: In `machine/lib/message-start.js` `guard`, return `reason: 'draft_not_empty'` when `!res.ok && res.detail === 'not_empty' && !res.observation?.working`, keeping `not_ready` for busy panes. Updated existing machine assertions and added focused tests in `machine/test/message-start-own-paste.test.js` (test 17) and `viewer/test/app-message-start-recovery.test.js` (test L).
    - **Validation on merged HEAD**: `bash machine/test/run.sh machine/test/message-start-core.test.js machine/test/message-start.test.js machine/test/message-start-evidence.test.js machine/test/message-start-own-paste.test.js` (`65/65 pass`, exit 0); `npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-message-start-recovery.test.js` (`35/35 pass`, exit 0).
+
+### Remediation 2 (after verification attempt 2 at `f1f4f34ea`)
+
+Attempt 2 confirmed both Remediation 1 fixes pass (S7 `service.test.js` 257/257, lead-input 80/80, message-start 149/149, browser 51/51) and flagged `viewer/test/app-codex-missed-turn-end.test.js` (0/16 on HEAD, 16/16 on merge-base) because its fake tmux shim did not reflect `load-buffer`/`paste-buffer` into `$FAKE_PANE` for S7's `pasteLanded` check (`docs/plans/manual-enter-delivery/REMEDIATION-2.md`). A full sweep of remaining machine and viewer suites identified all remaining stale fake tmux shims and T3 clipped-draft assertions:
+
+1. **R2-1 (`viewer/test/app-codex-missed-turn-end.test.js`, `viewer/test/helpers/real-machine.js`)**:
+   - Updated `installProcessShims()` and `attachMachineStubs()` in `app-codex-missed-turn-end.test.js` and the fake `tmux` script in `real-machine.js` to render valid empty prompts (`❯ ` instead of `❯ Try anything`) and reflect `load-buffer`/`paste-buffer`/`Enter` into `capture-pane`; added fast fake-tmux timing defaults (`handoffSettleMs: 0, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10`) to `setupRealMachine()`.
+   - **Validation on merged HEAD**: `npm --prefix viewer test -- test/app-codex-missed-turn-end.test.js test/app-comparison-publication-integration.test.js test/app-planning-approval.test.js test/app-planning-experience.test.js test/app-planning-remote-single.test.js` (`28/28 pass`, exit 0).
+2. **R2-2 (`machine/test/codex-missed-turn-end.test.js`, `machine/test/switch-http.test.js`, `machine/test/folder-tools-launch.test.js`, `machine/test/codex-lead-recovery.test.js`, `machine/test/kimi-turns.test.js`)**:
+   - Updated fake `tmux` shims in `codex-missed-turn-end.test.js`, `switch-http.test.js`, and `folder-tools-launch.test.js` (plus fast fake-tmux timing defaults in `folder-tools-launch.test.js`) for `settled`/`pasteLanded`, and updated T3 clipped-draft assertions in `codex-lead-recovery.test.js:353` and `kimi-turns.test.js:358` to expect `draft` and `truncated: true`.
+   - **Validation on merged HEAD**: `bash machine/test/run.sh machine/test/codex-missed-turn-end.test.js machine/test/switch-http.test.js machine/test/folder-tools-launch.test.js machine/test/codex-lead-recovery.test.js machine/test/kimi-turns.test.js` (`149/149 pass`, exit 0).
