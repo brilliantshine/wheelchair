@@ -224,7 +224,8 @@ function createTerminalTyping(service, options = {}) {
       if (r.owner && r.owner.view === view && r.owner.generation === generation && !matchesPane(r, lookupPane(s))) retire(r);
       return metadata(s, view, generation);
     },
-    isActive(s) { if (!s) return false; const r = record(s); expire(r); return Boolean(r.owner) || (pendingAcquires.get(s.name) || 0) > 0; },
+    isActive(s) { if (!s) return false; const r = record(s); expire(r); return Boolean(r.owner); },
+    hasPendingAcquire(s) { return Boolean(s && (pendingAcquires.get(s.name) || 0) > 0); },
     hasTakenOver(s) { return Boolean(s?.typing_takeover && s.typing_takeover.session_instance === s.session_instance && s.typing_takeover.pane_generation === (s.pane_generation || 1)); },
     assertUnattended(s) { if (this.isActive(s)) throw Object.assign(new Error('terminal typing is active'), { status: 409, code: 'typing_paused' }); },
   };

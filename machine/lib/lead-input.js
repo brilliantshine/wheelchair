@@ -943,7 +943,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     }
 
     const isRetryBuffered = existing?.disposition === 'buffered';
-    if (isRetryBuffered && service.typing?.isActive?.(session)) {
+    if (isRetryBuffered && Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session))) {
       existing.enter_attempted = false;
       existing.disposition = 'buffered';
       existing.reason = 'held_takeover';
@@ -1272,7 +1272,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           await service.persistSessions();
           return formatReceipt(session, input.id, rec, defaultAcct);
         }
-        if (service.typing?.isActive?.(session)) {
+        if (Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session))) {
           rec.disposition = 'buffered';
           rec.reason = 'held_takeover';
           rec.updated_at = nowIso();
@@ -1383,7 +1383,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         await service.persistSessions();
         return formatReceipt(session, input.id, rec, defaultAcct);
       };
-      if (service.typing?.isActive?.(session)) {
+      if (Boolean(service.typing?.isActive?.(session) || service.typing?.hasPendingAcquire?.(session))) {
         return await bufferWithoutEnter('held_takeover');
       }
       if (input.session_instance !== session.session_instance

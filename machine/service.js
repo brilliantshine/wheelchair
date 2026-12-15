@@ -3721,7 +3721,7 @@ class MachineService {
       pasteLandPollMs: this.pastePollMs,
       isTakeoverLive: instance => {
         const s = current(instance);
-        return Boolean(s && this.typing.isActive(s));
+        return Boolean(s && (this.typing.isActive(s) || this.typing.hasPendingAcquire?.(s)));
       },
       dismissOverlay: async (instance, generation, keys) => {
         const s = exact(instance, generation), target = writablePane(s, keys);
