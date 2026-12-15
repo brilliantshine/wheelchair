@@ -169,3 +169,20 @@ test('S4 observeTerminalState: Antigravity scrolled narrow composer strips "↑ 
   assert.equal(obs.composer.draft_text.includes('more lines'), false);
   assert.equal(ownPaste.contradicts(obs.composer.draft_text, payload), false);
 });
+
+test('S4 observeTerminalState: Kimi [paste #1 +18 lines] chip reports paste_indicator and does not contradict', () => {
+  const kimi = connectors.machine('kimi');
+  const ownPaste = require('../lib/own-paste');
+  const pane = [
+    ' ╭────────────────────────────────────────────╮',
+    ' │ > [paste #1 +18 lines]                     │',
+    ' ╰────────────────────────────────────────────╯',
+    ' Ask When Needed  K2.8 Preview',
+  ].join('\n');
+  const obs = kimi.observeTerminalState({}, pane);
+  assert.equal(obs.focus, 'composer');
+  assert.equal(obs.composer.empty, false);
+  assert.equal(obs.composer.paste_indicator, true);
+  assert.equal(ownPaste.contradicts('[paste #1 +18 lines]', 'some long pasted text'), false);
+  assert.equal(ownPaste.contradicts('[paste #1 +1…', 'some long pasted text'), false);
+});
