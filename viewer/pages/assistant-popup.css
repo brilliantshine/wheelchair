@@ -90,7 +90,7 @@
 .wc-asst-follow-list .badge.driving { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600;
   padding: 1px 6px; border-radius: 999px; background: var(--accent-chip); border: 1px solid var(--accent-line); color: var(--accent-hi); flex: none; }
 .wc-asst-follow-list .dotmark.blue { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-vis) 22%, transparent); }
-.wc-asst-follow-list .follow-item-finish { font-size: 11.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-asst-follow-list .follow-item-finish { font-size: 11.5px; color: var(--ink-2); white-space: normal; overflow-wrap: anywhere; }
 .wc-asst-follow-list .follow-item-finish strong { color: var(--dim); font-weight: 500; }
 .wc-asst-follow-list .follow-stop-btn { flex: none; min-height: 30px; padding: 4px 10px; font-size: 12px; font-weight: 600;
   border-radius: 6px; border: 1px solid var(--line-2); background: var(--bg); color: var(--ink-2); cursor: pointer; }
@@ -126,8 +126,8 @@
   .wc-asst-float .wc-asst-label { display: none; }
   .wc-asst-shade { display: block; position: fixed; inset: 0; z-index: 45; background: #0008; }
   .wc-asst-panel { inset: 12px 8px 8px; width: auto; height: auto; max-height: none; }
+  .wc-asst-follow-head { padding-block: 1.5px; }
   .wc-asst-follow-list:has(.wc-asst-follow-empty) { margin-top: 6px; }
-  .wc-asst-follow-list:has(.wc-asst-follow-empty) .wc-asst-follow-head { padding-block: 4px; }
 }
 
 .wc-asst-press { background: transparent; border: 1px solid var(--line); color: var(--dim); font-size: 12px; }

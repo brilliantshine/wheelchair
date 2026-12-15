@@ -1273,9 +1273,8 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'check') {
     if (!['fix', 'leave'].includes(input.action)) throw appError(400, 'a check card has no buttons');
     if (!card.steps.some((step) => step.agent === 'broken')) throw appError(400, 'this check card has nothing to fix');
-    const checkIndex = thread.cards.indexOf(card);
-    const checkDone = thread.cards.slice(0, checkIndex).findLast(item => item.kind === 'done' && !item.retracted_at && !item.replaced);
-    if (checkDone?.head !== card.head || !require('./follow-through-consent.js').sameCheckCompletion(thread, checkDone)) throw appError(422, 'a newer version was finished since');
+    const checkDone = require('./follow-through-consent.js').currentCheckDone(thread, card);
+    if (!checkDone) throw appError(422, 'a newer version was finished since');
     if (card.answered) throw appError(422, 'card is already answered');
     const { recoveryHold, lead } = recoveryHoldTarget(thread);
     card.answered = true;

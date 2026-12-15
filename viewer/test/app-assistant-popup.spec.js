@@ -1759,4 +1759,144 @@ test.describe('popup Followed threads Stop race', () => {
     await expect(list.locator('.follow-item.delegated')).toHaveCount(0);
     await expect(list.locator('.follow-item.compact')).toHaveCount(2);
   });
+
+  test('popup Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 390x844', async ({ page }) => {
+    await signIn(page, ctx);
+    await page.evaluate(async () => {
+      await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+    });
+    const t1 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Long finish wrap check' });
+    const leadId = await page.evaluate(async () => {
+      const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+      return (await res.json()).thread;
+    });
+    const longFinish = ('Check ' + 'w'.repeat(60) + ' before merge ').padEnd(120, 'x');
+    const longBoundary = 'Keep changes scoped strictly to this repository and verify every single step in full before LASTWORD';
+    expect(longFinish).toHaveLength(120);
+    expect(longBoundary).toHaveLength(100);
+
+    await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          follows: [{
+            id: t1.id,
+            title: 'Long finish wrap check',
+            delegation: {
+              delegation_id: 'del-popup-long-1',
+              status: 'active',
+              target_finish: 'custom',
+              target_finish_label: longFinish,
+              boundary_note: longBoundary,
+              activated_at: '2026-12-14T01:00:00.000Z',
+              origin: 'chat',
+            },
+          }],
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${t1.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    await panel.locator('.wc-asst-follow-btn').click();
+    const list = panel.locator('.wc-asst-follow-list');
+    const finish = list.locator('.follow-item-finish');
+    await expect(finish).toBeVisible();
+    await expect(finish).toContainText('LASTWORD');
+
+    const metrics = await list.evaluate((listEl) => {
+      const finishEl = listEl.querySelector('.follow-item-finish');
+      const stopEl = listEl.querySelector('.follow-stop-btn');
+      const listRect = listEl.getBoundingClientRect();
+      const finishRect = finishEl.getBoundingClientRect();
+      const stopRect = stopEl.getBoundingClientRect();
+      return {
+        scrollWidth: finishEl.scrollWidth,
+        clientWidth: finishEl.clientWidth,
+        listRect: { left: listRect.left, right: listRect.right, top: listRect.top, bottom: listRect.bottom },
+        finishRect: { left: finishRect.left, right: finishRect.right, top: finishRect.top, bottom: finishRect.bottom },
+        stopRect: { left: stopRect.left, right: stopRect.right, top: stopRect.top, bottom: stopRect.bottom },
+        intersectsStop: !(finishRect.right <= stopRect.left || finishRect.left >= stopRect.right || finishRect.bottom <= stopRect.top || finishRect.top >= stopRect.bottom),
+      };
+    });
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+    expect(metrics.finishRect.left).toBeGreaterThanOrEqual(metrics.listRect.left);
+    expect(metrics.finishRect.right).toBeLessThanOrEqual(metrics.listRect.right);
+    expect(metrics.intersectsStop).toBe(false);
+
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const afterScroll = await list.evaluate((listEl) => {
+      const finishEl = listEl.querySelector('.follow-item-finish');
+      const listRect = listEl.getBoundingClientRect();
+      const finishRect = finishEl.getBoundingClientRect();
+      return {
+        listBottom: listRect.bottom,
+        finishBottom: finishRect.bottom,
+        text: finishEl.textContent,
+      };
+    });
+    expect(afterScroll.text).toContain('LASTWORD');
+    expect(afterScroll.finishBottom).toBeLessThanOrEqual(afterScroll.listBottom + 1);
+  });
+
+  test('popup Followed threads header is 39-41px tall on phone (390x844) with 36px+ refresh and close buttons', async ({ page }) => {
+    await signIn(page, ctx);
+    await page.evaluate(async () => {
+      await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+    });
+    const t1 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Driven one' });
+    const t2 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Driven two' });
+    const t3 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Followed one' });
+    const t4 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Followed two' });
+    const leadId = await page.evaluate(async () => {
+      const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+      return (await res.json()).thread;
+    });
+    const makeDel = (id) => ({
+      delegation_id: id,
+      status: 'active',
+      target_finish: 'pr_built',
+      target_finish_label: 'Built PR',
+      boundary_note: null,
+      activated_at: '2026-12-14T01:00:00.000Z',
+      origin: 'chat',
+    });
+
+    await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          follows: [
+            { id: t1.id, title: 'Driven one', delegation: makeDel('d1') },
+            { id: t2.id, title: 'Driven two', delegation: makeDel('d2') },
+            { id: t3.id, title: 'Followed one', delegation: null },
+            { id: t4.id, title: 'Followed two', delegation: null },
+          ],
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${t1.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    await panel.locator('.wc-asst-follow-btn').click();
+    const list = panel.locator('.wc-asst-follow-list');
+    await expect(list.locator('.follow-item.delegated')).toHaveCount(2);
+    await expect(list.locator('.follow-item.compact')).toHaveCount(2);
+
+    const heights = await list.evaluate((listEl) => ({
+      head: listEl.querySelector('.wc-asst-follow-head').getBoundingClientRect().height,
+      refresh: listEl.querySelector('.wc-asst-follow-refresh').getBoundingClientRect().height,
+      close: listEl.querySelector('.wc-asst-follow-close').getBoundingClientRect().height,
+    }));
+    expect(heights.head).toBeGreaterThanOrEqual(39);
+    expect(heights.head).toBeLessThanOrEqual(41);
+    expect(heights.refresh).toBeGreaterThanOrEqual(36);
+    expect(heights.close).toBeGreaterThanOrEqual(36);
+  });
 });

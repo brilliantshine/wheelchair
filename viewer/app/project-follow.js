@@ -194,12 +194,7 @@ function isStartBuildingApprovalCard(card) {
 function isOpenBrokenCurrentCheck(thread, card) {
   if (!thread || !card || card.kind !== 'check' || card.replaced || card.answered || card.retracted_at) return false;
   if (!Array.isArray(card.steps) || !card.steps.some((s) => s.agent === 'broken')) return false;
-  const cards = thread.cards || [];
-  const checkIndex = cards.indexOf(card);
-  if (checkIndex < 0) return false;
-  const checkDone = cards.slice(0, checkIndex).findLast((item) => item.kind === 'done' && !item.retracted_at && !item.replaced);
-  if (!checkDone || checkDone.head !== card.head) return false;
-  return require('./follow-through-consent.js').sameCheckCompletion(thread, checkDone);
+  return Boolean(require('./follow-through-consent.js').currentCheckDone(thread, card));
 }
 
 function ensureFollowActiveInPlace(dest, source, now = Date.now()) {
@@ -1815,6 +1810,7 @@ module.exports = {
   makeFactId,
   publicFollowSummary,
   needsFollowReconcile,
+  isStartBuildingApprovalCard,
   deriveSourceFacts,
   eligibility,
   computeFactOpenState,

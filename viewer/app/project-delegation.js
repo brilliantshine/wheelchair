@@ -94,9 +94,7 @@ function isFinishSatisfied(source, planStatus, target_finish) {
   const hasOpenApproval = cards.some(
     (c) => c.kind === 'approval' && !c.replaced && !c.retracted_at && !c.answered,
   );
-  const hasStartBuildingApproval = cards.some(
-    (c) => c.kind === 'approval' && c.answered && c.answered_action === 'start-building' && !c.replaced && !c.retracted_at,
-  );
+  const hasStartBuildingApproval = cards.some((c) => projectFollow.isStartBuildingApprovalCard(c));
   const activeDone = Boolean(currentDone(source));
   const isPackageFinished = Boolean(source.package?.finished_at && !source.package?.stopped_at);
   const resolved = resolveThreadStatus(source, planStatus);
