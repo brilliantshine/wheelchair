@@ -189,7 +189,7 @@ function inspectKimiComposer(pane) {
     while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
     const raw = parts.join('\n').trim();
     if (!raw) return { focused: true, empty: true };
-    if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
+    if (/\[pasted?(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
       return { focused: true, empty: false, pasteIndicator: true };
     }
     if (/…\s*$/.test(raw)) {
