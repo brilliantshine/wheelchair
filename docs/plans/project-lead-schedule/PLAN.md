@@ -1,6 +1,6 @@
 ---
 slug: project-lead-schedule
-status: ready-for-review
+status: approved
 created: 2026-12-15
 ---
 
@@ -70,7 +70,7 @@ non-goals, and concrete validation commands.
 
 ### Behavior in brief
 
-- A run reports in project chat and acts only on threads its schedule names. A named thread may be a saved idea, which the run can open. It cannot create threads with `start` (D21). **Start a thread about it** on a driven thread's Done card stays allowed, as in any handoff: it only saves an idea. It cannot archive, change the Board, change follows, or create, change or cancel schedules.
+- A run reports in project chat and acts only on threads its schedule names. A named thread may be a saved idea, which the run can open. It cannot create threads with `start` (D21). **Start a thread about it** on a driven thread's Done card stays allowed, as in any handoff: it only saves an idea. It cannot archive, use the Board actions (opening or saving an idea still sets its lane as today), change follows, or create, change or cancel schedules.
 - A missed run happens once, late, and says so; missed repeats collapse into one (D3). A due run waits for the current turn and for Collin's queued messages (D4, D15).
 - A run with news gets its line and a normal reply. One without news leaves only its line and is not unread (D5).
 
@@ -240,7 +240,7 @@ Screen behavior:
 
 ### S9. Documents
 
-- `protocol/app/project-lead.md`: a "Scheduled work" section and the action rows. Confirm in plain words using `next_local`. Ask when the time, finish or thread is unclear. For a one-off that starts a new thread ("tonight, start a thread on X"), save the idea now and schedule a run that names it. A repeat that opens a new thread each time is not possible yet: say so and offer a report instead. Before cancelling, name the handoffs it stops and wait for yes. List `schedules` before retrying after "hub unavailable". In a run, do only what the instruction says, and call `schedule-quiet` last when there is nothing to say. Say that a scheduled run is the one `[wc:follow-update]` turn whose reply shows.
+- `protocol/app/project-lead.md`: a "Scheduled work" section and the action rows. Confirm in plain words using `next_local`. Ask when the time, finish or thread is unclear. For a one-off that starts a new thread ("tonight, start a thread on X"), save the idea now and schedule a run that names it. Every named thread has a finish, so ask for one if he gave none; never assume it. A repeat that opens a new thread each time is not possible yet: say so and offer a report instead. Before cancelling, name the handoffs it stops and wait for yes. List `schedules` before retrying after "hub unavailable". In a run, do only what the instruction says, and call `schedule-quiet` last when there is nothing to say. Say that a scheduled run is the one `[wc:follow-update]` turn whose reply shows.
 - `protocol/app/cards.md`: the same exception in its `[wc:follow-update <id>]` row.
 - `docs/guide/assistant-and-project-lead.md` and its index: how to schedule, change and cancel; what a run may do; missed and unconfirmed runs. Fix `Source:` lines that move.
 - `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, and `test-support/test-map.json` if the picker misses the new test.
@@ -256,8 +256,28 @@ Screen behavior:
 | S7 | `npm --prefix viewer test -- test/app-chat.test.js test/app-follow-through-publication.test.js` | The exact text the hub submits, parsed from each connector's transcript format: the message is always hidden, a normal reply shows once the run settles, and nothing from a quiet run ever shows, including text written before `schedule-quiet` |
 | S7-S8 | `npm --prefix viewer run test:browser -- test/app-project-lead.spec.js test/app-assistant-popup.spec.js` | List, form, conflict, cancel with a changed set, each line, its link, and the dot |
 
-A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
-Spec is still churning. See `protocol/diagrams.md`.
+### The flow
+
+A schedule comes due. If the project lead is busy, or Collin has messages waiting, it waits. Then it is sent once. If sending is proven to have failed, it stays due and is tried again. If nobody can tell, it stops until Collin presses Resume chat and is never repeated. Once it runs, the lead reports or drives the named threads, and chat shows the reply, or one small line when there was nothing new.
+
+```mermaid
+flowchart TD
+  A[A schedule comes due] --> B{Project lead free, and none of Collin's messages waiting?}
+  B -- not yet --> W[Wait, then run once, late] --> B
+  B -- yes --> C[Save the run, then send it once]
+  C --> D{Did it arrive?}
+  D -- proven not --> A
+  D -- can't tell --> E[Wait for Resume chat; say it couldn't be confirmed; never repeat]
+  D -- yes --> F[Set the next time]
+  F --> G[The project lead does what the schedule says]
+  G --> H[Reports in chat]
+  G --> I[Drives the named threads to their agreed finish]
+  H --> J{Anything to tell Collin?}
+  I --> J
+  J -- yes --> K[Line and reply appear in chat]
+  J -- no --> L[Small line: nothing new]
+  G -- cut off --> M[Line: stopped before it finished]
+```
 
 ## Deferred
 
@@ -278,6 +298,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | A background command left by a finished run could act with chat authority after Collin's next message (until then the hub stays read-only) | Rare path: needs an agent to leave a detached process that later calls project-lead actions | planning |
 | A hub crash between saving a run and the machine receiving it leaves the run unclear, so Collin must press Resume chat | Rare path: a sub-second window, as today for thread updates | review-round-1 |
 | On Pi, the machine can paste a run again if it checks in the moment after Enter, before the transcript shows the input | Rare path: a sub-second window, in machine code every Pi thread update already uses | review-round-2 |
+| A hub restart while a run is opening a saved idea can leave that thread's lead running without its request | Rare path: a restart in the few seconds of a one-off opening. Opening an idea by hand has the same gap today, its text is kept, and the run cannot go quiet | review-round-8 |
 
 ## Check Once Built
 
@@ -480,9 +501,9 @@ a round's reports for a reopened plan.
 
 ### Round 8 — 2026-12-15
 
-**Lanes:** pending.
+**Lanes:** Claude / claude-opus-5-5 (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `b650ae0be`. **State:** reserved.
+**Input:** `b650ae0be`. **Outcome:** clean.
 
 **Changed since Round 7** (`git diff 8422a2fd6 b650ae0be -- docs/plans/project-lead-schedule/PLAN.md`):
 
@@ -492,6 +513,10 @@ a round's reports for a reopened plan.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | M1: a one-off new thread needs a finish, and nothing says to ask for it. | upheld | Fixed: S9 |
+| intent | minor | M2: a restart while a run opens a saved idea can leave its lead without the request. | accepted-risk, rare path | Accepted Risks |
+| mechanics | blocking | M3: a one-off new thread needs a way to be opened with no finish. | downgraded to minor: S1 and S6 already require a finish for every named thread, so the only gap is that the lead asks for it; at worst one extra question (same as M1) | Fixed: S9 |
+| mechanics | minor | M4: the Board rule reads as if opening an idea must not move it. | upheld | Fixed: Behavior in brief |
 
 ## Prior Work
 
