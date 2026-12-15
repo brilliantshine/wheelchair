@@ -198,12 +198,15 @@ function deferredTurnEnd(thread, submitId) {
   const item = (thread._deferred_completions || []).find(({ payload }) => payload
     && (payload.submission?.id || payload.follow_update?.submit_id || payload.submit_id) === submitId
     && ['turn-ended', 'turn-failed', 'limit-hit'].includes(payload.type));
-  if (!item) return null;
-  const { payload } = item;
-  const reason = payload.type === 'turn-failed' ? 'failed'
-    : payload.type === 'limit-hit' || payload.limited_until || payload.reading?.limited_until ? 'limit'
-      : payload.interrupted ? 'stopped' : null;
-  return { reason };
+  return item ? { reason: turnEndReason(item.payload) } : null;
+}
+// Why a turn ended, from the machine's completion: the event itself, or the copy its receipt keeps.
+// A poll can read the receipt before the event arrives.
+function turnEndReason(completion) {
+  if (!completion) return null;
+  return completion.type === 'turn-failed' ? 'failed'
+    : completion.type === 'limit-hit' || completion.limited_until || completion.reading?.limited_until ? 'limit'
+      : completion.interrupted ? 'stopped' : null;
 }
 function settleScheduleTurn(thread, turn, at) {
   if (!turn?.schedule_run_id) return false;
@@ -242,7 +245,8 @@ function normalizeEvidence(raw, target, submitId, entry = null) {
   if (!Number.isInteger(actualPaneGen) || actualPaneGen !== expectedPaneGen) return null;
   if (typeof actualAccount !== 'string' || !actualAccount || actualAccount !== expectedAccount) return null;
 
-  return { state: ev.state, turn_ended: ev.turn_ended };
+  const endReason = ev.turn_ended ? turnEndReason(raw?.completion) : null;
+  return { state: ev.state, turn_ended: ev.turn_ended, ...(endReason ? { end_reason: endReason } : {}) };
 }
 
 function isFollowUpdateEntry(entry) {
@@ -744,6 +748,7 @@ function applyConsumed(hub, thread, target, entry, evidence, at = new Date(hub?.
   if (runId && projectSchedule.acceptedInPlace(thread, runId, at)) getFollowModule(hub)?.authorizeFollowWrite(thread);
   const deferred = runId ? deferredTurnEnd(thread, entry.submit_id) : null;
   if (deferred) { entry._follow_update_ended = true; entry._follow_update_end_reason ||= deferred.reason; }
+  if (runId && evidence.end_reason) entry._follow_update_end_reason ||= evidence.end_reason;
   const turnEnded = evidence.turn_ended || entry._follow_update_ended === true;
   if (runId && turnEnded) settleScheduleTurn(thread, { schedule_run_id: runId, end_reason: entry._follow_update_end_reason || (target._follow_update_turn?.submit_id === entry.submit_id ? target._follow_update_turn.end_reason : null) }, at);
   removeEntryFromSession(thread, target, entry);
@@ -1076,6 +1081,7 @@ async function reconcileActiveTurn(hub, thread, target) {
     const at = new Date(hub?.now?.() ?? Date.now()).toISOString();
     const sessionsMod = require('./sessions.js');
     turn.state = 'ended';
+    if (evidence.end_reason) turn.end_reason ||= evidence.end_reason;
     settleScheduleTurn(thread, turn, at);
     target.turn_ended = true;
     target.turn_ended_at ||= at;
