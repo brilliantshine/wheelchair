@@ -1,0 +1,253 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const execFileAsync = promisify(execFile);
+const { createHarness, waitFor, rolloutPath, appendRollout, taskStartedRow, userMessageRow, taskCompleteRow, turnAbortedRow, rateLimitRow, IDLE_PANE } = require('./helpers/hub-machine');
+
+async function startProjectLead(h) {
+  assert.equal((await h.api('/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } })).status, 200);
+  assert.equal((await h.api('/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } })).status, 200);
+  const ordinary = await h.api('/threads', { method: 'POST', body: { project: h.worktree, cli: 'codex' } });
+  assert.equal(ordinary.status, 201, JSON.stringify(ordinary.body));
+  const created = await h.api('/project-leads', { method: 'POST', body: { machine: 'hub', path: h.worktree } });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const threadId = created.body.thread;
+  const sent = await h.api(`/threads/${threadId}/messages`, { method: 'POST', body: { text: 'Hello project lead' } });
+  assert.equal(sent.status, 202, JSON.stringify(sent.body));
+  const lead = await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0], { label: 'project lead starts' });
+  const leadName = lead.name;
+  const mSession = h.machine.sessions[leadName];
+  assert.ok(mSession);
+  mSession.account_dir = h.accountDir;
+  const codexThreadId = `codex-${crypto.randomUUID().slice(0, 8)}`;
+  const rollout = rolloutPath(h.accountDir, codexThreadId);
+  appendRollout(rollout, [
+    { timestamp: new Date().toISOString(), type: 'session_meta', payload: { id: codexThreadId } },
+    taskStartedRow('turn-role-0'), userMessageRow('turn-role-0', '[wc:role] Role: project-lead'), taskCompleteRow('turn-role-0'),
+  ]);
+  h.panes.set(leadName, IDLE_PANE);
+  await h.machine.pollReadiness();
+  await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0]?.ready, { label: 'project lead ready' });
+  await h.machine.hook(leadName, { type: 'turn-ended', 'thread-id': codexThreadId, 'input-messages': ['[wc:role] Role: project-lead'], 'last-assistant-message': 'Ready.' });
+  await waitFor(async () => h.machine.sessions[leadName]?.codex_thread_id === codexThreadId && (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0]?.turn_ended, { label: 'project lead bound' });
+  const first = await waitFor(() => h.tmuxCalls.find(c => c.args[0] === 'load-buffer' && c.input?.includes('Hello project lead'))?.input, { label: 'first message typed' });
+  appendRollout(rollout, [taskStartedRow('turn-first'), userMessageRow('turn-first', first)]);
+  await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sent?.some(x => x.text === 'Hello project lead'), { label: 'first receipt accepted' });
+  appendRollout(rollout, [taskCompleteRow('turn-first')]);
+  await h.machine.hook(leadName, { type: 'turn-ended', 'thread-id': codexThreadId, 'input-messages': [first], 'last-assistant-message': 'Hello.' });
+  await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0]?.turn_ended, { label: 'first turn ended' });
+  return { threadId, leadName, codexThreadId, rollout, ordinary: ordinary.body.id };
+}
+
+test('smoke: project lead starts, is ready and binds with schedule protocol', { timeout: 30000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false });
+  try {
+    const lead = await startProjectLead(h);
+    assert.equal(h.machine.sessions[lead.leadName].source_transcript, lead.rollout);
+    assert.equal(h.machine.sessions[lead.leadName].follow_update_protocol, 2);
+  } finally { await h.close(); }
+});
+
+async function createSchedule(h, lead, extra = {}) {
+  const file = path.join(h.root, 'schedule.json');
+  await fs.writeFile(file, JSON.stringify({ title: 'Daily check', instruction: 'Check the project', days: [0, 1, 2, 3, 4, 5, 6], time: '23:59', zone: 'UTC', ...extra }));
+  const result = await execFileAsync(process.execPath, [path.join(__dirname, '../app/wc.js'), 'project-lead', 'schedule-create', file], {
+    env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: h.machine.sessions[lead.leadName].token, WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${h.machine.config.port}` }, timeout: 10000,
+  });
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.ok, true, result.stdout);
+  return receipt.schedule;
+}
+
+async function makeDue(h, lead, schedule) {
+  await h.runWithStoppedHub(async hub => {
+    await hub.withCoordinatedThread(lead.threadId, async () => {
+      const dest = await hub.thread(lead.threadId);
+      dest._project_schedules[schedule.schedule_id].next_at = new Date(Date.now() - 60000).toISOString();
+      require('../app/project-follow').authorizeFollowWrite(dest);
+      await hub.save(dest);
+    });
+  });
+  assert.equal((await h.api(`/threads/${lead.threadId}/project-lead-schedules`)).status, 200);
+}
+
+function pastes(h, needle) {
+  return h.tmuxCalls.filter(c => c.args[0] === 'load-buffer' && typeof c.input === 'string' && c.input.includes(needle));
+}
+
+test('1. CLI schedule runs once, hides its work until the reply, and advances', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead);
+    await makeDue(h, lead, schedule);
+    const sent = await beginRun(h, lead);
+    assert.equal(pastes(h, 'Check the project').length, 1);
+    appendRollout(lead.rollout, [{ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Work in progress.' }] } }]);
+    const during = await h.api(`/threads/${lead.threadId}/chat`);
+    assert.equal(JSON.stringify(during.body).includes('Check the project'), false);
+    assert.equal(JSON.stringify(during.body).includes('Work in progress.'), false);
+    await endRun(h, lead, sent, 'Schedule reply: all clear.');
+    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Schedule reply: all clear.'), { timeoutMs: 8000, label: 'scheduled reply visible' });
+    const listed = await h.api(`/threads/${lead.threadId}/project-lead-schedules`);
+    assert.equal(listed.status, 200);
+    assert.ok(Date.parse(listed.body.schedules[0].next_at) > Date.now());
+    assert.equal(pastes(h, 'Check the project').length, 1);
+  } finally { await h.close(); }
+});
+
+async function beginRun(h, lead) {
+  const sent = await waitFor(() => pastes(h, 'Check the project')[0]?.input, { timeoutMs: 12000, label: 'scheduled input typed' });
+  appendRollout(lead.rollout, [taskStartedRow('turn-schedule'), userMessageRow('turn-schedule', sent), { type: 'turn_context', payload: {} }, { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: sent }] } }]);
+  const receipt = await waitFor(() => Object.values(h.machine.sessions[lead.leadName].lead_input.receipts).find(r => r.kind === 'follow_update'), { label: 'schedule receipt recorded' });
+  await waitFor(async () => {
+    const res = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${lead.leadName}/receipts/${receipt.id}`, { headers: { 'x-wheelchair-machine-secret': h.secret } });
+    return (await res.json()).disposition === 'accepted';
+  }, { timeoutMs: 8000, label: 'schedule receipt accepted' });
+  await waitFor(async () => (await h.api(`/threads/${lead.threadId}/chat`)).body.thread.delivery_status?.follow_update?.state === 'active', { timeoutMs: 8000, label: 'hub accepted schedule' });
+  return sent;
+}
+
+async function endRun(h, lead, sent, reply) {
+  appendRollout(lead.rollout, [{ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: reply }] } }, taskCompleteRow('turn-schedule')]);
+  await h.machine.hook(lead.leadName, { type: 'turn-ended', 'thread-id': lead.codexThreadId, 'input-messages': [sent], 'last-assistant-message': reply });
+}
+
+test('2. hub restart during a run does not resend and shows one line and reply', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead);
+    await makeDue(h, lead, schedule);
+    const sent = await beginRun(h, lead);
+    await h.restart({ restartHub: true, restartMachine: false });
+    assert.equal((await h.api(`/threads/${lead.threadId}/chat`)).status, 200);
+    await endRun(h, lead, sent, 'Reply after restart.');
+    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('Reply after restart.') && r.body; }, { timeoutMs: 8000, label: 'reply after restart' });
+    assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
+    assert.equal(pastes(h, 'Check the project').length, 1);
+  } finally { await h.close(); }
+});
+
+async function relay(h, lead, body) {
+  const res = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/agent/project-lead`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': h.machine.sessions[lead.leadName].token }, body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test('3. Stop blocks the next relayed message and leaves the target unchanged', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead, { threads: [{ thread_id: lead.ordinary, target_finish: 'pr_built' }] });
+    await makeDue(h, lead, schedule);
+    await beginRun(h, lead);
+    const delegated = await relay(h, lead, { action: 'delegate', thread: lead.ordinary });
+    assert.equal(delegated.status, 200, JSON.stringify(delegated.body));
+    const message = await relay(h, lead, { action: 'message', thread: lead.ordinary, text: 'First handoff message' });
+    assert.equal(message.status, 200, JSON.stringify(message.body));
+    const stopped = await h.api(`/threads/${lead.threadId}/project-lead-delegation/stop`, { method: 'POST', body: { thread: lead.ordinary } });
+    assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+    const target = path.join(h.hubStateDir, 'threads', `${lead.ordinary}.json`);
+    const before = await fs.readFile(target);
+    const refused = await relay(h, lead, { action: 'message', thread: lead.ordinary, text: 'Must not arrive' });
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.match(refused.body.error, /Collin stopped this handoff/);
+    assert.deepEqual(await fs.readFile(target), before);
+  } finally { await h.close(); }
+});
+
+test('4. schedule-quiet leaves only the nothing-new line', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead);
+    await makeDue(h, lead, schedule);
+    const sent = await beginRun(h, lead);
+    const quiet = await relay(h, lead, { action: 'schedule-quiet' });
+    assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
+    await endRun(h, lead, sent, 'Private quiet reply.');
+    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('nothing new') && r.body; }, { timeoutMs: 8000, label: 'quiet line' });
+    assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
+    assert.equal(JSON.stringify(chat).includes('Private quiet reply.'), false);
+    assert.equal(JSON.stringify(chat).includes('Check the project'), false);
+  } finally { await h.close(); }
+});
+
+
+test('5. usage limit interrupts the run and Continue has no run authority', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead, { threads: [{ thread_id: lead.ordinary, target_finish: 'pr_built' }] });
+    await makeDue(h, lead, schedule);
+    const sent = await beginRun(h, lead);
+    const reset = Math.floor(Date.now() / 1000) + 4;
+    appendRollout(lead.rollout, [rateLimitRow({ resetsAt: reset }), turnAbortedRow('turn-schedule')]);
+    await h.machine.hook(lead.leadName, { type: 'limit-hit', 'thread-id': lead.codexThreadId, 'input-messages': [sent], resets_at: reset });
+    const interrupted = await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('stopped before it finished'), { timeoutMs: 5000, label: 'interruption notice' }).catch(() => false);
+    await h.runWithStoppedHub(async hub => require('../app/sessions').releaseLimits(hub));
+    await h.api(`/threads/${lead.threadId}/chat`);
+    const continued = await waitFor(() => pastes(h, 'Continue.')[0]?.input, { timeoutMs: 10000, label: 'Continue typed' });
+    appendRollout(lead.rollout, [taskStartedRow('turn-continue'), userMessageRow('turn-continue', continued), { type: 'turn_context', payload: {} }, { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: continued }] } }]);
+    const refused = [];
+    for (const body of [
+      { action: 'message', thread: lead.ordinary, text: 'No action' },
+      { action: 'delegate', thread: lead.ordinary },
+      { action: 'open-stub', thread: lead.ordinary },
+      { action: 'schedule-quiet' },
+      { action: 'schedule-create', schedule: { title: 'No', instruction: 'No', time: '23:59' } },
+    ]) {
+      const result = await relay(h, lead, body);
+      refused.push([body.action, result.status, result.body.error]);
+
+    }
+    console.log('CONTINUE_REFUSALS', JSON.stringify(refused));
+    appendRollout(lead.rollout, [{ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Continued report.' }] } }, taskCompleteRow('turn-continue')]);
+    await h.machine.hook(lead.leadName, { type: 'turn-ended', 'thread-id': lead.codexThreadId, 'input-messages': [continued], 'last-assistant-message': 'Continued report.' });
+    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Continued report.'), { timeoutMs: 8000, label: 'continued report visible' });
+    assert.ok(interrupted, 'stopped before it finished must appear');
+    for (const [action, status, error] of refused) assert.deepEqual([status, error], [403, 'follow update turns are read-only'], action);
+  } finally { await h.close(); }
+});
+
+
+test('6. machine returns after due time and a dropped submit reply settles from its receipt', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead);
+    await h.stopMachine();
+    const callsBefore = h.proxy.calls.length;
+    await makeDue(h, lead, schedule);
+    await waitFor(() => h.proxy.calls.slice(callsBefore).some(c => c.path === '/v1/status'), { timeoutMs: 8000, label: 'due pass reached stopped machine' });
+    assert.equal(pastes(h, 'Check the project').length, 0);
+    let dropped = false;
+    await h.installProxy(async ({ req, res, body, forward }) => {
+      if (!dropped && req.url.endsWith('/submit') && body?.text?.includes('Check the project')) {
+        const upstream = await forward();
+        assert.equal(upstream.status, 200);
+        dropped = true;
+        res.destroy();
+        return true;
+      }
+      return false;
+    });
+    await h.startMachine();
+    await h.restart({ restartHub: true, restartMachine: false });
+    await h.api(`/threads/${lead.threadId}/project-lead-schedules`);
+    const sent = await beginRun(h, lead);
+    assert.ok(dropped);
+    await endRun(h, lead, sent, 'Recovered receipt reply.');
+    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('Recovered receipt reply.') && r.body; }, { timeoutMs: 10000, label: 'receipt settled' });
+    assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
+    assert.equal(pastes(h, 'Check the project').length, 1);
+  } finally { await h.close(); }
+});

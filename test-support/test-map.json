@@ -1,7 +1,7 @@
 [
   {
     "glob": "viewer/{app,pages}/project-schedule.js",
-    "tests": ["viewer/test/app-project-schedule.test.js", "viewer/test/app-project-schedule-delivery.test.js", "viewer/test/app-project-schedule-routes.test.js", "viewer/test/app-project-schedule.spec.js"]
+    "tests": ["viewer/test/app-project-schedule.test.js", "viewer/test/app-project-schedule-delivery.test.js", "viewer/test/app-project-schedule-routes.test.js", "viewer/test/app-project-schedule-e2e.test.js", "viewer/test/app-project-schedule.spec.js"]
   },
   {
     "glob": "machine/lib/{archive-confirmed,writer-ledger}.js",
