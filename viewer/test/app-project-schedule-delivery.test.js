@@ -190,7 +190,7 @@ test('20. schedule message includes its marker, request, facts and boundaries', 
   const run = schedule.reserveInPlace(dest, { submitId: 'sub', session: 'lead', nowMs: Date.parse('2026-12-16T09:00:00Z') });
   const text = followDelivery.formatScheduleText(run, dest);
   assert.match(text, /^\[wc:follow-update sub\]/);
-  for (const value of ['Check', run.due_at, 'late', '3', 'Report', 'target', 'Done', 'Keep API', 'handoff-1']) assert.ok(text.includes(value), value);
+  for (const value of ['Check', 'Sun, Dec 13, 9:00 AM (UTC)', 'late', '3', 'Report', 'target', 'Done', 'Keep API', 'handoff-1']) assert.ok(text.includes(value), value);
 });
 
 async function deliveryFixture(t, { mode = 'consumed', ended = false, legacy = false } = {}) {
@@ -449,4 +449,137 @@ test('17. queued user input goes first and a due run precedes waiting thread upd
   assert.deepEqual(sends.slice(0, 2), ['user', 'follow_update']);
   assert.match(f.machine.text[0], /Scheduled work/);
   assert.equal(current._project_follow_pending.fact.status, 'pending');
+});
+
+async function s3SetLead(f, state) {
+  await f.hub.withCoordinatedThread(f.thread.id, async () => {
+    const d = await f.hub.thread(f.thread.id);
+    if (state === 'none') { d.sessions = []; d.queues = {}; delete d.active_lead; }
+    else { d.sessions[0].live = false; d.sessions[0].status = 'ended'; }
+    await saveFixture(f.hub, d);
+  });
+}
+
+function s3MockStarts(t, f, failures = 0) {
+  const projectLead = require('../app/project-lead.js');
+  let attempts = 0;
+  t.mock.method(projectLead, 'startLead', async (hub, thread) => {
+    attempts++;
+    if (attempts <= failures) throw new Error('start failed');
+    const lead = { ...f.thread.sessions[0], name: `wc-${thread.id}-lead-s3`, queue: [], live: true, status: 'ready', ready: true, turn_ended: true };
+    thread.sessions.push(lead); thread.active_lead = lead.name; thread.queues[lead.name] = lead.queue;
+    await saveFixture(hub, thread);
+    return { lead, first: thread.sessions.length === 1 };
+  });
+  return () => attempts;
+}
+
+test('S3-1. no lead starts and sends the due run once', { timeout: 8000 }, async t => {
+  const f = await deliveryFixture(t); await s3SetLead(f, 'none');
+  const attempts = s3MockStarts(t, f);
+  await sendDue(f); await schedule.tick(f.hub);
+  assert.equal(attempts(), 1); assert.equal(f.machine.sends, 1);
+});
+
+test('S3-2. an ended lead restarts and sends the due run once', { timeout: 8000 }, async t => {
+  const f = await deliveryFixture(t); await s3SetLead(f, 'ended');
+  const attempts = s3MockStarts(t, f);
+  await sendDue(f); await schedule.tick(f.hub);
+  assert.equal(attempts(), 1); assert.equal(f.machine.sends, 1);
+});
+
+test('S3-3. failed starts retain the due run and retry at 1, 5, 15 and 15 minutes across a hub restart', { timeout: 12000 }, async t => {
+  const f = await deliveryFixture(t); await s3SetLead(f, 'ended');
+  const attempts = s3MockStarts(t, f, 4);
+  await schedule.tick(f.hub); assert.equal(attempts(), 1);
+  let row = (await schedule.list(f.hub, f.thread.id)).schedules[0];
+  assert.equal(row.start_error, 'start failed'); assert.equal(row.state, 'waiting');
+  await replaceHub(t, f);
+  for (const [i, minutes] of [1, 5, 15, 15].entries()) {
+    f.clock.now += minutes * 60000 - 1; await schedule.tick(f.hub); assert.equal(attempts(), i + 1);
+    f.clock.now++; await schedule.tick(f.hub); assert.equal(attempts(), i + 2);
+  }
+  await awaitRun(f.hub, f.thread.id, () => f.machine.sends === 1);
+  row = (await schedule.list(f.hub, f.thread.id)).schedules[0];
+  assert.equal(row.start_error, null); assert.equal(f.machine.sends, 1);
+});
+
+test('S3-4. concurrent ticks and recovery do not start two leads', { timeout: 8000 }, async t => {
+  const f = await deliveryFixture(t); await s3SetLead(f, 'ended');
+  const attempts = s3MockStarts(t, f);
+  f.hub._followRecoveries = new Map([[f.thread.id, { done: Promise.resolve() }]]);
+  await Promise.all([schedule.tick(f.hub), schedule.tick(f.hub)]);
+  assert.equal(attempts(), 0); assert.equal(f.machine.sends, 0);
+  f.hub._followRecoveries.delete(f.thread.id);
+  await Promise.all([schedule.tick(f.hub), schedule.tick(f.hub)]);
+  await awaitRun(f.hub, f.thread.id, () => f.machine.sends === 1);
+  assert.equal(attempts(), 1); assert.equal(f.machine.sends, 1);
+});
+
+test('S3-5. stop pending, recovery and an unclear update wait', { timeout: 8000 }, async t => {
+  const f = await deliveryFixture(t);
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d.stop_pending = true; await saveFixture(f.hub, d); });
+  await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+  assert.match((await schedule.list(f.hub, f.thread.id)).schedules[0].waiting, /stop/i);
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); delete d.stop_pending; d._project_follow_recovery = { state: 'pending' }; await saveFixture(f.hub, d); });
+  await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+  assert.match((await schedule.list(f.hub, f.thread.id)).schedules[0].waiting, /recovery/i);
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); delete d._project_follow_recovery; await saveFixture(f.hub, d); });
+  await require('../app/project-follow-recovery.js').whenIdle(f.hub);
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d.sessions[0].queue.push({ source: 'follow_update', submit_id: 'unclear', _lead_input: { state: 'uncertain' } }); await saveFixture(f.hub, d); });
+  await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+  assert.match((await schedule.list(f.hub, f.thread.id)).schedules[0].waiting, /unclear/i);
+});
+
+test('S3-6. busy, queued, limited and prompted leads wait then run once late', { timeout: 12000 }, async t => {
+  for (const condition of ['busy', 'queued', 'limited', 'prompt']) {
+    await t.test(condition, async t => {
+      const f = await deliveryFixture(t);
+      await f.hub.withCoordinatedThread(f.thread.id, async () => {
+        const d = await f.hub.thread(f.thread.id), lead = d.sessions[0];
+        if (condition === 'busy') lead.turn_ended = false;
+        if (condition === 'queued') lead.queue.push({ source: 'user', text: 'hello' });
+        if (condition === 'limited') lead.limited_until = new Date(Date.now() + 3600000).toISOString();
+        if (condition === 'prompt') lead.prompt_hold = true;
+        await saveFixture(f.hub, d);
+      });
+      await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+      assert.ok((await schedule.list(f.hub, f.thread.id)).schedules[0].waiting);
+      await f.hub.withCoordinatedThread(f.thread.id, async () => {
+        const d = await f.hub.thread(f.thread.id), lead = d.sessions[0];
+        lead.turn_ended = true; lead.queue = []; d.queues[lead.name] = lead.queue; delete lead.limited_until; delete lead.prompt_hold; await saveFixture(f.hub, d);
+      });
+      const d = await sendDue(f); const run = Object.values(d._project_schedule_runs)[0];
+      assert.equal(run.late, true); await schedule.tick(f.hub); assert.equal(f.machine.sends, 1);
+    });
+  }
+});
+
+test('S3-7. leads off waits and switching on wakes the late run', { timeout: 8000 }, async t => {
+  const f = await deliveryFixture(t);
+  const value = await f.hub.state.settings({}); value.project_leads = 'off'; await f.hub.state.saveSettings(value);
+  await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+  assert.equal((await schedule.list(f.hub, f.thread.id)).schedules[0].waiting, 'Project leads are off.');
+  value.project_leads = 'on'; await f.hub.state.saveSettings(value);
+  const d = await sendDue(f); assert.equal(Object.values(d._project_schedule_runs)[0].late, true); assert.equal(f.machine.sends, 1);
+});
+
+test('S3-8. disconnected and retired project generations never run', { timeout: 8000 }, async t => {
+  const f = await deliveryFixture(t);
+  const value = await f.hub.state.settings({}); value.disconnected_projects = [{ machine: 'hub', path: '/tmp/project' }]; await f.hub.state.saveSettings(value);
+  await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+  value.disconnected_projects = []; value.project_lead_generations = [{ machine: 'hub', path: '/tmp/project', generation: 1 }]; await f.hub.state.saveSettings(value);
+  await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+  assert.equal((await f.hub.thread(f.thread.id))._project_schedules.s.status, 'active');
+});
+
+test('S3-9. old lead and machine protocols wait and name the upgrade', { timeout: 8000 }, async t => {
+  const f = await deliveryFixture(t);
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d.sessions[0].follow_update_protocol = 1; await saveFixture(f.hub, d); });
+  await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+  assert.match((await schedule.list(f.hub, f.thread.id)).schedules[0].waiting, /lead/i);
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d.sessions[0].follow_update_protocol = 2; await saveFixture(f.hub, d); });
+  const call = f.hub.call; f.hub.call = (...args) => args[1] === '/v1/status' ? Promise.resolve({ follow_update_protocol: 1 }) : call(...args);
+  await schedule.tick(f.hub); assert.equal(f.machine.sends, 0);
+  assert.match((await schedule.list(f.hub, f.thread.id)).schedules[0].waiting, /machine/i);
 });

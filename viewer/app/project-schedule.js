@@ -137,18 +137,36 @@ function pruneInPlace(dest, nowMs) {
 async function handoffs(hub, dest, id) {
   return Promise.all(Object.values(dest._project_delegations || {}).filter(d => d.status === 'active' && d.schedule_id === id).map(async d => ({ delegation_id: d.delegation_id, thread_id: d.thread_id, title: (await hub.threadSnapshot(d.thread_id).catch(() => null))?.title || 'Untitled thread' })));
 }
-function rowState(hub, dest, schedule) {
-  if (Object.values(dest._project_schedule_runs || {}).some(r => r.schedule_id === schedule.schedule_id && r.state !== 'settled')) return { state: 'running', waiting: null, start_error: null };
-  if (schedule.next_at && Date.parse(schedule.next_at) <= hub.now()) return { state: 'waiting', waiting: 'Waiting to run.', start_error: null };
-  return { state: 'scheduled', waiting: null, start_error: null };
+async function rowState(hub, dest, schedule) {
+  const startError = schedule._start_retry?.message || null;
+  if (Object.values(dest._project_schedule_runs || {}).some(r => r.schedule_id === schedule.schedule_id && r.state !== 'settled')) return { state: 'running', waiting: null, start_error: startError };
+  if (!schedule.next_at || Date.parse(schedule.next_at) > hub.now()) return { state: 'scheduled', waiting: null, start_error: null };
+  let waiting;
+  if (typeof hub.state?.settings === 'function' && !await projectLead.isOn(hub)) waiting = 'Project leads are off.';
+  else if (dest.stop_pending) waiting = 'Waiting for the project lead to stop.';
+  else if (require('./project-follow-recovery.js').hasActiveRecovery(hub, dest)) waiting = 'Waiting for project lead recovery.';
+  else if (require('./project-follow-recovery.js').hasUncertainFollowUpdate(dest)) waiting = 'Waiting for an unclear update to be resolved.';
+  else {
+    const lead = [...(dest.sessions || [])].reverse().find(s => s.role === 'lead' && s.live);
+    if (!lead) waiting = startError ? 'Waiting to retry starting the project lead.' : 'Waiting for the project lead to start.';
+    else if (Number(lead.follow_update_protocol) < 2) waiting = 'Restart the project lead to run scheduled work.';
+    else if (dest._follow_update_delivery?.paused?.reason === 'incompatible_machine' || (dest._follow_update_delivery?.machine_protocol != null && Number(dest._follow_update_delivery.machine_protocol) < 2)) waiting = 'Update the machine to run scheduled work.';
+    else if ((lead.queue || dest.queues?.[lead.name] || []).length) waiting = 'Waiting for queued messages.';
+    else if (lead.limited_until && Date.parse(lead.limited_until) > Date.now()) waiting = 'Waiting for the usage limit to lift.';
+    else if (lead.prompt_hold || lead.permission_open || lead.needs_open) waiting = 'Waiting for the open prompt.';
+    else if (!lead.turn_ended || lead._follow_update_turn?.state === 'active') waiting = 'Waiting for the project lead to finish.';
+    else waiting = 'Waiting to run.';
+  }
+  return { state: 'waiting', waiting, start_error: startError };
 }
+
 async function row(hub, dest, s) {
   const out = {};
   for (const k of ['schedule_id', 'revision', 'status', 'title', 'instruction', 'days', 'date', 'time', 'zone', 'next_at', 'created_at', 'updated_at']) out[k] = s[k];
   out.next_local = localLabel(s.next_at, s.zone);
   out.threads = await Promise.all((s.threads || []).map(async t => ({ ...t, title: (await hub.threadSnapshot(t.thread_id).catch(() => null))?.title || 'Untitled thread' })));
   out.handoffs = await handoffs(hub, dest, s.schedule_id);
-  return Object.assign(out, rowState(hub, dest, s));
+  return Object.assign(out, await rowState(hub, dest, s));
 }
 async function list(hub, destId) {
   const dest = await hub.thread(destId);

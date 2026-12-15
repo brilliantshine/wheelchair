@@ -955,7 +955,10 @@ async function handleSettings(hub, request, response, url, bits, body) {
     if (value.auto_update.enabled !== beforeAutoUpdate.enabled || value.auto_update.channel !== beforeAutoUpdate.channel) hub.bumpSettingsRevision('updates');
     if (body.auto_update?.enabled === false) require('./auto-update.js').pending(hub, false);
     let assistantError;
-    if (value.project_leads !== beforeProjectLeads) await projectLead.change(hub, value.project_leads === 'on');
+    if (value.project_leads !== beforeProjectLeads) {
+      await projectLead.change(hub, value.project_leads === 'on');
+      if (value.project_leads === 'on') await require('./project-schedule.js').tick(hub);
+    }
     if (value.assistant !== beforeAssistant) {
       try { await require('./assistant.js').change(hub, value.assistant === 'on'); }
       catch (error) { if (!error.assistantStart) throw error; assistantError = error.message; }

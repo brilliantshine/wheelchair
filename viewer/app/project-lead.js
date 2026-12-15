@@ -379,6 +379,30 @@ async function whenIdle(hub) {
   ]);
 }
 
+// Caller holds the project lead thread lock. The session machinery persists launch
+// identity before dispatch, so a later scheduler pass can observe an in-flight start.
+async function startLead(hub, current, prompt = null) {
+  const sessions = require('./sessions.js');
+  let lead = [...current.sessions].reverse().find(item => item.role === 'lead');
+  const first = !lead;
+  if (first) {
+    lead = { name: sessions.newSessionName(current, 'lead'), role: 'lead', token: require('node:crypto').randomBytes(32).toString('hex'), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [] };
+    current.sessions.push(lead);
+    if (prompt) await hub.enqueue(current, lead.name, prompt, 'app', false, { autoGroup: true });
+    const started = await sessions.startSession(hub, current, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
+    if (prompt && started.status !== 'waiting') await hub.deliver(current, started.name);
+    lead = started;
+  } else {
+    lead = await require('./threads.js').restartLead(hub, current.id, undefined, { silent: true });
+    if (prompt) {
+      const updated = await hub.thread(current.id);
+      await hub.enqueue(updated, lead.name, prompt, 'app', false, { autoGroup: true, deliver: lead.status !== 'waiting' });
+    }
+  }
+  await recordStart(hub, current.id, null);
+  return { lead, first };
+}
+
 async function requestAutoGroup(hub, stubThread) {
   const threads = require('./threads.js');
   const boards = require('./boards.js');
@@ -409,22 +433,8 @@ async function requestAutoGroup(hub, stubThread) {
       return { requested: true, mode: 'live' };
     }
     if (current.stop_pending) { delete current.stop_pending; await hub.save(current); }
-    let lead = [...current.sessions].reverse().find((item) => item.role === 'lead');
-    const first = !lead;
     try {
-      if (first) {
-        const sessions = require('./sessions.js');
-        lead = { name: sessions.newSessionName(current, 'lead'), role: 'lead', token: require('node:crypto').randomBytes(32).toString('hex'), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [] };
-        current.sessions.push(lead);
-        await hub.enqueue(current, lead.name, prompt, 'app', false, { autoGroup: true });
-        const started = await sessions.startSession(hub, current, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
-        if (started.status !== 'waiting') await hub.deliver(current, started.name);
-      } else {
-        const restarted = await threads.restartLead(hub, current.id, undefined, { silent: true });
-        const updated = await hub.thread(current.id);
-        await hub.enqueue(updated, restarted.name, prompt, 'app', false, { autoGroup: true, deliver: restarted.status !== 'waiting' });
-      }
-      await recordStart(hub, current.id, null);
+      const { first } = await startLead(hub, current, prompt);
       return { requested: true, mode: first ? 'started' : 'restarted' };
     } catch (error) {
       const failed = await hub.thread(current.id);
@@ -517,4 +527,4 @@ async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { currentGeneration, checkCurrent, generationFor, recordStart, waitingStart, consolidateQueues, recover, scheduleRecovery, hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };
+module.exports = { currentGeneration, checkCurrent, generationFor, recordStart, waitingStart, consolidateQueues, recover, scheduleRecovery, hasPendingUserDecision, startLead, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };

@@ -176,7 +176,7 @@ function formatUpdateText(submitId, items, options = {}) {
 function formatScheduleText(run, thread) {
   const lines = [`${MARKER_PREFIX}${run.submit_id}]`, '[wc:from app]',
     'Scheduled work: your reply will be visible to Collin.',
-    `Title: ${run.title}`, `Due: ${run.due_at}`,
+    `Title: ${run.title}`, `Due: ${projectSchedule.localLabel(run.due_at, run.zone || projectSchedule.getSchedule(thread, run.schedule_id)?.zone || 'UTC')} (${run.zone || projectSchedule.getSchedule(thread, run.schedule_id)?.zone || 'UTC'})`,
     ...(run.late ? ['This run is late.'] : []),
     ...(run.missed ? [`Missed repeats: ${run.missed}`] : []),
     `Instruction from Collin: ${run.instruction}`];
@@ -1145,6 +1145,7 @@ async function runSchedule(hub, threadId) {
   )) return;
 
   let wakeSession = null;
+  let startedForSchedule = false;
   let needsUnexpectedRecovery = false;
   let needsRecoverySchedule = false;
   await hub.withCoordinatedThread(threadId, async () => {
@@ -1191,9 +1192,36 @@ async function runSchedule(hub, threadId) {
     const due = projectSchedule.hasDueWork(thread, now);
 
     if (!liveLead) {
-      if (!pending.length) return;
-      if (leads.length && !leads.some((s) => s.live) && leads.at(-1).status === 'ended') {
+      if (leads.some(s => s.unanswered_start || (['pending', 'starting', 'waiting'].includes(s.status) && (s.live || s.pending_start)))) return;
+      // Existing follow recovery owns an unexpected exit with pending updates.
+      if (pending.length && leads.length && leads.at(-1).status === 'ended' && !leads.at(-1).follow_update_recovery_attempted) {
         needsUnexpectedRecovery = true;
+        return;
+      }
+      if (!due) return;
+      const dueSchedule = projectSchedule.dueSchedules(thread, now)[0];
+      const retry = dueSchedule._start_retry;
+      if (retry?.next_at && Date.parse(retry.next_at) > now) return;
+      try {
+        await require('./project-lead.js').startLead(hub, thread);
+        const updated = await hub.thread(threadId);
+        const updatedSchedule = projectSchedule.getSchedule(updated, dueSchedule.schedule_id);
+        if (updatedSchedule?._start_retry) {
+          delete updatedSchedule._start_retry;
+          getFollowModule(hub)?.authorizeFollowWrite(updated);
+          await hub.save(updated);
+        }
+        wakeSession = currentLiveLead(updated)?.name || null;
+        startedForSchedule = Boolean(wakeSession);
+      } catch (error) {
+        const updated = await hub.thread(threadId);
+        const count = (retry?.count || 0) + 1;
+        const delay = count === 1 ? 1 : count === 2 ? 5 : 15;
+        const updatedSchedule = projectSchedule.getSchedule(updated, dueSchedule.schedule_id);
+        if (!updatedSchedule || updatedSchedule.status !== 'active') return;
+        updatedSchedule._start_retry = { count, message: error.message, next_at: new Date(now + delay * 60000).toISOString() };
+        getFollowModule(hub)?.authorizeFollowWrite(updated);
+        await hub.save(updated);
       }
       return;
     }
@@ -1276,6 +1304,7 @@ async function runSchedule(hub, threadId) {
     }
   } else if (wakeSession && !hub.closed) {
     require('./sessions.js').wakeOrdinary(hub, threadId, wakeSession).catch(() => {});
+    if (startedForSchedule) schedule(hub, threadId);
   }
 }
 
