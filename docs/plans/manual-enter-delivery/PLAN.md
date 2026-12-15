@@ -335,6 +335,8 @@ Filled by Stage 3. One row per worker brief.
 | T7 | S8 guide and router docs | `docs/guide/`, `machine/AGENTS.md` | sub-lead (gemini / gemini-4-neon) | wc-5efe65d64dfe-sub-lead-3 | Source: lines checked | done |
 | R1-1 | Remediation 1 (GAP 1): keep `typing.isActive` false while `acquire` is queued; expose `hasPendingAcquire` for post-paste takeover | `machine/lib/terminal-typing.js`, `machine/lib/lead-input.js`, `machine/service.js`, `docs/guide/agents-and-models.md` | light (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-11 | S7 + lead-terminal/lead-input-s3 | done |
 | R1-2 | Remediation 1 (GAP 2): emit `draft_not_empty` for idle pre-paste user drafts on non-lead watched path so `prompt_stuck` card fires | `machine/lib/message-start.js`, `machine/test/message-start*.test.js`, `viewer/test/app-message-start-recovery.test.js` | light (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-12 | S2 + S5 recovery | done |
+| R2-1 | Remediation 2: update stale fake tmux shims in viewer integration tests for `settled`/`pasteLanded` | `viewer/test/app-codex-missed-turn-end.test.js`, `viewer/test/helpers/real-machine.js` | light (gemini / gemini-4-hydrogen) | pending | viewer integration tests | pending |
+| R2-2 | Remediation 2: update stale fake tmux shims and clipped-draft assertions in machine tests | `machine/test/codex-missed-turn-end.test.js`, `machine/test/switch-http.test.js`, `machine/test/folder-tools-launch.test.js`, `machine/test/codex-lead-recovery.test.js`, `machine/test/kimi-turns.test.js` | light (gemini / gemini-4-hydrogen) | pending | machine tests | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
