@@ -1,0 +1,132 @@
+---
+slug: project-lead-schedule
+date: 2026-12-15
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes by the sub-lead (claude)
+verified-by: []
+---
+
+# Completion Report — Schedule work for the project lead
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence. Paths are under `viewer/app/` unless shown. Tests are under `viewer/test/` unless shown.
+
+Short names for the test files: **record** = `app-project-schedule.test.js`, **delivery** = `app-project-schedule-delivery.test.js`, **routes** = `app-project-schedule-routes.test.js`, **e2e** = `app-project-schedule-e2e.test.js` (real hub process and real machine service, with tmux and the agent's transcript faked), **screen** = `app-project-schedule.spec.js`, **delegation** = `app-project-delegation.test.js`, **publication** = `app-follow-through-publication.test.js`.
+
+## Spec coverage
+
+Every item was built in this run. Nothing was pre-existing.
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| S1 records, limits (20 active, one unsettled run), pruning | this run | `project-schedule.js:60-81`, `:157`, `:227` | record 8, 13; delivery 18 |
+| S1 next time, skipped and repeated hours | this run | `project-schedule.js:29-59` | record 1-3 |
+| S1 protected from stale saves, private | this run | `project-follow.js:16-17,236`; `follow-through-publication.js:15` | record 9 |
+| S1 editing keeps an owed run; past one-off refused | this run | `project-schedule.js:205-271` | record 4-7, F1-F6 |
+| S1 moving on and finishing | this run | `project-schedule.js:82-110` | delivery 1, 15, 16 |
+| S2 15-second timer, startup, switch-on | this run | `hub.js:184,207`; `thread-work.js:77`; `routes.js:958-964` | record 14; delivery S3-7 (two tests) |
+| S2 reserve, then send once | this run | `project-follow-delivery.js:699-709`, `:1162-1340` | delivery 1-5, 18, 21; e2e 1, 2 |
+| S2 accepted, or already ended when accepted | this run | `project-follow-delivery.js:746-753` | delivery 1, 7; e2e 6 |
+| S2 proven unsent | this run | `project-follow-delivery.js:857`; `project-schedule.js:94` | delivery 8, 9 |
+| S2 unclear; Resume chat releases it as unconfirmed | this run | `project-follow-delivery.js:420`, `:1120-1131` | delivery 10, 11, 19 |
+| S2 turn ended: finished, or interrupted on a failure, stop or limit | this run | `sessions.js:3844-3851`; `project-follow-delivery.js:197-217`, `:248-249`, `:1084-1085` | delivery 6, 12, "a receipt read before…"; e2e 5 |
+| S2 session gone | this run | `project-follow-delivery.js:1186-1192` | delivery 13 |
+| S2 cancelled while sending | this run | `project-schedule.js:99-110` | delivery 14 |
+| S2 message text | this run | `project-follow-delivery.js:177-193` | delivery 20, S3-15; record "run message gives…" |
+| S3 start or restart a lead; retry after 1, 5, 15 minutes | this run | `project-lead.js:384-408`; `project-follow-delivery.js:1222-1256` | delivery S3-1 to S3-4, S3-11 to S3-14; `project-lead.test.js` S3-10 |
+| S3 waits: stop pending, recovery, busy, queued, limit, prompt, off, old protocol | this run | `project-follow-delivery.js:1162-1340`; `project-schedule.js:168` | delivery 17, S3-5 to S3-7, S3-9 |
+| S3 disconnect and delete | this run | `routes.js:213-214,436-437`; `project-schedule.js:152` | `app-remove-project.test.js`; delivery S3-8 |
+| S4 scope of a run | this run | `project-follow-delivery.js:343-351`; `project-lead-actions.js:295-304` | delegation run tests 1, 2, 13; e2e 3, 5 |
+| S4 quiet, last and only without news | this run | `project-lead-actions.js:343-350`, `:500`; `project-delegation.js:307` | delegation 12; e2e 4 |
+| S4 `schedules` is a read on hub and machine | this run | `project-lead-actions.js:259`; `machine/service.js:8275` | `machine/test/project-lead*.test.js` |
+| S4 cancel during a run | this run | `project-follow-delivery.js:343-347`; `project-schedule.js:99-110` | delegation 13; delivery 14 |
+| S5 `delegate` in a run, each row of the table | this run | `project-delegation.js:296-311`; `project-lead-actions.js:378-394` | delegation 3-6, 10, 11 |
+| S5 Stop, chat stop and unfollow mark the thread | this run | `project-delegation.js:429-434`; `project-follow.js:1009-1011,1031`; `routes.js:1692` | delegation 7-10; record 10; e2e 3 |
+| S5 cancelling a schedule stops its handoffs | this run | `project-schedule.js:272`; `project-delegation.js:241-250` | record 15 |
+| S6 actions and receipts | this run | `wc.js:157-176`; `project-lead-actions.js:340-358`; `routes.js:1096-1110` | `wc-cli.test.js`; delegation 14; `project-lead.test.js`; e2e 1 |
+| S7 hidden while running, reply on settling | this run | `follow-through-publication.js:38-45`; `project-follow-delivery.js:704` | delivery T4 1, T4 2; publication 1-5; e2e 1, 4 |
+| S7 "Continue." after an interrupted run | this run | `sessions.js:1452-1453`, `:1664`, `:3643` | delivery 4; e2e 5 |
+| S7 lines, unread dot, title link | this run | `project-schedule.js:111-134`; `chat.js:526`; `compact.js:47,76`; `viewer/pages/nav.js:20-40`; `viewer/pages/assistant-popup.js:421` | publication 6; `app-assistant-popup.spec.js` 7; screen 8, T4 2 |
+| S7 status wording | this run | `project-follow-delivery.js:420,429,438` | delivery 10; screen |
+| S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
+| S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-513`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
+| S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
+| S9 documents | this run | `protocol/app/project-lead.md:199`; `protocol/app/cards.md:263`; `docs/guide/assistant-and-project-lead.md:91`; `viewer/app/API.md:48-50`; `machine/API.md`; `test-support/test-map.json:3` | `pick-tests.test.js`; guide references remapped by script |
+| S10 tests | this run | the files named above | below |
+
+### Check Once Built
+
+| Row | Owner | Result |
+|-----|-------|--------|
+| C1 | T8 | **Failed at first, then fixed.** The hub could read the machine's receipt before the limit event and settle the run as finished. It now takes the reason from the receipt. e2e 5 proves the "stopped before it finished" line, the visible reply after "Continue.", and 403 on all five actions tried |
+| C2 | T3 | Pass: delegation 16 places an idea on the Board after a run, after an ordinary update, and after neither, with the same result |
+| C3 | T3 | Pass: delegation 9 presses Stop between the two checks, for `message` and `stop-delegation`: 409 "Collin stopped this handoff", target file unchanged |
+
+## Deviations from plan
+
+- An unanswered project-lead start is retried as the same attempt through `resumeUnanswered` (same name and token). `restartLead` runs only after a proven failure. The lead decided this during the build, so there can never be a second lead.
+- A run may use `refresh`, as every handoff turn already can.
+- "Continue." for a project lead now carries a visibility marker, and is queued only once an interrupted run has settled. Without this its reply stayed hidden.
+- `machine/API.md` said follow-update protocol 1; the machine already sends 2. Corrected.
+- The end-to-end tests make a run due by editing the saved time while the hub is stopped, and wait a few real seconds for the usage limit to pass, because `releaseLimits` reads the real clock.
+
+## Routers
+
+`viewer/AGENTS.md` names `app/project-schedule.js` and `pages/project-schedule.{js,css}`, and its `thread-work.js` row gained the new bucket. No ownership moved between directories.
+
+## Validation evidence
+
+Run by the sub-lead on the merged branch, not taken from worker reports.
+
+Whole viewer Node suite, at commit 0bebb84b6, before the last test-only commits:
+
+```text
+# tests 3434
+# pass 3429
+# fail 5
+```
+
+The five, and what was done about each:
+
+| Test | Finding |
+|------|---------|
+| `app-follow-up-scope.test.js` 4 and 10; `app-lead-succession-routing.test.js` "credential outcome…" | Files identical to main. Pass three times running when rerun. Not shown to fail on main |
+| delivery "T4 1" | A test mistake: its fake machine accepted too early. With 40 copies at once the old version failed 83 of 120 runs; the fixed one failed 0 of 120 |
+| e2e "smoke" | Timed out under load. Waits lengthened, and the tests now wait for Enter before writing the transcript. 20 whole-file runs, five at a time, all pass |
+
+After those fixes, at commit 76b163ea3:
+
+```text
+$ npm --prefix viewer test -- <the 12 files the Spec and this report name>
+# pass 487
+# fail 0
+$ node --test machine/test/project-lead.test.js machine/test/project-lead-delegation.test.js
+# pass 43
+# fail 0
+$ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js
+  4 skipped
+  276 passed (5.6m)
+$ node --test test-support/test/*.test.js
+# pass 116
+# fail 0
+$ bash machine/test/run.sh
+not ok 769 - tool names do not dispatch outside connectors
+# pass 1827
+# fail 1
+```
+
+The machine failure is also on main: the same test reports the same two lines, `viewer/pages/settings.js:2801` and `:2803`, on a clean copy of f78ec313b. This branch does not touch that file.
+
+Tests seen failing with the code broken: the receipt reason (delivery and e2e 5), moving on after acceptance (e2e 2), the Stop check (e2e 3), and the quiet check (e2e 4).
+
+### Full run and later checks
+
+Not run yet. It runs on the verified commit once the verifier passes.
+
+## Known gaps / residual risks
+
+- The four rows under Accepted Risks in PLAN.md.
+- A hidden Board-placement turn that hits a usage limit after an earlier interrupted run could show its "Continue." reply. It needs two unlikely things together.
+- T8's check that test fixtures match what the real machine sends covers the main values, not every one.
+
+## Remediation rounds
+
+None yet.
