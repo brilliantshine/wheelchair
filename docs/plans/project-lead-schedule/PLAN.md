@@ -1,6 +1,6 @@
 ---
 slug: project-lead-schedule
-status: planning
+status: ready-for-review
 created: 2026-12-15
 ---
 
@@ -15,10 +15,7 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q6: Does cancelling a schedule stop a handoff it already started?
-- **Context:** A run may have begun a handoff that live updates are still driving.
-- **Options:** stop it too; leave it running with its own Stop.
-- **Recommendation:** stop it, and say so in the cancel prompt.
+*(Empty: all settled in the Decision Log.)*
 
 ## Watch List
 
@@ -53,6 +50,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D10 | After a run is sent it is never sent again. If it dies midway or cannot be confirmed, chat says so. | A second attempt could message or start threads twice, which IDEA.md rules out; the line keeps it from being lost silently. | defaulted |
 | D11 | Agreed mockups (question `215d2c42-f3e3-4782-bd28-f93d51240231`, group `ga-91d0ec5a-05f8-432e-8f40-ef8a1db7700a`, version `gv-c10231b5-da33-4b63-9e82-77aca5f1b93c`): (1) `e22c1ffb-c58c-48b8-bdd4-d58853c258aa` `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-desktop-v2.html` "Scheduled work on the project lead page" 1280x800; (2) `b331db1d-7044-4a73-a173-df9ef92a2deb` `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-popup-phone-v2.html` "Scheduled work in the project lead popup" 390x844; (3) `dda59436-71eb-4871-bc5f-7972d083ab3f` `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-change-phone-v2.html` "Change scheduled work" 390x844; (4) `c7d1f061-e6b5-47c8-95ff-be8069041a47` `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-run-phone-v3.html` "Scheduled runs in project chat" 390x844. | Collin pressed Approve mockups. | user |
 | D12 | When a schedule that starts threads was given a finish for them, the project lead drives each started thread to it. With no finish, the thread starts and waits for Collin. | Collin chose "Yes, if I gave a finish" (card 9a6d7ff6). Extends D2. | user |
+| D13 | Cancelling a schedule also stops every active handoff it began. The cancel prompt names those threads first; the threads and their work are untouched. | Collin chose "Stop both" (card 228c4873). | user |
 
 ## Spec
 
@@ -120,6 +118,8 @@ A 15-second hub timer (`scheduleTimer`, started and cleared like `archiveTimer`)
 3. **Claim** the earliest `next_at <= now` when no run is open and the lead is live. Create the run as `queued` and append `{source:'schedule', run_id, text: title}` to the lead's queue **in the same save**. `next_at` does not move yet.
 4. **Dispatch** is the point of no return. Both submit paths (`sessions.js:1703`, `sessions.js:2541`) call `project-schedule.prepare(thread, target, entry)` where they build the text. It records `sent`, `session`, `submit_id`, `sent_at`, `late`, `missed` and the authority snapshot, and moves `next_at` to the first time after now (null for once). That is the save already made before the machine call.
 
+**Run message.** The hidden text `prepare` builds holds a `[wc:from app]` scheduled-run marker with the run id, the title and due time (and late or missed facts), the saved instruction, each named thread with its finish and boundary, the starts allowed with their finish, and the S4 rules in short, including `schedule-quiet`. The instruction is Collin's own request; text the run reads elsewhere is information, as in chat.
+
 | Crash point | Result |
 |---|---|
 | Before the claim is saved | Still due; claimed at the next tick |
@@ -184,7 +184,7 @@ The stored shape fits recurring runs: one delegation per thread, tagged with `sc
 - A chat `delegate` on the same thread takes over and clears `schedule_id`, as it does today.
 - After the run, follow updates drive the handoff as they do now.
 - **Started threads (D12).** When the run's `start_finish` is set, the hub's `start` action itself activates the delegation on the new thread, with that finish and boundary, `origin:'schedule'` and the `schedule_id`, right after the thread is created. It does not rely on the lead to ask. The receipt adds `delegation`, or `delegation_error` if activation failed; the thread is kept, no start is given back, and the lead tells Collin. The run may act on a thread in `started` under the same active-delegation rule as a named one. With no `start_finish`, a started thread is not driven and the run may not act on it further.
-- **Cancelling stops an active handoff with that `schedule_id`** (`user_stop`), in the same save. Pending Q6.
+- **Cancelling stops every active handoff with that `schedule_id`** (`user_stop`), named or started, in the same save (D13). A handoff Collin has since taken over in chat has no `schedule_id` and continues.
 
 ### S6. Actions (`wc.js project-lead …`)
 
@@ -209,15 +209,13 @@ The stored shape fits recurring runs: one delegation per thread, tagged with `sc
 | Case | Line | Unread dot |
 |---|---|---|
 | Normal | Scheduled: *title* · Today at 9:00 AM, then the reply | From the reply |
-| Late | … · late, was due 9:00 AM (and "2 repeats missed") | From the reply |
+| Late | … · Today at 10:32 AM, late (due 9:00 AM), plus "2 repeats missed" when `missed` is above 0 | From the reply |
 | `schedule-quiet` used | … · nothing new. The turn is hidden by narrowing its trailer to `private` | No |
 | Never declared | The line and whatever the lead wrote. No text means just the line | Only if there is text |
 | Interrupted | … · stopped before it finished | Yes |
 | Unconfirmed | … · couldn't confirm it ran; not repeated | Yes |
 
 The pop-up dot counts assistant text and cards, not notices (`pages/assistant-popup.js:399-417`), so only the last two rows need a new rule there.
-
-### S8. Routes and screens
 
 ### Mockups (agreed, D11)
 
@@ -228,7 +226,7 @@ The pop-up dot counts assistant text and cards, not notices (`pages/assistant-po
 | `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-change-phone-v2.html` | Changing a schedule | 390x844 |
 | `docs/plans/project-lead-schedule/artifacts/mockup-scheduled-run-phone-v3.html` | Late run and quiet run in chat | 390x844 |
 
-### S8 routes
+### S8. Routes and screens
 
 - `GET /threads/:id/project-lead-schedules` returns `{zone, schedules}`. Each row adds thread titles, `state` (`scheduled`, `waiting`, `running`) and any start error.
 - `PATCH …/project-lead-schedules/:sid` takes `{revision, instruction?, days?, date?, time?}`.
@@ -241,7 +239,7 @@ Screen behavior:
 - The form edits what to do, Repeats (Once, Every day, Every weekday, Every week on the chosen day, plus a custom set made in chat), date and time. Threads, finishes and new-thread allowance are read-only there, with "Ask the project lead to change this".
 - If the instruction changes, the title becomes its first line, cut to 80 characters.
 - **Edit conflict.** A stale `revision` returns 409 with the current record. Keep what Collin typed, show "This changed since you opened it" with the new values, and let him save over it or discard. Cancel needs no revision.
-- Cancel asks once, inline. If a handoff is active, it names the thread that will stop.
+- Cancel asks once, inline. If the schedule has active handoffs, it names the threads the project lead will stop driving.
 - Times show in the schedule's zone. The header says "Local time" when the device matches, and otherwise names the zone (D6).
 
 ### S9. Documents
@@ -300,28 +298,6 @@ At most eight numbered rounds per thread. Commit `**Input:**` and `**State:** re
 before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcome:** unclean`
 with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
 a round's reports for a reopened plan.
-
-### Round 1 — <date>
-
-**Lanes:** <family / model>; <family / model>; cross-family: <yes|no>.
-
-**Input:** `<spec-revision>`. **State:** reserved.
-<!-- Replace **State:** reserved with **Outcome:** clean | unclean on triage, or **State:** abandoned if discarded. -->
-
-Written for every round, including one where the table below stays empty. The table gets a row
-per finding, so a clean round would otherwise leave no record of which gate ran — which is the
-round where knowing it matters most.
-
-<!-- Before any round has completed: whole Spec in scope. After a completed round: list what changed since the last completed round's Input (saved before/after Spec reference or explicit diff, including changes in abandoned briefs and after-approval edits; for legacy plans without recorded refs, an explicit changed-sections diff from saved history). -->
-
-**Changed since Round N-1:** n/a (initial whole-Spec review)
-
-| Lane | Reported | Finding | Lead verdict | Resolution |
-|------|----------|---------|--------------|------------|
-
-Reported severity is the reviewer's opinion; the lead verdict
-(`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
-exit. Downgrades and declines cite evidence.
 
 ## Prior Work
 
