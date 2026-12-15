@@ -454,6 +454,22 @@ a round's reports for a reopened plan.
 | mechanics | major | J8: same as J1. | upheld | Fixed: S5 |
 | mechanics | major | J9: same as J5; it can hide a failed start. | upheld | Fixed: S4 `schedule-quiet` |
 
+### Round 6 — 2026-12-15
+
+**Lanes:** pending.
+
+**Input:** `995dcc338`. **State:** reserved.
+
+**Changed since Round 5** (`git diff 975871f01 995dcc338 -- docs/plans/project-lead-schedule/PLAN.md`):
+
+- S1 and S2: `reserved_at` and `late` saved at reservation; late and missed are worked out from it.
+- S2, S4, S7: one rule for a cancelled run, whenever it was cancelled.
+- S4: the refusal for a stopped thread; `schedule-quiet` refused once any thread start was tried.
+- S5: a run starts an ordinary thread whose first save holds its message, replacing the saved-idea route; receipts for repeats. S10 row to match.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
