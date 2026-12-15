@@ -1929,9 +1929,13 @@ async function scheduleRunFixture(t, { active = false } = {}) {
 
 test('1. run refuses actions outside its authority', async t => {
   const { call, src } = await scheduleRunFixture(t);
-  for (const action of ['start', 'archive', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'schedule-create', 'schedule-change', 'schedule-cancel', 'consult-reply', 'memory-save', 'memory-correct', 'live-restart', 'refresh']) {
-    await assert.rejects(call(action, { thread: src.id }), e => [400, 403].includes(e.status), action);
+  for (const action of ['start', 'archive', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'schedule-create', 'schedule-change', 'schedule-cancel', 'live-restart', 'memory-save', 'memory-correct']) {
+    await assert.rejects(call(action, { thread: src.id }), e => e.status === 403 && /follow update turns/.test(e.message), action);
   }
+  // The machine fences consult-reply before it reaches the hub's lead actions, which do not know it.
+  await assert.rejects(call('consult-reply', { thread: src.id }), e => e.status === 400);
+  // Refresh only re-reads state: a run keeps it, as every handoff turn does.
+  await call('refresh', {});
 });
 
 test('2. a run refuses unnamed threads even with an active handoff', async t => {
