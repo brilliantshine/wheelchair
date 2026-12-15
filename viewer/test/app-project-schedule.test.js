@@ -9,7 +9,15 @@ const { WORK_PREDICATES } = require('../app/thread-work.js');
 function fixture() {
   let now = Date.parse('2026-12-15T12:00:00Z');
   const records = { lead: { id: 'lead', project_lead: true, machine: 'hub', project: '/p' }, a: { id: 'a', title: 'A', machine: 'hub', project: '/p' }, b: { id: 'b', title: 'B', machine: 'hub', project: '/p' } };
-  const hub = { now: () => now, machines: async () => ({ hub: { name: 'hub' } }), state: { resolveMachine: async (r, name) => r[name] }, withThread: async (_, fn) => fn(), thread: async id => { if (!records[id]) throw Error('missing'); return structuredClone(records[id]); }, threadSnapshot: async id => records[id] ? structuredClone(records[id]) : null, save: async doc => { records[doc.id] = structuredClone(doc); } };
+  const dir = require('../../test-support/run-dir.js').makeTempSync('schedule-fixture-');
+  const fs = require('node:fs'), path = require('node:path');
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ project_leads: 'on', agy_order_split: true }));
+  fs.writeFileSync(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
+  const hub = new (require('../app/hub.js').Hub)({ stateDir: dir, now: () => now, codeVersion: '' });
+  hub.withThread = async (_, fn) => fn();
+  hub.thread = async id => { if (!records[id]) throw Error('missing'); return structuredClone(records[id]); };
+  hub.threadSnapshot = async id => records[id] ? structuredClone(records[id]) : null;
+  hub.save = async doc => { records[doc.id] = structuredClone(doc); };
   return { hub, records, setNow: value => { now = Date.parse(value); } };
 }
 const base = { title: 'Report', instruction: 'Check', days: [1,2,3,4,5], date: '2026-12-15', time: '09:00', zone: 'America/New_York' };
