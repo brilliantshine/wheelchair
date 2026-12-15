@@ -155,6 +155,8 @@ async function projectPolicy(hub, source) {
       };
     }
     if (value.private_secret_notice) return undefined;
+    // A delivered notice comes back as a card bubble that names the tool.
+    if (value.type === 'human' && value.card && typeof value.text === 'string' && /^private secret supplied for /.test(value.text)) value = { ...value, text: 'private secret supplied' };
     if ((value.thread && containsOutside(value.thread)) || (value.thread_id && containsOutside(value.thread_id)) || (value.to && containsOutside(value.to)) || (value.text && containsOutside(value.text))) return undefined;
     const result = {};
     for (const [name, item] of Object.entries(value)) {

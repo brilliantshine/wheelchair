@@ -837,6 +837,10 @@ test('13 (R2-1 & R2-2). project-lead thread/threads read projects private_secret
 
   const policy = await projectLeadActions.projectPolicy(hub, await hub.thread(pl));
   assert.equal(policy.waitingText({ kind: 'private_secret' }), 'Private credential needed (requires you)');
+  assert.deepEqual(
+    await policy.cleanChat([{ type: 'human', card: true, at: '2026-12-14T01:06:00.000Z', text: `private secret supplied for ${secrets.tool_id}` }]),
+    [{ type: 'human', card: true, at: '2026-12-14T01:06:00.000Z', text: 'private secret supplied' }],
+  );
 
   const asstThread = await assistantActions.dispatch(hub, {
     action: 'thread',
@@ -1119,4 +1123,40 @@ test('15 (R2-6 & R2-7). real recovery press attribution: project-lead vs Collin 
   const noopCard = (await hub.thread(targetNoop.id)).cards.find((card) => card.id === 'rec-noop');
   assert.equal(noopCard.answered_by, undefined);
   assert.equal(noopCard.resolved_by, undefined);
+});
+
+test('16. a route retry that arrives while a project-lead retry is being admitted joins it and dispatches once', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const target = await seedThread(c, {
+    sessions: [{
+      name: 'wc-join-lead', role: 'lead', live: true, ready: true, turn_ended: true, status: 'ready', created_at: '2026-12-14T00:00:00.000Z',
+      delivery_error: { at: '2026-12-14T00:01:00.000Z', message: 'failed' },
+      queue: [{
+        id: 'e-join', at: '2026-12-14T00:00:00.000Z', submit_id: 'sub-join', text: 'hello',
+        _lead_input: { id: 'sub-join', protocol: 'enrolled', reserved_at: '2026-12-14T00:00:00.000Z', state: 'possible_dispatch' },
+      }],
+    }],
+  });
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  const retryMod = require('../app/retry-delivery.js');
+  const sessions = require('../app/sessions.js');
+  const token = require('../app/delivery-status.js').publicDelivery(hub, await hub.thread(target.id)).delivery.retry_token;
+  let dispatched = 0;
+  const callbacks = { recoverReady: async () => { dispatched += 1; }, submitHead: async () => { dispatched += 1; } };
+  const origCanDeliver = sessions.canDeliver;
+  t.after(() => { sessions.canDeliver = origCanDeliver; });
+  let routeCall = null;
+  // canDeliver runs at the end of admission, with the target lock still held.
+  sessions.canDeliver = (...args) => {
+    routeCall ||= retryMod.retryDelivery(hub, target.id, token, callbacks);
+    return origCanDeliver(...args);
+  };
+  const dispatch = await retryMod.admitRetryDelivery(hub, target.id, token, callbacks);
+  assert.ok(routeCall);
+  assert.equal(dispatched, 0);
+  const results = await Promise.all([dispatch(), routeCall]);
+  assert.deepEqual(results.map((r) => r.ok), [true, true]);
+  assert.equal(dispatched, 1);
 });

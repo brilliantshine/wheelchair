@@ -74,15 +74,19 @@ async function admitRetryDelivery(hub, threadId, token, callbacks) {
       existingWork = active.get(key);
       return;
     }
-    const candidate = await admitCandidate(hub, threadId, resolvedToken);
-    let startDispatch;
-    const gate = new Promise((resolve) => { startDispatch = resolve; });
-    const work = gate
-      .then(() => dispatchRetry(hub, threadId, resolvedToken, candidate, callbacks))
+    // Registered before anything is awaited, so a press on the route during admission joins this retry.
+    let startDispatch, failAdmission;
+    const admitted = new Promise((resolve, reject) => { startDispatch = resolve; failAdmission = reject; });
+    const work = admitted
+      .then((candidate) => dispatchRetry(hub, threadId, resolvedToken, candidate, callbacks))
       .finally(() => active.delete(key));
+    work.catch(() => {});
     active.set(key, work);
+    let candidate;
+    try { candidate = await admitCandidate(hub, threadId, resolvedToken); }
+    catch (error) { failAdmission(error); throw error; }
     dispatchFn = () => {
-      startDispatch();
+      startDispatch(candidate);
       return work;
     };
   });
