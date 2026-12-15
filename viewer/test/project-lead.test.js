@@ -2986,7 +2986,7 @@ test('POST /api/machine/project-lead passes authenticatedMachine to project-lead
   ]);
 });
 
-test('project_lead_handoffs and project_lead_handoff_receipts are omitted across all public and read projections while queued structured handoffs keep safe raw text and attribution', async (t) => {
+test('_project_lead_file_handoffs and project_lead_handoff_receipts are omitted across all public and read projections while queued structured handoffs keep safe raw text and attribution', async (t) => {
   const c = await setup();
   t.after(() => close(c));
   await seed(c);
@@ -3084,6 +3084,7 @@ test('project_lead_handoffs and project_lead_handoff_receipts are omitted across
   });
 
   const secretPattern = new RegExp([
+    '_project_lead_file_handoffs',
     'project_lead_handoffs',
     'project_lead_handoff_receipts',
     opKey,
@@ -3104,10 +3105,14 @@ test('project_lead_handoffs and project_lead_handoff_receipts are omitted across
 
   for (const id of [plId, target.id]) {
     const rawSnap = await hub.threadSnapshot(id);
+    if (id === plId) {
+      assert.equal(rawSnap._project_lead_file_handoffs[0].operation_key, opKey);
+      assert.equal(Object.hasOwn(rawSnap, 'project_lead_handoffs'), false);
+    }
     const polled = await hub.state.pollingThread(id);
     const projected = projectThread(rawSnap);
     for (const view of [polled, projected]) {
-      assert.equal(Object.hasOwn(view, 'project_lead_handoffs'), false);
+      assert.equal(Object.hasOwn(view, '_project_lead_file_handoffs'), false);
       assert.equal(Object.hasOwn(view, 'project_lead_handoff_receipts'), false);
       assert.doesNotMatch(JSON.stringify(view), secretPattern);
     }
@@ -3467,7 +3472,7 @@ for (const symlinkState of [false, true]) test(`end-to-end HTTP project-lead han
     assert.equal(res.status, 200);
     const serialized = JSON.stringify(res.body);
     assert.doesNotMatch(serialized, uploadRootPattern);
-    assert.doesNotMatch(serialized, /project_lead_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
+    assert.doesNotMatch(serialized, /_project_lead_file_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
   }
 
   // Remove source file and verify target stored file still serves exact bytes via remembered browser auth.
@@ -3524,7 +3529,7 @@ for (const symlinkState of [false, true]) test(`end-to-end HTTP project-lead han
     assert.equal(rows[0].by, 'project-lead');
     assert.deepEqual(rows[0].attachments, [{ file: targetFile, name: 'handoff-spec.txt' }]);
     assert.doesNotMatch(JSON.stringify(chatRes.body), uploadRootPattern);
-    assert.doesNotMatch(JSON.stringify(chatRes.body), /project_lead_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
+    assert.doesNotMatch(JSON.stringify(chatRes.body), /_project_lead_file_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
   }
 
   // Start a real replacement session in the fixture so hub polling sees it on the machine.
@@ -3583,7 +3588,7 @@ for (const symlinkState of [false, true]) test(`end-to-end HTTP project-lead han
   assert.equal(humanAfter[0].text, handoffBody);
   assert.equal(humanAfter[0].by, 'project-lead');
   assert.doesNotMatch(JSON.stringify(targetChatAfter.body), uploadRootPattern);
-  assert.doesNotMatch(JSON.stringify(targetChatAfter.body), /project_lead_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
+  assert.doesNotMatch(JSON.stringify(targetChatAfter.body), /_project_lead_file_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
 });
 
 test('receipt-bound file turns interpret reserved prefixes literally on both chat routes', async (t) => {

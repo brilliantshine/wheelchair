@@ -178,7 +178,7 @@ test('pending-before-copy, no mutex held during machine copy, ordered receipt an
       if (suffix === '/v1/uploads/handoff') {
         assert.equal(heldLocks.has('ord-1'), false, 'target mutex must not be held during longer machine copy');
         const src = hub.threads.get('pl-1');
-        sourcePendingAtCopy = structuredClone(src.project_lead_handoffs);
+        sourcePendingAtCopy = structuredClone(src._project_lead_file_handoffs);
         assert.equal(body.source_thread_id, 'pl-1');
         assert.equal(body.target_thread_id, 'ord-1');
         assert.match(body.operation_id, /^[0-9a-f-]{36}$/i);
@@ -385,7 +385,7 @@ test('response loss and replacement lead recovers both pending and accepted oper
   failOnTargetSave = false;
   let failSourceAccept = true;
   hub.save = async (record) => {
-    if (record.id === 'pl-1' && failSourceAccept && record.project_lead_handoffs?.[0]?.status === 'accepted') {
+    if (record.id === 'pl-1' && failSourceAccept && record._project_lead_file_handoffs?.[0]?.status === 'accepted') {
       throw new Error('simulated response loss');
     }
     return origSave(record);
@@ -408,7 +408,7 @@ test('response loss and replacement lead recovers both pending and accepted oper
   assert.deepEqual(wakes, [{ threadId: 'ord-1', sessionName: 'wc-ord-1-lead-1' }]);
 
   // Target now has the journal receipt and queue item, while source still says pending and peer_log is still empty!
-  assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending');
+  assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'pending');
   assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
   assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'].length, 1);
   const expectedReceiptId = Object.keys(hub.threads.get('ord-1').project_lead_handoff_receipts)[0];
@@ -447,7 +447,7 @@ test('response loss and replacement lead recovers both pending and accepted oper
     created_at: '2026-12-14T00:02:00.000Z',
     status: 'pending',
   };
-  hub.threads.get('pl-1').project_lead_handoffs.push(mismatchOp);
+  hub.threads.get('pl-1')._project_lead_file_handoffs.push(mismatchOp);
   hub.threads.get('ord-1').project_lead_handoff_receipts[mismatchOp.operation_id] = {
     operation_id: mismatchOp.operation_id,
     source_thread: 'other-source',
@@ -459,7 +459,7 @@ test('response loss and replacement lead recovers both pending and accepted oper
   };
   const withMismatch = await dispatch(hub, { calling_session: 'wc-pl-1-lead-2', action: 'handoffs' }, 'hub');
   assert.equal(withMismatch.handoffs.find(h => h.operation_key === 'op-mismatch').status, 'pending');
-  hub.threads.get('pl-1').project_lead_handoffs.pop();
+  hub.threads.get('pl-1')._project_lead_file_handoffs.pop();
   delete hub.threads.get('ord-1').project_lead_handoff_receipts[mismatchOp.operation_id];
 
   // Replacement lead retries again: must recover from target journal WITHOUT copying or queueing again!
@@ -635,7 +635,7 @@ test('source/target machine, project, liveness, active-lead, and fence refusals'
   }, 'hub', { attachmentHistory: history }), e => e.status === 409);
   assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
   assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
-  assert.equal(hub.threads.get('pl-1').project_lead_handoffs.find(h => h.operation_key === 'k3').status, 'failed');
+  assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs.find(h => h.operation_key === 'k3').status, 'failed');
 
   // Source fence (handed_off) refuses handoffs.
   hub.threads.get('pl-1').handed_off = { at: '2026-12-14T00:00:00.000Z' };
@@ -657,7 +657,7 @@ test('handoffs pagination with valid and unknown cursors, plus attachments curso
       ...(i === 5 ? {} : { receipt: { queued: true, operation_key: `op-${i}`, operation_id: `00000000-0000-4000-8000-00000000000${i}`, message_id: `m-${i}`, at: `2026-12-14T00:0${i}:00.000Z`, files: [] } }),
     });
   }
-  seedProjectLead(hub, { extra: { project_lead_handoffs: handoffs } });
+  seedProjectLead(hub, { extra: { _project_lead_file_handoffs: handoffs } });
   seedOrdinary(hub);
 
   const page1 = await dispatch(hub, { calling_session: 'wc-pl-1-lead-1', action: 'handoffs' }, 'hub', { pageSize: 2 });
@@ -797,7 +797,7 @@ test('final admission rechecks destination archive/reopen incarnation, custody l
     }, 'hub', { attachmentHistory: history }), e => e.status === 409 && /reopened/i.test(e.message));
     assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
     assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'failed');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'failed');
   }
 
   // 2. Destination custody loss (files deleted after machine copy before final admission) fails under target lock without queueing.
@@ -829,7 +829,7 @@ test('final admission rechecks destination archive/reopen incarnation, custody l
     }, 'hub', { attachmentHistory: history }), e => e.status === 404);
     assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
     assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'failed');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'failed');
   }
 
   // 3. Target scope changed between initial pending save (500) and retry / final admission: must NOT use stale allowed snapshot.
@@ -903,7 +903,7 @@ test('final admission rechecks destination archive/reopen incarnation, custody l
       attachment_refs: ['ref-1'],
     }, 'hub', { attachmentHistory: history }), e => e.status === 403);
     assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'pending');
 
     // Replacement lead can now complete the pending handoff.
     replaceMidCopy = false;
@@ -1120,7 +1120,7 @@ test('concurrent text-only send respects active file reservation, at most 20 acc
         session: 'wc-ord-asst-lead-1',
         text: `asst committed ${i}`,
       })),
-      project_lead_handoffs: [{
+      _project_lead_file_handoffs: [{
         operation_key: 'ignored-by-asst',
         thread: 'ord-asst',
         created_at: new Date().toISOString(),
@@ -1247,7 +1247,7 @@ test('concurrent text-only send respects active file reservation, at most 20 acc
 
     releaseCopy();
     await assert.rejects(() => failingHandoff, e => e.status === 409);
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'failed');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'failed');
     assert.equal(hub.threads.get('pl-1').peer_log.length, 19, 'failed handoff adds no peer_log entry');
     assert.equal(hub.threads.get('pl-1').peer_pauses?.['ord-1'], undefined);
 
@@ -1275,7 +1275,7 @@ test('file reservations and text sends share the active delegation budget', asyn
       { at: previous, direction: 'sent', thread: 'ord-1' },
       ...Array.from({ length: PAIR_LIMIT - 1 }, () => ({ at: recent, direction: 'sent', thread: 'ord-1' })),
     ],
-    project_lead_handoffs: [
+    _project_lead_file_handoffs: [
       { status: 'pending', thread: 'ord-1', reserved_at: previous },
       { status: 'pending', thread: 'ord-1', reserved_at: recent },
     ],
@@ -1317,7 +1317,7 @@ test('expired and pre-window pending reservations observe current limit on repla
           session: 'wc-ord-1-lead-1',
           text: `current ${i}`,
         })),
-        project_lead_handoffs: [{
+        _project_lead_file_handoffs: [{
           operation_key: 'op-expired',
           operation_id: '22222222-2222-4222-8222-222222222222',
           thread: 'ord-1',
@@ -1346,8 +1346,8 @@ test('expired and pre-window pending reservations observe current limit on repla
     assert.equal(machineCalls, 0, 'refused expired replay must not invoke machine');
     assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
     assert.equal(hub.threads.get('pl-1').peer_log.length, 20, 'no failed-operation sent record');
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending', 'preserve pending availability');
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].reserved_at, undefined);
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'pending', 'preserve pending availability');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].reserved_at, undefined);
 
     // User writes in project-lead thread -> clears window & pause -> exact-key retry now succeeds!
     hub.threads.get('pl-1').user_at = new Date(Date.now() - 1).toISOString();
@@ -1370,8 +1370,8 @@ test('expired and pre-window pending reservations observe current limit on repla
     assert.equal(retried.queued, true);
     assert.equal(machineCalls, 2);
     assert.equal(hub.threads.get('pl-1').peer_log.length, 21);
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'accepted');
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].created_at, expiredAt, 'original created_at preserved');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'accepted');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].created_at, expiredAt, 'original created_at preserved');
   }
 
   // 2. Reservation from before user_at is not counted, observes 19 committed + 1 active reservation, stays pending, and succeeds when slot opens.
@@ -1400,7 +1400,7 @@ test('expired and pre-window pending reservations observe current limit on repla
           session: 'wc-ord-1-lead-1',
           text: `after-user ${i}`,
         })),
-        project_lead_handoffs: [
+        _project_lead_file_handoffs: [
           {
             operation_key: 'op-before-user',
             operation_id: '33333333-3333-4333-8333-333333333333',
@@ -1438,11 +1438,11 @@ test('expired and pre-window pending reservations observe current limit on repla
       attachment_refs: ['ref-1'],
     }, 'hub', { attachmentHistory: history }), e => e.status === 422);
     assert.equal(machineCalls, 0);
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'pending');
     assert.equal(hub.threads.get('pl-1').peer_pauses?.['ord-1'], undefined);
 
     // Free slot 20 by marking the newer op failed -> retrying pre-user_at pending op can now take slot 20.
-    hub.threads.get('pl-1').project_lead_handoffs[1].status = 'failed';
+    hub.threads.get('pl-1')._project_lead_file_handoffs[1].status = 'failed';
     const succeeded = await dispatch(hub, {
       calling_session: 'wc-pl-1-lead-1',
       action: 'message',
@@ -1515,7 +1515,7 @@ test('expired and pre-window pending reservations observe current limit on repla
     const pl = hub.threads.get('pl-1');
     const newerAt = Date.now() - 500;
     pl.user_at = new Date(newerAt - 100).toISOString();
-    pl.project_lead_handoffs[0].created_at = new Date(newerAt - 5_000).toISOString();
+    pl._project_lead_file_handoffs[0].created_at = new Date(newerAt - 5_000).toISOString();
     pl.peer_log = Array.from({ length: PAIR_LIMIT }, (_, i) => ({
       at: new Date(newerAt + i).toISOString(),
       thread: 'ord-1',
@@ -1528,7 +1528,7 @@ test('expired and pre-window pending reservations observe current limit on repla
     await assert.rejects(() => handoffPromise, e => e.status === 422);
     if (mutatePhase === 'handoff') assert.equal(resolveCount, 0, 'handoff-phase expiry avoids resolve');
     assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending', 'kept pending after recoverable 422');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'pending', 'kept pending after recoverable 422');
     assert.equal(hub.threads.get('pl-1').peer_log.length, 20, 'no failed peer_log entry added');
     assert.ok(Date.parse(hub.threads.get('pl-1').peer_pauses?.['ord-1']) > Date.parse(pl.user_at));
   }
@@ -1583,7 +1583,7 @@ test('expired and pre-window pending reservations observe current limit on repla
           session: 'wc-ord-1-lead-1',
           text: `current ${i}`,
         })),
-        project_lead_handoffs: [pendingJournalOp, acceptedOp],
+        _project_lead_file_handoffs: [pendingJournalOp, acceptedOp],
       },
     });
     seedOrdinary(hub, {
@@ -1615,7 +1615,7 @@ test('expired and pre-window pending reservations observe current limit on repla
     }, 'hub', { attachmentHistory: history, wake: async () => {} });
     assert.equal(recovered.ok, true);
     assert.equal(recovered.message_id, 'msg-target-journal');
-    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'accepted');
+    assert.equal(hub.threads.get('pl-1')._project_lead_file_handoffs[0].status, 'accepted');
     assert.equal(hub.threads.get('pl-1').peer_log.length, 21, 'recovered journal records historical peer_log once');
 
     const acceptedReplay = await dispatch(hub, {

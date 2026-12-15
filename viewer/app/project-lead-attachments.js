@@ -10,7 +10,7 @@ const PRIVATE_ENTRY_FIELDS = ['_file_delivery'];
 const PRIVATE_THREAD_FIELDS = new Set([
   '_take_back_recovery',
   '_project_lead_uploads',
-  'project_lead_handoffs',
+  '_project_lead_file_handoffs',
   'project_lead_handoff_receipts',
 ]);
 

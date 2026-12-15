@@ -98,7 +98,7 @@ function publicHandoffEntry(op) {
 
 async function listHandoffs(hub, source, cursor, { pageSize = DEFAULT_PAGE_SIZE } = {}) {
   const freshSource = (await snapshotOrNull(hub, source.id)) || source;
-  const ordered = [...(freshSource?.project_lead_handoffs || [])].reverse();
+  const ordered = [...(freshSource?._project_lead_file_handoffs || [])].reverse();
   let start = 0;
   if (cursor !== undefined && cursor !== null) {
     const key = decodeCursor(cursor);
@@ -205,7 +205,7 @@ function isReservationActive(item, source, now = Date.now()) {
 }
 
 function countPendingReservations(source, targetId, { excludeOperationKey, now = Date.now() } = {}) {
-  return (source?.project_lead_handoffs || []).filter((item) => {
+  return (source?._project_lead_file_handoffs || []).filter((item) => {
     if (!item || item.thread !== targetId) return false;
     if (excludeOperationKey !== undefined && item.operation_key === excludeOperationKey) return false;
     return isReservationActive(item, source, now);
@@ -217,7 +217,7 @@ async function ensurePendingReservation(hub, sourceId, op) {
   let failed = null;
   await hub.withThread(sourceId, async () => {
     const currentSource = await hub.thread(sourceId);
-    const freshOp = (currentSource.project_lead_handoffs || []).find(item => item.operation_key === op.operation_key);
+    const freshOp = (currentSource._project_lead_file_handoffs || []).find(item => item.operation_key === op.operation_key);
     if (!freshOp) throw Object.assign(appError(409, 'handoff operation missing'), { keepPending: true });
     if (freshOp.status === 'accepted' && freshOp.receipt) {
       accepted = { ok: true, ...structuredClone(freshOp.receipt) };
@@ -262,7 +262,7 @@ async function ensurePendingReservation(hub, sourceId, op) {
 async function markSourceAccepted(hub, sourceId, operationKey, receipt, journalReceipt) {
   await hub.withThread(sourceId, async () => {
     const freshSource = await hub.thread(sourceId);
-    const freshOp = (freshSource.project_lead_handoffs || []).find(item => item.operation_key === operationKey);
+    const freshOp = (freshSource._project_lead_file_handoffs || []).find(item => item.operation_key === operationKey);
     if (!freshOp) return;
     let changed = false;
     if (freshOp.status !== 'accepted') {
@@ -286,7 +286,7 @@ async function markSourceAccepted(hub, sourceId, operationKey, receipt, journalR
 async function markSourceFailed(hub, sourceId, operationKey, error) {
   await hub.withThread(sourceId, async () => {
     const freshSource = await hub.thread(sourceId);
-    const freshOp = (freshSource.project_lead_handoffs || []).find(item => item.operation_key === operationKey);
+    const freshOp = (freshSource._project_lead_file_handoffs || []).find(item => item.operation_key === operationKey);
     if (freshOp && freshOp.status === 'pending') {
       freshOp.status = 'failed';
       freshOp.error_status = error.status;
@@ -319,7 +319,7 @@ async function sendHandoff(hub, {
 
     await hub.withThread(source.id, async () => {
       const currentSource = await hub.thread(source.id);
-      const existing = (currentSource.project_lead_handoffs || []).find(item => item.operation_key === operationKey);
+      const existing = (currentSource._project_lead_file_handoffs || []).find(item => item.operation_key === operationKey);
       if (existing) {
         if (!samePayload(existing, targetId, text, attachmentRefs)) {
           throw appError(409, 'handoff operation key already used with a different payload');
@@ -375,7 +375,7 @@ async function sendHandoff(hub, {
         created_at: new Date().toISOString(),
         status: 'pending',
       };
-      currentSource.project_lead_handoffs = [...(currentSource.project_lead_handoffs || []), op];
+      currentSource._project_lead_file_handoffs = [...(currentSource._project_lead_file_handoffs || []), op];
       await hub.save(currentSource);
       isNewOp = true;
     });
