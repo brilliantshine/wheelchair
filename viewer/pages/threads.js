@@ -130,11 +130,12 @@
     if (t.archived) top.appendChild(el('span', 'badge', 'archived'));
     li.appendChild(top);
     li.appendChild(el('div', 'sub', [
-      t.driven_by_project_lead ? 'Driven by project lead' : '', stage, needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
+      handoffText(t), stage, needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
     ].filter(Boolean).join(' · ')));
     return li;
   }
 
+  function handoffText(t) { return t.driven_by_project_lead ? 'Driven by project lead' : t.followed_by_project_lead ? 'Following' : ''; }
   function stageOf(t) { return t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]); }
   function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
   function isUnopenedStub(t) { return !!t.stub && !(t.sessions || []).length; }
@@ -178,7 +179,7 @@
       const list = el('ul', 'package-members');
       for (const item of (matchedItems || items)) {
         const member = threads.find(x => x.id === item.thread_id);
-        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = [member.driven_by_project_lead ? 'Driven by project lead' : '', packageItemStatus(item, member)].filter(Boolean).join(' · '); list.append(child); }
+        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = [handoffText(member), packageItemStatus(item, member)].filter(Boolean).join(' · '); list.append(child); }
         else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', packageItemStatus(item, member))); list.append(child); }
       }
       li.append(list);

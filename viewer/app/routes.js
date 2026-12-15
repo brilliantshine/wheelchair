@@ -1155,13 +1155,14 @@ async function listThreads(hub, lean = true, options = {}) {
     const visibility = await require('./boards.js').threadListVisibility(hub, registry, refreshed);
     const byId = new Map(refreshed.map(t => [t.id, t]));
     const leadRetired = new Map();
-    const drivenIds = new Set();
+    const drivenIds = new Set(), followedIds = new Set();
     for (const r of (lean ? allVisible.map(t => byId.get(t.id) || t) : refreshed)) {
       if (!r.project_lead) continue;
       const retired = (r.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, r)).generation || await projectLead.deleted(hub, r.project);
       leadRetired.set(r.id, retired);
-      if (!retired) {
+      if (!retired && !r.archived && !r.handed_off) {
         for (const targetId of r[POLLING_FACTS]?.projectLeadHandoffs?.drivingIds || []) drivenIds.add(targetId);
+        for (const targetId of r[POLLING_FACTS]?.projectLeadHandoffs?.followingIds || []) followedIds.add(targetId);
       }
     }
     const packages = require('./packages.js');
@@ -1196,8 +1197,8 @@ async function listThreads(hub, lean = true, options = {}) {
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
       const handoffs = thread.project_lead && !thread.project_lead_retired ? facts?.projectLeadHandoffs : null;
       const handoffFields = {
-        ...(drivenIds.has(record.id) ? { driven_by_project_lead: true } : {}),
-        ...(handoffs && handoffs.drivingIds.length ? { project_lead_handoffs: { driving: handoffs.drivingIds.length, following: handoffs.followingCount } } : {}),
+        ...(drivenIds.has(record.id) ? { driven_by_project_lead: true } : followedIds.has(record.id) ? { followed_by_project_lead: true } : {}),
+        ...(handoffs && handoffs.drivingIds.length ? { project_lead_handoffs: { driving: handoffs.drivingIds.length, following: handoffs.followingIds.length } } : {}),
       };
       return { ...summary, ...handoffFields, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     }));

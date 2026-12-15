@@ -41,10 +41,10 @@ function projectThread(record) {
     projectLeadHandoffs: record.project_lead ? {
       drivingIds: Object.entries(record._project_delegations || {})
         .filter(([, d]) => d && d.status === 'active')
-        .map(([sourceId, d]) => d.source_thread_id || sourceId),
-      followingCount: Object.values(record._project_follows || {})
-        .filter((f) => f && ['active', 'paused'].includes(f.status))
-        .length,
+        .map(([sourceId]) => sourceId),
+      followingIds: Object.entries(record._project_follows || {})
+        .filter(([, f]) => f && ['active', 'paused'].includes(f.status))
+        .map(([sourceId]) => sourceId),
     } : null,
   };
   if (Object.isFrozen(record)) return { ...projection, [POLLING_FACTS]: facts };

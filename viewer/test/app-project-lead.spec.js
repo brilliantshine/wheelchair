@@ -1152,6 +1152,7 @@ test.describe('remediation 1 handoff UI regressions', () => {
       const json = await response.json();
       for (const row of json.threads || []) {
         if (row.id === t1.id && active) row.driven_by_project_lead = true;
+        if (row.id === t2.id) row.followed_by_project_lead = true;
         if (row.id === leadId && active) row.project_lead_handoffs = { driving: 1, following: 2 };
       }
       await route.fulfill({ response, json });
@@ -1187,6 +1188,7 @@ test.describe('remediation 1 handoff UI regressions', () => {
     const leadRow = sidebar.locator(`li.row[data-id="${leadId}"]`);
     await expect(targetRow.locator('.sub')).toContainText(/^Driven by project lead · /);
     await expect(leadRow.locator('.sub')).toHaveText('Driving 1 thread · Following 2');
+    await expect(sidebar.locator(`li.row[data-id="${t2.id}"] .sub`)).toContainText(/^Following · /);
 
     // Stop from banner, then reload to get a fresh list poll without waiting on the 3s timer.
     await page.locator('.delegation-stop').click();

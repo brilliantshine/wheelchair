@@ -307,7 +307,9 @@ test('5. GET /threads?view=list carries driven_by_project_lead and project_lead_
   const activeSrc2 = active.body.threads.find((row) => row.id === src2.id);
   const activePl = active.body.threads.find((row) => row.id === pl);
   assert.equal(activeSrc1.driven_by_project_lead, true);
+  assert.equal(Object.hasOwn(activeSrc1, 'followed_by_project_lead'), false);
   assert.equal(Object.hasOwn(activeSrc2, 'driven_by_project_lead'), false);
+  assert.equal(activeSrc2.followed_by_project_lead, true);
   assert.deepEqual(activePl.project_lead_handoffs, { driving: 1, following: 3 });
 
   const serialized = JSON.stringify(active.body.threads);
@@ -322,5 +324,9 @@ test('5. GET /threads?view=list carries driven_by_project_lead and project_lead_
   const stoppedSrc1 = afterStop.body.threads.find((row) => row.id === src1.id);
   const stoppedPl = afterStop.body.threads.find((row) => row.id === pl);
   assert.equal(Object.hasOwn(stoppedSrc1, 'driven_by_project_lead'), false);
+  assert.equal(stoppedSrc1.followed_by_project_lead, true);
+  await projectFollow.unfollow(hub, pl, src2.id);
+  const unfollowed = (await routeCall(hub, 'GET', '/threads?view=list')).body.threads.find((row) => row.id === src2.id);
+  assert.equal(Object.hasOwn(unfollowed, 'followed_by_project_lead'), false);
   assert.equal(Object.hasOwn(stoppedPl, 'project_lead_handoffs'), false);
 });
