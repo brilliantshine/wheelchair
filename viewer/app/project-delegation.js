@@ -23,7 +23,7 @@ const DEFAULT_LABELS = Object.freeze({
   merged_done: 'Merged / done',
 });
 
-const VALID_STOP_REASONS = new Set(['user_stop', 'lead_stop', 'finish_reached']);
+const VALID_STOP_REASONS = new Set(['user_stop', 'lead_stop', 'finish_reached', 'schedule_cancelled']);
 const VALID_ORIGINS = new Set(['chat', 'schedule']);
 const MAX_LABEL_LEN = 120;
 const MAX_BOUNDARY_LEN = 300;
@@ -235,6 +235,16 @@ function onFollowRetired(dest, sourceId, reason, nowIso) {
   delegation.updated_at = effectiveNowIso;
   delegation.limit_paused_at = null;
   cleanupDelegationPending(dest, sourceId, delegation.delegation_id);
+  return true;
+}
+
+function stopScheduleInPlace(dest, delegation, nowIso) {
+  if (!isRecordActive(delegation)) return false;
+  delegation.status = 'stopped';
+  delegation.ended_at = delegation.updated_at = nowIso;
+  delegation.end_reason = 'schedule_cancelled';
+  delegation.limit_paused_at = null;
+  cleanupDelegationPending(dest, delegation.thread_id, delegation.delegation_id);
   return true;
 }
 
@@ -543,6 +553,7 @@ module.exports = {
   TARGET_FINISHES,
   DEFAULT_LABELS,
   normalizeTarget,
+  stopScheduleInPlace,
   isFinishSatisfied,
   delegate,
   stop,

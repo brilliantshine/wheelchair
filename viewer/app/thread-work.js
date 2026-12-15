@@ -74,6 +74,7 @@ const WORK_PREDICATES = {
   queue_retry: needsQueueRetry,
   quiet_check: needsQuietCheck,
   follow_through: needsFollowThrough,
+  project_schedule: (t) => Boolean(t.project_lead && (Object.values(t._project_schedules || {}).some(s => s.status === 'active' && s.next_at) || Object.values(t._project_schedule_runs || {}).some(r => r.state !== 'settled'))),
   project_follow_reconcile: (thread) => require('./project-follow.js').needsFollowReconcile(thread),
   live_restart: needsLiveRestart,
   post_verify_cancel: needsPostVerifyCancel,
