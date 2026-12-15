@@ -217,6 +217,7 @@ async function deliveryFixture(t, { mode = 'consumed', ended = false, legacy = f
       machine.sends++; machine.ids.push(body.id || body.submit_id); machine.text.push(body.text);
       if (machine.pending) await machine.pending;
       if (machine.loseFirstReply && machine.sends === 1) throw new Error('machine reply lost');
+      if (machine.acceptOnSend) machine.mode = 'consumed';
       if (!body.text.startsWith('[wc:follow-update')) return { id: body.id, disposition: 'accepted', turn_state: 'active', turn_id: body.id };
       return receipt(body.id || body.submit_id);
     }
@@ -766,11 +767,14 @@ test('T4 1. actual scheduled submission and same-ID retry stay hidden until sett
   for (const cli of Object.keys(WRITERS)) assert.deepEqual(shown(cli, transcript, current), [], cli);
   f.machine.mode = 'buffered';
   assert.equal((await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id })).outcome, 'buffered');
-  f.machine.mode = 'consumed';
+  // Only the second send is accepted. Accepting sooner would let a hub pass read the receipt and rightly never resend.
+  f.machine.acceptOnSend = true;
   await f.hub.withCoordinatedThread(f.thread.id, async () => {
     const thread = await f.hub.thread(f.thread.id);
     await sessions.deliver(f.hub, thread, thread.sessions[0], { coordinated: true });
   });
+  // Under load the hub's own pass can hold this entry when deliver() is called; it then sends the same id itself.
+  await awaitRun(f.hub, f.thread.id, d => f.machine.ids.length > 1 && schedule.getRun(d, run.run_id)?.state === 'running');
   assert.deepEqual(f.machine.ids, [run.submit_id, run.submit_id]);
   assert.deepEqual(f.machine.text, [submitted, submitted]);
   current = await f.hub.thread(f.thread.id);
