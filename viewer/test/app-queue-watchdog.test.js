@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { makeTemp } = require('../../test-support/run-dir');
 const { Hub } = require('../app/hub');
 const { emptyThread } = require('../app/threads');
-const { addCard } = require('../app/cards');
+const { addCard, resolveCard } = require('../app/cards');
 const checks = require('../app/delivery-checks');
 const sessions = require('../app/sessions');
 
@@ -294,4 +294,50 @@ test('A3: a busy target with no transcript timestamps persists a baseline and fi
   assert.equal(stalledCards(thread).length, 0);
   assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 30 * 60 * 1000 }), true);
   assert.equal(stalledCards(thread).length, 1);
+});
+
+test('a dismissed notice for an ended session stays dismissed for that head', () => {
+  const { hub, thread, target, nowMs } = makeState();
+  target.live = false;
+  target.role = 'sub-lead';
+  const check = minutes => checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + minutes * 60_000 });
+
+  check(0);
+  check(3);
+  assert.equal(stalledCards(thread).length, 1);
+  resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
+  assert.equal(sessions.needsQueueRetry(thread), false);
+
+  // Another message behind the same head does not bring the notice back.
+  target.queue.push({ id: 'behind', text: 'later', source: 'session' });
+  for (let minutes = 4; minutes <= 60; minutes += 1) check(minutes);
+  assert.equal(stalledCards(thread).length, 1);
+  assert.equal(check(61), false);
+  assert.equal(sessions.needsQueueRetry(thread), false);
+
+  // A different head gets its own notice.
+  target.queue.shift();
+  assert.equal(sessions.needsQueueRetry(thread), true);
+  check(62);
+  check(65);
+  assert.equal(stalledCards(thread).length, 2);
+  assert.equal(stalledCards(thread)[1].head_id, 'behind');
+});
+
+test('dismissing an idle notice does not hide the later ended notice', () => {
+  const { hub, thread, target, nowMs } = makeState();
+  target.retain_queue = true;
+  const check = minutes => checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + minutes * 60_000 });
+
+  check(0);
+  check(3);
+  assert.equal(stalledCards(thread).length, 1);
+  resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
+
+  target.live = false;
+  assert.equal(sessions.needsQueueRetry(thread), true);
+  check(4);
+  check(7);
+  assert.equal(stalledCards(thread).length, 2);
+  assert.match(stalledCards(thread)[1].body, /ended with 1 message/);
 });

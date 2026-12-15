@@ -58,6 +58,15 @@ function hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, isCompactin
   return false;
 }
 
+// An ended session cannot take its queue again, so the user's dismissal of its stall notice
+// holds for that head. A notice dismissed while the session was live does not count.
+function endedStallDismissed(thread, target) {
+  const head = target.queue?.[0];
+  return Boolean(head && !target.live && (thread.cards || []).some(c => c.reason === 'queue_stalled'
+    && c.session === target.name && c.stall_case === 'ended' && c.head_id === head.id
+    && c.answered && c.resolved_by === 'user'));
+}
+
 function checkQueueWatchdog(hub, thread, target, opts = {}) {
   const nowMs = opts.now ?? hub.now?.() ?? Date.now();
   const thresholds = { ...WATCHDOG_DEFAULTS, ...(hub.watchdogThresholds || {}), ...(opts.thresholds || {}) };
@@ -86,7 +95,7 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
 
   let kind = null;
   if (!target.live) {
-    if (target.role === 'lead') {
+    if (target.role === 'lead' || endedStallDismissed(thread, target)) {
       clearStall();
       return changed;
     }
@@ -138,7 +147,7 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
     }
   }
   if (!body) return changed;
-  addCard(thread, { kind: 'needs', title: 'Queued messages are stalled', reason: 'queue_stalled', body, head_id: head.id }, { system: true, session: target.name });
+  addCard(thread, { kind: 'needs', title: 'Queued messages are stalled', reason: 'queue_stalled', body, head_id: head.id, stall_case: kind }, { system: true, session: target.name });
   return true;
 }
 
@@ -193,4 +202,4 @@ async function verdict(hub, thread, target, payload, { held, end, deliver }) {
   await hub.save(thread);
   return end();
 }
-module.exports = { blocked, verdict, WATCHDOG_DEFAULTS, checkQueueWatchdog, lastTranscriptActivityMs };
+module.exports = { blocked, verdict, WATCHDOG_DEFAULTS, checkQueueWatchdog, endedStallDismissed, lastTranscriptActivityMs };

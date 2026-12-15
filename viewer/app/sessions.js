@@ -4418,8 +4418,8 @@ function needsQueueRetry(thread) {
     if (target.live && target.turn_ended === false && isValidGeneration(target.managed_turn_generation)
       && target.managed_turn_retry_generation === target.managed_turn_generation) return true;
     const hasStalledCardForHead = !target.live && target.role !== 'lead' && target.queue?.length
-      && (thread.cards || []).some(c => c.reason === 'queue_stalled' && !c.answered && c.session === target.name
-        && (!c.head_id || c.head_id === target.queue[0]?.id));
+      && ((thread.cards || []).some(c => c.reason === 'queue_stalled' && !c.answered && c.session === target.name
+        && (!c.head_id || c.head_id === target.queue[0]?.id)) || require('./delivery-checks.js').endedStallDismissed(thread, target));
     return Boolean((target.live || (target.role !== 'lead' && !hasStalledCardForHead)) && target.queue?.length);
   });
 }

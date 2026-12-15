@@ -93,9 +93,9 @@ If the card says Wheelchair is still checking whether the lead received a messag
 
 For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
 
-Separately, a queue watchdog posts **Queued messages are stalled** when a queued message waits with nothing moving it: after about 3 minutes if the agent is idle or its session ended (leads keep their existing ended-session card), or after about 30 minutes if the agent is busy with no new transcript activity (healthy long turns making progress are not flagged). Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed.
+Separately, a queue watchdog posts **Queued messages are stalled** when a queued message waits with nothing moving it: after about 3 minutes if the agent is idle or its session ended (leads keep their existing ended-session card), or after about 30 minutes if the agent is busy with no new transcript activity (healthy long turns making progress are not flagged). Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. If you dismiss it for an ended session, it stays dismissed for that message; a new one appears only if a different message becomes first in that session's queue.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3204`, `machine/service.js:3236`, `viewer/app/sessions.js:3189-3190`, `viewer/app/delivery-checks.js:61`, `viewer/app/delivery-checks.js:152-164`, `viewer/app/delivery-checks.js:173-176`, `viewer/app/delivery-checks.js:179-181`, `viewer/app/sessions.js:1478-1479`, `viewer/app/sessions.js:1518`, `viewer/app/sessions.js:1531`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1425-1446`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3204`, `machine/service.js:3236`, `viewer/app/sessions.js:3189-3190`, `viewer/app/delivery-checks.js:70`, `viewer/app/delivery-checks.js:161-173`, `viewer/app/delivery-checks.js:182-185`, `viewer/app/delivery-checks.js:188-190`, `viewer/app/sessions.js:1478-1479`, `viewer/app/sessions.js:1518`, `viewer/app/sessions.js:1531`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1425-1446`
 
 ### What if an agent may have missed a message?
 
@@ -107,7 +107,7 @@ Open the named agent from **Agents** and inspect its screen. Clear a prompt or u
 
 The existing **An agent is stuck on its screen** card can appear before any message is sent when the screen cannot accept it; follow its instructions and the [quiet-screen guidance](#what-if-a-quiet-agent-does-not-get-my-queued-messages). If a missed-message alert replaces it, follow the missed-message card instead.
 
-Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:547`, `viewer/app/sessions.js:2224-2238`, `viewer/app/sessions.js:2269-2306`, `viewer/app/sessions.js:2322-2356`, `viewer/app/message-start.js:71-170`, `viewer/app/message-start.js:203-244`, `viewer/app/delivery-checks.js:145-164`, `machine/lib/message-start.js:262-300`
+Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:547`, `viewer/app/sessions.js:2224-2238`, `viewer/app/sessions.js:2269-2306`, `viewer/app/sessions.js:2322-2356`, `viewer/app/message-start.js:71-170`, `viewer/app/message-start.js:203-244`, `viewer/app/delivery-checks.js:154-173`, `machine/lib/message-start.js:262-300`
 
 ### How do I copy a code block from chat?
 
