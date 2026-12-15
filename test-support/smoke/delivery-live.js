@@ -19,6 +19,7 @@ const UNPROTECTED = {
   held_back: { worker: false, reviewer: true, verifier: true, mapper: true },
   margin: 0,
   leave: 0,
+  other_agents: { lead: 'standard', 'sub-lead': 'light' },
 };
 
 const AGY_SURVEY_RE = /How's the CLI experience so far\?|Help us improve:.*\[0\]\s*Skip/i;
@@ -546,22 +547,24 @@ async function runDelivery(selectedProviders, options = {}) {
 
         const priorAttempts = collectPastedAttemptIds(h.paths.machineState, typing.session_instance);
         const priorLeadReceipts = collectLeadPasteIds(h.paths.machineState, sessionName);
-        await sendToSession(sender, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
+        // Do not await sendToSession before watching for paste: enrolled lead submits stay open
+        // through settled + paste + pasteLanded + Enter, so awaiting first would miss the post-paste window.
+        const sendPromise = sendToSession(sender, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
 
-        // Detect paste from machine message-start / lead-input state or pane box state (not token text, which a chip or … can hide).
+        // Poll machine state in-process every 5 ms (no tmux subprocess in the hot loop) so we catch
+        // paste_possible / no_keys=false as soon as paste starts, let paste-buffer finish (~50 ms),
+        // and acquire the typing lease before pasteLanded's 150 ms stability window finishes.
         const pasteDeadline = Date.now() + 30000;
         let pasted = false;
         while (Date.now() < pasteDeadline) {
-          const { pane, obs, sessionObj } = observePane(h, meta, sessionName);
-          checkSurvey(pane);
-          const inst = sessionObj?.session_instance || typing.session_instance;
-          if (hasNewPastedState(h.paths.machineState, sessionName, inst, priorAttempts, priorLeadReceipts) || (obs?.composer && (!obs.composer.empty || obs.composer.paste_indicator))) {
+          if (hasNewPastedState(h.paths.machineState, sessionName, typing.session_instance, priorAttempts, priorLeadReceipts)) {
             pasted = true;
             break;
           }
-          await sleep(25);
+          await sleep(5);
         }
-        assert(pasted, 'Timed out waiting for paste in machine state or pane composer');
+        assert(pasted, 'Timed out waiting for paste in machine state');
+        await sleep(50);
 
         const acq = await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/typing`, 'POST', {
           op: 'acquire',
@@ -573,6 +576,7 @@ async function runDelivery(selectedProviders, options = {}) {
           generation,
         });
         assert(acq.ok && acq.typing, 'typing acquire failed');
+        await sendPromise.catch(() => {});
 
         let leaseState = acq.typing;
         let leaseHeld = true;
