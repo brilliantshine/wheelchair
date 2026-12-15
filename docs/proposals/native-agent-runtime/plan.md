@@ -204,7 +204,7 @@ Use the repository's [verification instructions](../../../AGENTS.md#verification
 
 | Phase | Commit or change | Evidence and remaining limits |
 |---|---|---|
-| 1 · Baseline and stabilization | Pending | |
+| 1 · Baseline and stabilization | `5c7230760` | [Initial measurements](#initial-measurements) · in progress |
 | 2 · Responsive send | Pending | |
 | 3 · Runner and recovery | Pending | |
 | 4 · Codex thread | Pending | |
@@ -212,3 +212,18 @@ Use the repository's [verification instructions](../../../AGENTS.md#verification
 | 6 · Cutover and removal | Pending | |
 
 **Done means** all six exits are met, the supported agent matrix runs without tmux, the user can follow up promptly and recover uncertain work, and account login still works through its original interactive terminal.
+
+### Initial measurements
+
+In the isolated viewer fixture, the fake machine held submission for one second. Times below are elapsed milliseconds from the first send in one run. The same-thread lock probe and second message ran after dispatch began.
+
+| Path | Dispatch observed | First HTTP response | Lock acquired | Second message returned |
+|---|---:|---:|---:|---:|
+| Ordinary | 26 | 1031 | 27 | 30 |
+| Send now | 25 | 1029 | 1029 | 1031 |
+
+Both first responses waited for the machine. Send now also blocked the thread lock and the second message. The maximum event-loop delay was 10–11 ms. The fixture process reported 134 MiB RSS in both cases. Repeat the same barrier test after changing admission and dispatch.
+
+The [machine fixture](../../../machine/test/runtime-stability.test.js) reproduced 40 redundant registry writes over 20 unchanged deferred Stop retries. The same retries now produce zero writes. Coverage includes failed persistence, changed turns, archive retries, stale launch evidence, transcript tails and overlapping timer passes. The idle backstop fixture checks that a lost worker stops producing events while a live peer continues.
+
+These tests use fake providers. Separate save timing, queue age, child launch counts, per-service resource measurements under load and live provider acceptance, correction and settlement timing remain open. The viewer delivery suite passed 51 tests. A separate tool-name guard flagged two existing Gemini ordering checks in `viewer/pages/settings.js` at base `f78ec313b`.
