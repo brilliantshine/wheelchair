@@ -473,11 +473,9 @@ function assembleChatFromDeps(hub, deps, sample) {
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
   let expiresAt = null;
-  const sameCheckCompletion = require('./follow-through-consent.js').sameCheckCompletion;
-  let checkOrigin = null;
+  const { currentCheckDone } = require('./follow-through-consent.js');
   const cards = thread.cards.map((card) => {
-    if (card.kind === 'done' && !card.retracted_at && !card.replaced) checkOrigin = card;
-    if (card.kind === 'check') return { ...card, check_current: Boolean(checkOrigin && checkOrigin.head === card.head && sameCheckCompletion(thread, checkOrigin)) };
+    if (card.kind === 'check') return { ...card, check_current: Boolean(currentCheckDone(thread, card)) };
     if (!card.replaced && card.kind === 'command' && card.state === 'starting') {
       const fresh = typeof card.starting_at === 'number' && now - card.starting_at < 10_000;
       if (fresh) {

@@ -1350,4 +1350,78 @@ test.describe('remediation 1 handoff UI regressions', () => {
     await expect(bar).toBeVisible();
     await checkLayout(1280);
   });
+
+  test('full-page Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 1280x800', async ({ page }) => {
+    const target = await make('/tmp/work/wheelchair', 'Full-page long finish');
+    await settings({ project_leads: 'on' });
+    const leadId = await leadFor('/tmp/work/wheelchair');
+    const longFinish = ('Check ' + 'w'.repeat(60) + ' before merge ').padEnd(120, 'x');
+    const longBoundary = 'Keep changes scoped strictly to this repository and verify every single step in full before LASTWORD';
+    expect(longFinish).toHaveLength(120);
+    expect(longBoundary).toHaveLength(100);
+
+    await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          follows: [{
+            id: target.id,
+            title: 'Full-page long finish',
+            delegation: {
+              delegation_id: 'del-full-long-1',
+              status: 'active',
+              target_finish: 'custom',
+              target_finish_label: longFinish,
+              boundary_note: longBoundary,
+              activated_at: '2026-12-14T01:00:00.000Z',
+              origin: 'chat',
+            },
+          }],
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await thread(page, leadId);
+    await page.locator('.follow-toggle').click();
+    const list = page.locator('.follow-list');
+    const finish = list.locator('.follow-item-finish');
+    await expect(finish).toBeVisible();
+    await expect(finish).toContainText('LASTWORD');
+
+    const metrics = await list.evaluate((listEl) => {
+      const finishEl = listEl.querySelector('.follow-item-finish');
+      const stopEl = listEl.querySelector('.follow-stop-btn');
+      const listRect = listEl.getBoundingClientRect();
+      const finishRect = finishEl.getBoundingClientRect();
+      const stopRect = stopEl.getBoundingClientRect();
+      return {
+        scrollWidth: finishEl.scrollWidth,
+        clientWidth: finishEl.clientWidth,
+        listRect: { left: listRect.left, right: listRect.right, top: listRect.top, bottom: listRect.bottom },
+        finishRect: { left: finishRect.left, right: finishRect.right, top: finishRect.top, bottom: finishRect.bottom },
+        stopRect: { left: stopRect.left, right: stopRect.right, top: stopRect.top, bottom: stopRect.bottom },
+        intersectsStop: !(finishRect.right <= stopRect.left || finishRect.left >= stopRect.right || finishRect.bottom <= stopRect.top || finishRect.top >= stopRect.bottom),
+      };
+    });
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+    expect(metrics.finishRect.left).toBeGreaterThanOrEqual(metrics.listRect.left);
+    expect(metrics.finishRect.right).toBeLessThanOrEqual(metrics.listRect.right);
+    expect(metrics.intersectsStop).toBe(false);
+
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const afterScroll = await list.evaluate((listEl) => {
+      const finishEl = listEl.querySelector('.follow-item-finish');
+      const listRect = listEl.getBoundingClientRect();
+      const finishRect = finishEl.getBoundingClientRect();
+      return {
+        listBottom: listRect.bottom,
+        finishBottom: finishRect.bottom,
+        text: finishEl.textContent,
+      };
+    });
+    expect(afterScroll.text).toContain('LASTWORD');
+    expect(afterScroll.finishBottom).toBeLessThanOrEqual(afterScroll.listBottom + 1);
+  });
 });
