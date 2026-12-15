@@ -598,6 +598,13 @@ async function runDelivery(selectedProviders, options = {}) {
           });
           assert(batch.ok && batch.typing, 'typing batch Enter failed');
           leaseState = batch.typing;
+          // Give the CLI a brief moment to flush the submitted turn to its transcript before releasing
+          // the takeover lease so queueRetry does not flash a transient takeover_ended card.
+          const flushDeadline = Date.now() + 5000;
+          while (Date.now() < flushDeadline) {
+            if (readTranscriptTurns(h, meta, threadId, sessionName).length > turnsBefore.length) break;
+            await sleep(100);
+          }
         } finally {
           if (leaseHeld) {
             await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/typing`, 'POST', {
