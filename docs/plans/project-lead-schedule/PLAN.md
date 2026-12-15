@@ -97,7 +97,7 @@ On the project-lead thread, `_project_schedules[schedule_id]`:
 { run_id, schedule_id, due_at, submit_id, session,
   state: 'sending'|'running'|'settled', sent_at, missed, quiet, cancelled_at,
   title, instruction, threads, start_threads, start_finish,        // copied when sent
-  starts: [{ thread_id, digest, title, message, state: 'starting'|'started', error }],  // title and message dropped once started
+  starts: [{ thread_id, digest, state: 'starting'|'started'|'interrupted', error }],
   outcome: null|'finished'|'interrupted'|'unconfirmed', settled_at }
 ```
 
@@ -105,13 +105,13 @@ On the project-lead thread, `_project_schedules[schedule_id]`:
 - Add both keys to `PRIVATE_KEYS` and `protectDestinationState` (`project-follow.js:15,231`) and to `follow-through-publication.js:15`. Save through `authorizeFollowWrite`, so a stale save cannot restore or erase them.
 - **Repeats** are a set of weekdays at one time (D9).
 - **Next time.** `nextAt(schedule, after)` is pure and uses `Intl.DateTimeFormat` with `zone`. Take the first matching local date at or after `date` whose instant is later than `after`. A local time that occurs twice uses the first; one that does not exist steps forward a minute at a time. `zone` defaults to the hub's. Clock reads use `hub.now()`.
-- **Editing.** Compare new values with saved ones. Only a real change to `days`, `date`, `time` or `zone` recomputes `next_at` from now and refuses a one-off in the past (400). Any other edit leaves `next_at` alone, so an owed run stays owed and uses the new wording. An edit never alters a run already being sent. The form sends only the fields Collin changed. For a repeat, its Next date shows the local date of `next_at`; changing it saves that day as `date`.
+- **Editing.** Compare new values with saved ones. Only a real change to `days`, `date`, `time` or `zone` recomputes `next_at` from now and refuses a one-off in the past (400). Any other edit leaves `next_at` alone, so an owed run stays owed and uses the new wording. An edit never alters a run already being sent. The form sends only the fields Collin changed. For a repeat, its Next date shows the local date of `next_at`; changing it saves that day as `date`. Changing a repeat to Once always sends the date shown; the hub uses the local date of `next_at` if a change to Once carries none.
 - **Moving on.** When a run is accepted or ends `unconfirmed`, and `next_at` still equals its `due_at`, set `next_at` to the first time after now (null for once). If Collin has rescheduled meanwhile, leave it.
 - **Finishing.** When a run settles, an active schedule whose `next_at` is null becomes `finished`. A one-off moved to a new time during its run stays active.
 
 ### S2. Sending a run once
 
-A 15-second hub timer (`scheduleTimer`, beside `archiveTimer`) reads a `project_schedule` bucket in `thread-work.js` (leads with an active `next_at`, an unsettled run, or a `starting` row in any kept run). For each with due or unsettled work it calls `project-follow-delivery.schedule`. It also runs at startup and when Project leads is switched on.
+A 15-second hub timer (`scheduleTimer`, beside `archiveTimer`) reads a `project_schedule` bucket in `thread-work.js` (leads with an active `next_at` or an unsettled run). For each with due or unsettled work it calls `project-follow-delivery.schedule`. It also runs at startup and when Project leads is switched on.
 
 1. **Wake.** `runSchedule` counts a due schedule as pending work, alongside thread updates, and appends its usual unnamed entry when the queue is empty. If a later user message displaces that entry, nothing is lost: the schedule is still due.
 2. **Reserve.** `reserveForDelivery` asks `project-schedule.reserve` first, then falls back to a thread update. It picks the earliest due schedule, creates the run as `sending` with the submit id, copies the schedule's fields, and marks the entry `follow_update_delegated: true` with `schedule_run_id` and no `delegated_targets`. This is the save already made before the machine call.
@@ -126,7 +126,7 @@ A 15-second hub timer (`scheduleTimer`, beside `archiveTimer`) reads a `project_
 | Turn ended (`sessions.js:3877`, `reconcileActiveTurn`, or the timer finding this submit's `_follow_update_turn` already `ended`) | `finished`. It is `interrupted` only when the hub holds a failure, stop or limit event for that submit |
 | Session gone while `running` | `interrupted`; not repeated |
 
-**Cancelled while still being sent.** `attemptMembershipHold` returns `retired` for an entry whose run has `cancelled_at`, so the existing finalization of a retired draft applies (`project-follow-delivery.js:937-960`): proven unsent deletes the run, anything else follows the table.
+**Cancelled while still being sent.** The send is left to finish, so no draft is stranded in the input box. If it proves unsent, the run is deleted. If it is accepted, the turn is read-only (S4), its trailer stays `private`, and its line ends "cancelled".
 
 `schedule_run_id` is copied from the entry to `_lead_input` and `_follow_update_turn`, like the delegated fields.
 
@@ -149,7 +149,7 @@ A 15-second hub timer (`scheduleTimer`, beside `archiveTimer`) reads a `project_
 
 `followTurnScope` keeps its rules, with one branch for an exact delegated submit that has a `schedule_run_id`. It comes before the check that `delegated_targets` is non-empty, which a run does not have. It returns `mode: 'delegated'`, `run`, and two sets, both worked out afresh at each action:
 
-- `allowedTargets`: the run's named and `started` threads that have **any** active handoff. The existing delegated actions use this, with their current checks, including the `plan_ready` Start building refusal and the Collin-only cards.
+- `allowedTargets`: the run's named and `started` threads that have **any** active handoff, leaving out a named thread whose row in this schedule has `stopped_at` now. The existing delegated actions use this, with their current checks, including the `plan_ready` Start building refusal and the Collin-only cards.
 - `namedTargets`: the run's named threads. Only `open-stub` and `delegate` use this, both at admission and in the recheck under the lock (`project-lead-actions.js:295-309,480-486`).
 
 A settled or cancelled run, or any mismatch, is read-only. `runAction` adds, for a run only:
@@ -170,23 +170,28 @@ A settled or cancelled run, or any mismatch, is read-only. `runAction` adds, for
 
 | Case | Rule |
 |---|---|
+| This schedule's row has `stopped_at`, whether or not a handoff is active | 409 "Collin stopped this handoff"; this schedule needs his agreement again |
 | A handoff is already active, from chat or any schedule | Return it with `already_active: true` and save nothing. The run acts within **that** agreement's finish, boundary and message limit. Origin, `schedule_id` and limits are untouched |
 | None active, finish already met | `already_satisfied: true`; save nothing. Remove the `finish_already_met` pending fact (`project-delegation.js:370-391`) |
-| None active, `stopped_at` set | 409 "Collin stopped this handoff"; it needs his agreement again |
 | None active, message-limit pause newer than his last message | 409; leave `peer_pauses` alone |
 | None active otherwise | Create it with the schedule's finish and boundary, `origin: 'schedule'` and `schedule_id` |
 
-- **Stop.** When Collin ends a handoff (the Stop button, or `stop-delegation` or `unfollow` from chat), set `stopped_at` on that thread's row in every active schedule that names it. `finish_reached` does not set it. The run reads `stopped_at` from the current schedule under the handoff lock, never from its own copy. It clears when he hands that thread over again in chat (`delegate`), or when `schedule-change` lists it in `resume`. Other edits to `threads` keep it. The row says the thread is stopped until he agrees again.
+- **Stop.** When Collin ends a handoff (the Stop button, or `stop-delegation` from chat), or unfollows a thread in chat whether or not it has a handoff, set `stopped_at` on that thread's row in every active schedule that names it. `finish_reached` does not set it. The run reads `stopped_at` from the current schedule under the handoff lock, never from its own copy. It clears when he hands that thread over again in chat (`delegate`), or when `schedule-change` lists it in `resume`. Other edits to `threads` keep it. The row says the thread is stopped until he agrees again.
 - A changed finish applies to the next handoff. The change receipt lists handoffs still active under the old one, so the lead can say so.
 - A chat `delegate` on the thread takes over and clears `schedule_id`, as today.
 
 **New thread.** `createThread` takes an internal id argument that routes cannot set.
 
-1. Under the lock, refuse if `starts` is full. Otherwise save `{thread_id, digest, title, message, state: 'starting'}`; `digest` covers title and message.
+1. Under the lock, refuse if `starts` is full. Otherwise save `{thread_id, digest, state: 'starting'}`; `digest` covers title and message.
 2. Create the thread with that id.
-3. Mark it `started`. When `start_finish` is set and the run is not cancelled, create its handoff the same way (D12). If that fails, keep the thread, record `error` and return `delegation_error`.
+3. When `start_finish` is set and the run is not cancelled, create its handoff the same way (D12). If that fails, keep the thread and record `error`.
+4. Save `started`. The receipt carries `delegation_error` when there is one.
 
-A repeated `start` with the same digest returns the first one's receipt, so a retry after "hub unavailable" cannot make a second thread. At startup and on each timer pass, a `starting` row with no creation in progress is reconciled: if the thread does not exist, remove the row. If it does, finish what is missing in order: start its first lead if it has no lead session, queue the saved message if no user message was ever queued or sent there, then do step 3. Extract the tail of `createThread` (`threads.js:141-156`) so both use it. This also runs for settled runs. Without `start_finish`, a started thread waits for Collin and the run may not act on it further.
+A repeated `start` with the same digest returns the saved row's receipt, so a retry after "hub unavailable" cannot make a second thread.
+
+**Interrupted by a restart.** Creation cannot outlive the hub process, so only hub startup handles leftovers: every `starting` row, in any kept run, becomes `interrupted`. Nothing is retried (D10). Chat gets an alert line (S7) linking the thread if it exists; Collin can restart it there or ask again. A repeated `start` returns `interrupted` with the thread id.
+
+Without `start_finish`, a started thread waits for Collin and the run may not act on it further.
 
 **Cancelling a schedule** stops every active handoff with its `schedule_id`, named or started, in the same save (D13), with end reason `schedule_cancelled`, which sets no `stopped_at`. The request carries the delegation ids the prompt named. If an active one is missing from that list, return 409 with the current handoffs and change nothing.
 
@@ -207,7 +212,7 @@ A repeated `start` with the same digest returns the first one's receipt, so a re
 
 ### S7. What chat shows
 
-- The run message ends with a follow-through trailer recorded as `private`, so the message, reply and steps stay hidden while it runs. Settling a run that is not quiet, whether finished or interrupted, changes that trailer to `replies` in the same save, so the whole reply appears at once. This needs one function in `follow-through-publication.js` beside `recordTrailer`, which can only narrow; only `project-schedule.js` calls it. A quiet run stays private. A "Continue." turn after an interrupted run is recorded as `replies`.
+- The run message ends with a follow-through trailer recorded as `private`, so the message, reply and steps stay hidden while it runs. Settling a run that is not quiet, whether finished, interrupted or unconfirmed, changes that trailer to `replies` in the same save, so whatever it wrote appears at once. A run cancelled before it was accepted stays private. This needs one function in `follow-through-publication.js` beside `recordTrailer`, which can only narrow; only `project-schedule.js` calls it. A quiet run stays private. A "Continue." turn after an interrupted run is recorded as `replies`.
 - While a run is sending or active, `status()` says "The project lead is running scheduled work." Send now stays blocked as for thread updates.
 - Lines are built from run records beside `_project_lead_notices` (`chat.js:516`), as `kind: 'scheduled_run'`, and recognised where `delegation_finished` is (`compact.js:47,76`, `pages/nav.js:19`).
 
@@ -217,9 +222,11 @@ A repeated `start` with the same digest returns the first one's receipt, so a re
 | Late | … · Today at 10:32 AM, late (due 9:00 AM), plus "2 repeats missed" when `missed` is above 0 | From the reply |
 | Quiet | … · Today at 5:00 PM, nothing new | No |
 | Interrupted: a second line, at `settled_at` | Scheduled: *title* · stopped before it finished | Yes |
+| Cancelled while being sent | … · Today at 9:00 AM, cancelled | No |
+| Opening a thread was cut off: its own line, at hub startup | Scheduled: *title* · a restart interrupted opening *thread* | Yes |
 | Unconfirmed: one line, at `settled_at` | Scheduled: *title* · couldn't confirm it ran; not repeated | Yes |
 
-The last two carry `alert: true` and their own ids, and `computeMarkers` (`pages/assistant-popup.js:399`) counts alert lines. The title is a button that opens the Scheduled list at that schedule while the schedule is in the list, and plain text otherwise.
+Interrupted, cut-off and unconfirmed lines carry `alert: true` and their own ids, and `computeMarkers` (`pages/assistant-popup.js:399`) counts alert lines. The title is a button that opens the Scheduled list at that schedule while the schedule is in the list, and plain text otherwise.
 
 ### Mockups (agreed, D11)
 
@@ -257,7 +264,7 @@ Screen behavior:
 | Items | Command | Must prove |
 |---|---|---|
 | S1-S3 | `npm --prefix viewer test -- test/app-project-schedule.test.js` (new) | Next times, with skipped and repeated hours in `America/New_York`; a wording edit keeps an owed run; a one-off moved mid-run survives settling; a stale save erases nothing. A new Hub on the same state at each S2 row sends once; the previous turn's end never settles a run; an unsent run follows a cancel or change; an unclear one stays fenced past ten minutes. Three missed days give one late run; Collin's messages go first; no lead, failed start, leads off, disconnect |
-| S4-S5 | same file, and `test/app-project-delegation.test.js` | Each refused action; a run acting under a chat handoff and another schedule's leaves both records unchanged; Stop and unfollow survive a later handoff and stop a run already under way; agreeing again in chat clears them; a restart at each step of starting a thread ends with one thread, its message and its handoff; a repeated `start` makes one thread; quiet then start refused; cancel refuses an unnamed handoff. Replace the `finish_already_met` assertions |
+| S4-S5 | same file, and `test/app-project-delegation.test.js` | Each refused action; a run acting under a chat handoff and another schedule's leaves both records unchanged; Stop and unfollow survive a later handoff and stop a run already under way; agreeing again in chat clears them; a restart at each step of starting a thread makes no second thread and shows the interrupted line; a repeated `start` makes one thread; quiet then start refused; cancel refuses an unnamed handoff. Replace the `finish_already_met` assertions |
 | Regressions | `npm --prefix viewer test -- test/app-project-follow-delivery.test.js test/app-project-follow-recovery.test.js test/project-lead.test.js test/app-remove-project.test.js` | Follow updates, Resume chat, auto-group and disconnect unchanged; Pi's unclear run is not resent |
 | S6 | `npm --prefix viewer test -- test/wc-cli.test.js test/app-project-schedule.test.js`; `node --test machine/test/project-lead.test.js machine/test/project-lead-delegation.test.js` | Parsing; a chat turn can create, change and cancel; a follow-update turn, a run, and the time after either until Collin writes cannot; a run cannot post or spool `file` or `image` |
 | S7 | `npm --prefix viewer test -- test/app-chat.test.js test/app-follow-through-publication.test.js` | The exact text the hub submits, parsed from each connector's transcript format: the message is always hidden, a normal reply shows once the run settles, and nothing from a quiet run ever shows, including text written before `schedule-quiet` |
@@ -366,9 +373,9 @@ a round's reports for a reopened plan.
 
 ### Round 3 — 2026-12-15
 
-**Lanes:** pending.
+**Lanes:** Claude / claude-opus-5-5 (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `a1c95de05`. **State:** reserved.
+**Input:** `a1c95de05`. **Outcome:** unclean.
 
 **Changed since Round 2** (`git diff 3aac86265 a1c95de05 -- docs/plans/project-lead-schedule/PLAN.md`):
 
@@ -382,6 +389,15 @@ a round's reports for a reopened plan.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | H1: changing a repeat to Once in the form pairs it with an old saved date. | upheld | Fixed: S1 Editing |
+| intent | minor | H2: unfollowing a thread with no active handoff does not stop a schedule from taking it. | upheld | Fixed: S5 Stop |
+| intent | minor | H3: an unconfirmed run's reply stays hidden even if it wrote one. | upheld | Fixed: S7 |
+| mechanics | blocking | H4: a schedule Collin stopped can act under a handoff another schedule created. | upheld | Fixed: S4 `allowedTargets`, S5 first row |
+| mechanics | blocking | H5: a saved lead row is taken as proof the new thread's lead started. | upheld (`sessions.js:1118-1125`) | Fixed by removing the recovery: S5 Interrupted by a restart |
+| mechanics | major | H6: a restart between marking a start done and creating its handoff loses the handoff. | upheld | Fixed: S5 step order |
+| mechanics | major | H7: a settled run's unfinished start is indexed but never worked on. | upheld | Fixed: handled only at hub startup |
+| mechanics | major | H8: a cancelled run left as a draft can block chat. | upheld (`project-follow-delivery.js:955-959`) | Fixed by removing the rule: S2 Cancelled while still being sent |
+| mechanics | minor | H9: same as H1. | upheld at H1's severity | Fixed: S1 Editing |
 
 ## Prior Work
 
@@ -416,3 +432,5 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
+
+- 2026-12-15 — Pending review check-in after Round 3 (three rounds without a clean one): ask Collin whether to keep reviewing. Card: not yet posted.
