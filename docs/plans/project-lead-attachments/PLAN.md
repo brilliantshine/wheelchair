@@ -1,6 +1,6 @@
 ---
 slug: project-lead-attachments
-status: verifying
+status: implementing
 created: 2026-12-13
 ---
 
@@ -197,7 +197,7 @@ n### Round 1 — 2026-12-13
 | T21 | tricky: Match structured sent receipts before transcript control interpretation | Shared transcript parser, hub receipt glue and HTTP regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-40 | Spec hub and focused connector, cache and chat checks | done |
 | T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Heavy, GPT gpt-6.2-sol | wc-e2825bec7f77-worker-48 | Spec and Pi delivery/transcript checks | done |
 | T23 | tricky: Keep literal Codex wrapper-shaped user turns with recorded replies | Codex parser and focused hub projection tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-44 | Spec hub and Codex parser/receipt/tail checks | done |
-| T24 | tricky: Preserve attachment messages through Pi editor submission | Pi delivery correlation and actual-editor direct Send and handoff regressions | Heavy, GPT | | Pi editor integration, Spec and provider checks | planned |
+| T24 | tricky: Preserve attachment messages through Pi editor submission | Pi delivery correlation and actual-editor direct Send and handoff regressions | Heavy, GPT | | Pi editor integration, Spec and provider checks | pending |
 
 ## Log
 
@@ -359,3 +359,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T22, fixtures: exercise the real Hub upload, Send and handoff through a Pi machine double that records the native input. Cover uncertain retry, receipt lag, ordering, duplicate identity, ordinary replies and public cache paths.
 
 - 2026-12-14 — Independent verification attempt 8 on 71d43b942 passed C1, the approved Spec commands and prior full-run browser rechecks. One verifier’s installed Pi editor probe reproduced the delivered transcript gap after T21 and T22/T23. The sub-lead independently reproduced both failures on the same commit. Left the build in verification on the finishing rule requiring a lead decision before a third remediation. See REMEDIATION-8.md.
+
+- 2026-12-14 — Build resumed by a new sub-lead on 3bfca97ef after Collin chose Revise the plan on card 8bc7e234-285e-4f48-8470-a6f2f36b3bef. T1–T23 stay done: each has a recorded acceptance and a merged branch, and no worker is live. T24 is the only open work. The probe scratch directory from attempt 8 no longer exists, so T24 rebuilds the reproduction in the checked-in tests.
