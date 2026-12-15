@@ -35,6 +35,14 @@ function recordTrailer(thread, submitted, show) {
   return submitted;
 }
 
+// Only the trailer bound to this run may be widened, and only at settlement.
+function publishRunReplies(thread, run) {
+  const hash = run?.publication_hash;
+  if (!hash || hash !== followHash(`${FOLLOW_MARKER}ref: ${run.run_id}`) || thread?._project_schedule_runs?.[run.run_id] !== run || thread.follow_publication?.[hash] !== 'private') return false;
+  thread.follow_publication[hash] = 'replies';
+  return true;
+}
+
 // For an input with no receipt of its own, such as a limit continuation.
 function appendTrailer(thread, text, { show, ref, body = '' }) {
   if (typeof ref !== 'string' || !/^[\w-]+$/.test(ref)) throw new Error('follow-through trailer needs a ref');
@@ -253,6 +261,6 @@ function publicEntries(entries, thread) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicContext, publicEntries,
-  privateResultStep, publicRecord, publicSteps, publicText, recordTrailer, redactTokens, savedReports, transcriptEvidence, visibilityOf,
+  privateResultStep, publicRecord, publicSteps, publicText, publishRunReplies, recordTrailer, redactTokens, savedReports, transcriptEvidence, visibilityOf,
   withoutReportSteps,
 };

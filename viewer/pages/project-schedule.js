@@ -101,6 +101,7 @@
       opened = false;
       highlighted = null;
       seen.clear();
+      options.onChange?.();
       render();
       if (thread) void load();
     }
@@ -119,6 +120,7 @@
         rows = data.schedules || [];
         zone = data.zone || '';
         loaded = true;
+        options.onChange?.();
       } catch (e) {
         if (target !== thread || n !== seq) return;
         error = e.message;

@@ -1448,6 +1448,10 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   if (source !== 'follow_update') {
     if (tracked) followThrough.prepare(message, { ...tracked, kind: tracked.first ? 'first' : 'card' });
     followThrough.continuation(thread, target, message);
+    if (text === 'Continue.' && source === 'app') {
+      const lastRun = thread._project_schedule_runs?.[target._follow_update_turn?.schedule_run_id];
+      if (lastRun?.outcome === 'interrupted' && !lastRun.quiet) message.private = false;
+    }
     require('./follow-through-consent.js').associate(thread, target, message);
   }
   // The thread list orders threads by when the user last wrote or pressed a card in them (see threads.js press), not by any activity.
@@ -1657,6 +1661,14 @@ function splitState(hub) {
   return state;
 }
 
+function publishSubmission(thread, target, entry, record, text, show) {
+  // Project leads do not participate in ordinary follow-through. Their automatic limit continuation still needs a trailer.
+  if (thread.project_lead && entry.source === 'app' && entry.text === 'Continue.') {
+    return require('./follow-through-publication.js').appendTrailer(thread, text, { show, ref: entry.submit_id });
+  }
+  return followThrough.publish(thread, target, entry, record, text, { show });
+}
+
 async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null } = {}) {
   const initializing = next.source === 'initialize';
   const pending = splitState(hub).inflight.get(thread.id);
@@ -1738,7 +1750,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       next.submit_id ||= crypto.randomUUID();
       const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
       const show = followThrough.publication(thread, target, next, { midTurn: sendNowMode });
-      submitted = followThrough.publish(thread, target, next, record, submitted, { show });
+      submitted = publishSubmission(thread, target, next, record, submitted, show);
     }
     next._lead_input = {
       id: next.submit_id,
@@ -2583,7 +2595,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     delegatedTargets = Array.isArray(reserved.delegated_targets) ? reserved.delegated_targets : [];
     scheduleRunId = reserved.schedule_run_id;
   } else if (!savedPayload && next.submit_id) {
-    submitted = followThrough.publish(thread, target, next, followRecord, submitted, { show });
+    submitted = publishSubmission(thread, target, next, followRecord, submitted, show);
   }
   const marked = priorDelivery?.marked ?? (Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked);
   if (reserveFileDelivery) {
@@ -3572,6 +3584,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (result?.conflict) target.quota_attribution_error = `Hit the usage limit; ${result.reason || 'model evidence conflicts with quota pool'}, so quota was not attributed`;
     else if (result?.recorded) delete target.quota_attribution_error;
   }
+  let resumeExpiredLimit = false;
   if (downgradeHandled || target.recovery) {
     if (!effectiveStaleTurnEnd && !lateIdleEnd && (turnEnded || type === 'limit-hit')) {
       endTurn(target, new Date().toISOString());
@@ -3627,7 +3640,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         endTurn(target, new Date().toISOString());
         target.turn_ended = true;
         target.turn_ended_at = new Date().toISOString();
-        if (target.live && !succession.gateClosed(target) && (!structured || (payload.quota_interrupted === true && resumeGuard))) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
+        resumeExpiredLimit = target.live && !succession.gateClosed(target)
+          && (!structured || (payload.quota_interrupted === true && resumeGuard));
+        if (resumeExpiredLimit && !target._follow_update_turn?.schedule_run_id) {
+          await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
+          resumeExpiredLimit = false;
+        }
       }
     } else if (!effectiveStaleTurnEnd && !lateIdleEnd) {
       endTurn(target, new Date().toISOString());
@@ -3888,6 +3906,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       }
     }
   }
+  if (resumeExpiredLimit) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
   await hub.save(thread);
   if (shouldDeliver && thread.project_lead && (appliedTurnEnd || type === 'ready' || type === 'prompt-cleared' || type === 'permission-cleared')) {
     setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, thread.id); });

@@ -1,4 +1,13 @@
 'use strict';
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { makeTemp } = require('../../test-support/run-dir');
+const { Hub } = require('../app/hub');
+const sessions = require('../app/sessions');
+const schedules = require('../app/project-schedule');
+const follow = require('../app/project-follow');
+const { dispatch } = require('../app/project-lead-actions');
 const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 const { api } = require('./helpers/app');
@@ -171,4 +180,234 @@ test('changing next date while a repeat stays a repeat sends the date',async({pa
   const req=requestBody(page); await page.getByRole('button',{name:'Save changes'}).click();
   expect((await req).postDataJSON()).toEqual({revision:'r1',date:'2099-01-12'});
   await expect(page.locator('#head .schedule-row')).toContainText('Every weekday');
+});
+
+async function openPopup(page) {
+  await page.goto(`${ctx.server.url}/app/thread?id=${source.id}`);
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-panel .schedule-toggle')).toBeVisible();
+}
+
+test('8. live run titles open the listed row and become plain text after cancellation on both surfaces', async ({ page }) => {
+  await page.clock.install();
+  for (const [open, scope] of [[openThread, 'body'], [openPopup, '.wc-asst-panel']]) await test.step(scope, async () => {
+    await ctx.patch(lead, thread => {
+      thread._project_schedules.s1.status = 'active';
+      thread._project_schedules.s1.next_at = '2099-01-05T09:00:00.000Z';
+      thread._project_schedule_runs = {};
+    });
+    let loads = 0;
+    page.on('request', countList);
+    function countList(request) {
+      if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith(endpoint())) loads++;
+    }
+    try {
+      const initial = page.waitForResponse(r => r.ok() && r.url().endsWith(endpoint()));
+      await open(page);
+      await initial;
+      const pane = page.locator(scope);
+      await expect(pane.locator('.schedule-count')).toHaveText('1');
+      const baseline = loads;
+      const rows = pane.locator('.scheduled-run-notice');
+      await expect(rows).toHaveCount(0);
+      await ctx.patch(lead, thread => {
+        const times = ['09:00', '10:00', '11:00'];
+        thread._project_schedule_runs = Object.fromEntries(times.map((time, i) => [`run-${i}`, {
+          run_id: `run-${i}`, schedule_id: 's1', title: 'Original title', state: 'settled', outcome: 'finished',
+          sent_at: `2026-12-15T${time}:00.000Z`, settled_at: `2026-12-15T${time}:30.000Z`,
+        }]));
+      });
+      await page.clock.fastForward(3000);
+      await expect(rows).toHaveCount(3);
+      await expect.poll(() => loads).toBe(baseline + 1);
+      for (let i = 0; i < 3; i++) {
+        const chatPoll = page.waitForResponse(r => r.url().includes(`/threads/${lead}/chat`));
+        await page.clock.fastForward(3000);
+        await chatPoll;
+      }
+      expect(loads).toBe(baseline + 1);
+
+      const title = rows.first().getByRole('button', { name: 'Original title' });
+      await title.click();
+      const panel = page.locator(scope === 'body' ? '#head .schedule-panel' : '.wc-asst-panel .schedule-panel');
+      const row = panel.locator('.schedule-row.highlighted');
+      await expect(row.locator('strong')).toHaveText('Original title');
+      await page.evaluate(() => { window.scheduleTestPage = true; });
+      await row.getByRole('button', { name: 'Cancel schedule' }).click();
+      const cancelled = page.waitForResponse(r => r.url().endsWith(`${endpoint()}/s1/cancel`));
+      await panel.locator('.schedule-confirm').getByRole('button', { name: 'Cancel schedule' }).click();
+      expect((await cancelled).status()).toBe(200);
+      await expect(panel).toContainText('No scheduled work yet');
+      await expect(rows.getByRole('button')).toHaveCount(0);
+      await expect(rows.first().getByText('Original title', { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => window.scheduleTestPage)).toBe(true);
+    } finally {
+      page.off('request', countList);
+    }
+  });
+});
+
+async function runProducer() {
+  // The browser hub reads copies of the producer's saved records. The producer has its own
+  // directory and clock, so both hubs exercise real code without concurrent writes.
+  const stateDir = await makeTemp('scheduled-run-producer-');
+  await fs.copyFile(path.join(ctx.state, 'machines.json'), path.join(stateDir, 'machines.json'));
+  await fs.writeFile(path.join(stateDir, 'settings.json'), JSON.stringify({
+    project_leads: 'on', saved_dirs: [{ machine: 'hub', path: project }],
+  }));
+  const hub = new Hub({ stateDir, now: () => now });
+  let now = Date.now(), submitted;
+  await hub.init();
+  const record = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${lead}.json`), 'utf8'));
+  const name = `wc-${lead}-lead`;
+  const session = {
+    name, role: 'lead', machine: 'hub', cli: 'claude', provider: 'claude', status: 'ready',
+    live: true, ready: true, turn_ended: true, created_at: record.created_at,
+    worktree: path.join(stateDir, `project-lead-${lead}`), queue: [],
+    account: 'default-claude', session_instance: 'schedule-browser', pane_generation: 1,
+    follow_update_protocol: 2, _lead_input_enrollment: { state: 'committed', id: 'schedule-browser' },
+  };
+  record.sessions = [session];
+  record.active_lead = name;
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return { follow_update_protocol: 2 };
+    if (method === 'POST' && route.endsWith('/submit')) {
+      submitted = body;
+      return { id: body.id, session_instance: session.session_instance, pane_generation: 1, account: session.account,
+        disposition: 'accepted', follow_update: { state: 'consumed', turn_ended: false } };
+    }
+    return {};
+  };
+  await hub.save(record);
+  const snapshot = () => hub.thread(lead);
+  return {
+    close: () => hub.close(),
+    async start({ scheduleId, title, dueAt, sentAt, zone = 'UTC' }) {
+      submitted = null;
+      now = Date.parse(sentAt);
+      await hub.withCoordinatedThread(lead, async () => {
+        const thread = await snapshot();
+        thread._project_schedules[scheduleId] = {
+          ...record._project_schedules.s1, schedule_id: scheduleId, title, zone, instruction: 'Send a report',
+          date: dueAt.slice(0, 10), next_at: dueAt, days: [0, 1, 2, 3, 4, 5, 6],
+          time: new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(new Date(dueAt)),
+        };
+        follow.authorizeFollowWrite(thread);
+        await hub.save(thread);
+      });
+      await schedules.tick(hub);
+      await expect.poll(async () => schedules.unsettledRun(await snapshot())?.state).toBe('running');
+      expect(submitted.text).toContain('[wc:follow-through]');
+      return submitted.text;
+    },
+    async settle(quiet) {
+      if (quiet) await dispatch(hub, { action: 'schedule-quiet', calling_session: name, follow_update_submit_id: submitted.id }, 'hub');
+      await hub.withCoordinatedThread(lead, async () => {
+        const thread = await snapshot();
+        await sessions.event(hub, { type: 'turn-ended', thread_id: lead, session: name, submission: { id: submitted.id } },
+          new Date(now).toISOString(), { thread, deliver: false });
+      });
+      expect(schedules.unsettledRun(await snapshot())).toBeNull();
+    },
+    async publish(transcript) {
+      const generated = await snapshot();
+      const selected = generated.sessions[0];
+      ctx.machine.sessions.set(name, { name, thread_id: lead, role: 'lead', cli: 'claude', status: 'ready', running: true,
+        session_instance: selected.session_instance, pane_generation: selected.pane_generation, account: selected.account, transcript });
+      await ctx.patch(lead, thread => Object.assign(thread, {
+        sessions: generated.sessions, active_lead: name, follow_publication: generated.follow_publication,
+        _follow_update_publications: generated._follow_update_publications, _project_schedules: generated._project_schedules,
+        _project_schedule_runs: generated._project_schedule_runs,
+      }));
+    },
+  };
+}
+
+const transcriptRow = (role, text, timestamp) => ({
+  type: role, timestamp, ...(role === 'user' ? { origin: { kind: 'human' } } : {}),
+  message: { role, content: typeof text === 'string' ? [{ type: 'text', text }] : text },
+});
+const transcriptText = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
+
+test('T4 2. the live popup and thread list preview consume only published run replies', async ({ page }) => {
+  const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { tool_steps: 'show' } });
+  expect(prefs.status).toBe(200);
+  const producer = await runProducer();
+  try {
+    const sentAt = '2026-12-15T10:00:00.000Z';
+    const day = { dueAt: '2026-12-15T09:00:00.000Z', sentAt };
+    const baseline = 'Public conversation before the run';
+    const reply = 'Visible only after settlement';
+    const tool = 'private-run-tool';
+    const rows = [transcriptRow('user', 'Any news?', day.dueAt), transcriptRow('assistant', baseline, day.dueAt)];
+    const consumers = [
+      ['popup', openPopup, () => page.locator('.wc-asst-chat')],
+      ['threads preview', async () => {
+        await page.evaluate(id => sessionStorage.removeItem('wheelchair.preview:' + id), lead);
+        await page.goto(`${ctx.server.url}/app/threads`);
+      }, () => page.locator('.lead-row .assistant-preview')],
+    ];
+    async function check(visible) {
+      await producer.publish(transcriptText(rows));
+      for (const [name, open, read] of consumers) await test.step(name, async () => {
+        await open(page);
+        const surface = read();
+        await expect(surface).toContainText(visible ? reply : baseline);
+        if (!visible) await expect(surface).not.toContainText(reply);
+        await expect(surface).not.toContainText('[wc:follow-update');
+        if (!visible) await expect(surface).not.toContainText(tool);
+      });
+    }
+    for (const quiet of [true, false]) {
+      const input = await producer.start({ ...day, scheduleId: quiet ? 'quiet' : 'report', title: quiet ? 'Quiet check' : 'Report' });
+      rows.push(transcriptRow('user', input, sentAt), transcriptRow('assistant', [
+        { type: 'text', text: reply }, { type: 'tool_use', id: quiet ? 'quiet-tool' : 'report-tool', name: 'Bash', input: { command: tool } },
+      ], sentAt));
+      await check(false);
+      await producer.settle(quiet);
+      await check(!quiet);
+    }
+  } finally {
+    await producer.close();
+  }
+});
+
+test.describe('scheduled run phone comparison', () => {
+  test.use({ timezoneId: 'America/Los_Angeles', colorScheme: 'dark', viewport: { width: 390, height: 844 } });
+  test('capture the late reply and quiet line from live hub chat', async ({ page }, testInfo) => {
+    const dir = process.env.WC_RUN_CAPTURE;
+    test.skip(!dir || testInfo.project.name !== 'chromium', 'capture requested separately');
+    const producer = await runProducer();
+    try {
+      const zone = 'America/Los_Angeles';
+      const date = new Intl.DateTimeFormat('en-CA', { timeZone: zone, dateStyle: 'short' }).format(new Date());
+      const dateParts = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(new Date());
+      const offset = dateParts.find(part => part.type === 'timeZoneName').value.slice(3);
+      const time = local => new Date(`${date}T${local}:00${offset}`).toISOString();
+      const late = await producer.start({ scheduleId: 'summary', title: 'Summarize project activity', dueAt: time('09:00'), sentAt: time('10:32'), zone });
+      await producer.settle(false);
+      const quiet = await producer.start({ scheduleId: 'notes', title: 'Check the release notes for gaps', dueAt: time('17:00'), sentAt: time('17:00'), zone });
+      await producer.settle(true);
+      await producer.publish(transcriptText([
+        transcriptRow('user', 'Every weekday morning, summarize project activity and highlight anything that needs my attention.', time('08:45')),
+        transcriptRow('assistant', 'Scheduled for 9:00 AM every weekday. I’ll post the summary here.', time('08:46')),
+        transcriptRow('user', late, time('10:32')),
+        transcriptRow('assistant', 'Good morning. Here’s what changed in wheelchair:\n\n**Mobile header wrapping** is in review. The fix is ready for a look.\n\n**Dark-mode card contrast** has an approved plan and is ready to build.\n\nNothing needs your decision right now.', time('10:33')),
+        transcriptRow('user', quiet, time('17:00')),
+        transcriptRow('assistant', 'Quiet scratch text stays hidden.', time('17:00')),
+      ]));
+      await openPopup(page);
+      const lines = page.locator('.wc-asst-panel .scheduled-run-notice');
+      await expect(lines).toHaveCount(2);
+      await expect(lines.first()).toContainText('Today at 10:32 AM, late (due 9:00 AM)');
+      await expect(lines.last()).toContainText('Today at 5:00 PM, nothing new');
+      await expect(page.getByText('Nothing needs your decision right now.')).toBeVisible();
+      await page.screenshot({ path: path.join(dir, 'built-run-phone.png') });
+      const mockup = path.resolve(__dirname, '../../docs/plans/project-lead-schedule/artifacts/mockup-scheduled-run-phone-v3.html');
+      await page.goto(pathToFileURL(mockup).href);
+      await page.screenshot({ path: path.join(dir, 'mockup-run-phone.png') });
+    } finally {
+      await producer.close();
+    }
+  });
 });

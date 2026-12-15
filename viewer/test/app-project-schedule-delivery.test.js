@@ -7,6 +7,11 @@ const path = require('node:path');
 const test = require('node:test');
 const { makeTemp } = require('../../test-support/run-dir');
 const { Hub } = require('../app/hub.js');
+const { projectChat } = require('../app/compact.js');
+const { threadHistory } = require('../app/history.js');
+const { activity } = require('../app/agents.js');
+const { derive: deriveNotices } = require('../app/assistant-notices.js');
+const { buildHandoffFile } = require('../app/handoff.js');
 const { emptyThread } = require('../app/threads.js');
 const sessions = require('../app/sessions.js');
 const cards = require('../app/cards.js');
@@ -26,7 +31,7 @@ async function saveFixture(hub, thread) {
   return hub.save(thread);
 }
 
-async function setupHub(t, { projectLeads = 'on', automaticFollowWrites = false } = {}) {
+async function setupHub(t, { projectLeads = 'on', automaticFollowWrites = false, toolSteps = 'hide' } = {}) {
   if (!automaticFollowWrites) {
     t.mock.method(projectFollow, 'afterThreadWrite', () => {});
     t.mock.method(projectFollow, 'reconcileAll', async () => {});
@@ -37,7 +42,7 @@ async function setupHub(t, { projectLeads = 'on', automaticFollowWrites = false 
     hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
   }));
   await fs.writeFile(path.join(stateDir, 'settings.json'), JSON.stringify({
-    project_leads: projectLeads,
+    project_leads: projectLeads, tool_steps: toolSteps,
     saved_dirs: [{ machine: 'hub', path: '/tmp/project', name: 'project' }],
   }));
   const hub = new Hub({ stateDir });
@@ -193,22 +198,26 @@ test('20. schedule message includes its marker, request, facts and boundaries', 
   for (const value of ['Check', 'Sun, Dec 13, 9:00 AM (UTC)', 'late', '3', 'Report', 'target', 'PR ready', 'Ask before pushing', 'handoff-1']) assert.ok(text.includes(value), value);
 });
 
-async function deliveryFixture(t, { mode = 'consumed', ended = false, legacy = false } = {}) {
-  const { hub, stateDir, machine: network } = await setupHub(t);
+async function deliveryFixture(t, { mode = 'consumed', ended = false, legacy = false, toolSteps } = {}) {
+  const { hub, stateDir, machine: network } = await setupHub(t, { toolSteps });
   const originalCall = hub.call.bind(hub);
   const clock = { now: Date.parse('2026-12-16T10:00:00Z') };
   hub.now = () => clock.now;
   const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });
   thread.sessions[0].follow_update_protocol = 2;
+  thread.sessions[0].worktree = path.join(stateDir, `project-lead-${thread.id}`);
   if (legacy) { thread.sessions[0].cli = 'pi'; thread.sessions[0].provider = 'openrouter'; delete thread.sessions[0]._lead_input_enrollment; }
   thread._project_schedules = { s: directSchedule({ days: null, date: '2026-12-16', next_at: '2026-12-16T09:00:00.000Z' }) };
   await saveFixture(hub, thread);
   const machine = { sends: 0, mode, ended, ids: [], text: [], pending: null };
   machine.call = async (_machine, route, method, body) => {
     if (route === '/v1/status') return { follow_update_protocol: 2 };
+    if (route.includes('/transcript')) return { data: machine.transcript || '' };
     if (method === 'POST' && route.includes('/submit')) {
       machine.sends++; machine.ids.push(body.id || body.submit_id); machine.text.push(body.text);
       if (machine.pending) await machine.pending;
+      if (machine.loseFirstReply && machine.sends === 1) throw new Error('machine reply lost');
+      if (!body.text.startsWith('[wc:follow-update')) return { id: body.id, disposition: 'accepted', turn_state: 'active', turn_id: body.id };
       return receipt(body.id || body.submit_id);
     }
     if (route.includes('/receipts/') || (method === 'GET' && route.includes('/submit/'))) return receipt(decodeURIComponent(route.split('/').pop().split('?')[0]));
@@ -217,6 +226,7 @@ async function deliveryFixture(t, { mode = 'consumed', ended = false, legacy = f
   function receipt(id) {
     const base = { id, session_instance: 'inst-1', pane_generation: 7, account: machine.receiptAccount || 'acct-1' };
     if (machine.mode === 'uncertain') return base;
+    if (machine.mode === 'buffered') return { ...base, disposition: 'buffered', follow_update: { state: 'no_effect', turn_ended: false } };
     return { ...base, disposition: machine.mode === 'no_effect' ? 'unsent' : 'accepted', follow_update: { state: machine.mode, turn_ended: machine.ended } };
   }
   hub.call = machine.call;
@@ -693,4 +703,263 @@ test('S3-16. accepting a run clears a saved start error', () => {
   const run = schedule.reserveInPlace(dest, { submitId: 'sub', session: 'lead', nowMs: Date.parse('2026-12-16T10:00:00Z') });
   assert.equal(schedule.acceptedInPlace(dest, run.run_id, '2026-12-16T10:00:00.000Z'), true);
   assert.equal(dest._project_schedules.s._start_retry, undefined);
+});
+
+const lines = rows => rows.map(row => JSON.stringify(row)).join('\n');
+const WRITERS = {
+  claude: (turns) => turns.flatMap(([input, replies], t) => [
+    { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: input } },
+    ...replies.flatMap((reply, r) => (typeof reply === 'string'
+      ? [{ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: reply }] } }]
+      : [{ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `c${t}-${r}`, name: reply.tool, input: reply.input }] } },
+        { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `c${t}-${r}`, content: reply.result || 'ok' }] } }])),
+  ]),
+  codex: (turns) => turns.flatMap(([input, replies], t) => [
+    { type: 'turn_context', payload: {} },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: input }] } },
+    ...replies.flatMap((reply, r) => (typeof reply === 'string'
+      ? [{ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: reply }] } }]
+      : [{ type: 'response_item', payload: { type: 'function_call', call_id: `c${t}-${r}`, name: reply.tool, arguments: JSON.stringify(reply.input) } },
+        { type: 'response_item', payload: { type: 'function_call_output', call_id: `c${t}-${r}`, output: reply.result || 'ok' } }])),
+  ]),
+  agy: (turns) => turns.flatMap(([input, replies]) => [
+    { type: 'USER_INPUT', content: `<USER_REQUEST>\n${input}\n</USER_REQUEST>` },
+    ...replies.flatMap((reply) => (typeof reply === 'string'
+      ? [{ type: 'PLANNER_RESPONSE', content: reply }]
+      : [{ type: 'PLANNER_RESPONSE', content: '', tool_calls: [{ name: reply.tool, args: reply.input }] }, { type: 'GENERIC', content: reply.result || 'ok' }])),
+  ]),
+  kimi: (turns) => turns.flatMap(([input, replies], t) => [
+    { type: 'turn.prompt', origin: { kind: 'user' }, turnId: t, input: [{ type: 'text', text: input }] },
+    ...replies.flatMap((reply, r) => (typeof reply === 'string'
+      ? [{ type: 'context.append_loop_event', event: { type: 'content.part', stepUuid: `s${t}-${r}`, part: { type: 'text', text: reply } } }]
+      : [{ type: 'context.append_loop_event', event: { type: 'tool.call', toolCallId: `c${t}-${r}`, name: reply.tool, args: reply.input } },
+        { type: 'context.append_loop_event', event: { type: 'tool.result', toolCallId: `c${t}-${r}`, result: { output: reply.result || 'ok' } } }])),
+  ]),
+  pi: (turns) => turns.flatMap(([input, replies], t) => [
+    { type: 'message', message: { role: 'user', content: [{ type: 'text', text: input }] } },
+    ...replies.flatMap((reply, r) => (typeof reply === 'string'
+      ? [{ type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: reply }] } }]
+      : [{ type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: `c${t}-${r}`, name: reply.tool, arguments: reply.input }] } },
+        { type: 'message', message: { role: 'toolResult', toolCallId: `c${t}-${r}`, content: [{ type: 'text', text: reply.result || 'ok' }] } }])),
+  ]),
+};
+const write = (cli, turns) => lines(WRITERS[cli](turns));
+const shown = (cli, turns, thread) => transcriptItems(cli, write(cli, turns), thread, 'lead').map((item) => `${item.type}:${item.text}`);
+
+
+test('T4 1. actual scheduled submission and same-ID retry stay hidden until settlement on each connector', { timeout: 10000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  f.machine.loseFirstReply = true;
+  let current = await sendDue(f);
+  const run = Object.values(current._project_schedule_runs)[0];
+  current = await awaitRun(f.hub, f.thread.id, d => {
+    const lead = d.sessions[0], entry = lead.queue[0];
+    return entry?._lead_input?.state === 'uncertain' && !sessions.isFollowUpdateDispatching(f.hub, d, lead, entry);
+  });
+  const submitted = f.machine.text[0];
+  assert.equal(current.sessions[0].queue[0]._lead_input.text, submitted);
+  assert.equal(current._follow_update_publications[run.submit_id], followUpdateHash(submitted));
+  const { splitFollowTrailer, followHash } = require('../../connectors/hub-common');
+  assert.equal(run.publication_hash, followHash(splitFollowTrailer(submitted).trailer));
+  const transcript = [[submitted, ['Run reply']]];
+  assert.equal(current._project_schedule_runs[run.run_id].state, 'sending');
+  for (const cli of Object.keys(WRITERS)) assert.deepEqual(shown(cli, transcript, current), [], cli);
+  f.machine.mode = 'buffered';
+  assert.equal((await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id })).outcome, 'buffered');
+  f.machine.mode = 'consumed';
+  await f.hub.withCoordinatedThread(f.thread.id, async () => {
+    const thread = await f.hub.thread(f.thread.id);
+    await sessions.deliver(f.hub, thread, thread.sessions[0], { coordinated: true });
+  });
+  assert.deepEqual(f.machine.ids, [run.submit_id, run.submit_id]);
+  assert.deepEqual(f.machine.text, [submitted, submitted]);
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].state, 'running');
+  for (const cli of Object.keys(WRITERS)) assert.deepEqual(shown(cli, transcript, current), [], cli);
+  await eventFor(f, 'turn-ended', run.submit_id);
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished');
+  for (const cli of Object.keys(WRITERS)) assert.deepEqual(shown(cli, transcript, current), ['assistant:Run reply'], cli);
+});
+
+async function activeRun(f) {
+  await sendDue(f);
+  const current = await awaitRun(f.hub, f.thread.id, d => schedule.unsettledRun(d)?.state === 'running');
+  return schedule.unsettledRun(current);
+}
+
+function quietRun(f, run) {
+  return require('../app/project-lead-actions.js').dispatch(f.hub, {
+    action: 'schedule-quiet', calling_session: f.leadName, follow_update_submit_id: run.submit_id,
+  }, 'hub');
+}
+
+test('T4 2. actual run text and steps stay private across consumers until non-quiet settlement', { timeout: 10000 }, async t => {
+  const reply = 'Scheduled privacy sentinel';
+  const tool = 'scheduled-private-tool';
+  const consumers = [
+    ['chatWithSnapshot', true, ({ chat }) => chat],
+    ['compact projectChat', true, ({ chat }) => projectChat(chat, { mode: 'latest', pending: [], pendingAt: [] })],
+    ['threadHistory', true, ({ f, current }) => threadHistory(f.hub, current)],
+    ['sessions publicSession', false, ({ current }) => sessions.publicSession(current.sessions[0])],
+    ['agents activity', false, ({ current }) => activity(current.sessions[0])],
+    ['assistant-notices derive', false, ({ f, prior, current }) => {
+      const record = structuredClone(current);
+      deriveNotices(prior, record, true, f.clock.now);
+      return record._assistant_notices;
+    }],
+    ['project-follow deriveSourceFacts', false, ({ f, prior, current }) => {
+      const record = structuredClone(current);
+      projectFollow.deriveSourceFacts(prior, record, f.clock.now);
+      return record._project_follow_journal;
+    }],
+    ['handoff buildHandoffFile', false, ({ current }) => buildHandoffFile(current, {})],
+  ];
+  for (const quiet of [true, false]) await t.test(quiet ? 'quiet' : 'non-quiet', async t => {
+    const f = await deliveryFixture(t, { toolSteps: 'show' });
+    const prior = await f.hub.thread(f.thread.id);
+    const run = await activeRun(f);
+    const input = f.machine.text[0];
+    const transcript = [[input, [reply, { tool: 'Bash', input: { command: tool } }]]];
+    f.machine.transcript = write('codex', transcript);
+    await eventFor(f, 'step', run.submit_id, {
+      phase: 'start', step: { id: 'run-step', kind: 'shell', label: tool, started_at: new Date(f.clock.now).toISOString() },
+    });
+    async function check(state, visible) {
+      const current = await f.hub.thread(f.thread.id);
+      assert.equal(current.sessions[0].steps.find(step => step.id === 'run-step')?.internal, true);
+      const { result: chat } = await chatWithSnapshot(f.hub, current.id);
+      for (const [name, showsReplies, consume] of consumers) {
+        const output = JSON.stringify(await consume({ f, prior, current, chat }) ?? null);
+        const where = `${state} / ${name}`;
+        assert.equal(output.includes(reply), visible && showsReplies, `${where}: ${output.slice(0, 600)}`);
+        assert.ok(!output.includes('[wc:follow-update') && !output.includes('[wc:follow-through]'), where);
+        if (!visible || !showsReplies) assert.ok(!output.includes(tool), where);
+      }
+      assert.equal(chat.items.some(item => item.type === 'tool'), visible, state);
+      for (const cli of Object.keys(WRITERS)) {
+        const items = shown(cli, transcript, current);
+        assert.deepEqual(visible ? items.filter(item => !item.startsWith('tool:')) : items, visible ? [`assistant:${reply}`] : [], `${state} / ${cli}`);
+      }
+    }
+    await check('running', false);
+    if (quiet) await quietRun(f, run);
+    await eventFor(f, 'turn-ended', run.submit_id);
+    const settled = (await f.hub.thread(f.thread.id))._project_schedule_runs[run.run_id];
+    assert.equal(settled.outcome, 'finished');
+    assert.equal(Boolean(settled.quiet), quiet);
+    await check(quiet ? 'settled quiet' : 'settled non-quiet', !quiet);
+  });
+});
+
+test('4. usage-limit recovery submits Continue and publishes only an interrupted non-quiet run’s reply', { timeout: 15000 }, async t => {
+  const followThrough = require('../app/follow-through.js');
+  const cases = [
+    ['expired at event', 'run'],
+    ['periodic limit release', 'run'],
+    ['queue retry', 'run'],
+    ['delivery at expiry', 'run'],
+    ['expired at event', 'quiet'],
+    ['expired at event', 'ordinary update'],
+  ];
+  for (const [path, source] of cases) await t.test(`${path} / ${source}`, async t => {
+    const f = await deliveryFixture(t);
+    let run;
+    if (source === 'ordinary update') {
+      const ordinary = await makeProjectLeadThread(f.hub);
+      await f.hub.withCoordinatedThread(f.thread.id, async () => {
+        const thread = await f.hub.thread(f.thread.id);
+        delete thread._project_schedules;
+        thread._project_follows = ordinary._project_follows;
+        thread._project_follow_pending = ordinary._project_follow_pending;
+        await saveFixture(f.hub, thread);
+      });
+      followDelivery.schedule(f.hub, f.thread.id);
+      await awaitRun(f.hub, f.thread.id, d => d.sessions[0]._follow_update_turn?.state === 'active');
+    } else {
+      run = await activeRun(f);
+      if (source === 'quiet') await quietRun(f, run);
+    }
+    const first = f.machine.text[0];
+    const submitId = f.machine.ids[0];
+    const beforeContinuation = [];
+    const continuation = followThrough.continuation;
+    t.mock.method(followThrough, 'continuation', (thread, target, entry) => {
+      if (entry.text === 'Continue.') {
+        const id = target._follow_update_turn?.schedule_run_id;
+        const runAtEnqueue = thread._project_schedule_runs?.[id];
+        beforeContinuation.push([id, runAtEnqueue?.state, runAtEnqueue?.outcome]);
+      }
+      return continuation(thread, target, entry);
+    });
+
+    const held = path !== 'expired at event';
+    const limit = Date.now() + (held ? 60_000 : -60_000);
+    const structured = ['queue retry', 'delivery at expiry'].includes(path);
+    await eventFor(f, 'turn-ended', submitId, {
+      reading: { account: 'acct-1', quota_bucket: 'ordinary', at: new Date().toISOString(), limited_until: new Date(limit).toISOString() },
+      ...(structured ? { structured_stop: true, owns_turn: true, quota_interrupted: true,
+        guarded: true, generation: 'run-limit', delivery_id: 'run-limit-done', turn_end_seq: 1, pane_generation: 7 } : {}),
+    });
+    const current = await f.hub.thread(f.thread.id);
+    if (run) assert.equal(current._project_schedule_runs[run.run_id].outcome, 'interrupted');
+    assert.equal(current.sessions[0]._follow_update_turn.state, 'ended');
+    if (held) {
+      assert.deepEqual(beforeContinuation, []);
+      assert.equal(current.sessions[0].limited_until, new Date(limit).toISOString());
+      f.clock.now = limit + 1;
+      const clock = t.mock.method(Date, 'now', () => f.clock.now);
+      try {
+        if (path === 'periodic limit release') await sessions.releaseLimits(f.hub);
+        if (path === 'queue retry') await sessions.retryQueues(f.hub);
+        if (path === 'delivery at expiry') {
+          await f.hub.withCoordinatedThread(f.thread.id, async () => {
+            const thread = await f.hub.thread(f.thread.id);
+            await sessions.deliver(f.hub, thread, thread.sessions[0], { coordinated: true });
+          });
+        }
+      } finally {
+        clock.mock.restore();
+      }
+    } else {
+      await f.hub.withCoordinatedThread(f.thread.id, async () => {
+        const thread = await f.hub.thread(f.thread.id);
+        await sessions.deliver(f.hub, thread, thread.sessions[0], { coordinated: true });
+      });
+    }
+    assert.deepEqual(beforeContinuation, [run ? [run.run_id, 'settled', 'interrupted'] : [undefined, undefined, undefined]]);
+    assert.equal(f.machine.text.length, 2);
+    assert.match(f.machine.text[1], /^Continue\./);
+    f.machine.transcript = write('codex', [[first, ['Interrupted report']], [f.machine.text[1], ['Continued report']]]);
+    const { result } = await chatWithSnapshot(f.hub, f.thread.id);
+    assert.deepEqual(result.items.filter(i => i.type === 'assistant').map(i => i.text), source === 'run' ? ['Interrupted report', 'Continued report'] : []);
+    assert.ok(!result.items.some(i => i.type === 'human'));
+  });
+});
+
+test('account-switch context after an interrupted run keeps its existing reply visibility', { timeout: 10000 }, async t => {
+  const f = await deliveryFixture(t);
+  const run = await activeRun(f);
+  const limitedUntil = new Date(Date.now() + 60_000).toISOString();
+  await eventFor(f, 'limit-hit', run.submit_id, { limited_until: limitedUntil });
+  await f.hub.withCoordinatedThread(f.thread.id, async () => {
+    const thread = await f.hub.thread(f.thread.id);
+    assert.equal(thread._project_schedule_runs[run.run_id].outcome, 'interrupted');
+    const lead = thread.sessions[0];
+    // Start at the handoff to an admitted destination account. Exercise the real ready event and delivery.
+    lead.switching = { id: 'switch', from: lead.account, to: 'acct-2' };
+    lead.account = 'acct-2';
+    delete lead.limited_until;
+    await saveFixture(f.hub, thread);
+  });
+  await eventFor(f, 'ready', run.submit_id, { switch_id: 'switch', account: 'acct-2', pane_generation: 8 });
+  await f.hub.withCoordinatedThread(f.thread.id, async () => {
+    const thread = await f.hub.thread(f.thread.id);
+    await sessions.deliver(f.hub, thread, thread.sessions[0], { coordinated: true });
+  });
+  assert.match(f.machine.text[1], /^\[wc:context switch\]/);
+  f.machine.transcript = write('codex', [[f.machine.text[0], ['Partial run']], [f.machine.text[1], ['Report after switch']]]);
+  const { result } = await chatWithSnapshot(f.hub, f.thread.id);
+  assert.deepEqual(result.items.filter(i => i.type === 'assistant').map(i => i.text), ['Partial run', 'Report after switch']);
+  assert.ok(!result.items.some(i => i.type === 'human'));
 });

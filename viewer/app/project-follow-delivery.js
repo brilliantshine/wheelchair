@@ -2,7 +2,8 @@
 
 const crypto = require('node:crypto');
 const { currentLiveLead } = require('./lead-recipient.js');
-const { followUpdateHash } = require('../../connectors/hub-common');
+const { followUpdateHash, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
+const publication = require('./follow-through-publication.js');
 const projectSchedule = require('./project-schedule.js');
 
 const SOURCE = 'follow_update';
@@ -695,7 +696,8 @@ async function reserveForDelivery(hub, thread, target, next) {
     const run = projectSchedule.reserveInPlace(thread, { submitId, session: target.name, nowMs: now });
     if (run) {
       next.submit_id = submitId; next.schedule_run_id = run.run_id;
-      const submitted = formatScheduleText(run, thread);
+      const submitted = publication.appendTrailer(thread, formatScheduleText(run, thread), { show: 'private', ref: run.run_id });
+      run.publication_hash = followHash(splitFollowTrailer(submitted).trailer);
       recordTrustedPublication(thread, submitId, submitted);
       follow.authorizeFollowWrite(thread);
       return { ok: true, submitted, follow_update_delegated: true, delegated_targets: [], schedule_run_id: run.run_id };
