@@ -1,6 +1,6 @@
 ---
 slug: manual-enter-delivery
-status: implementing
+status: verifying
 created: 2026-12-14
 ---
 
@@ -396,6 +396,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-14 — Decision 15 implemented by sub-lead (`connectors/contract.js`, `connectors/README.md`, `connectors/agy/machine.js`, `machine/service.js`, `machine/lib/message-start.js`, `machine/lib/lead-input.js`, tests in `connector-s4-observe.test.js` and `service-own-paste.test.js`; 23/23 green).
 - 2026-12-14 — Integration items completed by sub-lead: (1) passed fast `serviceOptions` to `confirmed Archive orders successor initialization` in `machine/test/service.test.js` (4/4 pass); (2) removed temporary `pasteSettleMs === 0` fallback in `ownPasteTimings` (`machine/lib/lead-input.js`; 69/69 lead-input/lead-terminal pass); (3) registered `own-paste.js` and new machine test files in `test-support/test-map.json`; (4) removed merged worktrees `w4`, `w5`, `w6` (`w2`/T3 deferred due to earlier refused checkpoint).
 - 2026-12-14 — T7 (S8 docs) completed by sub-lead: updated `machine/AGENTS.md` (`lib/own-paste.js`), `docs/guide/{README,threads,agents-and-models,assistant-and-project-lead}.md`, and ran a `difflib` `Source:` line remap from merge-base across all `docs/guide/*.md` (49 references remapped across 7 guide files).
+- 2026-12-14 — Sub-lead resumed (`wc-5efe65d64dfe-sub-lead-4`): cleaned up merged T3 worktree `w2`; fixed Codex ellipsis test payload (`6a2a7d710`) and busy watchdog disk-write race with `app-quiet.test.js` (`f1384f31a`, `8a53d75b2`); registered remaining new tests in `test-support/test-map.json` (`862444802`). Ran S9 live delivery check on hearth, which caught and drove fixes for 4 real-world CLI/concurrency behaviors: Codex scrolled-composer `↑`/`↓` arrows (`c61ad2a27`), Antigravity scrolled-composer `↑ N more lines` (`97b32c671`), Kimi `[paste #N ...]` chips (`5c9fe6b25`, `e4833f68c`), and `pendingAcquires` in `terminal-typing.js` so browser takeover during `pasteLanded` withholds Enter immediately (`07b025609`). Final live S9 run passed 32/32 exercised cases across Codex (lead/sub-lead/worker), Antigravity (lead/worker), and Kimi (lead) with 0 alerts and 0 manual keys (except the 1 scripted takeover Enter in case f), settling Check Once Built rows 2 and 3; `claude` CLI not signed in on hearth (reported under Not exercised). Wrote `COMPLETION.md` and advancing to `status: verifying`.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
