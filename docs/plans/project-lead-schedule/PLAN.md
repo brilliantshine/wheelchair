@@ -457,6 +457,20 @@ a round's reports for a reopened plan.
 | mechanics | minor | K5: cancel followed by Resume chat has two outcomes. | upheld | Fixed: S4 |
 | mechanics | minor | K6: only two actions explain that Collin stopped the thread. | upheld | Fixed: S4 |
 
+### Round 7 — 2026-12-15
+
+**Lanes:** pending.
+
+**Input:** `8422a2fd6`. **State:** reserved.
+
+**Changed since Round 6** (`git diff 995dcc338 8422a2fd6 -- docs/plans/project-lead-schedule/PLAN.md`):
+
+- D21: a run can no longer open new threads. Removed from Behavior in brief, S1, S2 message, S4, S5, S6, S7, S8 and S10; S9 says what the lead tells Collin.
+- S4: every action on a stopped thread returns the S5 409; `schedule-quiet` is refused after opening a saved idea or creating a handoff; Resume chat on a cancelled unclear run gives `unconfirmed`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
@@ -493,4 +507,4 @@ anything a future session needs that fits nowhere above.
 
 - 2026-12-15 — Pending review check-in after Round 3 (three rounds without a clean one): ask Collin whether to keep reviewing. Card: 57ce10a6-d41d-4238-8aaf-ec3221506b81. Answered: keep going (D20).
 - 2026-12-15 — Pending split offer after Round 6: starting new threads from a schedule (S5 New thread, D12) drew upheld blocking or major findings in Rounds 4, 5 and 6, and nothing else did in Round 6. Card: e9f41994-70a9-4e68-8f42-50931fe9c6b1.
-- 2026-12-15 — Outstanding split handoff (D21, card e9f41994-70a9-4e68-8f42-50931fe9c6b1). Stub card: not yet posted. Exact stub: `{"title": "Let schedules open new threads", "summary": "Split from \"Schedule work for the project lead\" (plan project-lead-schedule, docs/plans/project-lead-schedule/PLAN.md on branch wc/f26576802262). That thread lets Collin schedule one-off and repeating project-lead work that reports in project chat or drives threads he names. This part adds schedules that open a new thread, such as \"every Monday, start a dependency check\". Collin already chose two things: a schedule may open new threads when it says so, and if he gave a finish, the project lead drives each new thread to it; with no finish, the thread starts and waits for him. Cancelling a schedule also stops the project lead driving threads it opened. The hard part is what happens when the app restarts or the launch fails while a thread is being opened: never two threads, never a lost request, and chat says so if it was cut off. Start from the parent plan's decisions D2, D12 and D13, the New thread part of its Spec as of the Round 6 fixes, and its Review Rounds 1 to 6 for what was found and how it was answered. Wait for the parent to merge.", "depends_on_parent": true, "commits": [], "group": "Assistant & project leads"}`
+- 2026-12-15 — Split handoff (D21, card e9f41994-70a9-4e68-8f42-50931fe9c6b1). Stub card: 33603692-1b82-4602-8edf-73a47a09fdfe; handoff complete. Exact stub: `{"title": "Let schedules open new threads", "summary": "Split from \"Schedule work for the project lead\" (plan project-lead-schedule, docs/plans/project-lead-schedule/PLAN.md on branch wc/f26576802262). That thread lets Collin schedule one-off and repeating project-lead work that reports in project chat or drives threads he names. This part adds schedules that open a new thread, such as \"every Monday, start a dependency check\". Collin already chose two things: a schedule may open new threads when it says so, and if he gave a finish, the project lead drives each new thread to it; with no finish, the thread starts and waits for him. Cancelling a schedule also stops the project lead driving threads it opened. The hard part is what happens when the app restarts or the launch fails while a thread is being opened: never two threads, never a lost request, and chat says so if it was cut off. Start from the parent plan's decisions D2, D12 and D13, the New thread part of its Spec as of the Round 6 fixes, and its Review Rounds 1 to 6 for what was found and how it was answered. Wait for the parent to merge.", "depends_on_parent": true, "commits": [], "group": "Assistant & project leads"}`
