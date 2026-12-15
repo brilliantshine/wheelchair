@@ -2613,8 +2613,11 @@ test('protocol negotiation: start and pending/waiting start record follow_update
       status: 'pending',
       retry_count: 0,
     };
+    require('../app/project-follow.js').authorizeFollowWrite(doc);
     await hub.save(doc);
   });
+
+  assert.equal((await savedLead(c, id))._project_follow_pending[`${src.id}:1:f1`].status, 'pending');
 
   let startProto = 2;
   const origCall = hub.call.bind(hub);
@@ -2638,6 +2641,9 @@ test('protocol negotiation: start and pending/waiting start record follow_update
   let lead = leadsOf(saved).at(-1);
   assert.equal(lead.follow_update_protocol, 2);
   assert.equal(await followDelivery.deliveryStatus(hub, saved), null);
+  // The rest checks only what each start records; with no update waiting, nothing else writes this thread.
+  await projectDelegation.stopFromUi(hub, id, src.id);
+  assert.deepEqual(Object.values((await savedLead(c, id))._project_follow_pending || {}).filter((e) => e.status === 'pending'), []);
 
   // 2. Real normal start path with follow_update_protocol: 1
   kill(c, lead.name);

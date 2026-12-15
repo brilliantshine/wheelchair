@@ -25,7 +25,7 @@ test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreEr
 
 async function settings(value) {
   const res = await api(ctx, '/settings/preferences', { method: 'PUT', body: value });
-  expect([200, 202]).toContain(res.status);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
 }
 const make = (project, title) => ctx.make({ cli: 'claude', project, title });
 const statusOf = async (threadId) => (await api(ctx, '/project-lead?thread=' + threadId)).body;
@@ -33,7 +33,7 @@ const assistantId = async () => (await api(ctx, '/assistant')).body.thread;
 const records = async () => (await api(ctx, '/threads?view=list')).body.threads.filter((t) => t.project_lead);
 async function leadFor(project, machine = 'hub') {
   const res = await api(ctx, '/project-leads', { method: 'POST', body: { machine, path: project } });
-  expect([200, 202]).toContain(res.status);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
   return res.body.thread;
 }
 async function startLiveLead(leadId) {
