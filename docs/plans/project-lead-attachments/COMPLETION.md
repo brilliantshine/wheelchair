@@ -74,6 +74,7 @@ verified-by:
 | Stable handoff key, paired rate limit and atomic target queue/receipt survive uncertain writes and replacement | this run | `viewer/app/project-lead-handoffs.js:207`, `viewer/app/project-lead-handoffs.js:299`, `viewer/app/project-lead-handoffs.js:513` | T4 reservation, archive/reopen, source-save loss and exact replay fixtures |
 | Handoff history reports pending work, immutable payload and accepted receipts | this run | `viewer/app/project-lead-handoffs.js:99`, `viewer/app/wc.js:156` | T4 replacement and history, T8 CLI |
 | Receiving thread renders attributed text and independently readable links from its own files | this run | `viewer/app/project-lead-handoffs.js:497`, `viewer/app/chat-sent.js:122`, `viewer/pages/thread.js:2925` | T11 HTTP/browser and T1 custody after source loss |
+| Pi rows match the verified direct Send or handoff after Pi's editor changes whitespace | this run | `connectors/pi/hub.js:11`, `connectors/pi/hub.js:113`, `viewer/app/chat.js:150`, `viewer/app/chat-sent.js:218` | T24 installed-editor route and unit tests |
 | Role reference, guide, index and ownership routing are synchronized | this run | `protocol/app/project-lead.md:87`, `docs/guide/assistant-and-project-lead.md:81`, `docs/guide/README.md:89` | T8/T10 guide and protocol checks |
 
 ## Deviations from plan
@@ -327,3 +328,31 @@ The comparison authority refused the T22 capture checkpoint on two identical cal
 The two independent verifiers checked `71d43b9424e0531c18ab21245a4669521693dec0`. C1, all three Spec commands, the earlier full-run browser failures and the checked-in provider tests passed. The GPT verifier additionally exercised actual Hub routes with the installed Pi editor between paste and native JSONL. When Pi trims leading whitespace or expands tabs, the exact matching guard rejects the transformed native row. The raw row can duplicate human text, expose the machine-local path or treat a literal prefix as a transcript control. An independent rerun on the feature branch reproduced both direct Send and ordinary-target handoff failures on full and compact reads.
 
 The second remediation did not close the delivered transcript gap. [Remediation 8](REMEDIATION-8.md) records the evidence and the required lead decision. The first full run remains the failed run recorded in Remediation 5, and the next full run is pending.
+
+### Revised plan · Pi editor delivery (T24)
+
+Collin chose **Revise the plan** on card `8bc7e234-285e-4f48-8470-a6f2f36b3bef`. The Spec now has a Pi attachment delivery section (decision D7), and [T24](reports/T24.md) implements it. This closes the gap that attempt 8 left open.
+
+The hub still saves the exact text it sends. Chat now normalizes that text and Pi's native row the way tmux and Pi's editor do, and binds them only when the row also carries that delivery's own private reference and the existing thread, machine, session and instance checks pass. Duplicate rows get no identity. Publication uses the saved payload's trailer hash, and known references are redacted from the whole public chat response. Old receipts stay readable without an identity.
+
+`viewer/test/helpers/pi-editor.js` runs the editor from the installed Pi (1.5.2 here) and fails as blocked if Pi is missing or unsupported. The machine double writes what that editor submits, in both the direct Send and handoff route tests. The six direct Send and handoff cases run before the fix all failed, with exposed paths, lost replies and a false restart notice. The worker also ran the real Pi in a private tmux server against a local stub, and its native row equalled the helper's output.
+
+The first attempt, `f2849d398`, was sent back because it added Pi name checks to shared chat code. `d00fe0e29` moves them behind the connector contract.
+
+I ran these on the integrated commit `58f7b2e936766240e2d195574eab2af7a147ffc6` (code identical to the merge `0bfb75a2c`), except where the worker branch `d00fe0e29` is named. The code is the same in both.
+
+| Check | Result |
+|---|---|
+| `npm --prefix viewer run test:browser -- test/app-project-lead.spec.js test/app-diagrams-uploads.spec.js test/app-take-back.spec.js` | 62 passed, including C1, exact popup text and both disconnect cases from Remediation 5 |
+| `npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js` | 86 passed in Chromium and Firefox, including the popup focus case from Remediation 5 |
+| C1 alone, `--grep 'C1: legacy paused draft'` | 1 passed |
+| Spec machine command | 31 passed |
+| `npm --prefix viewer test -- test/pi-project-lead-delivery.test.js test/pi-chat-coordinates.test.js` | 18 passed |
+| Spec hub command, on `d00fe0e29` | 202 passed |
+| Pi, connector, chat, tail, sent and publication tests, on `d00fe0e29` | 187 passed |
+| Machine Pi and connector tests, on `d00fe0e29` | 73 passed |
+| `bash machine/test/run.sh machine/test/name-guard.test.js`, on `d00fe0e29` | Reports only `viewer/pages/settings.js:2801` and `:2803`, as on the comparison commit |
+
+The T22 comparison checkpoint is still held and its source worktree is kept. The full run is still pending. The only completed one is the failed run in Remediation 5.
+
+Residual risk: Pi reads a message that starts with `/` or `!` as a command, with or without attachments. That is Pi's own behavior and predates this change.
