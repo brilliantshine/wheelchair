@@ -2966,6 +2966,7 @@ async function recordDelivery(hub, thread, target, next, {
   if (target.role === 'lead') {
     noteVisibility(target, submittedAt);
     if (['user', 'card'].includes(next.source)) require('./project-follow-delivery.js').clearTurnAuthority(target);
+    else require('./project-follow-delivery.js').markPlacingTurn(target, next);
   }
   thread.sent ||= [];
   if (!next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE && next.source !== 'follow_update') {

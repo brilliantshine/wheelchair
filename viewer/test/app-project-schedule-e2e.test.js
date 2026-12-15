@@ -69,7 +69,7 @@ async function makeDue(h, lead, schedule) {
   await h.runWithStoppedHub(async hub => {
     await hub.withCoordinatedThread(lead.threadId, async () => {
       const dest = await hub.thread(lead.threadId);
-      dest._project_schedules[schedule.schedule_id].next_at = new Date(Date.now() - 60000).toISOString();
+      dest._project_schedules[schedule.schedule_id].next_at = new Date(hub.now() - 60000).toISOString();
       require('../app/project-follow').authorizeFollowWrite(dest);
       await hub.save(dest);
     });
@@ -257,5 +257,36 @@ test('6. machine returns after due time and a dropped submit reply settles from 
     const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('Recovered receipt reply.') && r.body; }, { timeoutMs: 20000, label: 'receipt settled' });
     assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
     assert.equal(pastes(h, 'Check the project').length, 1);
+  } finally { await h.close(); }
+});
+
+test('7. a saved idea is placed on the Board after a run ends', { timeout: 120000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const groupResult = await relay(h, lead, { action: 'board-group', op: 'create', name: 'Ideas' });
+    assert.equal(groupResult.status, 200, JSON.stringify(groupResult.body));
+    const group = groupResult.body.group.id;
+    const schedule = await createSchedule(h, lead);
+    await makeDue(h, lead, schedule);
+    const sent = await beginRun(h, lead);
+    await endRun(h, lead, sent, 'Run finished.');
+    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Run finished.'), { timeoutMs: 20000, label: 'run settled' });
+    const saved = await h.api('/threads', { method: 'POST', body: { project: h.worktree, stub: true, message: 'Saved idea', title: 'Idea' } });
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    const id = saved.body.id;
+    const before = await relay(h, lead, { action: 'board' });
+    const unplaced = before.body.items.find(item => item.id === id);
+    assert.ok(unplaced);
+    assert.equal(unplaced.group, null);
+    const placing = await waitFor(() => typed(h, `Saved idea ${id} was saved without a group`), { timeoutMs: 20000, label: 'placing input typed' });
+    appendRollout(lead.rollout, [taskStartedRow('turn-placing'), userMessageRow('turn-placing', placing)]);
+    const placed = await waitFor(async () => {
+      const r = await relay(h, lead, { action: 'board-move', moves: [{ thread: id, group, if_auto: true }] });
+      return r.status === 200 && r;
+    }, { timeoutMs: 20000, label: 'placing move accepted' });
+    assert.equal(placed.body.updated[0].group, group);
+    const after = await relay(h, lead, { action: 'board' });
+    assert.equal(after.body.items.find(item => item.id === id).group, group);
   } finally { await h.close(); }
 });

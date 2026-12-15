@@ -2095,28 +2095,75 @@ test('14. chat changes schedules while update and run turns and their aftermath 
 test('16. Board placement after a run matches an ended follow update and no run', async t => {
   const { hub, pl, src, other } = await scheduleRunFixture(t);
   const boards = require('../app/boards.js');
-  for (const id of [src.id, other.id]) await hub.updateThread(id, doc => { doc.stub = true; });
+  const delivery = require('../app/project-follow-delivery.js');
+  const actions = require('../app/project-lead-actions.js');
+  const leadInput = require('../app/lead-input.js');
   const group = (await boards.createGroup(hub, { machine: 'hub', project: PROJECT, name: 'Topic' })).group;
-  const place = async id => {
-    const calling_session = (await hub.thread(id)).sessions[0].name;
-    let status, payload;
-    const body = Buffer.from(JSON.stringify({ action: 'place', group: group.id, calling_session }));
-    const request = { method: 'POST', url: '/wheelchair/api/machine/board', headers: { 'content-type': 'application/json' }, async *[Symbol.asyncIterator]() { yield body; } };
-    const response = { getHeader() {}, setHeader() {}, writeHead(code) { status = code; }, end(raw) { payload = JSON.parse(raw); } };
-    await require('../app/routes.js').handle(hub, request, response, new URL('http://localhost/wheelchair/api/machine/board'), true);
-    assert.equal(status, 200); return payload;
-  };
-  const normal = await place(src.id);
-  await hub.updateThread(pl, doc => { doc.sessions.at(-1)._follow_update_turn = { submit_id: 'update', state: 'ended' }; });
-  const update = await place(other.id);
-  await boards.moveItems(hub, { machine: 'hub', project: PROJECT, moves: [{ thread: src.id, group: null }] });
-  // Restore an unplaced automatic row, as a new saved idea would have.
-  const boardPath = require('../app/boards.js');
-  await boardPath.setThreadBoard(hub, await hub.thread(src.id), { group: null, group_explicit: false });
-  await hub.updateThread(pl, doc => { doc._project_schedule_runs.run.state = 'settled'; doc.sessions.at(-1)._follow_update_turn = { submit_id: 'submit', state: 'ended', schedule_run_id: 'run' }; projectFollow.authorizeFollowWrite(doc); });
-  const afterRun = await place(src.id);
-  assert.equal(normal.placed, true); assert.equal(normal.group, group.id);
-  assert.deepEqual(update, normal); assert.deepEqual(afterRun, normal);
+  const enqueue = hub.enqueue.bind(hub);
+  hub.enqueue = (thread, name, text, source, first, options) => enqueue(thread, name, text, source, first, { ...options, deliver: false });
+  const third = { ...emptyThread({ machine: 'hub', project: PROJECT }), stub: true, title: 'Third' };
+  await hub.save(third);
+  for (const id of [src.id, other.id]) await hub.updateThread(id, doc => { doc.stub = true; doc.sessions = []; });
+  const call = (action, extras = {}) => actions.dispatch(hub, { action, calling_session: 'wc-scheduled', ...extras }, 'hub');
+  const accept = async () => hub.withCoordinatedThread(pl, async () => {
+    const doc = await hub.thread(pl); const lead = doc.sessions.at(-1); const entry = lead.queue[0];
+    assert.ok(entry);
+    await leadInput.settleAcceptedEntry(hub, doc, lead, entry, { turnState: 'ended', completionApplied: true });
+    await hub.save(doc);
+  });
+  const receipts = [];
+  for (const [id, state] of [[src.id, 'none'], [other.id, 'update'], [third.id, 'run']]) {
+    await hub.updateThread(pl, doc => {
+      const lead = doc.sessions.at(-1);
+      if (state === 'none') delete lead._follow_update_turn;
+      else lead._follow_update_turn = { submit_id: state, state: 'ended', ...(state === 'run' ? { schedule_run_id: 'run' } : {}) };
+      doc._project_schedule_runs.run.state = 'settled'; projectFollow.authorizeFollowWrite(doc);
+    });
+    assert.equal((await boards.getThreadGroup(hub, await hub.thread(id))).group, null);
+    assert.deepEqual(await require('../app/project-lead.js').requestAutoGroup(hub, await hub.thread(id)), { requested: true, mode: 'live' });
+    await accept();
+    const receipt = await call('board-move', { moves: [{ thread: id, group: group.id, if_auto: true }] });
+    assert.equal((await boards.getThreadGroup(hub, await hub.thread(id))).group, group.id);
+    receipts.push({ ...receipt, updated: receipt.updated.map(({ thread_id, ...rest }) => rest) });
+  }
+  assert.deepEqual(receipts[1], receipts[0]); assert.deepEqual(receipts[2], receipts[0]);
+  const fresh = { ...emptyThread({ machine: 'hub', project: PROJECT }), stub: true, title: 'Unplaced' }; await hub.save(fresh);
+  const move = { thread: fresh.id, group: group.id, if_auto: true };
+  const before = await boards.getBoard(hub, { machine: 'hub', project: PROJECT });
+  const leadBefore = await hub.thread(pl); const targetBefore = await hub.thread(src.id);
+  for (const mutate of [
+    doc => { doc.sessions.at(-1).live = false; },
+    doc => { doc.sessions.at(-1).active_completion_hold = { kind: 'follow_update' }; },
+    doc => { doc.sessions.at(-1)._follow_update_detached = [{ source: 'follow_update', submit_id: 'detached' }]; },
+    doc => { doc._project_follow_pending = { pending: { session_name: 'wc-scheduled', status: 'reserved' } }; },
+    doc => { doc._project_follow_pending = { pending: { session_name: 'wc-scheduled', status: 'uncertain' } }; },
+  ]) {
+    const copy = structuredClone(leadBefore); mutate(copy);
+    assert.equal(delivery.followTurnScope(copy, 'wc-scheduled').placing, undefined);
+  }
+  assert.equal(delivery.followTurnScope(leadBefore, 'wc-scheduled', 'old-submit').placing, undefined);
+  for (const [action, extras] of [
+    ['board-move', { moves: [{ thread: fresh.id, group: group.id }] }],
+    ['board-move', { moves: [move, { thread: other.id, group: group.id }] }],
+    ['board-move', { moves: [] }], ['board-group', { op: 'create', name: 'No' }],
+    ['save-idea', { message: 'No' }], ['message', { thread: src.id, text: 'No' }],
+    ['delegate', { thread: src.id }], ['start', {}], ['schedule-create', {}], ['schedule-change', {}], ['schedule-cancel', {}],
+  ]) await assert.rejects(call(action, extras), e => e.status === 403, action);
+  assert.deepEqual(await boards.getBoard(hub, { machine: 'hub', project: PROJECT }), before);
+  const leadAfter = await hub.thread(pl);
+  assert.deepEqual(leadAfter._project_schedules, leadBefore._project_schedules);
+  assert.deepEqual(leadAfter._project_schedule_runs, leadBefore._project_schedule_runs);
+  assert.deepEqual(leadAfter._project_delegations, leadBefore._project_delegations);
+  assert.deepEqual(await hub.thread(src.id), targetBefore);
+  await hub.withCoordinatedThread(pl, async () => { const doc = await hub.thread(pl); await hub.enqueue(doc, 'wc-scheduled', 'Continue.', 'app'); });
+  await accept();
+  await assert.rejects(call('board-move', { moves: [move] }), e => e.status === 403);
+  for (const turn of [{ state: 'active', submit_id: 'next' }, { state: 'active', submit_id: 'next', schedule_run_id: 'next-run' }]) {
+    await hub.updateThread(pl, doc => { doc.sessions.at(-1)._follow_update_turn = turn; });
+    await assert.rejects(call('board-move', { moves: [move] }), e => e.status === 403);
+  }
+  assert.equal((await boards.getThreadGroup(hub, await hub.thread(fresh.id))).group, null);
+  assert.equal(delivery.followTurnScope(await hub.thread(pl), 'wc-scheduled').placing, undefined);
 });
 
 test('schedules read redacts another project’s text', async t => {

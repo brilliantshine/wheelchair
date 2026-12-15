@@ -288,10 +288,10 @@ function hasActiveFollowTurn(session) {
   return Boolean(session.active_turns && Object.values(session.active_turns).some((t) => t?.kind === SOURCE));
 }
 
-function hasFollowTurnFence(thread, session) {
+function hasFollowTurnFence(thread, session, { ignoreEnded = false } = {}) {
   if (!thread?.project_lead || !session || session.role !== 'lead') return false;
   if (hasActiveFollowTurn(session)) return true;
-  if (session._follow_update_turn?.state === 'ended') return true;
+  if (!ignoreEnded && session._follow_update_turn?.state === 'ended') return true;
   if (sessionQueue(thread, session).some((e) => isFollowUpdateEntry(e) && Boolean(e.submit_id))) return true;
   if ((session._follow_update_detached || []).some((e) => isFollowUpdateEntry(e) && Boolean(e.submit_id))) return true;
   if (Object.values(thread._project_follow_pending || {}).some((e) => e && e.session_name === session.name && ['reserved', 'uncertain'].includes(e.status))) return true;
@@ -312,6 +312,10 @@ function followTurnScope(thread, sessionName, submitId = null) {
     return { fenced: false };
   }
   const readOnly = { fenced: true, mode: 'read-only', allowedTargets: new Set() };
+  if (!hasSubmitId && session.live === true && session._follow_update_turn?.state === 'ended'
+      && session._follow_update_turn.placing === true && !hasFollowTurnFence(thread, session, { ignoreEnded: true })) {
+    readOnly.placing = true;
+  }
   if (!hasSubmitId || session.live === false) return readOnly;
 
   const queue = sessionQueue(thread, session);
@@ -375,6 +379,13 @@ function isBoundUpdateSession(thread, sessionName) {
 function clearTurnAuthority(session) {
   if (!session) return;
   delete session._follow_update_turn;
+}
+
+function markPlacingTurn(session, entry) {
+  const turn = session?._follow_update_turn;
+  if (turn?.state !== 'ended') return;
+  if (entry?.auto_group === true) turn.placing = true;
+  else delete turn.placing;
 }
 
 function upgradeRequiredText(source) {
@@ -1382,6 +1393,7 @@ module.exports = {
   deniesAuthority,
   isBoundUpdateSession,
   clearTurnAuthority,
+  markPlacingTurn,
   checkMachineProtocol,
   prepareSubmissionText,
   normalizeEvidence,
