@@ -56,7 +56,7 @@ test('schedule rows show waiting, running, stopped thread and long text without 
   await ctx.patch(source.id,t=>{t.title='T'.repeat(80);});
   await ctx.patch(lead,t=>{const original=t._project_schedules.s1; original.title='Long '.repeat(16); original.threads=[{thread_id:source.id,target_finish:'pr_built',target_finish_label:'Built PR',boundary_note:'Ask before pushing',stopped_at:'2026-01-01T00:00:00Z'}]; original.next_at='2020-01-01T09:00:00Z'; t._project_schedules.s2={...original,schedule_id:'s2',title:'Running item',threads:[]}; t._project_schedule_runs={r:{schedule_id:'s2',state:'running'}};});
   await page.setViewportSize({width:390,height:844}); await openThread(page); await page.locator('#head .schedule-toggle').click();
-  await expect(page.locator('#head .schedule-panel')).toContainText('Waiting to run'); await expect(page.locator('#head .schedule-panel')).toContainText('Running'); await expect(page.locator('#head .schedule-panel')).toContainText('Stopped until you agree again');
+  await expect(page.locator('#head .schedule-panel')).toContainText('Waiting for the project lead to start.'); await expect(page.locator('#head .schedule-panel')).toContainText('Running'); await expect(page.locator('#head .schedule-panel')).toContainText('Stopped until you agree again');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 test.describe('mockup captures',()=>{
