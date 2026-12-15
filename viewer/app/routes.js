@@ -1578,6 +1578,33 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'cancel-handoff') return send(response, 200, await hub.cancelHandoff(id));
+  if (bits[2] === 'project-lead-schedules' && (
+    (request.method === 'GET' && bits.length === 3) ||
+    (request.method === 'PATCH' && bits.length === 4) ||
+    (request.method === 'POST' && bits.length === 5 && bits[4] === 'cancel')
+  )) {
+    const authorize = async (thread) => {
+      if (!thread.project_lead) throw appError(404, 'thread is not a project lead');
+      await projectLead.guard(hub, thread);
+    };
+    const thread = await hub.thread(id);
+    await authorize(thread);
+    const schedules = require('./project-schedule.js');
+    if (request.method === 'GET') return send(response, 200, await schedules.list(hub, id));
+    try {
+      if (request.method === 'PATCH') {
+        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !['revision', 'instruction', 'days', 'date', 'time'].includes(k))) throw appError(400, 'unknown input field');
+        const input = { ...body };
+        if (typeof input.instruction === 'string' && input.instruction !== (thread._project_schedules?.[bits[3]]?.instruction)) input.title = input.instruction.split(/\r?\n/)[0].slice(0, 80);
+        return send(response, 200, await schedules.change(hub, id, bits[3], input, { authorize }));
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'handoffs')) throw appError(400, 'unknown input field');
+      return send(response, 200, await schedules.cancel(hub, id, bits[3], { handoffs: body.handoffs, authorize }));
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      return send(response, 409, { error: error.message, ...(error.schedule ? { schedule: error.schedule } : {}), ...(error.handoffs ? { handoffs: error.handoffs } : {}) });
+    }
+  }
   if (request.method === 'GET' && bits.length === 3 && bits[2] === 'project-lead-follows') {
     const thread = await hub.thread(id);
     if (!thread.project_lead) throw appError(404, 'thread is not a project lead');
