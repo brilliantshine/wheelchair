@@ -513,4 +513,4 @@ Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
 
 - 2026-12-15 — Pending review check-in after Round 3 (three rounds without a clean one): ask Collin whether to keep reviewing. Card: 57ce10a6-d41d-4238-8aaf-ec3221506b81. Answered: keep going (D20).
-- 2026-12-15 — Pending split offer after Round 6: starting new threads from a schedule (S5 New thread, D12) drew upheld blocking or major findings in Rounds 4, 5 and 6, and nothing else did in Round 6. Card: not yet posted.
+- 2026-12-15 — Pending split offer after Round 6: starting new threads from a schedule (S5 New thread, D12) drew upheld blocking or major findings in Rounds 4, 5 and 6, and nothing else did in Round 6. Card: e9f41994-70a9-4e68-8f42-50931fe9c6b1.
