@@ -680,9 +680,31 @@ async function runDelivery(selectedProviders, options = {}) {
         rows.push({ provider: meta.label, role: 'lead', caseId: 'session setup', turnsStarted: 0, keysSent: 0, alerts: 'none', ok: false, detail: err.message });
       }
 
-      // 2. Worker role (started by the live sharedSublead so pollDead never kills the caller)
+      // 2. Worker role (started by a live sub-lead so pollDead never kills the caller)
       let workerName;
       try {
+        if (sharedSublead) {
+          const st = await h.callHub(`/api/threads/${sharedSublead.threadId}`).catch(() => null);
+          const subObj = st?.sessions?.find(s => s.name === sharedSublead.sessionName);
+          if (!subObj || !subObj.live || subObj.status === 'stopped' || subObj.status === 'ended') {
+            sharedSublead = null;
+          }
+        }
+        if (!sharedSublead && leadSessionName) {
+          const startedSub = await h.agent({
+            calling_session: leadSessionName,
+            action: 'start',
+            role: 'sub-lead',
+            tier: 'light',
+            attempt_id: `deliv-sublead-${meta.key}-${++attemptCounter}`,
+            brief: 'Reply with READY and wait for instructions.',
+          });
+          const subName = startedSub.session.name;
+          if (startedSub.session.status === 'waiting') throw new Error(`held by hub: ${startedSub.session.waiting_reason}`);
+          const subMeta = Object.values(PROVIDERS).find(p => p.cli === startedSub.session.cli) || meta;
+          await waitReady(subMeta, leadThreadId, subName, 120000);
+          sharedSublead = { threadId: leadThreadId, sessionName: subName, providerKey: subMeta.key };
+        }
         if (!sharedSublead) throw new Error('no live sub-lead available to start worker');
         const started = await h.agent({
           calling_session: sharedSublead.sessionName,
