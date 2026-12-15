@@ -301,14 +301,33 @@ a round's reports for a reopened plan.
 
 ### Round 1 — 2026-12-15
 
-**Lanes:** pending.
+**Lanes:** Claude / claude-opus-5-5 (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `0b15d5de2`. **State:** reserved.
+**Input:** `0b15d5de2`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | blocking | F1: a run cannot act on a named thread already driven under another active agreement; repeats and twice-a-day schedules hit the same 409. | upheld (S5 409 rows; mockup shows exactly this case) | pending |
+| intent | major | F2: no rule for `next_at` when a schedule is edited while a run is already due; an edit can skip the owed run. | upheld | pending |
+| intent | minor | F3: a cancel asked for in chat does not name affected handoffs first. | upheld | pending |
+| intent | minor | F4: the run line's title is a link in the mockup with no stated destination. | upheld | pending |
+| mechanics | blocking | F5: settlement does not prove the scheduled submit itself was accepted and ended; a restart can mistake the previous turn's end for the run's. | upheld (S2/S4 use session state only) | pending |
+| mechanics | blocking | F6: a proven-unsent retry has no transition for the run, its binding, or a cancel or change received in between. | upheld (`lead-input.js:962-969,1025-1030` clears the entry, not the run) | pending |
+| mechanics | blocking | F7: on the unpinned legacy (Pi) path an ambiguous run can be sent again. | upheld (`sessions.js:2470-2498` pins only follow updates and enrollable leads) | pending |
+| mechanics | blocking | F8: the ten-minute timeout lifts the fence while the machine may still own the input. | upheld | pending |
+| mechanics | blocking | F9: the machine fence does not know scheduled turns, so a `file` or `image` card can be spooled and published after the run. | upheld (`machine/service.js:8108-8118,8162-8169`); permission bypass, always fixed | pending |
+| mechanics | blocking | F10: an older machine forwards a caller-supplied turn proof for the new actions unchanged. | upheld (`machine/service.js:8288` strips it only for `memory-correct`); always fixed | pending |
+| mechanics | major | F11: settling an old one-off run can finish the occurrence Collin rescheduled meanwhile. | upheld | pending |
+| mechanics | major | F12: Stop evidence is lost when another schedule's delegation replaces the stopped record. | upheld (`project-delegation.js:292-326`) | pending |
+| mechanics | major | F13: a restart between creating a thread and recording it leaves a thread with no run and no handoff. | upheld; a plain restart is normal use | pending |
+| mechanics | major | F14: the reused proof refuses valid chat commands on Pi. | upheld (`project-memory-proof.js:21-25` needs a legacy hold) | pending |
+| mechanics | major | F15: the API cannot name every handoff a cancel will stop, or notice one added while the prompt is open. | upheld (D13) | pending |
+| mechanics | major | F16: an interrupted or unconfirmed line keeps its old time, so it may never count as unread. | upheld (`assistant-popup.js:399-426`) | pending |
+| mechanics | minor | F17: the CLI refuses `delegate` without `--finish`. | upheld (`wc.js:222`) | pending |
+| mechanics | minor | F18: a run can declare itself quiet and then start a thread or handoff. | upheld | pending |
+| mechanics | minor | F19: no integrated check of real transcript publication for hidden prompts and quiet replies. | upheld | pending |
 
 ## Prior Work
 
