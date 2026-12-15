@@ -16,5 +16,8 @@ test('archived structured handoff displays its literal body and target link', as
     await expect(bubble.locator('.by-assistant')).toHaveText('From your project lead');
     await expect(page.locator('#chat a.sent-file')).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/files/1-proof.txt`);
     if (process.env.T12_SCREENSHOT) await page.screenshot({ path: process.env.T12_SCREENSHOT });
-  } finally { await ctx.close(); }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await ctx.close();
+  }
 });
