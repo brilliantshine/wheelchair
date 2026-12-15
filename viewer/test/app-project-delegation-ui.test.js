@@ -272,3 +272,55 @@ test('4. cached /chat is invalidated (no 304) after activate, edit, Stop, and re
   assert.equal(rRetire.status, 200);
   assert.equal(rRetire.result.thread.project_lead_delegation, null);
 });
+
+test('5. GET /threads?view=list carries driven_by_project_lead and project_lead_handoffs only while active, without private fields', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const src1 = await seedThread(c, { title: 'Target one' });
+  const src2 = await seedThread(c, { title: 'Target two' });
+  const src3 = await seedThread(c, { title: 'Plain follow' });
+  const pl = await createProjectLead(c);
+  const { hub } = await makeHubFromSetup(c);
+
+  await projectFollow.follow(hub, pl, src1.id, { nowIso: '2026-12-14T05:00:00.000Z' });
+  await projectFollow.follow(hub, pl, src2.id, { nowIso: '2026-12-14T05:01:00.000Z' });
+  await projectFollow.follow(hub, pl, src3.id, { nowIso: '2026-12-14T05:02:00.000Z' });
+
+  // Warm the polling cache before activating delegation.
+  const before = await routeCall(hub, 'GET', '/threads?view=list');
+  assert.equal(before.status, 200);
+  const beforeSrc1 = before.body.threads.find((row) => row.id === src1.id);
+  const beforePl = before.body.threads.find((row) => row.id === pl);
+  assert.equal(Object.hasOwn(beforeSrc1, 'driven_by_project_lead'), false);
+  assert.equal(Object.hasOwn(beforePl, 'project_lead_handoffs'), false);
+
+  const del = await projectDelegation.delegate(hub, pl, src1.id, {
+    target_finish: 'pr_built',
+    boundary_note: 'Ask before pushing',
+    nowIso: '2026-12-14T05:03:00.000Z',
+  });
+  assert.equal(del.ok, true);
+
+  const active = await routeCall(hub, 'GET', '/threads?view=list');
+  assert.equal(active.status, 200);
+  const activeSrc1 = active.body.threads.find((row) => row.id === src1.id);
+  const activeSrc2 = active.body.threads.find((row) => row.id === src2.id);
+  const activePl = active.body.threads.find((row) => row.id === pl);
+  assert.equal(activeSrc1.driven_by_project_lead, true);
+  assert.equal(Object.hasOwn(activeSrc2, 'driven_by_project_lead'), false);
+  assert.deepEqual(activePl.project_lead_handoffs, { driving: 1, following: 3 });
+
+  const serialized = JSON.stringify(active.body.threads);
+  assert.equal(serialized.includes('"_project_'), false);
+  assert.equal(serialized.includes(del.delegation.delegation_id), false);
+  assert.equal(serialized.includes('Built PR'), false);
+  assert.equal(serialized.includes('Ask before pushing'), false);
+
+  await projectDelegation.stopFromUi(hub, pl, src1.id);
+  const afterStop = await routeCall(hub, 'GET', '/threads?view=list');
+  assert.equal(afterStop.status, 200);
+  const stoppedSrc1 = afterStop.body.threads.find((row) => row.id === src1.id);
+  const stoppedPl = afterStop.body.threads.find((row) => row.id === pl);
+  assert.equal(Object.hasOwn(stoppedSrc1, 'driven_by_project_lead'), false);
+  assert.equal(Object.hasOwn(stoppedPl, 'project_lead_handoffs'), false);
+});

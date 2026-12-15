@@ -1032,3 +1032,167 @@ test('full-page project-lead chat renders delegation_finished notice with summar
   await expect(notice).toContainText('Opened PR #42 and verified all checks pass.');
   await expect(notice.locator('a')).toHaveAttribute('href', `/wheelchair/app/thread?id=${encodeURIComponent(target.id)}`);
 });
+
+test.describe('remediation 1 handoff UI regressions', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  test('full-page Followed threads Stop discards stale in-flight GET and sends a fresh GET', async ({ page }) => {
+    const t1 = await make('/tmp/work/wheelchair', 'Fix mobile header wrapping');
+    const t2 = await make('/tmp/work/wheelchair', 'Refactor webhook retry backoff');
+    await settings({ project_leads: 'on' });
+    const leadId = await leadFor('/tmp/work/wheelchair');
+
+    const activeDelegation = {
+      delegation_id: 'del-full-race-1',
+      status: 'active',
+      target_finish: 'pr_built',
+      target_finish_label: 'Built PR',
+      boundary_note: 'Ask before pushing',
+      activated_at: '2026-12-14T01:00:00.000Z',
+      origin: 'chat',
+    };
+    let delegated = true;
+    let getCount = 0;
+    let releaseHeldGet = null;
+    const heldGetStarted = new Promise((resolve) => {
+      page._resolveHeldGetStarted = resolve;
+    });
+
+    await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+      getCount += 1;
+      const seq = getCount;
+      const body = JSON.stringify({
+        follows: [
+          { id: t1.id, title: 'Fix mobile header wrapping', delegation: delegated ? activeDelegation : null },
+          { id: t2.id, title: 'Refactor webhook retry backoff', delegation: null },
+        ],
+      });
+      if (seq === 3) {
+        page._resolveHeldGetStarted();
+        await new Promise((resolve) => { releaseHeldGet = resolve; });
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body });
+    });
+    await page.route(`**/api/threads/${leadId}/project-lead-delegation/stop`, async (route) => {
+      delegated = false;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, already_stopped: false, delegation: { status: 'stopped', end_reason: 'user_stop' } }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await thread(page, leadId);
+    await page.locator('.follow-toggle').click();
+    const list = page.locator('.follow-list');
+    await expect(list.locator('.follow-item.delegated')).toHaveCount(1);
+    await expect(list.locator('.follow-refresh')).toBeEnabled();
+
+    // Trigger an ordinary refresh and hold it open while Stop runs.
+    await list.locator('.follow-refresh').click();
+    await heldGetStarted;
+
+    await list.locator('.follow-stop-btn').click();
+    await expect.poll(() => getCount).toBe(4);
+    await expect(list.locator('.follow-item.delegated')).toHaveCount(0);
+    await expect(list.locator('.follow-item.compact')).toHaveCount(2);
+
+    // Release the stale in-flight GET (which still has delegation active).
+    releaseHeldGet();
+    await page.waitForTimeout(100);
+    await expect(list.locator('.follow-item.delegated')).toHaveCount(0);
+    await expect(list.locator('.follow-item.compact')).toHaveCount(2);
+  });
+
+  test('target thread banner shows "Project lead is driving this thread" on phone (390px) and hides "this thread" on desktop (1280px)', async ({ page }) => {
+    const target = await make('/tmp/work/wheelchair', 'Fix mobile header wrapping');
+    await settings({ project_leads: 'on' });
+    const leadId = await leadFor('/tmp/work/wheelchair');
+
+    await page.route(`**/api/threads/${target.id}/chat**`, async (route) => {
+      const { response, json: data } = await fetchUnconditionalChat(route);
+      data.thread.project_lead_delegation = {
+        project_lead_thread_id: leadId,
+        delegation_id: 'del-banner-phone-1',
+        status: 'active',
+        target_finish: 'pr_ready',
+        target_finish_label: 'PR ready',
+        boundary_note: 'Ask before pushing',
+        activated_at: '2026-12-14T01:00:00.000Z',
+        origin: 'chat',
+      };
+      await fulfillChatJson(route, response, data);
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await thread(page, target.id);
+    const bar = page.locator('.delegation-bar');
+    const leadLink = bar.locator('a.delegation-lead');
+    await expect(bar).toBeVisible();
+    await expect(leadLink).toHaveText('Project lead is driving this thread');
+    await expect(leadLink.locator('.delegation-lead-phone')).toBeVisible();
+    await expect(bar.locator('.delegation-stop')).toBeVisible();
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(leadLink.locator('.delegation-lead-phone')).toBeHidden();
+    const visibleText = await leadLink.evaluate((el) => el.innerText.trim());
+    expect(visibleText).toBe('Project lead is driving');
+  });
+
+  test('thread list sidebar shows "Driven by project lead · ..." and "Driving 1 thread · Following N", and clears both after Stop', async ({ page }) => {
+    const t1 = await make('/tmp/work/wheelchair', 'Fix mobile header wrapping');
+    const t2 = await make('/tmp/work/wheelchair', 'Refactor webhook retry backoff');
+    await settings({ project_leads: 'on' });
+    const leadId = await leadFor('/tmp/work/wheelchair');
+
+    let active = true;
+    await page.route('**/api/threads?view=list', async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      for (const row of json.threads || []) {
+        if (row.id === t1.id && active) row.driven_by_project_lead = true;
+        if (row.id === leadId && active) row.project_lead_handoffs = { driving: 1, following: 2 };
+      }
+      await route.fulfill({ response, json });
+    });
+    await page.route(`**/api/threads/${t1.id}/chat**`, async (route) => {
+      const { response, json: data } = await fetchUnconditionalChat(route);
+      data.thread.project_lead_delegation = active ? {
+        project_lead_thread_id: leadId,
+        delegation_id: 'del-sidebar-1',
+        status: 'active',
+        target_finish: 'pr_ready',
+        target_finish_label: 'PR ready',
+        boundary_note: 'Ask before pushing',
+        activated_at: '2026-12-14T01:00:00.000Z',
+        origin: 'chat',
+      } : null;
+      await fulfillChatJson(route, response, data);
+    });
+    await page.route(`**/api/threads/${t1.id}/project-lead-delegation/stop`, async (route) => {
+      active = false;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, already_stopped: false, delegation: { status: 'stopped', end_reason: 'user_stop' } }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await thread(page, t1.id);
+
+    const sidebar = page.locator('#list');
+    const targetRow = sidebar.locator(`li.row[data-id="${t1.id}"]`);
+    const leadRow = sidebar.locator(`li.row[data-id="${leadId}"]`);
+    await expect(targetRow.locator('.sub')).toContainText(/^Driven by project lead · /);
+    await expect(leadRow.locator('.sub')).toHaveText('Driving 1 thread · Following 2');
+
+    // Stop from banner, then reload to get a fresh list poll without waiting on the 3s timer.
+    await page.locator('.delegation-stop').click();
+    await expect(page.locator('.delegation-bar')).toBeHidden();
+    await page.reload();
+    await expect(targetRow.locator('.sub')).not.toContainText('Driven by project lead');
+    await expect(leadRow.locator('.sub')).not.toContainText('Driving 1 thread');
+  });
+});

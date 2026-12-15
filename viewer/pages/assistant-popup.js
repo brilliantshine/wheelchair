@@ -186,26 +186,29 @@
     waitEl.hidden = !text && !showResume;
   }
 
-  async function loadFollows(c) {
-    if (!c || c.kind !== 'lead' || !c.thread || c.followsLoading) return;
+  async function loadFollows(c, force = false) {
+    if (!c || c.kind !== 'lead' || !c.thread || (!force && c.followsLoading)) return;
     const targetThread = c.thread;
+    const seq = ++c.followsSeq;
     c.followsLoading = true;
     c.followsError = '';
     if (c === cur) renderFollows(c);
     try {
       const res = await fetch(threadApi(c) + '/project-lead-follows');
       const out = await res.json().catch(() => ({}));
-      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread || seq !== c.followsSeq) return;
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       c.follows = Array.isArray(out.follows) ? out.follows : [];
       c.followsLoaded = true;
       c.followsError = '';
     } catch (e) {
-      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread || seq !== c.followsSeq) return;
       c.followsError = e.message;
     } finally {
-      c.followsLoading = false;
-      if (!gone && conversations[c.kind] === c && c.thread === targetThread && c === cur) renderFollows(c);
+      if (seq === c.followsSeq) {
+        c.followsLoading = false;
+        if (!gone && conversations[c.kind] === c && c.thread === targetThread && c === cur) renderFollows(c);
+      }
     }
   }
   async function stopFollowDelegation(c, targetThreadId) {
@@ -224,7 +227,7 @@
       if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       delete c.followStopping[targetThreadId];
-      await loadFollows(c);
+      await loadFollows(c, true);
     } catch (e) {
       if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
       delete c.followStopping[targetThreadId];
@@ -1048,7 +1051,7 @@
   }
 
   function makeConversation(kind) {
-    return { uid: ++convSeq, kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false, newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '', follows: [], followsLoaded: false, followsLoading: false, followsError: '', followsOpen: false, followStopping: {}, resumingChat: false };
+    return { uid: ++convSeq, kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false, newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '', follows: [], followsLoaded: false, followsLoading: false, followsError: '', followsOpen: false, followStopping: {}, followsSeq: 0, resumingChat: false };
   }
 
   // `offered` is nav.js's reading: { lead?: { thread, project }, assistant?: { thread } }.
