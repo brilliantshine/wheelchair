@@ -1,0 +1,452 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const { makeTemp } = require('../../test-support/run-dir');
+const { Hub } = require('../app/hub.js');
+const { emptyThread } = require('../app/threads.js');
+const sessions = require('../app/sessions.js');
+const cards = require('../app/cards.js');
+const deliveryStatus = require('../app/delivery-status.js');
+const followDelivery = require('../app/project-follow-delivery.js');
+const projectFollow = require('../app/project-follow.js');
+const schedule = require('../app/project-schedule.js');
+const followThroughPub = require('../app/follow-through-publication.js');
+const { chatWithSnapshot, transcriptItems } = require('../app/chat.js');
+const { conditionalChat, createChatCache, decorateChatResult, serializeChatJson } = require('../app/chat-cache.js');
+const { projectThread } = require('../app/polling.js');
+const { followUpdateHash } = require('../../connectors/hub-common');
+const { startMachine } = require('./helpers/app-machine.js');
+
+async function saveFixture(hub, thread) {
+  projectFollow.authorizeFollowWrite(thread);
+  return hub.save(thread);
+}
+
+async function setupHub(t, { projectLeads = 'on', automaticFollowWrites = false } = {}) {
+  if (!automaticFollowWrites) {
+    t.mock.method(projectFollow, 'afterThreadWrite', () => {});
+    t.mock.method(projectFollow, 'reconcileAll', async () => {});
+  }
+  const stateDir = await makeTemp('follow-delivery-');
+  const machine = await startMachine();
+  await fs.writeFile(path.join(stateDir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
+  }));
+  await fs.writeFile(path.join(stateDir, 'settings.json'), JSON.stringify({
+    project_leads: projectLeads,
+    saved_dirs: [{ machine: 'hub', path: '/tmp/project', name: 'project' }],
+  }));
+  const hub = new Hub({ stateDir });
+  await hub.init();
+  t.after(async () => {
+    await hub.close();
+    await machine.stop();
+  });
+  return { hub, machine, stateDir };
+}
+
+async function makeProjectLeadThread(hub, overrides = {}) {
+  const existingSource = await hub.thread('src-1').catch(() => null);
+  if (!existingSource) {
+    const src = emptyThread({ machine: 'hub', project: '/tmp/project' });
+    src.id = 'src-1';
+    src.title = 'Auth fix';
+    src.cards = [{ id: 'card-1', kind: 'question', text: 'Need decision', answered: false, created_at: '2026-12-13T00:00:01.000Z' }];
+    await hub.save(src);
+  }
+  const base = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  base.project_lead = true;
+  base.title = 'project lead';
+  const leadName = `wc-${base.id}-lead`;
+  const lead = {
+    name: leadName,
+    role: 'lead',
+    cli: 'codex',
+    provider: 'gpt',
+    account: 'acct-1',
+    live: true,
+    status: 'ready',
+    ready: true,
+    turn_ended: true,
+    session_instance: 'inst-1',
+    pane_generation: 7,
+    follow_update_protocol: 1,
+    _lead_input_enrollment: { state: 'committed', id: 'enr-1' },
+    queue: [],
+    created_at: new Date().toISOString(),
+  };
+  base.sessions = [lead];
+  base.queues = { [leadName]: lead.queue };
+  base._project_follows = {
+    'src-1': {
+      thread_id: 'src-1',
+      generation: 1,
+      status: 'active',
+      followed_at: '2026-12-13T00:00:00.000Z',
+      updated_at: '2026-12-13T00:00:00.000Z',
+      baseline_seq: 0,
+      observed_through_seq: 1,
+      recent_facts: [],
+      truncated: false,
+    },
+  };
+  base._project_follow_pending = {
+    'src-1:1:fact-1': {
+      key: 'src-1:1:fact-1',
+      source_thread_id: 'src-1',
+      generation: 1,
+      fact_id: 'fact-1',
+      seq: 1,
+      category: 'decision',
+      at: '2026-12-13T00:00:01.000Z',
+      label: 'Question needs an answer',
+      card_id: 'card-1',
+      card_kind: 'question',
+      status: 'pending',
+      retry_count: 0,
+    },
+  };
+  Object.assign(base, overrides);
+  await hub.save(base);
+  return hub.thread(base.id);
+}
+
+test('1. acceptance moves on and exact turn end settles a one-off', { timeout: 5000 }, async (t) => {
+  const { hub } = await setupHub(t);
+  const now = Date.parse('2026-12-16T10:00:00Z');
+  hub.now = () => now;
+  const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });
+  const lead = thread.sessions[0]; lead.follow_update_protocol = 2;
+  thread._project_schedules = { s: { schedule_id: 's', status: 'active', next_at: '2026-12-16T09:00:00.000Z',
+    title: 'Check', instruction: 'Report', days: null, date: '2026-12-16', time: '09:00', zone: 'UTC', threads: [] } };
+  await saveFixture(hub, thread);
+  let sends = 0, submit;
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return { follow_update_protocol: 2 };
+    if (route.endsWith('/submit')) { sends++; submit = body.id; return { id: body.id, session_instance: 'inst-1', pane_generation: 7, account: 'acct-1', follow_update: { state: 'consumed', turn_ended: false } }; }
+    return {};
+  };
+  await schedule.tick(hub);
+  const deadline = Date.now() + 3000;
+  let current = await hub.thread(thread.id);
+  while (!Object.values(current._project_schedule_runs || {}).some(r => r.state === 'running') && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10)); current = await hub.thread(thread.id);
+  }
+  assert.equal(sends, 1);
+  let run = Object.values(current._project_schedule_runs || {})[0];
+  assert.equal(run.state, 'running'); assert.equal(current._project_schedules.s.next_at, null);
+  await hub.withCoordinatedThread(thread.id, async () => {
+    current = await hub.thread(thread.id);
+    await sessions.event(hub, { type: 'turn-ended', thread_id: thread.id, session: lead.name, submission: { id: submit } }, new Date().toISOString(), { thread: current, deliver: false });
+  });
+  current = await hub.thread(thread.id); run = current._project_schedule_runs[run.run_id];
+  assert.equal(run.outcome, 'finished'); assert.equal(current._project_schedules.s.status, 'finished');
+});
+
+function directSchedule(overrides = {}) {
+  return { schedule_id: 's', status: 'active', next_at: '2026-12-13T09:00:00.000Z',
+    title: 'Check', instruction: 'Report', days: [0, 1, 2, 3, 4, 5, 6], date: '2026-12-13', time: '09:00', zone: 'UTC', threads: [], ...overrides };
+}
+
+test('15. a moved one-off stays active when its run settles', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t);
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'running');
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d._project_schedules.s.next_at = '2026-12-18T09:00:00.000Z'; await saveFixture(f.hub, d); });
+  await eventFor(f, 'turn-ended', run.submit_id);
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedules.s.status, 'active');
+  assert.equal(current._project_schedules.s.next_at, '2026-12-18T09:00:00.000Z'); assert.equal(f.machine.sends, 1);
+});
+
+test('16. missed repeats collapse and lateness begins at five minutes', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t);
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d._project_schedules.s = directSchedule(); await saveFixture(f.hub, d); });
+  f.clock.now = Date.parse('2026-12-16T09:00:00Z');
+  const current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  assert.equal(run.missed, 3); assert.equal(run.late, true); assert.equal(f.machine.sends, 1);
+  const other = { _project_schedules: { s: directSchedule() } };
+  assert.equal(schedule.reserveInPlace(other, { submitId: 'other', session: 'lead', nowMs: Date.parse('2026-12-13T09:04:59Z') }).late, false);
+});
+
+test('18. earliest of two due schedules reserves alone until settlement', () => {
+  const dest = { _project_schedules: { later: directSchedule({ schedule_id: 'later', next_at: '2026-12-14T09:00:00.000Z' }), earlier: directSchedule({ schedule_id: 'earlier' }) } };
+  const nowMs = Date.parse('2026-12-15T09:00:00Z');
+  const first = schedule.reserveInPlace(dest, { submitId: 'one', session: 'lead', nowMs });
+  assert.equal(first.schedule_id, 'earlier');
+  assert.equal(schedule.reserveInPlace(dest, { submitId: 'two', session: 'lead', nowMs }), null);
+  schedule.acceptedInPlace(dest, first.run_id, new Date(nowMs).toISOString());
+  schedule.settleInPlace(dest, first.run_id, 'finished', new Date(nowMs).toISOString());
+  assert.equal(schedule.reserveInPlace(dest, { submitId: 'two', session: 'lead', nowMs }).schedule_id, 'later');
+});
+
+test('20. schedule message includes its marker, request, facts and boundaries', () => {
+  const dest = { _project_schedules: { s: directSchedule({ threads: [{ thread_id: 'target', target_finish: 'done', target_finish_label: 'Done', boundary_note: 'Keep API' }] }) },
+    _project_delegations: { target: { thread_id: 'target', delegation_id: 'handoff-1', status: 'active' } } };
+  const run = schedule.reserveInPlace(dest, { submitId: 'sub', session: 'lead', nowMs: Date.parse('2026-12-16T09:00:00Z') });
+  const text = followDelivery.formatScheduleText(run, dest);
+  assert.match(text, /^\[wc:follow-update sub\]/);
+  for (const value of ['Check', run.due_at, 'late', '3', 'Report', 'target', 'Done', 'Keep API', 'handoff-1']) assert.ok(text.includes(value), value);
+});
+
+async function deliveryFixture(t, { mode = 'consumed', ended = false, legacy = false } = {}) {
+  const { hub, stateDir } = await setupHub(t);
+  const clock = { now: Date.parse('2026-12-16T10:00:00Z') };
+  hub.now = () => clock.now;
+  const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });
+  thread.sessions[0].follow_update_protocol = 2;
+  if (legacy) { thread.sessions[0].cli = 'pi'; thread.sessions[0].provider = 'openrouter'; delete thread.sessions[0]._lead_input_enrollment; }
+  thread._project_schedules = { s: directSchedule({ days: null, date: '2026-12-16', next_at: '2026-12-16T09:00:00.000Z' }) };
+  await saveFixture(hub, thread);
+  const machine = { sends: 0, mode, ended, ids: [], text: [], pending: null };
+  machine.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return { follow_update_protocol: 2 };
+    if (method === 'POST' && route.includes('/submit')) {
+      machine.sends++; machine.ids.push(body.id || body.submit_id); machine.text.push(body.text);
+      if (machine.pending) await machine.pending;
+      return receipt(body.id || body.submit_id);
+    }
+    if (route.includes('/receipts/') || (method === 'GET' && route.includes('/submit/'))) return receipt(decodeURIComponent(route.split('/').pop().split('?')[0]));
+    return {};
+  };
+  function receipt(id) {
+    const base = { id, session_instance: 'inst-1', pane_generation: 7, account: 'acct-1' };
+    if (machine.mode === 'uncertain') return base;
+    return { ...base, disposition: machine.mode === 'no_effect' ? 'unsent' : 'accepted', follow_update: { state: machine.mode, turn_ended: machine.ended } };
+  }
+  hub.call = machine.call;
+  return { hub, stateDir, thread, leadName: thread.sessions[0].name, clock, machine };
+}
+async function awaitRun(hub, threadId, predicate) {
+  const deadline = Date.now() + 3000;
+  let current;
+  do {
+    current = await hub.thread(threadId);
+    if (predicate(current)) return current;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  } while (Date.now() < deadline);
+  assert.fail('deadline waiting for run state');
+}
+async function sendDue(f) {
+  await schedule.tick(f.hub);
+  return awaitRun(f.hub, f.thread.id, d => f.machine.sends > 0 && Object.values(d._project_schedule_runs || {}).length > 0);
+}
+async function eventFor(f, type, submitId, extra = {}) {
+  await f.hub.withCoordinatedThread(f.thread.id, async () => {
+    const current = await f.hub.thread(f.thread.id);
+    await sessions.event(f.hub, { type, thread_id: f.thread.id, session: f.leadName, submission: { id: submitId }, ...extra }, new Date(f.clock.now).toISOString(), { thread: current, deliver: false });
+  });
+}
+
+test('6. the previous turn end does not settle a reserved run', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  let current = await sendDue(f);
+  const run = Object.values(current._project_schedule_runs)[0];
+  await eventFor(f, 'turn-ended', 'previous');
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].state, 'sending');
+  assert.equal(f.machine.sends, 1);
+});
+
+test('7. an already-ended receipt settles with a live or gone session', { timeout: 5000 }, async t => {
+  for (const live of [true, false]) {
+    const f = await deliveryFixture(t, { mode: 'uncertain' });
+    let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+    f.machine.mode = 'consumed'; f.machine.ended = true;
+    if (!live) await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d.sessions[0].live = false; await f.hub.save(d); });
+    await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id });
+    current = await f.hub.thread(f.thread.id);
+    assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished');
+    assert.equal(f.machine.sends, 1);
+  }
+});
+
+test('10. uncertain delivery stays fenced after ten minutes and accepts later exact evidence', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  f.clock.now += 11 * 60000;
+  await schedule.tick(f.hub); current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].state, 'sending');
+  assert.equal(followDelivery.status(f.hub, current).text, 'Scheduled work could not be confirmed. Resume chat to continue.');
+  assert.equal(f.machine.sends, 1);
+  f.machine.mode = 'consumed'; f.machine.ended = true;
+  await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id });
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished');
+});
+
+test('13. a vanished running session is interrupted and never repeated', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t);
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  current = await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'running');
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d.sessions[0].live = false; await f.hub.save(d); });
+  await schedule.tick(f.hub); current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'interrupted'); assert.equal(f.machine.sends, 1);
+});
+
+async function replaceHub(t, f) {
+  await f.hub.close();
+  const hub = new Hub({ stateDir: f.stateDir });
+  hub.now = () => f.clock.now; hub.call = f.machine.call;
+  await hub.init(); t.after(() => hub.close()); f.hub = hub;
+}
+
+test('2. a new hub preserves a sending run without sending twice', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await replaceHub(t, f); await schedule.tick(f.hub);
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].state, 'sending'); assert.equal(f.machine.sends, 1);
+  f.machine.mode = 'consumed'; f.machine.ended = true;
+  await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id });
+  current = await f.hub.thread(f.thread.id); assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished');
+});
+
+test('3. a new hub reconciles a running run without sending twice', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t);
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'running');
+  f.machine.ended = true;
+  await replaceHub(t, f); await schedule.tick(f.hub);
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished'); assert.equal(f.machine.sends, 1);
+});
+
+test('4. a new hub settles a previously ended turn without sending twice', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t);
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'running');
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d.sessions[0]._follow_update_turn.state = 'ended'; await f.hub.save(d); });
+  await replaceHub(t, f); await schedule.tick(f.hub);
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished'); assert.equal(f.machine.sends, 1);
+});
+
+test('5. a new hub leaves a settled run settled without sending twice', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t, { ended: true });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'settled');
+  await replaceHub(t, f); await schedule.tick(f.hub);
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished'); assert.equal(f.machine.sends, 1);
+});
+
+test('8. proven unsent deletes the run and retries current wording', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d._project_schedules.s.instruction = 'New wording'; await saveFixture(f.hub, d); });
+  f.machine.mode = 'no_effect'; await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id });
+  current = await f.hub.thread(f.thread.id); assert.equal(current._project_schedule_runs[run.run_id], undefined);
+  f.machine.mode = 'consumed'; f.machine.ended = true; await schedule.tick(f.hub);
+  await awaitRun(f.hub, f.thread.id, () => f.machine.sends === 2);
+  assert.match(f.machine.text[1], /New wording/); assert.notEqual(f.machine.ids[0], f.machine.ids[1]);
+});
+
+test('9. an unsent run is not retried after cancellation or moving it later', { timeout: 5000 }, async t => {
+  for (const edit of ['cancel', 'move']) {
+    const f = await deliveryFixture(t, { mode: 'uncertain' });
+    let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+    await f.hub.withCoordinatedThread(f.thread.id, async () => {
+      const d = await f.hub.thread(f.thread.id);
+      if (edit === 'cancel') { d._project_schedules.s.status = 'cancelled'; d._project_schedules.s.next_at = null; d._project_schedule_runs[run.run_id].cancelled_at = new Date(f.clock.now).toISOString(); }
+      else d._project_schedules.s.next_at = '2026-12-17T09:00:00.000Z';
+      await saveFixture(f.hub, d);
+    });
+    f.machine.mode = 'no_effect'; await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id });
+    await schedule.tick(f.hub); current = await f.hub.thread(f.thread.id);
+    assert.equal(current._project_schedule_runs[run.run_id], undefined); assert.equal(f.machine.sends, 1);
+  }
+});
+
+test('11. Resume chat releases an unclear run as unconfirmed only once', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await f.hub.withCoordinatedThread(f.thread.id, async () => {
+    const d = await f.hub.thread(f.thread.id); d.sessions[0].live = false;
+    followDelivery.releaseUncertainForReplacement(d, f.leadName, run.submit_id, f.clock.now); await f.hub.save(d);
+  });
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'unconfirmed'); assert.equal(current._project_schedules.s.next_at, null);
+  f.machine.mode = 'consumed'; f.machine.ended = true;
+  await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id }); await schedule.tick(f.hub);
+  current = await f.hub.thread(f.thread.id); assert.equal(current._project_schedule_runs[run.run_id].outcome, 'unconfirmed'); assert.equal(f.machine.sends, 1);
+});
+
+test('12. failed, stopped and limited exact turns interrupt; another submit does not', { timeout: 10000 }, async t => {
+  for (const [type, extra] of [['turn-failed', {}], ['turn-ended', { interrupted: true }], ['limit-hit', { limited_until: '2026-12-16T11:00:00.000Z' }]]) {
+    const f = await deliveryFixture(t);
+    let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+    await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'running');
+    await eventFor(f, type, 'other', extra);
+    current = await f.hub.thread(f.thread.id); assert.equal(current._project_schedule_runs[run.run_id].state, 'running');
+    await eventFor(f, type, run.submit_id, extra);
+    current = await f.hub.thread(f.thread.id); assert.equal(current._project_schedule_runs[run.run_id].outcome, 'interrupted', type);
+    assert.equal(f.machine.sends, 1);
+  }
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await eventFor(f, 'turn-failed', run.submit_id);
+  f.machine.mode = 'consumed'; f.machine.ended = false;
+  await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id });
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'interrupted'); assert.equal(f.machine.sends, 1);
+});
+
+test('14. cancelling while sending takes effect when its accepted turn ends', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain' });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await f.hub.withCoordinatedThread(f.thread.id, async () => { const d = await f.hub.thread(f.thread.id); d._project_schedule_runs[run.run_id].cancelled_at = new Date(f.clock.now).toISOString(); d._project_schedules.s.status = 'cancelled'; await saveFixture(f.hub, d); });
+  f.machine.mode = 'consumed'; await followDelivery.reconcileAttempt(f.hub, f.thread.id, { submitId: run.submit_id });
+  await eventFor(f, 'turn-ended', run.submit_id);
+  current = await f.hub.thread(f.thread.id); assert.equal(current._project_schedule_runs[run.run_id].outcome, 'cancelled'); assert.equal(f.machine.sends, 1);
+});
+
+test('19. a legacy unclear run is pinned instead of resent', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t, { mode: 'uncertain', legacy: true });
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  f.clock.now += 11 * 60000; await schedule.tick(f.hub); await schedule.tick(f.hub);
+  current = await f.hub.thread(f.thread.id); assert.equal(current._project_schedule_runs[run.run_id].state, 'sending'); assert.equal(f.machine.sends, 1);
+});
+
+test('21. overlapping ticks during a send submit only once', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t);
+  let release; f.machine.pending = new Promise(resolve => { release = resolve; }); t.after(() => release());
+  await schedule.tick(f.hub);
+  await awaitRun(f.hub, f.thread.id, () => f.machine.sends === 1);
+  await Promise.all([schedule.tick(f.hub), schedule.tick(f.hub)]);
+  assert.equal(f.machine.sends, 1); release();
+  await awaitRun(f.hub, f.thread.id, d => Object.values(d._project_schedule_runs || {}).some(r => r.state === 'running'));
+});
+
+test('17. queued user input goes first and a due run precedes waiting thread updates', { timeout: 5000 }, async t => {
+  const f = await deliveryFixture(t);
+  const sends = [];
+  f.hub.call = async (machine, route, method, body) => {
+    if (route.endsWith('/submit') && method === 'POST') {
+      sends.push(body.kind || 'user');
+      if (body.kind !== 'follow_update') return { id: body.id, disposition: 'accepted', turn_id: 'user-turn', turn_state: 'active' };
+    }
+    return f.machine.call(machine, route, method, body);
+  };
+  await f.hub.withCoordinatedThread(f.thread.id, async () => {
+    const d = await f.hub.thread(f.thread.id);
+    d._project_follows = { source: { thread_id: 'source', status: 'active', generation: 1 } };
+    d._project_follow_pending = { fact: { key: 'fact', source_thread_id: 'source', generation: 1, status: 'pending', fact_id: 'fact', seq: 1, label: 'Update' } };
+    await sessions.enqueue(f.hub, d, f.leadName, 'Collin first', 'user', false, { save: false, deliver: false });
+    await saveFixture(f.hub, d);
+  });
+  await schedule.tick(f.hub);
+  await sessions.wakeOrdinary(f.hub, f.thread.id, f.leadName);
+  let current = await f.hub.thread(f.thread.id);
+  const userId = current.sessions[0].active_submit_id;
+  await eventFor(f, 'turn-ended', userId);
+  await schedule.tick(f.hub);
+  current = await awaitRun(f.hub, f.thread.id, d => Object.values(d._project_schedule_runs || {}).some(r => r.state === 'running'));
+  assert.deepEqual(sends.slice(0, 2), ['user', 'follow_update']);
+  assert.match(f.machine.text[0], /Scheduled work/);
+  assert.equal(current._project_follow_pending.fact.status, 'pending');
+});

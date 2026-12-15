@@ -811,6 +811,7 @@ test('C3: lost start reply + new Hub before queue transfer adopts exact replacem
           id: 'fu-uncertain',
           source: 'follow_update',
           submit_id: 'sub-fu',
+          schedule_run_id: 'run-fu',
           text: 'update payload',
           at: '2026-01-01T00:00:04.000Z',
           _lead_input: { state: 'possible_dispatch', protocol: 'enrolled', session_instance: 'inst-orig', pane_generation: 1 },
@@ -820,6 +821,9 @@ test('C3: lost start reply + new Hub before queue transfer adopts exact replacem
         { id: 'u-before-id', source: 'user', text: '1 before interruption', at: '2026-01-01T00:00:06.000Z' },
       ],
     }];
+    current._project_schedules = { s: { schedule_id: 's', status: 'active', days: null, next_at: '2026-01-01T00:00:00.000Z' } };
+    current._project_schedule_runs = { 'run-fu': { run_id: 'run-fu', schedule_id: 's', submit_id: 'sub-fu', session: origLeadName, state: 'sending', due_at: '2026-01-01T00:00:00.000Z' } };
+    projectFollow.authorizeFollowWrite(current);
     await hub1.save(current);
   });
 
@@ -858,6 +862,10 @@ test('C3: lost start reply + new Hub before queue transfer adopts exact replacem
   const delivery2 = makeFakeDelivery({
     reconcileAttempt: async () => ({ resolved: true, outcome: 'consumed', turn_ended: true }),
   });
+  delivery2.releaseUncertainForReplacement = (...args) => {
+    delivery2.releaseCalls.push({ threadId: args[0].id, sessionName: args[1], submitId: args[2] });
+    return require('../app/project-follow-delivery.js').releaseUncertainForReplacement(...args);
+  };
   hub2.followDelivery = delivery2;
 
   // Queue new chat AND card answer while NO replacement is live/committed on hub2!
@@ -894,6 +902,8 @@ test('C3: lost start reply + new Hub before queue transfer adopts exact replacem
 
   let finalThread = await hub2.thread(thread.id);
   assert.equal(finalThread._project_follow_recovery, undefined);
+  assert.equal(finalThread._project_schedule_runs['run-fu'].outcome, 'unconfirmed');
+  assert.equal(finalThread._project_schedules.s.next_at, null);
   assert.equal(finalThread.active_lead, expectedReplacementName);
   assert.equal(finalThread.lead_start_error, undefined);
 
