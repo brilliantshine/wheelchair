@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project-lead Followed threads dropdown (Phone)</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e;
+    --line: #2a2f38; --line-2: #3a3f48;
+    --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+    --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+    --accent-text: #7fb4e6; --accent-hi: #a9cdf0; --accent-chip: #1f2b3a; --accent-vis: #5b9dd9;
+    --bad: #c4645f; --bad-text: #e09a96; --bad-bg: #2a1a19;
+    --human: #23303f;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 390px; height: 844px; overflow: hidden; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); }
+  a { color: var(--accent-text); text-decoration: none; }
+  button { font: inherit; cursor: pointer; }
+  .dotmark { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+  .dotmark.blue { background: var(--accent-vis); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-vis) 22%, transparent); }
+
+  /* Dimmed background thread page */
+  .backdrop-page { position: absolute; inset: 0; background: var(--bg); opacity: 0.35; }
+  .wc-asst-shade { position: fixed; inset: 0; background: #0009; }
+
+  /* Phone popup panel (matches assistant-popup.css @media < 900px) */
+  .wc-asst-panel { position: fixed; inset: 12px 8px 8px; display: flex; flex-direction: column;
+    background: var(--bg); border: 1px solid var(--line-2); border-radius: 12px;
+    box-shadow: 0 8px 40px #000a; overflow: hidden; }
+  .wc-asst-head { display: flex; align-items: center; gap: 12px; padding: 13px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  .wc-asst-title { flex: 1; min-width: 0; }
+  .wc-asst-title h1 { font-size: 16px; margin: 0; }
+  .wc-asst-meta { font: 11px var(--mono); color: var(--dim); margin-top: 3px; }
+  .wc-asst-close { font-size: 20px; border: 0; padding: 2px 7px; background: transparent; color: var(--ink-2); }
+
+  .lead-switch { display: flex; gap: 2px; padding: 3px; margin: 10px 16px 0; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 9px; flex-shrink: 0; }
+  .lead-switch button { flex: 1; padding: 7px 6px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--ink-2); font-size: 13px; }
+  .lead-switch button[aria-pressed="true"] { background: var(--panel-2); color: var(--ink); font-weight: 600; }
+
+  .wc-asst-follow-bar { flex-shrink: 0; padding: 10px 16px 0; }
+  .wc-asst-follow-btn { display: inline-flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 13px;
+    background: var(--panel); border: 1px solid var(--accent-line); border-radius: 7px; color: var(--ink); font-weight: 500; }
+  .wc-asst-follow-count { background: var(--accent-chip); color: var(--accent-hi); border: 1px solid var(--accent-line);
+    border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 600; line-height: 18px; }
+  .wc-asst-follow-caret { color: var(--ink-2); }
+
+  /* Open dropdown inside popup */
+  .wc-asst-follow-list { flex-shrink: 0; margin: 8px 16px 0; background: var(--panel); border: 1px solid var(--line-2);
+    border-radius: 9px; overflow: hidden; }
+  .wc-asst-follow-head { padding: 10px 12px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--line); font-weight: 600; font-size: 13px; background: var(--panel-3); }
+  .wc-asst-follow-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--dim); font-weight: 400; }
+  .wc-asst-follow-icon { border: 0; background: transparent; color: var(--dim); padding: 2px 5px; font-size: 15px; line-height: 1; }
+
+  .follow-item { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-bottom: 1px solid var(--line); }
+  .follow-item:last-child { border-bottom: 0; }
+  .follow-item.delegated { background: color-mix(in srgb, var(--accent-soft) 55%, var(--panel));
+    box-shadow: inset 3px 0 0 var(--accent-vis); }
+  .follow-item-link { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; color: inherit; }
+  .follow-item-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .follow-item-title { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge.driving { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600;
+    padding: 1px 6px; border-radius: 999px; background: var(--accent-chip); border: 1px solid var(--accent-line); color: var(--accent-hi); flex: none; }
+  .follow-item-finish { font-size: 11.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .follow-item-finish strong { color: var(--dim); font-weight: 500; }
+  .follow-stop-btn { flex: none; min-height: 30px; padding: 4px 10px; font-size: 12px; font-weight: 600;
+    border-radius: 6px; border: 1px solid var(--line-2); background: var(--bg); color: var(--ink-2); }
+
+  .follow-item.compact { padding: 10px 12px; }
+  .follow-item.compact .follow-item-link { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+  .follow-item.compact .follow-item-title { font-weight: 500; font-size: 13px; color: var(--ink-2); }
+  .follow-only-pill { font-size: 10px; color: var(--dim); border: 1px solid var(--line); padding: 1px 6px; border-radius: 999px; flex: none; }
+  .follow-arrow { color: var(--dim); font-size: 16px; line-height: 1; flex: none; }
+
+  /* Chat below dropdown */
+  .wc-asst-chat { flex: 1; min-height: 0; overflow: hidden; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .wc-asst-human { align-self: flex-end; background: var(--human); padding: 9px 11px; border-radius: 12px 12px 4px 12px;
+    max-width: 85%; font-size: 13px; line-height: 1.45; }
+  .wc-asst-by { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 8px; }
+  .wc-asst-avatar { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--accent-text);
+    border: 1px solid var(--accent-line); background: var(--accent-chip); font-weight: 600; font-size: 11px; }
+  .wc-asst-answer { font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+  .wc-asst-answer p { margin: 0 0 6px; }
+
+  .wc-asst-compose { padding: 10px 12px 12px; border-top: 1px solid var(--line); background: var(--bg); }
+  .wc-asst-box { border: 1px solid var(--line-2); background: var(--panel); border-radius: 10px; padding: 8px 10px;
+    display: flex; align-items: center; gap: 8px; }
+  .wc-asst-input { flex: 1; font-size: 13px; color: var(--dim); }
+  .wc-asst-send { background: var(--accent); color: var(--accent-ink); border: 0; font-weight: 700;
+    border-radius: 7px; padding: 6px 12px; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="backdrop-page"></div>
+  <div class="wc-asst-shade"></div>
+
+  <section class="wc-asst-panel" aria-label="Project lead popup">
+    <div class="wc-asst-head">
+      <div class="wc-asst-title">
+        <h1>Project lead</h1>
+        <div class="wc-asst-meta">wheelchair · mac-mini</div>
+      </div>
+      <button type="button" class="wc-asst-close" aria-label="Close">×</button>
+    </div>
+
+    <div class="lead-switch">
+      <button type="button">Assistant</button>
+      <button type="button" aria-pressed="true">Project lead</button>
+    </div>
+
+    <div class="wc-asst-follow-bar">
+      <button type="button" class="wc-asst-follow-btn" aria-expanded="true">
+        <span>Followed threads</span>
+        <span class="wc-asst-follow-count">4</span>
+        <span class="wc-asst-follow-caret">▴</span>
+      </button>
+    </div>
+
+    <div class="wc-asst-follow-list" role="region" aria-label="Followed threads">
+      <div class="wc-asst-follow-head">
+        <span>Followed threads</span>
+        <span class="wc-asst-follow-meta">
+          <span>2 driving · 4 total</span>
+          <button type="button" class="wc-asst-follow-icon" aria-label="Refresh">↻</button>
+          <button type="button" class="wc-asst-follow-icon" aria-label="Close">×</button>
+        </span>
+      </div>
+
+      <div class="follow-item delegated">
+        <a class="follow-item-link" href="#">
+          <div class="follow-item-top">
+            <span class="follow-item-title">Fix mobile header wrapping</span>
+            <span class="badge driving"><span class="dotmark blue"></span>Driving</span>
+          </div>
+          <div class="follow-item-finish"><strong>Finish:</strong> PR ready · Ask before push</div>
+        </a>
+        <button type="button" class="follow-stop-btn">Stop</button>
+      </div>
+
+      <div class="follow-item delegated">
+        <a class="follow-item-link" href="#">
+          <div class="follow-item-top">
+            <span class="follow-item-title">Audit dark-mode card contrast</span>
+            <span class="badge driving"><span class="dotmark blue"></span>Driving</span>
+          </div>
+          <div class="follow-item-finish"><strong>Finish:</strong> Plan approved</div>
+        </a>
+        <button type="button" class="follow-stop-btn">Stop</button>
+      </div>
+
+      <div class="follow-item compact">
+        <a class="follow-item-link" href="#">
+          <span class="follow-item-title">Refactor webhook retry backoff</span>
+          <span class="follow-only-pill">Following</span>
+        </a>
+        <span class="follow-arrow">›</span>
+      </div>
+
+      <div class="follow-item compact">
+        <a class="follow-item-link" href="#">
+          <span class="follow-item-title">Add keyboard shortcut cheatsheet</span>
+          <span class="follow-only-pill">Following</span>
+        </a>
+        <span class="follow-arrow">›</span>
+      </div>
+    </div>
+
+    <div class="wc-asst-chat">
+      <div class="wc-asst-human">Take "Fix mobile header wrapping" through to a ready PR, and ask me before pushing.</div>
+      <div class="wc-asst-by"><span class="wc-asst-avatar">P</span><span>Project lead</span></div>
+      <div class="wc-asst-answer">
+        <p>On it — I'm driving <strong>Fix mobile header wrapping</strong> through to <strong>PR ready</strong>, and I'll ask you before pushing.</p>
+      </div>
+    </div>
+
+    <div class="wc-asst-compose">
+      <div class="wc-asst-box">
+        <span class="wc-asst-input">Message project lead</span>
+        <button type="button" class="wc-asst-send">Send</button>
+      </div>
+    </div>
+  </section>
+</body>
+</html>

@@ -62,7 +62,7 @@ const defaultAccount = cli => `default-${connectors.manifest(cli).provider}`;
 const { scrubOutput } = require('../connectors/common');
 const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1);
 const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connectors.machine(m.cli)]));
-function machineKeyedTools(session) { const adapter = adapters[session.cli]; return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session)); }
+function machineKeyedTools(session) { const adapter = adapters[session.cli]; return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper && adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session)); }
 const { limitedUntil } = require('./lib/limits');
 const { AsideTurns } = require('./lib/aside-turns');
 const { SignInGeneration } = require('./lib/agy-sign-in');
@@ -461,6 +461,7 @@ function composeRolePrompt(input) {
     parts.push(`Your snapshot is pinned at commit ${input.input_commit}.${members.length ? ` Repositories: ${members.map(([alias, sha]) => `${alias} at ${sha}`).join(', ')}.` : ''}`);
   }
   if (input.prompt_role === 'project-lead') parts.push(`Your project: ${input.project} on ${input.project_machine}, at ${input.project_dir}. Your read-only copy of it is ${input.project_lead_folder}. Your conversation ID is ${input.thread_id}.`);
+  if (input.project_lead_helper === true) parts.push(`Your project is on ${input.project_machine}${input.project_dir ? `, at ${input.project_dir}` : ''}. Your read-only copy of it is ${input.project_lead_folder}.`);
   return parts.join('\n\n');
 }
 // Validates the optional start fields; returns the normalised ones.
@@ -1451,6 +1452,13 @@ class MachineService {
   }
   async createWorktree(input, sessionName) {
     if (planning.isPlanning(input)) return this.createPlanningWorktree(input, sessionName);
+    if (input.project_lead_helper === true) {
+      const id = threadName(input.thread_id);
+      const borrowed = input.multi_repo
+        ? await this.projectLead().runMulti(input.multi_repo, id, false)
+        : await this.projectLead().run(input.project_dir, id, false);
+      return { worktree: borrowed.worktree, branch: null, defaultBranch: null, created_worktree: false };
+    }
     if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName);
     if (input.project_lead === true) return input.multi_repo ? this.projectLead().runMulti(input.multi_repo, threadName(input.thread_id), true) : this.projectLead().run(input.project_dir, threadName(input.thread_id), true);
     if (input.assistant === true) {
@@ -2007,6 +2015,14 @@ class MachineService {
       input.multi_repo ? this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id)) : this.projectLead().folder(path.resolve(input.project_dir), input.thread_id);
       threadName(input.thread_id);
     }
+    if (Object.hasOwn(input, 'project_lead_helper')) {
+      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || input.codex_mode !== 'sandboxed' || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) die('invalid start body');
+      if (input.project_dir !== undefined && (typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid start body');
+      if (input.multi_repo !== undefined) this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id));
+      else if (typeof input.project_dir === 'string') this.projectLead().folder(path.resolve(input.project_dir), threadName(input.thread_id));
+      else die('invalid start body');
+      threadName(input.thread_id);
+    }
     if (input.prompt_role === 'assistant' && (input.role !== 'lead' || input.assistant !== true)) die('invalid start body');
     if (input.assistant === true && Object.hasOwn(input, 'worktree') && (typeof input.worktree !== 'string' || path.resolve(input.worktree) !== path.join(this.stateDir, 'assistant'))) die('invalid start body');
     for (const key of ['role', 'cli', 'thread_id', 'token']) if (!input[key]) die(`missing ${key}`);
@@ -2123,13 +2139,16 @@ class MachineService {
     if (this.cancelledStarts.has(name)) die('session start was cancelled');
     const options = startOptions(input);
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
-    const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && !input.worktree);
+    const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
     const workerWorktree = prepared?.worktree || input.worktree;
     const reserved = input.role === 'worker' && workerWorktree ? path.resolve(workerWorktree) : null;
     if (reserved) this.refuseSharedWorktree(reserved, name);
     let created = null;
     try {
-      const rolePrompt = composeRolePrompt(input.project_lead ? { ...input, project_lead_folder: input.multi_repo ? this.projectLead().multiFolder(input.multi_repo, input.thread_id) : this.projectLead().folder(input.project_dir, input.thread_id) } : input);
+      const projectLeadFolder = (input.project_lead || input.project_lead_helper)
+        ? (input.multi_repo ? this.projectLead().multiFolder(input.multi_repo, input.thread_id) : this.projectLead().folder(input.project_dir, input.thread_id))
+        : undefined;
+      const rolePrompt = composeRolePrompt(projectLeadFolder ? { ...input, project_lead_folder: projectLeadFolder } : input);
       const promptPath = path.join(this.stateDir, 'prompts', `${name}.md`);
       await atomicWrite(promptPath, rolePrompt);
       if (prepared) {
@@ -2167,7 +2186,7 @@ class MachineService {
     const worktree = created.worktree;
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const captureGrant = prepared ? (prepared.comparison_capture_grant ? { grant: prepared.comparison_capture_grant, sources: prepared.comparison_capture_sources } : null) : this.validateCaptureGrant(input, worktree);
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: prepared?.session_instance || crypto.randomUUID(),
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: (input.project_lead === true || input.project_lead_helper === true) ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: prepared?.session_instance || crypto.randomUUID(),
       ...(captureGrant ? { comparison_capture_grant: captureGrant.grant, comparison_capture_sources: captureGrant.sources } : {}),
       quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
       ...(input.dispatch_attempt_id ? { dispatch_attempt_id: input.dispatch_attempt_id } : {}),
@@ -2179,10 +2198,11 @@ class MachineService {
       ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       ...(input.idle_start === true ? { idle_start: true } : {}),
       ...(planning.isPlanning(input) ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
-      branch: input.assistant === true || input.project_lead === true || planning.isPlanning(input) ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
+      branch: input.assistant === true || input.project_lead === true || input.project_lead_helper === true || planning.isPlanning(input) ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true || input.project_lead_helper === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
       ...(created.repos ? { repos: created.repos, primary_worktree: created.primary_worktree, multi_repo: input.multi_repo } : {}),
       ...(input.assistant === true ? { assistant: true } : {}),
       ...(input.project_lead === true ? { project_lead: true, project_dir: input.project_dir, ...(input.multi_repo ? { multi_repo: input.multi_repo } : {}) } : {}),
+      ...(input.project_lead_helper === true ? { project_lead_helper: true, project_machine: input.project_machine, ...(input.project_dir ? { project_dir: input.project_dir } : {}), ...(input.multi_repo ? { multi_repo: input.multi_repo } : {}) } : {}),
       cli_session_id: input.cli_session_id || crypto.randomUUID(), status: 'starting', created_at: new Date().toISOString() };
     if (adapter.recordLaunch) adapter.recordLaunch(session, await this.versionGate(input.cli));
     let windowsTools;
@@ -2255,7 +2275,7 @@ class MachineService {
     if (recovery && this.comparisonLaunchState(session) !== 'started') throw Object.assign(new Error('verifier admission receipt pending'), { status: 503 });
     if (input.project_lead === true) {
       session.project_lead_consultation = true;
-      if (input.prompt_role === 'project-lead') session.follow_update_protocol = 1;
+      if (input.prompt_role === 'project-lead') session.follow_update_protocol = 2;
     }
     const priorSession = this.sessions[name];
     if (priorSession && priorSession.session_instance !== session.session_instance && priorSession.follow_updates) {
@@ -2617,10 +2637,10 @@ class MachineService {
     const workspace = worktree;
     worktree = session.primary_worktree || worktree;
     const { wsl, mount } = this.win?.detected || { wsl: false, mount: '/mnt' };
-    const read = session.assistant || session.project_lead ? { mcp: null, warnings: [], hash: null, dropped: [] } : await readProjectMcp(worktree, { wsl, mount, kernel: !!this.win?.detected?.kernel });
+    const read = session.assistant || session.project_lead || session.project_lead_helper ? { mcp: null, warnings: [], hash: null, dropped: [] } : await readProjectMcp(worktree, { wsl, mount, kernel: !!this.win?.detected?.kernel });
     let { mcp } = read;
     const { warnings } = read;
-    const tools = TOOL_ROLES.has(input.role) && !session.assistant && !session.project_lead;
+    const tools = TOOL_ROLES.has(input.role) && !session.assistant && !session.project_lead && !session.project_lead_helper;
     const codexHome = adapter.sandboxed?.(session) ? (session.account_dir ? adapter.loginEnv(session.account_dir).CODEX_HOME : adapter.usual()) : null;
     const sandbox = tools && codexHome ? { cli: input.cli, codexHome } : undefined;
     const thread = tools && this.threadWorktree({ ...input, multi_repo: session.multi_repo, primary_worktree: session.primary_worktree }, workspace);
@@ -4092,6 +4112,11 @@ class MachineService {
       if (!detached) { try { pane = this.pane(session.name); } catch {} }
       const ev = await adapter.leadInputEvidence(session, { id: rec.id, text: rec.text, boundary: rec.boundary }, pane);
       if (ev?.disposition === 'accepted' || ev?.disposition === 'queued') {
+        if (rec.follow_update_delegated === true) {
+          if (ev.disposition !== 'accepted' || !leadInput.hasFollowInputProof({ transcript_record: ev.transcript_record })) {
+            return { consumed: false, turn_ended: false };
+          }
+        }
         let turnEnded = ev.turn_state === 'ended';
         if (!turnEnded && event && ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
           if (event.turn_id != null && ev.turn_id != null && String(event.turn_id) === String(ev.turn_id)) {
@@ -4158,7 +4183,8 @@ class MachineService {
 
     const normalizeText = value => String(value || '').replace(/\r\n?/g, '\n').trim();
     const proofDigest = textDigest(normalizeText(text));
-    const followUpdate = { session_instance: sessionInstance, pane_generation: paneGeneration, account, textDigest: textDigest(text), proofDigest };
+    const followUpdateDelegated = Boolean(input.follow_update_delegated);
+    const followUpdate = { session_instance: sessionInstance, pane_generation: paneGeneration, account, textDigest: textDigest(text), proofDigest, follow_update_delegated: followUpdateDelegated };
     let followRec = null;
 
     return this.runSubmit(name, text, {
@@ -4166,7 +4192,12 @@ class MachineService {
       followUpdate,
       validateLocked: (session) => {
         if (session.project_lead !== true) throw Object.assign(new Error('follow_update is only supported for project leads'), { status: 403 });
-        if (session.follow_update_protocol !== 1) throw Object.assign(new Error('session does not support follow_update_protocol'), { status: 409 });
+        if (!Number.isInteger(session.follow_update_protocol) || session.follow_update_protocol < 1) {
+          throw Object.assign(new Error('session does not support follow_update_protocol'), { status: 409 });
+        }
+        if (followUpdateDelegated && session.follow_update_protocol < 2) {
+          throw Object.assign(new Error('session does not support delegated follow_update_protocol v2'), { status: 409 });
+        }
         const defaultAcct = defaultAccount(session.cli);
         if (sessionInstance !== session.session_instance || paneGeneration !== (session.pane_generation || 1) || account !== (session.account || defaultAcct)) {
           throw Object.assign(new Error('stale pane identity'), { status: 409 });
@@ -4199,6 +4230,7 @@ class MachineService {
         session.follow_updates ||= {};
         followRec = session.follow_updates[submitId] = {
           id: submitId,
+          follow_update_delegated: followUpdateDelegated,
           attempt_id: prior?.attempt_id || crypto.randomUUID(),
           session_instance: session.session_instance,
           pane_generation: session.pane_generation || 1,
@@ -4654,7 +4686,8 @@ class MachineService {
             if (priorFollow.session_instance !== followUpdate.session_instance ||
                 priorFollow.pane_generation !== followUpdate.pane_generation ||
                 priorFollow.account !== followUpdate.account ||
-                priorFollow.text_digest !== followUpdate.textDigest) {
+                priorFollow.text_digest !== followUpdate.textDigest ||
+                Boolean(priorFollow.follow_update_delegated) !== Boolean(followUpdate.follow_update_delegated)) {
               throw Object.assign(new Error('follow_update attempt mismatch'), { status: 409 });
             }
             if (priorFollow.state === 'uncertain' || (priorFollow.state === 'consumed' && !priorFollow.turn_ended)) {
@@ -5144,7 +5177,7 @@ class MachineService {
     }, { required: true });
   }
   assertFollowUpdateStopTarget(session, binding) {
-    if (session.role !== 'lead' || !session.project_lead || session.follow_update_protocol !== 1
+    if (session.role !== 'lead' || !session.project_lead || !Number.isInteger(session.follow_update_protocol) || session.follow_update_protocol < 1
       || session.thread_id !== binding.thread_id || session.session_instance !== binding.session_instance
       || (session.pane_generation || 1) !== binding.pane_generation) {
       throw Object.assign(new Error('follow update recovery target changed'), { status: 409 });
@@ -6950,7 +6983,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -7916,7 +7949,8 @@ class MachineService {
       }
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
-        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+        if (agent.project_lead_helper && url.pathname !== '/v1/agent/hooks') throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
+        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
       }
       if (request.method === 'POST' && ['/v1/agent/comparisons/intake', '/v1/agent/comparisons/status', '/v1/agent/comparisons/publish'].includes(url.pathname)) {
@@ -7945,6 +7979,7 @@ class MachineService {
         this.pendingCardRelays.set(relayKey, relay);
         try {
         let input = await bodyOf(request);
+        delete input.follow_update_submit_id;
         if (Object.hasOwn(input, 'comparison_result')) throw Object.assign(new Error('comparison result identity is private'), { status: 422 });
         if (agent.role === 'worker' && agent.comparison_build?.mode === 'comparison' && input.kind === 'result' && input.outcome === 'done') {
           const prepared = await this.withSessionLock(agent.name, async () => {
@@ -7958,10 +7993,18 @@ class MachineService {
         }
         if (input.delivery_id) relay.delivery_id = input.delivery_id;
         if (planning.isPlanning(agent) && !(input.kind === 'result' && input.task === 'planning' && input.commit === undefined && input.commits === undefined)) throw Object.assign(new Error('a planning drafter can only send its planning result'), { status: 403 });
+        let cardFence = null;
         if (agent.project_lead) {
           if (!['question', 'needs', 'resolve', 'retract', 'file', 'image'].includes(input.kind)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
-          if (leadInput.isFollowUpdateFenced(this.sessions[agent.name])) {
+          cardFence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
+          if (cardFence.mode === 'read-only') {
             throw Object.assign(new Error('project lead cannot post cards during a follow-update turn'), { status: 403 });
+          }
+          if (cardFence.mode === 'delegated') {
+            if (!['question', 'needs', 'resolve', 'retract'].includes(input.kind)) {
+              throw Object.assign(new Error('project lead cannot post that card kind during a delegated follow-update turn'), { status: 403 });
+            }
+            input.follow_update_submit_id = cardFence.submit_id;
           }
         }
         if (input.kind !== 'file') delete input.warnings;
@@ -8006,7 +8049,7 @@ class MachineService {
           privateSecret.validateCardPayload(input);
         }
         input.delivery_id ||= relay.delivery_id;
-        const synchronous = ['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind);
+        const synchronous = ['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind) || cardFence?.mode === 'delegated';
         const activeCards = this.spoolActive('cards');
         const owner = agent.thread_id || null;
         if (activeCards.has(owner) && !synchronous) {
@@ -8022,7 +8065,7 @@ class MachineService {
         const cards = await Promise.all(files.map(file => readJson(path.join(cardDir, file), null)));
         const behind = busy || cards.some(card => card && this.spoolOwner('cards', card) === owner)
           || (await this.pendingWorkerReports()).some(report => (report.scope?.thread_id || null) === owner);
-        if (['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind)) {
+        if (synchronous) {
           const unavailable = { error: ({
             done: 'the app is unreachable; the done card was not recorded; try again in a minute',
             package_done: 'the app is unreachable; the package_done card was not recorded; try again in a minute',
@@ -8031,7 +8074,7 @@ class MachineService {
             post_verify: 'the app is unreachable; the post_verify card was not recorded; try again in a minute',
             resolve: 'the app is unreachable; the resolve card was not recorded; try again in a minute',
             disposition: 'the app is unreachable; the disposition card was not recorded; try again in a minute',
-          })[input.kind] };
+          })[input.kind] || 'the app is unreachable; the card was not recorded; try again in a minute' };
           if (behind || !this.config.hub_url) return send(response, 503, unavailable);
           try {
             const payload = { ...input, session: agent.name, thread_id: agent.thread_id, delivery_id: input.delivery_id || crypto.randomUUID() };
@@ -8114,9 +8157,19 @@ class MachineService {
       if (request.method === 'POST' && ['/v1/agent/assistant', '/v1/agent/project-lead', '/v1/agent/package', '/v1/agent/board'].includes(url.pathname)) {
         const agent = await this.authorize(request, 'agent');
         const input = await bodyOf(request);
+        if (url.pathname === '/v1/agent/project-lead') delete input.follow_update_submit_id;
         if (url.pathname === '/v1/agent/board' && (agent.project_lead || agent.assistant)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
-        if (url.pathname === '/v1/agent/project-lead' && leadInput.isFollowUpdateFenced(this.sessions[agent.name]) && !['threads', 'thread', 'board', 'follows', 'follow-history'].includes(input?.action)) {
-          throw Object.assign(new Error('project lead cannot perform state-changing actions during a follow-update turn'), { status: 403 });
+        if (url.pathname === '/v1/agent/project-lead') {
+          const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
+          if (fence.mode === 'read-only' && !['threads', 'thread', 'board', 'follows', 'follow-history', 'delegations', 'memory'].includes(input?.action)) {
+            throw Object.assign(new Error('project lead cannot perform state-changing actions during a follow-update turn'), { status: 403 });
+          }
+          if (fence.mode === 'delegated') {
+            if (input?.action === 'consult-reply') {
+              throw Object.assign(new Error('project lead cannot settle consultations during a follow-update turn'), { status: 403 });
+            }
+            input.follow_update_submit_id = fence.submit_id;
+          }
         }
         if (!this.config.hub_url) return send(response, 503, { error: 'hub unavailable' });
         let relay;
@@ -8164,6 +8217,12 @@ class MachineService {
         let input;
         try { input = await bodyOf(request); } finally { if (bodyTimer) clearTimeout(bodyTimer); }
         if (planning.isPlanning(agent) && input?.action !== 'list') throw Object.assign(new Error("a planning drafter can't start or stop sessions"), { status: 403 });
+        if (agent.project_lead) {
+          const fence = await leadInput.followUpdateFenceMode(this.sessions[agent.name], { service: this, adapters, defaultAccount });
+          if (fence.mode !== 'none' && input?.action !== 'list') {
+            throw Object.assign(new Error('cannot start or stop helpers during a follow-update turn'), { status: 403 });
+          }
+        }
         const controller = new AbortController();
         const closed = () => { if (!response.writableEnded) controller.abort(); };
         response.on('close', closed);

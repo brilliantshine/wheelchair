@@ -119,6 +119,17 @@ function sameCheckCompletion(thread, done) {
   return Boolean(current && evidence(original) === evidence(current));
 }
 
+// Find the Done card a Check card belongs to when it still matches the current completion.
+function currentCheckDone(thread, card) {
+  const cards = thread?.cards;
+  if (!Array.isArray(cards) || !card) return null;
+  const index = cards.indexOf(card);
+  if (index < 0) return null;
+  const done = cards.slice(0, index).findLast((item) => item.kind === 'done' && !item.retracted_at && !item.replaced);
+  if (!done || done.head !== card.head || !sameCheckCompletion(thread, done)) return null;
+  return done;
+}
+
 // A tracked Check notification is valid only while its original Done and PR head remain current.
 async function checkAuthority(thread, record, { liveHeads = true } = {}) {
   if (!record.check_done) return false;
@@ -705,4 +716,4 @@ const CONSENT_POLICY = [
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };

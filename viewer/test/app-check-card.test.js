@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { validate, shown, roles } = require('../app/card');
 const { acceptCard } = require('../app/cards');
 const { press } = require('../app/threads');
+const { currentCheckDone } = require('../app/follow-through-consent');
 const { buildHandoffFile, validateHandoffFile, historyText } = require('../app/handoff');
 const head = 'a'.repeat(40), next = 'b'.repeat(40);
 const step = { where: 'app', do: 'Open it', see: 'It opens', agent: 'matched' };
@@ -62,4 +63,27 @@ test('handoff preserves a maximum size check history and validates', () => {
   assert.equal(historyText(card), expected);
   const f = fixture([card]); const file = buildHandoffFile(f.thread, { head, stage: 'done', repository: 'github.com/o/r', pr_url: 'https://github.com/o/r/pull/1' });
   assert.equal(file.history[0].text, expected); assert.ok(validateHandoffFile(JSON.stringify(file)).ok);
+});
+test('currentCheckDone resolves the current Done card and rejects retracted, replaced, mismatched head, different PR, or absent cards', () => {
+  const pr1 = 'https://github.com/o/r/pull/1';
+  const pr2 = 'https://github.com/o/r/pull/2';
+  const current = done(head, { id: 'd-current', pr_url: pr1 });
+  const checkCard = { ...check, id: 'c-current', head };
+  assert.equal(currentCheckDone({ id: 't1', cards: [current, checkCard] }, checkCard), current);
+
+  const retracted = done(head, { id: 'd-retracted', pr_url: pr1, retracted_at: '2026-01-03T00:00:00.000Z' });
+  assert.equal(currentCheckDone({ id: 't1', cards: [current, retracted, checkCard] }, checkCard), current);
+  assert.equal(currentCheckDone({ id: 't1', cards: [retracted, checkCard] }, checkCard), null);
+
+  const replaced = done(head, { id: 'd-replaced', pr_url: pr1, replaced: true });
+  assert.equal(currentCheckDone({ id: 't1', cards: [current, replaced, checkCard] }, checkCard), current);
+  assert.equal(currentCheckDone({ id: 't1', cards: [replaced, checkCard] }, checkCard), null);
+
+  const mismatchedCheck = { ...check, id: 'c-mismatch', head: next };
+  assert.equal(currentCheckDone({ id: 't1', cards: [current, mismatchedCheck] }, mismatchedCheck), null);
+
+  const otherPrDone = done(head, { id: 'd-other-pr', pr_url: pr2 });
+  assert.equal(currentCheckDone({ id: 't1', cards: [current, checkCard, otherPrDone] }, checkCard), null);
+
+  assert.equal(currentCheckDone({ id: 't1', cards: [current, checkCard] }, { ...check, id: 'c-outside' }), null);
 });

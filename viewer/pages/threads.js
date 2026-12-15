@@ -130,11 +130,12 @@
     if (t.archived) top.appendChild(el('span', 'badge', 'archived'));
     li.appendChild(top);
     li.appendChild(el('div', 'sub', [
-      stage, needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
+      handoffText(t), stage, needsYou ? 'needs you' : '', PROVIDER_LABEL[t.provider] || t.cli, t.machine, ago(t.user_at || t.created_at),
     ].filter(Boolean).join(' · ')));
     return li;
   }
 
+  function handoffText(t) { return t.driven_by_project_lead ? 'Driven by project lead' : t.followed_by_project_lead ? 'Following' : ''; }
   function stageOf(t) { return t.status ? t.status.label : stages[t.id] || (t.done_card ? 'Done' : QUICK_STAGE[t.progress_stage]); }
   function needsYouOf(t) { return t ? (t.status ? !!t.status.needs_you : waiting[t.id] > 0) : false; }
   function isUnopenedStub(t) { return !!t.stub && !(t.sessions || []).length; }
@@ -178,7 +179,7 @@
       const list = el('ul', 'package-members');
       for (const item of (matchedItems || items)) {
         const member = threads.find(x => x.id === item.thread_id);
-        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = packageItemStatus(item, member); list.append(child); }
+        if (member) { const child = row(member); child.classList.add('package-member'); if (member.archived) child.classList.add('package-archived'); child.querySelector('.sub').textContent = [handoffText(member), packageItemStatus(item, member)].filter(Boolean).join(' · '); list.append(child); }
         else { const child = el('li', 'row package-member'); const top = el('div', 'top'); top.append(el('span', 'dotmark package-unopened-dot'), document.createTextNode(item.title)); child.append(top, el('div', 'sub', packageItemStatus(item, member))); list.append(child); }
       }
       li.append(list);
@@ -194,8 +195,12 @@
     const top = el('div', 'top');
     const n = t ? (t.status ? (typeof t.status.needs_count === 'number' ? t.status.needs_count : t.status.needs_you) : waiting[t.id]) : 0;
     const preview = t ? previewOf(t.id).text : '';
+    const handoffs = t && t.project_lead_handoffs && t.project_lead_handoffs.driving > 0 ? t.project_lead_handoffs : null;
+    const handoffLine = handoffs
+      ? 'Driving ' + handoffs.driving + (handoffs.driving === 1 ? ' thread' : ' threads') + ' · Following ' + handoffs.following
+      : '';
     // The assistant's dot is always blue; a project lead's turns amber when it needs you and stays grey until it has something to say.
-    const colour = cls === 'assistant-row' ? 'blue' : n ? 'amber' : preview ? 'blue' : '';
+    const colour = cls === 'assistant-row' ? 'blue' : n ? 'amber' : (handoffLine || preview) ? 'blue' : '';
     top.appendChild(el('span', 'dotmark ' + colour));
     const a = el('a', 'row-link title', label);
     a.href = t ? '/wheelchair/app/thread?id=' + encodeURIComponent(t.id) : '#';
@@ -203,7 +208,7 @@
     top.appendChild(a);
     if (n) top.appendChild(el('span', 'badge warn', (typeof n === 'number' ? n + ' ' : '') + 'needs you'));
     li.appendChild(top);
-    li.appendChild(el('div', 'sub assistant-preview', preview || empty));
+    li.appendChild(el('div', 'sub assistant-preview', handoffLine || preview || empty));
     return li;
   }
 

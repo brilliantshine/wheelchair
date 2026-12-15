@@ -180,10 +180,11 @@ test('project lead sessions cannot use the machine session relay or receive cros
   const id = await enableAndCreate(c);
   const lead = { name: `wc-${id}-lead`, role: 'lead', live: true, queue: [] };
   await edit(c, id, (record) => { record.sessions.push(lead); });
-  for (const action of ['start', 'leads', 'list', 'stop']) {
-    const result = await machinePost(c, '/machine/session', { calling_session: lead.name, action, role: 'worker', all_projects: true });
-    refused(result, 403, /a project lead can't do that/);
-  }
+  refused(await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'leads', all_projects: true }), 403, /a project lead can't do that/);
+  refused(await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'start', role: 'worker' }), 403, /a project lead may only start researcher helpers/);
+  const listed = await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'list' });
+  assert.equal(listed.status, 200);
+  assert.ok(Array.isArray(listed.body.sessions));
   const from = normal.sessions[0].name;
   refused(await card(c, normal.id, from, { kind: 'message', to: lead.name, text: 'Hello' }), 422, /a project lead takes messages only from the user/);
   assert.equal((await preferences(c, { user_name: 'Collin' })).status, 200);
@@ -2588,4 +2589,108 @@ test('deterministic project-lead dispatcher fences refresh through downstream co
   assert.deepEqual(await refresh, { ok: true, commit: 'after-fence' });
   await removal;
   await assert.rejects(call('board'), /being removed/);
+});
+
+test('protocol negotiation: start and pending/waiting start record follow_update_protocol >= 1 and delete absent/invalid', async (t) => {
+  const { c, id, hub } = await fixture(t);
+  const projectDelegation = require('../app/project-delegation.js');
+  const followDelivery = require('../app/project-follow-delivery.js');
+  const src = await seed(c, { title: 'Delegated target' });
+  await projectDelegation.delegate(hub, id, src.id, { target_finish: 'pr_built' });
+  await hub.withThread(id, async () => {
+    const doc = await hub.thread(id);
+    doc._project_follow_pending[`${src.id}:1:f1`] = {
+      key: `${src.id}:1:f1`,
+      source_thread_id: src.id,
+      generation: 1,
+      fact_id: 'f1',
+      seq: 1,
+      category: 'decision',
+      at: new Date().toISOString(),
+      label: 'Decision',
+      delegation_only: true,
+      delegation_id: doc._project_delegations[src.id].delegation_id,
+      status: 'pending',
+      retry_count: 0,
+    };
+    require('../app/project-follow.js').authorizeFollowWrite(doc);
+    await hub.save(doc);
+  });
+
+  assert.equal((await savedLead(c, id))._project_follow_pending[`${src.id}:1:f1`].status, 'pending');
+
+  let startProto = 2;
+  const origCall = hub.call.bind(hub);
+  hub.call = async (machine, route, method, body) => {
+    const out = await origCall(machine, route, method, body);
+    if (route === '/v1/status') return { ...out, follow_update_protocol: 2 };
+    if (route === '/v1/sessions' && method === 'POST' && out) {
+      const next = { ...out };
+      if (startProto === undefined) delete next.follow_update_protocol;
+      else next.follow_update_protocol = startProto;
+      return next;
+    }
+    return out;
+  };
+
+  // 1. Real normal start path with follow_update_protocol: 2
+  await hub.withThread(id, async () => {
+    await projectLead.message(hub, await hub.thread(id), 'Start v2');
+  });
+  let saved = await savedLead(c, id);
+  let lead = leadsOf(saved).at(-1);
+  assert.equal(lead.follow_update_protocol, 2);
+  assert.equal(await followDelivery.deliveryStatus(hub, saved), null);
+  // The rest checks only what each start records; with no update waiting, nothing else writes this thread.
+  await projectDelegation.stopFromUi(hub, id, src.id);
+  assert.deepEqual(Object.values((await savedLead(c, id))._project_follow_pending || {}).filter((e) => e.status === 'pending'), []);
+
+  // 2. Real normal start path with follow_update_protocol: 1
+  kill(c, lead.name);
+  await edit(c, id, (r) => { const s = leadsOf(r).at(-1); s.live = false; s.status = 'ended'; });
+  startProto = 1;
+  await hub.withThread(id, async () => {
+    await projectLead.message(hub, await hub.thread(id), 'Start v1');
+  });
+  saved = await savedLead(c, id);
+  lead = leadsOf(saved).at(-1);
+  assert.equal(lead.follow_update_protocol, 1);
+
+  // 3. Real normal start path with no follow_update_protocol
+  kill(c, lead.name);
+  await edit(c, id, (r) => { const s = leadsOf(r).at(-1); s.live = false; s.status = 'ended'; });
+  startProto = undefined;
+  await hub.withThread(id, async () => {
+    await projectLead.message(hub, await hub.thread(id), 'Start none');
+  });
+  saved = await savedLead(c, id);
+  lead = leadsOf(saved).at(-1);
+  assert.equal(Object.hasOwn(lead, 'follow_update_protocol'), false);
+
+  // 4. Real pending/waiting start path (adoptUnanswered via retryWaiting) with 2, 1, and none (even when record had one)
+  for (const [proto, expected] of [[2, 2], [1, 1], [undefined, undefined]]) {
+    kill(c, leadsOf(await savedLead(c, id)).at(-1).name);
+    await edit(c, id, (r) => { const s = leadsOf(r).at(-1); s.live = false; s.status = 'stopped'; });
+    await pauseAccounts(hub, true);
+    await hub.withThread(id, async () => {
+      await projectLead.message(hub, await hub.thread(id), `Wait ${String(proto)}`);
+    });
+    if (proto === undefined) {
+      await edit(c, id, (r) => { leadsOf(r).at(-1).follow_update_protocol = 2; });
+    }
+    startProto = proto;
+    await pauseAccounts(hub, false);
+    await sessions.retryWaiting(hub);
+    const afterWait = await savedLead(c, id);
+    const adopted = leadsOf(afterWait).at(-1);
+    assert.notEqual(adopted.status, 'waiting');
+    if (expected === undefined) {
+      assert.equal(Object.hasOwn(adopted, 'follow_update_protocol'), false);
+    } else {
+      assert.equal(adopted.follow_update_protocol, expected);
+    }
+    if (expected === 2) {
+      assert.equal(await followDelivery.deliveryStatus(hub, afterWait), null);
+    }
+  }
 });

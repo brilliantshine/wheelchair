@@ -6,8 +6,25 @@ const { followUpdateHash } = require('../../connectors/hub-common');
 
 const SOURCE = 'follow_update';
 const PROTOCOL_VERSION = 1;
+const DELEGATED_PROTOCOL_VERSION = 2;
 const MARKER_PREFIX = '[wc:follow-update ';
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function supportsPlainFollow(proto) {
+  return Number(proto) >= PROTOCOL_VERSION;
+}
+
+function supportsDelegatedFollow(proto) {
+  return Number(proto) >= DELEGATED_PROTOCOL_VERSION;
+}
+
+function getDelegationModule() {
+  try { return require('./project-delegation.js'); }
+  catch (error) {
+    if (error?.code === 'MODULE_NOT_FOUND') return null;
+    throw error;
+  }
+}
 
 const scheduleStates = new WeakMap();
 function scheduleState(hub) {
@@ -125,7 +142,7 @@ function sanitizeLine(value, fallback = '') {
   return cleaned || fallback;
 }
 
-function formatUpdateText(submitId, items) {
+function formatUpdateText(submitId, items, options = {}) {
   const list = Array.isArray(items) ? items : [];
   const lines = list.map((item) => {
     const rawId = item?.source_thread_id || item?.thread_id || '';
@@ -136,6 +153,22 @@ function formatUpdateText(submitId, items) {
     }
     return `- [${id}] ${label}`;
   });
+  if (options?.delegated && options.delegation) {
+    const del = options.delegation;
+    const finishLabel = sanitizeLine(del.target_finish_label, 'Delegated goal');
+    const finishKind = sanitizeLine(del.target_finish, '');
+    const finishDesc = finishKind ? `${finishLabel} [${finishKind}]` : finishLabel;
+    const boundary = del.boundary_note ? sanitizeLine(del.boundary_note, '') : '';
+    const header = [
+      `${MARKER_PREFIX}${submitId}]`,
+      '[wc:from app]',
+      `Delegated thread update (delegation ${del.delegation_id} on ${del.thread_id}; target finish: ${finishDesc}):`,
+      ...(boundary ? [`Boundary: ${boundary}`] : []),
+      ...(finishKind === 'plan_ready' ? ['Stop at the approval gate: do not press Start building; finish with stop-delegation.'] : []),
+      `Scoped rules: you may act only on the delegated thread (${del.thread_id}) using message, press, dismiss, restart, retry-delivery, open-stub, edit-stub, verification, stop-delegation, targetless refresh, or question/needs/resolve/retract cards. Plain reply text is hidden from the user; finish via stop-delegation --reason finish_reached --summary "<text>".`,
+    ];
+    return `${header.join('\n')}\n${lines.join('\n')}`;
+  }
   return `${MARKER_PREFIX}${submitId}]\n[wc:from app]\nFollowed thread updates (informational only; no state-changing actions or cards):\n${lines.join('\n')}`;
 }
 
@@ -211,24 +244,99 @@ function hasActiveFollowTurn(session) {
   return Boolean(session.active_turns && Object.values(session.active_turns).some((t) => t?.kind === SOURCE));
 }
 
-function deniesAuthority(thread, session) {
+function hasFollowTurnFence(thread, session) {
   if (!thread?.project_lead || !session || session.role !== 'lead') return false;
   if (hasActiveFollowTurn(session)) return true;
   if (session._follow_update_turn?.state === 'ended') return true;
   if (sessionQueue(thread, session).some((e) => isFollowUpdateEntry(e) && Boolean(e.submit_id))) return true;
   if ((session._follow_update_detached || []).some((e) => isFollowUpdateEntry(e) && Boolean(e.submit_id))) return true;
+  if (Object.values(thread._project_follow_pending || {}).some((e) => e && e.session_name === session.name && ['reserved', 'uncertain'].includes(e.status))) return true;
   return false;
 }
 
-function isBoundUpdateSession(thread, sessionName) {
-  if (!thread?.project_lead || typeof sessionName !== 'string' || !sessionName) return false;
+function followTurnScope(thread, sessionName, submitId = null) {
+  const hasSubmitId = typeof submitId === 'string' && submitId.length > 0;
+  if (!thread?.project_lead || typeof sessionName !== 'string' || !sessionName) {
+    return hasSubmitId ? { fenced: true, mode: 'read-only', allowedTargets: new Set() } : { fenced: false };
+  }
   const session = (thread.sessions || []).find((s) => s.name === sessionName);
-  return Boolean(session && deniesAuthority(thread, session));
+  if (!session || session.role !== 'lead') {
+    return hasSubmitId ? { fenced: true, mode: 'read-only', allowedTargets: new Set() } : { fenced: false };
+  }
+  const inFollowTurn = hasFollowTurnFence(thread, session);
+  if (!inFollowTurn && !hasSubmitId) {
+    return { fenced: false };
+  }
+  const readOnly = { fenced: true, mode: 'read-only', allowedTargets: new Set() };
+  if (!hasSubmitId || session.live === false) return readOnly;
+
+  const queue = sessionQueue(thread, session);
+  const hasDetached = (session._follow_update_detached || []).some((e) => isFollowUpdateEntry(e) && Boolean(e.submit_id));
+  const hasUncertainQueue = queue.some((e) => isFollowUpdateEntry(e) && entryState(e, session) === 'uncertain');
+  if (hasDetached || hasUncertainQueue) return readOnly;
+
+  let delegatedTargets = null;
+  const turn = session._follow_update_turn;
+  if (turn?.state === 'active' && turn.submit_id === submitId && turn.follow_update_delegated === true) {
+    delegatedTargets = turn.delegated_targets;
+  } else if (!(turn?.state === 'ended' && turn.submit_id === submitId)) {
+    const head = queue[0];
+    const headId = head?._lead_input?.id || head?.submit_id;
+    if (
+      head
+      && isFollowUpdateEntry(head)
+      && entryState(head, session) === 'reserved'
+      && headId === submitId
+      && head._lead_input?.kind === SOURCE
+      && head._lead_input?.follow_update_delegated === true
+    ) {
+      delegatedTargets = head._lead_input.delegated_targets;
+    }
+  }
+  if (!Array.isArray(delegatedTargets) || !delegatedTargets.length) return readOnly;
+
+  const delegationMod = getDelegationModule();
+  if (!delegationMod) return readOnly;
+  const allowedTargets = new Set();
+  for (const target of delegatedTargets) {
+    if (!target?.thread_id || !target?.delegation_id) continue;
+    if (delegationMod.isDelegationActive(thread, target.thread_id, target.delegation_id)) {
+      allowedTargets.add(target.thread_id);
+    }
+  }
+  if (!allowedTargets.size) return readOnly;
+  return { fenced: true, mode: 'delegated', allowedTargets };
+}
+
+function deniesAuthority(thread, session) {
+  return followTurnScope(thread, session?.name).fenced;
+}
+
+function isBoundUpdateSession(thread, sessionName) {
+  return followTurnScope(thread, sessionName).fenced;
 }
 
 function clearTurnAuthority(session) {
   if (!session) return;
   delete session._follow_update_turn;
+}
+
+function upgradeRequiredText(source) {
+  return source === 'lead'
+    ? 'Handoff updates are paused until the project lead restarts.'
+    : 'Handoff updates are paused until the machine service is updated.';
+}
+
+function isDelegatedFact(thread, entry) {
+  return Boolean(entry && getDelegationModule().activeDelegationFor(thread, entry.source_thread_id, entry.delegation_id));
+}
+
+function hasWaitingDelegated(thread, pending = pendingFacts(thread), entries = findEntries(thread)) {
+  if (pending.some((p) => isDelegatedFact(thread, p))) return true;
+  return entries.some(({ detached, entry }) => !detached && (
+    entry._lead_input?.follow_update_delegated === true
+    || (Array.isArray(entry.follow_update_facts) && entry.follow_update_facts.some((f) => isDelegatedFact(thread, f)))
+  ));
 }
 
 function pausedReasonText(reason) {
@@ -278,7 +386,7 @@ function status(hub, thread) {
   const paused = thread._follow_update_delivery?.paused;
   const pending = pendingFacts(thread);
   const hasQueued = entries.some(({ detached }) => !detached);
-  if (liveLead && liveLead.follow_update_protocol !== PROTOCOL_VERSION && (pending.length > 0 || hasQueued)) {
+  if (liveLead && !supportsPlainFollow(liveLead.follow_update_protocol) && (pending.length > 0 || hasQueued)) {
     return {
       state: 'paused',
       text: pausedReasonText('incompatible_role'),
@@ -294,13 +402,32 @@ function status(hub, thread) {
       blocks_send_now: false,
     };
   }
+  if (hasWaitingDelegated(thread, pending, entries)) {
+    if (liveLead && !supportsDelegatedFollow(liveLead.follow_update_protocol)) {
+      return {
+        state: 'paused',
+        text: upgradeRequiredText('lead'),
+        resume_chat: false,
+        blocks_send_now: false,
+      };
+    }
+    const recordedMachineProto = thread._follow_update_delivery?.machine_protocol;
+    if (recordedMachineProto != null && !supportsDelegatedFollow(recordedMachineProto)) {
+      return {
+        state: 'paused',
+        text: upgradeRequiredText('machine'),
+        resume_chat: false,
+        blocks_send_now: false,
+      };
+    }
+  }
   return null;
 }
 
 async function deliveryStatus(hub, dest) {
   if (!dest?.project_lead) return null;
   const liveLead = currentLiveLead(dest);
-  if (liveLead && liveLead.follow_update_protocol !== PROTOCOL_VERSION) {
+  if (liveLead && !supportsPlainFollow(liveLead.follow_update_protocol)) {
     return {
       paused: true,
       delivery_paused: true,
@@ -310,7 +437,7 @@ async function deliveryStatus(hub, dest) {
     };
   }
   const recorded = dest._follow_update_delivery?.paused?.reason;
-  if (recorded && !(recorded === 'incompatible_role' && liveLead?.follow_update_protocol === PROTOCOL_VERSION)) {
+  if (recorded && !(recorded === 'incompatible_role' && supportsPlainFollow(liveLead?.follow_update_protocol))) {
     return {
       paused: true,
       delivery_paused: true,
@@ -319,10 +446,12 @@ async function deliveryStatus(hub, dest) {
       text: pausedReasonText(recorded),
     };
   }
+  let machineProtocol = null;
   if (hub?.call && dest.machine) {
     try {
       const machineStatus = await hub.call(dest.machine, '/v1/status', 'GET');
-      if (machineStatus?.follow_update_protocol !== PROTOCOL_VERSION) {
+      machineProtocol = Number(machineStatus?.follow_update_protocol) || 0;
+      if (!supportsPlainFollow(machineProtocol)) {
         return {
           paused: true,
           delivery_paused: true,
@@ -332,8 +461,28 @@ async function deliveryStatus(hub, dest) {
         };
       }
     } catch {
-      return null;
+      machineProtocol = null;
     }
+  }
+  const waitingDelegated = hasWaitingDelegated(dest);
+  if (waitingDelegated && liveLead && !supportsDelegatedFollow(liveLead.follow_update_protocol)) {
+    return {
+      paused: true,
+      delivery_paused: true,
+      reason: 'upgrade_required',
+      paused_reason: 'upgrade_required',
+      text: upgradeRequiredText('lead'),
+    };
+  }
+  const effectiveMachineProto = machineProtocol !== null ? machineProtocol : dest._follow_update_delivery?.machine_protocol;
+  if (waitingDelegated && effectiveMachineProto != null && !supportsDelegatedFollow(effectiveMachineProto)) {
+    return {
+      paused: true,
+      delivery_paused: true,
+      reason: 'upgrade_required',
+      paused_reason: 'upgrade_required',
+      text: upgradeRequiredText('machine'),
+    };
   }
   return null;
 }
@@ -362,7 +511,8 @@ function blocksDelivery(hub, thread, target, head) {
   if (hasTransferredInputs(hub, thread, target)) return true;
   if (!target || target.role !== 'lead' || !target.live || !target.ready) return true;
   if (target.turn_ended !== true) return true;
-  if (target.follow_update_protocol !== PROTOCOL_VERSION) return true;
+  if (!supportsPlainFollow(target.follow_update_protocol)) return true;
+  if (head._lead_input?.follow_update_delegated && !supportsDelegatedFollow(target.follow_update_protocol)) return true;
   if (hasActiveFollowTurn(target)) return true;
   const state = entryState(head, target);
   if (state === 'uncertain') return true;
@@ -402,13 +552,33 @@ function pauseDelivery(thread, reason, now = Date.now()) {
 async function checkMachineProtocol(hub, thread) {
   try {
     const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET');
-    if (machineStatus?.follow_update_protocol === PROTOCOL_VERSION) {
-      if (thread._follow_update_delivery?.paused) delete thread._follow_update_delivery.paused;
-      return { ok: true };
+    const protocol = Number(machineStatus?.follow_update_protocol) || 0;
+    if (supportsPlainFollow(protocol)) {
+      let changed = false;
+      if (thread._follow_update_delivery?.paused) {
+        delete thread._follow_update_delivery.paused;
+        changed = true;
+      }
+      if (supportsDelegatedFollow(protocol) || !hasWaitingDelegated(thread)) {
+        if (thread._follow_update_delivery && Object.hasOwn(thread._follow_update_delivery, 'machine_protocol')) {
+          delete thread._follow_update_delivery.machine_protocol;
+          changed = true;
+        }
+      } else {
+        thread._follow_update_delivery ||= {};
+        if (thread._follow_update_delivery.machine_protocol !== protocol) {
+          thread._follow_update_delivery.machine_protocol = protocol;
+          changed = true;
+        }
+      }
+      if (thread._follow_update_delivery && !Object.keys(thread._follow_update_delivery).length) {
+        delete thread._follow_update_delivery;
+      }
+      return { ok: true, protocol, changed };
     }
-    return { ok: false, reason: 'incompatible_machine', changed: pauseDelivery(thread, 'incompatible_machine', hub.now?.()) };
+    return { ok: false, protocol, reason: 'incompatible_machine', changed: pauseDelivery(thread, 'incompatible_machine', hub.now?.()) };
   } catch {
-    return { ok: false, reason: 'unreachable' };
+    return { ok: false, protocol: 0, reason: 'unreachable' };
   }
 }
 
@@ -447,22 +617,35 @@ async function reserveForDelivery(hub, thread, target, next) {
   if (!next || next.source !== SOURCE) return { ok: false, reason: 'not_follow_update' };
   if (next.submit_id && next._lead_input?.text) {
     recordTrustedPublication(thread, next.submit_id, next._lead_input.text);
-    return { ok: true, submitted: next._lead_input.text, reused: true };
+    return {
+      ok: true,
+      submitted: next._lead_input.text,
+      reused: true,
+      follow_update_delegated: Boolean(next._lead_input.follow_update_delegated),
+      delegated_targets: Array.isArray(next._lead_input.delegated_targets) ? next._lead_input.delegated_targets : [],
+    };
   }
   const follow = getFollowModule(hub);
   if (typeof follow?.reserveNextPendingInPlace !== 'function') {
     return { ok: false, reason: 'follow_module_unavailable' };
   }
+  let machineProtocol = Number(target?.follow_update_protocol) || 0;
+  if (hub?.call && thread?.machine) {
+    const proto = await checkMachineProtocol(hub, thread);
+    machineProtocol = proto.ok ? proto.protocol : 0;
+  }
+  const allowDelegated = supportsDelegatedFollow(target?.follow_update_protocol) && supportsDelegatedFollow(machineProtocol);
   const now = hub?.now?.() ?? Date.now();
   const submitId = next.submit_id || crypto.randomUUID();
   const res = await follow.reserveNextPendingInPlace(hub, thread, {
     attempt_id: submitId,
     session_name: target.name,
     now,
+    allowDelegated,
   });
   if (!res?.reserved || !res.entry) {
     removeEntryFromSession(thread, target, next);
-    return { ok: false, reason: res?.reason || 'none_eligible' };
+    return { ok: false, reason: res?.reason || 'none_eligible', delegated_waiting: Boolean(res?.delegated_waiting) };
   }
   const fact = {
     ...res.entry,
@@ -475,9 +658,19 @@ async function reserveForDelivery(hub, thread, target, next) {
   delete fact.body;
   next.submit_id = submitId;
   next.follow_update_facts = [fact];
-  const submitted = formatUpdateText(submitId, next.follow_update_facts);
+  const delegationMod = getDelegationModule();
+  const delegation = delegationMod?.activeDelegationFor(thread, res.entry.source_thread_id, res.entry.delegation_id) || null;
+  const follow_update_delegated = Boolean(delegation);
+  const delegated_targets = follow_update_delegated
+    ? [{ thread_id: res.entry.source_thread_id, delegation_id: delegation.delegation_id }]
+    : [];
+  const submitted = formatUpdateText(
+    submitId,
+    next.follow_update_facts,
+    follow_update_delegated ? { delegated: true, delegation } : undefined,
+  );
   recordTrustedPublication(thread, submitId, submitted);
-  return { ok: true, submitted };
+  return { ok: true, submitted, follow_update_delegated, delegated_targets };
 }
 
 function applyConsumed(hub, thread, target, entry, evidence, at = new Date().toISOString()) {
@@ -499,11 +692,18 @@ function applyConsumed(hub, thread, target, entry, evidence, at = new Date().toI
   if (target.live) {
     const protocol = entry._lead_input?.protocol || 'enrolled';
     const sessionsMod = require('./sessions.js');
+    const delegatedFields = entry._lead_input?.follow_update_delegated
+      ? {
+          follow_update_delegated: true,
+          delegated_targets: Array.isArray(entry._lead_input.delegated_targets) ? entry._lead_input.delegated_targets : [],
+        }
+      : {};
     target.turn_visibility = 'private';
     if (evidence.turn_ended) {
       target._follow_update_turn = {
         submit_id: submitId,
         protocol,
+        ...delegatedFields,
         session_instance: entry._lead_input?.session_instance ?? target.session_instance ?? null,
         pane_generation: entry._lead_input?.pane_generation ?? target.pane_generation ?? null,
         account: entry._lead_input?.account ?? target.account ?? null,
@@ -519,6 +719,7 @@ function applyConsumed(hub, thread, target, entry, evidence, at = new Date().toI
       target._follow_update_turn = {
         submit_id: submitId,
         protocol,
+        ...delegatedFields,
         session_instance: entry._lead_input?.session_instance ?? target.session_instance ?? null,
         pane_generation: entry._lead_input?.pane_generation ?? target.pane_generation ?? null,
         account: entry._lead_input?.account ?? target.account ?? null,
@@ -934,8 +1135,9 @@ async function runSchedule(hub, threadId) {
     const queue = sessionQueue(thread, liveLead);
     const hasNonDetached = entries.some(({ detached }) => !detached);
     if (!pending.length && !hasNonDetached) {
-      if (thread._follow_update_delivery?.paused) {
+      if (thread._follow_update_delivery?.paused || Object.hasOwn(thread._follow_update_delivery || {}, 'machine_protocol')) {
         delete thread._follow_update_delivery.paused;
+        delete thread._follow_update_delivery.machine_protocol;
         if (!Object.keys(thread._follow_update_delivery).length) delete thread._follow_update_delivery;
         await hub.save(thread);
       }
@@ -944,7 +1146,7 @@ async function runSchedule(hub, threadId) {
       }
       return;
     }
-    if (liveLead.follow_update_protocol !== PROTOCOL_VERSION) {
+    if (!supportsPlainFollow(liveLead.follow_update_protocol)) {
       if (pauseDelivery(thread, 'incompatible_role', now)) await hub.save(thread);
       return;
     }
@@ -970,6 +1172,15 @@ async function runSchedule(hub, threadId) {
     if (!proto.ok) {
       if (proto.changed) await hub.save(thread);
       return;
+    }
+
+    const allowDelegated = supportsDelegatedFollow(liveLead.follow_update_protocol) && supportsDelegatedFollow(proto.protocol);
+    if (!allowDelegated) {
+      const hasPlain = pending.some((p) => !isDelegatedFact(thread, p));
+      if (!hasPlain) {
+        if (proto.changed) await hub.save(thread);
+        return;
+      }
     }
 
     const message = {
@@ -1028,6 +1239,7 @@ async function whenIdle(hub) {
 module.exports = {
   SOURCE,
   PROTOCOL_VERSION,
+  DELEGATED_PROTOCOL_VERSION,
   MARKER_PREFIX,
   status,
   deliveryStatus,
@@ -1040,6 +1252,7 @@ module.exports = {
   blocksSendNow,
   blocksDelivery,
   blocksOrdinaryDelivery,
+  followTurnScope,
   deniesAuthority,
   isBoundUpdateSession,
   clearTurnAuthority,

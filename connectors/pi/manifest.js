@@ -9,6 +9,7 @@ module.exports = {
   "shortName": "Pi",
   "typesRoleMessage": false,
   "singleAccount": false,
+  "readOnlyHelper": true,
   "capabilities": {
     "runtimeCompact": false,
     "usageProbe": false,

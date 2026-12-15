@@ -392,11 +392,29 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
       collected.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
       notices = collected;
     }
+  } else if (thread.project_lead) {
+    notices = (thread._project_lead_notices || []).map((entry) => ({
+      type: 'notice',
+      id: entry.id,
+      at: entry.ts,
+      kind: entry.kind,
+      thread: entry.thread_id,
+      title: entry.thread_title,
+      target_finish_label: entry.target_finish_label,
+      summary: entry.summary,
+      text: `Finished: ${entry.thread_title || 'Untitled thread'}${entry.target_finish_label ? ' — ' + entry.target_finish_label : ''}`,
+    }));
   }
   const parent = canUsePrefetched && prefetched.parent !== undefined
     ? prefetched.parent
     : (thread.parent ? await (hub.readSnapshot ? hub.readSnapshot(thread.parent, { locked: false }) : hub.threadSnapshot(thread.parent)).catch(() => null) : null);
   const isSpecial = require('./assistant.js').special(thread);
+  const canReadDelegation = !isSpecial && typeof hub?.threadSnapshot === 'function' && typeof hub?.allThreads === 'function';
+  const projectLeadDelegation = canReadDelegation
+    ? (canUsePrefetched && prefetched.projectLeadDelegation !== undefined
+      ? prefetched.projectLeadDelegation
+      : await require('./project-delegation.js').publicForTarget(hub, id))
+    : null;
   const planStatus = canUsePrefetched && prefetched.planStatus !== undefined
     ? prefetched.planStatus
     : await views.currentStatus(hub, thread);
@@ -424,6 +442,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     compact,
     parent,
     isSpecial,
+    projectLeadDelegation,
     planStatus,
     board,
     documents,
@@ -446,7 +465,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     if (memoryCall(item.text) || memoryCall(item.detail)) return { ...item, text: 'Project memory', detail: '' };
     return item;
   });
-  if (thread.assistant && (notices || deps.compact)) {
+  if ((thread.assistant && (notices || deps.compact)) || (thread.project_lead && notices && notices.length)) {
     if (notices) shown.push(...notices);
     shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
   }
@@ -454,11 +473,9 @@ function assembleChatFromDeps(hub, deps, sample) {
   // and a stub can link the one it waits on.
   const prOf = (item) => item ? require('./handoff.js').donePr(item, { includeReplaced: true }) : null;
   let expiresAt = null;
-  const sameCheckCompletion = require('./follow-through-consent.js').sameCheckCompletion;
-  let checkOrigin = null;
+  const { currentCheckDone } = require('./follow-through-consent.js');
   const cards = thread.cards.map((card) => {
-    if (card.kind === 'done' && !card.retracted_at && !card.replaced) checkOrigin = card;
-    if (card.kind === 'check') return { ...card, check_current: Boolean(checkOrigin && checkOrigin.head === card.head && sameCheckCompletion(thread, checkOrigin)) };
+    if (card.kind === 'check') return { ...card, check_current: Boolean(currentCheckDone(thread, card)) };
     if (!card.replaced && card.kind === 'command' && card.state === 'starting') {
       const fresh = typeof card.starting_at === 'number' && now - card.starting_at < 10_000;
       if (fresh) {
@@ -525,6 +542,8 @@ function assembleChatFromDeps(hub, deps, sample) {
   if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, groupedCardIds.has(card.id) ? comparisons.publicCard(card) : followThrough.publicRecord(card)]));
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
+  delete publicThread._project_delegations;
+  delete publicThread._project_lead_notices;
   for (const key of comparisons.PRIVATE_KEYS) delete publicThread[key];
   delete publicThread.local_run_id;
   delete publicThread.pending_quota;
@@ -535,6 +554,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   for (const field of privateLeadInputFields) delete publicThread[field];
   for (const field of require('./packages.js').privateFields) delete publicThread[field];
   if (isSpecial) delete publicThread.board;
+  if (!isSpecial) publicThread.project_lead_delegation = deps.projectLeadDelegation ?? null;
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),

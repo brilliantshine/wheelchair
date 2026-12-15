@@ -8,6 +8,7 @@
       "displayName": "Claude Code",
       "typesRoleMessage": false,
       "singleAccount": false,
+      "readOnlyHelper": true,
       "capabilities": {
         "runtimeCompact": false,
         "usageProbe": true,
@@ -211,6 +212,7 @@
       "displayName": "Codex",
       "typesRoleMessage": true,
       "singleAccount": false,
+      "readOnlyHelper": true,
       "capabilities": {
         "runtimeCompact": false,
         "usageProbe": true,
@@ -393,6 +395,7 @@
       "displayName": "Antigravity",
       "typesRoleMessage": true,
       "singleAccount": true,
+      "readOnlyHelper": false,
       "capabilities": {
         "runtimeCompact": true,
         "usageProbe": true,
@@ -545,6 +548,7 @@
       "displayName": "Kimi Code",
       "typesRoleMessage": true,
       "singleAccount": false,
+      "readOnlyHelper": false,
       "capabilities": {
         "runtimeCompact": false,
         "usageProbe": true,
@@ -671,6 +675,7 @@
       "shortName": "Pi",
       "typesRoleMessage": false,
       "singleAccount": false,
+      "readOnlyHelper": true,
       "capabilities": {
         "runtimeCompact": false,
         "usageProbe": false,

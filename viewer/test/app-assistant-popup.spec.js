@@ -7,6 +7,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { api, machinePost } = require('./helpers/app');
 
 const OLD = '2026-01-01T10:00:00.000Z';
 const NEW = '2026-01-01T11:00:00.000Z';
@@ -1569,4 +1570,379 @@ test('project lead popup Resume chat targets current conversation when switching
   await expect(panel.locator('.wc-asst-title h1')).toContainText('proj-b lead');
   await panel.locator('.wc-asst-wait').getByRole('button', { name: 'Resume chat' }).click();
   await expect.poll(() => resumeTargets.slice()).toEqual([leadB]);
+});
+
+test('popup Followed threads dropdown shows active delegation badge, finish label, and Stop button removes it', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+  });
+  const t1 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Fix mobile header wrapping' });
+  const t2 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Refactor webhook retry backoff' });
+  const leadId = await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+    return (await res.json()).thread;
+  });
+
+  let activeDelegation = {
+    delegation_id: 'del-popup-1',
+    status: 'active',
+    target_finish: 'pr_built',
+    target_finish_label: 'Built PR',
+    boundary_note: 'Ask before push',
+    activated_at: '2026-12-14T01:00:00.000Z',
+    origin: 'chat',
+  };
+  let stopPayload = null;
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        follows: [
+          { id: t1.id, title: 'Fix mobile header wrapping', delegation: activeDelegation },
+          { id: t2.id, title: 'Refactor webhook retry backoff', delegation: null },
+        ],
+      }),
+    });
+  });
+  await page.route(`**/api/threads/${leadId}/project-lead-delegation/stop`, async (route) => {
+    stopPayload = route.request().postDataJSON();
+    activeDelegation = null;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, already_stopped: false, delegation: { status: 'stopped', end_reason: 'user_stop' } }),
+    });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${t1.id}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel).toBeVisible();
+
+  await panel.locator('.wc-asst-follow-btn').click();
+  const list = panel.locator('.wc-asst-follow-list');
+  await expect(list).toBeVisible();
+  const delegatedItem = list.locator('.follow-item.delegated');
+  await expect(delegatedItem).toHaveCount(1);
+  await expect(delegatedItem.locator('.badge.driving')).toContainText('Driving');
+  await expect(delegatedItem.locator('.follow-item-finish')).toContainText('Built PR');
+  await expect(delegatedItem.locator('.follow-item-finish')).toContainText('Ask before push');
+  await expect(list.locator('.follow-item.compact .follow-only-pill')).toContainText('Following');
+
+  await delegatedItem.locator('.follow-stop-btn').click();
+  await expect.poll(() => stopPayload?.thread).toBe(t1.id);
+  await expect(list.locator('.follow-item.delegated')).toHaveCount(0);
+  await expect(list.locator('.follow-item.compact')).toHaveCount(2);
+});
+
+test('popup project-lead chat renders delegation_finished notice with summary', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+  });
+  const target = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Fix mobile header wrapping' });
+  const leadId = await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+    return (await res.json()).thread;
+  });
+
+  const msgRes = await api(ctx, `/threads/${leadId}/messages`, { method: 'POST', body: { text: 'Start project lead' } });
+  expect([200, 202]).toContain(msgRes.status);
+  let leadName = null;
+  await expect.poll(async () => {
+    const t = await api(ctx, `/threads/${leadId}/chat`);
+    const s = (t.body?.thread?.sessions || []).find((row) => row.role === 'lead' && row.live);
+    leadName = s?.name || null;
+    return Boolean(leadName);
+  }).toBe(true);
+
+  const delRes = await machinePost(ctx, '/machine/project-lead', {
+    calling_session: leadName,
+    action: 'delegate',
+    thread: target.id,
+    target_finish: 'pr_built',
+  });
+  expect(delRes.status, JSON.stringify(delRes.body)).toBe(200);
+
+  const stopRes = await machinePost(ctx, '/machine/project-lead', {
+    calling_session: leadName,
+    action: 'stop-delegation',
+    thread: target.id,
+    reason: 'finish_reached',
+    summary: 'Opened PR #42 and verified all checks pass.',
+  });
+  expect(stopRes.status, JSON.stringify(stopRes.body)).toBe(200);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${target.id}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  const notice = panel.locator('.wc-asst-context.delegation-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Finished:');
+  await expect(notice).toContainText('Fix mobile header wrapping');
+  await expect(notice).toContainText('Built PR');
+  await expect(notice).toContainText('Opened PR #42 and verified all checks pass.');
+  await expect(notice.locator('a')).toHaveAttribute('href', `/wheelchair/app/thread?id=${encodeURIComponent(target.id)}`);
+});
+
+test('popup project-lead chat shows Kimi transcript warning text and never Finished', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+    await fetch('/wheelchair/api/settings/balancing', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lead_order: ['kimi'] }) });
+  });
+  const target = await ctx.make({ cli: 'kimi', project: '/tmp/work/wheelchair', title: 'Kimi Target' });
+  const leadId = await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+    return (await res.json()).thread;
+  });
+
+  const msgRes = await api(ctx, `/threads/${leadId}/messages`, { method: 'POST', body: { text: 'Start kimi lead' } });
+  expect([200, 202]).toContain(msgRes.status);
+  let sessionName = null;
+  await expect.poll(async () => {
+    const t = await api(ctx, `/threads/${leadId}/chat`);
+    const s = (t.body?.thread?.sessions || []).find((row) => row.role === 'lead');
+    sessionName = s?.name || null;
+    return Boolean(sessionName);
+  }).toBe(true);
+  const transcriptFile = path.join(ctx.state, `${leadId}.jsonl`);
+  await fs.writeFile(transcriptFile, '{not valid kimi json\n');
+  await ctx.patch(leadId, (t) => {
+    const s = t.sessions.find((row) => row.role === 'lead');
+    s.cli = 'kimi';
+    s.transcript_path = transcriptFile;
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${target.id}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-context')).toContainText("Couldn't read this Kimi Code transcript");
+  await expect(panel).not.toContainText('Finished');
+});
+
+test.describe('popup Followed threads Stop race', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  test('popup Followed threads Stop discards stale in-flight GET and sends a fresh GET', async ({ page }) => {
+    await signIn(page, ctx);
+    await page.evaluate(async () => {
+      await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+    });
+    const t1 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Fix mobile header wrapping' });
+    const t2 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Refactor webhook retry backoff' });
+    const leadId = await page.evaluate(async () => {
+      const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+      return (await res.json()).thread;
+    });
+
+    const activeDelegation = {
+      delegation_id: 'del-popup-race-1',
+      status: 'active',
+      target_finish: 'pr_built',
+      target_finish_label: 'Built PR',
+      boundary_note: 'Ask before push',
+      activated_at: '2026-12-14T01:00:00.000Z',
+      origin: 'chat',
+    };
+    let delegated = true;
+    let getCount = 0;
+    let releaseHeldGet = null;
+    const heldGetStarted = new Promise((resolve) => {
+      page._resolveHeldPopupGetStarted = resolve;
+    });
+
+    await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+      getCount += 1;
+      const seq = getCount;
+      const body = JSON.stringify({
+        follows: [
+          { id: t1.id, title: 'Fix mobile header wrapping', delegation: delegated ? activeDelegation : null },
+          { id: t2.id, title: 'Refactor webhook retry backoff', delegation: null },
+        ],
+      });
+      if (seq === 3) {
+        page._resolveHeldPopupGetStarted();
+        await new Promise((resolve) => { releaseHeldGet = resolve; });
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body });
+    });
+    await page.route(`**/api/threads/${leadId}/project-lead-delegation/stop`, async (route) => {
+      delegated = false;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, already_stopped: false, delegation: { status: 'stopped', end_reason: 'user_stop' } }),
+      });
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${t1.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    await expect(panel).toBeVisible();
+
+    await panel.locator('.wc-asst-follow-btn').click();
+    const list = panel.locator('.wc-asst-follow-list');
+    await expect(list.locator('.follow-item.delegated')).toHaveCount(1);
+    await expect(list.locator('.wc-asst-follow-refresh')).toBeEnabled();
+
+    await list.locator('.wc-asst-follow-refresh').click();
+    await heldGetStarted;
+
+    await list.locator('.follow-stop-btn').click();
+    await expect.poll(() => getCount).toBe(4);
+    await expect(list.locator('.follow-item.delegated')).toHaveCount(0);
+    await expect(list.locator('.follow-item.compact')).toHaveCount(2);
+
+    releaseHeldGet();
+    await page.waitForTimeout(100);
+    await expect(list.locator('.follow-item.delegated')).toHaveCount(0);
+    await expect(list.locator('.follow-item.compact')).toHaveCount(2);
+  });
+
+  test('popup Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 390x844', async ({ page }) => {
+    await signIn(page, ctx);
+    await page.evaluate(async () => {
+      await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+    });
+    const t1 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Long finish wrap check' });
+    const leadId = await page.evaluate(async () => {
+      const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+      return (await res.json()).thread;
+    });
+    const longFinish = ('Check ' + 'w'.repeat(60) + ' before merge ').padEnd(120, 'x');
+    const longBoundary = 'Keep changes scoped strictly to this repository and verify every single step in full before LASTWORD';
+    expect(longFinish).toHaveLength(120);
+    expect(longBoundary).toHaveLength(100);
+
+    await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          follows: [{
+            id: t1.id,
+            title: 'Long finish wrap check',
+            delegation: {
+              delegation_id: 'del-popup-long-1',
+              status: 'active',
+              target_finish: 'custom',
+              target_finish_label: longFinish,
+              boundary_note: longBoundary,
+              activated_at: '2026-12-14T01:00:00.000Z',
+              origin: 'chat',
+            },
+          }],
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${t1.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    await panel.locator('.wc-asst-follow-btn').click();
+    const list = panel.locator('.wc-asst-follow-list');
+    const finish = list.locator('.follow-item-finish');
+    await expect(finish).toBeVisible();
+    await expect(finish).toContainText('LASTWORD');
+
+    const metrics = await list.evaluate((listEl) => {
+      const finishEl = listEl.querySelector('.follow-item-finish');
+      const stopEl = listEl.querySelector('.follow-stop-btn');
+      const listRect = listEl.getBoundingClientRect();
+      const finishRect = finishEl.getBoundingClientRect();
+      const stopRect = stopEl.getBoundingClientRect();
+      return {
+        scrollWidth: finishEl.scrollWidth,
+        clientWidth: finishEl.clientWidth,
+        listRect: { left: listRect.left, right: listRect.right, top: listRect.top, bottom: listRect.bottom },
+        finishRect: { left: finishRect.left, right: finishRect.right, top: finishRect.top, bottom: finishRect.bottom },
+        stopRect: { left: stopRect.left, right: stopRect.right, top: stopRect.top, bottom: stopRect.bottom },
+        intersectsStop: !(finishRect.right <= stopRect.left || finishRect.left >= stopRect.right || finishRect.bottom <= stopRect.top || finishRect.top >= stopRect.bottom),
+      };
+    });
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+    expect(metrics.finishRect.left).toBeGreaterThanOrEqual(metrics.listRect.left);
+    expect(metrics.finishRect.right).toBeLessThanOrEqual(metrics.listRect.right);
+    expect(metrics.intersectsStop).toBe(false);
+
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const afterScroll = await list.evaluate((listEl) => {
+      const finishEl = listEl.querySelector('.follow-item-finish');
+      const listRect = listEl.getBoundingClientRect();
+      const finishRect = finishEl.getBoundingClientRect();
+      return {
+        listBottom: listRect.bottom,
+        finishBottom: finishRect.bottom,
+        text: finishEl.textContent,
+      };
+    });
+    expect(afterScroll.text).toContain('LASTWORD');
+    expect(afterScroll.finishBottom).toBeLessThanOrEqual(afterScroll.listBottom + 1);
+  });
+
+  test('popup Followed threads header is 39-41px tall on phone (390x844) with 36px+ refresh and close buttons', async ({ page }) => {
+    await signIn(page, ctx);
+    await page.evaluate(async () => {
+      await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
+    });
+    const t1 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Driven one' });
+    const t2 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Driven two' });
+    const t3 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Followed one' });
+    const t4 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Followed two' });
+    const leadId = await page.evaluate(async () => {
+      const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+      return (await res.json()).thread;
+    });
+    const makeDel = (id) => ({
+      delegation_id: id,
+      status: 'active',
+      target_finish: 'pr_built',
+      target_finish_label: 'Built PR',
+      boundary_note: null,
+      activated_at: '2026-12-14T01:00:00.000Z',
+      origin: 'chat',
+    });
+
+    await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          follows: [
+            { id: t1.id, title: 'Driven one', delegation: makeDel('d1') },
+            { id: t2.id, title: 'Driven two', delegation: makeDel('d2') },
+            { id: t3.id, title: 'Followed one', delegation: null },
+            { id: t4.id, title: 'Followed two', delegation: null },
+          ],
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${t1.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    await panel.locator('.wc-asst-follow-btn').click();
+    const list = panel.locator('.wc-asst-follow-list');
+    await expect(list.locator('.follow-item.delegated')).toHaveCount(2);
+    await expect(list.locator('.follow-item.compact')).toHaveCount(2);
+
+    const heights = await list.evaluate((listEl) => ({
+      head: listEl.querySelector('.wc-asst-follow-head').getBoundingClientRect().height,
+      refresh: listEl.querySelector('.wc-asst-follow-refresh').getBoundingClientRect().height,
+      close: listEl.querySelector('.wc-asst-follow-close').getBoundingClientRect().height,
+    }));
+    expect(heights.head).toBeGreaterThanOrEqual(39);
+    expect(heights.head).toBeLessThanOrEqual(41);
+    expect(heights.refresh).toBeGreaterThanOrEqual(36);
+    expect(heights.close).toBeGreaterThanOrEqual(36);
+  });
 });

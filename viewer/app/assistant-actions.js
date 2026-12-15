@@ -112,7 +112,15 @@ async function run(hub, input, policy) {
     if (policy.start) input = { ...input, ...policy.start };
     if (typeof input.message !== 'string' || !input.message.trim() || !input.machine || !input.project) throw appError(400, 'project, machine and message are required');
     try {
-      const thread = await hub.createThread({ project: input.project, machine: input.machine, message: `${marker} ${input.message}`, _assistant_title: input.title ?? input.message, _initial_lane: 'up_next' });
+      const thread = await hub.createThread({
+        project: input.project,
+        machine: input.machine,
+        message: `${marker} ${input.message}`,
+        _assistant_title: input.title ?? input.message,
+        _initial_lane: 'up_next',
+        ...(input.verification !== undefined ? { verification: input.verification } : {}),
+        ...(input.group !== undefined ? { group: input.group } : {}),
+      });
       return { ok: true, thread: thread.id, url: `/wheelchair/app/thread?id=${thread.id}` };
     } catch (error) {
       if (!error.savedThread) throw error;
@@ -123,10 +131,49 @@ async function run(hub, input, policy) {
   if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
   if (action === 'message') return hub.withThread(assistant.id, async () => {
     const source = await hub.thread(assistant.id);
+    if (source.project_lead && input.calling_session) {
+      const scope = require('./project-follow-delivery.js').followTurnScope(source, input.calling_session, input.follow_update_submit_id);
+      if (scope.fenced) {
+        if (scope.mode !== 'delegated') {
+          throw appError(403, 'follow update turns are read-only');
+        }
+        if (!scope.allowedTargets.has(input.thread)) {
+          throw appError(403, 'follow update turns may only act on the delegated thread');
+        }
+      }
+    }
     const { PAIR_LIMIT, PAIR_WINDOW_MS, append } = require('./peer-log.js');
-    const since = Date.parse(source.user_at) || 0;
-    const count = (source.peer_log || []).filter((entry) => entry.direction === 'sent' && entry.thread === input.thread && Date.parse(entry.at) > since && Date.parse(entry.at) > Date.now() - PAIR_WINDOW_MS).length;
-    if (count >= PAIR_LIMIT || Date.parse(source.peer_pauses?.[input.thread]) > since) { source.peer_pauses ||= {}; if (!(Date.parse(source.peer_pauses[input.thread]) > since)) source.peer_pauses[input.thread] = new Date().toISOString(); await hub.save(source); throw appError(422, 'message limit reached: 20 messages within an hour'); }
+    const projectDelegation = source.project_lead ? require('./project-delegation.js') : null;
+    const delegation = projectDelegation ? projectDelegation.activeDelegation(source, input.thread) : null;
+    if (delegation) {
+      const { resetAt } = projectDelegation.pairBudget(source, input.thread);
+      const since = Math.max(resetAt, Date.now() - PAIR_WINDOW_MS);
+      const count = (source.peer_log || []).filter((entry) => entry.direction === 'sent' && entry.thread === input.thread && Date.parse(entry.at) > since).length;
+      const pausedAt = Date.parse(source.peer_pauses?.[input.thread]) || 0;
+      const isPaused = pausedAt > resetAt;
+      if (count >= PAIR_LIMIT || isPaused) {
+        const nowIso = new Date().toISOString();
+        source.peer_pauses ||= {};
+        if (!isPaused) source.peer_pauses[input.thread] = nowIso;
+        if (projectDelegation.markLimitPaused(source, input.thread, source.peer_pauses[input.thread])) {
+          require('./project-follow.js').authorizeFollowWrite(source);
+        }
+        await hub.save(source);
+        throw appError(422, 'message limit reached: 20 messages within an hour; escalate to the user in project chat to continue or stop delegation');
+      }
+      if (projectDelegation.clearLimitPaused(source, input.thread)) {
+        require('./project-follow.js').authorizeFollowWrite(source);
+      }
+    } else {
+      const since = Date.parse(source.user_at) || 0;
+      const count = (source.peer_log || []).filter((entry) => entry.direction === 'sent' && entry.thread === input.thread && Date.parse(entry.at) > since && Date.parse(entry.at) > Date.now() - PAIR_WINDOW_MS).length;
+      if (count >= PAIR_LIMIT || Date.parse(source.peer_pauses?.[input.thread]) > since) {
+        source.peer_pauses ||= {};
+        if (!(Date.parse(source.peer_pauses[input.thread]) > since)) source.peer_pauses[input.thread] = new Date().toISOString();
+        await hub.save(source);
+        throw appError(422, 'message limit reached: 20 messages within an hour');
+      }
+    }
     if (typeof input.text !== 'string' || !input.text.trim()) throw appError(400, 'text is required');
     await hub.withThread(input.thread, async () => {
       const target = await hub.thread(input.thread);

@@ -12,6 +12,8 @@ const PRIVATE_KEYS = Object.freeze([
   '_project_follows',
   '_project_follow_pending',
   '_project_follow_ops',
+  '_project_delegations',
+  '_project_lead_notices',
 ]);
 const ALLOW_FOLLOW_WRITE = Symbol('wheelchair.projectFollowWrite');
 const LIVE_FINISH = Symbol.for('wheelchair.packageLiveFinish');
@@ -171,14 +173,74 @@ function ensureJournal(previous, thread) {
   };
 }
 
+function withFollowAndSourceLock(hub, destinationId, sourceId, fn) {
+  return withSourceGate(hub, sourceId, () =>
+    hub.withThread(destinationId, () =>
+      hub.withThread(sourceId, fn)));
+}
+
+function isOpenOfferCard(card) {
+  return Boolean(card && card.kind === 'offer' && !card.replaced && !card.answered && !card.retracted_at);
+}
+
+function isOpenPrivateSecretCard(card) {
+  return Boolean(card && card.kind === 'private_secret' && !card.answered && !card.replaced && !card.retracted_at);
+}
+
+function isStartBuildingApprovalCard(card) {
+  return Boolean(card && card.kind === 'approval' && card.answered && card.answered_action === 'start-building' && !card.replaced && !card.retracted_at);
+}
+
+function isOpenBrokenCurrentCheck(thread, card) {
+  if (!thread || !card || card.kind !== 'check' || card.replaced || card.answered || card.retracted_at) return false;
+  if (!Array.isArray(card.steps) || !card.steps.some((s) => s.agent === 'broken')) return false;
+  return Boolean(require('./follow-through-consent.js').currentCheckDone(thread, card));
+}
+
+function ensureFollowActiveInPlace(dest, source, now = Date.now()) {
+  const nowIso = new Date(now).toISOString();
+  dest._project_follows ||= {};
+  dest._project_follow_pending ||= {};
+  const existing = dest._project_follows[source.id];
+  if (existing && existing.status === 'active') {
+    return { follow: existing, created: false, reactivated: false };
+  }
+  if (existing && existing.status === 'paused') {
+    existing.status = 'active';
+    delete existing.pause_reason;
+    existing.updated_at = nowIso;
+    return { follow: existing, created: false, reactivated: true };
+  }
+  const generation = (existing?.generation || 0) + 1;
+  const baselineSeq = source._project_follow_journal?.seq || 0;
+  const entry = {
+    thread_id: source.id,
+    generation,
+    status: 'active',
+    followed_at: nowIso,
+    updated_at: nowIso,
+    baseline_seq: baselineSeq,
+    observed_through_seq: baselineSeq,
+    recent_facts: [],
+    truncated: false,
+  };
+  dest._project_follows[source.id] = entry;
+  return { follow: entry, created: true, reactivated: false };
+}
+
 function protectDestinationState(previous, thread) {
-  if (!previous || !thread || thread[ALLOW_FOLLOW_WRITE]) return;
-  for (const key of ['_project_follows', '_project_follow_pending', '_project_follow_ops']) {
-    if (Object.hasOwn(previous, key)) {
-      thread[key] = structuredClone(previous[key]);
-    } else {
-      delete thread[key];
+  if (!previous || !thread) return;
+  if (!thread[ALLOW_FOLLOW_WRITE]) {
+    for (const key of ['_project_follows', '_project_follow_pending', '_project_follow_ops', '_project_delegations', '_project_lead_notices']) {
+      if (Object.hasOwn(previous, key)) {
+        thread[key] = structuredClone(previous[key]);
+      } else {
+        delete thread[key];
+      }
     }
+  }
+  if (thread.project_lead && thread._project_delegations) {
+    require('./project-delegation.js').reconcileLimitPauses(thread);
   }
 }
 
@@ -334,6 +396,49 @@ function deriveSourceFacts(previous, thread, now = Date.now()) {
     emit(`need:${need.card_id}`, fields);
   }
 
+  const prevCardsById = new Map((old.cards || []).filter((c) => c?.id).map((c) => [c.id, c]));
+  for (const card of thread.cards || []) {
+    const cardId = safeId(card?.id);
+    if (!cardId) continue;
+    const prevCard = prevCardsById.get(card.id);
+    if (isOpenOfferCard(card) && !isOpenOfferCard(prevCard)) {
+      emit(`offer:${card.id}`, {
+        category: 'decision',
+        card_id: cardId,
+        card_kind: 'offer',
+        label: 'Offer ready (plan or keep talking)',
+        delegation_only: true,
+      });
+    }
+    if (isOpenBrokenCurrentCheck(thread, card) && !isOpenBrokenCurrentCheck(old, prevCard)) {
+      emit(`check:${card.id}`, {
+        category: 'decision',
+        card_id: cardId,
+        card_kind: 'check',
+        label: 'Check found broken steps',
+        delegation_only: true,
+      });
+    }
+    if (isOpenPrivateSecretCard(card) && !isOpenPrivateSecretCard(prevCard)) {
+      emit(`private_secret:${card.id}`, {
+        category: 'decision',
+        card_id: cardId,
+        card_kind: 'private_secret',
+        label: 'Private credential needed (requires you)',
+        delegation_only: true,
+      });
+    }
+    if (isStartBuildingApprovalCard(card) && !isStartBuildingApprovalCard(prevCard)) {
+      emit(`plan_approved:${card.id}`, {
+        category: 'completion',
+        kind: 'plan_approved',
+        card_id: cardId,
+        label: 'Plan approved and building started',
+        delegation_only: true,
+      });
+    }
+  }
+
   const priorSessions = new Map((old.sessions || []).map((s) => [s.name, s]));
   for (const session of thread.sessions || []) {
     if (session.role !== 'lead' || !session.name) continue;
@@ -432,7 +537,7 @@ async function eligibility(hub, destination, source = null, ctx = {}) {
     : { eligible: true, destination_key: destKey, source_key: sourceKey };
 }
 
-function collectOpenBaselineFacts(source, now) {
+function collectOpenBaselineFacts(source, now, { includeDelegationOnly = false } = {}) {
   const facts = [];
   const seenCardIds = new Set();
   const journalFacts = source._project_follow_journal?.facts || [];
@@ -469,6 +574,66 @@ function collectOpenBaselineFacts(source, now) {
       ...fields,
       baseline: true,
     });
+  }
+
+  if (includeDelegationOnly) {
+    for (const card of source.cards || []) {
+      const cardId = safeId(card?.id);
+      if (!cardId || seenCardIds.has(card.id)) continue;
+      let delFields = null;
+      let keyPrefix = null;
+      if (isOpenOfferCard(card)) {
+        keyPrefix = 'offer';
+        delFields = {
+          category: 'decision',
+          card_id: cardId,
+          card_kind: 'offer',
+          label: 'Offer ready (plan or keep talking)',
+          delegation_only: true,
+        };
+      } else if (isOpenBrokenCurrentCheck(source, card)) {
+        keyPrefix = 'check';
+        delFields = {
+          category: 'decision',
+          card_id: cardId,
+          card_kind: 'check',
+          label: 'Check found broken steps',
+          delegation_only: true,
+        };
+      } else if (isOpenPrivateSecretCard(card)) {
+        keyPrefix = 'private_secret';
+        delFields = {
+          category: 'decision',
+          card_id: cardId,
+          card_kind: 'private_secret',
+          label: 'Private credential needed (requires you)',
+          delegation_only: true,
+        };
+      }
+      if (!delFields) continue;
+      seenCardIds.add(card.id);
+      const existing = byCardId.get(card.id);
+      if (existing && existing.key === `${keyPrefix}:${card.id}`) {
+        facts.push({
+          seq: existing.seq,
+          fact_id: existing.fact_id,
+          key: existing.key,
+          at: existing.at,
+          ...delFields,
+          baseline: true,
+        });
+      } else {
+        const key = `${keyPrefix}:${card.id}`;
+        facts.push({
+          seq: 0,
+          fact_id: makeFactId(source.id, key),
+          key,
+          at: card.created_at || card.at || new Date(now).toISOString(),
+          ...delFields,
+          baseline: true,
+        });
+      }
+    }
   }
 
   const latestLead = [...(source.sessions || [])].reverse().find((s) => s.role === 'lead' && s.name);
@@ -559,6 +724,7 @@ function appendRecentFact(follow, fact, deliveredAt) {
     ...(fact.blocker_type ? { blocker_type: fact.blocker_type } : {}),
     ...(fact.session ? { session: fact.session } : {}),
     ...(fact.milestone ? { milestone: fact.milestone } : {}),
+    ...(fact.kind ? { kind: fact.kind } : {}),
     ...(fact.baseline ? { baseline: true } : {}),
     delivered_at: deliveredAt,
   });
@@ -574,6 +740,16 @@ function computeFactOpenState(fact, source, now = Date.now()) {
   if (!source || source.archived || source.handed_off) return false;
   if (fact.category === 'completion') return false;
   if (fact.card_id) {
+    if (fact.card_kind === 'offer') {
+      return (source.cards || []).some((c) => c.id === fact.card_id && isOpenOfferCard(c));
+    }
+    if (fact.card_kind === 'check') {
+      const card = (source.cards || []).find((c) => c.id === fact.card_id);
+      return isOpenBrokenCurrentCheck(source, card);
+    }
+    if (fact.card_kind === 'private_secret') {
+      return (source.cards || []).some((c) => c.id === fact.card_id && isOpenPrivateSecretCard(c));
+    }
     return collectNeeds(source).some((n) => n.card_id === fact.card_id);
   }
   if (fact.session && fact.blocker_type) {
@@ -857,6 +1033,7 @@ async function unfollow(hub, destinationId, sourceId, options = {}) {
     existing.updated_at = nowIso;
     delete existing.pause_reason;
     cancelUnreserved(dest, sourceId, existing.generation, 'unfollow', now);
+    require('./project-delegation.js').onFollowRetired(dest, sourceId, 'unfollow', nowIso);
     if (opId) {
       recordOp(dest, opId, { action: 'unfollow', source_id: sourceId, generation: existing.generation, at: nowIso });
     }
@@ -1051,7 +1228,11 @@ function isBoundUpdateSession(dest, targetSession) {
   }
   try {
     const delivery = require('./project-follow-delivery.js');
-    if (typeof delivery?.deniesAuthority === 'function') {
+    if (typeof delivery?.followTurnScope === 'function') {
+      if (delivery.followTurnScope(dest, sessionName).fenced) {
+        return true;
+      }
+    } else if (typeof delivery?.deniesAuthority === 'function') {
       const resolvedSession = typeof targetSession === 'object' && targetSession
         ? targetSession
         : (dest.sessions || []).find((s) => s.name === sessionName) || sessionName;
@@ -1126,10 +1307,10 @@ async function projectOpenState(hub, dest, fact, { source: providedSource = null
 /**
  * Lock-held single-fact reservation in source order without acquiring locks or saving.
  */
-async function reserveNextPendingInPlace(hub, dest, { attempt_id, session_name, now = hub.now(), settingsValue, registry } = {}) {
+async function reserveNextPendingInPlace(hub, dest, { attempt_id, session_name, now = hub.now(), settingsValue, registry, allowDelegated = true } = {}) {
   const skipped = [];
   if (!isLiveLeadSession(dest, session_name)) {
-    return { reserved: false, entry: null, reason: 'invalid_session', skipped };
+    return { reserved: false, entry: null, reason: 'invalid_session', skipped, delegated_waiting: false };
   }
   const [resolvedSettings, resolvedRegistry] = await Promise.all([
     settingsValue || require('./settings.js').load(hub),
@@ -1137,15 +1318,31 @@ async function reserveNextPendingInPlace(hub, dest, { attempt_id, session_name, 
   ]);
   const destCheck = await eligibility(hub, dest, null, { settingsValue: resolvedSettings, registry: resolvedRegistry });
   if (!destCheck.eligible) {
-    return { reserved: false, entry: null, reason: destCheck.reason, skipped };
+    return { reserved: false, entry: null, reason: destCheck.reason, skipped, delegated_waiting: false };
   }
   dest._project_follow_pending ||= {};
+  const projectDelegation = require('./project-delegation.js');
+  for (const [key, entry] of Object.entries(dest._project_follow_pending)) {
+    if (!entry || !entry.delegation_only || entry.status !== 'pending') continue;
+    const active = Boolean(projectDelegation.activeDelegationFor(dest, entry.source_thread_id, entry.delegation_id));
+    if (!active) {
+      delete dest._project_follow_pending[key];
+      dest[ALLOW_FOLLOW_WRITE] = true;
+    }
+  }
   const candidates = orderedHeadCandidates(dest, now);
   if (!candidates.length) {
-    return { reserved: false, entry: null, reason: 'none_eligible', skipped };
+    return { reserved: false, entry: null, reason: 'none_eligible', skipped, delegated_waiting: false };
   }
   const nowIso = new Date(now).toISOString();
+  let delegated_waiting = false;
   for (const entry of candidates) {
+    const isDelegatedCandidate = Boolean(entry.delegation_id || projectDelegation.isActive(dest, entry.source_thread_id));
+    if (!allowDelegated && isDelegatedCandidate) {
+      delegated_waiting = true;
+      skipped.push({ key: entry.key, reason: 'upgrade_required' });
+      continue;
+    }
     const source = await hub.threadSnapshot(entry.source_thread_id).catch(() => null);
     const srcCheck = await eligibility(hub, dest, source, {
       settingsValue: resolvedSettings,
@@ -1167,9 +1364,10 @@ async function reserveNextPendingInPlace(hub, dest, { attempt_id, session_name, 
       source,
       open: computeFactOpenState(entry, source, now),
       skipped,
+      delegated_waiting,
     };
   }
-  return { reserved: false, entry: null, reason: skipped[0]?.reason || 'none_eligible', skipped };
+  return { reserved: false, entry: null, reason: skipped[0]?.reason || 'none_eligible', skipped, delegated_waiting };
 }
 
 /**
@@ -1212,7 +1410,9 @@ function settleAttemptInPlace(dest, attemptId, { outcome, now = Date.now() } = {
       }
       delete dest._project_follow_pending[key];
     } else if (outcome === 'unsent') {
-      if (followEntry && followEntry.generation === entry.generation && ['active', 'paused'].includes(followEntry.status)) {
+      if (entry.cancelled_by_stop) {
+        delete dest._project_follow_pending[key];
+      } else if (followEntry && followEntry.generation === entry.generation && ['active', 'paused'].includes(followEntry.status)) {
         entry.status = 'pending';
         delete entry.attempt_id;
         delete entry.session_name;
@@ -1347,6 +1547,7 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
         followEntry.updated_at = nowIso;
         delete followEntry.pause_reason;
         cancelUnreserved(dest, sourceId, followEntry.generation, 'deleted', now);
+        require('./project-delegation.js').onFollowRetired(dest, sourceId, 'deleted', nowIso);
         changed = true;
       } else {
         const check = await eligibility(hub, dest, source, { settingsValue, registry, requireSource: true });
@@ -1365,6 +1566,7 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
             followEntry.updated_at = nowIso;
             delete followEntry.pause_reason;
             cancelUnreserved(dest, sourceId, followEntry.generation, followEntry.retire_reason, now);
+            require('./project-delegation.js').onFollowRetired(dest, sourceId, followEntry.retire_reason, nowIso);
             changed = true;
           }
         } else {
@@ -1383,29 +1585,52 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
           const fresh = facts
             .filter((f) => f.seq > observedSeq)
             .sort((a, b) => a.seq - b.seq);
+          const activeDel = require('./project-delegation.js').activeDelegation(dest, sourceId);
+          const isDelegationActive = Boolean(activeDel);
           for (const fact of fresh) {
+            if (fact.delegation_only && !isDelegationActive) {
+              if (fact.seq > followEntry.observed_through_seq) {
+                followEntry.observed_through_seq = fact.seq;
+              }
+              followEntry.updated_at = nowIso;
+              changed = true;
+              continue;
+            }
             const pKey = pendingKey(sourceId, followEntry.generation, fact.fact_id);
             const alreadyRecent = (followEntry.recent_facts || []).some((r) => r.fact_id === fact.fact_id);
             if (!dest._project_follow_pending[pKey] && !alreadyRecent) {
-              dest._project_follow_pending[pKey] = {
-                key: pKey,
-                source_thread_id: sourceId,
-                generation: followEntry.generation,
-                fact_id: fact.fact_id,
-                seq: fact.seq,
-                category: fact.category,
-                at: fact.at,
-                label: fact.label,
-                ...(fact.card_id ? { card_id: fact.card_id } : {}),
-                ...(fact.card_kind ? { card_kind: fact.card_kind } : {}),
-                ...(fact.reason ? { reason: fact.reason } : {}),
-                ...(fact.blocker_type ? { blocker_type: fact.blocker_type } : {}),
-                ...(fact.session ? { session: fact.session } : {}),
-                ...(fact.milestone ? { milestone: fact.milestone } : {}),
-                status: 'pending',
-                retry_count: 0,
-              };
-              if (!check.runtime_hold) shouldSchedule = true;
+              const matchingDel = Object.entries(dest._project_follow_pending).filter(
+                ([k, e]) => k !== pKey && e && e.source_thread_id === sourceId && e.generation === followEntry.generation && e.fact_id === fact.fact_id,
+              );
+              const blockedByDel = matchingDel.some(
+                ([, e]) => fact.delegation_only || e.status === 'reserved' || e.status === 'uncertain',
+              );
+              if (!blockedByDel) {
+                for (const [k, e] of matchingDel) {
+                  if (e.status === 'pending') delete dest._project_follow_pending[k];
+                }
+                dest._project_follow_pending[pKey] = {
+                  key: pKey,
+                  source_thread_id: sourceId,
+                  generation: followEntry.generation,
+                  fact_id: fact.fact_id,
+                  seq: fact.seq,
+                  category: fact.category,
+                  at: fact.at,
+                  label: fact.label,
+                  ...(fact.card_id ? { card_id: fact.card_id } : {}),
+                  ...(fact.card_kind ? { card_kind: fact.card_kind } : {}),
+                  ...(fact.reason ? { reason: fact.reason } : {}),
+                  ...(fact.blocker_type ? { blocker_type: fact.blocker_type } : {}),
+                  ...(fact.session ? { session: fact.session } : {}),
+                  ...(fact.milestone ? { milestone: fact.milestone } : {}),
+                  ...(fact.kind ? { kind: fact.kind } : {}),
+                  ...(fact.delegation_only ? { delegation_only: true, delegation_id: activeDel.delegation_id } : {}),
+                  status: 'pending',
+                  retry_count: 0,
+                };
+                if (!check.runtime_hold) shouldSchedule = true;
+              }
             }
             if (fact.seq > followEntry.observed_through_seq) {
               followEntry.observed_through_seq = fact.seq;
@@ -1579,7 +1804,13 @@ module.exports = {
   PRIVATE_KEYS,
   HISTORY_LIMIT,
   authorizeFollowWrite,
+  withFollowAndSourceLock,
+  ensureFollowActiveInPlace,
+  collectOpenBaselineFacts,
+  makeFactId,
+  publicFollowSummary,
   needsFollowReconcile,
+  isStartBuildingApprovalCard,
   deriveSourceFacts,
   eligibility,
   computeFactOpenState,

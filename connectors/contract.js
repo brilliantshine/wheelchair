@@ -2,7 +2,7 @@
 // Manifest schema: all values are JSON data. Regex fields are source strings;
 // a regex needing flags has a separate <field>Flags string. Each manifest holds:
 // cli, provider, label, displayName, optional shortName, typesRoleMessage,
-// singleAccount, optional leadRecoveryFallbackPattern, and boolean capabilities. install has command, binary, label,
+// singleAccount, optional readOnlyHelper, optional leadRecoveryFallbackPattern, and boolean capabilities. install has command, binary, label,
 // optional node, versionArgs, optional fallbackPath, pathRank and sensitivity.
 // settings has required modelPattern, modelError, weights and plans (key/label pairs including unknown and keys present in weights), optional modelOptions (fixed pairs or listedKey, listedShape and includePins), modelPlaceholder, cliLabel, vendor, setupUrl,
 // permissionMode (requires permissionName), permissionName, permissionChoices, accountWarning, modelHeadsUp, signInKind,
@@ -74,7 +74,7 @@ function validateManifest(m) {
   check('settings.weights.unknown', v => typeof v === 'number' && Number.isFinite(v));
   check('settings.plans', v => arr(v) && v.every(pair => arr(pair) && pair.length === 2 && pair.every(s => str(s) && s.length > 0)) && v.some(([key]) => key === 'unknown') && v.every(([key]) => Object.hasOwn(m.settings.weights, key)));
   check('models.efforts',v=>arr(v)&&v.every((word, i) => str(word) && EFFORTS.indexOf(word) >= 0 && (i === 0 || EFFORTS.indexOf(word) > EFFORTS.indexOf(v[i - 1])))); check('placement.workerRank',v=>v===null||typeof v==='number');
-  for (const f of ['stylePreview','wrapProjectTools','injectProjectKeys','joinPaneLines','hook.sessionFromEnv','report.useHookText','stopWhenEnded','install.sensitivity','placement.leadDefault','placement.seenByDefault','placement.addOnMigration','placement.appendWhenRequested','models.familyCommand','models.bareTierSet','usage.showWarning','usage.probeWhileLive','usage.tryEveryMachine','settings.monoModelNames','usage.defaultProblem']) check(f,bool,false);
+  for (const f of ['readOnlyHelper','stylePreview','wrapProjectTools','injectProjectKeys','joinPaneLines','hook.sessionFromEnv','report.useHookText','stopWhenEnded','install.sensitivity','placement.leadDefault','placement.seenByDefault','placement.addOnMigration','placement.appendWhenRequested','models.familyCommand','models.bareTierSet','usage.showWarning','usage.probeWhileLive','usage.tryEveryMachine','settings.monoModelNames','usage.defaultProblem']) check(f,bool,false);
   check('usage.splitQuotas', bool, false);
   check('usage.pools', v => arr(v) && v.length > 0 && v.every(str), false);
   if (m.usage?.splitQuotas && (!m.capabilities.usageProbe || !m.usage.pools)) throw new Error(`${m.cli}: usage.splitQuotas`);

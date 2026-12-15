@@ -86,6 +86,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/project-follow.js` | Same-project follow membership and generations, the source fact journal, durable intake, and recent activity reads. |
 | `app/project-follow-delivery.js` | Private follow-update delivery through the lead queue, exact receipt reconciliation, and chat delivery status. |
 | `app/project-follow-recovery.js` | Follow-update recovery ownership, confirmed replacement, and saved user input through the Resume chat action. |
+| `app/project-delegation.js` | Active thread delegations on a project lead: target finishes, boundary notes, stop/retirement lifecycle, `PAIR_LIMIT` budget helpers, and public/cache projections. |
 | `app/package-completion.js` | Current merge evidence and reopened work for owned package members. |
 | `app/packages.js` | Package roadmap, member actions, and durable finish reconciliation after Archive and handoff ownership settle. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |

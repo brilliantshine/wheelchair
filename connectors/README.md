@@ -235,6 +235,7 @@ the type is checked only when present. Unless a default is stated below, an omit
 | `shortName` | string, machine-message name when it differs from `displayName` | defaulted: `displayName` |
 | `typesRoleMessage` | boolean | required |
 | `singleAccount` | boolean | required |
+| `readOnlyHelper` | boolean: the machine launches a project-chat `researcher` helper (`project_lead_helper`) in an enforced read-only mode; the hub only places those helpers on connectors with `true` | defaulted: `false` |
 | `capabilities` | object with a boolean for every capability name | required |
 
 ### Install (`install`)

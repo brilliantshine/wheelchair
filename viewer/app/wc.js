@@ -49,8 +49,9 @@ function flags(args) {
   const output = { _: [] };
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '-m') output.message = args[++index];
+    else if (args[index] === '--start-now') output['start-now'] = true;
     else if (!args[index].startsWith('--')) output._.push(args[index]);
-    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots', 'result', 'generation', 'operation'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
+    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots', 'result', 'generation', 'operation', 'finish', 'finish-label', 'boundary', 'reason', 'summary', 'summary-file', 'verification', 'level', 'expected-lead', 'token', 'text-file', 'expected-title', 'expected-text-file'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
   }
   return output;
 }
@@ -153,7 +154,7 @@ function sessionRequest(operation, tail) {
 }
 
 function assistantRequest(operation, tail, projectLead = false) {
-  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history', 'memory', 'memory-save', 'memory-correct'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
+  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'memory', 'memory-save', 'memory-correct', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
   let ifAuto = false;
   const args = [];
   for (let i = 0; i < tail.length;) {
@@ -197,7 +198,21 @@ function assistantRequest(operation, tail, projectLead = false) {
     body.payload = payload;
   }
   if (operation === 'threads') body.archived = tail.includes('--archived');
-  if (['thread', 'message', 'press', 'restart', 'archive', 'follow', 'unfollow'].includes(operation)) { if (!parsed._[0]) throw new Error('thread is required'); body.thread = parsed._[0]; }
+  if (['thread', 'message', 'press', 'restart', 'archive', 'follow', 'unfollow', 'delegate', 'stop-delegation', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery'].includes(operation)) { if (!parsed._[0]) throw new Error('thread is required'); body.thread = parsed._[0]; }
+  if (operation === 'delegate') {
+    if (!parsed.finish) throw new Error('delegate requires --finish');
+    body.target_finish = parsed.finish;
+    if (parsed['finish-label'] !== undefined) body.target_finish_label = parsed['finish-label'];
+    if (parsed.boundary !== undefined) body.boundary_note = parsed.boundary;
+  }
+  if (operation === 'stop-delegation') {
+    if (parsed.summary !== undefined && parsed['summary-file'] !== undefined) {
+      throw new Error('stop-delegation takes --summary or --summary-file, not both');
+    }
+    if (parsed.reason !== undefined) body.reason = parsed.reason;
+    if (parsed.summary !== undefined) body.summary = parsed.summary;
+    if (parsed['summary-file'] !== undefined) body.summary = fs.readFileSync(parsed['summary-file'], 'utf8');
+  }
   if (['follow', 'unfollow'].includes(operation)) {
     if (parsed.generation !== undefined) {
       const generation = Number(parsed.generation);
@@ -216,6 +231,8 @@ function assistantRequest(operation, tail, projectLead = false) {
     if ((!projectLead && (!parsed.project || !parsed.machine)) || !parsed['message-file']) throw new Error('start requires --project --machine --message-file');
     Object.assign(body, { project: parsed.project, machine: parsed.machine, message: fs.readFileSync(parsed['message-file'], 'utf8') });
     if (parsed.title !== undefined) body.title = parsed.title;
+    if (projectLead && parsed.verification !== undefined) body.verification = parsed.verification;
+    if (projectLead && parsed.group !== undefined) body.group = parsed.group;
   }
   if (operation === 'board-group') {
     const [op, group] = parsed._;
@@ -237,8 +254,29 @@ function assistantRequest(operation, tail, projectLead = false) {
   }
   if (operation === 'save-idea') {
     if (!parsed['message-file']) throw new Error('save-idea requires --message-file');
-    Object.assign(body, { message: fs.readFileSync(parsed['message-file'], 'utf8') }, ...['title', 'lane', 'group'].filter(key => parsed[key] !== undefined).map(key => ({ [key]: parsed[key] })));
+    Object.assign(body, { message: fs.readFileSync(parsed['message-file'], 'utf8') }, ...['title', 'lane', 'group', 'verification'].filter(key => parsed[key] !== undefined).map(key => ({ [key]: parsed[key] })));
   }
+  if (operation === 'dismiss') {
+    if (!parsed._[1]) throw new Error('dismiss requires a card');
+    body.card = parsed._[1];
+  }
+  if (operation === 'open-stub' && parsed['start-now']) body.start_now = true;
+  if (operation === 'edit-stub') {
+    if (parsed.title === undefined || !parsed['text-file']) throw new Error('edit-stub requires --title and --text-file');
+    body.title = parsed.title;
+    body.context = fs.readFileSync(parsed['text-file'], 'utf8');
+    if (parsed['expected-title'] !== undefined) body.expected_title = parsed['expected-title'];
+    if (parsed['expected-text-file'] !== undefined) body.expected_text = fs.readFileSync(parsed['expected-text-file'], 'utf8');
+  }
+  if (operation === 'verification') {
+    if (!parsed.level) throw new Error('verification requires --level');
+    body.level = parsed.level;
+  }
+  if (operation === 'live-restart') {
+    if (parsed['expected-lead'] !== undefined) body.expected_lead = parsed['expected-lead'];
+    if (parsed.attempt !== undefined) body.attempt_id = parsed.attempt;
+  }
+  if (operation === 'retry-delivery' && parsed.token !== undefined) body.token = parsed.token;
   if (operation === 'message') { if (!parsed['text-file']) throw new Error('message requires --text-file'); body.text = fs.readFileSync(parsed['text-file'], 'utf8'); }
   if (operation === 'press') { if (!parsed._[1] || !parsed.action) throw new Error('press requires a card and --action'); Object.assign(body, { card: parsed._[1], press_action: parsed.action, value: parsed.value }); }
   return { path: projectLead ? '/project-lead' : '/assistant', body };
@@ -354,10 +392,10 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
+  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
   const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
-  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'follows', 'follow-history', 'memory'] : [])].includes(operation)))
+  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'follows', 'follow-history', 'delegations', 'memory'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, group === 'session' && operation === 'start')
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {

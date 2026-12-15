@@ -542,6 +542,9 @@ module.exports = {
   parseLogin(pane) { const url = pane.match(/Opening browser for Kimi device login:\s*(https?:\/\/\S+)/)?.[1]; const code = pane.match(/paste the URL above and enter code:\s*(\S+)/i)?.[1]; return url && code ? { url, code, wantsCode: false } : null; },
   loginDone() { return false; },
   command(input, session, worktree, context) {
+    if (session?.project_lead_helper === true) {
+      throw Object.assign(new Error('project-chat researcher helpers require a provider with enforced read-only mode (codex, claude, or openrouter)'), { status: 400 });
+    }
     const warnings = [];
     if (context.tools && context.mcp?.names.length) warnings.push({ names: [...context.mcp.names], text: "project tools aren't supported on Kimi Code yet; this agent runs without them" });
     const serverNames = context.tools ? (context.extraServers || []).filter(extra => extra.folder === 'server').map(extra => extra.name) : [];

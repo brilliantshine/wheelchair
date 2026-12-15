@@ -58,13 +58,13 @@ function hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, isCompactin
   return false;
 }
 
-// An ended session cannot take its queue again, so the user's dismissal of its stall notice
-// holds for that head. A notice dismissed while the session was live does not count.
+// An ended session cannot take its queue again, so the user's or project lead's dismissal of its
+// stall notice holds for that head. A notice dismissed while the session was live does not count.
 function endedStallDismissed(thread, target) {
   const head = target.queue?.[0];
   return Boolean(head && !target.live && (thread.cards || []).some(c => c.reason === 'queue_stalled'
     && c.session === target.name && c.stall_case === 'ended' && c.head_id === head.id
-    && c.answered && c.resolved_by === 'user'));
+    && c.answered && (c.resolved_by === 'user' || c.resolved_by === 'project-lead')));
 }
 
 function checkQueueWatchdog(hub, thread, target, opts = {}) {

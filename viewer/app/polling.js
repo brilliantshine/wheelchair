@@ -38,6 +38,13 @@ function projectThread(record) {
     leadStopCheck: Boolean((record.assistant || record.project_lead) && (record.sessions || []).some(
       s => s.role === 'lead' && (s.queue?.length || record.queues?.[s.name]?.length || s._permission_stop_requested),
     )),
+    projectLeadHandoffs: record.project_lead ? {
+      drivingIds: Object.keys(record._project_delegations || {})
+        .filter((sourceId) => require('./project-delegation.js').isActive(record, sourceId)),
+      followingIds: Object.entries(record._project_follows || {})
+        .filter(([, f]) => f && ['active', 'paused'].includes(f.status))
+        .map(([sourceId]) => sourceId),
+    } : null,
   };
   if (Object.isFrozen(record)) return { ...projection, [POLLING_FACTS]: facts };
   const detached = structuredClone({ projection, facts });

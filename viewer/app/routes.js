@@ -1154,10 +1154,21 @@ async function listThreads(hub, lean = true, options = {}) {
 
     const visibility = await require('./boards.js').threadListVisibility(hub, registry, refreshed);
     const byId = new Map(refreshed.map(t => [t.id, t]));
+    const leadRetired = new Map();
+    const drivenIds = new Set(), followedIds = new Set();
+    for (const r of (lean ? allVisible.map(t => byId.get(t.id) || t) : refreshed)) {
+      if (!r.project_lead) continue;
+      const retired = (r.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, r)).generation || await projectLead.deleted(hub, r.project);
+      leadRetired.set(r.id, retired);
+      if (!retired && !r.archived && !r.handed_off) {
+        for (const targetId of r[POLLING_FACTS]?.projectLeadHandoffs?.drivingIds || []) drivenIds.add(targetId);
+        for (const targetId of r[POLLING_FACTS]?.projectLeadHandoffs?.followingIds || []) followedIds.add(targetId);
+      }
+    }
     const packages = require('./packages.js');
     return Promise.all(selected.map(({ id }) => byId.get(id)).filter(Boolean).map(async (record) => {
       const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
-      if (thread.project_lead) thread.project_lead_retired = (thread.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, thread)).generation || await projectLead.deleted(hub, thread.project);
+      if (thread.project_lead) thread.project_lead_retired = leadRetired.has(record.id) ? leadRetired.get(record.id) : ((thread.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, thread)).generation || await projectLead.deleted(hub, thread.project));
       delete thread.project_lead_generation;
       delete thread.sourceGeneration;
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
@@ -1184,7 +1195,12 @@ async function listThreads(hub, lean = true, options = {}) {
       const pStage = facts ? facts.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
       delete summary[POLLING_FACTS];
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
-      return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
+      const handoffs = thread.project_lead && !thread.project_lead_retired ? facts?.projectLeadHandoffs : null;
+      const handoffFields = {
+        ...(drivenIds.has(record.id) ? { driven_by_project_lead: true } : followedIds.has(record.id) ? { followed_by_project_lead: true } : {}),
+        ...(handoffs && handoffs.drivingIds.length ? { project_lead_handoffs: { driving: handoffs.drivingIds.length, following: handoffs.followingIds.length } } : {}),
+      };
+      return { ...summary, ...handoffFields, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     }));
 }
 
@@ -1229,27 +1245,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (bits[2] === 'verification' && bits.length === 3 && request.method === 'PUT') {
-    const verification = body?.verification;
-    if (verification !== null && verification !== '' && !settings.VERIFICATION_LEVELS.includes(verification)) throw appError(400, 'invalid verification level');
-    const result = await hub.withThread(id, async () => {
-      const thread = await hub.thread(id);
-      const handoff = require('./handoff.js');
-      if (special(thread) || thread.archived || handoff.frozen(hub, thread)) throw appError(422, 'verification cannot be changed for this thread');
-      if (await require('./views.js').readStatusLocked(hub, thread, { mutable: true }) === 'verifying' || (thread.sessions || []).some(s => s.role === 'verifier' && s.live === true)) throw appError(422, "can't change verification while verification is running");
-      const config = await settings.load(hub);
-      const before = settings.effectiveVerification(thread, config);
-      thread.verification = verification || null;
-      thread.updated_at = new Date().toISOString();
-      const effective = settings.effectiveVerification(thread, config);
-      if (before !== effective) {
-        const notice = `[wc:from app] Verification level changed to ${effective} (${thread.verification ? 'override' : 'project default'}).`;
-        for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role) && s.purpose !== 'planning')) await require('./sessions.js').enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
-      }
-      await hub.save(thread);
-      if (before !== effective) for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role))) await require('./sessions.js').deliver(hub, thread, session);
-      return { verification: thread.verification, project_verification: settings.projectVerificationFor(config, thread.project), effective_verification: effective, verification_locked: false };
-    });
-    return send(response, 200, result);
+    return send(response, 200, await require('./threads.js').setVerification(hub, id, body?.verification));
   }
   if (bits[2] === 'try' && bits.length === 3 && ['GET', 'POST'].includes(request.method)) {
     const thread = await hub.thread(id);
@@ -1573,9 +1569,69 @@ async function handleThreads(hub, request, response, url, bits, body) {
     await require('./project-lead.js').guard(hub, thread);
     const projectFollow = hub.followList ? { list: hub.followList } : require('./project-follow.js');
     const listed = await projectFollow.list(hub, thread);
-    return send(response, 200, {
-      follows: (listed?.follows || []).map((row) => ({ id: row.thread_id, title: row.title })),
+    const projectDelegation = require('./project-delegation.js');
+    const rows = (listed?.follows || []).map((row) => {
+      const active = projectDelegation.activeDelegation(thread, row.thread_id);
+      return {
+        id: row.thread_id,
+        title: row.title,
+        delegation: active ? {
+          delegation_id: active.delegation_id,
+          status: 'active',
+          target_finish: active.target_finish,
+          target_finish_label: active.target_finish_label,
+          boundary_note: active.boundary_note ?? null,
+          activated_at: active.activated_at,
+          origin: active.origin,
+        } : null,
+      };
     });
+    return send(response, 200, {
+      follows: [...rows.filter((r) => r.delegation), ...rows.filter((r) => !r.delegation)],
+    });
+  }
+  if (request.method === 'POST' && bits.length === 4 && bits[2] === 'project-lead-delegation' && bits[3] === 'stop') {
+    const thread = await hub.thread(id);
+    const projectDelegation = require('./project-delegation.js');
+    if (thread.project_lead) {
+      await projectLead.guard(hub, thread);
+      const targetId = typeof body?.thread === 'string' ? body.thread.trim() : '';
+      if (!targetId) throw appError(400, 'thread is required');
+      const existingDelegation = thread._project_delegations?.[targetId] || null;
+      const targetSnap = await hub.threadSnapshot(targetId).catch(() => null);
+      if (!targetSnap && !existingDelegation) throw appError(404, 'thread not found');
+      if (targetSnap && !existingDelegation) {
+        const registry = await hub.machines().catch(() => null);
+        const destKey = registry ? await projectLead.identity(hub, registry, thread.machine, thread.project) : null;
+        const targetKey = registry ? await projectLead.identity(hub, registry, targetSnap.machine, targetSnap.project) : null;
+        const sameProject = destKey && targetKey
+          ? destKey === targetKey
+          : (thread.machine === targetSnap.machine && thread.project === targetSnap.project);
+        if (!sameProject) throw appError(403, 'that thread is in another project');
+      }
+      return send(response, 200, await projectDelegation.stopFromUi(hub, id, targetId));
+    }
+    if (thread.assistant) throw appError(404, 'thread cannot be delegated');
+    const active = await projectDelegation.publicForTarget(hub, id);
+    if (active) {
+      return send(response, 200, await projectDelegation.stopFromUi(hub, active.project_lead_thread_id, id));
+    }
+    const threads = await hub.allThreads();
+    const registry = await hub.machines().catch(() => null);
+    const targetKey = registry ? await projectLead.identity(hub, registry, thread.machine, thread.project) : null;
+    for (const candidate of threads) {
+      if (!candidate.project_lead || candidate.archived || candidate.handed_off) continue;
+      if (targetKey) {
+        const plKey = await projectLead.identity(hub, registry, candidate.machine, candidate.project);
+        if (plKey !== targetKey) continue;
+      } else if (candidate.machine !== thread.machine || candidate.project !== thread.project) {
+        continue;
+      }
+      if (candidate._project_delegations?.[id]) {
+        return send(response, 200, await projectDelegation.stopFromUi(hub, candidate.id, id));
+      }
+    }
+    return send(response, 200, { ok: true, already_stopped: true, delegation: null });
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'project-lead-resume-chat') {
     return send(response, 200, await require('./project-follow-recovery.js').resume(hub, id));

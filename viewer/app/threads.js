@@ -1170,8 +1170,8 @@ async function press(hub, id, cardId, input, by) {
   const attribute = () => { if (attribution) card.answered_by = attribution; else delete card.answered_by; };
   const prefix = attribution === 'project-lead' ? '[wc:project-lead] ' : attribution === 'assistant' ? '[wc:assistant] ' : '';
   if (input.action === 'stop-and-restart') {
-    if (by === 'assistant') throw appError(403, 'Restart needs you');
-    return require('./succession.js').pressRecovery(hub, thread, card);
+    if (by === 'assistant' && attribution !== 'project-lead') throw appError(403, 'Restart needs you');
+    return require('./succession.js').pressRecovery(hub, thread, card, attribution ? { by: attribution } : undefined);
   }
   if (card.kind === 'post_verify') {
     if (thread.archived) throw appError(409, 'thread is archived');
@@ -1273,9 +1273,8 @@ async function press(hub, id, cardId, input, by) {
   if (card.kind === 'check') {
     if (!['fix', 'leave'].includes(input.action)) throw appError(400, 'a check card has no buttons');
     if (!card.steps.some((step) => step.agent === 'broken')) throw appError(400, 'this check card has nothing to fix');
-    const checkIndex = thread.cards.indexOf(card);
-    const checkDone = thread.cards.slice(0, checkIndex).findLast(item => item.kind === 'done' && !item.retracted_at && !item.replaced);
-    if (checkDone?.head !== card.head || !require('./follow-through-consent.js').sameCheckCompletion(thread, checkDone)) throw appError(422, 'a newer version was finished since');
+    const checkDone = require('./follow-through-consent.js').currentCheckDone(thread, card);
+    if (!checkDone) throw appError(422, 'a newer version was finished since');
     if (card.answered) throw appError(422, 'card is already answered');
     const { recoveryHold, lead } = recoveryHoldTarget(thread);
     card.answered = true;
@@ -1340,7 +1339,7 @@ async function press(hub, id, cardId, input, by) {
     if (!input.value) throw appError(400, 'a typed answer needs text');
   }
   if (input.action === 'start-thread') {
-    if (by || card.kind !== 'done' || card.replaced
+    if ((by && attribution !== 'project-lead') || card.kind !== 'done' || card.replaced
       || typeof input.value !== 'string' || ![...(card.can_do || []), ...(card.left_as_is || [])].includes(input.value)) {
       throw appError(400, 'start thread requires a row on a visible done card');
     }
@@ -1409,16 +1408,21 @@ async function press(hub, id, cardId, input, by) {
   return { queued: true, text: suffixes[input.action] };
 }
 
-async function dismiss(hub, id, cardId) {
+async function dismiss(hub, id, cardId, options = {}) {
   const thread = await hub.thread(id);
   require('./handoff.js').refuseFrozen(hub, thread);
   const card = thread.cards.find((item) => item.id === cardId);
+  const by = options?.by === 'project-lead' ? 'project-lead' : 'user';
+  if (by === 'project-lead' && !(card?.kind === 'needs' && card.system)) {
+    throw appError(403, 'only system needs cards can be dismissed by a project lead');
+  }
   if (card?.kind === 'needs' && card.system) {
     if (card.answered || card.replaced) throw appError(422, 'card is already answered');
     if (card.reason === 'initialization_recovery' || card.init_submit_id) throw appError(422, 'Initialization recovery closes when the attempt settles');
     if (require('./card.js').blockingNeeds(thread, cardId)) throw appError(422, 'a session is waiting on this; it closes itself');
-    require('./cards.js').resolveCard(card, 'user', 'Dismissed');
-    thread.user_at = new Date().toISOString();
+    require('./cards.js').resolveCard(card, by, 'Dismissed');
+    if (by === 'project-lead') card.answered_by = 'project-lead';
+    else thread.user_at = new Date().toISOString();
     await hub.save(thread);
     return { ok: true };
   }
@@ -1623,6 +1627,40 @@ async function pollWaiting(hub) {
   }
 }
 
+async function setVerification(hub, id, level) {
+  const settings = require('./settings.js');
+  const verification = level === 'default' ? null : level;
+  if (verification !== null && verification !== '' && !settings.VERIFICATION_LEVELS.includes(verification)) {
+    throw appError(400, 'invalid verification level');
+  }
+  return hub.withThread(id, async () => {
+    const thread = await hub.thread(id);
+    const handoff = require('./handoff.js');
+    if (special(thread) || thread.archived || handoff.frozen(hub, thread)) throw appError(422, 'verification cannot be changed for this thread');
+    if (await require('./views.js').readStatusLocked(hub, thread, { mutable: true }) === 'verifying' || (thread.sessions || []).some(s => s.role === 'verifier' && s.live === true)) {
+      throw appError(422, "can't change verification while verification is running");
+    }
+    const config = await settings.load(hub);
+    const before = settings.effectiveVerification(thread, config);
+    thread.verification = verification || null;
+    thread.updated_at = new Date().toISOString();
+    const effective = settings.effectiveVerification(thread, config);
+    if (before !== effective) {
+      const notice = `[wc:from app] Verification level changed to ${effective} (${thread.verification ? 'override' : 'project default'}).`;
+      for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role) && s.purpose !== 'planning')) {
+        await require('./sessions.js').enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
+      }
+    }
+    await hub.save(thread);
+    if (before !== effective) {
+      for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role))) {
+        await require('./sessions.js').deliver(hub, thread, session);
+      }
+    }
+    return { verification: thread.verification, project_verification: settings.projectVerificationFor(config, thread.project), effective_verification: effective, verification_locked: false };
+  });
+}
+
 module.exports = {
   defaultProjectTools,
   emptyThread,
@@ -1635,6 +1673,7 @@ module.exports = {
   stubCommits,
   createThread,
   dismiss,
+  setVerification,
   openStub,
   isUnopenedStub,
   isUnlinkedPackageStub,
