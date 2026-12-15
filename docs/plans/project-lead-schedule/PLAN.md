@@ -96,7 +96,7 @@ On the project-lead thread, `_project_schedules[schedule_id]`:
 
 ```js
 { run_id, schedule_id, due_at, submit_id, session,
-  state: 'sending'|'running'|'settled', reserved_at, sent_at, late, missed, quiet, cancelled_at,
+  state: 'sending'|'running'|'settled', reserved_at, sent_at, late, missed, quiet, start_tried, cancelled_at,
   title, instruction, threads, start_threads, start_finish,        // copied when sent
   starts: [{ thread_id, title, digest, state: 'starting'|'started'|'failed'|'interrupted', error, at }],  // at: last state change
   outcome: null|'finished'|'interrupted'|'unconfirmed'|'cancelled', settled_at }       // sent_at: when the hub recorded that the machine accepted it
@@ -151,17 +151,19 @@ A 15-second hub timer (`scheduleTimer`, beside `archiveTimer`) reads a `project_
 `followTurnScope` keeps its rules, with one branch for an exact delegated submit that has a `schedule_run_id`. It comes before the check that `delegated_targets` is non-empty, which a run does not have. It returns `mode: 'delegated'`, `run`, and two sets, both worked out afresh at each action:
 
 - `allowedTargets`: the run's named and `started` threads that have **any** active handoff, leaving out a named thread whose row in this schedule has `stopped_at` now. The existing delegated actions use this, with their current checks, including the `plan_ready` Start building refusal and the Collin-only cards.
-- `namedTargets`: the run's named threads, with the same `stopped_at` exclusion. Only `open-stub` and `delegate` use this; for a thread left out because of `stopped_at`, they return the S5 409, not the general refusal. Both checks apply at admission and in the recheck under the lock (`project-lead-actions.js:295-309,480-486`).
+- `namedTargets`: the run's named threads, with the same `stopped_at` exclusion. Only `open-stub` and `delegate` use this, at admission and in the recheck under the lock (`project-lead-actions.js:295-309,480-486`).
+
+Any action on a thread left out because of `stopped_at` returns the S5 409, not the general refusal, so the lead can say why.
 
 A settled or cancelled run, or any mismatch, is read-only. `runAction` adds, for a run only:
 
 - `open-stub` and `delegate` on a named thread (S5).
 - `start` within `start_threads` (S5).
-- `schedule-quiet`. It is refused once the run has any `starts` row, whatever its state, or has created a handoff. Once used, every other state-changing action is refused, so the lead calls it last.
+- `schedule-quiet`. It is refused once the run has tried to start a thread (`start_tried`, set with the first `starting` row and never cleared) or has created a handoff. Once used, every other state-changing action is refused, so the lead calls it last.
 
 `schedules` joins the read-only actions on the hub and the machine (`machine/service.js:8275`). Named threads are checked with `policy.target` when saved and again when used. The instruction text never grants access.
 
-**Cancel during a run** sets `cancelled_at`: the turn may still reply, but takes no further action. Accepted actions are not undone. It settles with outcome `cancelled`; anything it wrote shows, under a line ending "cancelled".
+**Cancel during a run** sets `cancelled_at`: the turn may still reply, but takes no further action. Accepted actions are not undone. It settles with outcome `cancelled`, except that Resume chat still makes an unclear one `unconfirmed`; anything it wrote shows, under a line ending "cancelled".
 
 **After a usage limit** the run settles `interrupted`. The "Continue." turn can read and report; the hub refuses its actions because the run has ended.
 
@@ -183,7 +185,7 @@ A settled or cancelled run, or any mismatch, is read-only. `runAction` adds, for
 
 **New thread.** A run's `start` creates an ordinary thread as `start` does today (same marker, `up_next` lane and options), except that its first save already holds the first message. `createThread` takes an internal option, which routes cannot set, giving the thread id and asking for this order: add a `pending` lead with the message queued as `user`, save, then call `startSession` with that lead as `_waiting` and deliver. A project lead's own first start works this way (`project-lead.js:198-211`). If the launch is cut off or fails, the thread page offers **Restart lead**, which carries the queued message over (`threads.js:466-476`).
 
-1. Under the lock, refuse if `starts` is full. Otherwise save the row as `starting`; `digest` covers title and message.
+1. Under the lock, refuse if `starts` is full. Otherwise save the row as `starting`; `digest` covers title, message, group and verification level.
 2. Create the thread that way.
 3. When `start_finish` is set and the run is not cancelled, create its handoff the same way (D12). If that fails, keep the thread and record `error`.
 4. Save `started`. The receipt carries `delegation_error` when there is one.
@@ -192,7 +194,7 @@ A settled or cancelled run, or any mismatch, is read-only. `runAction` adds, for
 |---|---|
 | The thread could not be saved | Remove the row, so the run may try again; return the error |
 | Saved, but its lead did not start | `failed` with the error. The receipt is `{ok: false, error, thread, url}`, as `start` gives today, and the lead tells Collin |
-| The hub restarts while the row is `starting` | At hub startup the row becomes `interrupted` and chat gets an alert line (S7). The run does not retry (D10). If the machine had already accepted the launch, the lead carries on with its queued message |
+| The hub restarts while the row is `starting` | At hub startup the row becomes `interrupted` and chat gets an alert line (S7). The run does not retry (D10). If the thread's lead is still `starting` with no recorded `first_message`, startup marks that session ended, as it already does for imported threads (`hub.js:143-147`), so **Restart lead** is offered and carries the message over |
 
 A repeated `start` with the same digest makes no second thread. It returns the saved row's result: the usual receipt when started, the `failed` receipt, or for `interrupted`, `{ok: false, error: "a restart interrupted opening this thread"}` with `thread` and `url` when the thread exists.
 
@@ -456,9 +458,9 @@ a round's reports for a reopened plan.
 
 ### Round 6 — 2026-12-15
 
-**Lanes:** pending.
+**Lanes:** Claude / claude-opus-5-5 (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `995dcc338`. **State:** reserved.
+**Input:** `995dcc338`. **Outcome:** unclean.
 
 **Changed since Round 5** (`git diff 975871f01 995dcc338 -- docs/plans/project-lead-schedule/PLAN.md`):
 
@@ -469,6 +471,12 @@ a round's reports for a reopened plan.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | K1: a start that failed before saving anything still lets the run go quiet. | upheld | Fixed: S1 and S4 `start_tried` |
+| mechanics | blocking | K2: a restart after the machine launches the new thread's lead leaves it live with its message undelivered and no Restart lead. | downgraded to major: the message is kept and chat shows the alert, but Collin cannot restart it (`sessions.js:4599-4604`) | Fixed: S5 restart row |
+| mechanics | major | K3: same as K1. | upheld | Fixed: S1 and S4 `start_tried` |
+| mechanics | major | K4: two starts with the same text but different options count as one. | downgraded to minor: needs a run to open two threads with identical text | Fixed: S5 `digest` |
+| mechanics | minor | K5: cancel followed by Resume chat has two outcomes. | upheld | Fixed: S4 |
+| mechanics | minor | K6: only two actions explain that Collin stopped the thread. | upheld | Fixed: S4 |
 
 ## Prior Work
 
@@ -505,3 +513,4 @@ Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
 
 - 2026-12-15 — Pending review check-in after Round 3 (three rounds without a clean one): ask Collin whether to keep reviewing. Card: 57ce10a6-d41d-4238-8aaf-ec3221506b81. Answered: keep going (D20).
+- 2026-12-15 — Pending split offer after Round 6: starting new threads from a schedule (S5 New thread, D12) drew upheld blocking or major findings in Rounds 4, 5 and 6, and nothing else did in Round 6. Card: not yet posted.
