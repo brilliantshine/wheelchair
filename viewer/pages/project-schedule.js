@@ -389,16 +389,18 @@
           el(
             'p',
             '',
-            c.changed
+            c.changed && c.handoffs.length
               ? 'The handoffs changed. Confirm again to stop driving these threads:'
-              : 'The project lead will stop driving these threads:',
+              : c.handoffs.length
+                ? 'The project lead will stop driving these threads:'
+                : 'It will not run again. No threads will be stopped.',
           ),
         );
         if (c.handoffs.length) {
           const list = el('ul');
           for (const h of c.handoffs) list.append(el('li', '', h.title));
           box.append(list);
-        } else box.append(el('p', '', 'No threads will be stopped.'));
+        }
         if (c.error) box.append(el('p', 'schedule-error', c.error));
         box.append(
           action('Keep schedule', '', () => {
