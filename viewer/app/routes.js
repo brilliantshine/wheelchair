@@ -210,6 +210,8 @@ async function handle(hub, request, response, url, machineAuthenticated) {
               const current = await hub.thread(lead.id);
               if (current.sessions.some(s => s.live)) await projectLead.stop(hub, current);
               retireLeadQueue(current);
+              require('./project-schedule.js').cancelAllInPlace(current, 'project_disconnected', new Date(hub.now()).toISOString());
+              require('./project-follow.js').authorizeFollowWrite(current);
               await hub.save(current);
             });
           }
@@ -431,6 +433,8 @@ async function removeProject(hub, body) {
     for (const lead of leads) await hub.withThread(lead.id, async () => {
       const current = await hub.thread(lead.id);
       retireLeadQueue(current);
+      require('./project-schedule.js').cancelAllInPlace(current, 'project_disconnected', new Date(hub.now()).toISOString());
+      require('./project-follow.js').authorizeFollowWrite(current);
       await hub.save(current);
     });
     return { status: 200, body: { ok: true, machine, path, archived } };
