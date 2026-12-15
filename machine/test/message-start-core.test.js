@@ -267,7 +267,7 @@ test('S3: untouched attempt (no_keys true) never acquires proof through pre-Ente
   const c = createMessageStart(f.deps);
   const draftBlocked = await c.submit(req('a', 'initial'));
   assert.equal(draftBlocked.state, 'blocked');
-  assert.equal(draftBlocked.reason, 'not_ready');
+  assert.equal(draftBlocked.reason, 'draft_not_empty');
   assert.equal(draftBlocked.no_keys, true);
 
   f.screen.draft = '';

@@ -505,3 +505,19 @@ test('K: message_start_failed wording for unstarted and screen_unsafe, and open 
   assert.equal(failedCards(saved).length, 1);
   assert.match(failedCards(saved)[0].body, /may have sent, checking/);
 });
+
+test('L: initial blocked draft_not_empty with no_keys sets prompt_hold (draft), posts prompt_stuck card, and leaves queued message untouched', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'draft_not_empty', no_keys: true, action: 'none' });
+  await f.enqueue('msg');
+  await f.tick();
+
+  const saved = await f.read();
+  const target = saved.sessions[0];
+  assert.equal(target.prompt_hold?.reason, 'draft');
+  assert.equal(target.queue.length, 1);
+  assert.equal(target.queue[0].text, 'msg');
+  const stuck = promptStuckCards(saved);
+  assert.equal(stuck.length, 1);
+  assert.equal(stuck[0].title, 'An agent is stuck on its screen');
+});
