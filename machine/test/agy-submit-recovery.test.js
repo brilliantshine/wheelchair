@@ -88,6 +88,23 @@ test('readiness serializes, retains startup prompt and recovers from stuck', asy
   const [one, two] = await Promise.all([e.service.checkReady(e.session), e.service.checkReady(e.session)]);
   assert.equal(one, true); assert.equal(two, false); assert.equal(e.session.status, 'ready'); assert.equal(e.session.pending_initial, '');
 });
+test('a turn that starts after a dropped verdict counts as delivered and is never pasted twice', async () => {
+  for (const starting of [true, false]) {
+    const e = await setup({ handoffSettleMs: 300, pastePollMs: 10 }); const text = '[wc:role] Role: worker\nbrief';
+    // Working footer first appears while the re-paste waits for a settled, idle screen.
+    let sent = false, looks = 0; const pane = e.service.pane;
+    e.service.pane = () => { if (sent && ++looks === 4) e.pane(working); return pane(); };
+    e.handler(a => { if (a[0] === 'send-keys') { sent = true; e.pane(idle); } return { ok: true }; });
+    if (starting) {
+      Object.assign(e.session, { status: 'starting', pending_initial: text, created_at: new Date(Date.now() - 31_000).toISOString() });
+      assert.equal(await e.service.checkReady(e.session), true); assert.equal(e.session.pending_initial, '');
+      assert.deepEqual(e.events.map(event => event.type), ['ready']);
+    } else await e.service.submit('wc-test', text, { submitId: 'id' });
+    assert.ok(looks >= 4); assert.equal(e.session.status, 'ready'); assert.equal(e.session.turn_active, true);
+    e.pane(idle); await e.service.checkReady(e.session);
+    assert.equal(count(e, 'paste-buffer'), 1); assert.equal(count(e, 'send-keys'), 1);
+  }
+});
 test('busy shortcut and serialized queue survive failures', async () => {
   const e = await setup(); e.pane(working); e.handler(a => { if (a[0] === 'send-keys') e.pane(working); return { ok: true }; });
   await e.service.submit('wc-test', 'x', { midTurn: true }); assert.equal(count(e, 'paste-buffer'), 1);
