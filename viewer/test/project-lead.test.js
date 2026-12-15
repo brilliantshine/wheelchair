@@ -926,7 +926,7 @@ test('silent restart defers the divider until the next user message', async (t) 
   assert.ok(texts.indexOf('Project lead restarted · starting fresh') < texts.indexOf('resume'));
 });
 
-test('auto-group starts a new project lead and silently restarts a stopped lead', async (t) => {
+test('S3-10. auto-group starts and silently restarts through startLead and cleans up on failure', async (t) => {
   const c = await setup(); t.after(() => close(c)); await seed(c); await enableAndCreate(c);
   const hub = new Hub({ stateDir: c.state }); const pl = require('../app/project-lead.js');
   await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
@@ -945,6 +945,15 @@ test('auto-group starts a new project lead and silently restarts a stopped lead'
   assert.equal(first.silent_wake, true);
   assert.equal(saved.cards.find(item => item.title === 'Sessions ended').answered, true);
   assert.ok(!first.queue.some(item => item.source === 'context'));
+  await hub.withThread(leadId, async () => {
+    const current = await hub.thread(leadId), lead = current.sessions.at(-1);
+    lead.live = false; lead.queue = [{ source: 'user', text: 'keep' }, { source: 'app', text: 'discard', auto_group: true }];
+    current.queues[lead.name] = lead.queue; await hub.save(current);
+  });
+  t.mock.method(require('../app/threads.js'), 'restartLead', async () => { throw new Error('start failed'); });
+  const failed = await pl.requestAutoGroup(hub, stub);
+  assert.equal(failed.reason, 'start-failed');
+  assert.deepEqual((await hub.thread(leadId)).sessions.at(-1).queue.map(item => item.text), ['keep']);
 });
 
 test('idle auto-group submits the hidden prompt immediately without saved content', async () => {
