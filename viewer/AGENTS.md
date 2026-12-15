@@ -156,7 +156,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 
 | Directory | What it holds |
 |---|---|
-| `test/` | The node and Playwright suites; `fixtures/` holds the graph files they open, `helpers/server.js` starts a server on a free port with its own cache root, `helpers/app-planning.js` puts a holdable proxy with the planning start and retirement contract in front of the machine double, separate temporary hub state and cache directories from `test-support/run-dir.js`, and `hooks/` holds fault seams selected by an environment variable, used only by tests |
+| `test/` | The node and Playwright suites; `fixtures/` holds the graph files they open, `helpers/server.js` starts a server on a free port with its own cache root, `helpers/pi-editor.js` submits fixture inputs through the installed Pi editor, `helpers/app-planning.js` puts a holdable proxy with the planning start and retirement contract in front of the machine double, separate temporary hub state and cache directories from `test-support/run-dir.js`, and `hooks/` holds fault seams selected by an environment variable, used only by tests |
 
 ## Tests
 

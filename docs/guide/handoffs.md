@@ -17,7 +17,7 @@ already started, Archive keeps the checkout until handoff ownership settles. The
 thread shows the retained checkout while recovery is pending. A verified export stays
 available through Download after Archive.
 
-Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:422-434`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:131-140`, `viewer/app/handoff-ops.js:185`, `viewer/app/chat.js:594`, `viewer/app/handoff-ops.js:148-149`, `viewer/pages/thread.js:1657-1660`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:400`, `viewer/app/handoff-ops.js:349`, `viewer/app/handoff.js:552`
+Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:422-434`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:131-140`, `viewer/app/handoff-ops.js:185`, `viewer/app/chat.js:631`, `viewer/app/handoff-ops.js:148-149`, `viewer/pages/thread.js:1657-1660`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:400`, `viewer/app/handoff-ops.js:349`, `viewer/app/handoff.js:552`
 
 ### How do I import a handoff?
 

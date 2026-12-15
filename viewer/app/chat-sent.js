@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const connectors = require('../../connectors');
 const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
 const { internalEntry } = require('./follow-through-publication.js');
 const { publicChatAttachments } = require('./project-lead-attachments.js');
@@ -122,7 +123,8 @@ function matchedRow(item, entry, thread) {
     submit_id: entry.submit_id,
   };
   if (isStructured) {
-    next.text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
+    // Pi's receipt proof already renders the original body with known references redacted.
+    if (!entry._file_delivery) next.text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
     next.attachments = Array.isArray(entry.attachments) ? publicChatAttachments(entry.attachments) : [];
     if (entry.attribution) next.by = entry.attribution;
     else delete next.by;
@@ -142,6 +144,11 @@ function bindingCompatibleWithSession(entry, s) {
   for (const key of ['pane_generation', 'session_instance']) if (b[key] != null && s[key] != null && b[key] !== s[key]) return false;
   for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (b[key] && s[key] && b[key] !== s[key]) return false;
   return true;
+}
+
+function fileDeliveryAdapter(cli) {
+  const adapter = connectors.manifest(cli) && connectors.hub(cli);
+  return adapter?.fileDeliveryView ? adapter : null;
 }
 
 function add(map, key, index) { if (!map.has(key)) map.set(key, []); map.get(key).push(index); }
@@ -208,7 +215,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
     if (entry._file_delivery) {
       const candidates = legacy.get(JSON.stringify([entry.to, entry.submit_id]));
       if (candidates?.length === 1 && !used.has(candidates[0])) matched = candidates[0];
-    } else if (target && bindingCompatibleWithSession(entry, session)) {
+    } else if (target && !(entry.attachments?.length && fileDeliveryAdapter(session?.cli)) && bindingCompatibleWithSession(entry, session)) {
       const candidates = new Set();
       if (typeof target.uuid === 'string' && target.uuid) for (const i of uuid.get(target.uuid) || []) candidates.add(i);
       const list = Number.isInteger(target.offset) ? offset.get(target.offset) : Number.isInteger(target.ordinal) ? ordinal.get(target.ordinal) : null;
@@ -240,4 +247,4 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
   return out.map(finalizeRow);
 }
 
-module.exports = { mergeDurableSentItems, deliveredAt, sentInputs, bindingCompatibleWithSession };
+module.exports = { mergeDurableSentItems, deliveredAt, sentInputs, bindingCompatibleWithSession, fileDeliveryAdapter };

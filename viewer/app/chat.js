@@ -8,7 +8,7 @@ const { privateFields: privateCompletionFields } = require('./completion-merges.
 const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.js');
 
 const connectors = require('../../connectors');
-const { mergeDurableSentItems, sentInputs, bindingCompatibleWithSession } = require('./chat-sent.js');
+const { mergeDurableSentItems, sentInputs, bindingCompatibleWithSession, fileDeliveryAdapter } = require('./chat-sent.js');
 const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, matchTranscriptRecord } = require('../../connectors/hub-common');
 const followThrough = require('./follow-through-publication.js');
 
@@ -98,7 +98,7 @@ async function parseCurrent(hub, thread, session, raw) {
   const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
   const current = latest?.sessions.find(candidate => candidate.name === session.name);
   if (!current) return [];
-  const legacyFileDelivery = legacyFileDeliveryView(connectors.hub(session.cli), latest, current, await sentInputs(hub, latest));
+  const legacyFileDelivery = legacyFileDeliveryView(fileDeliveryAdapter(session.cli), latest, current, await sentInputs(hub, latest));
   return module.exports.transcriptItems(session.cli, raw, { ...view, legacyFileDelivery }, session.name);
 }
 
@@ -147,6 +147,39 @@ function legacyFileDeliveryView(adapter, thread, session, sent) {
   return adapter.fileDeliveryView(thread, session, sent, [...(session.queue || []), ...(thread.queues?.[session.name] || [])]);
 }
 
+function fileReferenceRedactors(thread, sessions, sent) {
+  const adapters = new Map();
+  const queued = sessions.flatMap(session => {
+    const adapter = fileDeliveryAdapter(session.cli);
+    if (!adapter) return [];
+    adapters.set(session.name, adapter);
+    return [...(session.queue || []), ...(thread.queues?.[session.name] || [])];
+  });
+  if (!adapters.size) return [];
+  const correlations = new Map();
+  for (const { _file_delivery: binding } of [...sent, ...queued]) {
+    if (!binding || binding.thread !== thread.id) continue;
+    const adapter = adapters.get(binding.session);
+    if (!adapter) continue;
+    if (!correlations.has(adapter)) correlations.set(adapter, new Set());
+    correlations.get(adapter).add(binding.correlation);
+  }
+  return [...correlations].map(([adapter, known]) => adapter.redactFileReferences(known));
+}
+
+function redactChat(value, redactors) {
+  if (typeof value === 'string') return redactors.reduce((text, redact) => redact(text), value);
+  if (!value || typeof value !== 'object') return value;
+  let result = value;
+  for (const [key, field] of Object.entries(value)) {
+    const redacted = redactChat(field, redactors);
+    if (redacted === field) continue;
+    if (result === value) result = Array.isArray(value) ? value.slice() : { ...value };
+    result[key] = redacted;
+  }
+  return result;
+}
+
 async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
@@ -156,6 +189,7 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
   const legacy = legacyFileDeliveryView(adapter, thread, session, entries);
   const legacyKey = legacy && JSON.stringify(legacy);
   const targets = entries.filter(entry => !entry._file_delivery && entry.source === 'user' && entry.private !== true && Array.isArray(entry.attachments)
+    && !(adapter?.fileDeliveryView && entry.attachments.length)
     && entry.to === session.name && bindingCompatibleWithSession(entry, session))
     .map(entry => {
       const coord = entry.transcript_record || thread._receipt_transcript_records?.[entry.submit_id];
@@ -408,9 +442,11 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionProved = sessionResults.map((entry) => entry.proved);
   }
   const sentEntries = await sentInputs(hub, thread);
-  const hasStructuredPublication = sentEntries.some(entry =>
-    (Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution))
-    && typeof entry.text === 'string' && entry.text.includes('[wc:follow-through]'));
+  const hasStructuredPublication = sentEntries.some(entry => {
+    const text = entry._file_delivery?.payload ?? entry.text;
+    return (Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution))
+      && typeof text === 'string' && text.includes('[wc:follow-through]');
+  });
   const mergeThread = hasStructuredPublication ? await publicationView(hub, thread, '[wc:follow-through]') : thread;
   // A publication recorded while transcripts were being read must govern both
   // their parsed replies and the subsequently merged receipts.
@@ -470,6 +506,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionParsed,
     sessionProved,
     items,
+    fileReferenceRedactors: fileReferenceRedactors(thread, leadSessions, sentEntries),
     reports,
     settings,
     notices,
@@ -610,7 +647,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   // Carried historical messages a reply targets, as ordinary user-message rows ({key, item}) the fallback merges by time.
   if (historical.length) result.mockup_history_rows = historical;
   if (result.thread.gallery) result.thread.gallery = require('./chat-mockups.js').publicGallery(result.thread.gallery);
-  return { result, thread, expiresAt };
+  return { result: deps.fileReferenceRedactors?.length ? redactChat(result, deps.fileReferenceRedactors) : result, thread, expiresAt };
 }
 
 async function chatWithSnapshot(hub, id) {
