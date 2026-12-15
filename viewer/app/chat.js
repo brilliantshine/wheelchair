@@ -147,6 +147,32 @@ function legacyFileDeliveryView(adapter, thread, session, sent) {
   return adapter.fileDeliveryView(thread, session, sent, [...(session.queue || []), ...(thread.queues?.[session.name] || [])]);
 }
 
+function piFileReferences(thread, sessions, sent) {
+  const pi = sessions.filter(session => session.cli === 'pi');
+  if (!pi.length) return null;
+  const names = new Set(pi.map(session => session.name));
+  const references = new Set();
+  for (const { _file_delivery: binding } of [...sent, ...pi.flatMap(session => [
+    ...(session.queue || []), ...(thread.queues?.[session.name] || []),
+  ])]) {
+    if (binding?.thread === thread.id && names.has(binding.session)) references.add(`wc-pi-${binding.correlation}`);
+  }
+  return references.size ? references : null;
+}
+
+function redactPiChat(value, references) {
+  if (typeof value === 'string') return connectors.hub('pi').redactFileReferences(value, references);
+  if (!value || typeof value !== 'object') return value;
+  let result = value;
+  for (const [key, field] of Object.entries(value)) {
+    const redacted = redactPiChat(field, references);
+    if (redacted === field) continue;
+    if (result === value) result = Array.isArray(value) ? value.slice() : { ...value };
+    result[key] = redacted;
+  }
+  return result;
+}
+
 async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
@@ -156,6 +182,7 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
   const legacy = legacyFileDeliveryView(adapter, thread, session, entries);
   const legacyKey = legacy && JSON.stringify(legacy);
   const targets = entries.filter(entry => !entry._file_delivery && entry.source === 'user' && entry.private !== true && Array.isArray(entry.attachments)
+    && !(session.cli === 'pi' && entry.attachments.length)
     && entry.to === session.name && bindingCompatibleWithSession(entry, session))
     .map(entry => {
       const coord = entry.transcript_record || thread._receipt_transcript_records?.[entry.submit_id];
@@ -408,9 +435,11 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionProved = sessionResults.map((entry) => entry.proved);
   }
   const sentEntries = await sentInputs(hub, thread);
-  const hasStructuredPublication = sentEntries.some(entry =>
-    (Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution))
-    && typeof entry.text === 'string' && entry.text.includes('[wc:follow-through]'));
+  const hasStructuredPublication = sentEntries.some(entry => {
+    const text = entry._file_delivery?.payload ?? entry.text;
+    return (Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution))
+      && typeof text === 'string' && text.includes('[wc:follow-through]');
+  });
   const mergeThread = hasStructuredPublication ? await publicationView(hub, thread, '[wc:follow-through]') : thread;
   // A publication recorded while transcripts were being read must govern both
   // their parsed replies and the subsequently merged receipts.
@@ -470,6 +499,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionParsed,
     sessionProved,
     items,
+    piReferences: piFileReferences(thread, leadSessions, sentEntries),
     reports,
     settings,
     notices,
@@ -610,7 +640,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   // Carried historical messages a reply targets, as ordinary user-message rows ({key, item}) the fallback merges by time.
   if (historical.length) result.mockup_history_rows = historical;
   if (result.thread.gallery) result.thread.gallery = require('./chat-mockups.js').publicGallery(result.thread.gallery);
-  return { result, thread, expiresAt };
+  return { result: deps.piReferences ? redactPiChat(result, deps.piReferences) : result, thread, expiresAt };
 }
 
 async function chatWithSnapshot(hub, id) {

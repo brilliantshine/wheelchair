@@ -122,7 +122,8 @@ function matchedRow(item, entry, thread) {
     submit_id: entry.submit_id,
   };
   if (isStructured) {
-    next.text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
+    // Pi's receipt proof already renders the original body with known references redacted.
+    if (!entry._file_delivery) next.text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
     next.attachments = Array.isArray(entry.attachments) ? publicChatAttachments(entry.attachments) : [];
     if (entry.attribution) next.by = entry.attribution;
     else delete next.by;
@@ -208,7 +209,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
     if (entry._file_delivery) {
       const candidates = legacy.get(JSON.stringify([entry.to, entry.submit_id]));
       if (candidates?.length === 1 && !used.has(candidates[0])) matched = candidates[0];
-    } else if (target && bindingCompatibleWithSession(entry, session)) {
+    } else if (target && !(session?.cli === 'pi' && entry.attachments?.length) && bindingCompatibleWithSession(entry, session)) {
       const candidates = new Set();
       if (typeof target.uuid === 'string' && target.uuid) for (const i of uuid.get(target.uuid) || []) candidates.add(i);
       const list = Number.isInteger(target.offset) ? offset.get(target.offset) : Number.isInteger(target.ordinal) ? ordinal.get(target.ordinal) : null;

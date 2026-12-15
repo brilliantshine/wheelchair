@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const { api, event, machinePost, waitForHubEffect } = require('./helpers/app');
+const { piEditorSubmit } = require('./helpers/pi-editor');
 const { startMachine } = require('./helpers/app-machine');
 const { makeDir, startServer } = require('./helpers/server');
 const { emptyThread } = require('../app/threads');
@@ -96,7 +97,15 @@ async function fixture(t, { projectLead = true } = {}) {
   const ctx = { state, machine, server: await startServer({ stateDir: state }) };
   t.after(() => ctx.server.stop());
   const root = `/threads/${record.id}`;
+  const append = (...rows) => { machine.sessions.get(lead.name).transcript += rows.join(''); };
   return {
+    async appendSubmit(id, attempt, answer) {
+      append(native(id, 'user', await piEditorSubmit(attempt.text)), native(id + '-reply', 'assistant', answer));
+    },
+    async restart() {
+      await ctx.server.stop();
+      ctx.server = await startServer({ stateDir: state });
+    },
     ctx, root, state, record, lead, attempts, receipts, uploadsDir, transcriptReads,
     get stored() { return fs.readFile(file, 'utf8').then(JSON.parse); },
     async update(change) {
@@ -106,7 +115,7 @@ async function fixture(t, { projectLead = true } = {}) {
     },
     onSubmit(callback) { beforeSubmit = callback; },
     onNextTranscript(callback) { beforeTranscript = callback; },
-    append(...rows) { machine.sessions.get(lead.name).transcript += rows.join(''); },
+    append,
     rotateTranscript() { machine.sessions.get(lead.name).transcriptGeneration += '-next'; },
     async upload(name, id = record.id) {
       const url = `${ctx.server.url}/api/threads/${id}/uploads?name=${encodeURIComponent(name)}`;
@@ -149,20 +158,44 @@ function contents(rows) {
   return turns(rows).map(({ type, text, attachments }) => ({ type, text, ...(attachments ? { attachments } : {}) }));
 }
 
-test('actual Pi project-lead Send binds exact native rows before and after receipt settlement', { timeout: 25000 }, async t => {
+for (const [name, body] of [
+  ['leading and trailing whitespace', '  Ask about the file  \n'],
+  ['tabs at the start, inside and end', '\tStart\t inside\t'],
+  ['indented literal role prefix', '  [wc:role] literal question'],
+  ['indented literal restart prefix', '  [wc:context restart] literal question'],
+  ['indented literal sender and attachment line', '  [wc:from x] literal question\n\n[attached: /typed/literal.txt]'],
+  ['long paste and literal paste marker', '  [paste #1 +12 lines]\r\n' + ('long\tline ' + 'a'.repeat(94) + '\n').repeat(11)],
+  ['file only', ''],
+]) {
+  test(`Pi direct Send preserves ${name}`, { timeout: 20000 }, async t => {
+    const f = await fixture(t);
+    const a = await f.upload('alpha.txt'), b = await f.upload('beta.txt');
+    const files = [b, a];
+    f.append(native('neighbor', 'user', 'Typed next to the upload'), native('neighbor-reply', 'assistant', 'Neighbor answer'));
+    const sent = await f.send(body, files);
+    assert.equal(sent.status, 202, JSON.stringify(sent.body));
+    await f.appendSubmit('delivered', f.attempts[0], 'Real file answer');
+    await projections(f, rows => assert.deepEqual(contents(rows), [
+      expectedHuman('Typed next to the upload', []), { type: 'assistant', text: 'Neighbor answer' },
+      expectedHuman(body, files), { type: 'assistant', text: 'Real file answer' },
+    ]), { coldBoth: true });
+  });
+}
+
+test('Pi direct Send preserves the timeline before and after settlement and Hub restart', { timeout: 25000 }, async t => {
   const f = await fixture(t);
   const a = await f.upload('alpha.txt'), b = await f.upload('beta.txt');
   const files = [b, a];
-  const plain = 'Ask about the files.\n\n[attached: /typed/literal.txt]';
-  const literal = '[wc:role] literal question';
-  const restart = '[wc:context restart] literal question';
+  const plain = '  Ask about the files.\tPlease.\n\n[attached: /typed/literal.txt]  \n';
+  const literal = '  [wc:role] literal\tquestion  \n';
+  const repeated = ['  [wc:context restart] literal\tquestion', '[wc:context restart] literal    question  '];
   f.append(native('role', 'user', '[wc:role] project role'), native('hidden', 'assistant', 'private role reply'));
   const first = await f.send(plain, files);
   assert.equal(first.status, 202, JSON.stringify(first.body));
   assert.equal(f.attempts.length, 1);
   const fallback = expectedHuman(plain, files);
   await projections(f, rows => assert.deepEqual(contents(rows), [fallback]));
-  f.append(native('u1', 'user', f.attempts[0].text), native('a1', 'assistant', 'first answer'));
+  await f.appendSubmit('u1', f.attempts[0], 'first answer');
   const expected = [fallback, { type: 'assistant', text: 'first answer' }];
   await projections(f, rows => {
     assert.deepEqual(contents(rows), expected);
@@ -181,7 +214,7 @@ test('actual Pi project-lead Send binds exact native rows before and after recei
   t.after(release);
   f.onSubmit(async input => {
     if (f.attempts.length !== 2) return;
-    f.append(native('u2', 'user', input.text), native('a2', 'assistant', 'actual role answer'));
+    await f.appendSubmit('u2', input, 'actual role answer');
     await hold;
     return 'drop';
   });
@@ -194,6 +227,7 @@ test('actual Pi project-lead Send binds exact native rows before and after recei
   await waitForHubEffect(() => transcriptRequested, 'chat holding its pre-send snapshot');
   const sending = f.send(literal, files);
   const second = await waitForHubEffect(() => f.attempts[1], 'pending Pi dispatch');
+  await waitForHubEffect(() => f.ctx.machine.sessions.get(f.lead.name).transcript.includes('u2-reply'), 'Pi native role row');
   const queue = (await f.stored).sessions[0].queue;
   assert.equal(queue[0]._file_delivery?.payload, second.text);
   assert.equal(queue[0]._file_delivery?.submit_id, second.submit_id);
@@ -204,28 +238,32 @@ test('actual Pi project-lead Send binds exact native rows before and after recei
   assert.equal(stale.status, 200);
   assertPrivate(f, stale.body);
   assert.deepEqual(contents(stale.body.page.rows.map(row => row.item).filter(Boolean)), secondExpected);
-  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected));
+  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected), { coldBoth: true });
   for (const route of ['/threads', '/threads?view=list']) assertPrivate(f, (await api(f.ctx, route)).body);
   const hub = new Hub({ stateDir: f.state });
-  t.after(() => hub.close());
-  assertPrivate(f, await hub.state.pollingThread(f.record.id));
+  try { assertPrivate(f, await hub.state.pollingThread(f.record.id)); } finally { await hub.close(); }
   assert.equal((await f.stored).sent.length, 1, 'chat evidence must not acknowledge delivery');
   release();
   assert.equal((await sending).status, 202);
-  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected));
+  await f.restart();
+  assert.equal((await f.stored).sent.length, 1, 'uncertain Send is still pending after restart');
+  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected), { coldBoth: true });
   f.receipts.set(second.submit_id, 'done');
   await waitForHubEffect(async () => (await f.stored).sent.find(entry => entry.submit_id === second.submit_id), 'machine receipt settlement');
   assert.equal(f.attempts.length, 2, 'receipt settled without a second paste');
-  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected));
+  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected), { coldBoth: true });
+  await f.restart();
+  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected), { coldBoth: true });
 
-  for (const [index, body] of [restart, restart].entries()) {
+  for (const [index, body] of repeated.entries()) {
     if (index) assert.equal((await event(f.ctx, f.record.id, f.lead.name, 'turn-ended')).status, 202);
-    const sent = await f.send(body, files);
+    const chosen = [files[index]];
+    const sent = await f.send(body, chosen);
     assert.equal(sent.status, 202, JSON.stringify(sent.body));
     const attempt = f.attempts[2 + index];
     assert.ok(attempt, 'repeat was dispatched');
-    f.append(native(`r${index}`, 'user', attempt.text), native(`ra${index}`, 'assistant', `restart text answer ${index}`));
-    secondExpected.push(expectedHuman(body, files), { type: 'assistant', text: `restart text answer ${index}` });
+    await f.appendSubmit(`r${index}`, attempt, `restart text answer ${index}`);
+    secondExpected.push(expectedHuman(body, chosen), { type: 'assistant', text: `restart text answer ${index}` });
     await projections(f, rows => {
       assert.deepEqual(contents(rows), secondExpected);
       assert.equal(turns(rows).at(-2).id, sent.body.id);
@@ -233,10 +271,10 @@ test('actual Pi project-lead Send binds exact native rows before and after recei
   }
   assert.notEqual(f.attempts[2].text, f.attempts[3].text);
   const ambiguous = f.attempts[3];
-  f.append(native('duplicate', 'user', ambiguous.text), native('duplicate-answer', 'assistant', 'separate reply'));
+  await f.appendSubmit('duplicate', ambiguous, 'separate reply');
   const checkAmbiguous = rows => {
-    const repeats = turns(rows).filter(row => row.type === 'human' && row.text === restart);
-    assert.equal(repeats.length, 4);
+    const repeats = turns(rows).filter(row => row.type === 'human' && row.text === repeated[1]);
+    assert.equal(repeats.length, 3);
     assert.equal(repeats.filter(row => row.submit_id === ambiguous.submit_id).length, 1);
     assert.ok(turns(rows).some(row => row.text === 'separate reply'));
     assert.equal(turns(rows).some(row => row.type === 'context'), false);
@@ -254,8 +292,13 @@ test('actual Pi project-lead Send binds exact native rows before and after recei
 test('an uncertain Pi submit reuses the same private payload on retry', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const file = await f.upload('retry.txt');
-  f.onSubmit(() => f.attempts.length === 1 ? 'drop' : undefined);
-  const sent = await f.send('', [file]);
+  f.onSubmit(async attempt => {
+    if (f.attempts.length !== 1) return;
+    await f.appendSubmit('accepted-once', attempt, 'Retry answer');
+    return 'drop';
+  });
+  const body = '  Retry this\tfile  \n';
+  const sent = await f.send(body, [file]);
   assert.equal(sent.status, 202, JSON.stringify(sent.body));
   const attempt = f.attempts[0];
   const pending = await f.stored;
@@ -267,10 +310,9 @@ test('an uncertain Pi submit reuses the same private payload on retry', { timeou
   const retry = await api(f.ctx, f.root + '/retry-delivery', { method: 'POST', body: { retry_token: token } });
   assert.equal(retry.status, 200, JSON.stringify(retry.body));
   assert.deepEqual(f.attempts, [attempt, attempt]);
-  f.append(native('accepted-once', 'user', attempt.text), native('a', 'assistant', 'file-only answer'));
   await projections(f, rows => assert.deepEqual(contents(rows), [
-    expectedHuman('', [file]), { type: 'assistant', text: 'file-only answer' },
-  ]));
+    expectedHuman(body, [file]), { type: 'assistant', text: 'Retry answer' },
+  ]), { coldBoth: true });
 });
 
 test('a real project-lead file handoff binds the ordinary Pi lead transcript', { timeout: 20000 }, async t => {
@@ -287,12 +329,12 @@ test('a real project-lead file handoff binds the ordinary Pi lead transcript', {
     at: source.created_at, text: 'Files to share', raw_text: 'Files to share', attachments: [a, b],
   }];
   await fs.writeFile(sourceFile, JSON.stringify(source));
-  const text = '[wc:context restart] literal\n\n[attached: /typed/handoff-example.txt]';
+  const text = '  \t[wc:context restart] literal\n\n[attached: /typed/handoff-example.txt]  \n';
   let release;
   const hold = new Promise(resolve => { release = resolve; });
   t.after(release);
   f.onSubmit(async attempt => {
-    f.append(native('handoff', 'user', attempt.text), native('handoff-reply', 'assistant', 'actual handoff answer'));
+    await f.appendSubmit('handoff', attempt, 'actual handoff answer');
     await hold;
   });
   const sent = machinePost(f.ctx, '/machine/project-lead', {
@@ -300,6 +342,7 @@ test('a real project-lead file handoff binds the ordinary Pi lead transcript', {
     operation_key: 'pi-handoff-1', text, attachment_refs: [b.ref, a.ref],
   });
   const attempt = await waitForHubEffect(() => f.attempts[0], 'Pi handoff dispatch');
+  await waitForHubEffect(() => f.ctx.machine.sessions.get(f.lead.name).transcript.includes('handoff-reply'), 'Pi handoff native row');
   const pending = (await f.stored).sessions[0].queue[0];
   assert.equal(pending._file_delivery?.payload, attempt.text);
   assert.equal(pending.raw_text, text);
@@ -319,6 +362,7 @@ test('a real project-lead file handoff binds the ordinary Pi lead transcript', {
   await waitForHubEffect(async () => (await f.stored).sent.find(item => item.submit_id === attempt.submit_id), 'Pi handoff receipt');
   await projections(f, check);
   assert.ok(f.transcriptReads[nextRead]?.startsWith('pi-native-fixture'), 'sent handoff reused the warm active transcript proof');
+  await projections(f, check, { coldBoth: true });
 
   // Similar user text and ordinary upload syntax alone cannot reserve Pi file proof.
   f.onSubmit(null);
@@ -335,20 +379,24 @@ test('a real project-lead file handoff binds the ordinary Pi lead transcript', {
 test('old Pi file history preserves separate replies and ordinary transcript controls', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const file = await f.upload('older.txt');
-  const text = '[wc:role] old file question';
+  const text = '  [wc:role] old\tfile question  ';
   const payload = `${text}\n\n[attached: ${file.path}]`;
   const forged = pi.fileDeliveryMarker('0'.repeat(48));
   await f.update(record => {
     record.sent.push({ source: 'user', to: f.lead.name, submit_id: 'older-submit', queue_id: 'older-queue',
       raw_text: text, text: payload, attachments: [file], at: record.created_at });
   });
+  const editorText = await piEditorSubmit(payload);
+  assert.notEqual(editorText, payload);
   f.append(
     native('real-role', 'user', '[wc:role] actual role setup' + forged),
     native('private', 'assistant', 'hidden role reply'),
-    native('old-one', 'user', payload),
+    native('old-one', 'user', editorText),
     native('old-answer-one', 'assistant', 'first old answer'),
-    native('old-two', 'user', payload),
+    native('old-two', 'user', editorText),
     native('old-answer-two', 'assistant', 'second old answer'),
+    native('real-from', 'user', '[wc:from other] actual control'),
+    native('real-from-reply', 'assistant', 'hidden sender reply'),
     native('restart', 'user', '[wc:context restart]\n{}'),
     native('real-answer', 'assistant', 'real restart reply'),
     native('unrelated', 'user', 'typed directly\n\n[attached: /some/unverified/file.txt]'),
@@ -364,42 +412,42 @@ test('old Pi file history preserves separate replies and ordinary transcript con
   });
 });
 
-test('Pi file proof requires full payload and original scope and honors saved publication', () => {
-  const session = { name: 'wc-bound-pi-lead', session_instance: 'original' };
-  const thread = { id: 'bound', machine: 'remote', project_lead: true };
-  const correlation = '1'.repeat(48);
-  const text = '[wc:role] literal';
-  const file = { path: '/remote/uploads/10-note.txt', file: '10-note.txt', name: 'note.txt' };
-  const attempt = `${text}\n\n[attached: ${file.path}]${pi.fileDeliveryMarker(correlation)}`;
-  const payload = attempt + '\n\n[wc:follow-through]\nref: known';
-  const entry = { source: 'user', raw_text: text, attachments: [file], submit_id: 'submit', id: 'entry',
-    _file_delivery: { thread: thread.id, machine: thread.machine, session: session.name, session_instance: session.session_instance,
-      entry_id: 'entry', submit_id: 'submit', correlation, payload } };
-  const raw = native('changed', 'user', payload.replace('literal', 'actual role setup'))
-    + native('private', 'assistant', 'hidden reply')
-    + native('verified', 'user', payload) + native('shown', 'assistant', 'actual reply');
+test('Pi keeps the recorded publication hash in warm full and compact chat', { timeout: 20000 }, async t => {
+  const f = await fixture(t);
+  const file = await f.upload('publication.txt');
+  const correlation = '2'.repeat(48);
+  const text = `  [wc:role] literal wc-pi-${correlation}  \t`;
+  const payload = `${text}\n\n[attached: ${file.path}]\n\n[wc:style]\nSaved\tstyle  \n${pi.fileDeliveryMarker(correlation)}`
+    + '\n\n[wc:follow-through]\nref: publication\tdetail';
   const hash = followHash(splitFollowTrailer(payload).trailer);
-  const parse = (scope, current, show) => pi.parseChat(raw, {
-    ...scope, legacyFileDelivery: pi.fileDeliveryView(scope, current, [], [entry]), follow_publication: { [hash]: show },
-  }, current.name);
-  const visible = parse(thread, session, 'chat');
-  assert.deepEqual(visible.map(row => row.text), [text, 'actual reply']);
-  assert.equal(visible[0]._transcript_record.uuid, 'verified');
-  assert.deepEqual(parse({ ...thread, machine: 'wrong' }, session, 'chat'), []);
-  assert.deepEqual(parse(thread, { ...session, session_instance: 'replacement' }, 'chat'), []);
-  assert.deepEqual(parse({ ...thread, assistant: true }, session, 'chat'), []);
-  assert.deepEqual(parse(thread, session, 'private'), []);
-  assert.deepEqual(parse(thread, session, 'input').map(row => row.text), [text]);
+  await f.update(record => {
+    record.follow_publication = { [hash]: 'chat' };
+    record.sent.push({ source: 'user', to: f.lead.name, submit_id: 'publication-submit', queue_id: 'publication-entry',
+      at: record.created_at, text, raw_text: text, attachments: [file],
+      _file_delivery: { thread: record.id, machine: record.machine, session: f.lead.name, session_instance: f.lead.session_instance,
+        entry_id: 'publication-entry', submit_id: 'publication-submit', correlation, payload } });
+  });
+  await f.appendSubmit('publication', { text: payload }, `Real reply wc-pi-${correlation}`);
+  const human = expectedHuman('  [wc:role] literal [private]  \t', [file]);
+  const reply = { type: 'assistant', text: 'Real reply [private]' };
+  await projections(f, rows => assert.deepEqual(contents(rows), [human, reply]), { coldBoth: true });
+  for (const [visibility, expected] of [['input', [human]], ['replies', [reply]], ['private', []]]) {
+    await f.update(record => { record.follow_publication[hash] = visibility; });
+    const readIndex = f.transcriptReads.length;
+    await projections(f, rows => assert.deepEqual(contents(rows), expected));
+    assert.equal(f.transcriptReads[readIndex], null, 'the recorded hash invalidates the cached parse');
+    assert.ok(f.transcriptReads[readIndex + 1], 'the next read can reuse the updated parse');
+  }
 });
 
-test('Pi preserves literal attachment lines and unbound references beside receipt-proved deliveries', () => {
+test('Pi preserves literal attachment lines and unbound references beside receipt-proved deliveries', async () => {
   const session = { name: 'wc-pi-literal-lead' };
   const thread = { id: 'literal', machine: 'remote', project_lead: true };
   const correlation = '3'.repeat(48);
   const lookalike = pi.fileDeliveryMarker('4'.repeat(48));
   const file = { path: '/remote/uploads/10-note.txt', file: '10-note.txt', name: 'note.txt' };
   const literal = `[attached: ${file.path}]`;
-  const text = `My file instructions\n\n${literal}${lookalike}`;
+  const text = `  My file\tinstructions\n\n${literal}${lookalike}`;
   const payload = `${text}\n\n${literal}${pi.fileDeliveryMarker(correlation)}`;
   const entry = { source: 'user', raw_text: text, attachments: [file], submit_id: 'submit', id: 'entry',
     _file_delivery: { thread: thread.id, machine: thread.machine, session: session.name,
@@ -408,9 +456,9 @@ test('Pi preserves literal attachment lines and unbound references beside receip
   const ordinary = `Typed directly\n\n${literal}${lookalike}`;
   const ordinaryReply = `Ordinary path ${file.path} and ${lookalike.trim()}`;
   const first = native('ordinary-user', 'user', ordinary) + native('ordinary-reply', 'assistant', ordinaryReply)
-    + native('unique', 'user', payload) + native('bound-reply', 'assistant', `Receipt wc-pi-${correlation}`)
+    + native('unique', 'user', await piEditorSubmit(payload)) + native('bound-reply', 'assistant', `Receipt wc-pi-${correlation}`)
     + native('real-context', 'user', `[wc:context succession] {"predecessor":{"name":"wc-pi-${correlation}"}}`);
-  const second = native('duplicate', 'user', payload) + native('separate-reply', 'assistant', 'another reply');
+  const second = native('duplicate', 'user', await piEditorSubmit(payload)) + native('separate-reply', 'assistant', 'another reply');
   const state = pi.createChatState();
   const pending = pi.appendChat(state, first, 0, view, session.name);
   const expected = [ordinary, ordinaryReply, text, 'Receipt [private]', 'Lead took over from [private] (account change)'];
