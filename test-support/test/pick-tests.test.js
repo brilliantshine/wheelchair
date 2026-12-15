@@ -46,8 +46,8 @@ test('real repository changes include readers across suites', () => {
   git('add', 'test-support/test-map.json');
   git('commit', '--quiet', '--allow-empty', '-m', 'map under test');
   const cases = [
-    ['viewer/app/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js']]],
-    ['viewer/pages/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js']]],
+    ['viewer/app/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-e2e.test.js']]],
+    ['viewer/pages/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-e2e.test.js']]],
     ['connectors/pi/guard.js', [['machine', 'machine/test/pi-guard.test.js']]],
     ['viewer/doc.js', [['viewer-node', 'viewer/test/routes.test.js'], ['viewer-browser']]],
     ['protocol/sensitivity.md', [['sensitivity']]],
@@ -154,7 +154,7 @@ function realTree() {
 }
 test('both schedule modules select the schedule node tests and browser spec', () => {
   const t = realTree();
-  const expected = ['viewer/test/app-project-schedule.test.js', 'viewer/test/app-project-schedule-delivery.test.js', 'viewer/test/app-project-schedule-routes.test.js'];
+  const expected = ['viewer/test/app-project-schedule.test.js', 'viewer/test/app-project-schedule-delivery.test.js', 'viewer/test/app-project-schedule-routes.test.js', 'viewer/test/app-project-schedule-e2e.test.js'];
   for (const file of ['viewer/app/project-schedule.js', 'viewer/pages/project-schedule.js']) {
     t.reset(); t.edit(file);
     const suites = t.normal().suites;
