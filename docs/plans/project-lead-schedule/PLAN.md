@@ -433,4 +433,4 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
 
-- 2026-12-15 — Pending review check-in after Round 3 (three rounds without a clean one): ask Collin whether to keep reviewing. Card: not yet posted.
+- 2026-12-15 — Pending review check-in after Round 3 (three rounds without a clean one): ask Collin whether to keep reviewing. Card: 57ce10a6-d41d-4238-8aaf-ec3221506b81.
