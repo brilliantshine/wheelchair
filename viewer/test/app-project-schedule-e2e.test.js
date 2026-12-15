@@ -8,7 +8,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const execFileAsync = promisify(execFile);
-const { createHarness, waitFor, rolloutPath, appendRollout, taskStartedRow, userMessageRow, taskCompleteRow, IDLE_PANE } = require('./helpers/hub-machine');
+const { createHarness, waitFor, rolloutPath, appendRollout, taskStartedRow, userMessageRow, taskCompleteRow, turnAbortedRow, rateLimitRow, IDLE_PANE } = require('./helpers/hub-machine');
 
 async function startProjectLead(h) {
   assert.equal((await h.api('/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } })).status, 200);
@@ -176,5 +176,42 @@ test('4. schedule-quiet leaves only the nothing-new line', { timeout: 60000 }, a
     assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
     assert.equal(JSON.stringify(chat).includes('Private quiet reply.'), false);
     assert.equal(JSON.stringify(chat).includes('Check the project'), false);
+  } finally { await h.close(); }
+});
+
+
+test('5. usage limit interrupts the run and Continue has no run authority', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead, { threads: [{ thread_id: lead.ordinary, target_finish: 'pr_built' }] });
+    await makeDue(h, lead, schedule);
+    const sent = await beginRun(h, lead);
+    const reset = Math.floor(Date.now() / 1000) + 4;
+    appendRollout(lead.rollout, [rateLimitRow({ resetsAt: reset }), turnAbortedRow('turn-schedule')]);
+    await h.machine.hook(lead.leadName, { type: 'limit-hit', 'thread-id': lead.codexThreadId, 'input-messages': [sent], resets_at: reset });
+    const interrupted = await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('stopped before it finished'), { timeoutMs: 5000, label: 'interruption notice' }).catch(() => false);
+    await h.runWithStoppedHub(async hub => require('../app/sessions').releaseLimits(hub));
+    await h.api(`/threads/${lead.threadId}/chat`);
+    const continued = await waitFor(() => pastes(h, 'Continue.')[0]?.input, { timeoutMs: 10000, label: 'Continue typed' });
+    appendRollout(lead.rollout, [taskStartedRow('turn-continue'), userMessageRow('turn-continue', continued), { type: 'turn_context', payload: {} }, { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: continued }] } }]);
+    const refused = [];
+    for (const body of [
+      { action: 'message', thread: lead.ordinary, text: 'No action' },
+      { action: 'delegate', thread: lead.ordinary },
+      { action: 'open-stub', thread: lead.ordinary },
+      { action: 'schedule-quiet' },
+      { action: 'schedule-create', schedule: { title: 'No', instruction: 'No', time: '23:59' } },
+    ]) {
+      const result = await relay(h, lead, body);
+      refused.push([body.action, result.status, result.body.error]);
+
+    }
+    console.log('CONTINUE_REFUSALS', JSON.stringify(refused));
+    appendRollout(lead.rollout, [{ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Continued report.' }] } }, taskCompleteRow('turn-continue')]);
+    await h.machine.hook(lead.leadName, { type: 'turn-ended', 'thread-id': lead.codexThreadId, 'input-messages': [continued], 'last-assistant-message': 'Continued report.' });
+    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Continued report.'), { timeoutMs: 8000, label: 'continued report visible' });
+    assert.ok(interrupted, 'stopped before it finished must appear');
+    for (const [action, status, error] of refused) assert.deepEqual([status, error], [403, 'follow update turns are read-only'], action);
   } finally { await h.close(); }
 });
