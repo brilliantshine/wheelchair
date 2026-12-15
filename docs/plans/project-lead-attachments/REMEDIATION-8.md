@@ -14,8 +14,8 @@ The same probe against the exact feature commit exited 1 in both real Hub route 
 - Output: `verify-8-pi-editor-probe.log` in the same directory.
 - Comparison checkpoint: `pla-verify-8-checkpoint`.
 
-## Decision pending
+## Decision
 
 This is the same delivered attachment transcript gap first remediated in T21 and then in T22 and T23. The second remediation fixed surviving Codex and Pi receipt cases exercised with native rows from the original dispatched bytes. Pi's installed editor can transform those bytes before persisting its native row, so the same externally visible failures persist in ordinary supported usage.
 
-The sub-lead's finishing rule requires a lead decision after the same gap survives two fixes. Keep the build in verification and hold the third remediation. A revised plan could bind the receipt to Pi's verified editor transformation while preserving exact authored display text, and add the real editor to both Pi delivery regressions. Keep the trusted correlation and session identity, full and compact checks, previous full-run retry files, independent verification, and the full run as separate acceptance conditions.
+Collin chose **Revise the plan** on card `8bc7e234-285e-4f48-8470-a6f2f36b3bef`. PLAN.md now includes the Pi editor behavior and requires both the direct Send and attributed handoff regressions to exercise it. T24 implements the revised requirement while retaining trusted correlation and session identity, full and compact checks, prior full-run browser rechecks, independent verification, and the full suite before publication.

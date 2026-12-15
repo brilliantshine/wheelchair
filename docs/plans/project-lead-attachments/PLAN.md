@@ -26,6 +26,7 @@ None.
 | D4 | Give replacement leads on-demand lookup of prior attachments with message context. | A lead can recover a file from an earlier turn without replaying the conversation or loading file bytes into a startup prompt. | defaulted |
 | D5 | Keep existing target admission for handoff. | A file can accompany a message to an active thread in the same project. The lead can report when a thread needs to be opened, without gaining thread-start privileges. | defaulted |
 | D6 | Continue review after the round 3 check-in. | Collin pressed Keep going on card `990faddd-6740-4713-8d7c-7c9532e4dfbc`. | user |
+| D7 | Account for the Pi editor in direct file sends and file handoffs. | Collin chose Revise the plan on card `8bc7e234-285e-4f48-8470-a6f2f36b3bef`. Tests must exercise what Pi actually submits while chat preserves the original message. | user |
 
 ## Spec
 
@@ -63,7 +64,13 @@ flowchart TD
 - The receiving lead gets the attributed message and target-owned readable paths through the ordinary queued delivery path, including any target lead restart after admission. The receiving transcript displays the attributed body and structured attachment links whose URLs resolve against that thread. Use the same structured-body rendering rule for these attributed handoff entries, while preserving ordinary thread user-message rendering. A successful result says queued or sent using existing semantics. The lead may report successful handoff without claiming the other lead has read it.
 - Update the project-lead role reference, matching user guide entries and guide index. Update source references and routers where ownership changes.
 
+### Pi attachment delivery
+
+- Associate the native Pi transcript row with the verified direct Send or attributed file handoff even when Pi's editor changes whitespace on paste or submit. Require the existing private per-delivery reference and thread, machine, and session binding, plus proof the native row corresponds to that delivery. Keep old receipts readable and require unique evidence before assigning an identity. Preserve the original body, ordered file links, attribution where applicable, and real reply. Keep private delivery material out of chat and honor recorded publication visibility.
+
 ### Validation
+
+- Exercise the installed, supported Pi editor's paste and submit behavior in both the authenticated direct Send and attributed handoff integration checks. Cover leading and trailing whitespace, tabs, and ordinary text that resembles internal notices. Assert that each delivery shows one message with the exact original body, ordered file links and real reply, with no private delivery fields, local paths, or false notices. Check cold and warm full and compact reads before and after receipt settlement, retry and restart behavior, and that neighboring ordinary messages and genuine notices retain their behavior. Preserve the existing Pi and Codex transcript checks.
 
 - Browser coverage in `viewer/test/app-project-lead.spec.js` exercises popup and full chat, live and not yet started, text plus files and file-only, multi-file ordering, removal, upload/submission retry, text that looks like an attachment trailer, a file-only queued take-back and resend in both views, a committed take-back with a lost response followed by reload, repeated recovery without duplicated draft content, a stale full-chat edit after the popup restores and acknowledges a take-back, a concurrent send that preserves another view's newer draft, migration of a saved pre-upgrade project-lead draft in either view, stale Send after the other view removes a file, and transcript links after reload. Re-run ordinary upload browser tests.
   ```sh
@@ -190,6 +197,7 @@ n### Round 1 — 2026-12-13
 | T21 | tricky: Match structured sent receipts before transcript control interpretation | Shared transcript parser, hub receipt glue and HTTP regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-40 | Spec hub and focused connector, cache and chat checks | done |
 | T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Heavy, GPT gpt-6.2-sol | wc-e2825bec7f77-worker-48 | Spec and Pi delivery/transcript checks | done |
 | T23 | tricky: Keep literal Codex wrapper-shaped user turns with recorded replies | Codex parser and focused hub projection tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-44 | Spec hub and Codex parser/receipt/tail checks | done |
+| T24 | tricky: Preserve attachment messages through Pi editor submission | Pi delivery correlation and actual-editor direct Send and handoff regressions | Heavy, GPT | | Pi editor integration, Spec and provider checks | planned |
 
 ## Log
 
