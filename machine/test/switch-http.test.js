@@ -27,7 +27,9 @@ echo "$(basename \"$0\") $*" >> "$FAKE_LOG"
 case "$(basename \"$0\"):$1" in
   tmux:capture-pane) cat "$FAKE_PANE" ;;
   tmux:list-sessions) if [ -n "\${FAKE_LS_ERR:-}" ]; then printf '%s\\n' "$FAKE_LS_ERR" >&2; exit 1; fi; printf '%s\\n' \${FAKE_SESSIONS:-} ;;
-  tmux:load-buffer) cat >> "$FAKE_LOG" ;;
+  tmux:load-buffer) cat > "$FAKE_PANE.buf"; cat "$FAKE_PANE.buf" >> "$FAKE_LOG" ;;
+  tmux:paste-buffer) [ -e "$FAKE_PANE.idle" ] || cp "$FAKE_PANE" "$FAKE_PANE.idle"; if grep -q '›' "$FAKE_PANE.idle"; then printf '› %s\\n' "$(cat "$FAKE_PANE.buf")" > "$FAKE_PANE"; else printf '❯ %s\\n' "$(cat "$FAKE_PANE.buf")" > "$FAKE_PANE"; fi ;;
+  tmux:send-keys) if [[ " $* " == *" Enter "* ]] && [ -e "$FAKE_PANE.idle" ]; then mv "$FAKE_PANE.idle" "$FAKE_PANE"; fi ;;
   systemd-run:*) [ -z "\${FAKE_SCOPE_SLEEP:-}" ] || sleep "$FAKE_SCOPE_SLEEP"; exit 1 ;;
   git:*) if [[ " $* " == *" rev-parse "* ]]; then echo "\${FAKE_GIT_VERSION:-deadbeef}"; fi; if [[ " $* " == *" fetch "* && -n "\${FAKE_FETCH_SLEEP:-}" ]]; then sleep "$FAKE_FETCH_SLEEP"; fi; if [[ " $* " == *" fetch "* && -n "\${FAKE_FETCH_FAIL_ONCE:-}" && ! -e "$FAKE_FETCH_FAIL_ONCE" ]]; then touch "$FAKE_FETCH_FAIL_ONCE"; echo 'fetch failed' >&2; exit 1; fi ;;
   claude:-p) cat > "$FAKE_LOG.stdin"; echo "lane=\${WHEELCHAIR_LANE:-}" >> "$FAKE_LOG"; [ -z "\${FAKE_PREVIEW_SLEEP:-}" ] || sleep "$FAKE_PREVIEW_SLEEP"; [ -z "\${FAKE_PREVIEW_ERR:-}" ] || printf '%s\\n' "$FAKE_PREVIEW_ERR" >&2; [ -z "\${FAKE_PREVIEW_OUT:-}" ] || printf '%s\\n' "$FAKE_PREVIEW_OUT"; exit "\${FAKE_PREVIEW_EXIT:-0}" ;;
@@ -509,7 +511,11 @@ if (action === 'paste') {
   const origTmux = await fs.readFile(tmuxBin, 'utf8');
   await fs.writeFile(tmuxBin, origTmux
     .replace('  tmux:capture-pane)', `  tmux:display-message) cat '${pidFile}' ;;\n  tmux:capture-pane)`)
-    .replace('  tmux:load-buffer) cat >> "$FAKE_LOG" ;;', [
+    .replace([
+      '  tmux:load-buffer) cat > "$FAKE_PANE.buf"; cat "$FAKE_PANE.buf" >> "$FAKE_LOG" ;;',
+      '  tmux:paste-buffer) [ -e "$FAKE_PANE.idle" ] || cp "$FAKE_PANE" "$FAKE_PANE.idle"; if grep -q \'›\' "$FAKE_PANE.idle"; then printf \'› %s\\n\' "$(cat "$FAKE_PANE.buf")" > "$FAKE_PANE"; else printf \'❯ %s\\n\' "$(cat "$FAKE_PANE.buf")" > "$FAKE_PANE"; fi ;;',
+      '  tmux:send-keys) if [[ " $* " == *" Enter "* ]] && [ -e "$FAKE_PANE.idle" ]; then mv "$FAKE_PANE.idle" "$FAKE_PANE"; fi ;;',
+    ].join('\n'), [
       `  tmux:respawn-pane) echo '1002' > '${pidFile}' ;;`,
       `  tmux:load-buffer) tee '${bufferFile}' >> "$FAKE_LOG"; printf '\\n' >> "$FAKE_LOG" ;;`,
       `  tmux:paste-buffer) node '${composerScript}' paste '${bufferFile}' ;;`,
