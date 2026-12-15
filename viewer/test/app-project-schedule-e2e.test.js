@@ -132,3 +132,32 @@ test('2. hub restart during a run does not resend and shows one line and reply',
     assert.equal(pastes(h, 'Check the project').length, 1);
   } finally { await h.close(); }
 });
+
+async function relay(h, lead, body) {
+  const res = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/agent/project-lead`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': h.machine.sessions[lead.leadName].token }, body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test('3. Stop blocks the next relayed message and leaves the target unchanged', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead, { threads: [{ thread_id: lead.ordinary, target_finish: 'pr_built' }] });
+    await makeDue(h, lead, schedule);
+    await beginRun(h, lead);
+    const delegated = await relay(h, lead, { action: 'delegate', thread: lead.ordinary });
+    assert.equal(delegated.status, 200, JSON.stringify(delegated.body));
+    const message = await relay(h, lead, { action: 'message', thread: lead.ordinary, text: 'First handoff message' });
+    assert.equal(message.status, 200, JSON.stringify(message.body));
+    const stopped = await h.api(`/threads/${lead.threadId}/project-lead-delegation/stop`, { method: 'POST', body: { thread: lead.ordinary } });
+    assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+    const target = path.join(h.hubStateDir, 'threads', `${lead.ordinary}.json`);
+    const before = await fs.readFile(target);
+    const refused = await relay(h, lead, { action: 'message', thread: lead.ordinary, text: 'Must not arrive' });
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.match(refused.body.error, /Collin stopped this handoff/);
+    assert.deepEqual(await fs.readFile(target), before);
+  } finally { await h.close(); }
+});
