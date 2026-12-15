@@ -215,3 +215,35 @@ test('5. usage limit interrupts the run and Continue has no run authority', { ti
     for (const [action, status, error] of refused) assert.deepEqual([status, error], [403, 'follow update turns are read-only'], action);
   } finally { await h.close(); }
 });
+
+
+test('6. machine returns after due time and a dropped submit reply settles from its receipt', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead);
+    await h.stopMachine();
+    await makeDue(h, lead, schedule);
+    assert.equal(pastes(h, 'Check the project').length, 0);
+    let dropped = false;
+    await h.installProxy(async ({ req, res, body, forward }) => {
+      if (!dropped && req.url.endsWith('/submit') && body?.text?.includes('Check the project')) {
+        const upstream = await forward();
+        assert.equal(upstream.status, 200);
+        dropped = true;
+        res.destroy();
+        return true;
+      }
+      return false;
+    });
+    await h.startMachine();
+    await h.restart({ restartHub: true, restartMachine: false });
+    await h.api(`/threads/${lead.threadId}/project-lead-schedules`);
+    const sent = await beginRun(h, lead);
+    assert.ok(dropped);
+    await endRun(h, lead, sent, 'Recovered receipt reply.');
+    const chat = await waitFor(async () => { const r = await h.api(`/threads/${lead.threadId}/chat`); return JSON.stringify(r.body).includes('Recovered receipt reply.') && r.body; }, { timeoutMs: 10000, label: 'receipt settled' });
+    assert.equal(chat.items.filter(i => i.kind === 'scheduled_run').length, 1);
+    assert.equal(pastes(h, 'Check the project').length, 1);
+  } finally { await h.close(); }
+});

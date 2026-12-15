@@ -451,6 +451,14 @@ async function createHarness(options = {}) {
         server = await spawnHub();
       }
     },
+    async stopMachine() {
+      machine.server.closeAllConnections?.();
+      await new Promise(resolve => machine.server.close(resolve));
+    },
+    async startMachine() {
+      machine = await spawnMachine();
+      machineProxy.setTargetPort(machine.config.port);
+    },
     async restart({ restartHub = true, restartMachine = true, serverEnv = {}, machineOptions = {} } = {}) {
       if (restartMachine) {
         while (machine.startingNames?.size) await Promise.allSettled([...machine.startingNames.values()]);
@@ -492,7 +500,7 @@ async function createHarness(options = {}) {
       while (machine.startingNames?.size) await Promise.allSettled([...machine.startingNames.values()]);
       await server.stop();
       await machineProxy.close();
-      if (machine.server) {
+      if (machine.server?.listening) {
         machine.server.closeAllConnections?.();
         await new Promise((resolve) => machine.server.close(resolve));
       }
