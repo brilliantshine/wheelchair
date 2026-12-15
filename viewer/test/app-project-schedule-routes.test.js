@@ -49,3 +49,34 @@ test('schedule routes reject ordinary threads and disabled leads', async t => {
   await api(c,'/settings/preferences',{method:'PUT',body:{project_leads:'off'}});
   for(const [method,suffix,body] of [['GET','',undefined],['PATCH','/'+row.schedule_id,{revision:row.revision}],['POST','/'+row.schedule_id+'/cancel',{handoffs:[]}]]) assert.equal((await api(c,`/threads/${id}/project-lead-schedules${suffix}`,{method,body})).status,404);
 });
+
+test('schedule routes require browser authentication and same-origin writes', async t => {
+  const {c,id,row}=await fixture(t);
+  for (const [method,suffix,body] of [['GET','',undefined],['PATCH','/'+row.schedule_id,{revision:row.revision}],['POST','/'+row.schedule_id+'/cancel',{handoffs:[]}]]) {
+    const url=`${c.server.url}/api/threads/${id}/project-lead-schedules${suffix}`;
+    const unauth=await fetch(url,{method,headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
+    assert.equal(unauth.status,401);
+    if(method!=='GET') {
+      const cross=await fetch(url,{method,headers:{'x-graph-token':c.server.token,origin:'https://evil.example','content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
+      assert.equal(cross.status,403);
+    }
+  }
+});
+
+test('schedule routes enforce retired, removing, disconnected and deleted-project guards', async t => {
+  const {hub,id,row}=await fixture(t);
+  const base=`/threads/${id}/project-lead-schedules`;
+  const checks=[['GET','',undefined],['PATCH','/'+row.schedule_id,{revision:row.revision}],['POST','/'+row.schedule_id+'/cancel',{handoffs:[]}]];
+  const assertAll=async expected=>{for(const [method,suffix,body] of checks) assert.equal((await route(hub,method,base+suffix,body)).status,expected);};
+  assert.equal((await route(hub,'GET',base)).status,200);
+  await hub.withThread(id,async()=>{const thread=await hub.thread(id); thread.project_lead_generation=99; await hub.save(thread);});
+  await assertAll(409);
+  await hub.withThread(id,async()=>{const thread=await hub.thread(id); thread.project_lead_generation=0; await hub.save(thread);});
+  const settings=require('../app/settings.js');
+  const thread=await hub.thread(id); const canonical=await settings.canonicalMachine(hub,thread.machine);
+  hub.removingProjects.add(settings.projectKey(canonical,thread.project)); await assertAll(409); hub.removingProjects.clear();
+  const saved=await hub.state.settings(null); saved.disconnected_projects=[{machine:canonical,path:thread.project}]; await hub.state.saveSettings(saved); await assertAll(409);
+  saved.disconnected_projects=[]; await hub.state.saveSettings(saved);
+  await hub.withThread(id,async()=>{const current=await hub.thread(id); current.project='multi:deleted'; await hub.save(current);});
+  await assertAll(422);
+});

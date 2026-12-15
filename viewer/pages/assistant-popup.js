@@ -6,7 +6,7 @@
   // reads the same chat route and posts to the same messages, restart and card press routes as the
   // thread page, including context and card answers.
   if (!window.WCSchedules) {
-    await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = '/wheelchair/assets/pages/project-schedule.js'; script.onload = resolve; script.onerror = reject; document.head.append(script); });
+    await new Promise(resolve => { const script = document.createElement('script'); script.src = '/wheelchair/assets/pages/project-schedule.js'; script.onload = resolve; script.onerror = resolve; document.head.append(script); });
   }
   if (!document.querySelector('link[href="/wheelchair/assets/pages/project-schedule.css"]')) { const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/wheelchair/assets/pages/project-schedule.css'; document.head.append(css); }
   const API = '/wheelchair/api';
@@ -96,7 +96,10 @@
   const followBar = el('div', 'wc-asst-follow-bar'); followBar.hidden = true;
   const followBtn = el('button', 'wc-asst-follow-btn'); followBtn.type = 'button';
   followBtn.setAttribute('aria-expanded', 'false'); followBtn.setAttribute('aria-controls', 'wc-asst-follow-list');
-  const schedules = window.WCSchedules.create({ onOpen: () => closeFollows(cur, false) });
+  const schedules = window.WCSchedules ? window.WCSchedules.create({ onOpen: () => closeFollows(cur, false) }) : {
+    button: el('span'), panel: el('span'), setThread() {}, close() {}, has() { return false; },
+    open() {}, noteRunLines() {}
+  };
   window.wcPopupSchedules = schedules;
   followBar.append(followBtn, schedules.button);
   const followList = el('div', 'wc-asst-follow-list'); followList.id = 'wc-asst-follow-list'; followList.hidden = true;
