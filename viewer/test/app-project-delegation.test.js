@@ -966,6 +966,7 @@ test.describe('fence and delegated turn enforcement', () => {
     const enrolledPost = calls.find((x) => x.route.includes('/v1/lead-input/') && x.route.endsWith('/submit'));
     assert.ok(enrolledPost);
     assert.equal(enrolledPost.body.follow_update_delegated, true);
+    assert.match(JSON.stringify(enrolledPost.body), /target finish: [^\[\]]+ \[(plan_ready|plan_approved|pr_built|merged_done|custom)\]/);
 
     let afterEnrolled = await hub.thread(pl);
     assert.equal(afterEnrolled.sessions[0]._follow_update_turn.follow_update_delegated, true);

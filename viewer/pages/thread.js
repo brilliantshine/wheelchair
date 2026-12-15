@@ -5742,7 +5742,7 @@
     const meta = el('div', 'delegation-meta');
     meta.append(el('span', 'delegation-target', 'Target: ' + (d.target_finish_label || '')));
     if (d.boundary_note) {
-      meta.append(el('span', 'delegation-sep delegation-boundary-sep', '·'), el('span', 'delegation-boundary', d.boundary_note));
+      meta.append(el('span', 'delegation-boundary', d.boundary_note));
     }
     if (delegationStopError) {
       meta.append(el('span', 'delegation-stop-error', delegationStopError));
