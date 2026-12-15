@@ -67,6 +67,7 @@ flowchart TD
 ### Pi attachment delivery
 
 - Associate the native Pi transcript row with the verified direct Send or attributed file handoff even when Pi's editor changes whitespace on paste or submit. Require the existing private per-delivery reference and thread, machine, and session binding, plus proof the native row corresponds to that delivery. Keep old receipts readable and require unique evidence before assigning an identity. Preserve the original body, ordered file links, attribution where applicable, and real reply. Keep private delivery material out of chat and honor recorded publication visibility.
+- Scope of the local path rule: it covers Wheelchair's delivery projection, meaning the queued and sent message, structured file links, the reply and notices. The expanded details of the agent's own tool calls, such as a Read of the attached file, keep their existing shared behavior.
 
 ### Validation
 
@@ -371,3 +372,4 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T24, tests: load the editor from the installed pi on PATH and fail as blocked when it is missing or unsupported. The live check includes a CRLF to confirm the tmux mapping, and the retry fixture keeps the first native row when the response is dropped.
 - 2026-12-14 — C1, the Spec browser and machine commands, and both Remediation 5 browser rechecks passed on the integrated commit 58f7b2e936766240e2d195574eab2af7a147ffc6. Starting verification attempt 9 with two independent verifiers.
 - 2026-12-14 — Verification attempt 9 on a42bdc735: Gemini passed, GPT failed with two findings. Both passed C1, the Spec commands, both Remediation 5 browser rechecks and the installed Pi editor tests. Checkpoint pla-verify-9-checkpoint holds both reports, with no captures. The hidden-message finding is an accepted risk. The other, a file path inside Pi's shown tool steps, is with the lead as a question about what the plan covers, so the attempt is undecided.
+- 2026-12-14 — The lead answered question 41b31e1d-743e-4227-976d-b6083cc71295: a file path in the expanded details of the agent's own Read call is existing shared tool-step behavior, outside the Pi delivery rule. The Spec now says so. Attempt 9 passes with one accepted rare path. Both raw reports and the dispositions are in VERIFICATION-9.md. The full run starts on a commit that differs from a42bdc735 only in plan records.
