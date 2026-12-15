@@ -3,6 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const execFileAsync = promisify(execFile);
 const { createHarness, waitFor, rolloutPath, appendRollout, taskStartedRow, userMessageRow, taskCompleteRow, IDLE_PANE } = require('./helpers/hub-machine');
 
 async function startProjectLead(h) {
@@ -31,6 +36,12 @@ async function startProjectLead(h) {
   await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0]?.ready, { label: 'project lead ready' });
   await h.machine.hook(leadName, { type: 'turn-ended', 'thread-id': codexThreadId, 'input-messages': ['[wc:role] Role: project-lead'], 'last-assistant-message': 'Ready.' });
   await waitFor(async () => h.machine.sessions[leadName]?.codex_thread_id === codexThreadId && (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0]?.turn_ended, { label: 'project lead bound' });
+  const first = await waitFor(() => h.tmuxCalls.find(c => c.args[0] === 'load-buffer' && c.input?.includes('Hello project lead'))?.input, { label: 'first message typed' });
+  appendRollout(rollout, [taskStartedRow('turn-first'), userMessageRow('turn-first', first)]);
+  await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sent?.some(x => x.text === 'Hello project lead'), { label: 'first receipt accepted' });
+  appendRollout(rollout, [taskCompleteRow('turn-first')]);
+  await h.machine.hook(leadName, { type: 'turn-ended', 'thread-id': codexThreadId, 'input-messages': [first], 'last-assistant-message': 'Hello.' });
+  await waitFor(async () => (await h.api(`/threads/${threadId}/chat`)).body.thread.sessions[0]?.turn_ended, { label: 'first turn ended' });
   return { threadId, leadName, codexThreadId, rollout, ordinary: ordinary.body.id };
 }
 
@@ -40,5 +51,58 @@ test('smoke: project lead starts, is ready and binds with schedule protocol', { 
     const lead = await startProjectLead(h);
     assert.equal(h.machine.sessions[lead.leadName].source_transcript, lead.rollout);
     assert.equal(h.machine.sessions[lead.leadName].follow_update_protocol, 2);
+  } finally { await h.close(); }
+});
+
+async function createSchedule(h, lead, extra = {}) {
+  const file = path.join(h.root, 'schedule.json');
+  await fs.writeFile(file, JSON.stringify({ title: 'Daily check', instruction: 'Check the project', days: [0, 1, 2, 3, 4, 5, 6], time: '23:59', zone: 'UTC', ...extra }));
+  const result = await execFileAsync(process.execPath, [path.join(__dirname, '../app/wc.js'), 'project-lead', 'schedule-create', file], {
+    env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: h.machine.sessions[lead.leadName].token, WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${h.machine.config.port}` }, timeout: 10000,
+  });
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.ok, true, result.stdout);
+  return receipt.schedule;
+}
+
+async function makeDue(h, lead, schedule) {
+  await h.runWithStoppedHub(async hub => {
+    await hub.withCoordinatedThread(lead.threadId, async () => {
+      const dest = await hub.thread(lead.threadId);
+      dest._project_schedules[schedule.schedule_id].next_at = new Date(Date.now() - 60000).toISOString();
+      require('../app/project-follow').authorizeFollowWrite(dest);
+      await hub.save(dest);
+    });
+  });
+  assert.equal((await h.api(`/threads/${lead.threadId}/project-lead-schedules`)).status, 200);
+}
+
+function pastes(h, needle) {
+  return h.tmuxCalls.filter(c => c.args[0] === 'load-buffer' && typeof c.input === 'string' && c.input.includes(needle));
+}
+
+test('1. CLI schedule runs once, hides its work until the reply, and advances', { timeout: 60000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead);
+    await makeDue(h, lead, schedule);
+    const sent = await waitFor(() => pastes(h, 'Check the project')[0]?.input, { timeoutMs: 12000, label: 'scheduled input typed' });
+    assert.equal(pastes(h, 'Check the project').length, 1);
+    appendRollout(lead.rollout, [taskStartedRow('turn-schedule'), userMessageRow('turn-schedule', sent), { type: 'turn_context', payload: {} }, { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: sent }] } }]);
+    const during = await h.api(`/threads/${lead.threadId}/chat`);
+    assert.equal(JSON.stringify(during.body).includes('Check the project'), false);
+    const receipt = await waitFor(() => Object.values(h.machine.sessions[lead.leadName].lead_input.receipts).find(r => r.kind === 'follow_update'), { label: 'schedule receipt recorded' });
+    await waitFor(async () => {
+      const res = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${lead.leadName}/receipts/${receipt.id}`, { headers: { 'x-wheelchair-machine-secret': h.secret } });
+      return (await res.json()).disposition === 'accepted';
+    }, { timeoutMs: 8000, label: 'schedule receipt accepted' });
+    appendRollout(lead.rollout, [{ timestamp: new Date().toISOString(), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Schedule reply: all clear.' }] } }, taskCompleteRow('turn-schedule')]);
+    await h.machine.hook(lead.leadName, { type: 'turn-ended', 'thread-id': lead.codexThreadId, 'input-messages': [sent], 'last-assistant-message': 'Schedule reply: all clear.' });
+    await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('Schedule reply: all clear.'), { timeoutMs: 8000, label: 'scheduled reply visible' });
+    const listed = await h.api(`/threads/${lead.threadId}/project-lead-schedules`);
+    assert.equal(listed.status, 200);
+    assert.ok(Date.parse(listed.body.schedules[0].next_at) > Date.now());
+    assert.equal(pastes(h, 'Check the project').length, 1);
   } finally { await h.close(); }
 });

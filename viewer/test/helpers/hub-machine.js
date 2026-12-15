@@ -343,6 +343,7 @@ async function createHarness(options = {}) {
     m.pane = (name) => panes.get(name) ?? IDLE_PANE;
     m.status = () => ({
       version: m.version,
+      follow_update_protocol: 2,
       codex: { installed: true, logged_in: true },
       claude: { installed: true, logged_in: true },
       accounts,
@@ -427,6 +428,7 @@ async function createHarness(options = {}) {
     hubUrl,
     get machine() { return machine; },
     get server() { return server; },
+    get proxy() { return machineProxy; },
     panes,
     tmuxCalls,
     liveSessions,
