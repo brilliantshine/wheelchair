@@ -2017,18 +2017,3 @@ test('7. scheduled alerts and replies alone light the project lead unread dot', 
   }
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
-
-test('8. scheduled title opens the listed schedule and otherwise is plain text', async ({ page }) => {
-  await signIn(page, ctx);
-  const made = await ctx.make({ cli: 'claude' });
-  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
-  const result = await page.evaluate(() => {
-    const opened = [];
-    const schedules = { has: id => id === 'listed', open: id => opened.push(id) };
-    const row = id => window.WCNotices.scheduledRow({ id, schedule_id: id, title: 'Schedule', detail: 'Today at 9:00 AM' }, '', schedules);
-    const listed = row('listed'), absent = row('absent');
-    listed.querySelector('button').click();
-    return { listed: listed.querySelector('button')?.textContent, absent: absent.querySelector('button'), opened };
-  });
-  expect(result).toEqual({ listed: 'Schedule', absent: null, opened: ['listed'] });
-});

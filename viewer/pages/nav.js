@@ -22,11 +22,20 @@
       const row = document.createElement('div');
       row.className = (cls ? cls + ' ' : '') + 'scheduled-run-notice';
       row.dataset.runId = item.id;
-      row.append(document.createTextNode('◷  Scheduled: '));
+      row.append(document.createTextNode('◷  Scheduled: '));
       const title = document.createElement(schedules.has(item.schedule_id) ? 'button' : 'span');
       title.textContent = item.title || 'Scheduled work';
-      if (title.tagName === 'BUTTON') { title.type = 'button'; title.addEventListener('click', () => schedules.open(item.schedule_id)); }
-      row.append(title, document.createTextNode(' · ' + item.detail));
+      if (title.tagName === 'BUTTON') {
+        title.type = 'button';
+        title.addEventListener('click', event => {
+          event.stopPropagation();
+          schedules.open(item.schedule_id);
+        });
+      }
+      const detail = document.createElement('span');
+      detail.className = 'scheduled-run-detail';
+      detail.textContent = item.detail || '';
+      row.append(title, document.createTextNode(' · '), detail);
       return row;
     },
     finishedRow(item, cls) {

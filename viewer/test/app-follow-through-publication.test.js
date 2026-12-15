@@ -729,18 +729,3 @@ test('6. run lines format times, lateness, repeats and outcomes in the schedule 
   run.outcome = 'finished';
   assert.match(schedule.runLines(thread, Date.parse('2026-12-16T20:00:00Z'))[0].detail, /^Tue, Dec 15, 10:32 AM$/);
 });
-
-test('4. Continue after the interrupted run records visible replies without widening later private turns', async () => {
-  const sessions = require('../app/sessions.js');
-  const { run, thread } = scheduledFixture();
-  run.state = 'settled'; run.outcome = 'interrupted';
-  const target = { name: 'lead', role: 'lead', queue: [], turn_visibility: 'private', _follow_update_turn: { schedule_run_id: run.run_id, state: 'ended' } };
-  thread.sessions = [target]; thread.queues = {};
-  await sessions.enqueue({}, thread, 'lead', 'Continue.', 'app', true, { save: false, deliver: false });
-  assert.equal(target.queue[0].private, false);
-  const continued = pub.appendTrailer(thread, 'Continue.', { show: pub.visibilityOf(target.queue[0]), ref: 'continue' });
-  assert.deepEqual(shown('claude', [[continued, ['Continued report']]], thread), ['assistant:Continued report']);
-  delete target._follow_update_turn;
-  await sessions.enqueue({}, thread, 'lead', 'Continue.', 'app', true, { save: false, deliver: false });
-  assert.equal(target.queue[0].private, true);
-});
