@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: How do results reach Collin?
-- **Context:** Follow-update replies are hidden; chat replies are shown.
-- **Options:** every run replies in project chat; quiet unless there is something to say.
-- **Recommendation:** every run leaves a visible trace in project chat.
-
 ### Q4: Agree the mockups
 - **Context:** Where the schedule list lives, how a schedule is changed or cancelled, and how a run looks in chat.
 - **Options:** settled on the designer's mockups.
@@ -36,9 +31,9 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | No time-zone handling exists in the hub or browser code | Which zone a schedule uses, and what daylight-saving changes do to it | no | |
-| W2 | A never-started or stopped project lead is not started by follow updates | What starts a lead for a due run, and what Project leads off or project disconnect does to schedules | no | |
-| W3 | The delegation hooks `origin: 'schedule'` and `schedule_id` have no caller | Whether the stored shape fits recurring runs | no | |
+| W1 | No time-zone handling exists in the hub or browser code | Which zone a schedule uses, and what daylight-saving changes do to it | no | Settled in D6. |
+| W2 | A never-started or stopped project lead is not started by follow updates | What starts a lead for a due run, and what Project leads off or project disconnect does to schedules | no | Settled in D7. |
+| W3 | The delegation hooks `origin: 'schedule'` and `schedule_id` have no caller | Whether the stored shape fits recurring runs | no | Assigned to the Spec draft (planning assignment 1). |
 
 ## Decision Log
 
@@ -50,6 +45,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D2 | A scheduled run may report, drive threads named in the schedule (through delegation), and start new threads when the schedule says so. It may not archive, reorganize the Board, change follows, or create, change or cancel schedules. | Collin chose "Also start new threads" (card aa77edca). The exclusions follow from not choosing "Anything chat can do"; barring schedule changes keeps a run from extending itself. | user |
 | D3 | A run whose time passes while it cannot run happens once, as soon as it can, and says it is late. Several missed repeats of one schedule collapse into one run; the next run then follows the normal pattern. | Collin chose "Run once, late" (card 651e7058). | user |
 | D4 | A due run waits its turn behind the current turn and messages already queued for a busy project lead. | Told to Collin in chat with no objection; interrupting would cut off his own conversation. | defaulted |
+| D5 | A run with nothing to report leaves one small line in project chat (schedule, time, nothing new) and does not light the unread dot. A run with something to say gets a normal visible reply. | Collin chose "Just a small line" (card 01f17375). | user |
+| D6 | Each schedule saves a time zone, by default the hub machine's. Times show in that zone, naming it only when the viewing device is in another one. A local time skipped by a clock change runs at the next valid minute; a repeated one runs only the first time. | Settles W1. The lead creates schedules from chat and cannot see the browser's zone; a fixed zone keeps "9 AM" at 9 AM while Collin travels. | defaulted |
+| D7 | A due run starts the project lead if none is running. With Project leads off, schedules are kept and due runs wait under D3. Disconnecting the project cancels its schedules. | Settles W2. A schedule is Collin's own standing request, so it may start the lead as a message from him would. Disconnect already retires the project lead's queues and state. | defaulted |
 
 ## Spec
 
@@ -72,6 +70,11 @@ non-goals, and concrete validation commands.
 - A due run that cannot start (app down, lead busy, stopped or at a usage limit) stays due and starts once, as soon as it can. It is marked late with its original time.
 - Missed repeats of one schedule collapse into a single late run. The next time is worked out from the pattern, not from when the late run happened.
 - A due run waits behind the current turn and messages already queued.
+
+### What Collin sees after a run
+
+- Something to report: the scheduled-run line (schedule name, time, "late" with the original time when it applies), then the project lead's normal visible reply.
+- Nothing to report: only that line, ending "nothing new". It does not count as unread.
 
 A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
 Spec is still churning. See `protocol/diagrams.md`.
