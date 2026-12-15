@@ -23,29 +23,29 @@ Every item was built in this run. Nothing was pre-existing.
 | S1 editing keeps an owed run; past one-off refused | this run | `project-schedule.js:205-271` | record 4-7, F1-F6 |
 | S1 moving on and finishing | this run | `project-schedule.js:82-110` | delivery 1, 15, 16 |
 | S2 15-second timer, startup, switch-on | this run | `hub.js:184,207`; `thread-work.js:77`; `routes.js:958-964` | record 14; delivery S3-7 (two tests) |
-| S2 reserve, then send once | this run | `project-follow-delivery.js:699-709`, `:1162-1340` | delivery 1-5, 18, 21; e2e 1, 2 |
-| S2 accepted, or already ended when accepted | this run | `project-follow-delivery.js:746-753` | delivery 1, 7; e2e 6 |
-| S2 proven unsent | this run | `project-follow-delivery.js:857`; `project-schedule.js:94` | delivery 8, 9 |
-| S2 unclear; Resume chat releases it as unconfirmed | this run | `project-follow-delivery.js:420`, `:1120-1131` | delivery 10, 11, 19 |
-| S2 turn ended: finished, or interrupted on a failure, stop or limit | this run | `sessions.js:3844-3851`; `project-follow-delivery.js:197-217`, `:248-249`, `:1084-1085` | delivery 6, 12, "a receipt read before…"; e2e 5 |
-| S2 session gone | this run | `project-follow-delivery.js:1186-1192` | delivery 13 |
+| S2 reserve, then send once | this run | `project-follow-delivery.js:710-720`, `:1173-1351` | delivery 1-5, 18, 21; e2e 1, 2 |
+| S2 accepted, or already ended when accepted | this run | `project-follow-delivery.js:757-764` | delivery 1, 7; e2e 6 |
+| S2 proven unsent | this run | `project-follow-delivery.js:868`; `project-schedule.js:94` | delivery 8, 9 |
+| S2 unclear; Resume chat releases it as unconfirmed | this run | `project-follow-delivery.js:431`, `:1131-1142` | delivery 10, 11, 19 |
+| S2 turn ended: finished, or interrupted on a failure, stop or limit | this run | `sessions.js:3845-3852`; `project-follow-delivery.js:197-217`, `:248-249`, `:1095-1096` | delivery 6, 12, "a receipt read before…"; e2e 5 |
+| S2 session gone | this run | `project-follow-delivery.js:1197-1203` | delivery 13 |
 | S2 cancelled while sending | this run | `project-schedule.js:99-110` | delivery 14 |
 | S2 message text | this run | `project-follow-delivery.js:177-193` | delivery 20, S3-15; record "run message gives…" |
-| S3 start or restart a lead; retry after 1, 5, 15 minutes | this run | `project-lead.js:384-408`; `project-follow-delivery.js:1222-1256` | delivery S3-1 to S3-4, S3-11 to S3-14; `project-lead.test.js` S3-10 |
-| S3 waits: stop pending, recovery, busy, queued, limit, prompt, off, old protocol | this run | `project-follow-delivery.js:1162-1340`; `project-schedule.js:168` | delivery 17, S3-5 to S3-7, S3-9 |
+| S3 start or restart a lead; retry after 1, 5, 15 minutes | this run | `project-lead.js:384-408`; `project-follow-delivery.js:1233-1267` | delivery S3-1 to S3-4, S3-11 to S3-14; `project-lead.test.js` S3-10 |
+| S3 waits: stop pending, recovery, busy, queued, limit, prompt, off, old protocol | this run | `project-follow-delivery.js:1173-1351`; `project-schedule.js:168` | delivery 17, S3-5 to S3-7, S3-9 |
 | S3 disconnect and delete | this run | `routes.js:213-214,436-437`; `project-schedule.js:152` | `app-remove-project.test.js`; delivery S3-8 |
-| S4 scope of a run | this run | `project-follow-delivery.js:343-351`; `project-lead-actions.js:295-304` | delegation run tests 1, 2, 13; e2e 3, 5 |
-| S4 quiet, last and only without news | this run | `project-lead-actions.js:343-350`, `:500`; `project-delegation.js:307` | delegation 12; e2e 4 |
+| S4 scope of a run | this run | `project-follow-delivery.js:347-355`; `project-lead-actions.js:295-306` | delegation run tests 1, 2, 13; e2e 3, 5 |
+| S4 quiet, last and only without news | this run | `project-lead-actions.js:345-352`, `:502`; `project-delegation.js:307` | delegation 12; e2e 4 |
 | S4 `schedules` is a read on hub and machine | this run | `project-lead-actions.js:259`; `machine/service.js:8275` | `machine/test/project-lead*.test.js` |
-| S4 cancel during a run | this run | `project-follow-delivery.js:343-347`; `project-schedule.js:99-110` | delegation 13; delivery 14 |
-| S5 `delegate` in a run, each row of the table | this run | `project-delegation.js:296-311`; `project-lead-actions.js:378-394` | delegation 3-6, 10, 11 |
+| S4 cancel during a run | this run | `project-follow-delivery.js:347-351`; `project-schedule.js:99-110` | delegation 13; delivery 14 |
+| S5 `delegate` in a run, each row of the table | this run | `project-delegation.js:296-311`; `project-lead-actions.js:380-396` | delegation 3-6, 10, 11 |
 | S5 Stop, chat stop and unfollow mark the thread | this run | `project-delegation.js:429-434`; `project-follow.js:1009-1011,1031`; `routes.js:1692` | delegation 7-10; record 10; e2e 3 |
 | S5 cancelling a schedule stops its handoffs | this run | `project-schedule.js:272`; `project-delegation.js:241-250` | record 15 |
-| S6 actions and receipts | this run | `wc.js:157-176`; `project-lead-actions.js:340-358`; `routes.js:1096-1110` | `wc-cli.test.js`; delegation 14; `project-lead.test.js`; e2e 1 |
-| S7 hidden while running, reply on settling | this run | `follow-through-publication.js:38-45`; `project-follow-delivery.js:704` | delivery T4 1, T4 2; publication 1-5; e2e 1, 4 |
-| S7 "Continue." after an interrupted run | this run | `sessions.js:1452-1453`, `:1664`, `:3643` | delivery 4; e2e 5 |
+| S6 actions and receipts | this run | `wc.js:157-176`; `project-lead-actions.js:342-360`; `routes.js:1096-1110` | `wc-cli.test.js`; delegation 14; `project-lead.test.js`; e2e 1 |
+| S7 hidden while running, reply on settling | this run | `follow-through-publication.js:38-45`; `project-follow-delivery.js:715` | delivery T4 1, T4 2; publication 1-5; e2e 1, 4 |
+| S7 "Continue." after an interrupted run | this run | `sessions.js:1452-1453`, `:1664`, `:3644` | delivery 4; e2e 5 |
 | S7 lines, unread dot, title link | this run | `project-schedule.js:111-134`; `chat.js:526`; `compact.js:47,76`; `viewer/pages/nav.js:20-40`; `viewer/pages/assistant-popup.js:421` | publication 6; `app-assistant-popup.spec.js` 7; screen 8, T4 2 |
-| S7 status wording | this run | `project-follow-delivery.js:420,429,438` | delivery 10; screen |
+| S7 status wording | this run | `project-follow-delivery.js:431,440,449` | delivery 10; screen |
 | S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
 | S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-513`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
@@ -57,7 +57,7 @@ Every item was built in this run. Nothing was pre-existing.
 | Row | Owner | Result |
 |-----|-------|--------|
 | C1 | T8 | **Failed at first, then fixed.** The hub could read the machine's receipt before the limit event and settle the run as finished. It now takes the reason from the receipt. e2e 5 proves the "stopped before it finished" line, the visible reply after "Continue.", and 403 on all five actions tried |
-| C2 | T3 | Pass: delegation 16 places an idea on the Board after a run, after an ordinary update, and after neither, with the same result |
+| C2 | T3, then R1 | **Failed verification attempt 1, then fixed.** The first test used a thread's own route, not the project lead's. Delegation 16 now places ideas through `requestAutoGroup` and the project lead's `board-move --if-auto` with no run, after an ordinary update and after a run; e2e 7 does it on the real hub and machine |
 | C3 | T3 | Pass: delegation 9 presses Stop between the two checks, for `message` and `stop-delegation`: 409 "Collin stopped this handoff", target file unchanged |
 
 ## Deviations from plan
@@ -129,4 +129,19 @@ Not run yet. It runs on the verified commit once the verifier passes.
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1
+
+Verification attempt 1 (gemini-4-neon, on 688fda15f) found one gap, C2. After a run or an ordinary follow update ended, the project lead's own Board placement was refused until Collin wrote. Details are in `REMEDIATION-1.md`.
+
+The fix marks the ended turn when the hub's placing message is accepted (`project-follow-delivery.js`, `markPlacingTurn`), and lets only `board-move` with `if_auto` on every move through (`project-lead-actions.js`, `checkScope`). The next accepted message, update or run ends it. `boards.moveItems` already refuses to change an idea that has a group or that Collin placed.
+
+Rerun by the sub-lead on the worker's branch:
+
+```text
+$ npm --prefix viewer test -- <delegation, delivery, follow-delivery, follow-recovery, project-lead>
+# pass 272
+# fail 0
+$ npm --prefix viewer test -- test/app-project-schedule-e2e.test.js     (three times)
+# pass 8
+# fail 0
+```
