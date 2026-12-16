@@ -82,6 +82,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             require('node:fs').writeFileSync(log + '-history', error ? 'error' : String(!!JSON.parse(stdout)));
           });
       }
+      if (text.startsWith('limit fixture')) {
+        turn.status = 'failed';
+        turn.error = { codexErrorInfo: 'usageLimitExceeded', message: 'do not copy provider text' };
+        notify('turn/completed');
+      }
       if (n === 2 && text.startsWith('different thread')) {
         turn.status = 'completed';
         notify('turn/completed');
@@ -128,7 +133,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal(ctx.instance.liveTmux()?.has(lead.name), false);
   const send = async (text, intent, turn_key) => {
     const response = await api(ctx, '/threads/' + made.id + '/messages', {
-      method: 'POST', body: { text, client_id: text, intent, turn_key },
+      method: 'POST', body: { text, client_id: text.replaceAll(' ', '-'), intent, turn_key },
     });
     assert.equal(response.status, 202, JSON.stringify(response.body));
     return response.body;
@@ -261,6 +266,19 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const answerKey = await until(async () => (await chat()).sessions[0].native_turn?.key, 'answer visible');
   assert.equal((await stop(answerKey)).status, 202);
   await until(async () => (await chat()).sessions[0].turn_ended, 'settled after card');
+  await send('limit fixture');
+  const hold = await until(async () => (await chat()).sessions[0].native_limit, 'usage hold');
+  await send('after limit');
+  const resume = key => api(ctx, '/threads/' + made.id + '/resume-native-queue', { method: 'POST', body: { key } });
+  assert.equal((await resume('stale')).status, 409);
+  assert.ok((await chat()).sessions[0].queue.some(entry => entry.text === 'after limit'));
+  assert.ok(!(await calls()).some(call => call[1] === 'after limit'));
+  assert.equal((await resume(hold.key)).status, 202);
+  assert.equal((await resume(hold.key)).status, 409);
+  const resumed = await until(async () => (await chat()).sessions[0].native_turn?.key, 'resumed queue');
+  for (const text of ['limit fixture', 'after limit']) assert.equal((await calls()).filter(call => call[1] === text).length, 1);
+  assert.equal((await stop(resumed)).status, 202);
+  await until(async () => (await chat()).sessions[0].turn_ended, 'settled after resume');
   await fs.writeFile(path.join(ctx.root, 'native-calls-question'), JSON.stringify({ to: lead.name, text: 'Can you check?', asks: true }));
   const peer = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'different thread' });
   assert.ok(peer.id, JSON.stringify(peer));

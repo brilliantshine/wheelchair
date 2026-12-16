@@ -93,6 +93,11 @@
         <div id="attachments" class="attachments"></div>
         <div id="attachment-error" class="card-error" role="status"></div>
         <input id="attachment-input" type="file" multiple hidden>
+        <div id="native-limit" hidden role="status">
+          The provider stopped this turn at a usage limit. New messages will stay queued.
+          Resume when capacity returns. The failed turn won’t be sent again.
+          <button type="button" class="small" id="native-resume">Resume queue</button>
+        </div>
         <section id="native-status" hidden aria-label="Native session">
           <div id="native-work" role="status"></div>
           <div id="native-review" hidden>

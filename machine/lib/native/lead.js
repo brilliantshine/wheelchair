@@ -18,6 +18,7 @@ function completion(handle, row) {
     ...scope(handle), delivery_id, thread_id: handle.thread, session: handle.launch.name,
     type: row.status === 'failed' ? 'turn-failed' : 'turn-ended',
     ...(row.status === 'failed' ? { error: 'Native turn failed' } : {}),
+    ...(row.limited ? { native_limit: true, error: 'The provider reported a usage limit' } : {}),
     ...(row.status === 'interrupted' ? { interrupted: true } : {}),
     native_outcome: row.status, receipt_turn_id: row.turn, observed_at: row.at,
   };

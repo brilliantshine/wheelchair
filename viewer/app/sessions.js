@@ -1545,7 +1545,7 @@ function isCompacting(target) {
   return false;
 }
 function held(target) {
-  return Boolean(isCompacting(target) || target.switching || target.recovery || target.pending_submit_reconcile || target.permission_open || target.needs_open || target.restart_hold || target.retain_queue || leadInput.hasUnsettledCompletionHold(null, target) || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
+  return Boolean(target.native_limit || isCompacting(target) || target.switching || target.recovery || target.pending_submit_reconcile || target.permission_open || target.needs_open || target.restart_hold || target.retain_queue || leadInput.hasUnsettledCompletionHold(null, target) || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
 }
 
 function isLegacyAmbiguousHead(head) {
@@ -1600,6 +1600,7 @@ function deliveryBlockReason(hub, thread, target, midTurn = false, ignoreLimit =
   if (!midTurn && !head?.send_now_priority && target.prompt_hold) return 'prompt_hold';
   if (isCompacting(target)) return 'compacting';
   if (target._native_stop) return 'stopping';
+  if (target.native_limit) return 'native_limit';
   if (target.switching) return 'switching';
   if (target.recovery) return 'recovery';
   if (target.pending_submit_reconcile) return 'pending_submit_reconcile';
@@ -3233,6 +3234,7 @@ async function prioritize(hub, thread, at) {
   }
   const blockedForSendNow = Boolean(
     isCompacting(lead)
+    || lead.native_limit || lead._native_stop
     || lead.switching
     || lead.recovery
     || lead.pending_submit_reconcile
@@ -3772,7 +3774,14 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-    if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
+    if (payload.native_limit && payload.native_outcome === 'failed' && target.transport === 'native') {
+      // A failed turn consumed its submission. Preserve subsequent input and
+      // wait for the owner. No inferred reset time, account switch or resubmit.
+      if (!effectiveStaleTurnEnd && !stalePaneEvent && payload.receipt_turn_id
+          && (payload.receipt_turn_id === target.active_completion_hold?.turn_id || (receiptResult && skipFollowBoundary))) {
+        target.native_limit = { key: crypto.randomUUID(), at: receivedAt };
+      }
+    } else if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {
         const starter = await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
         deliveryTargets.add(starter.name);

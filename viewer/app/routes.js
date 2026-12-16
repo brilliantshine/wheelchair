@@ -1453,6 +1453,22 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'GET' && ['artifact', 'graph'].includes(bits[2])) {
     return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined));
   }
+  if (bits.length === 3 && bits[2] === 'resume-native-queue' && request.method === 'POST') {
+    const name = await hub.withThread(id, async () => {
+      const thread = await hub.thread(id);
+      require('./handoff.js').refuseFrozen(hub, thread);
+      const lead = require('./lead-recipient.js').currentLiveLead(thread);
+      if (!lead?.live || lead.transport !== 'native' || !body.key || body.key !== lead.native_limit?.key
+          || thread.archived || thread._archive_input_hold || lead.restart_hold || lead.recovery || lead.switching) {
+        throw appError(409, 'This usage hold is no longer available');
+      }
+      delete lead.native_limit;
+      await hub.save(thread);
+      return lead.name;
+    });
+    hub.trackDelivery(() => require('./sessions.js').wakeOrdinary(hub, id, name));
+    return send(response, 202, { resumed: true });
+  }
   if (bits.length === 3 && bits[2] === 'native-review' && ['GET', 'POST'].includes(request.method)) {
     const decide = request.method === 'POST';
     const result = await require('./native-control').review(hub, id, decide ? body || {} : null);

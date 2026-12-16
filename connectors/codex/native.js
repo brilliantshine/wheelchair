@@ -92,7 +92,11 @@ module.exports = function native(config) {
           }
           const status = params.turn.status;
           if (!['completed', 'failed', 'interrupted'].includes(status)) throw Error('unknown completion');
-          emit({ type: 'settled', turn: params.turn.id, status });
+          const code = params.turn.error?.codexErrorInfo;
+          const limit = status === 'failed' && ['usageLimitExceeded', 'rateLimitExceeded', 'sessionBudgetExceeded',
+            'apiKeySpendLimitExceeded', 'projectSpendLimitExceeded', 'organizationSpendLimitExceeded',
+            'gatewaySpendLimitExceeded'].includes(code);
+          emit({ type: 'settled', turn: params.turn.id, status, ...(limit ? { limited: true } : {}) });
         }
         return;
       }

@@ -3170,7 +3170,7 @@
     entries.push(...archivedQueueEntries(uniq));
     const followUpdate = followUpdateOf();
     const retired = thread().project_lead_retired === true;
-    const canSendNow = !retired && !thread().restart_pending && !thread().restart_send_now_blocked && !followUpdate?.blocks_send_now && lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
+    const canSendNow = !retired && !thread().restart_pending && !thread().restart_send_now_blocked && !followUpdate?.blocks_send_now && lead && lead.live && lead.ready && !lead.native_limit && !lead.native_turn?.stopping && !lead.permission_open && !lead.needs_open
       && !['typing_paused', 'typing_draft'].includes(lead.delivery?.state)
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
@@ -6328,6 +6328,9 @@
     $('attach').disabled = !draftReady || !canSend || uploading;
     $('next-turn-option').hidden = !leads().some(s => s.live && s.transport === 'native' && s.native_runtime?.capabilities?.includes('steer'));
     $('next-turn').disabled = msgEl.disabled;
+    const limit = leads().find(s => s.live && s.transport === 'native' && s.native_limit)?.native_limit;
+    $('native-limit').hidden = !limit;
+    $('native-resume').dataset.key = limit?.key || '';
     const active = leads().find(s => s.live && s.native_turn)?.native_turn;
     if (!reviewingLead()) { clearReview(); $('native-status').hidden = true; }
     $('native-controls').hidden = !active;
@@ -6809,6 +6812,14 @@
   msgEl.addEventListener('paste', (ev) => { if (draftReady && data && data.thread && !data.thread.assistant && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); void addFiles(ev.clipboardData.files, true); } });
   composerEl.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('Files')) ev.preventDefault(); });
   composerEl.addEventListener('drop', (ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); if (draftReady && data && data.thread && !data.thread.assistant) void addFiles(ev.dataTransfer.files, false); } });
+  $('native-resume').addEventListener('click', async () => {
+    const button = $('native-resume');
+    if (!button.dataset.key || button.disabled) return;
+    button.disabled = true;
+    try { await post(T + '/resume-native-queue', { key: button.dataset.key }); }
+    catch (error) { showError(error.message); }
+    finally { button.disabled = false; void poll(true); }
+  });
   $('stop-turn').addEventListener('click', async () => {
     const turn_key = $('native-controls').dataset.turn;
     if (!turn_key) return;
