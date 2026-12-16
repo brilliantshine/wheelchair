@@ -36,7 +36,7 @@ async function smoke() {
   const prompts = {
     lead: 'Reply only READY to every message. The harness handles approval and starts the coordinator. No tools.',
     'sub-lead': 'On your first turn call wheelchair_build_progress with tasks [{"id":"T1","title":"Task","status":"pending"}], machines ["hub"], choice_waiting false. Then call wheelchair_worker_start with task T1, attempt live-worker, provider gpt, title Task, brief Write the fixture report. End your turn. ' +
-      'On receiving worker completion read wheelchair_worker_report page 0 with the worker session name and merge that revision using wheelchair_worker_merge. If successful, call wheelchair_verification_open attempt live-round, pass 1, slots 1. Use the returned round_id as round in wheelchair_verifier_start with slot 1, title Verify, brief Read the fixture report, attempt live-verifier, provider gpt. End your turn. On receiving verification reply only DONE. No other actions or tools.',
+      'On receiving worker completion read wheelchair_worker_report page 0 with name set to the exact wc- session.name from worker_start (not the title, attempt or task ID) and page integer 0. Then merge that revision using wheelchair_worker_merge. If successful, call wheelchair_verification_open attempt live-round, pass 1, slots 1. Use the returned round_id as round in wheelchair_verifier_start with slot 1, title Verify, brief Read the fixture report, attempt live-verifier, provider gpt. End your turn. On receiving verification reply only DONE. No other actions or tools.',
     worker: 'Use apply_patch to create only task-report.md containing the single line ' + marker +
       '. Call wheelchair_git_commit with paths ["task-report.md"] and message Task report. Use git rev-parse HEAD to get your full commit. Call wheelchair_build_result with task T1, summary Task complete, report task-report.md and that commit. No other actions.',
     verifier: 'Read task-report.md with cat and reply only with its exact single line. Do not use other tools.',
@@ -86,6 +86,11 @@ async function smoke() {
   try {
     if (['pi', 'agy'].includes(cli)) assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
       body: { provider, slot: 'heavy', model: cli === 'agy' ? 'gemini-4-neon' : 'qwen/qwen3.5-9b', effort: 'low' } })).status, 200);
+    // Only change the disposable hub when explicitly requested.
+    if (process.env.WHEELCHAIR_SMOKE_ZERO_RESERVE === '1') {
+      const response = await api(ctx, '/settings/balancing', { method: 'PUT', body: { leave: 0 } });
+      assert.equal(response.status, 200, response.body?.detail);
+    }
     const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [provider], verifier: ['gpt'] } } });
     assert.equal(prefs.status, 200);
     const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Ready' });
@@ -108,6 +113,7 @@ async function smoke() {
       role: 'sub-lead', attempt_id: 'live-build', brief: 'Coordinate the approved fixture.', title: 'Build' });
     assert.equal(launched.status, 200);
     const approvals = new Set();
+    let step = 0, repeatedReads = 0;
     const steps = ['build_progress', 'worker_start', 'worker_report', 'worker_merge', 'verification_open', 'verifier_start'];
     const accepted = kind => until(kind + ' report', async () => {
       const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
@@ -117,8 +123,14 @@ async function smoke() {
           assert.equal(review.helper, launched.body.session.name);
           assert.equal(review.kind, 'tool');
           assert.equal(review.cwd, lead.worktree);
-          assert.ok(approvals.size < steps.length);
-          assert.equal(review.command, 'Wheelchair tool wheelchair_' + steps[approvals.size] + '()');
+          // A coordinator may re-read its own accepted report. No
+          // repeated mutations or arbitrary file reads are approved.
+          if (step === 3 && review.command === 'Wheelchair tool wheelchair_worker_report()') {
+            assert.ok(++repeatedReads <= 2, 'Too many report read attempts');
+          } else {
+            assert.ok(step < steps.length);
+            assert.equal(review.command, 'Wheelchair tool wheelchair_' + steps[step++] + '()');
+          }
           const response = await api(ctx, route + '/native-review', { method: 'POST',
             body: { helper: review.helper, key: review.key, decision: 'allow' } });
           assert.ok([200, 202].includes(response.status));
