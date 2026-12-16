@@ -48,6 +48,17 @@ record('session_meta', { id: threadId });
 const log = ${JSON.stringify(path.join(root, 'native-calls'))};
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const { id, method, params, result } = JSON.parse(line);
+  if (!method && id === 'commit') {
+    if (!result.success || !JSON.parse(result.contentItems[0].text).ok) {
+      fs.writeFileSync(log + '-commit-error', result.contentItems[0].text);
+      return;
+    }
+    send({ id: 'worker-result', method: 'item/tool/call', params: {
+      threadId, turnId: 'turn-' + n, callId: 'worker-result', tool: 'wheelchair_result',
+      arguments: { task: 'fixture', outcome: 'done', summary: 'Worker checked fixture' },
+    } });
+    return;
+  }
   if (!method && ['build', 'peer', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
     fs.writeFileSync(log + '-' + id, result?.success ? result.contentItems[0].text : 'error');
     send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } });
@@ -81,6 +92,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   }
   if (method === 'thread/start') {
     if (!params.dynamicTools.some(tool => tool.name === 'wheelchair_ack_context')) process.exit(2);
+    if (params.sandbox === 'workspace-write') {
+      if (process.env.WHEELCHAIR_SESSION_TOKEN || !params.dynamicTools.some(t => t.name === 'wheelchair_git_commit')) process.exit(3);
+      return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
+        sandbox: { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true } });
+    }
     reply({ thread: { id: threadId }, model: params.model });
   }
   if (method === 'turn/start' || method === 'turn/steer') {
@@ -147,7 +163,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         const gate = setInterval(() => {
           if (!fs.existsSync(log + '-worker-trigger')) return;
           clearInterval(gate);
-          report('worker-result', 'fixture', 'done', 'Worker checked fixture');
+          fs.writeFileSync('fixture.txt', 'isolated edit');
+          fs.writeFileSync('unrelated.txt', 'stay untracked');
+          send({ id: 'commit', method: 'item/tool/call', params: {
+            threadId, turnId: turn.id, callId: 'commit', tool: 'wheelchair_git_commit',
+            arguments: { paths: ['fixture.txt'], message: 'Worker fixture' },
+          } });
         }, 50);
         return;
       }
@@ -272,6 +293,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   // CLI commands go through the real machine proxy with each actor's token.
   // Only the terminal processes are simulated for the two legacy roles.
   current.options.nativePilotChildren = children;
+  current.options.nativePilotWorkerWrites = children;
   const panes = new Set();
   const codexPanes = new Set();
   const originalStart = current.startIn.bind(current);
@@ -340,7 +362,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     delivery_id: require('node:crypto').randomUUID(), session_instance: builderSession.session_instance, pane_generation: builderSession.pane_generation });
   if (children) await fs.writeFile(path.join(ctx.root, 'native-calls-worker-trigger'), 'run');
   else await card(worker, 'result', { task: 'fixture', outcome: 'done', summary: 'Worker checked fixture' });
-  if (children) await until(async () => (await calls()).some(row => row[1].includes('Worker checked fixture')), 'native worker report');
+  if (children) {
+    await until(async () => {
+      const error = await fs.readFile(path.join(ctx.root, 'native-calls-commit-error'), 'utf8').catch(() => '');
+      assert.equal(error, '');
+      return (await calls()).some(row => row[1].includes('Worker checked fixture'));
+    }, 'native worker report');
+    const cwd = current.sessions[worker].worktree;
+    assert.notEqual(cwd, ctx.project);
+    assert.equal((await run('git', ['show', 'HEAD:fixture.txt'], { cwd })).stdout, 'isolated edit');
+    assert.equal((await run('git', ['status', '--porcelain', '--', 'unrelated.txt'], { cwd })).stdout.trim(), '?? unrelated.txt');
+    await assert.rejects(fs.stat(path.join(ctx.project, 'fixture.txt')), { code: 'ENOENT' });
+  }
   else await until(() => pasted.find(row => row.name === builder && row.text?.includes('Worker checked fixture')), 'worker report in builder pane');
   if (!children) await card(builder, 'result', { task: 'build', outcome: 'blocked', summary: 'Builder received fixture report' });
   await until(async () => (await calls()).some(call => call[1].includes('Builder received fixture report')), 'builder report');

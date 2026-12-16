@@ -968,3 +968,59 @@ test('special lead tools enforce role, authority and identity before sending any
   await assert.rejects(project('t', 'id', tool, { ...message, thread: 'another' }), /conflicting/);
   assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /example.*synthetic/);
 });
+
+test('writable Codex workers require exact checkout and policy evidence before accepting input', () => {
+  const native = require('../../connectors/codex/native');
+  const config = { model: 'test', cwd: '/fixture', sandbox: 'workspace-write', versionString: '0.178.0', agentTools: 'worker-write' };
+  for (const change of [{ agentTools: 'worker' }, { agentTools: 'lead' }, { conversation: 'existing' },
+    { sandbox: 'read-only' }, { sandbox: 'danger-full-access' }, { reviewCommands: true }]) {
+    assert.throws(() => native({ ...config, ...change }), /unsupported/);
+  }
+  function start(change) {
+    const adapter = native(config), packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const reply = result => adapter.receive({ id: packets.at(-1).id, result }, send, event => events.push(event));
+    assert.equal(adapter.manualArgv, undefined);
+    adapter.start(send);
+    reply({});
+    const { params } = packets.at(-1);
+    assert.equal(params.sandbox, 'workspace-write');
+    assert.equal(params.approvalPolicy, 'never');
+    assert.equal(params.config.sandbox_workspace_write.network_access, false);
+    assert.equal(params.dynamicTools.filter(t => t.name === 'wheelchair_git_commit').length, 1);
+    const result = { model: 'test', thread: { id: 'test' }, cwd: config.cwd, approvalPolicy: 'never',
+      sandbox: { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true } };
+    change(result);
+    reply(result);
+    assert.equal(events.at(-1).type, 'ready');
+  }
+  for (const change of [r => delete r.sandbox, r => r.sandbox.type = 'dangerFullAccess',
+    r => r.sandbox.networkAccess = true, r => r.sandbox.writableRoots.push('/other'),
+    r => r.sandbox.excludeTmpdirEnvVar = false, r => r.sandbox.excludeSlashTmp = false,
+    r => r.cwd = '/other', r => r.approvalPolicy = 'on-request']) assert.throws(() => start(change), /permissions/);
+  start(() => {});
+});
+
+test('only the writable worker can commit explicit relative paths through the machine', async t => {
+  const { create } = require('../lib/native/tools');
+  const journal = new Journal(makeTempSync('native-worker-write-'), identity);
+  t.after(() => journal.close());
+  const tools = agentTools => create({ agentTools, env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture',
+  } }, journal, new AbortController().signal);
+  const requests = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    requests.push([url, JSON.parse(options.body)]);
+    return Response.json({ ok: true });
+  });
+  const commit = (mode, paths) => tools(mode)('t', 'c', 'wheelchair_git_commit', { paths, message: 'fixture' });
+  for (const role of ['lead', 'worker', 'reviewer', 'project-lead', 'messaging', 'researcher']) {
+    await assert.rejects(commit(role, ['file']), /unavailable/);
+  }
+  for (const paths of [[], [null], ['.'], ['a/../b'], ['/absolute'], ['*.js'], [':/'], ['.git/config']]) {
+    await assert.rejects(commit('worker-write', paths), /invalid/);
+  }
+  assert.equal(requests.length, 0);
+  await commit('worker-write', ['src/new file.js']);
+  assert.deepEqual(requests, [['http://localhost/v1/agent/git', { operation: 'commit', paths: ['src/new file.js'], message: 'fixture', args: [] }]]);
+});

@@ -1,11 +1,14 @@
 'use strict';
 
-// Initial read-only App Server pilot. Ordinary launches stay on their existing
+// App Server pilot. Ordinary launches stay on their existing
 // transport until the machine has verified tool and permission parity.
 module.exports = function native(config) {
   const { model, effort, cwd, conversation, versionString } = config;
   if (versionString !== '0.178.0') throw Error('unsupported App Server version');
-  if (!model || !cwd || config.sandbox !== 'read-only') throw Error('unsupported launch configuration');
+  const writable = config.sandbox === 'workspace-write' && config.agentTools === 'worker-write'
+    && !config.reviewCommands && !conversation;
+  const readOnly = config.sandbox === 'read-only' && config.agentTools !== 'worker-write';
+  if (!model || !cwd || (!writable && !readOnly)) throw Error('unsupported launch configuration');
   const requests = new Map();
   const approvals = new Map();
   const seen = new Set();
@@ -17,7 +20,10 @@ module.exports = function native(config) {
   function openThread() {
     return rpc(conversation ? 'thread/resume' : 'thread/start', {
       ...(tools.length && !conversation ? { dynamicTools: tools } : {}),
-      cwd, model, sandbox: 'read-only', approvalPolicy: config.reviewCommands ? 'on-request' : 'never',
+      ...(writable ? { config: { sandbox_workspace_write: {
+        network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true, writable_roots: [],
+      } } } : {}),
+      cwd, model, sandbox: config.sandbox, approvalPolicy: config.reviewCommands ? 'on-request' : 'never',
       ...(conversation ? { threadId: conversation } : {}),
     });
   }
@@ -34,7 +40,7 @@ module.exports = function native(config) {
       return entry && !entry.submit ? entry.review : null;
     },
     argv: ['codex', 'app-server'],
-    manualArgv: () => ['codex', '--sandbox', 'read-only', '--ask-for-approval', 'never', '--model', model, 'resume', thread],
+    manualArgv: writable ? undefined : () => ['codex', '--sandbox', 'read-only', '--ask-for-approval', 'never', '--model', model, 'resume', thread],
     start(send) {
       send(rpc('initialize', { clientInfo: { name: 'wheelchair', version: '1.0.0' },
         ...(tools.length ? { capabilities: { experimentalApi: true } } : {}) }));
@@ -151,6 +157,12 @@ module.exports = function native(config) {
         }
         thread = result?.thread?.id;
         if (error || !thread || (conversation && thread !== conversation) || result.model !== model) throw Error('unexpected thread');
+        if (writable) {
+          const policy = result.sandbox;
+          if (result.cwd !== cwd || result.approvalPolicy !== 'never' || policy?.type !== 'workspaceWrite'
+              || policy.networkAccess !== false || policy.excludeTmpdirEnvVar !== true || policy.excludeSlashTmp !== true
+              || !Array.isArray(policy.writableRoots) || policy.writableRoots.length) throw Error('unexpected worker permissions');
+        }
         emit({ type: 'ready', conversation: thread, model });
       } else {
         const turn = request.method === 'turn/start' ? result?.turn?.id

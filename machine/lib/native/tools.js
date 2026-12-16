@@ -39,6 +39,9 @@ function available(mode) {
     return allowed.concat(entries.map(({ name, description, fields }) => tool(name, description,
       Object.fromEntries(fields.map(field => [field, string])))));
   }
+  if (mode === 'worker-write') return [...available('worker'),
+    tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
+      { paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
   if (mode === 'lead') return specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name));
   if (mode === 'sub-lead') return specs.filter(tool => tool.name !== 'wheelchair_session_start');
   if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start'));
@@ -52,10 +55,16 @@ function request(mode, name, args, key) {
   const schema = available(mode).find(spec => spec.name === name)?.inputSchema;
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || Object.keys(args).length !== schema.required.length
-      || !schema.required.every(field => Object.hasOwn(args, field) && typeof args[field] === schema.properties[field].type
+      || !schema.required.every(field => Object.hasOwn(args, field) && (Array.isArray(args[field]) ? 'array' : typeof args[field]) === schema.properties[field].type
         && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
         && (typeof args[field] !== 'string' || args[field].trim()))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_git_commit') {
+    if (args.paths.length < 1 || args.paths.length > 256 || args.paths.some(file =>
+      typeof file !== 'string' || !file || file.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(file)
+      || file.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw Error('invalid commit paths');
+    return { route: 'git', body: { operation: 'commit', paths: args.paths, message: args.message, args: [] } };
+  }
   const scoped = special.request(mode, name, args, key);
   if (scoped) return scoped;
   if (name === 'wheelchair_message' || name === 'wheelchair_result') {
@@ -90,7 +99,7 @@ function create(config, journal, signal, context) {
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' ? 90000 : body.action === 'consult' ? 35000 : 10000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' ? 35000 : 10000)]),
     });
     if (!response.ok) {
       await response.body?.cancel();
