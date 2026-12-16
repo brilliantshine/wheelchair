@@ -25,11 +25,14 @@ function checkRestart(service, input) {
   }
 }
 
-// Only the machine operator can enable execution for a stream or ACP verifier.
+// Only the machine operator can enable execution for a stream or ACP worker or verifier.
 // A multi-repository checkout needs a separate pack for each pinned member.
 function canCheck(options, input) {
-  return input.role === 'verifier' && !input.multi_repo && !input.comparison_capture_grant
-    && input.comparison_build?.mode === 'comparison' && !!input.comparison_report?.revision
+  const verifier = input.role === 'verifier' && !!input.comparison_report?.revision;
+  const worker = input.role === 'worker' && options.nativePilotWorkerWrites === true
+    && !!input.comparison_report?.task && !!input.comparison_report?.acceptance_id;
+  return (verifier || worker) && !input.multi_repo && !input.comparison_capture_grant
+    && input.comparison_build?.mode === 'comparison'
     && require('./check').enabled(options.nativePilotSandbox);
 }
 

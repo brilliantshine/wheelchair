@@ -18,7 +18,8 @@ function enabled(binary) {
 
 function assigned(config) {
   const check = config.check;
-  return config.agentTools === 'sandbox-verifier' && config.role === 'verifier'
+  const role = config.role === 'worker' ? !!check?.branch : config.role === 'verifier' && !check?.branch;
+  return role && config.agentTools === 'sandbox-' + config.role
     && !!config.roleFile && !!config.buildBinding && config.sandbox === 'read-only'
     && enabled(check?.binary) && valid(check.revision) && !!check.root && !config.buildRepos;
 }
@@ -33,19 +34,24 @@ function args() {
     '--size', '536870912', '--tmpfs', '/work', '--chdir', '/work', '--remount-ro', '/', '--'];
 }
 
-async function validate({ root, revision }, cwd, signal) {
+async function validate({ root, revision, branch }, cwd, signal) {
   if (!valid(revision) || await realpath(cwd) !== root) throw Error('invalid verification root');
   const options = { cwd: root, env, signal, timeout: 5000 };
   const { stdout } = await exec('/usr/bin/git', ['rev-parse', '--show-toplevel', 'HEAD'], options);
   if (stdout !== root + '\n' + revision + '\n'
-      || (await exec('/usr/bin/git', ['branch', '--show-current'], options)).stdout)
+      || (await exec('/usr/bin/git', ['branch', '--show-current'], options)).stdout.trim() !== (branch || ''))
     throw Error('verification checkout changed');
 }
 
 async function prepare(session, project, binary) {
-  if (!enabled(binary) || session.multi_repo || session.role !== 'verifier' || !session.created_worktree)
+  if (!enabled(binary) || session.multi_repo || !['worker', 'verifier'].includes(session.role) || !session.created_worktree)
     throw Error('isolated verification unavailable');
   const check = { binary, root: await realpath(session.worktree), revision: session.comparison_report?.revision };
+  if (session.role === 'worker') {
+    if (!session.branch || session.codex_mode !== 'sandboxed') throw Error('worker branch unavailable');
+    check.branch = session.branch;
+    check.revision = (await exec('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: check.root, env, timeout: 5000 })).stdout.trim();
+  }
   await validate(check, session.worktree);
   const common = async cwd => realpath((await exec('/usr/bin/git',
     ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, env, timeout: 5000 })).stdout.trim());

@@ -2,11 +2,15 @@
 
 // Paid opt-in. A disposable local comparison build with four native Codex
 // sessions. --pi, --kimi or --agy selects a coordinator on its own profile.
+// WHEELCHAIR_SMOKE_SANDBOX=/usr/bin/bwrap selects a verifier instead.
+// Add WHEELCHAIR_SMOKE_WORKER=1 to test a code change by that provider.
 // Use a synthetic brief for each role and no production hub data.
 const mixed = ['--pi', '--kimi', '--agy'].includes(process.argv[3]);
 const sandbox = process.env.WHEELCHAIR_SMOKE_SANDBOX;
 if (sandbox && !mixed) throw Error('Choose a stream or ACP verifier');
-const mixedRole = sandbox ? 'verifier' : 'sub-lead';
+const workerTest = process.env.WHEELCHAIR_SMOKE_WORKER === '1';
+if (workerTest && !sandbox) throw Error('A worker test requires the local sandbox');
+const mixedRole = workerTest ? 'worker' : sandbox ? 'verifier' : 'sub-lead';
 const cli = mixed ? process.argv[3].slice(2) : 'codex';
 if (process.argv.length !== (mixed ? 4 : 3) || process.argv[2] !== '--live') throw Error('Pass --live to spend Codex turns');
 require('../../viewer/test/helpers/isolate-models');
@@ -47,7 +51,15 @@ async function smoke() {
   connector.firstMessage = input => '[wc:role] Role: ' + input.role + '\nSynthetic local test. ' + prompts[input.role];
   const coordinator = require('../../connectors').machine(cli);
   const provider = require('../../connectors').manifest(cli).provider;
-  if (sandbox) {
+  if (workerTest) {
+    prompts['sub-lead'] = prompts['sub-lead'].replace('live-worker, provider gpt', 'live-worker, provider ' + provider);
+    prompts.worker = 'Use exactly four tool calls in order. First call wheelchair_edit with action write, file double.cjs, '
+      + 'content "module.exports = n => n * 2;", message Fix doubling, base set to the starting base from the assignment. '
+      + 'Then call wheelchair_edit with action write, file task-report.md, '
+      + 'content equal to the exact marker ' + marker + ', message Task report, base equal to the commit returned by the first edit. '
+      + 'Then call wheelchair_check with command ' + JSON.stringify('node fixture.test.cjs "$(git rev-parse HEAD)"')
+      + '. If code is zero call wheelchair_build_result with task T1, summary Task complete, report task-report.md and commit equal to the returned revision. End your turn.';
+  } else if (sandbox) {
     prompts['sub-lead'] = prompts['sub-lead'].replace('live-verifier, provider gpt', 'live-verifier, provider ' + provider);
     prompts.verifier = 'Call wheelchair_check once with command ' + JSON.stringify('node fixture.test.cjs "$(git rev-parse HEAD)"')
       + '. If code is zero return only the 64 hex digits after PROOF. Otherwise report the failure. No other tools.';
@@ -103,7 +115,9 @@ async function smoke() {
       const response = await api(ctx, '/settings/balancing', { method: 'PUT', body: { leave: 0 } });
       assert.equal(response.status, 200, response.body?.detail);
     }
-    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [sandbox ? 'gpt' : provider], verifier: [sandbox ? provider : 'gpt'] } } });
+    if (workerTest) assert.equal((await api(ctx, '/settings/balancing',
+      { method: 'PUT', body: { worker_order: [provider, 'gpt'] } })).status, 200);
+    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [sandbox ? 'gpt' : provider], verifier: [mixedRole === 'verifier' ? provider : 'gpt'] } } });
     assert.equal(prefs.status, 200);
     const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Ready' });
     const lead = made.sessions[0];
@@ -120,6 +134,7 @@ async function smoke() {
     await fs.writeFile(path.join(lead.worktree, 'fixture.test.cjs'), `
 const test = require('node:test');
 test('the worker report matches the assignment', () => {
+  ${workerTest ? "require('node:assert/strict').equal(require('./double.cjs')(21), 42);" : ''}
   const report = require('node:fs').readFileSync('task-report.md', 'utf8').trim();
   require('node:assert/strict').equal(report, '${marker}');
   const head = process.argv[2];
@@ -127,7 +142,8 @@ test('the worker report matches the assignment', () => {
   console.log('PROOF', require('node:crypto').createHash('sha256').update(head + report).digest('hex'));
 });
 `);
-    git('add', 'docs/plans', 'fixture.test.cjs');
+    if (workerTest) await fs.writeFile(path.join(lead.worktree, 'double.cjs'), 'module.exports = n => n;');
+    git('add', 'docs/plans', 'fixture.test.cjs', ...(workerTest ? ['double.cjs'] : []));
     git('commit', '-m', 'Approve fixture');
     const approved = git('rev-parse', 'HEAD');
     const posted = await machinePost(ctx, '/machine/cards', { thread_id: made.id, session: lead.name,
@@ -149,13 +165,14 @@ test('the worker report matches the assignment', () => {
         if (review && !approvals.has(review.key)) {
           if (sandbox) {
             const helper = service.sessions[review.helper];
-            assert.equal(helper?.role, 'verifier');
+            assert.equal(helper?.role, mixedRole);
             assert.equal(helper.cli, cli);
             assert.equal(helper.started_by, launched.body.session.name);
             assert.equal(review.kind, 'tool');
             assert.equal(review.cwd, helper.worktree);
-            assert.equal(review.command, 'Wheelchair tool wheelchair_check()');
-            assert.equal(approvals.size, 0);
+            const expected = workerTest ? ['edit', 'edit', 'check', 'build_result'] : ['check'];
+            assert.ok(approvals.size < expected.length, review.command);
+            assert.equal(review.command, 'Wheelchair tool wheelchair_' + expected[approvals.size] + '()');
           } else {
             assert.equal(review.helper, launched.body.session.name);
             assert.equal(review.kind, 'tool');
@@ -183,7 +200,13 @@ test('the worker report matches the assignment', () => {
     });
     const worker = await accepted('worker');
     assert.equal(git('show', worker.scope.revision + ':task-report.md'), marker);
-    assert.equal(git('diff', '--name-only', approved, worker.scope.revision), 'task-report.md');
+    assert.equal(git('diff', '--name-only', approved, worker.scope.revision),
+      workerTest ? 'double.cjs\ntask-report.md' : 'task-report.md');
+    if (workerTest) {
+      assert.equal(git('rev-parse', worker.scope.revision + '^^'), approved);
+      assert.equal(git('diff', '--name-only', approved, worker.scope.revision + '^'), 'double.cjs');
+      assert.equal(git('diff', '--name-only', worker.scope.revision + '^', worker.scope.revision), 'task-report.md');
+    }
     console.log('Verified committed worker report');
     const verifier = await accepted('verifier');
     assert.equal(git('rev-parse', 'HEAD'), worker.scope.revision);
@@ -203,7 +226,12 @@ test('the worker report matches the assignment', () => {
     const owner = service.nativeOwners.owners.get(sessions.find(s => s.role === 'verifier').name);
     const { events } = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
     const commands = events.filter(e => e.type === 'command_started');
-    if (sandbox) {
+    if (workerTest) {
+      const writer = service.nativeOwners.owners.get(sessions.find(s => s.role === 'worker').name);
+      const log = require('../../machine/lib/native/journal').recover(writer.directory, writer.launch);
+      assert.equal(log.events.filter(e => e.type === 'tool_confirmed').length, 4);
+    }
+    if (sandbox && !workerTest) {
       const call = events.filter(e => e.type === 'tool_reserved');
       assert.equal(call.length, 1);
       assert.ok(events.some(e => e.type === 'tool_confirmed' && e.key === call[0].key));

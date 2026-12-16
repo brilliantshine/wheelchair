@@ -15,6 +15,7 @@ function binding(session) {
     ...(session.comparison_capture_grant || session.comparison_capture_sources
       ? [session.comparison_capture_grant, session.comparison_capture_sources] : []),
     ...(session.native_plan ? [session.native_plan, session.branch] : []),
+    ...(session.native_edit_base ? [session.native_edit_base, session.native_edit_project, session.branch] : []),
     ...(session.native_merge_branch ? [session.native_merge_branch, session.branch] : []),
     ...(session.recovery_replaces ? [session.recovery_replaces] : [])]);
 }

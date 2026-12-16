@@ -247,10 +247,18 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (session.comparison_launch) {
     if (!first || input.idle_start || session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
       throw refuse(409, 'build launch changed');
-    if (agentTools === 'verifier' && !adapter.native.pilotLead) {
-      config.agentTools = 'sandbox-verifier';
+    if (['build-worker', 'verifier'].includes(agentTools) && !adapter.native.pilotLead) {
+      config.agentTools = 'sandbox-' + session.role;
+      config.sandbox = 'read-only';
       config.check = await require('./check').prepare(session, service.options.nativePilotProject,
         service.options.nativePilotSandbox);
+      if (agentTools === 'build-worker') {
+        session.native_edit_base = config.check.revision;
+        session.native_edit_project = service.options.nativePilotProject;
+        first += '\n\nUse wheelchair_edit to commit one text file at a time. Supply the full content and the current base. '
+          + 'Your starting base is ' + config.check.revision + '. Each successful edit returns the new commit. '
+          + 'Only these edits persist. Use the latest commit for your next edit or report.';
+      }
       first += '\n\nRun checks with wheelchair_check. Each command starts from a fresh isolated copy of the pinned commit. '
         + 'No network, host files, previous revisions or installed project dependencies are available. State any gaps in your report.';
     }

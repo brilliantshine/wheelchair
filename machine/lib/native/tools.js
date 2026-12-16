@@ -37,6 +37,10 @@ const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
 function available(mode, repos) {
+  if (mode === 'sandbox-worker') return [...available('build-worker').filter(t => t.name !== 'wheelchair_git_commit'),
+    ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
+    tool('edit', 'Commit a single text file against the current full worker HEAD. Use a relative path. For delete send empty content.',
+      { file: string, base: string, content: string, action: { type: 'string', enum: ['write', 'delete'] }, message: string })];
   if (mode === 'sandbox-verifier') return [...available('verifier'), tool('check',
     'Run a shell command on a fresh disposable copy of the pinned commit. No network. Returns revision, exit code and up to 32 KiB of output.',
     { command: string })];
@@ -154,8 +158,12 @@ function request(config, name, args, key) {
       || Object.keys(args).length !== schema.required.length
       || !schema.required.every(field => Object.hasOwn(args, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
         && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
-        && (typeof args[field] !== 'string' || args[field].trim()))
+        && (typeof args[field] !== 'string' || args[field].trim() || (name === 'wheelchair_edit' && field === 'content')))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_edit') {
+    require('./edit').validate(args);
+    return { route: 'git', body: { operation: 'worker-edit', ...args } };
+  }
   if (name === 'wheelchair_check') return { route: 'check', body: args };
   if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
   if (name === 'wheelchair_publish_mockups') {
@@ -335,6 +343,10 @@ function create(config, journal, signal, context, checkSignal) {
       return JSON.stringify({ ok: false, status: 'refused', reason: 'The hub refused this launch. Check the role, model and session details before starting a new attempt.' });
     }
     if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
+    if (route === 'git' && body.operation === 'worker-edit') {
+      if (!value.ok || !/^[a-f0-9]{40}$/.test(value.commit) || value.file !== body.file) throw Error('unconfirmed worker edit');
+      config.check.revision = value.commit;
+    }
     if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
       ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
@@ -368,13 +380,15 @@ function create(config, journal, signal, context, checkSignal) {
     // A provider can retry an immutable document edit with a fresh RPC ID.
     // The same HEAD cannot admit two commits in one turn. Keep the original
     // outcome even when transport failed before an acknowledgment arrived.
-    const write = name === 'wheelchair_document' && digest([turn, body.base]);
+    const write = ['wheelchair_document', 'wheelchair_edit'].includes(name) && digest([turn, body.base]);
     const pending = write && writes.get(write);
     if (pending) {
       if (pending.hash !== hash) throw Error('document base already used');
       calls.set(key, pending);
       return pending.result;
     }
+    if (name === 'wheelchair_edit' && (!require('./check').assigned(config) || config.check.revision !== body.base
+        || checking || checkSignal(turn).aborted)) throw Error('worker base unavailable');
     journal.append('tool_reserved', { turn, key, hash });
     const result = dispatch(route, body, turn).then(text => {
       if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
@@ -395,7 +409,7 @@ function streamProfile(config) {
     && !!config.buildBinding && !!config.documentBinding && config.sandbox === 'read-only'
     && (config.buildRepos === undefined || (Array.isArray(config.buildRepos) && config.buildRepos.length > 0
       && config.buildRepos.every(require('../multi-repo').validAlias)));
-  if (mode === 'sandbox-verifier') return require('./check').assigned(config);
+  if (mode === 'sandbox-verifier' || mode === 'sandbox-worker') return require('./check').assigned(config);
   if (require('./snapshot').assigned(config)) return true;
   if (mode === 'planning-reader') return config.role === 'sub-lead' && !!config.roleFile
     && !!config.planningAttempt && /^[a-f0-9]{40}$/.test(config.planningRevision);
@@ -408,7 +422,7 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  return ['wheelchair_check', 'wheelchair_publish_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
+  return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
 module.exports = { available, create, streamProfile, toolTimeout };

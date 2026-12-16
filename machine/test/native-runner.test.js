@@ -1726,3 +1726,74 @@ echo passed`;
   assert.equal(next.aborted, true);
   assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /host-only|passed|sleep 60/);
 });
+
+test('native sandbox worker commits only clean named files before report acceptance', async t => {
+  if (process.platform !== 'linux') return t.skip('Linux sandbox');
+  const { edit } = require('../lib/native/edit');
+  const { binding } = require('../lib/native/build');
+  const root = makeTempSync('native-worker-edit-');
+  const cwd = path.join(root, 'worker');
+  fs.mkdirSync(cwd);
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '--quiet', '--initial-branch=work');
+  git('config', 'user.email', 'worker@localhost');
+  git('config', 'user.name', 'worker');
+  fs.writeFileSync(path.join(cwd, 'tracked'), 'old');
+  fs.writeFileSync(path.join(cwd, '.gitignore'), 'ignored\n');
+  const outside = path.join(root, 'outside');
+  fs.writeFileSync(outside, 'private');
+  fs.symlinkSync(outside, path.join(cwd, 'link'));
+  fs.symlinkSync(root, path.join(cwd, 'external'));
+  git('add', '.');
+  git('commit', '-qm', 'initial');
+  const base = git('rev-parse', 'HEAD');
+  const common = { status: 'ready', thread_id: 'thread', comparison_launch: 'started', comparison_instance: 'fixture',
+    comparison_build: { mode: 'comparison', run_id: 'build', approval_id: 'approved' } };
+  const parent = { ...common, role: 'sub-lead', name: 'builder', session_instance: 'b', worktree: root };
+  const worker = { ...common, role: 'worker', name: 'worker', cli: 'pi', session_instance: 'w', worktree: cwd,
+    started_by: 'builder', started_by_instance: 'b', branch: 'work', native_edit_base: base, native_edit_project: root, codex_mode: 'sandboxed',
+    created_worktree: true, comparison_report: { task: 'task', acceptance_id: 'accept' } };
+  const reports = [];
+  const owners = new Map([parent, worker].map(s => [s.name,
+    { launch: s.name, buildBinding: binding(s), workerCheckout: fs.realpathSync(s.worktree) }]));
+  const service = { options: { nativePilotProject: root, nativePilotSandbox: '/usr/bin/bwrap', nativePilotProviders: ['pi'],
+    nativePilotWorkerWrites: true, nativePilotBuilds: true, nativePilotChildren: true },
+    sessions: { builder: parent, worker }, archiveFenced: () => false,
+    nativeOwners: { owners, matches: (owner, s) => owner.launch === s.name,
+      inspect: async name => ({ process: 'running', buildBinding: owners.get(name).buildBinding }) },
+    comparison: { journal: { status: async () => ({ reports }) } } };
+  const run = async (bin, args, options) => exec(bin, args, options).then(result => ({ ok: true, ...result }),
+    error => ({ ok: false, status: error.code }));
+  const change = over => edit(service, worker, { file: 'tracked', base, content: 'new', message: 'Save',
+    action: 'write', ...over }, run, () => []);
+  for (const file of ['../outside', '/absolute', '.git/config', 'nested/.git/file', 'ignored', 'link', 'external/outside', 'tracked/../outside'])
+    await assert.rejects(change({ file }));
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'private');
+  assert.ok(!fs.existsSync(path.join(cwd, 'ignored')));
+  assert.equal(git('status', '--porcelain'), '');
+  service.options.nativePilotProject = cwd;
+  await assert.rejects(change({}));
+  service.options.nativePilotProject = root;
+  service.options.nativePilotWorkerWrites = false;
+  await assert.rejects(change({}));
+  service.options.nativePilotWorkerWrites = true;
+  parent.session_instance = 'replacement';
+  await assert.rejects(change({}));
+  parent.session_instance = 'b';
+  fs.writeFileSync(path.join(cwd, 'tracked'), 'dirty');
+  await assert.rejects(change({}));
+  assert.equal(fs.readFileSync(path.join(cwd, 'tracked'), 'utf8'), 'dirty');
+  git('restore', 'tracked');
+  const updated = await change({});
+  assert.equal(git('show', updated.commit + ':tracked'), 'new');
+  await assert.rejects(change({ file: 'stale' }));
+  const added = await change({ base: updated.commit, file: 'src/new file.txt' });
+  assert.equal(git('show', added.commit + ':src/new file.txt'), 'new');
+  const removed = await change({ base: added.commit, file: 'src/new file.txt', action: 'delete', content: '' });
+  assert.equal(git('ls-files', 'src/new file.txt'), '');
+  reports.push({ kind: 'worker', scope: { reporter_instance: 'w' } });
+  await assert.rejects(change({ base: removed.commit, file: 'late' }));
+  assert.equal(git('status', '--porcelain'), '');
+  assert.equal(git('rev-parse', 'HEAD'), removed.commit);
+});

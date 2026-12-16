@@ -231,6 +231,14 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
       for (const flag of ['nativePilotProviders', 'nativePilotSandbox', 'nativePilotBuilds', 'nativePilotChildren'])
         assert.equal(check({ [flag]: undefined }), null);
       assert.equal(check({}, { role: 'worker' }), null);
+      const task = { role: 'worker', comparison_report: { task: 'one', acceptance_id: 'accepted' } };
+      const checkout = { codex_mode: 'sandboxed' };
+      assert.equal(check({}, task, checkout), 'build-worker');
+      assert.equal(check({}, task, { codex_mode: 'unrestricted' }), null);
+      assert.equal(check({ nativePilotWorkerWrites: false }, task, checkout), null);
+      assert.equal(check({ nativePilotSandbox: undefined }, task, checkout), null);
+      assert.equal(check({}, { ...task, comparison_report: { task: 'one' } }, checkout), null);
+      assert.equal(check({}, task, { ...checkout, worktree: parent.worktree }), null);
       assert.equal(check({}, { multi_repo: {} }), null);
       assert.equal(check({}, { comparison_report: {} }), null);
       assert.equal(check({}, {}, { worktree: parent.worktree }), null);
@@ -239,6 +247,12 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
       const isolated = { ...config, role: 'verifier', agentTools: 'sandbox-verifier', buildBinding: 'approval',
         check: { binary: gate.nativePilotSandbox, root: config.cwd, revision: verifier.comparison_report.revision } };
       assert.ok(adapter.native(isolated));
+      const writer = { ...isolated, role: 'worker', agentTools: 'sandbox-worker',
+        check: { ...isolated.check, branch: 'work' } };
+      assert.ok(adapter.native(writer));
+      assert.throws(() => adapter.native({ ...writer, role: 'verifier' }));
+      assert.throws(() => adapter.native({ ...writer, check: isolated.check }));
+      assert.throws(() => adapter.native({ ...writer, sandbox: 'workspace-write' }));
       assert.throws(() => adapter.native({ ...isolated, buildBinding: null }));
     }
     for (const change of [{ role: 'worker' }, { role: 'verifier' }, { comparison_capture_grant: {} }, { thread_id: 'other' }])
