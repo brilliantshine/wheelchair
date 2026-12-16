@@ -4,6 +4,7 @@
 // treat a chunk, a tool request, or a cancellation write as completion.
 module.exports = function acp(config, cli, versionString) {
   const run = require('./native-stream')(config, versionString);
+  if (config.effort) throw Error('ACP effort not verified');
   const approvals = new Map();
   const calls = new Map();
   const reads = ['wheelchair_session_list', 'wheelchair_session_history'];
@@ -23,7 +24,7 @@ module.exports = function acp(config, cli, versionString) {
   }
   function ready(emit) { emit({ type: 'ready', conversation: sid }); }
   return {
-    versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [cli, 'acp'],
+    versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [config.executable || cli, 'acp'],
     start(send) {
       init(send, 'initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'wheelchair', version: '1' } });
     },

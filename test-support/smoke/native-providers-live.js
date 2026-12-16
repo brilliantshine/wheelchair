@@ -11,6 +11,42 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { MachineService } = require('../../machine/service');
 const versions = { codex: '0.178.0', pi: '1.10.0', claude: '2.1.348', kimi: '2.10.1', agy: '1.5.31' };
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
+async function controls(owners, config, marker) {
+  const send = command => owners.command(config, command);
+  const events = [];
+  async function waitFor(predicate) {
+    const deadline = Date.now() + 30000;
+    do {
+      await owners.relay(config, event => events.push(event));
+      const evidence = events.find(predicate);
+      if (evidence) return evidence;
+      if (events.some(e => ['fault', 'stopped'].includes(e.type))) break;
+      await delay(20);
+    } while (Date.now() < deadline);
+    throw Error('Missing control evidence ' + events.map(e => e.type + (e.status || '')).join(','));
+  }
+  const prompt = 'List the numbers from 1 to 300 with one number on each line, without tools or commentary.';
+  await send({ op: 'submit', id: 'before', text: prompt });
+  const { turn } = await waitFor(e => e.type === 'started');
+  await assert.rejects(send({ op: 'submit', id: 'busy', text: 'never sent' }), /session busy|input pending/);
+  await send({ op: 'interrupt', id: 'cancel', turn });
+  const end = await waitFor(e => e.type === 'settled' && e.turn === turn);
+  assert.equal(end.status, 'interrupted');
+  console.log(config.cli, 'interrupted');
+  const steering = (await owners.inspect(config)).capabilities.includes('steer');
+  const correction = 'Stop counting. Reply only with the marker ' + marker + '. No tools.';
+  await send({ op: 'submit', id: 'next', text: steering ? prompt : correction });
+  const next = await waitFor(e => e.type === 'started' && e.turn !== turn);
+  if (steering) {
+    await waitFor(e => e.type === 'receipt' && e.submit === 'next' && e.outcome === 'accepted');
+    await send({ op: 'steer', id: 'correction', turn: next.turn, text: correction });
+    await waitFor(e => e.type === 'receipt' && e.submit === 'correction' && e.outcome === 'accepted');
+  }
+  await waitFor(e => e.type === 'message' && e.digest === hash(marker));
+  assert.equal((await waitFor(e => e.type === 'settled' && e.turn !== turn)).status, 'completed');
+  console.log(config.cli, steering ? 'correction observed' : 'queued follow-up observed');
+}
+
 async function exercise(cli) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-provider-'));
   const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'PATH', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
@@ -37,7 +73,8 @@ async function exercise(cli) {
     server.unref();
   }
   const prompt = tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
-  for (const generation of [1, 2]) {
+  const active = process.env.WHEELCHAIR_TEST_CONTROLS === '1';
+  for (const generation of active ? [1] : [1, 2]) {
     const config = { version: 1, instance: crypto.randomUUID(), thread: 'example', generation,
       name: 'wc-' + cli + '-' + generation, cwd, env, cli, versionString: versions[cli], sandbox: 'read-only',
       conversation, ...(tools && generation === 1 && { agentTools: 'read' }), ...({
@@ -49,6 +86,10 @@ async function exercise(cli) {
       if (generation === 2) assert.equal(state.conversation, conversation);
       conversation = state.conversation;
       console.log(cli, config.versionString, generation, 'ready');
+      if (active) {
+        await controls(owners, config, marker);
+        continue;
+      }
       for (const id of generation === 1 ? ['first', 'repeat'] : ['recall']) {
         if (takeover && id === 'repeat') {
           await require('./native-takeover')(owners.owner(config), marker);

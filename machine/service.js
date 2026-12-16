@@ -2375,9 +2375,11 @@ class MachineService {
     const pilotChild = this.options.nativePilotChildren && ['sub-lead', 'worker'].includes(input.role)
       && this.sessions[input.started_by]?.transport === 'native'
       && this.sessions[input.started_by].thread_id === input.thread_id;
+    const pilotHistory = this.options.nativeReadOnlyTools && this.options.nativeHistoryProvider === input.cli
+      && input.role === 'lead' && adapter.native;
     if (this.options.nativePilotProject && input.project_dir === this.options.nativePilotProject
         && ((input.role === 'lead' && !input.worktree) || pilotChild)
-        && adapter.native?.pilotLead && !input.project_lead && !input.assistant && !input.project_lead_helper
+        && (adapter.native?.pilotLead || pilotHistory) && !input.project_lead && !input.assistant && !input.project_lead_helper
         && !input.multi_repo && !input.idle_start && !guarded && !recovery && !restartAttempt) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath);
     }

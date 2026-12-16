@@ -115,10 +115,15 @@ async function start(service, session, input, adapter, promptPath) {
   const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const tmp = service.tmpCleanup.ensureSessionDir(name);
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
-  const versionString = service.cliStatus(cli, {}).version?.trim().split(/\s+/).at(-1);
-  const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only', reviewCommands: input.role === 'lead',
+  const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
+  const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only', reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'),
     agentTools: service.options.nativeReadOnlyTools ? 'read' : input.role,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
+  if (!adapter.native.pilotLead) {
+    if (config.agentTools !== 'read') throw refuse(409, 'unsupported native tool profile');
+    config.roleFile = promptPath;
+    config.executable = adapter.resolveCli?.() || cli;
+  }
   const owners = service.nativeOwners;
   const state = await owners.start(config, session);
   const handle = owners.owner(config);
@@ -131,7 +136,7 @@ async function start(service, session, input, adapter, promptPath) {
   }, ...adapter.nativeIdentity(state.conversation) });
   service.sessions[name] = session;
   await service.persistSessions();
-  const first = adapter.firstMessage(input, promptPath, name);
+  const first = adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
   if (first) {
     const result = await submit(owners, handle, { ...scope(handle), id: 'role-' + session.session_instance,
       text: first, intent: 'ordinary', kind: 'initialize' });
