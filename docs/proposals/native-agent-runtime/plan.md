@@ -2,6 +2,8 @@
 
 **Implementation plan · 15 December 2026 · Baseline `f78ec313b`**
 
+**Implementation update · Linux**  [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) found six legacy agents. Production cutover remains blocked by those sessions, incomplete role and platform parity and provider failures. The installed services have not been upgraded.
+
 This is a standalone engineering plan. It has no Wheelchair thread, stage status or implied review approval. The checklist below tracks work on the redesign. Nothing in this document authorizes changes to a running installation.
 
 [Scope](#decisions-and-scope) · [Provider findings](#provider-behavior-to-preserve-and-verify) · [Delivery](#delivery-contract) · [Runtime](#runtime-design) · [Build checklist](#build-order-and-exit-criteria) · [Verification](#verification-and-completion-record)
@@ -136,23 +138,23 @@ Work in order. Keep each phase independently testable. Mark it complete only wit
 
 - [ ] Extend the [durable delivery fixture](../../../viewer/test/app-durable-lead-delivery.test.js) using its held-submit helper. Hold ordinary and mid-turn submission separately for one second, issue a second message and time a same-thread lock acquisition. Capture time to save, return the receipt, enter provider dispatch, accept, act on a correction and settle. Record lock waits, event-loop delay, child launches, registry writes, queue age and per-process memory. Keep prompt contents out of metrics.
 - [ ] Reuse any already-landed fixes from the separate `agy-machine-stopgaps` effort. Check repeated archive teardown, zombie non-leads, overlapping timer passes, unchanged idle counters, full transcript reads and duplicate Stop payloads. Limit fixes to reproduced cases. Stop rechecking unchanged terminal records. Never treat a failed listing as proof of death.
-- [ ] **Exit:** A pending receipt with unchanged evidence produces no repeated registry rewrite. A dead non-lead stops generating idle events. A completed screen cleanup stays complete. A stuck fixture leaves an unrelated session responsive. Preserve the baseline for comparison.
+- [x] **Exit:** A pending receipt with unchanged evidence produces no repeated registry rewrite. A dead non-lead stops generating idle events. A completed screen cleanup stays complete. A stuck fixture leaves an unrelated session responsive. Preserve the baseline for comparison.
 
 ### 2. Make sending independent of delivery
 
 - [x] Implement stable IDs, durable 202 responses, prompt composer release and background dispatch. Cover thread chat, assistant and project lead, including attachments, failed startup and held restart queues. Extend the existing Send now path to release locks around admission and dispatch before making it automatic for capable native leads.
 - [x] Track background jobs through shutdown and resume saved queues after a crash between save and wake. Keep existing TUI delivery behavior for old sessions. Test old clients and a dropped HTTP response.
-- [ ] **Exit:** With submission held behind a test barrier, two saves, both HTTP responses and a same-thread event finish before release. After release, verify one dispatch per intended message in order. Reload, retry and take-back do not create duplicates. The composer remains usable during a stalled chat refresh.
+- [x] **Exit:** With submission held behind a test barrier, two saves, both HTTP responses and a same-thread event finish before release. After release, verify one dispatch per intended message in order. Reload, retry and take-back do not create duplicates. The composer remains usable during a stalled chat refresh.
 
 ### 3. Introduce the session runner and prove recovery
 
-- [ ] Define the common connector surface, transport discovery, identity, liveness and event schema. Implement a deterministic fake CLI and runner before using paid calls. Retain the existing terminal implementation only for old launches during migration. Exclude native sessions from terminal polling and lost-pane recovery from day one.
+- [x] Define the common connector surface, transport discovery, identity, liveness and event schema. Implement a deterministic fake CLI and runner before using paid calls. Retain the existing terminal implementation only for old launches during migration. Exclude native sessions from terminal polling and lost-pane recovery from day one.
 - [ ] Exercise service restart with live pipes, runner crash before and after write, duplicate and reordered events, version mismatch, malformed or oversized output, disk exhaustion, delayed shutdown, permission prompts and archive racing launch.
 - [ ] **Exit:** One verified owner can write per session. No injected failure silently loses an acknowledged message or causes an automatic duplicate. A stale generation cannot affect a replacement. Unknown liveness blocks destructive cleanup. Both transports can coexist on one machine without interfering with login.
 
 ### 4. Prove a complete Codex thread
 
-- [ ] Enable native execution only for a new opt-in Codex lead on a scratch project. Keep existing workers during this test. Use the real hub, machine, agent commands and browser. Exercise two rapid thoughts, a correction during a tool call, explicit Queue, Stop, Stop and send, late acceptance and a permission decision.
+- [x] Enable native execution only for a new opt-in Codex lead on a scratch project. Keep existing workers during this test. Use the real hub, machine, agent commands and browser. Exercise two rapid thoughts, a correction during a tool call, explicit Queue, Stop, Stop and send, late acceptance and a permission decision.
 - [ ] Have the lead launch a worker, receive its report, ask another thread a question, accept a card answer and survive machine restart. Verify chat history after reload, manual takeover and return, context handoff, account limit handling and archive.
 - [ ] **Exit:** The real thread completes with matching receipts, visible history and no agent pane for the native lead. Compare against the delayed-machine baseline. No direct injection into the hub's saved state counts as an end-to-end pass.
 
@@ -204,12 +206,12 @@ Use the repository's [verification instructions](../../../AGENTS.md#verification
 
 | Phase | Commit or change | Evidence and remaining limits |
 |---|---|---|
-| 1 · Baseline and stabilization | `5c7230760`, `87c6e8561`, `00c17b841`, `a687f7faf` | [Initial measurements](#initial-measurements) · in progress |
+| 1 · Baseline and stabilization | `5c7230760`, `87c6e8561`, `00c17b841`, `a687f7faf` | [Initial measurements](#initial-measurements) · local exit reproduced, measurement coverage partial |
 | 2 · Responsive send | `3288282f3`, `19fc69119` | [Save latency](#save-latency) and browser recovery checks |
 | 3 · Runner and recovery | `6c952071e`, `19fc69119`, `249c18505` | [Runner evidence](#runner-evidence) on Linux |
-| 4 · Codex thread | `19fc69119`, `19db4adac`, `ea046824c`, `d07561600` | [Scratch thread](#scratch-thread) and [live Codex test](#live-codex-test). Partial coverage. |
-| 5 · Provider and role coverage | Pending | |
-| 6 · Cutover and removal | Pending | |
+| 4 · Codex thread | `19fc69119`, `19db4adac`, `ea046824c`, `d07561600` | [Scratch thread](#scratch-thread) and [live Codex test](#live-codex-test), [takeover](#manual-control) and [handoff](#large-handoff-on-linux). Partial coverage. |
+| 5 · Provider and role coverage | `b520979b0`, `c5044bbe9`, `76e62632b`, `53a818052`, `4808d4ee6` | [Provider and role matrix](#provider-and-role-matrix) · partial |
+| 6 · Cutover and removal | `a5ae40426` | [Drain report](#drain-report) · blocked |
 
 **Done means** all six exits are met, the supported agent matrix runs without tmux, the user can follow up promptly and recover uncertain work, and account login still works through its original interactive terminal.
 
@@ -275,11 +277,11 @@ An explicit provider limit on a failed turn holds later input. Resume queue rele
 
 The broad machine rerun passed 314 tests. The focused viewer run passed 201 Node tests. Overlapping reruns covered 18 launch and recovery cases, 19 browser cases, 35 machine tests and 57 viewer cases. These are separate runs with overlapping coverage. Full repository and platform verification remain open.
 
-Keep the pilot restricted to scratch projects. Next verify the remaining live role and permission paths, tool parity, takeover and return, large context handoff and sustained mixed load. Existing sessions, other roles and account login retain their terminal paths.
+Keep the pilot restricted to scratch projects. See the later checks below for new evidence and limits. Existing sessions, other roles and account login retain their terminal paths.
 
 ### Five-provider Linux runner check
 
-Commit `b520979b0` adds the four other factories and the [opt-in live fixture](../../../test-support/smoke/native-providers-live.js). All five installed versions in the provider table passed two identical inputs with separate IDs, a retry of each ID, and fresh-process recall under the same provider conversation. Each input produced one accepted receipt and the expected reply digest. The tests use disposable directories and synthetic text. These are runner checks. The four additional connectors reject the lead tool profile pending tool and role parity.
+Commit `b520979b0` adds the four other factories and the [opt-in live fixture](../../../test-support/smoke/native-providers-live.js). All five installed versions in the provider table passed two identical inputs with separate IDs, a retry of each ID, and fresh-process recall under the same provider conversation. Each input produced one accepted receipt and the expected reply digest. The tests use disposable directories and synthetic text. These are runner checks. The four additional connectors still reject a full lead tool profile.
 
 | Provider | First acceptance | Repeat acceptance | Resume acceptance | Resume settlement |
 |---|---:|---:|---:|---:|
@@ -292,3 +294,59 @@ Commit `b520979b0` adds the four other factories and the [opt-in live fixture](.
 ### Large handoff on Linux
 
 Running `node test-support/smoke/native-thread-live.js --live --handoff` against the isolated hub and machine passed with a 200 KB initialization. Codex returned the random project code near the beginning, acknowledged the unique final marker via its native tool and released the queue. The file was removed. The next message used history and accepted an in-command correction. The machine fixture checks a wrong marker, a stale turn, a missing acknowledgment, repeated acknowledgments and queue fencing. Full live succession remains separate.
+
+### Manual control
+
+Linux commits `a5ae40426` and `01a296a98` add local takeover, explicit return and a queued-send fixture. The [operator instructions](../../guide/threads.md#can-i-take-control-of-a-native-agent) cover this flow. The real Codex UI showed a synthetic marker. Input and a second takeover were refused while it owned the terminal. After clean exit the provider still reported an active writer for about a minute. Return now retries only that explicit refusal within a bounded window. History tools worked before and after manual control. A separate disposable Git checkout reached the native trust prompt. The test did not accept it. The integrated hub and machine test uses a simulated CLI for terminal takeover, a saved message while paused and exactly one delivery after return.
+
+### Provider and role matrix
+
+These are Linux checks on the CLI versions in the provider table. All five live runners refused a second ordinary input while busy, interrupted an active turn and accepted another input. The busy check exercises the runner. The integrated hub queue test is separate.
+
+| CLI | Live follow-up | Tool access | 200 KB synthetic handoff |
+|---|---|---|---|
+| Codex | Active correction during a command and a separate correction after cancellation | Authenticated hub history and dynamic tools | Project code and tail confirmed in the isolated hub |
+| Claude Code | Active correction after cancellation | Two fresh history results using scoped MCP | Seven pages, tail and code confirmed in about 8 s |
+| Pi via OpenRouter | Active correction after cancellation | One successful history call. The tested Qwen model sometimes repeated stale content or printed a tool request | Seven pages, tail and code confirmed in about 7 s |
+| Kimi Code | Next input after cancellation | Two fresh history results with one-time permission | All pages and tail confirmed. The answer digest did not match the requested code. Keep this combination disabled |
+| Antigravity | Next input after cancellation | Two fresh history results with one-time permission | Initial handoff missed confirmation. With an explicit page count, per-page evidence and tool dispatch after one-time consent, seven pages, tail and code passed in about 44 s |
+
+The paged fixture uses a project code near the start and 200,000 padding bytes. It tests access and recall. It cannot establish that a real task with dense history carries over correctly. For reproducible paid checks, run the [provider script](../../../test-support/smoke/native-providers-live.js) with `--live` followed by one or more CLI names. The default checks distinct IDs, duplicate retries and fresh-process recall. Set one environment variable per run. `WHEELCHAIR_TEST_CONTROLS=1` exercises cancellation and follow-up. `WHEELCHAIR_TEST_TOOLS=1` requires fresh tool output. `WHEELCHAIR_TEST_HANDOFF=1` requires pages, acknowledgment and the expected answer. `WHEELCHAIR_TEST_TAKEOVER=1` exercises the Linux Codex terminal. The tests use synthetic conversations and existing provider profiles. Each selected CLI receives at most three user inputs per run. Tool calls can consume additional quota.
+
+| Scope | Verified path | Rollout constraint |
+|---|---|---|
+| Ordinary lead | Codex scratch thread, history, steering, queue, single command decisions, cancellation, limits, machine restart, archive and cross-thread question. Simulated Claude lead uses the hub and machine with a read-only tool profile | Full real-project tools, approval cases, account switching and succession still require evidence |
+| Sub-lead and worker | [Isolated hub and machine](../../../viewer/test/app-native-pilot.test.js) with simulated Codex processes. The lead launches its sub-lead. The sub-lead starts its worker. Both reports use authenticated native cards with scoped identity. The mixed-transport case remains covered | Read-only profiles cannot establish build and commit parity. No default change |
+| Assistant, project lead and project helpers | Existing saved-send path retained | Dedicated command sets, attachment delivery, delegation and follow updates still use their existing transport |
+| Mapper, designer, reviewer, verifier, researcher and comparisons | Existing report and launch paths retained | Verify assignment rules, recovery evidence, comparison isolation and actual tools before enabling |
+| Consultations, asides and one-shot commands | Existing paths retained | Consultation delivery and model-specific command flags need separate checks. No new terminal dependency for native one-shot commands |
+
+### Drain report
+
+`node machine/native-inventory.js` reported six local legacy agent sessions while the installed services were down. Three Antigravity leads, one Codex lead, one Claude sub-lead and one Antigravity verifier remained. There were no installed native launches. Login sessions are excluded. The report is local only. A failed listing, unreadable ownership, an unconfirmed tool effect or an unresolved native input blocks clearance.
+
+Keep the existing launch path for users outside the scratch cohort. An upgrade, a mixed rollback, live account sign-in continuity, remote ownership, macOS and the Windows bridge still need verification. No service installation or credential change is part of this check. The owner-directed emergency repair proposal remains separate.
+
+### Final focused Linux checks
+
+The wider runs passed 364 machine tests, 167 viewer Node tests, 19 Chromium tests, 115 test-support checks and installer fixtures reporting 219 and 49 passes. Later focused changes overlap those runs. The latest runner and connector checks passed 51 cases and all three native hub scenarios passed after the shutdown change. During concurrent runs a test terminal split its device name and newline across reads. The fixture now reads complete lines and passed the rerun. The separate name guard still reports the two baseline Settings dispatches listed under initial measurements. No whole-repository or platform pass is claimed.
+
+`01a296a98` adds a slow role acknowledgment fixture. A normal ACP acknowledgment can arrive past three seconds. Startup now waits within a 20-second window and backs off queries without repeating the input. `9ef703946` bounds the recovery cache and tests file replacement. `aa2a4737a` handles a tool host that lingers briefly after its parent exits. The runner still reports unknown exit if it cannot verify the whole process group.
+
+### Sustained Linux load
+
+To reproduce the long test, run from the repository root on Linux.
+
+```sh
+WHEELCHAIR_NATIVE_SOAK=1 node --test --test-name-pattern='ten concurrent' machine/test/native-runner.test.js
+```
+
+This run started before the later provider, handoff and parser changes. It exercises the runner and a machine service instance inside the test process with simulated Codex executables. One CLI stays silent while nine peers handle 360 rounds of concurrent submission, alternating corrections and interruption. Each minute includes one 200,000-byte input. The idle section continues to check for replayable events. RSS includes shared pages and the machine figure includes the Node test harness. Journal size measures appended evidence only. These figures do not measure total disk writes, viewer memory or paid provider performance.
+
+The 40-minute run passed. The healthy sessions completed 3,240 additional turns during load. The silent reservation remained uncertain. Peak measured event-loop delay was 21.2 ms. The journal grew by zero bytes across ten idle minutes. All test runners confirmed exit.
+
+| Minute | Ten runners, combined RSS | Machine test RSS | Journal bytes |
+|---|---:|---:|---:|
+| 0 | 580.1 MiB | 70.9 MiB | 21,848 |
+| 30 | 606.1 MiB | 83.8 MiB | 5,690,786 |
+| 40 | 606.4 MiB | 83.8 MiB | 5,690,786 |

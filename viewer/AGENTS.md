@@ -47,7 +47,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/follow-through-publication.js` | Trusted follow-through transcript attribution, private input visibility and public projection filters. |
 | `app/follow-up-children.js` | Durable child reservation, approved board placement, and publication checks for scoped follow-ups. |
 | `app/typing.js`, `app/typing-transfers.js` | Bounded manual typing admission, exact Archive fencing, and transferred-attempt custody; the machine owns pane arbitration and receipt identity. |
-| `app/native-control.js` | Native lead status, command reviews, turn keys, saved interruptions and retries. `test/app-native-pilot.test.js` exercises the hub and machine together. |
+| `app/native-control.js` | Native lead status, command reviews, turn keys, saved interruptions and retries. `test/app-native-pilot.test.js` covers mixed and fully native child delivery and local takeover. `test/app-native-history.test.js` covers the isolated stream-JSON lead. |
 | `app/lead-input.js` | Lead input enrollment, queue receipts, original-session reconciliation, and delivery holds used by Archive and Handoff. |
 | `app/lead-recovery.js` | Protected GPT lead downgrade detection, durable switch replay, submission boundary reconciliation, and recovery hold/card lifecycle. |
 | `app/signin-requests.js` | Waiting-lead sign-in request persistence, local/selection reconciliation, card text refresh and terminal cleanup. |
