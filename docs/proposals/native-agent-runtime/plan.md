@@ -140,8 +140,8 @@ Work in order. Keep each phase independently testable. Mark it complete only wit
 
 ### 2. Make sending independent of delivery
 
-- [ ] Implement stable IDs, durable 202 responses, prompt composer release and background dispatch. Cover thread chat, assistant and project lead, including attachments, failed startup and held restart queues. Extend the existing Send now path to release locks around admission and dispatch before making it automatic for capable native leads.
-- [ ] Track background jobs through shutdown and resume saved queues after a crash between save and wake. Keep existing TUI delivery behavior for old sessions. Test old clients and a dropped HTTP response.
+- [x] Implement stable IDs, durable 202 responses, prompt composer release and background dispatch. Cover thread chat, assistant and project lead, including attachments, failed startup and held restart queues. Extend the existing Send now path to release locks around admission and dispatch before making it automatic for capable native leads.
+- [x] Track background jobs through shutdown and resume saved queues after a crash between save and wake. Keep existing TUI delivery behavior for old sessions. Test old clients and a dropped HTTP response.
 - [ ] **Exit:** With submission held behind a test barrier, two saves, both HTTP responses and a same-thread event finish before release. After release, verify one dispatch per intended message in order. Reload, retry and take-back do not create duplicates. The composer remains usable during a stalled chat refresh.
 
 ### 3. Introduce the session runner and prove recovery
@@ -205,9 +205,9 @@ Use the repository's [verification instructions](../../../AGENTS.md#verification
 | Phase | Commit or change | Evidence and remaining limits |
 |---|---|---|
 | 1 · Baseline and stabilization | `5c7230760` | [Initial measurements](#initial-measurements) · in progress |
-| 2 · Responsive send | Pending | |
-| 3 · Runner and recovery | Pending | |
-| 4 · Codex thread | Pending | |
+| 2 · Responsive send | `3288282f3`, `19fc69119` | [Save latency](#save-latency) and browser recovery checks |
+| 3 · Runner and recovery | `6c952071e`, `19fc69119` | [Runner evidence](#runner-evidence) on Linux |
+| 4 · Codex thread | `19fc69119` | [Scratch thread](#scratch-thread) with a simulated provider. Live thread verification remains open. |
 | 5 · Provider and role coverage | Pending | |
 | 6 · Cutover and removal | Pending | |
 
@@ -227,3 +227,28 @@ Both first responses waited for the machine. Send now also blocked the thread lo
 The [machine fixture](../../../machine/test/runtime-stability.test.js) reproduced 40 redundant registry writes over 20 unchanged deferred Stop retries. The same retries now produce zero writes. Coverage includes failed persistence, changed turns, archive retries, stale launch evidence, transcript tails and overlapping timer passes. The idle backstop fixture checks that a lost worker stops producing events while a live peer continues.
 
 These tests use fake providers. Separate save timing, queue age, child launch counts, per-service resource measurements under load and live provider acceptance, correction and settlement timing remain open. The viewer delivery suite passed 51 tests. A separate tool-name guard flagged two existing Gemini ordering checks in `viewer/pages/settings.js` at base `f78ec313b`.
+
+### Save latency
+
+The [delayed submission fixture](../../../viewer/test/app-durable-lead-delivery.test.js) now sends an event and 50 additional keyed messages on each path. Both runs held the machine for one second. Every additional save returned before release, with distinct IDs retained in order.
+
+| Path | First response | Lock acquired | Second message | Median of 50 saves | p95 of 50 saves |
+|---|---:|---:|---:|---:|---:|
+| Ordinary, keyed | 3 ms | 27 ms | 30 ms | 2.4 ms | 5.4 ms |
+| Send now, background | 1 ms | 26 ms | 29 ms | 2.9 ms | 5.3 ms |
+
+These are local request-handler timings. The first background response acknowledges priority. Provider acceptance, network latency and upload time are outside these measurements. Unkeyed sends retain compatibility behavior. The existing explicit Send now button still waits for acceptance. The [browser fixture](../../../viewer/test/app-send-now.spec.js) checks a stalled refresh, lost response, reload and deliberate repeats.
+
+### Runner evidence
+
+On Linux the [runner fixture](../../../machine/test/native-runner.test.js) covers reconnect, replay after a failed save, late evidence, death before and after dispatch, conflicting IDs, failed journal writes, delayed shutdown and archive races. Damaged ownership fences name reuse. Unknown exit keeps the checkout and [temporary files](../../../machine/test/tmp-cleanup.test.js).
+
+A separate read-only run with the installed Codex CLI 0.178.0 and gpt-6.1-sol used a disposable working directory. A replacement machine owner reconnected to the same App Server, steered the active turn and observed both accepted receipts, the expected corrected answer digest, one completion and confirmed exit. This exercised the runner alone. The permission fixture uses a simulated adapter. The pilot refuses unsupported provider requests.
+
+### Scratch thread
+
+The [integration test](../../../viewer/test/app-native-pilot.test.js) opts one temporary project into the pilot via the machine constructor. It uses the real hub, machine, authenticated agent commands and a simulated Codex executable. It creates a thread through the API without seeding hub state. It checks role delivery before user input, transcript recovery after machine restart, same-turn correction, explicit next turn, stale cancellation, Stop and send, Stop, a question from another thread and archive with confirmed exit. No agent pane is created for the native lead. A separate browser fixture verifies the controls against a simulated machine.
+
+Focused runs passed 305 machine, 593 viewer Node, 257 Chromium and Firefox, and 115 test-support checks. Subsequent overlapping checks covered the archive and temporary directory fixes, the 100 additional saves and both stop buttons. Full repository and platform runs remain open.
+
+Next, verify real permission decisions and steering during tool execution, worker launch and report, card answer, takeover and return, context handoff, account limits and the live thread sequence. Keep the pilot restricted to scratch projects while these checks and the mixed-load soak are open. Existing sessions, other roles and account login retain their terminal paths.
