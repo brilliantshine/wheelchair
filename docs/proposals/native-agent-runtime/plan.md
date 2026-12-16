@@ -2,7 +2,7 @@
 
 **Implementation plan · 15 December 2026 · Baseline `f78ec313b`**
 
-**Implementation update · Linux**  [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) now shows zero local legacy agents after a verified backup and shutdown. Production cutover remains blocked by incomplete role and platform parity and provider failures. The installed services have not been upgraded.
+**Implementation update · Linux**  The [Codex end-to-end check](#codex-end-to-end-check) passed with a live lead and scripted peers. [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) now shows zero local legacy agents after a verified backup and shutdown. Two unresolved historical receipts still block delivery clearance. Production cutover remains blocked by incomplete role and platform parity and provider failures. The installed services have not been upgraded.
 
 This is a standalone engineering plan. It has no Wheelchair thread, stage status or implied review approval. The checklist below tracks work on the redesign. Nothing in this document authorizes changes to a running installation.
 
@@ -329,7 +329,7 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 
 `node machine/native-inventory.js` reported six local legacy agent sessions while the installed services were down. Three Antigravity leads, one Codex lead, one Claude sub-lead and one Antigravity verifier remained. After the owner authorized shutdown, a private recovery snapshot preserved the six agents, four thread histories, checkouts, transcripts and pending state. All 24,907 files passed checksum verification. The previously unbound verifier transcript contained its verdict. Session IDs, PIDs, pane contents and transcripts matched immediately before shutdown. All six processes exited and a second inventory returned zero legacy agents and no local blockers. There were no installed native launches. Login sessions are excluded. The report is local only. A failed listing, unreadable ownership, an unconfirmed tool effect or an unresolved native input blocks clearance.
 
-Keep the existing launch path for users outside the scratch cohort. An upgrade, a mixed rollback, live account sign-in continuity, remote ownership, macOS and the Windows bridge still need verification. No service installation or credential change is part of this check. The owner-directed emergency repair proposal remains separate.
+Keep the existing launch path for users outside the scratch cohort. An installed upgrade, live account sign-in continuity, remote ownership, macOS and the Windows bridge still need verification. No service installation or credential change is part of this check. The owner-directed emergency repair proposal remains separate.
 
 ### Final focused Linux checks
 
@@ -396,3 +396,39 @@ The runner fences manual takeover and input together. An idle successor needs ac
 ### User questions
 
 The ordinary native lead can ask a question through the typed card endpoint. The isolated Codex thread posts the card from a provider tool call, accepts a free-text answer and interrupts the resulting turn. Invalid option lists and another role requesting this tool are rejected. Duplicate calls with the same identity produce one card. This covers ordinary questions only. Cards granting consent or approval still use their existing validation paths.
+
+### Truncated Antigravity initialization
+
+The offline investigation found a 268,494-byte initialization in a saved lead. The transcript preserved 191,985 matching bytes before a truncation notice. Its last planner response completed. The old exact-text matcher could never correlate the shortened input, so the lead still had both a pending receipt and a staged completion. This explains one observed queue stall. The prefix does not prove which instructions reached the provider. Do not convert this receipt to accepted or retry it based on the prefix.
+
+The native fixture exercises this size with multibyte text. An idle successor refuses a changed prompt, then reads nine pages and confirms the final marker on the correct turn. The installed Antigravity 1.5.32 CLI accepted an equally large synthetic handoff in 3.6 seconds and settled in 45 seconds. It read all nine pages, returned the first-page code and confirmed the last marker. The temporary file was removed. To repeat with synthetic data and one paid turn, run the following from this checkout.
+
+```sh
+WHEELCHAIR_TEST_HANDOFF=1 WHEELCHAIR_TEST_HANDOFF_BYTES=268494 node test-support/smoke/native-providers-live.js --live agy
+```
+
+### Rollback and inventory
+
+The [mixed rollback test](../../../machine/test/native-runner.test.js) reopens a registry with one legacy terminal and a running native turn with new native starts disabled. Retrying the accepted ID returns its receipt. The provider sees one start. Closing the native runner leaves the original terminal PID unchanged.
+
+`node machine/native-inventory.js --registry` found one registered machine matching this host. All six old processes were gone. Two legacy receipts remained pending, the active initialization above and a result in an archived thread. The tool excludes a third historical receipt already transferred to the terminal ledger. It reports one session with a staged completion. The process check is clear and the delivery check exits 2. This read-only check does not modify history or retry work. Keep the legacy receipt readers.
+
+### Provider roles and restart admission
+
+Machine-owned project settings select the tool profile. An isolated Claude lead used the scoped tool connection to launch a simulated researcher and received its final report once. The provider tests check all eight ordinary role profiles for Claude, Pi, Kimi and Antigravity. Writable workspaces, mismatched parents and unapproved special profiles are rejected. Role selection tests alone do not prove live behavior. A live Kimi and Antigravity loopback probe passed with permission requests bound to the original tool argument fingerprint.
+
+The hub checks the advertised restart protocol and the exact eligible session instance before stopping a native lead. It carries the protocol requirement into the saved launch attempt. An incompatible replacement cannot silently become a terminal launch.
+
+### Codex end-to-end check
+
+The installed Codex lead ran against the real isolated hub and machine. The [smoke test](../../../test-support/smoke/native-thread-live.js) uses one synthetic project and [scripted provider peers](../../../test-support/smoke/native-scripted-peer.js). The child and peer sessions exercise the normal machine, tool, queue and event paths without additional model accounts. Run it explicitly with `node test-support/smoke/native-thread-live.js --live --roundtrip --handoff`. This spends model turns.
+
+The lead confirmed the private context marker and first-page code, read authenticated history, accepted an in-command correction once despite a repeated HTTP request and posted a question to another thread. A sub-lead started a worker and relayed its random result. The real lead returned that exact value. The internal answer matched the provider event digest and stayed out of public chat as required by the existing visibility rules. The lead then asked the user a question. After machine restart the answer reached the same runner, a fresh random value appeared in public chat and archive confirmed exit. There was no lead terminal. The child models still need a separate live check.
+
+An initial scripted child launch reproduced a race. The sub-lead requested its worker before the hub had stored the sub-lead's instance. The hub rejected it with a caller-changed error. The machine now supplies a verified instance with the request, and the hub checks it after acquiring the thread lock. The [integration test](../../../viewer/test/app-native-pilot.test.js) requests a worker immediately. An overlapping request from a different launch cannot share the pending response.
+
+### Linux suite results
+
+The full run at `26d21216a` passed the browser tests (3,541 passed and 57 skipped), test support, sensitivity, Codex, installer and both protected helper suites. Its machine and viewer Node runs failed. After fixes the complete machine rerun had 1,893 passes and two skips. The complete viewer Node rerun had 3,337 passes. The latest focused checks included 66 machine tests, 28 viewer integration cases, two immediate-launch tests and 22 picker cases. These runs cover successive revisions. There is no single green full run on the final commit.
+
+The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison and planning recovery, a historical upgrade, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.

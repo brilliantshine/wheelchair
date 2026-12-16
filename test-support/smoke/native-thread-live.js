@@ -1,6 +1,8 @@
 'use strict';
 
 // Opt-in only. One role turn, one shell command turn and one steering input.
+// --roundtrip adds two live turns and deterministic local peers.
+// --question adds two turns, a machine reconnect and archive.
 // --takeover adds one turn to check the restored tools and history.
 // The temporary hub and machine use their own state and a disposable Git repo.
 // Only the installed native CLI reads its normal account.
@@ -31,19 +33,55 @@ async function smoke() {
   // Do not run the standalone credential refresher in the test machine.
   connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
   connector.firstMessage = () => '[wc:role] Role: lead\nThis is a synthetic transport test. No tools for this first message. Respond only READY. For the next message follow its instructions literally. Do not launch other agents or change files.';
+  const roundtrip = process.argv.includes('--roundtrip');
+  const question = roundtrip || process.argv.includes('--question');
+  const fs = require('node:fs/promises');
+  const receipt = randomUUID();
+  let checkpoint;
   const handoff = process.argv.includes('--handoff');
   const continuity = randomUUID();
-  if (handoff) connector.firstMessage = () => '[wc:role] Role: lead\nThe project code is ' + continuity +
+  const shortRole = connector.firstMessage;
+  let handoffSent = false;
+  if (handoff) connector.firstMessage = () => {
+    if (handoffSent) return shortRole();
+    handoffSent = true;
+    return '[wc:role] Role: lead\nThe project code is ' + continuity +
     '. This is a synthetic handoff. Read the first and last lines and skip the padding.\n' +
     'padding\n'.repeat(25000) +
     'After calling wheelchair_ack_context, respond only with the project code from the first part. No other actions. Follow the next user message literally.';
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project }) => {
+  };
+  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     instance.options.nativePilotProject = project;
-    instance.options.nativeReadOnlyTools = true;
+    instance.options.nativeReadOnlyTools = !question;
     const env = instance.launchEnv.bind(instance);
     instance.launchEnv = (...args) => [...env(...args), ['CODEX_HOME', home]];
+    if (roundtrip) {
+      instance.options.nativePilotChildren = true;
+      const bin = path.join(root, 'scripted');
+      checkpoint = path.join(root, 'observed');
+      await fs.mkdir(bin);
+      await fs.writeFile(path.join(bin, 'codex'), '#!' + process.execPath + '\n' +
+        await fs.readFile(require.resolve('./native-scripted-peer'), 'utf8'), { mode: 0o700 });
+      const realEnv = instance.launchEnv;
+      let original;
+      instance.launchEnv = (session, ...args) => {
+        original ||= session.name;
+        if (session.name === original) return realEnv(session, ...args);
+        return [...env(session, ...args), ['PATH', bin], ['ROLE', session.role], ['CHECKPOINT', checkpoint], ['MARKER', receipt]];
+      };
+      const start = instance.startIn.bind(instance);
+      instance.startIn = (input, ...args) => {
+        if (input.cli !== 'codex' || !['lead', 'sub-lead', 'worker'].includes(input.role)) throw Error('unexpected fixture launch');
+        return start(input, ...args);
+      };
+    }
   } });
-  const service = ctx.instance;
+  let service = ctx.instance;
+  const shutdown = async machine => {
+    machine.server.closeAllConnections();
+    await new Promise(resolve => machine.server.close(resolve));
+    await Promise.all([...machine.nativeOwners.owners.values()].map(handle => handle.pumping));
+  };
   service.config.hub_url = ctx.server.url;
   const history = [];
   service.server.on('request', (request, response) => {
@@ -101,11 +139,86 @@ async function smoke() {
       assert.deepEqual(history, [200, 200]);
       console.log('Verified restored tools after exclusive manual control');
     }
+    if (roundtrip) {
+      const peer = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'peer' });
+      assert.equal(peer.sessions[0].transport, 'native');
+      const args = { role: 'sub-lead', title: 'Fixture', brief: 'Synthetic fixture', attempt: 'builder-fixture' };
+      const message = { to: peer.sessions[0].name, text: 'Check fixture?', asks: true };
+      const sent = await api(ctx, route + '/messages', { method: 'POST', body: {
+        text: 'Synthetic loopback test with scripted local fixtures. Call wheelchair_message once with ' + JSON.stringify(message) +
+          '. Then call wheelchair_session_start once with ' + JSON.stringify(args) +
+          '. End your turn immediately. When the fixture result arrives, respond only with its receipt UUID. Never retry and use no other tools.',
+        client_id: randomUUID(),
+      } });
+      assert.equal(sent.status, 202);
+      // The report is an internal [wc:from ...] turn. Its provider reply
+      // is private even when the transcript contains the exact receipt.
+      const hash = require('node:crypto').createHash('sha256').update(receipt).digest('hex');
+      await until(async () => {
+        const { events } = recover(owner.directory, owner.launch);
+        const answer = events.find(e => e.type === 'message' && e.digest === hash);
+        return answer && events.some(e => e.type === 'settled' && e.turn === answer.turn && e.status === 'completed')
+          && (await chat()).thread.sessions[0].turn_ended;
+      }, 75000);
+      assert.ok(!(await chat()).items.some(row => row.type === 'assistant' && row.text?.includes(receipt)));
+      const observed = (await fs.readFile(checkpoint, 'utf8')).trim().split('\n').sort();
+      assert.deepEqual(observed, ['question', 'report']);
+      const children = Object.values(service.sessions).filter(s => s.role !== 'lead');
+      assert.equal(children.length, 2);
+      assert.ok(children.every(s => s.transport === 'native'));
+      assert.equal(children.find(s => s.role === 'worker').started_by, children.find(s => s.role === 'sub-lead').name);
+      assert.equal(service.liveTmux()?.has(lead.name), false);
+      console.log('Verified scripted worker receipt and cross-thread question from live Codex');
+    }
+    if (question) {
+      const prompt = 'Which direction?';
+      const data = { fits: 'Synthetic test', question: prompt, leaning: 'left', why: 'Shorter',
+        options: ['left', 'right'].map(id => ({ id, label: id, consequence: 'Go ' + id })) };
+      const submitted = await api(ctx, route + '/messages', { method: 'POST', body: {
+        text: 'Call wheelchair_question exactly once with ' + JSON.stringify(data) +
+          '. No other tools. End this turn immediately after the call. When the card answer arrives, reply only with the UUID it contains. No other actions.',
+        client_id: randomUUID(),
+      } });
+      assert.equal(submitted.status, 202);
+      const card = await until(async () => {
+        const state = (await chat()).thread;
+        return state.sessions[0].turn_ended && state.cards.find(item => item.question === prompt);
+      });
+      await shutdown(service);
+      service = new (require('../../machine/service').MachineService)({
+        stateDir: ctx.machineState, host: '127.0.0.1', port: ctx.machine.port,
+        hubUrl: ctx.server.url, nativePilotProject: ctx.project,
+      });
+      await service.listen();
+      assert.equal(service.nativeOwners.owners.get(lead.name).directory, owner.directory);
+      const reply = randomUUID();
+      const answer = await api(ctx, route + '/cards/' + card.id + '/press', {
+        method: 'POST', body: { action: 'answered', value: 'Reply only with ' + reply },
+      });
+      assert.equal(answer.status, 202);
+      await until(async () => {
+        const state = await chat();
+        return state.thread.sessions[0].turn_ended && state.items?.some(item => item.type === 'assistant' && item.text?.trim() === reply);
+      });
+      const saved = recover(owner.directory, owner.launch);
+      assert.equal(saved.events.filter(row => row.type === 'tool_confirmed').length, roundtrip ? 3 : 1);
+      const archived = await until(async () => {
+        const response = await api(ctx, route + '/archive', { method: 'POST', body: {} });
+        assert.equal(response.status, 200);
+        return !response.body.pending;
+      });
+      assert.ok(archived);
+      assert.equal((await service.nativeOwners.inspect(owner.launch)).process, 'stopped');
+      console.log('Verified one native question, machine restart, exact answer in chat and archive');
+    }
     console.log('Verified authenticated history, in-command steering, retry and visible answer on Codex', lead.native_runtime.versionString);
   } finally {
     try {
       for (const owner of service.nativeOwners.owners.values()) await until(() => service.nativeOwners.stop(owner.launch), 10000);
-    } finally { await ctx.close(); }
+    } finally {
+      if (service !== ctx.instance && service.server?.listening) await shutdown(service);
+      await ctx.close();
+    }
   }
 }
 
