@@ -627,3 +627,9 @@ The 92 focused machine and connector tests passed. Tests include edit rejection 
 ### Login terminal alongside a live agent
 
 `node test-support/smoke/native-thread-live.js --live --login-fixture --delay-steer` ran a live Codex lead with the machine's tmux calls routed to a private test server. A synthetic login terminal running cat echoed separate challenges before launch, during an active command, after machine restart and after agent archive. Its session, pane and process IDs stayed the same. The machine never enrolled it and no agent terminal appeared at the checkpoints. The correction saved in 39 ms and reached dispatch in 71 ms. Acceptance followed the one-second barrier by 3 ms. This tests terminal continuity without opening a real account sign-in.
+
+### Grouped sandbox checks
+
+The Linux sandbox also accepts an enrolled repository group. Each alias has its own shallow checkout, and each edit names a member and its expected commit. The worker reports the complete revision map. The isolated machine test read both pinned revisions despite uncommitted changes and rejected a second check after one checkout changed branches.
+
+With `WHEELCHAIR_TEST_BWRAP` set to the temporary Debian Bubblewrap executable, both remote-route fixtures passed through the local hub and a separate machine service. Scripted Claude processes coordinated an approved build, edited files and verified the result using real Git and Bubblewrap on one repository and on two. This exercises the remote protocol on one Linux host. It leaves physical network interruptions and a live Claude account unverified.

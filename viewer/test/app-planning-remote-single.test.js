@@ -127,9 +127,12 @@ test('a PLAN change after the approval card on a remote no-origin checkout refus
   assert.match(JSON.stringify(pressed.body), /changed after this approval/);
 });
 
-for (const [native, multi, stream] of [[false, false], [true, false], [true, true], [true, false, true], [true, true, true]]) test('a direct approval starts a guarded ' +
+const sandbox = process.platform === 'linux' && process.env.WHEELCHAIR_TEST_BWRAP;
+const variants = [[false, false], [true, false], [true, true], [true, false, true], [true, true, true]];
+if (sandbox) variants.push([true, false, true, true], [true, true, true, true]);
+for (const [native, multi, stream, isolated] of variants) test('a direct approval starts a guarded ' +
   (native ? 'native' : 'terminal') + ' build on the remote machine' + (multi ? ' across repositories' : '') +
-  (stream ? ' with a stream coordinator' : ''), { timeout: 60000 }, async t => {
+  (isolated ? ' with sandbox workers and verifiers' : stream ? ' with a stream coordinator' : ''), { timeout: 60000 }, async t => {
   const f = await fixture(t, native, multi, stream ? 'claude' : 'gpt');
   const revision = session => {
     const head = cwd => execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -138,6 +141,13 @@ for (const [native, multi, stream] of [[false, false], [true, false], [true, tru
   if (native) f.context.instance.options.nativePilotBuilds = true;
   await f.save(native ? 'ready-for-review' : 'approved');
   const markerPath = name => path.join(f.context.root, 'bin', name);
+  if (isolated) {
+    f.context.instance.options.nativePilotSandbox = sandbox;
+    await fs.writeFile(markerPath('sandbox'), '');
+    assert.equal((await api(f.context, '/settings/balancing', { method: 'PUT', body: { worker_order: ['claude'] } })).status, 200);
+    assert.equal((await api(f.context, '/settings/preferences', { method: 'PUT',
+      body: { provider_orders: { 'sub-lead': ['claude'], verifier: ['claude'] } } })).status, 200);
+  }
   const receiptFromTool = async name => {
     const end = Date.now() + 12000;
     while (Date.now() < end) {
@@ -239,6 +249,7 @@ for (const [native, multi, stream] of [[false, false], [true, false], [true, tru
   const children = Object.values(f.context.instance.sessions).filter(s => s.attempt_id === 'approved-worker');
   assert.equal(children.length, 1);
   const [child] = children;
+  if (isolated) assert.equal(child.cli, 'claude');
   assert.match(f.git('show', 'HEAD:docs/plans/no-origin/PLAN.md'), /status: implementing/);
   assert.equal(child.transport, 'native');
   assert.notEqual(child.worktree, session.worktree);
@@ -335,6 +346,7 @@ for (const [native, multi, stream] of [[false, false], [true, false], [true, tru
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   const v = verifier();
+  if (isolated) assert.equal(v.cli, 'claude');
   assert.equal(v.transport, 'native');
   assert.deepEqual(v.comparison_report.revision, revision(session));
   assert.deepEqual(revision(v), v.comparison_report.revision);

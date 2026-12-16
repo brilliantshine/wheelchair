@@ -252,11 +252,15 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       config.sandbox = 'read-only';
       config.check = await require('./check').prepare(session, service.options.nativePilotProject,
         service.options.nativePilotSandbox);
+      if (session.repos) {
+        config.buildRepos = Object.keys(session.repos);
+        first += '\n\nEach checkout is under its repository alias: ' + config.buildRepos.join(', ') + '.';
+      }
       if (agentTools === 'build-worker') {
-        session.native_edit_base = config.check.revision;
+        session.native_edit_base = structuredClone(config.check.revision);
         session.native_edit_project = service.options.nativePilotProject;
         first += '\n\nUse wheelchair_edit to commit one text file at a time. Supply the full content and the current base. '
-          + 'Your starting base is ' + config.check.revision + '. Each successful edit returns the new commit. '
+          + 'Your starting base is ' + JSON.stringify(config.check.revision) + '. Each successful edit returns the new commit. '
           + 'Only these edits persist. Use the latest commit for your next edit or report.';
       }
       first += '\n\nRun checks with wheelchair_check. Each command starts from a fresh isolated copy of the pinned commit. '
@@ -270,7 +274,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       if (agentTools === 'verifier') first += '\n\nReturn the complete verification report as your final answer for this pinned revision. Do not post a card.';
       else if (session.repos) {
         config.buildRepos = Object.keys(session.repos);
-        first += '\n\nUse wheelchair_git_commit with a repository alias and paths relative to that checkout. ' +
+        first += '\n\nUse ' + (config.check ? 'wheelchair_edit' : 'wheelchair_git_commit')
+          + ' with a repository alias and paths relative to that checkout. ' +
           'Submit wheelchair_build_result with every member HEAD in commits and the committed report as alias:path. ' +
           'Use wheelchair_result only if blocked.';
       } else first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';

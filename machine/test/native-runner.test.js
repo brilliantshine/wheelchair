@@ -1797,3 +1797,43 @@ test('native sandbox worker commits only clean named files before report accepta
   assert.equal(git('status', '--porcelain'), '');
   assert.equal(git('rev-parse', 'HEAD'), removed.commit);
 });
+
+test('isolated checks use only the exact enrolled revisions across repositories', async t => {
+  if (process.platform !== 'linux') return t.skip('Linux sandbox');
+  const binary = process.env.WHEELCHAIR_TEST_BWRAP || '/usr/bin/bwrap';
+  if (!process.env.WHEELCHAIR_TEST_BWRAP && !fs.existsSync(binary)) return t.skip('needs bwrap');
+  const { assigned, prepare, run } = require('../lib/native/check');
+  const root = makeTempSync('native-check-members-');
+  const cwd = path.join(root, 'checkout');
+  const group = { primary: 'main', repos: [] };
+  const buildRepos = ['main', 'other'];
+  const git = (cwd, ...args) => require('node:child_process').execFileSync('git',
+    ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { cwd, encoding: 'utf8' }).trim();
+  const revision = {}, repos = {};
+  for (const alias of buildRepos) {
+    const source = path.join(root, alias);
+    const worktree = path.join(cwd, alias);
+    fs.mkdirSync(source);
+    git(source, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(source, 'text'), alias);
+    git(source, 'add', 'text');
+    git(source, 'commit', '-qm', 'marker');
+    revision[alias] = git(source, 'rev-parse', 'HEAD');
+    git(source, 'worktree', 'add', '-q', '--detach', worktree, revision[alias]);
+    fs.writeFileSync(path.join(worktree, 'text'), 'dirty');
+    group.repos.push({ alias, path: source });
+    repos[alias] = { worktree, path: source };
+  }
+  const session = { role: 'verifier', multi_repo: group, created_worktree: true, worktree: cwd, repos,
+    comparison_report: { revision } };
+  const config = { role: 'verifier', sandbox: 'read-only', roleFile: 'prompt', buildBinding: 'bound', cwd,
+    agentTools: 'sandbox-verifier', buildRepos, check: await prepare(session, repos.main.path, binary) };
+  assert.ok(assigned(config));
+  assert.equal(assigned({ ...config, buildRepos: ['main', 'unknown'] }), false);
+  assert.equal(assigned({ ...config, buildRepos: ['main', 'main'] }), false);
+  assert.equal(assigned({ ...config, buildRepos: undefined }), false);
+  const read = () => run(config, 'cat main/text other/text && git -C other rev-parse HEAD', new AbortController().signal);
+  assert.deepEqual(JSON.parse(await read()), { revision, code: 0, output: 'mainother' + revision.other + '\n', truncated: false });
+  git(repos.other.worktree, 'switch', '-q', '-c', 'different');
+  await assert.rejects(read(), /checkout changed/);
+});

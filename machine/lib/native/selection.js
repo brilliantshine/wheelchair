@@ -26,12 +26,14 @@ function checkRestart(service, input) {
 }
 
 // Only the machine operator can enable execution for a stream or ACP worker or verifier.
-// A multi-repository checkout needs a separate pack for each pinned member.
+// The complete member list is checked below before a grouped launch.
 function canCheck(options, input) {
   const verifier = input.role === 'verifier' && !!input.comparison_report?.revision;
   const worker = input.role === 'worker' && options.nativePilotWorkerWrites === true
     && !!input.comparison_report?.task && !!input.comparison_report?.acceptance_id;
-  return (verifier || worker) && !input.multi_repo && !input.comparison_capture_grant
+  return (verifier || worker) && !input.comparison_capture_grant
+    && (!input.multi_repo || (options.nativePilotPlanning === true && Array.isArray(options.nativePilotMembers)
+      && require('node:util').isDeepStrictEqual(options.nativePilotMembers, input.multi_repo.repos)))
     && input.comparison_build?.mode === 'comparison'
     && require('./check').enabled(options.nativePilotSandbox);
 }
@@ -71,7 +73,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     const helper = child && ['mapper', 'designer', ...reporters].includes(role) && parent.role === 'lead'
       && session.worktree === parent.worktree && session.branch === parent.branch
       && session.started_by_instance && session.started_by_instance === parent.session_instance;
-    if ((!direct && !coordinator && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
+    if ((!direct && !coordinator && !isolated && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
         || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)

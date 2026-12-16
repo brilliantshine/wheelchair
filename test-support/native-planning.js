@@ -212,7 +212,8 @@ const client = require(entry.args[0]).connect(entry.args[1]);
 const names = client.tools.map(t => t.name);
 const coordinator = names.includes('wheelchair_worker_report');
 const author = !coordinator && names.includes('wheelchair_document');
-if (!coordinator && (!names.includes('wheelchair_snapshot') || names.some(name => ![
+const isolated = names.includes('wheelchair_check');
+if (!coordinator && !isolated && (!names.includes('wheelchair_snapshot') || names.some(name => ![
   ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result'] : []),
   'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_context','wheelchair_ack_context'
 ].includes(name)))) process.exit(2);
@@ -222,6 +223,30 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
   const row = JSON.parse(line);
   if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
   send(row);
+  if (isolated) {
+    if (names.includes('wheelchair_git_commit') || names.includes('wheelchair_worker_start')) process.exit(18);
+    const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
+    const first = await call('check', { command: 'if test -d main; then test -f main/README && test -f other/README; else test -f README; fi' });
+    if (first.code) process.exit(19);
+    const multi = typeof first.revision === 'object';
+    if (names.includes('wheelchair_edit')) {
+      const saved = await call('edit', { ...(multi && { repo: 'main' }), action: 'write', file: 'task-report.md',
+        content: '# Synthetic report', message: 'Task report', base: multi ? first.revision.main : first.revision });
+      const verified = await call('check', { command: multi ? 'cat main/task-report.md' : 'cat task-report.md' });
+      if (verified.code || verified.output !== '# Synthetic report'
+          || (multi ? verified.revision.main : verified.revision) !== saved.commit) process.exit(20);
+      const accepted = await call('build_result', { task: 'T1', summary: 'Done',
+        ...(multi ? { commits: verified.revision, report: 'main:task-report.md' } : { commit: saved.commit, report: 'task-report.md' }) });
+      require('node:fs').writeFileSync(${JSON.stringify(require('node:path').join(bin, 'worker-result'))}, JSON.stringify(accepted));
+      return send({ type: 'result', subtype: 'success', result: 'Done' });
+    }
+    if (names.length !== 3) process.exit(21);
+    const checked = await call('check', { command: multi ? 'cat main/task-report.md' : 'cat task-report.md' });
+    if (checked.code || checked.output !== '# Synthetic report') process.exit(22);
+    const result = 'Verified pinned fixture';
+    send({ type: 'assistant', message: { content: [{ type: 'text', text: result }] } });
+    return send({ type: 'result', subtype: 'success', result });
+  }
   if (!coordinator && !names.includes('wheelchair_planning_result')) {
     if (!author && names.includes('wheelchair_session_list')) process.exit(12);
     const root = await read('.');
@@ -259,7 +284,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
     const saved = await call('document', { file, base, message: 'Begin task', content: content.replace('status: approved', 'status: implementing') });
     fs.writeFileSync(marker('implementation'), JSON.stringify(saved));
     await call('build_progress', { tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
-    const { session: { name } } = await call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
+    const provider = fs.existsSync(marker('sandbox')) ? 'claude' : 'gpt';
+    const { session: { name } } = await call('worker_start', { task: 'T1', attempt: 'approved-worker', provider,
       title: 'Task', brief: 'Do T1' });
     await wait('merge-now');
     const report = await call('worker_report', { name, page: 0 });
@@ -272,7 +298,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
     }
     await wait('verify-now');
     const { round_id } = await call('verification_open', { attempt: 'pinned-round', pass: 1, slots: 1 });
-    await call('verifier_start', { attempt: 'approved-verifier', provider: 'gpt',
+    await call('verifier_start', { attempt: 'approved-verifier', provider,
       slot: 1, round: round_id, title: 'Verify', brief: 'Check the pinned fixture' });
     return end();
   }

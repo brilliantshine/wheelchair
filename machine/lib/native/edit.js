@@ -24,20 +24,33 @@ async function edit(service, worker, input, run, identity) {
   validate(input);
   const { base, file, content, message, action } = input;
   const { options, nativeOwners } = service;
-  const cwd = worker.worktree;
+  const { repo } = input;
+  const multi = !!worker.multi_repo;
+  requireEdit(multi ? require('../multi-repo').validAlias(repo) && repo.toLowerCase() !== '.git'
+    && Object.hasOwn(worker.repos || {}, repo) && Object.hasOwn(worker.native_edit_base || {}, repo)
+    : !worker.repos && repo === undefined);
+  const cwd = multi ? worker.repos[repo].worktree : worker.worktree;
+  const initial = multi ? worker.native_edit_base[repo] : worker.native_edit_base;
   const parent = service.sessions[worker.started_by];
   const owner = nativeOwners.owners.get(worker.name);
+  requireEdit(owner?.workerCheckout);
+  const root = multi ? path.join(owner.workerCheckout, repo) : owner.workerCheckout;
   const authorize = async () => {
     requireEdit(options.nativePilotBuilds === true && options.nativePilotWorkerWrites === true
       && options.nativePilotChildren === true && !options.nativeReadOnlyTools
       && require('./check').enabled(options.nativePilotSandbox)
       && options.nativePilotProviders?.includes(worker.cli) && options.nativePilotProject === worker.native_edit_project
       && worker.native_edit_base && worker.role === 'worker' && worker.codex_mode === 'sandboxed'
-      && worker.created_worktree && !worker.worktree_removed && !worker.repos && !worker.multi_repo
+      && worker.created_worktree && !worker.worktree_removed
       && worker.comparison_build?.mode === 'comparison' && worker.comparison_report?.acceptance_id
       && parent?.role === 'sub-lead' && parent.session_instance === worker.started_by_instance
-      && parent.thread_id === worker.thread_id && parent.worktree !== cwd
-      && owner?.workerCheckout === await fs.realpath(cwd)
+      && parent.thread_id === worker.thread_id && parent.worktree !== worker.worktree
+      && owner.workerCheckout === await fs.realpath(worker.worktree) && await fs.realpath(cwd) === root
+      && (!multi || (options.nativePilotPlanning === true
+        && require('node:util').isDeepStrictEqual(options.nativePilotMembers, worker.multi_repo.repos)
+        && require('node:util').isDeepStrictEqual(parent.multi_repo, worker.multi_repo)
+        && worker.multi_repo.repos.some(m => m.alias === repo && m.path === worker.repos[repo].path)
+        && worker.repos[repo].branch === worker.branch))
       && await alive(service, parent) && await alive(service, worker) && !service.archiveFenced(worker.thread_id));
     const reports = (await service.comparison.journal.status()).reports;
     requireEdit(!reports.some(r => r.kind === 'worker' && r.scope?.reporter_instance === worker.session_instance));
@@ -49,14 +62,13 @@ async function edit(service, worker, input, run, identity) {
   };
   const clean = async () => {
     await authorize();
-    requireEdit(await git('rev-parse', '--show-toplevel') === owner.workerCheckout
+    requireEdit(await git('rev-parse', '--show-toplevel') === root
       && await git('branch', '--show-current') === worker.branch
       && await git('rev-parse', 'HEAD') === base && !await git('status', '--porcelain')
       && !await git('status', '--porcelain', '--ignored', '--', file));
-    await git('merge-base', '--is-ancestor', worker.native_edit_base, base);
+    await git('merge-base', '--is-ancestor', initial, base);
   };
   await clean();
-  const root = owner.workerCheckout;
   const dest = path.join(root, file);
   let dir = root;
   for (const part of file.split('/').slice(0, -1)) {
