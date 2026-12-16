@@ -8199,6 +8199,11 @@ class MachineService {
         if (pathBits[3] === 'submit') return send(response, 200, await this.managedSubmit(name, input));
         if (pathBits[3] === 'recover') return send(response, 200, await this.managedRecover(name, input));
       }
+      if (pathBits[0] === 'v1' && pathBits[1] === 'native-helper-reviews' && pathBits.length === 3 && request.method === 'GET') {
+        await this.authorize(request, 'hub');
+        const thread = threadName(decodeURIComponent(pathBits[2]));
+        return send(response, 200, { pending: await this.nativeOwners.helperReviews(thread) });
+      }
       if (pathBits[0] === 'v1' && pathBits[1] === 'lead-input' && pathBits[2]) {
         await this.authorize(request, 'hub');
         const name = decodeURIComponent(pathBits[2]);

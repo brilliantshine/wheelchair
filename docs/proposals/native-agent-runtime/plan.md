@@ -454,4 +454,17 @@ The inventory now also counts offline hook files, staged clears, undelivered car
 
 One pass over 27 synthetic 256 KiB events and one new arrival read 459 payloads in 240 ms before the change and 56 in 47 ms after it. This test isolates local scheduling and file reads, with no network or model latency. The two workers now share a per-pass index of session, thread and preparation state. The dispatcher reads the original file again and refuses to send under a different thread's reservation. The test checks order and read counts. Elapsed time varies with the machine.
 
+### Live role tool checks
+
+Set `WHEELCHAIR_TEST_ROLE` to `worker`, `assistant` or `project-lead` with the provider smoke script. Each invocation sends one synthetic prompt per CLI and verifies an authenticated request to an isolated loopback receiver. Only a correctly formed request receives a fresh reply code. A passing turn returns the code and exactly one acceptance receipt. The receiver has no connection to installed threads.
+
+| CLI | Worker result | Assistant consultation | Project reply |
+|---|---:|---:|---:|
+| Codex 0.178.0 | 7.3 s | 5.7 s | 5.1 s |
+| Pi 1.10.0 | 4.6 s | 5.0 s | 3.9 s |
+| Kimi 2.10.1 | 8.9 s | 8.4 s | 8.8 s |
+| Antigravity 1.5.32 | 11.9 s | 7.6 s | 9.2 s |
+
+Times include provider settlement and represent one sample per cell. The probes exposed a separate hub gap. ACP helpers could wait for approval while the app checked only the lead. A scripted Kimi researcher now requests a decision through the real machine and hub. The browser shows the helper and tool. The integration test declines the request and verifies rejection for the wrong session, wrong key and repeated decision. The live probes do not cover an entire delegated build.
+
 The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison recovery and multi-repository planning, a historical upgrade, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.

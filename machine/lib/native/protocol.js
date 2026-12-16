@@ -37,7 +37,7 @@ class Runtime {
     if (op === 'inspect') return this.inspect();
     if (op === 'turn') return this.turns.get(turn) || null;
     if (op === 'receipt') return journal.receipts.get(id) || null;
-    if (op === 'replay') return journal.replay(input.after);
+    if (op === 'replay') return { ...journal.replay(input.after), reviewPending: this.permissions.size > 0 };
     if (op === 'ack') return journal.acknowledge(input.seq);
     if (!this.adapter.capabilities.includes(op)) throw Error('unsupported operation');
     if (!validId(id)) throw Error('invalid submit ID');

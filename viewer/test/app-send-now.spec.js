@@ -619,3 +619,29 @@ for (const authentication of [false, true]) test('a native ' + (authentication ?
   await expect.poll(() => machine.raw_submits?.length).toBe(1);
   expectEnrolledSubmits(made.sessions[0], ['retained'], ['ordinary']);
 });
+
+test('a helper tool decision shows the helper and binds the click to that session', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  const helper = 'wc-' + made.id + '-researcher-1';
+  await ctx.patch(made.id, thread => {
+    Object.assign(thread.sessions[0], { transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] } });
+    thread.sessions.push({ name: helper, role: 'researcher', cli: 'kimi', live: true, turn_ended: false, status: 'ready', ready: true,
+      transport: 'native', native_runtime: { version: 1, capabilities: ['answer'], versionString: '2.10.1' }, queue: [] });
+  });
+  let answered;
+  await page.route('**/native-review', route => {
+    if (route.request().method() === 'POST') {
+      answered = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: { outcome: 'uncertain' } });
+    }
+    return route.fulfill({ json: { work: answered ? 'idle' : 'blocked', latest: 8,
+      review: answered ? null : { helper, kind: 'tool', key: 'helper-key', command: 'Wheelchair tool wheelchair_read_context()', cwd: '/scratch' } } });
+  });
+  await page.reload();
+  await expect(page.locator('#native-work')).toContainText(helper);
+  await expect(page.locator('#native-review-title')).toHaveText('Allow this Wheelchair tool once?');
+  await expect(page.locator('#native-command')).toContainText('wheelchair_read_context()');
+  await page.locator('#native-deny').click();
+  await expect.poll(() => answered).toEqual({ key: 'helper-key', decision: 'deny', helper });
+  await expect(page.locator('#native-review')).toBeHidden();
+});

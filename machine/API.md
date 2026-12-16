@@ -448,3 +448,5 @@ For an isolated machine service, pass `--nativePilotProject /absolute/scratch/ch
 To stop selecting new native launches, remove the pilot options on the next machine restart. Existing owners retain their transport. Inspect outstanding receipts before retiring sessions. Account login is independent of these options.
 
 `node machine/native-inventory.js --registry` reads the local registry, process evidence, retained attempts and queue files. Exit 2 means the inventory is incomplete or work remains. An empty terminal list alone cannot clear delivery. The counts can overlap because a pending receipt may have its completion waiting in the event queue. This check never publishes, removes or retries an event.
+
+The hub can query `GET /v1/native-helper-reviews/:thread` with machine authentication. It lists outstanding one-time requests for verified native helpers on that thread. The hub matches the name, account, launch instance, generation and active turn before displaying a request. An approval still goes to the individual session with its permission ID. The scheduled event poll supplies a hint to skip idle runners. That hint never authorizes a decision.

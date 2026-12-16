@@ -32,7 +32,7 @@ module.exports = function acp(config, cli, versionString) {
     },
     review(permission) {
       const entry = approvals.get(permission);
-      return entry && { command: 'Wheelchair tool ' + entry.name + '()', cwd: config.cwd };
+      return entry && { kind: 'tool', command: 'Wheelchair tool ' + entry.name + '()', cwd: config.cwd };
     },
     encode({ op, id, text, permission, decision, turn }) {
       if (op === 'answer') {

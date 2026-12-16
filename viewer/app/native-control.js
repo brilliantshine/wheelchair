@@ -54,35 +54,54 @@ function schedule(hub, threadId, id) {
 
 // Command details stay on the runner. Fetch only for the browser viewing the
 // active thread. Never persist a reusable permission or trust client-supplied text.
-function reviewTarget(hub, thread) {
+function reviewable(session) {
+  return session?.live && !session.finished && session.transport === 'native' && session.native_runtime?.version === 1
+    && session.native_runtime.capabilities?.includes('answer') && session.turn_ended === false
+    && !session._native_stop && !session.switching && !session.restart_hold && !session.recovery
+    && session.active_completion_hold?.turn_id
+    && session.active_completion_hold.session_instance === session.session_instance
+    && session.active_completion_hold.pane_generation === session.pane_generation;
+}
+
+function reviewTarget(hub, thread, helper) {
   const lead = currentLiveLead(thread);
-  const hold = lead?.active_completion_hold;
+  const session = helper ? thread.sessions.find(s => s.name === helper && s.role !== 'lead') : lead;
   require('./handoff').refuseFrozen(hub, thread);
-  if (!lead?.live || lead.transport !== 'native' || lead.native_runtime?.version !== 1
-      || !lead.native_runtime.capabilities?.includes('answer') || !hold?.turn_id
-      || hold.session_instance !== lead.session_instance || hold.pane_generation !== lead.pane_generation
-      || lead.turn_ended !== false || lead._native_stop || lead.switching || lead.restart_hold || lead.recovery
-      || thread.archived || thread._archive_input_hold || require('./live-restart').isSendNowBlocked(thread, lead)) {
+  if (!lead || !reviewable(session) || thread.archived || thread._archive_input_hold
+      || require('./live-restart').isSendNowBlocked(thread, lead)) {
     throw appError(409, 'No active native turn to review');
   }
-  return { machine: thread.machine, name: lead.name, account: lead.account, turn: hold.turn_id,
-    session_instance: lead.session_instance, pane_generation: lead.pane_generation };
+  return { machine: thread.machine, name: session.name, account: session.account, turn: session.active_completion_hold.turn_id,
+    session_instance: session.session_instance, pane_generation: session.pane_generation };
 }
 
 async function review(hub, id, input = null) {
   const thread = await hub.thread(id);
   const lead = currentLiveLead(thread);
-  if (!input && lead?.live && lead.transport === 'native' && lead.native_runtime?.version === 1
-      && !lead.active_completion_hold && !thread.archived && !thread._archive_input_hold) {
+  let helper, pending;
+  if (!thread.archived && !thread._archive_input_hold && lead && (!input || input.helper)) {
+    const eligible = thread.sessions.filter(s => s.role !== 'lead' && reviewable(s) && (!input || s.name === input.helper));
+    if (eligible.length) {
+      const result = await hub.call(thread.machine, '/v1/native-helper-reviews/' + encodeURIComponent(id), 'GET', undefined, 3000);
+      pending = result?.pending?.find(r => r.review && eligible.some(s => s.name === r.name
+        && s.session_instance === r.session_instance && s.pane_generation === r.pane_generation
+        && s.account === r.account && s.active_completion_hold.turn_id === r.turn));
+      helper = pending?.name;
+    }
+  }
+  if (input?.helper && !helper) throw appError(409, 'This helper request is no longer available');
+  if (!input && !helper && lead?.live && lead.transport === 'native' && lead.native_runtime?.version === 1
+      && (!lead.active_completion_hold || !lead.native_runtime.capabilities?.includes('answer'))
+      && !thread.archived && !thread._archive_input_hold) {
     const state = await hub.call(thread.machine, '/v1/lead-input/' + encodeURIComponent(lead.name) + '/review', 'GET', undefined, 3000);
     if (!state || ['account', 'session_instance', 'pane_generation'].some(k => state[k] !== lead[k])) {
       throw appError(409, 'The native session changed');
     }
     return { work: state.work, commands: state.commands, latest: state.latest, review: null };
   }
-  const target = reviewTarget(hub, thread);
+  const target = reviewTarget(hub, thread, helper);
   const path = '/v1/lead-input/' + encodeURIComponent(target.name);
-  const state = await hub.call(target.machine, path + '/review', 'GET', undefined, 3000);
+  const state = pending || await hub.call(target.machine, path + '/review', 'GET', undefined, 3000);
   if (!state || ['account', 'session_instance', 'pane_generation', 'turn'].some(k => state[k] !== target[k])) {
     throw appError(409, 'The native turn changed');
   }
@@ -90,11 +109,12 @@ async function review(hub, id, input = null) {
   const key = request && createHash('sha256').update(JSON.stringify([target, request])).digest('hex');
   if (!input) {
     return { work: state.work, commands: state.commands, latest: state.latest, review: request
-      ? { key, command: request.command, cwd: request.cwd } : null };
+      ? { key, command: request.command, cwd: request.cwd, ...(helper && { helper }),
+          ...(request.kind === 'tool' && { kind: 'tool' }) } : null };
   }
   if (!key || input.key !== key || !['allow', 'deny'].includes(input.decision)) throw appError(409, 'This request is no longer available');
   await hub.withThread(id, async () => {
-    const current = reviewTarget(hub, await hub.thread(id));
+    const current = reviewTarget(hub, await hub.thread(id), helper);
     if (Object.keys(target).some(k => current[k] !== target[k])) throw appError(409, 'The native turn changed');
   });
   const { machine, name, ...scope } = target;

@@ -116,3 +116,74 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     assert.equal(await fs.readFile(path.join(ctx.root, 'reports'), 'utf8'), 'received');
   }
 });
+
+test('a Kimi researcher can request a one-time decision while its native lead is idle', { timeout: 35000 }, async t => {
+  const connector = require('../../connectors').machine('kimi');
+  t.mock.method(connector, 'loginStatus', () => ({ logged_in: true, authenticated: true }));
+  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
+    Object.assign(instance.options, { nativePilotProject: project, nativePilotChildren: true, nativePilotProviders: ['kimi'] });
+    require('../../test-support/native-planning')(t, path.join(root, 'bin'));
+    await fs.writeFile(path.join(root, 'bin', 'kimi'), `#!${process.execPath}
+if (process.argv[2] === '--version') { console.log('2.10.1'); process.exit(0); }
+if (process.argv[2] !== 'acp') process.exit(1);
+const send = packet => console.log(JSON.stringify(packet));
+const sessionId = 'fixture';
+const update = data => send({ method: 'session/update', params: { sessionId, update: data } });
+let prompt;
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { method, id, result } = JSON.parse(line);
+  if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
+  if (method === 'session/new') return send({ id, result: { sessionId, models: {
+    availableModels: ['kimi-code/kimi-for-coding', 'kimi-code/k3', 'kimi-code/k3.1-pro'].map(modelId => ({ modelId })),
+  } } });
+  if (method === 'session/set_model') return send({ id, result: {} });
+  if (method === 'session/prompt') {
+    prompt = id;
+    const toolCall = { toolCallId: 'read', title: 'mcp__wheelchair__wheelchair_read_context' };
+    update({ sessionUpdate: 'tool_call', ...toolCall });
+    send({ id: 'decision', method: 'session/request_permission', params: { sessionId, toolCall,
+      options: [{ kind: 'allow_once', optionId: 'one' }] } });
+  }
+  if (id === 'decision') {
+    require('node:fs').writeFileSync(${JSON.stringify(path.join(root, 'decision'))}, result.outcome.outcome);
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'read' });
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done' } });
+    send({ id: prompt, result: { stopReason: 'end_turn' } });
+  }
+});`, { mode: 0o755 });
+    await instance.checkVersion('kimi');
+  } });
+  const { instance } = ctx;
+  t.after(async () => {
+    try {
+      for (const owner of instance.nativeOwners.owners.values()) await until(() => instance.nativeOwners.stop(owner.launch));
+    } finally { await ctx.close(); }
+  });
+  instance.config.hub_url = ctx.server.url;
+  assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT', body: {
+    provider_orders: { researcher: ['kimi'] },
+  } })).status, 200);
+  const made = await thread(ctx, { project: ctx.project, cli: 'codex' });
+  const lead = made.sessions[0];
+  const route = '/threads/' + made.id;
+  await until(async () => (await api(ctx, route + '/chat')).body.thread.sessions[0].turn_ended);
+  const started = await fetch('http://127.0.0.1:' + ctx.machine.port + '/v1/agent/session', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': instance.sessions[lead.name].token },
+    body: JSON.stringify({ action: 'start', role: 'researcher', title: 'Probe', brief: 'Fixture', attempt_id: 'review-check' }),
+  });
+  const value = await started.json();
+  assert.equal(started.status, 200, JSON.stringify(value).slice(0, 200));
+  const helper = value.session;
+  assert.equal(helper.cli, 'kimi');
+  const review = body => api(ctx, route + '/native-review', body ? { method: 'POST', body } : {});
+  const prompt = await until(async () => (await review()).body.review);
+  assert.equal(prompt.helper, helper.name);
+  assert.equal(prompt.kind, 'tool');
+  assert.equal(prompt.command, 'Wheelchair tool wheelchair_read_context()');
+  const deny = { helper: helper.name, key: prompt.key, decision: 'deny' };
+  assert.equal((await review({ ...deny, helper: lead.name })).status, 409);
+  assert.equal((await review({ ...deny, key: 'old' })).status, 409);
+  assert.equal((await review(deny)).status, 202);
+  assert.equal(await until(() => fs.readFile(path.join(ctx.root, 'decision'), 'utf8').catch(() => '')), 'cancelled');
+  assert.equal((await review(deny)).status, 409);
+});

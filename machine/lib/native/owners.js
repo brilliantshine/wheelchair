@@ -206,7 +206,9 @@ class NativeOwners {
     if (!Number.isSafeInteger(seq) || seq < 0) throw Error('invalid native cursor');
     let events, live = true;
     try {
-      ({ events } = await runner.call(handle, { op: 'replay', after: seq }));
+      const batch = await runner.call(handle, { op: 'replay', after: seq });
+      events = batch.events;
+      handle.reviewPending = batch.reviewPending;
       handle.seen = Date.now();
     }
     catch {
@@ -237,6 +239,24 @@ class NativeOwners {
     }
     if (handle.stopped && !live && events.length < 64) handle.drained = true;
     return seq;
+  }
+
+  // Poll the thread once, independent of the number of helpers. Use the
+  // replay hint only to skip idle sockets. The runner owns the decision.
+  async helperReviews(thread) {
+    const pending = [];
+    for (const owner of this.owners.values()) {
+      if (owner.thread !== thread || owner.stopped || owner.reviewPending === false) continue;
+      const session = this.service.sessions[owner.launch.name];
+      if (!this.matches(owner, session) || session.role === 'lead' || session.status !== 'ready'
+          || !session.native_runtime?.capabilities?.includes('answer')) continue;
+      pending.push(this.command(owner.launch, { op: 'review' }).then(state => {
+        if (!state?.review || this.service.sessions[session.name] !== session || owner.stopped) return null;
+        return { ...state, name: session.name, account: owner.account,
+          session_instance: owner.launch.instance, pane_generation: owner.launch.generation };
+      }, () => null));
+    }
+    return (await Promise.all(pending)).filter(Boolean);
   }
 
   async stop(launch) {

@@ -6528,13 +6528,15 @@
     } catch { /* keep the last package data; the next poll retries */ }
   }
   let pollInFlight = null;
-  let reviewing = false, deciding = false, reviewKey = null;
+  let reviewing = false, deciding = false, reviewKey = null, reviewHelper = null;
   function reviewingLead() {
     return data && !thread().archived && leads().find(s => s.live && s.transport === 'native'
-      && s.native_runtime?.capabilities?.includes('answer') && !s.native_turn?.stopping);
+      && (s.native_runtime?.capabilities?.includes('answer') || thread().sessions.some(child => child.live && !child.finished && child.turn_ended === false
+        && child.role !== 'lead' && child.transport === 'native' && child.native_runtime?.capabilities?.includes('answer')))
+      && !s.native_turn?.stopping);
   }
   function clearReview() {
-    reviewKey = null;
+    reviewKey = reviewHelper = null;
     $('native-command').textContent = '';
     $('native-review').hidden = true;
   }
@@ -6556,11 +6558,16 @@
       const labels = { manual: 'Manual control · messages queued', manual_ended: 'Waiting for local return · messages queued',
         pausing: 'Pausing for manual control', starting: 'Connecting', settled: 'Idle', idle: 'Idle' };
       const label = labels[work] || (review ? 'Waiting for your decision' : work === 'blocked' ? 'Waiting for command confirmation' : commands ? 'Running a command' : 'Working');
-      $('native-work').textContent = [lead.cli, lead.native_runtime.versionString, label, 'Event ' + latest].filter(Boolean).join(' · ');
+      const agent = review?.helper ? thread().sessions.find(s => s.name === review.helper && s.live && s.role !== 'lead') : lead;
+      if (!agent) return clearReview();
+      $('native-work').textContent = [review?.helper, agent.cli, agent.native_runtime?.versionString, label, 'Event ' + latest].filter(Boolean).join(' · ');
       if (!review) return clearReview();
       if (review.key !== reviewKey) {
         reviewKey = review.key;
-        $('native-command').textContent = 'Directory: ' + review.cwd + '\nCommand: ' + review.command;
+        reviewHelper = review.helper || null;
+        const tool = review.kind === 'tool';
+        $('native-review-title').textContent = tool ? 'Allow this Wheelchair tool once?' : 'Allow this command outside the read-only sandbox?';
+        $('native-command').textContent = 'Directory: ' + review.cwd + (tool ? '\nTool: ' : '\nCommand: ') + review.command;
         $('native-review').hidden = false;
         $('native-deny').disabled = $('native-allow').disabled = false;
       }
@@ -6576,7 +6583,7 @@
       if (!reviewKey || deciding || !reviewingLead()) return;
       deciding = true;
       $('native-deny').disabled = $('native-allow').disabled = true;
-      try { await post(T + '/native-review', { key: reviewKey, decision }); }
+      try { await post(T + '/native-review', { key: reviewKey, decision, ...(reviewHelper && { helper: reviewHelper }) }); }
       catch (error) { showError(error.message); }
       finally { clearReview(); deciding = false; void poll(true); }
     });
