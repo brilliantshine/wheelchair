@@ -127,9 +127,10 @@ test('a PLAN change after the approval card on a remote no-origin checkout refus
   assert.match(JSON.stringify(pressed.body), /changed after this approval/);
 });
 
-for (const [native, multi] of [[false, false], [true, false], [true, true]]) test('a direct approval starts a guarded ' +
-  (native ? 'native' : 'terminal') + ' build on the remote machine' + (multi ? ' across repositories' : ''), { timeout: 60000 }, async t => {
-  const f = await fixture(t, native, multi);
+for (const [native, multi, stream] of [[false, false], [true, false], [true, true], [true, false, true], [true, true, true]]) test('a direct approval starts a guarded ' +
+  (native ? 'native' : 'terminal') + ' build on the remote machine' + (multi ? ' across repositories' : '') +
+  (stream ? ' with a stream coordinator' : ''), { timeout: 60000 }, async t => {
+  const f = await fixture(t, native, multi, stream ? 'claude' : 'gpt');
   const revision = session => {
     const head = cwd => execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     return multi ? Object.fromEntries(['main', 'other'].map(alias => [alias, head(path.join(session.worktree, alias))])) : head(session.worktree);
@@ -194,6 +195,7 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
   const stored = JSON.parse(await fs.readFile(path.join(f.context.state, 'threads', `${f.id}.json`), 'utf8'));
   const binding = { run_id: stored.local_run_id, approval_id: card, mode: 'comparison' };
   const session = f.context.instance.sessions[builder.name];
+  if (stream) assert.equal(session.cli, 'claude');
   if (native) {
     assert.equal(session.transport, 'native', JSON.stringify([session.role, session.cli, session.started_by, !!session.started_by_instance, session.worktree === f.worktree]));
     const { alive } = require('../../machine/lib/native/build');

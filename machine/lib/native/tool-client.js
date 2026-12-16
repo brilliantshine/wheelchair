@@ -7,7 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { available, toolTimeout } = require('./tools');
 function connect(file) {
   const handle = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const tools = available(handle.mode);
+  const tools = available(handle.mode, handle.buildRepos);
   async function execute(name, args, id = randomUUID()) {
     if (!tools.some(t => t.name === name)) throw Error('unavailable');
     const result = await require('./runner').call(handle, { op: 'agent', id, name, args }, toolTimeout(name));

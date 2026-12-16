@@ -208,15 +208,45 @@ const session_id = value('--session-id');
 const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const client = require(entry.args[0]).connect(entry.args[1]);
 const names = client.tools.map(t => t.name);
-if (!names.includes('wheelchair_snapshot') || names.some(name => ![
+const coordinator = names.includes('wheelchair_worker_report');
+if (!coordinator && (!names.includes('wheelchair_snapshot') || names.some(name => ![
   'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_context','wheelchair_ack_context'
-].includes(name))) process.exit(2);
+].includes(name)))) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
 const read = async file => JSON.parse((await client.execute('wheelchair_snapshot', { file, page: 0 })).content[0].text);
 require('node:readline').createInterface({input:process.stdin}).on('line', async line => {
   const row = JSON.parse(line);
   if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
   send(row);
+  if (coordinator) {
+    const fs = require('node:fs');
+    const marker = name => require('node:path').join(${JSON.stringify(bin)}, name);
+    const wait = async name => { while (!fs.existsSync(marker(name))) await new Promise(resolve => setTimeout(resolve, 30)); };
+    const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
+    const end = () => send({ type: 'result', subtype: 'success', result: 'done' });
+    if (JSON.stringify(row).includes('Verified pinned fixture')) fs.appendFileSync(marker('verified'), '1');
+    if (!JSON.stringify(row).includes('wheelchair_build_progress')) return end();
+    const file = 'docs/plans/no-origin/PLAN.md';
+    const { base, content } = await call('read_document', { file });
+    await call('document', { file, base, message: 'Begin task', content: content.replace('status: approved', 'status: implementing') });
+    await call('build_progress', { tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
+    const { session: { name } } = await call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
+      title: 'Task', brief: 'Do T1' });
+    await wait('merge-now');
+    const report = await call('worker_report', { name, page: 0 });
+    if (report.content !== '# Synthetic report') process.exit(8);
+    const merge = report.repo ? { name, repo: report.repo, commit: report.revision[report.repo] } : { name, commit: report.revision };
+    fs.writeFileSync(marker('worker_merge'), JSON.stringify(await call('worker_merge', merge)));
+    if (!report.repo) {
+      await wait('cleanup-now');
+      fs.writeFileSync(marker('worker_cleanup'), JSON.stringify(await call('worker_cleanup', { name })));
+    }
+    await wait('verify-now');
+    const { round_id } = await call('verification_open', { attempt: 'pinned-round', pass: 1, slots: 1 });
+    await call('verifier_start', { attempt: 'approved-verifier', provider: 'gpt',
+      slot: 1, round: round_id, title: 'Verify', brief: 'Check the pinned fixture' });
+    return end();
+  }
   const resume = ${JSON.stringify(require('node:path').join(bin, 'draft-admitted'))};
   while (!require('node:fs').existsSync(resume)) await new Promise(resolve => setTimeout(resolve, 50));
   const root = await read('.');

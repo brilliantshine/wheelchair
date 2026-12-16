@@ -136,7 +136,7 @@ function serve({ handle, config }) {
   if (require('./tools').streamProfile(config) && !factory.pilotLead) {
     const file = path.join(path.dirname(handle.socket), 'tools.json');
     fs.writeFileSync(file, JSON.stringify({ launch: handle.launch, socket: handle.socket,
-      mode: config.agentTools, key: toolKey }), { mode: 0o600, flag: 'wx' });
+      mode: config.agentTools, buildRepos: config.buildRepos, key: toolKey }), { mode: 0o600, flag: 'wx' });
     config.toolFile = file;
     config.env.WHEELCHAIR_TOOL_FILE = file;
   }

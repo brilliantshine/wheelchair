@@ -206,6 +206,23 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
     }
     assert.throws(() => adapter.native({ ...config, role: 'worker', agentTools: 'lead' }));
     assert.throws(() => adapter.native({ ...config, role: 'lead', agentTools: 'assistant' }));
+    const builder = { ...config, role: 'sub-lead', agentTools: 'build-integrator-docs',
+      documentBinding: 'plan', buildBinding: 'approval', buildRepos: ['main', 'other'] };
+    assert.ok(adapter.native(builder));
+    for (const change of [{ role: 'worker' }, { buildBinding: null }, { documentBinding: null },
+      { buildRepos: ['../outside'] }, { sandbox: 'workspace-write' }])
+      assert.throws(() => adapter.native({ ...builder, ...change }));
+    const buildOptions = { ...options, nativePilotBuilds: true, nativePilotWorkerWrites: true,
+      nativePilotBuildMerges: true, nativePilotDocuments: 'plan' };
+    const parent = { ...service.sessions.parent, role: 'lead', session_instance: 'original', worktree: '/scratch' };
+    const approved = { cli, role: 'sub-lead', project_dir: '/scratch', thread_id: 't', started_by: 'parent',
+      comparison_build: { mode: 'comparison' } };
+    const choose = (over, flags) => select({ options: { ...buildOptions, ...flags }, sessions: { parent } },
+      { ...approved, ...over }, adapter, { started_by_instance: 'original', worktree: '/scratch' }, { guarded: true });
+    assert.equal(choose({}), 'sub-lead');
+    for (const change of [{ role: 'worker' }, { role: 'verifier' }, { comparison_capture_grant: {} }, { thread_id: 'other' }])
+      assert.equal(choose(change), null);
+    for (const flag of Object.keys(buildOptions)) assert.equal(choose({}, { [flag]: false }), null);
     options.nativePilotSpecial = true;
     for (const mode of ['assistant', 'project-lead']) {
       const input = { cli, role: 'lead', [mode.replace('-', '_')]: true, project_dir: '/scratch' };

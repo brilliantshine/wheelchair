@@ -356,6 +356,10 @@ function streamProfile(config) {
   const mode = config.agentTools;
   if (config.specialRole) return config.role === 'lead' && !!config.roleFile
     && mode === config.specialRole && special.entries(mode).length > 0;
+  if (mode === 'build-integrator-docs') return config.role === 'sub-lead' && !!config.roleFile
+    && !!config.buildBinding && !!config.documentBinding && config.sandbox === 'read-only'
+    && (config.buildRepos === undefined || (Array.isArray(config.buildRepos) && config.buildRepos.length > 0
+      && config.buildRepos.every(require('../multi-repo').validAlias)));
   if (mode === 'planning-reader') return config.role === 'sub-lead' && !!config.roleFile
     && !!config.planningAttempt && /^[a-f0-9]{40}$/.test(config.planningRevision);
   if (mode === 'planning-lead') return config.role === 'lead' && !!config.roleFile;

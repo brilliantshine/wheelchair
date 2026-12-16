@@ -37,6 +37,11 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     && parent.thread_id === input.thread_id;
   const direct = adapter.native.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
+  // Selected stream and ACP coordinators only have typed tools. Keep
+  // writable checkouts and pinned verification on the sandboxed adapter.
+  const coordinator = guarded && selected && role === 'sub-lead' && !input.comparison_capture_grant
+    && input.comparison_build?.mode === 'comparison' && options.nativePilotDocuments
+    && options.nativePilotWorkerWrites === true && options.nativePilotBuildMerges === true;
   if (input.multi_repo) {
     // Opt in to the entire group. A matching primary alone grants no access
     // to a second checkout, and a drafter must inherit the same group.
@@ -44,7 +49,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     const helper = child && ['mapper', 'designer', ...reporters].includes(role) && parent.role === 'lead'
       && session.worktree === parent.worktree && session.branch === parent.branch
       && session.started_by_instance && session.started_by_instance === parent.session_instance;
-    if ((!direct && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
+    if ((!direct && !coordinator && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
         || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)
@@ -55,7 +60,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
           || parent.repos[alias].worktree !== path.join(parent.worktree, alias)))) return null;
   } else if (parent?.multi_repo) return null;
   if (guarded) {
-    if (!direct || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
+    if ((!direct && !coordinator) || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
         || planning || !input.comparison_build
         || !session.started_by_instance || session.started_by_instance !== parent.session_instance) return null;
     if (input.comparison_capture_grant && (role !== 'sub-lead' || !session.comparison_capture_sources?.length
