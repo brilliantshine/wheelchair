@@ -230,6 +230,9 @@ class ArchiveConfirmed {
     // 3. Stop and observe. Nothing here removes custody, so it proceeds even while a survivor
     //    is unresolved; only the release below waits for it.
     const holds = [];
+    if (service.nativeOwners && !await service.nativeOwners.stopThread(id)) {
+      pending.push(item('native_stop_pending', 'Waiting for native session exit evidence'));
+    }
     await this.stopStep(record, pending, attention, holds);
     const stopped = pending.filter(entry => entry.code !== 'legacy_writer_active').length === 0;
     record.holds = holds;

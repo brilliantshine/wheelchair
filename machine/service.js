@@ -570,6 +570,7 @@ class MachineService {
     this.sharedKeysLock = Promise.resolve();
     this.configPath = path.join(this.stateDir, 'machine.json');
     this.sessionsPath = path.join(this.stateDir, 'sessions.json');
+    this.nativeOwners = new (require('./lib/native/owners').NativeOwners)(this);
     this.config = {};
     this.signInGeneration = new SignInGeneration(this.stateDir);
     this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { scope: input => this.asideScope(input), gate: { enter: id => this.archiveConfirmed.enterAdmission(id), fenced: id => this.archiveFenced(id) }, admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
@@ -1143,6 +1144,7 @@ class MachineService {
     this.archivingThreads = new Set(markers.archiving || []);
     this.archivedThreads = new Set(markers.archived || []);
     await this.writers.load();
+    this.nativeOwners.load();
     await this.archiveConfirmed.load();
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
@@ -2232,6 +2234,7 @@ class MachineService {
     } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
   async startNamed(input, name, restartAttempt = null, prepared = null) {
+    if (this.nativeOwners?.owners.has(name)) die('name belongs to a native session');
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
     await this.versionGate(input.cli);
@@ -3065,7 +3068,7 @@ class MachineService {
   }
   async reconcileLostWorkers(live) {
     if (!live) return;
-    const eligible = s => s.role && s.role !== 'lead' && !s.name.startsWith('wc-login-')
+    const eligible = s => s.transport !== 'native' && s.role && s.role !== 'lead' && !s.name.startsWith('wc-login-')
       && s.status === 'ready' && !s.end_reason && !s.active_switch && !isSessionEnrolled(s)
       && !this.startingNames?.has(s.name) && !this.submitting?.has(s.name);
     for (const s of Object.values(this.sessions)) {

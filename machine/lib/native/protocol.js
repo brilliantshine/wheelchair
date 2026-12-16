@@ -1,0 +1,106 @@
+'use strict';
+
+const { digest, validId } = require('./journal');
+
+class Runtime {
+  constructor(journal, adapter, write) {
+    this.journal = journal;
+    this.adapter = adapter;
+    this.write = write;
+    this.work = 'starting';
+    this.turn = this.inflight = this.conversation = null;
+    this.permissions = new Set();
+    this.answered = new Set();
+    this.completed = new Set();
+  }
+
+  inspect() {
+    return { ...this.journal.identity, process: 'running', work: this.work, turn: this.turn,
+      conversation: this.conversation, permissions: [...this.permissions], latest: this.journal.seq,
+      capabilities: this.adapter.capabilities, versionString: this.adapter.versionString };
+  }
+
+  command(input) {
+    const { op, id, text, turn, permission, decision } = input;
+    const journal = this.journal;
+    if (op === 'inspect') return this.inspect();
+    if (op === 'receipt') return journal.receipts.get(id) || null;
+    if (op === 'replay') return journal.replay(input.after);
+    if (op === 'ack') return journal.acknowledge(input.seq);
+    if (!this.adapter.capabilities.includes(op)) throw Error('unsupported operation');
+    if (!validId(id)) throw Error('invalid submit ID');
+    const hash = digest([op, text, turn, permission, decision]);
+    const receipt = journal.receipts.get(id);
+    if (receipt) {
+      if (receipt.hash !== hash) throw Error('conflicting submit ID');
+      return receipt;
+    }
+    if (journal.failed || journal.pending.length >= 4096) throw Error('journal backpressure');
+    if (op === 'submit' || op === 'steer') {
+      if (typeof text !== 'string' || !text.length) throw Error('invalid input');
+      if (this.inflight || this.permissions.size) throw Error('input pending');
+      if (op === 'submit' && !['idle', 'settled'].includes(this.work)) throw Error('session busy');
+    }
+    if (op !== 'submit' && (!this.turn || turn !== this.turn)) throw Error('stale turn');
+    if (op === 'answer' && !this.permissions.has(permission)) throw Error('stale permission');
+    if (op === 'answer' && !['allow', 'deny'].includes(decision)) throw Error('invalid decision');
+    if (op === 'interrupt' && this.work === 'cancelling') throw Error('cancellation pending');
+    if (op === 'steer' && this.work !== 'active') throw Error('turn unavailable');
+    const packet = this.adapter.encode({ op, id, text, turn, permission, decision, conversation: this.conversation });
+    const reserved = journal.append('reserved', { submit: id, hash, op, turn: this.turn, outcome: 'uncertain' });
+    if (op === 'submit' || op === 'steer') this.inflight = id;
+    if (op === 'submit') this.work = 'starting_turn';
+    if (op === 'answer') {
+      this.permissions.delete(permission);
+      this.answered.add(permission);
+    }
+    if (op === 'interrupt') this.work = 'cancelling';
+    this.write(packet);
+    return reserved;
+  }
+
+  observe(event) {
+    const { type, turn, submit } = event;
+    if (turn != null && !validId(turn)) throw Error('invalid event turn');
+    if (type === 'ready') {
+      if (this.work !== 'starting' || !validId(event.conversation)) throw Error('unexpected initialization');
+      this.work = 'idle';
+      this.conversation = event.conversation;
+    } else if (type === 'receipt') {
+      const previous = this.journal.receipts.get(submit);
+      if (!previous || previous.outcome !== 'uncertain') return;
+      if (!['accepted', 'refused', 'uncertain'].includes(event.outcome)) throw Error('invalid receipt');
+      event = { ...event, hash: previous.hash, op: previous.op };
+      if (event.outcome === 'accepted' && previous.op === 'submit' && (!turn ||
+          (this.turn && this.turn !== turn))) throw Error('turn identity disagreement');
+      if (previous.op === 'answer' && event.outcome === 'accepted' && !this.permissions.size
+          && this.turn === turn && this.work === 'blocked') this.work = 'active';
+      if (previous.op === 'submit' && event.outcome === 'refused' && this.work === 'starting_turn') this.work = 'idle';
+      if (this.inflight === submit && event.outcome !== 'uncertain') this.inflight = null;
+    } else if (type === 'started') {
+      if (!validId(turn)) throw Error('invalid turn');
+      if (turn === this.turn || this.completed.has(turn)) return;
+      if (this.turn) throw Error('overlapping turns');
+      this.turn = turn;
+      this.work = 'active';
+    } else if (type === 'message') {
+      if (!turn || !validId(event.item) || !/^[0-9a-f]{64}$/.test(event.digest)) throw Error('invalid message coordinate');
+    } else if (type === 'permission') {
+      if (!turn || turn !== this.turn || !validId(event.permission)) throw Error('unbound permission');
+      if (this.permissions.has(event.permission) || this.answered.has(event.permission)) return;
+      this.permissions.add(event.permission);
+      this.work = 'blocked';
+    } else if (type === 'settled') {
+      if (!turn || this.completed.has(turn)) return;
+      if (turn !== this.turn && this.work !== 'starting_turn') return;
+      this.completed.add(turn);
+      this.turn = null;
+      this.work = 'settled';
+      this.permissions.clear();
+      this.answered.clear();
+    } else throw Error('unknown event');
+    this.journal.append(type, event);
+  }
+}
+
+module.exports = { Runtime };

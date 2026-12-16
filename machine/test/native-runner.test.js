@@ -1,0 +1,286 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { makeTempSync } = require('../../test-support/run-dir');
+const { launch, reconnect, call } = require('../lib/native/runner');
+const { Journal, recover } = require('../lib/native/journal');
+const { Runtime } = require('../lib/native/protocol');
+
+const identity = { version: 1, name: 'wc-example-lead', instance: 'one', generation: 1 };
+
+async function until(read) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (value) return value;
+    await delay(20);
+  }
+  assert.fail('timed out waiting for runner evidence');
+}
+
+function prepare(mode) {
+  const root = makeTempSync('native-runner-');
+  const config = { ...identity, thread: 'example', cwd: root, cli: 'codex', env: { PATH: root, MODE: mode },
+    model: 'test-model', versionString: '0.178.0', sandbox: 'read-only', effort: 'high' };
+  fs.writeFileSync(path.join(root, 'codex'), `#!${process.execPath}
+const fs = require('node:fs');
+const send = event => console.log(JSON.stringify(event));
+const turn = { id: 'turn-1' };
+if (process.env.MODE === 'delayed') process.on('SIGTERM', () => setTimeout(() => process.exit(0), 200));
+if (process.env.MODE === 'delayed') setInterval(() => {}, 500);
+process.stdin.on('end', () => { if (process.env.MODE === 'lost') fs.writeFileSync('closed', 'yes'); });
+const notify = (method, status) => send({ method, params: { threadId: 'thread-1', turn: { ...turn, status } } });
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  const reply = result => send({ id, result });
+  if (method === 'initialize') {
+    if (process.env.MODE === 'invalid') return console.log('bad json');
+    if (process.env.MODE === 'oversize') return console.log('x'.repeat(1100000));
+    reply({ userAgent: 'fixture' });
+  }
+  if (method === 'thread/start' || method === 'thread/resume') {
+    if (params.sandbox !== 'read-only' || params.approvalPolicy !== 'never') process.exit(1);
+    reply({ thread: { id: 'thread-1' }, model: params.model });
+  }
+  if (method === 'turn/start') {
+    fs.appendFileSync('calls', method + '\\n');
+    if (process.env.MODE === 'crash') process.exit(3);
+    if (process.env.MODE === 'lost') return;
+    notify('turn/started');
+    if (process.env.MODE === 'early') notify('turn/completed', 'completed');
+    reply({ turn });
+    reply({ turn });
+  }
+  if (method === 'turn/steer') {
+    fs.appendFileSync('calls', method + '\\n');
+    reply({ turnId: params.expectedTurnId });
+  }
+  if (method === 'turn/interrupt') {
+    reply({});
+    notify('turn/completed', 'interrupted');
+    notify('turn/completed', 'interrupted');
+  }
+});
+`, { mode: 0o700 });
+  return { root, config };
+}
+
+function fixture(t, mode = 'normal') {
+  const { root, config } = prepare(mode);
+  const handle = launch(root, config);
+  t.after(async () => {
+    await call(handle, { op: 'stop' }).catch(() => {});
+    await until(() => fs.existsSync(path.join(handle.directory, 'events.jsonl')) && recover(handle.directory, config).process === 'stopped');
+  });
+  return { root, handle, config };
+}
+
+const ready = handle => until(async () => {
+  const status = await call(handle, { op: 'inspect' }).catch(() => null);
+  return status?.work === 'idle' && status;
+});
+const receipt = (handle, id) => until(async () => {
+  const row = await call(handle, { op: 'receipt', id });
+  return row?.outcome === 'accepted' && row;
+});
+
+test('one runner owns the CLI across reconnect, steering, replay and cancellation', async t => {
+  const { root, handle, config } = fixture(t);
+  assert.equal((await ready(handle)).conversation, 'thread-1');
+  assert.throws(() => launch(root, config), { code: 'EEXIST' });
+  assert.throws(() => launch(root, { ...config, version: 2 }), /protocol/);
+  assert.throws(() => launch(root, { ...config, versionString: 'new' }), /version/);
+  assert.throws(() => reconnect(root, { ...config, generation: 2 }), /stale/);
+  await assert.rejects(call({ ...handle, key: 'other' }, { op: 'inspect' }), /stale/);
+  await assert.rejects(call({ ...handle, launch: { ...handle.launch, instance: 'new' } }, { op: 'stop' }), /stale/);
+  const start = { op: 'submit', id: 'a', text: 'private prompt' };
+  assert.equal((await call(handle, start)).outcome, 'uncertain');
+  const current = reconnect(root, config);
+  const first = await receipt(current, 'a');
+  assert.deepEqual(await call(current, start), first);
+  await assert.rejects(call(current, { ...start, text: 'changed' }), /conflicting/);
+  await assert.rejects(call(current, { op: 'steer', id: 'b', turn: 'other', text: 'change' }), /stale/);
+  await call(current, { op: 'steer', id: 'b', turn: first.turn, text: 'change' });
+  assert.equal((await receipt(current, 'b')).turn, first.turn);
+  await call(current, { op: 'interrupt', turn: first.turn, id: 'c' });
+  await receipt(current, 'c');
+  await until(async () => (await call(current, { op: 'inspect' })).work === 'settled');
+  const { events, latest } = await call(current, { op: 'replay', after: 0 });
+  assert.deepEqual(events.map(e => e.seq), Array.from({ length: latest }, (_, i) => i + 1));
+  assert.equal(events.filter(e => e.type === 'settled').length, 1);
+  assert.equal(events.at(-1).status, 'interrupted');
+  assert.equal(events.filter(e => e.type === 'receipt').length, 3);
+  assert.doesNotMatch(JSON.stringify(events), /private prompt/);
+  assert.equal(fs.readFileSync(path.join(root, 'calls'), 'utf8'), 'turn/start\nturn/steer\n');
+  await assert.rejects(call(current, { op: 'ack', seq: latest + 1 }), /invalid/);
+  await call(current, { op: 'ack', seq: latest });
+  assert.deepEqual((await call(current, { op: 'replay', after: latest })).events, []);
+  assert.deepEqual(await call(current, start), first);
+});
+
+for (const mode of ['invalid', 'oversize', 'crash', 'early']) {
+  test('runner handles ' + mode + ' without inventing acceptance or losing completion', async t => {
+    const { config, handle } = fixture(t, mode);
+    if (mode === 'early' || mode === 'crash') {
+      await ready(handle);
+      await call(handle, { op: 'submit', id: 'first', text: 'run' });
+    }
+    if (mode === 'early') {
+      await receipt(handle, 'first');
+      assert.equal((await call(handle, { op: 'inspect' })).work, 'settled');
+      return;
+    }
+    const result = await until(() => {
+      if (!fs.existsSync(path.join(handle.directory, 'events.jsonl'))) return;
+      const result = recover(handle.directory, config);
+      if (result.process === 'stopped') return result;
+    });
+    if (mode === 'crash') assert.equal(result.receipts.get('first').outcome, 'uncertain');
+    else assert.ok(result.events.some(row => row.type === 'fault'));
+  });
+}
+
+test('journal write failure fences all subsequent CLI input and truncated evidence stays unknown', () => {
+  const root = makeTempSync('native-fault-');
+  const journal = new Journal(root, identity);
+  const runtime = new Runtime(journal, { capabilities: ['submit'], encode: () => ({}) }, () => assert.fail('unexpected write'));
+  runtime.observe({ type: 'ready', conversation: 'abc' });
+  journal.close();
+  assert.throws(() => runtime.command({ op: 'submit', id: 'one', text: 'hello' }), /EBADF/);
+  assert.throws(() => runtime.command({ op: 'submit', id: 'two', text: 'hello' }), /backpressure/);
+  fs.appendFileSync(journal.file, '{"seq":2');
+  assert.equal(recover(root, identity).truncated, true);
+  assert.equal(recover(root, identity).process, 'unknown');
+  assert.throws(() => recover(root, { ...identity, generation: 2 }), /invalid journal/);
+});
+
+const { MachineService } = require('../service');
+
+test('a replacement machine recovers open pipes, retries failed persistence, and fences archive', async t => {
+  const { root, config } = prepare('normal');
+  const create = () => new MachineService({ stateDir: root });
+  const before = create();
+  const owners = before.nativeOwners;
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  await assert.rejects(owners.start({ ...config, name: 'wc-login-example' }), /invalid agent/);
+  const status = await owners.start(config);
+  assert.equal(status.work, 'idle');
+  await owners.command(config, { op: 'submit', id: 'first', text: 'start' });
+  await until(async () => (await owners.command(config, { op: 'receipt', id: 'first' }))?.outcome === 'accepted');
+  const after = create();
+  const resumed = after.nativeOwners;
+  resumed.load();
+  const { turn, conversation } = await resumed.inspect(config);
+  assert.equal(conversation, status.conversation);
+  assert.equal(turn, 'turn-1');
+  await assert.rejects(resumed.start(config), /unavailable/);
+  await resumed.command(config, { op: 'steer', id: 'next', turn, text: 'redirect' });
+  await until(async () => (await resumed.command(config, { op: 'receipt', id: 'next' }))?.outcome === 'accepted');
+  const durable = new Map();
+  await assert.rejects(resumed.relay(config, async row => {
+    if (row.seq === 3) throw Error('no space');
+    durable.set(row.seq, row);
+  }), /no space/);
+  const cursor = await resumed.relay(config, async row => durable.set(row.seq, row));
+  assert.equal(cursor, durable.size);
+  assert.equal([...durable.values()].filter(e => e.type === 'receipt').length, 2);
+  assert.equal(await resumed.relay(config, () => assert.fail('duplicate')), cursor);
+  after.archiveConfirmed.records.set(config.thread, {});
+  await assert.rejects(resumed.command(config, { op: 'submit', id: 'blocked', text: 'blocked' }), /archiving/);
+  assert.equal(await resumed.stopThread('other'), true);
+  assert.equal((await resumed.inspect(config)).process, 'running');
+  await until(() => resumed.stopThread(config.thread));
+  assert.equal((await resumed.inspect(config)).process, 'stopped');
+  assert.equal((await resumed.command(config, { op: 'receipt', id: 'first' })).outcome, 'accepted');
+  await resumed.relay(config, async row => durable.set(row.seq, row));
+  assert.equal([...durable.values()].at(-1).type, 'stopped');
+});
+
+test('archive admission waits out a racing launch and never treats missing ownership evidence as stopped', async t => {
+  const { root, config } = prepare('normal');
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  const start = owners.start(config);
+  const handle = owners.owner(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const original = handle.socket;
+  assert.equal(service.archiveConfirmed.admissions.get(config.thread).size, 1);
+  service.archiveConfirmed.records.set(config.thread, {});
+  await assert.rejects(start, /archiving/);
+  await ready(handle);
+  handle.socket += '.disconnected';
+  try {
+    assert.equal((await owners.inspect(config)).process, 'unknown');
+    assert.equal(await owners.stopThread(config.thread), false);
+  } finally { handle.socket = original; }
+  assert.equal(service.archiveConfirmed.admissions.has(config.thread), false);
+  await until(() => owners.stopThread(config.thread));
+});
+
+for (const dispatched of [false, true]) test('runner killed with dispatch=' + dispatched + ' leaves ownership unknown and blocks duplicate launch', async t => {
+  const { root, config } = prepare('lost');
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  const handle = owners.owner(config);
+  const launched = recover(handle.directory, config).events[0];
+  t.after(() => {
+    fs.rmSync(path.dirname(handle.socket), { recursive: true, force: true });
+  });
+  if (dispatched) {
+    await owners.command(config, { op: 'submit', id: 'once', text: 'only once' });
+    await until(() => fs.existsSync(path.join(root, 'calls')));
+  }
+  process.kill(launched.runner, 'SIGKILL');
+  await until(() => fs.existsSync(path.join(root, 'closed')));
+  const replacement = new MachineService({ stateDir: root }).nativeOwners;
+  replacement.load();
+  assert.equal((await replacement.inspect(config)).process, 'unknown');
+  const row = await replacement.command(config, { op: 'receipt', id: 'once' });
+  if (dispatched) assert.equal(row.outcome, 'uncertain');
+  else assert.equal(row, null);
+  await assert.rejects(replacement.start({ ...config, generation: 2 }), /unavailable/);
+  assert.equal(await replacement.stopThread(config.thread), false);
+  assert.equal(fs.existsSync(path.join(root, 'calls')), dispatched);
+});
+
+test('stop remains pending until process exit', async t => {
+  const { root, config } = prepare('delayed');
+  const owners = new MachineService({ stateDir: root }).nativeOwners;
+  await owners.start(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  assert.equal(await owners.stopThread(config.thread), false);
+  await until(() => owners.stopThread(config.thread));
+});
+
+test('permission responses are scoped, one-shot, and cannot reopen a completed turn', () => {
+  const root = makeTempSync('native-permission-');
+  const journal = new Journal(root, identity);
+  const writes = [];
+  const runtime = new Runtime(journal, { capabilities: ['submit', 'answer'], encode: x => x }, x => writes.push(x));
+  try {
+    runtime.observe({ type: 'ready', conversation: 'conversation' });
+    runtime.command({ op: 'submit', id: 'a', text: 'go' });
+    runtime.observe({ type: 'started', turn: 'turn' });
+    runtime.observe({ type: 'receipt', turn: 'turn', submit: 'a', outcome: 'accepted' });
+    const request = { type: 'permission', turn: 'turn', permission: 'one' };
+    runtime.observe(request);
+    const answer = { op: 'answer', id: 'decision', turn: 'turn', permission: 'one', decision: 'deny' };
+    assert.throws(() => runtime.command({ ...answer, permission: 'two' }), /stale/);
+    assert.throws(() => runtime.command({ ...answer, turn: 'other' }), /stale/);
+    assert.throws(() => runtime.command({ ...answer, decision: 'invalid' }), /invalid/);
+    runtime.command(answer);
+    runtime.observe(request);
+    assert.throws(() => runtime.command({ ...answer, id: 'repeat' }), /stale/);
+    runtime.observe({ type: 'receipt', submit: 'decision', turn: 'turn', outcome: 'accepted' });
+    assert.equal(runtime.work, 'active');
+    runtime.observe({ type: 'settled', turn: 'turn', status: 'completed' });
+    runtime.observe({ type: 'started', turn: 'turn' });
+    assert.equal(runtime.work, 'settled');
+    assert.equal(writes.length, 2);
+  } finally { journal.close(); }
+});

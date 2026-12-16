@@ -29,6 +29,8 @@ agents own neither tmux nor the machine secret.
 | `lib/project-lead.js` | Project lead clone creation and serialized refresh from the project repository. |
 | `lib/try.js` | Folder-local Try records, checks, Git switches and metadata-only status. |
 | `test/try.test.js` | Try endpoint, record, switching and status tests against isolated repositories. |
+| `lib/native/owners.js`, `lib/native/runner.js` | Internal native pilot. Private launch ownership, detached CLI process, socket controls, replay cursor, archive fencing and exit evidence. |
+| `lib/native/protocol.js`, `lib/native/journal.js` | Native control and event state, durable reservations, receipts and ordered replay. `test/native-runner.test.js` exercises them with a fake CLI. |
 | `lib/aside-turns.js` | Durable headless aside turns, CLI spawning, parsing and restart recovery. |
 | `lib/sudo.js` | Durable sudo request registration, polling, outcome delivery and cancellation. |
 | `lib/commands.js` | Run a command card: hub-started user commands in their own process group, durable tracking, restart cleanup and outcome delivery. |

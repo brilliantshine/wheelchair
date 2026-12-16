@@ -1,0 +1,72 @@
+'use strict';
+
+// Initial read-only App Server pilot. Ordinary launches stay on their existing
+// transport until the machine has verified tool and permission parity.
+module.exports = function native(config) {
+  const { model, effort, cwd, conversation, versionString } = config;
+  if (versionString !== '0.178.0') throw Error('unsupported App Server version');
+  if (!model || !cwd || config.sandbox !== 'read-only') throw Error('unsupported launch configuration');
+  const requests = new Map();
+  let next = 0, thread;
+  function rpc(method, params, operation = {}) {
+    const id = ++next;
+    requests.set(id, { method, ...operation });
+    return { id, method, params };
+  }
+
+  return {
+    versionString, capabilities: ['submit', 'steer', 'interrupt'],
+    argv: ['codex', 'app-server'],
+    start(send) {
+      send(rpc('initialize', { clientInfo: { name: 'wheelchair', version: '1.0.0' } }));
+    },
+    encode({ op, id, text, turn }) {
+      const input = [{ type: 'text', text }];
+      const task = { submit: id, turn };
+      if (op === 'submit') return rpc('turn/start', { threadId: thread, input, ...(effort ? { effort } : {}) }, task);
+      if (op === 'steer') return rpc('turn/steer', { threadId: thread, expectedTurnId: turn, input }, task);
+      if (op === 'interrupt') return rpc('turn/interrupt', { threadId: thread, turnId: turn }, task);
+      throw Error('unsupported command');
+    },
+    receive({ id, method, params, result, error }, send, emit) {
+      if (method) {
+        if (id != null) {
+          // Never grant an unhandled request, including a new permission type.
+          send({ id, error: { code: -32601, message: 'Unsupported request' } });
+          return;
+        }
+        if (!thread || params?.threadId !== thread) return;
+        if (method === 'item/completed' && params.item?.type === 'agentMessage' && typeof params.item.text === 'string') {
+          emit({ type: 'message', turn: params.turnId, item: params.item.id,
+            digest: require('node:crypto').createHash('sha256').update(params.item.text.trim()).digest('hex') });
+        }
+        if (method === 'turn/started') emit({ type: 'started', turn: params.turn.id });
+        if (method === 'turn/completed') {
+          const status = params.turn.status;
+          if (!['completed', 'failed', 'interrupted'].includes(status)) throw Error('unknown completion');
+          emit({ type: 'settled', turn: params.turn.id, status });
+        }
+        return;
+      }
+      const request = requests.get(id);
+      if (!request) return;
+      requests.delete(id);
+      if (request.method === 'initialize') {
+        if (error || !result) throw Error('initialization refused');
+        send({ method: 'initialized' });
+        send(rpc(conversation ? 'thread/resume' : 'thread/start', {
+          cwd, model, sandbox: 'read-only', approvalPolicy: 'never', ...(conversation ? { threadId: conversation } : {}),
+        }));
+      } else if (request.method.startsWith('thread/')) {
+        thread = result?.thread?.id;
+        if (error || !thread || (conversation && thread !== conversation) || result.model !== model) throw Error('unexpected thread');
+        emit({ type: 'ready', conversation: thread, model });
+      } else {
+        const turn = request.method === 'turn/start' ? result?.turn?.id
+          : request.method === 'turn/steer' ? result?.turnId : request.turn;
+        const accepted = !error && result && turn && (!request.turn || turn === request.turn);
+        emit({ type: 'receipt', submit: request.submit, turn, outcome: accepted ? 'accepted' : 'uncertain' });
+      }
+    },
+  };
+};
