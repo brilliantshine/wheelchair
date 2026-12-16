@@ -1,13 +1,15 @@
 'use strict';
 
 // Up to three synthetic turns on one installed CLI. Only scoped handoff and
-// optional loopback messaging, pinned draft or disposable document tools may be approved. Never answer a trust, account, or shell prompt.
+// optional loopback messaging, special thread listing, a workspace file card, pinned draft or disposable
+// document tools may be approved. Never answer a trust, account, or shell prompt.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
+const special = ['--assistant', '--project-lead'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
 const messaging = process.argv[4] === '--message';
 const documents = process.argv[4] === '--documents';
 const reader = ['--reviewer', '--researcher', '--mapper', '--designer'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
@@ -15,8 +17,8 @@ const author = ['mapper', 'designer'].includes(reader);
 const target = 'docs/plans/example/' + (reader === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html');
 const resultTool = reader === 'mapper' ? 'wheelchair_result' : 'wheelchair_mockups';
 const drafting = process.argv[4] === '--draft' || !!reader;
-assert.equal(process.argv.length, messaging || documents || drafting ? 5 : 4);
-assert.ok(process.argv[2] === '--live' && ['agy', 'kimi', 'pi'].includes(cli), 'Use --live with agy, kimi or pi');
+assert.equal(process.argv.length, special || messaging || documents || drafting ? 5 : 4);
+assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || (special && cli === 'codex')), 'Use --live with agy, kimi, pi or a Codex special role');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
 const { api, thread } = require('../../viewer/test/helpers/app');
@@ -113,11 +115,97 @@ async function assignmentTest(ctx, request, provider, checkpoint) {
   console.log(cli, reader ? reader + ' committed marker delivered to lead and archived' : 'pinned planning marker received, private draft closed and thread archived');
 }
 
+async function specialTest(ctx, request, provider, checkpoint) {
+  const peer = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'peer' });
+  assert.equal(peer.sessions[0].transport, 'native');
+  assert.equal(peer.sessions[0].cli, 'codex');
+  const assistant = special === 'assistant';
+  const prefs = { provider_orders: { [special]: [provider] }, ...(assistant ? { assistant: 'on' } : { project_leads: 'on' }) };
+  assert.equal((await request('/settings/preferences', prefs, 'PUT')).status, 200);
+  const made = assistant ? await api(ctx, '/assistant') : await request('/project-leads', { machine: 'hub', path: ctx.project });
+  assert.equal(made.status, 200, made.body?.detail);
+  const route = '/threads/' + made.body.thread;
+  const send = async text => assert.equal((await request(route + '/messages', { text, client_id: randomUUID() })).status, 202);
+  if (!assistant) await send('Initialize. Reply READY.');
+  const mode = special.replace('-', '_');
+  const prefix = 'wheelchair_' + mode + '_';
+  const reviewed = new Set();
+  let count = 0;
+  const settle = async tools => until(async () => {
+    const lead = (await api(ctx, route + '/chat')).body.thread.sessions[0];
+    if (!lead?.ready) return false;
+    assert.equal(lead.cli, cli);
+    assert.equal(lead.transport, 'native');
+    const owner = ctx.instance.nativeOwners.owners.get(lead.name);
+    const review = (await api(ctx, route + '/native-review')).body.review;
+    if (review && !reviewed.has(review.key)) {
+      assert.equal(review.kind, 'tool');
+      assert.equal(review.cwd, owner.cwd || lead.worktree);
+      assert.ok(reviewed.size < tools.length, review.command);
+      assert.equal(review.command, 'Wheelchair tool ' + tools[reviewed.size] + '()');
+      const answer = await request(route + '/native-review', { key: review.key, decision: 'allow' });
+      assert.ok([200, 202].includes(answer.status));
+      reviewed.add(review.key);
+      console.log(cli, special, 'approved', review.command);
+    }
+    const { events } = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+    assert.ok(!events.some(e => ['fault', 'stopped'].includes(e.type)), 'Runner exited');
+    const ended = events.filter(e => e.type === 'settled');
+    if (ended.length <= count || !lead.turn_ended || lead.queue.length || lead.native_turn) return false;
+    if (tools.length) {
+      const writes = events.filter(e => e.type === 'tool_confirmed');
+      if (!writes.length) return false;
+      assert.equal(writes.length, 1);
+      assert.equal(writes[0].turn, ended.at(-1).turn);
+    }
+    count = ended.length;
+    assert.equal(ended.at(-1).status, 'completed');
+    return true;
+  });
+  await settle([]);
+  console.log(cli, special, 'initialized');
+  if (process.env.WHEELCHAIR_SMOKE_FILE === '1') {
+    const lead = (await api(ctx, route + '/chat')).body.thread.sessions[0];
+    const cwd = ctx.instance.sessions[lead.name].worktree;
+    assert.ok(cwd.startsWith(ctx.root + path.sep));
+    const file = path.join(cwd, 'example.txt');
+    await fs.writeFile(file, marker, { flag: 'wx' });
+    await send('Call wheelchair_file exactly once with path ' + file + ' and title Example. No other tools. End your turn.');
+    await settle(['wheelchair_file']);
+    const cards = async () => (await api(ctx, route + '/chat')).body.thread.cards.filter(c => c.kind === 'file');
+    await until(async () => (await cards()).length, 15000);
+    const received = await cards();
+    assert.equal(received.length, 1);
+    assert.equal(received[0].title, 'Example');
+    const upload = path.join(ctx.instance.stateDir, 'uploads', made.body.thread, received[0].file);
+    assert.equal(await fs.readFile(upload, 'utf8'), marker);
+    console.log(cli, special, 'file card delivered with exact contents');
+    return;
+  }
+  await send('Call ' + prefix + 'threads once. Find the only ordinary thread. Then call ' + prefix +
+    'message once with thread equal to its exact id and text equal to ' + marker + '. No other tools. End your turn.');
+  await settle([prefix + 'threads', prefix + 'message']);
+  const evidence = () => fs.readFile(checkpoint, 'utf8');
+  const expected = '[wc:' + special + '] ' + marker;
+  await until(async () => (await evidence()).includes(expected), 15000);
+  assert.equal((await evidence()).split(marker).length, 2);
+  console.log(cli, special, 'delivered one message to the correct thread');
+}
+
 async function smoke() {
-  const executable = require('./native-cli-profile').locate(cli, home);
+  const codex = cli === 'codex';
+  const executable = !codex && require('./native-cli-profile').locate(cli, home);
+  const codexHome = process.env.CODEX_HOME || path.join(home, '.codex');
+  if (codex) {
+    process.env.CODEX_HOME = codexHome;
+    connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
+    connector.firstMessage = () => connector.native.roleInput();
+  }
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
-  connector.native.roleInput = () => author
+  connector.native.roleInput = () => special
+    ? '[wc:role] Synthetic local test. Reply READY on initialization. After initialization use only the requested tools once each.'
+    : author
     ? '[wc:role] Synthetic document assignment. Use exactly these four tools in order, once each. '
       + 'Call wheelchair_snapshot with file source.txt and page 0. The content is a marker. '
       + 'Call wheelchair_read_document with file ' + target + '. Then call wheelchair_document for the same file with its returned base, message Save fixture, and content '
@@ -138,12 +226,14 @@ async function smoke() {
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     instance.options.nativePilotProject = project;
     if (author) instance.options.nativePilotDocuments = 'example';
-    if (messaging || drafting) {
-      if (drafting) Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
+    if (special || messaging || drafting) {
+      if (special) Object.assign(instance.options, { nativePilotSpecial: true, nativePilotProviders: [cli], nativePilotChildren: true });
+      else if (drafting) Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
       else instance.options.nativeMessagingProvider = cli;
       const peer = require('../../connectors').machine('codex');
-      peer.preflightCommand = () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] });
-      const bin = path.join(root, 'bin');
+      if (!codex) peer.preflightCommand = () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] });
+      const bin = path.join(root, codex ? 'scripted' : 'bin');
+      if (codex) await fs.mkdir(bin);
       await fs.rm(path.join(bin, 'codex'), { force: true });
       checkpoint = path.join(root, 'observed');
       await fs.writeFile(path.join(bin, 'codex'), '#!' + process.execPath + '\n' +
@@ -151,18 +241,19 @@ async function smoke() {
         "if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }\n" +
         await fs.readFile(require.resolve('./native-scripted-peer'), 'utf8'), { mode: 0o700 });
       const env = instance.launchEnv.bind(instance);
-      instance.launchEnv = (session, ...args) => session.cli === cli ? env(session, ...args)
-        : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint], ['RECORD_REPORT', reader ? '1' : '0']];
+      instance.launchEnv = (session, ...args) => session.cli === cli && (!codex || session.assistant || session.project_lead)
+        ? (codex ? [...env(session, ...args), ['CODEX_HOME', codexHome]] : env(session, ...args))
+        : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint], ['RECORD_REPORT', special || reader ? '1' : '0']];
     } else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
       nativePilotProviders: [cli], nativePilotDocuments: 'example' });
     else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
-    await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home });
+    if (!codex) await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home });
     // Pi also loads the role file as a system prompt. Keep both inputs
     // synthetic so the normal lead workflow doesn't conflict with this probe.
-    if (documents && cli === 'pi') {
+    if (special || (documents && cli === 'pi')) {
       const launch = instance.startNamed.bind(instance);
       instance.startNamed = (input, ...args) => {
-        input.role_prompt = connector.native.roleInput();
+        if (input.cli === cli) input.role_prompt = connector.native.roleInput();
         return launch(input, ...args);
       };
     }
@@ -175,7 +266,7 @@ async function smoke() {
         const prompt = path.join(instance.stateDir, 'prompts', args[0] + '.md');
         assert.equal(args[7], prompt);
         require('node:fs').writeFileSync(prompt, connector.native.roleInput());
-      } else assert.ok(((!drafting && input.cli === cli) || ((messaging || drafting) && input.cli === 'codex')) && input.role === 'lead');
+      } else assert.ok(((!drafting && input.cli === cli) || ((special || messaging || drafting) && input.cli === 'codex')) && input.role === 'lead');
       return start({ ...input, required_native_protocol: 1 }, ...args).catch(error => {
         console.error('Launch failed', input.cli, input.role, input.model, error.message);
         throw error;
@@ -196,6 +287,7 @@ async function smoke() {
       { provider, slot: author ? 'standard' : 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (cli === 'agy' && process.env.WHEELCHAIR_SMOKE_DEFAULT_MODEL !== '1') assert.equal((await request('/settings/models',
       { provider, slot: author ? 'standard' : reader === 'researcher' ? 'light' : 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
+    if (special) return await specialTest(ctx, request, provider, checkpoint);
     if (drafting) return await assignmentTest(ctx, request, provider, checkpoint);
     assert.equal((await request('/settings/balancing', { lead_order: [provider] }, 'PUT')).status, 200);
     const made = await request('/threads', { project: ctx.project, cli });
