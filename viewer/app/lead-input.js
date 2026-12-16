@@ -1654,7 +1654,24 @@ function clearBufferedTakeoverCard(thread, target) {
   return cleared;
 }
 
+// A fresh idle replacement has a conversation and enrollment before it
+// receives its first turn. A regular launch also owns a role turn.
+function adoptNativeLaunch(session, started) {
+  if (started.transport !== 'native' || started.native_runtime?.version !== 1) return;
+  const { session_instance, pane_generation } = started;
+  Object.assign(session, { transport: 'native', native_runtime: started.native_runtime, session_instance, pane_generation });
+  if (started.codex_thread_id) session.codex_thread_id = started.codex_thread_id;
+  const scope = { session: session.name, session_instance, pane_generation };
+  session._lead_input_enrollment = { ...scope, state: 'committed', id: session_instance, protocol: 1, account: session.account };
+  delete session.native_initial;
+  if (!started.native_initial?.turn_id || session.turn_ended === true) return;
+  session.active_completion_hold = { ...scope, ...started.native_initial, initial_role: true, at: session.turn_started_at };
+  session.active_turns = { [started.native_initial.turn_id]: session.active_completion_hold };
+  session.turn_ended = false;
+}
+
 module.exports = {
+  adoptNativeLaunch,
   ENTER_ONLY_FLAG,
   PRIVATE_THREAD_FIELDS,
   PRIVATE_SESSION_FIELDS,

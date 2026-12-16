@@ -19,6 +19,7 @@ const ENDED_IDENTITIES_MAX = 50;
 const ATTEMPT_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 
 const SAFE_RECEIPT_FIELDS = [
+  'transport', 'native_runtime', 'native_initial', 'session_instance', 'pane_generation',
   'status',
   'worktree',
   'created_worktree',
@@ -515,6 +516,7 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
     replacement.owes_reply = true;
   }
 
+  leadInput.adoptNativeLaunch(replacement, safe);
   settleReplacedPermissionHolds(thread, replacement);
   migrateWithUnresolvedPreserved(hub, thread, replacement);
   sessions.adoptLeadReceipt(thread, 'lead', safe);

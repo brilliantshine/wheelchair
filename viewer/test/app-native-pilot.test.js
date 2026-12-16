@@ -188,7 +188,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         turn.error = { codexErrorInfo: 'usageLimitExceeded', message: 'do not copy provider text' };
         notify('turn/completed');
       }
-      if (n === 2 && text.startsWith('different thread')) {
+      if ((n === 2 && text.startsWith('different thread')) || text.includes('[wc:context restart]') || text.startsWith('after restart')) {
         turn.status = 'completed';
         notify('turn/completed');
       }
@@ -296,8 +296,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   current.options.nativePilotWorkerWrites = children;
   const panes = new Set();
   const codexPanes = new Set();
+  let peerInput;
   const originalStart = current.startIn.bind(current);
   current.startIn = async (input, name, ...args) => {
+    if (input.role === 'lead') peerInput = structuredClone(input);
     if (!children && ['worker', 'sub-lead'].includes(input.role)) panes.add(name);
     if (panes.has(name) && input.cli === 'codex') codexPanes.add(name);
     return originalStart(input, name, ...args);
@@ -455,6 +457,46 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   }, 'peer settled');
   const archive = () => api(ctx, '/threads/' + peer.id + '/archive', { method: 'POST', body: {} });
   const owner = replacementMachine.nativeOwners.owners.get(peer.sessions[0].name);
+  if (children) {
+    const predecessor = current.sessions[peer.sessions[0].name];
+    await fs.rm(path.join(ctx.root, 'native-calls-question'), { force: true });
+    const attempt = 'successor';
+    const successor = predecessor.name + '-replacement';
+    const transition = (name, action) => current.succession(name, { action, attempt_id: attempt, thread_id: peer.id });
+    assert.equal((await transition(predecessor.name, 'fence')).state, 'fenced');
+    const count = (await calls()).length;
+    const candidate = await current.start({ ...peerInput, name: successor, restart_attempt: attempt, idle_start: true,
+      worktree: predecessor.worktree, branch: predecessor.branch, token: 'e'.repeat(64) });
+    assert.equal(candidate.transport, 'native');
+    assert.equal(candidate.status, 'ready');
+    assert.equal((await calls()).length, count);
+    const owners = current.nativeOwners;
+    const next = owners.owners.get(successor);
+    const native = require('../../machine/lib/native/lead');
+    const scope = await native.status(owners, next);
+    assert.ok(scope.idle_boundary);
+    await assert.rejects(owners.command(next.launch, { op: 'submit', id: 'early', text: 'early' }), /not activated/);
+    await transition(successor, 'abort');
+    await until(async () => (await current.restartSession(successor, { action: 'retire', thread_id: peer.id, restart_attempt: attempt })).state === 'retired', 'successor retired');
+    assert.equal((await transition(predecessor.name, 'status')).state, 'aborted');
+    current.assertSuccessionInput(predecessor);
+    const response = await api(ctx, '/threads/' + peer.id + '/restart', { method: 'POST',
+      body: { expected_lead: predecessor.name, attempt_id: 'restart-native-peer' } });
+    assert.ok([200, 202].includes(response.status), JSON.stringify(response.body).slice(0, 350));
+    await until(async () => (await calls()).some(row => row[1].includes('[wc:context restart]')), 'restart context delivered');
+    const settled = async () => {
+      const state = (await api(ctx, '/threads/' + peer.id + '/chat')).body.thread;
+      return state.sessions.some(row => row.name !== predecessor.name && row.transport === 'native' && row.turn_ended && row.live && !row.queue?.length && !row.native_turn);
+    };
+    await until(settled, 'native lead restarted');
+    const later = await api(ctx, '/threads/' + peer.id + '/messages', { method: 'POST',
+      body: { text: 'after restart', client_id: 'after-restart' } });
+    assert.equal(later.status, 202);
+    await until(async () => (await calls()).some(row => row[1] === 'after restart'), 'new lead received a message');
+    await until(settled, 'new lead settled');
+    assert.equal((await calls()).filter(row => row[1] === 'after restart').length, 1);
+
+  }
   const archived = await archive();
   assert.equal(archived.status, 200, JSON.stringify(archived.body));
   if (archived.body.pending) {

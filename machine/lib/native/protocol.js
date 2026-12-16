@@ -19,6 +19,7 @@ class Runtime {
 
   inspect() {
     return { ...this.journal.identity, process: 'running', work: this.work, turn: this.turn,
+      pending: Boolean(this.inflight || this.context?.pending || this.journal.failed),
       ...(this.follow ? { follow: { ...this.follow, confirmed: this.journal.receipts.get(this.follow.id)?.outcome === 'accepted' } } : {}),
       conversation: this.conversation, commands: this.commands.size, permissions: [...this.permissions], latest: this.journal.seq,
       capabilities: this.adapter.capabilities, versionString: this.adapter.versionString };

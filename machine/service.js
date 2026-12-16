@@ -767,7 +767,7 @@ class MachineService {
     if (session.idle_start && this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
     if (session.idle_start && !session.succession_activated && this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.sessions?.[session.name] !== 'activated') throw Object.assign(new Error('succession candidate not activated'), { status: 409 });
     for (const attempt of this.successionAttempts?.values() || []) {
-      if (!attempt.aborted && attempt.thread_id === session.thread_id && attempt.sessions?.[session.name] === 'fenced') {
+      if (!attempt.aborted && attempt.thread_id === session.thread_id && ['fencing', 'fenced'].includes(attempt.sessions?.[session.name])) {
         throw Object.assign(new Error('succession fence'), { status: 409 });
       }
     }
@@ -794,6 +794,12 @@ class MachineService {
       const state = record?.aborted ? 'aborted' : record?.sessions?.[name] || 'none';
       if (input.action === 'status' || (record?.aborted && input.action === 'release')) return { state };
       if (record?.aborted && input.action !== 'abort') throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
+      const ensureRecord = () => {
+        if (record) return;
+        record = { thread_id: threadId, attempt_id: input.attempt_id, sessions: {} };
+        this.successionAttempts.set(key, record);
+        while (this.successionAttempts.size > 200) this.successionAttempts.delete(this.successionAttempts.keys().next().value);
+      };
       if (input.action === 'fence') {
         if (state === 'released' || state === 'activated') throw Object.assign(new Error('succession attempt released'), { status: 409 });
         if (!session) throw Object.assign(new Error('session not found'), { status: 404 });
@@ -801,20 +807,43 @@ class MachineService {
           const li = session.lead_input;
           const unsettled = leadInput.hasUnsettledLeadInput(session) || Object.values(li?.receipts || {}).some(r => r && (r.disposition === 'unknown' || (r.disposition === 'accepted' && !r.no_completion_due && !r.completion_applied)));
           if (unsettled || session.turn_active || li?.active_turn_id || session.managed_turn?.in_flight || this.submitting?.has(name) || this.pendingPastes?.get(name) || session.active_switch || session.compacting) return { state: 'busy', reason: 'lead input or turn unsettled' };
-          try { await this.assertProtectedIdle(session, adapters[session.cli]); } catch { return { state: 'busy', reason: 'session not idle' }; }
+          if (session.transport === 'native') {
+            // Abort is addressed to the candidate. Remember which runner to
+            // release even if the machine dies before the socket reply.
+            ensureRecord();
+            record.sessions[name] = 'fencing';
+            await this.persistSuccession();
+          }
+          try {
+            if (session.transport === 'native') await this.nativeOwners.succession(session, input.attempt_id, true);
+            else await this.assertProtectedIdle(session, adapters[session.cli]);
+          } catch (error) {
+            if (session.transport === 'native' && error.message === 'session busy') {
+              delete record.sessions[name];
+              await this.persistSuccession();
+            }
+            return { state: 'busy', reason: 'session not idle' };
+          }
           record = this.successionAttempts.get(key);
           if (record?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
           if (record?.sessions?.[name] === 'released') throw Object.assign(new Error('succession attempt released'), { status: 409 });
         }
       }
+      if (input.action === 'abort') {
+        for (const [predecessor, phase] of Object.entries(record?.sessions || {})) {
+          const prior = this.sessions[predecessor];
+          if (prior?.transport === 'native' && prior.thread_id === threadId && ['fencing', 'fenced'].includes(phase)) {
+            await this.nativeOwners.succession(prior, input.attempt_id, false);
+          }
+        }
+      }
+      if (session?.transport === 'native' && input.action === 'release') {
+        await this.nativeOwners.succession(session, input.attempt_id, false);
+      }
       if (input.action === 'activate' && (!session || !session.idle_start || session.restart_attempt !== input.attempt_id)) throw Object.assign(new Error('session is not the succession candidate'), { status: 409 });
       // Lock acquisition and the predecessor's idle probe can outlast fence admission.
       if (input.action !== 'abort') this.assertSuccessionOpen(threadId);
-      if (!record) {
-        record = { thread_id: threadId, attempt_id: input.attempt_id, sessions: {} };
-        this.successionAttempts.set(key, record);
-        while (this.successionAttempts.size > 200) this.successionAttempts.delete(this.successionAttempts.keys().next().value);
-      }
+      ensureRecord();
       if (input.action === 'abort') record.aborted = true;
       else record.sessions[name] = { fence: 'fenced', release: 'released', activate: 'activated' }[input.action];
       await this.persistSuccession();
@@ -2385,9 +2414,11 @@ class MachineService {
     const pilotSpecial = special && this.options.nativePilotSpecial === true && !this.options.nativeReadOnlyTools
       && adapter.native?.pilotLead && (input.assistant || pilotProject)
       && (input.project_lead_helper ? pilotChild && input.role === 'researcher' : input.role === 'lead');
+    const pilotRestart = restartAttempt && !special && adapter.native?.pilotLead && pilotProject
+      && input.role === 'lead' && !this.options.nativeReadOnlyTools;
     if ((pilotSpecial || (!special && pilotProject && (adapter.native?.pilotLead || pilotHistory || pilotMessaging)
-        && ((input.role === 'lead' && !input.worktree) || pilotChild)))
-        && !input.multi_repo && !input.idle_start && !guarded && !recovery && !restartAttempt) {
+        && ((input.role === 'lead' && !input.worktree) || pilotChild || pilotRestart)))
+        && !input.multi_repo && !guarded && !recovery && (!restartAttempt || pilotRestart)) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt);
     }
     const launch = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
@@ -2484,6 +2515,14 @@ class MachineService {
   }
   async assertProtectedIdle(session, adapter) {
     const name = session.name;
+    if (session.transport === 'native') {
+      const handle = this.nativeOwners.owners.get(name);
+      if (!this.nativeOwners.matches(handle, session)
+          || !require('./lib/native/lifecycle').idle(await this.nativeOwners.inspect(handle.launch))) {
+        throw Object.assign(new Error('native session is not idle'), { status: 409 });
+      }
+      return;
+    }
     const busy = () => session.compacting || session.prompt_open || session.turn_active ||
       this.submitting?.has(name);
     if (busy()) {
@@ -5562,7 +5601,7 @@ class MachineService {
         if (restartAttempt && currentSession.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
       }
       let hadLive = false;
-      if (!currentSession && !currentStarting) {
+      if (!currentSession && !currentStarting && !this.nativeOwners?.reserved(name)) {
         const live = this.liveTmux();
         hadLive = Boolean(live && live.has(name));
         if (hadLive && !(allowRetiredLive && restartAttempt && this.isRetiredStart(name, threadId, restartAttempt))) {
@@ -5572,11 +5611,20 @@ class MachineService {
       return { session: currentSession, starting: currentStarting, hadLive };
     };
     const { session } = validateTarget(true);
+    if (session?.transport === 'native' || this.nativeOwners?.reserved(name)) {
+      const done = requestUrl && action !== 'inspect' ? this.enterCleanup(requestUrl, threadId, { required: true }) : null;
+      try {
+        return await this.withSessionLock(name, () => {
+          validateTarget(true);
+          return require('./lib/native/lifecycle').restart(this, name, action, threadId, restartAttempt, publicSession);
+        });
+      } finally { done?.(); }
+    }
     if (action === 'inspect') {
       const retired = this.isDurablyRetired(name, threadId, restartAttempt);
       const retiring = this.isRetiredStart(name, threadId, restartAttempt);
-      const live = this.liveTmux();
       if (this.startingNames.has(name) && !session) return { state: 'starting' };
+      const live = this.liveTmux();
       if (session) {
         if (!live) return { state: 'unknown' };
         if (live.has(name)) {

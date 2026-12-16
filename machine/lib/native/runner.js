@@ -72,7 +72,7 @@ function launch(root, config) {
   if (fs.existsSync(directory)) throw Object.assign(Error('launch already exists'), { code: 'EEXIST' });
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
   const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
-  const handle = { launch, thread: config.thread, account: config.account, cli: config.cli, directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
+  const handle = { launch, role: config.role, restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli, directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {
     fs.writeFileSync(path.join(staging, 'owner.json'), JSON.stringify(handle), { mode: 0o600, flag: 'wx', flush: true });
     // Atomic publication. A competing owner always has a nonempty directory.
@@ -132,6 +132,8 @@ function serve({ handle, config }) {
   const controls = new AbortController();
   const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal, !!config.toolFile) : null;
   const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context) : null;
+  const fences = new Set();
+  let awaitingRole = !!config.idleStart;
   let child, startup, timer, terminal, resumeOutput, manual = false, stopping = false, blocked = false;
   const send = packet => {
     if (blocked || stopping) throw Error('CLI unavailable');
@@ -181,7 +183,15 @@ function serve({ handle, config }) {
         const cmd = request.command;
         let value;
         if (cmd.op === 'stop') { stop(); value = { stopping: true }; }
-        else if (cmd.op === 'takeover') {
+        else if (cmd.op === 'succession') {
+          if (typeof cmd.attempt !== 'string' || !cmd.attempt) throw Error('invalid attempt');
+          if (cmd.fence) {
+            if (stopping || blocked || awaitingRole || calls || !require('./lifecycle').idle(runtime.inspect())) throw Error('session busy');
+            fences.add(cmd.attempt);
+          } else fences.delete(cmd.attempt);
+          value = { fenced: fences.has(cmd.attempt) };
+        } else if (cmd.op === 'takeover') {
+          if (fences.size || awaitingRole || calls) throw Error('takeover unavailable');
           if (process.platform !== 'linux' || !adapter.manualArgv || stopping || blocked || manual
               || runtime.turn || runtime.inflight || context?.pending || !['idle', 'settled'].includes(runtime.work)
               || !/^\/dev\/pts\/[0-9]+$/.test(cmd.tty)) throw Error('takeover unavailable');
@@ -207,7 +217,11 @@ function serve({ handle, config }) {
           if (['pausing', 'manual', 'manual_ended'].includes(runtime.work)
               && !['inspect', 'receipt', 'turn', 'replay', 'ack', 'review'].includes(cmd.op)) throw Error('manual control');
           if (stopping || blocked && !['inspect', 'receipt', 'turn', 'replay', 'ack'].includes(cmd.op)) throw Error('CLI unavailable');
+          const input = cmd.op === 'submit' || cmd.op === 'steer';
+          if (input && fences.size) throw Error('succession fence');
+          if (input && awaitingRole && (cmd.op !== 'submit' || !cmd.initialize)) throw Error('initialization required');
           value = runtime.command(cmd);
+          if (input && awaitingRole) awaitingRole = false;
           if (cmd.op === 'ack' && journal.pending.length <= 2048) setImmediate(resumeOutput);
         }
         socket.end(JSON.stringify({ value }) + '\n');

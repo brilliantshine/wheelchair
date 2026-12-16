@@ -121,6 +121,14 @@ class NativeOwners {
     }
   }
 
+  async succession(session, attempt, fence) {
+    const owner = this.owners.get(session.name);
+    if (!this.matches(owner, session)) throw Error('stale native session');
+    if (!fence && (await this.inspect(owner.launch)).process === 'stopped') return;
+    const result = await runner.call(owner, { op: 'succession', attempt, fence });
+    if (result.fenced !== fence) throw Error('native fence unavailable');
+  }
+
   async command(launch, command) {
     const handle = this.owner(launch);
     if (command.op === 'review') return runner.call(handle, command, 1000);
@@ -144,7 +152,18 @@ class NativeOwners {
     const leave = this.service.archiveConfirmed.enterAdmission(handle.thread);
     try {
       if (this.service.archiveFenced(handle.thread)) throw Error('thread is archiving');
-      return await runner.call(handle, command);
+      const session = this.service.sessions[launch.name];
+      if (session?.transport !== 'native') return await runner.call(handle, command);
+      return await this.service.withSessionLock(launch.name, () => {
+        if (this.service.sessions[launch.name] !== session || !this.matches(handle, session)
+            || session.status === 'stopped' || handle.stopped) throw Error('stale native session');
+        if (this.service.archiveFenced(handle.thread)) throw Error('thread is archiving');
+        if (command.op === 'submit' || command.op === 'steer') {
+          this.service.assertSuccessionInput(session);
+          if (this.service.isRetiredStart(session.name, session.thread_id, session.restart_attempt)) throw Error('retired session');
+        }
+        return runner.call(handle, command);
+      });
     } finally { leave(); }
   }
 

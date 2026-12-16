@@ -33,6 +33,7 @@ async function status(owners, handle) {
   const state = await owners.inspect(handle.launch);
   if (state.process !== 'running') throw refuse(503, 'native runner unavailable');
   return { ...scope(handle), enrolled: true, enrollment_id: handle.launch.instance, turn_id: state.turn,
+    ...(require('./lifecycle').idle(state) ? { idle_boundary: digest([handle.launch, state.latest]) } : {}),
     transport: 'native', native_work: state.work, native_runtime: { version: state.version, capabilities: state.capabilities } };
 }
 
@@ -78,7 +79,10 @@ async function submit(owners, handle, input, timeout) {
   const steering = input.intent === 'send_now';
   if (steering && (!validId(input.turn_id) || input.kind !== 'user')) throw refuse(409, 'invalid steering target');
   try {
-    await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text: input.text,
+    const initialize = project?.idle_start && input.kind === 'initialize';
+    const text = initialize ? require('../../../connectors').machine(project.cli).firstMessage(
+      { role: project.role, brief: input.text }, require('node:path').join(owners.service.stateDir, 'prompts', launch.name + '.md'), launch.name) : input.text;
+    await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text, initialize,
       ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
       ...(input.kind === 'consultation' ? { deadline: input.deadline } : {}),
       context: !steering && (input.kind === 'initialize' || input.restart_context === true && input.kind !== 'user'),
@@ -155,7 +159,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt) {
     && input.role === 'worker' && session.created_worktree && session.codex_mode === 'sandboxed'
     && !service.options.nativeReadOnlyTools;
   const messaging = !adapter.native.pilotLead && service.options.nativeMessagingProvider === cli && input.role === 'lead';
-  const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: workerWrite ? 'workspace-write' : 'read-only', reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'),
+  const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt, idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: workerWrite ? 'workspace-write' : 'read-only', reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'),
     agentTools: workerWrite ? 'worker-write' : !reporting && service.options.nativeReadOnlyTools ? 'read'
       : input.assistant ? 'assistant' : input.project_lead ? 'project-lead' : messaging ? 'messaging' : input.role,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
@@ -170,7 +174,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt) {
   const owners = service.nativeOwners;
   const state = await owners.start(config, session);
   const handle = owners.owner(config);
-  if (service.cancelledStarts.has(name) || service.archiveFenced(thread)) {
+  if (service.cancelledStarts.has(name) || service.archiveFenced(thread)
+      || service.isRetiredStart(name, thread, session.restart_attempt)) {
     await owners.stop(handle.launch);
     throw refuse(409, 'launch cancelled');
   }
@@ -183,7 +188,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt) {
   }
   service.sessions[name] = session;
   await service.persistSessions();
-  if (first) {
+  if (first && !input.idle_start) {
     const result = await submit(owners, handle, { ...scope(handle), id: 'role-' + session.session_instance,
       text: first, intent: 'ordinary', kind: 'initialize' }, 20000);
     if (result.disposition !== 'accepted') throw refuse(503, 'native role input unconfirmed');

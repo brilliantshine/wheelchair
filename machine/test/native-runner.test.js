@@ -1024,3 +1024,62 @@ test('only the writable worker can commit explicit relative paths through the ma
   await commit('worker-write', ['src/new file.js']);
   assert.deepEqual(requests, [['http://localhost/v1/agent/git', { operation: 'commit', paths: ['src/new file.js'], message: 'fixture', args: [] }]]);
 });
+
+test('native succession locks input and restart requires confirmed exit from the matching runner', async t => {
+  const { root, config } = prepare('normal');
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const handle = owners.owner(config);
+  const session = service.sessions[config.name] = {
+    name: config.name, role: 'lead', cli: 'codex', thread_id: config.thread, session_instance: config.instance,
+    pane_generation: config.generation, transport: 'native', status: 'ready', account: handle.account,
+    restart_attempt: 'candidate', idle_start: true,
+  };
+  service.liveTmux = () => assert.fail('native restart queried tmux');
+  const restart = (action, restart_attempt = 'candidate') =>
+    service.restartSession(config.name, { action, thread_id: config.thread, restart_attempt });
+  const succession = (action, attempt_id = 'next') =>
+    service.succession(config.name, { action, thread_id: config.thread, attempt_id });
+  const submit = () => owners.command(config, { op: 'submit', id: 'first', text: 'test' });
+  await assert.rejects(restart('retire', 'other'), /mismatch/);
+  assert.equal((await restart('inspect')).state, 'running');
+  await assert.rejects(submit(), /not activated/);
+  await succession('activate', 'candidate');
+  assert.equal((await succession('fence')).state, 'fenced');
+  await assert.rejects(submit(), /succession fence/);
+  await succession('release');
+  await submit();
+  assert.equal((await succession('fence', 'third')).state, 'busy');
+  const socket = handle.socket;
+  try {
+    handle.socket += '.disconnected';
+    assert.equal((await restart('inspect')).state, 'unknown');
+    assert.equal((await restart('retire')).state, 'unknown');
+    assert.equal(session.status, 'ready');
+  } finally { handle.socket = socket; }
+  await until(async () => (await restart('retire')).state === 'retired');
+  assert.equal(session.status, 'stopped');
+  assert.equal((await restart('inspect')).state, 'retired');
+});
+
+test('a replacement survives loss of the machine between runner spawn and session publication', async t => {
+  const { root, config } = prepare('normal');
+  Object.assign(config, { role: 'lead', restartAttempt: 'exact', idleStart: true });
+  const first = new MachineService({ stateDir: root });
+  await first.nativeOwners.start(config);
+  t.after(() => until(() => first.nativeOwners.stopThread(config.thread)));
+  const service = new MachineService({ stateDir: root });
+  service.nativeOwners.load();
+  const owners = service.nativeOwners;
+  const restart = (action, restart_attempt = 'exact') =>
+    service.restartSession(config.name, { action, thread_id: config.thread, restart_attempt });
+  service.liveTmux = () => assert.fail('consulted terminal');
+  assert.equal((await restart('retire', 'wrong')).state, 'unknown');
+  assert.deepEqual(await restart('inspect'), { state: 'running' });
+  await assert.rejects(owners.command(config, { op: 'submit', id: 'too-early', text: 'early' }), /initialization required/);
+  assert.ok(!fs.existsSync(path.join(root, 'calls')));
+  await until(async () => (await restart('retire')).state === 'retired');
+  assert.deepEqual(await restart('inspect'), { state: 'retired' });
+});

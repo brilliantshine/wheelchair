@@ -254,6 +254,7 @@ async function markReady(hub, thread, op, candidate, info) {
   for (const key of ['pane_generation', 'session_instance', 'hook_transport']) {
     if (info[key] != null) candidate[key] = info[key];
   }
+  leadInput.adoptNativeLaunch(candidate, info);
   op.phase = 'candidate_ready';
   if (await hub.save(thread, { shouldCommit: (_settings, previous) => !previous?.archived
     && matching(previous, op.attempt_id)?.phase === 'launch_dispatched' && !previous._succession.decision })) {
@@ -1251,6 +1252,7 @@ async function gatedReady(hub, thread, op, lead, info) {
       for (const key of ['pane_generation', 'session_instance', 'hook_transport']) {
         if (info[key] != null) lead[key] = info[key];
       }
+      leadInput.adoptNativeLaunch(lead, info);
       const gate = lead.init_gate;
       gate.deadline_at = new Date(now + INITIALIZATION_MS).toISOString();
       const entry = { id: gate.submit_id, source: 'initialize', at: new Date(now).toISOString(),

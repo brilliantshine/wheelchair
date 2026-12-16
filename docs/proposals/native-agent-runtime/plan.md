@@ -386,3 +386,9 @@ With `WHEELCHAIR_TEST_MESSAGE=1` the installed Codex, Pi, Kimi and Antigravity C
 ### Sandboxed worker edits
 
 The current Codex App Server confirmed the requested scratch checkout, workspace write policy, disabled network, excluded temporary roots, empty extra roots and no approval escalation before any input. A synthetic worker in the isolated hub test wrote two files and committed one through the machine Git endpoint. The other file remained untracked and the main checkout had neither edit. This test used a simulated model and real Git. The new capability is limited to a new sandboxed worker checkout with the opt-in flag. It does not change the policy of existing agents.
+
+### Native lead replacement
+
+The ordinary Codex scratch cohort supports restart in the existing checkout. The [isolated hub test](../../../viewer/test/app-native-pilot.test.js) starts an idle replacement, aborts it and releases the original lead. It then uses the user restart endpoint, waits for the new lead to receive restart context, sends another message exactly once and archives the thread. This test uses simulated provider processes.
+
+The runner fences manual takeover and input together. An idle successor needs activation and a role-bearing initialization. Retirement requires matching launch evidence and a confirmed exit. [Machine tests](../../../machine/test/native-runner.test.js) disconnect the socket and lose the session registry after spawn. A running or unverified process cannot become a confirmed stop because its pane is absent.

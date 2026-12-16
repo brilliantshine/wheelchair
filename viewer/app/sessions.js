@@ -1272,14 +1272,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   delete session.ended_at;
   if (quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
-  if (started.transport === 'native' && started.native_initial?.turn_id) {
-    const scope = { session: session.name, session_instance: session.session_instance, pane_generation: session.pane_generation };
-    session._lead_input_enrollment = { ...scope, state: 'committed', id: session.session_instance, protocol: 1, account: session.account };
-    session.active_completion_hold = { ...scope, ...started.native_initial, initial_role: true, at: session.turn_started_at };
-    session.active_turns = { [started.native_initial.turn_id]: session.active_completion_hold };
-    session.turn_ended = false;
-    delete session.native_initial;
-  }
+  leadInput.adoptNativeLaunch(session, started);
   adoptLeadReceipt(thread, role, started);
   await hub.save(thread);
   if (role === 'lead' && thread.slug && thread.worktree && hub.registerPlan) {
