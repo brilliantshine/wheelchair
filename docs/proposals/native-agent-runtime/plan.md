@@ -2,7 +2,7 @@
 
 **Implementation plan · 15 December 2026 · Baseline `f78ec313b`**
 
-**Implementation update · Linux, 16 December 2026**  [Live comparison builds](#live-kimi-and-antigravity-reruns) passed with Codex, Pi, Kimi and Antigravity as coordinators. Each used a sandboxed Codex worker and a pinned Codex verifier that [ran a test and returned its result](#live-verification-and-coordinator-delivery). Pi, Kimi and Antigravity each passed a [four-role build](#four-role-live-builds) without using Codex for another role. [Phase 5](#provider-and-role-matrix) remains open for Claude, additional roles and platform parity. See the [latest regression checks](#december-16-final-linux-test-rerun). The [drain report](#drain-report) shows zero local legacy agents after backup and shutdown. Two unresolved historical receipts still block delivery clearance. The installed services are stopped and have not been upgraded. Agent tmux removal remains gated. Login terminals stay in place.
+**Implementation update · Linux, 16 December 2026**  Codex, Pi, Kimi and Antigravity passed [two-repository restarts and private follow-through](#restart-and-follow-through). Both outstanding historical receipts passed a [read-only rehearsal](#historical-antigravity-receipts) against saved evidence. [Live comparison builds](#live-kimi-and-antigravity-reruns) passed with Codex, Pi, Kimi and Antigravity as coordinators. Each used a sandboxed Codex worker and a pinned Codex verifier that [ran a test and returned its result](#live-verification-and-coordinator-delivery). Pi, Kimi and Antigravity each passed a [four-role build](#four-role-live-builds) without using Codex for another role. [Phase 5](#provider-and-role-matrix) remains open for Claude, additional roles and platform parity. See the [latest regression checks](#december-16-combined-verification). The [drain report](#drain-report) shows zero local legacy agents after backup and shutdown. Two unresolved historical receipts still block delivery clearance. The installed services are stopped and have not been upgraded. Agent tmux removal remains gated. Login terminals stay in place.
 
 This is a standalone engineering plan. It has no Wheelchair thread, stage status or implied review approval. The checklist below tracks work on the redesign. Nothing in this document authorizes changes to a running installation.
 
@@ -657,3 +657,45 @@ The isolated combined run at `c13732435` passed eight of nine suites. All 3,542 
 The viewer Node rerun at `dfb15e973` passed 3,365 of 3,367. The legacy retry test could switch its proxy before the preceding submit was recorded, and a changed PR fixture could lose an out-of-band write. Both cases passed 12 consecutive paired repetitions after synchronization. During a focused run one launch also reported mismatched checkout versions and a multi-repository test timed out waiting for delivery. The multi-repository fixture now waits for a saved receipt before seeding historical data. With the revision held at `664e4ce6d`, all 43 tests in the three affected files passed, followed by **3,367 of 3,367 viewer Node tests** with the optional Linux sandbox enabled. These are separate runs. A combined run on the release candidate is still due before push.
 
 The read-only inventory still shows one local machine, zero legacy agent processes, two pending historical receipts and 27 retained events. The truncated initialization and unmatched receipt remain unresolved. No receipt was replayed or marked delivered. Live Claude role checks require an authenticated native CLI. The default Claude profile reported signed out. Platform checks, fleet compatibility and safe migration still gate removal of agent tmux support. Neither installed service was restarted.
+
+
+### Historical Antigravity receipts
+
+A literal closing request tag in a user message caused the old parser to stop at 2,538 characters out of 4,341. The parser in `24ebdcf8c` uses the outer boundaries for receipt matching and chat display. Partial inputs, unrelated prefixes and incomplete provider wrappers remain untrusted. The focused runs passed 28 receipt tests and 155 viewer tests.
+
+For the other receipt, the transcript retained only 191,985 bytes of a 268,494-byte initialization. The pending Stop contained the entire original input. The startup reconciliation in `d3a39b349` requires confirmed process exit and matching launch, account, paste, transcript and completion evidence. It preserves the prepared delivery ID on duplicate raw events. A separate path can settle an archived result against its exact final assignment when no completion is owed. Neither path resubmits a message. All 30 targeted recovery tests passed, including repeated startup, stale evidence, missing process evidence and failed saves.
+
+A read-only rehearsal against the installed records used in-memory persistence. Both receipts became accepted and ended in the copy. Repeating the operations reused the prepared Stop and left the archived result alone. The installed session file was byte-for-byte unchanged. The actual inventory still blocks cutover with two unresolved receipts and 27 saved events, including two turn ends. The Stop-only audit sees a shortened input and no matching Stop for the archived result. It cannot clear those records. No installed event was replayed.
+
+### Restart and follow-through
+
+`596e19c65` admits explicitly selected native providers for grouped planning leads. The machine checks group membership, source paths, checkout paths, primary and branch. All 22 provider tests and 24 remote planning tests passed. A first planning run crossed a commit while comparing machine versions and passed on a fresh run with a stable revision.
+
+Run `node test-support/smoke/native-provider-thread-live.js --live pi --multi-restart` and replace `pi` with `codex`, `kimi` or `agy`. All four replacements retained uncommitted markers in both repositories and answered a new message in chat. The fixture waits for delivery to settle and removes its own markers before archiving. Earlier attempts reached the reply but received HTTP 409 on archive. All four now archive successfully.
+
+The hub asked ordinary leads to record a disposition, but their native tools could not submit it. This left requests open for automatic recovery. `358e558d3` exposes a synchronous lead-only tool through the existing hub checks. Run the same command with `--disposition` in place of `--multi-restart`. All four CLIs returned exactly one public answer and the hub settled the correct request without a recovery turn. Neither chat nor the runner journal exposed the private proof. The first Codex probe lacked its usual CLI home in the isolated child process. Passing the existing CODEX_HOME fixed that fixture without changing login.
+
+`550c505a2` adds plan and fix consent mapping to native questions. Planning questions and approval requests can carry the user's decision receipt. A scripted Claude lead received a real hub choice, started its authorized plan and linked the resulting question to the decision. The public cards omitted both receipts. Scoped follow-up offers are still unsupported by this tool. The focused runs passed 81 machine tests with Bubblewrap, 69 viewer tests for native history and follow-through, and all six native history tests after consent support. All four live disposition tests passed again after the schema change.
+
+### Two-repository live builds
+
+The Linux fixture ran Pi, Kimi and Antigravity separately in all four roles. In each successful run the worker fixed a function in `other` and committed the task report in `main`. The coordinator merged both accepted commits. A sandboxed verifier tested the pair and returned a proof derived from both commit IDs and the assignment marker. The coordinator received that exact proof before archive.
+
+One Pi attempt merged only the report and opened verification without the code change. The fixture detected the missing commit. Grouped merges now report which accepted revisions remain outside the build. The coordinator orders simultaneous merges for the same worker and rejects new verification attempts while a merge is running or the last confirmed result reports outstanding work. The guard belongs to the live runner. A replacement still needs to inspect the checkout. This does not make a pair of Git merges atomic.
+
+The original fixture assumed a single permission for both merges, included an extra user task at launch and allowed just 15 seconds for the coordinator request. The revised probe uses separate permissions, a synthetic role prompt, a local author in the disposable second checkout and a 65-second HTTP deadline. It never approves arbitrary commands or additional agent launches.
+
+Run the following with a trusted Bubblewrap binary. Substitute `--kimi` or `--agy` for `--pi`. The zero reserve applies only to the disposable hub.
+
+```bash
+WHEELCHAIR_SMOKE_MULTI=1 WHEELCHAIR_SMOKE_ALL_ROLES=1 WHEELCHAIR_SMOKE_ZERO_RESERVE=1 \
+  WHEELCHAIR_SMOKE_SANDBOX=/usr/bin/bwrap node test-support/smoke/native-build-live.js --live --pi
+```
+
+### December 16 combined verification
+
+All nine suites passed in a clean isolated checkout of `d3a39b349`. The viewer passed 3,368 Node tests and 3,542 browser tests with 57 browser skips. The machine passed 1,926 with two skips. Test support, sensitivity, Codex, installer, sudo helper and secret helper all passed. That run includes both historical receipt fixes. Grouped lead admission, native disposition and consent tools, and the merge guard landed later and have separate focused coverage.
+
+The final focused runs at the code in `9ad31e479` passed 82 machine cases and 95 viewer cases, including the grouped planning, sandbox, merge, consent and follow-through fixtures. With the runner guard enabled, Pi, Kimi and Antigravity each completed both merges, one verifier check, proof delivery and archive. These were synthetic tasks with installed CLIs and temporary repositories. On two earlier reruns Pi included the label before the correct digest or made three verifier tool requests. Removing the label from the fixture output kept the exact digest assertion. The single-call assertion also stayed in place. A passing rerun does not establish that the model will always use a single read-only check.
+
+Claude reported signed out. Login was left alone. The installed machine and viewer remained inactive. Linux pilot success does not clear the drain, establish macOS and Windows bridge parity, or remove the agent terminal code.
