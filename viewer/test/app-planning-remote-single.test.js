@@ -586,14 +586,17 @@ test('a native lead shares a workspace file and its replacement builder inherits
   await fs.mkdir(path.dirname(capture), { recursive: true });
   await fs.writeFile(capture, png);
   require('../../machine/lib/upload-scope').registerCapture(instance.stateDir, old, capture);
-  const deadline = Date.now() + 8000;
-  while (true) {
-    const stopped = await session({ action: 'stop', name: old.name });
-    assert.equal(stopped.status, 200, JSON.stringify(stopped.body).slice(0, 200));
-    if (!stopped.body.pending) break;
+  await fs.writeFile(path.join(root, 'bin', 'stop-builder'), old.name);
+  assert.equal((await api(f.context, route + '/messages', { method: 'POST',
+    body: { text: 'retire-builder-fixture', client_id: 'stop-builder' } })).status, 202);
+  const deadline = Date.now() + 10000;
+  const receipt = () => fs.readFile(path.join(root, 'bin', 'stop-receipt'), 'utf8').catch(() => '');
+  while (!await receipt()) {
     assert.ok(Date.now() < deadline, 'builder exit pending');
     await new Promise(resolve => setTimeout(resolve, 80));
   }
+  assert.ok(!JSON.parse(await receipt()).pending);
+  assert.equal(old.status, 'stopped');
   await fs.writeFile(marker, capture);
   const next = await builder('new-builder');
   assert.deepEqual(next.comparison_capture_sources, [{ name: old.name, session_instance: old.session_instance }]);

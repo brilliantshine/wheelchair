@@ -92,6 +92,7 @@ function available(mode, repos) {
       { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
         paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
   if (mode === 'lead') return [file, image,
+    tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
       objections: { type: 'array', items: { type: 'object', additionalProperties: false,

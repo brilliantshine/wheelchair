@@ -629,7 +629,7 @@ test('only sub-leads can start workers and child result tools cannot change repo
     'verification_report', 'verification_settle', 'verification_omit', 'session_stop']) {
     assert.ok(names('build-lead').includes('wheelchair_' + tool));
     for (const mode of ['lead', 'sub-lead', 'build-worker', 'verifier', 'read', 'planning', 'assistant'])
-      assert.ok(!names(mode).includes('wheelchair_' + tool));
+      assert.equal(names(mode).includes('wheelchair_' + tool), mode === 'lead' && tool === 'session_stop');
   }
   assert.ok(!names('worker').includes('wheelchair_session_start'));
   assert.ok(!names('lead').includes('wheelchair_result'));

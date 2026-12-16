@@ -75,6 +75,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       message('stale', 'final_answer', 'wrong report');
       return end();
     }
+    if (!builder && params.input[0].text.includes('retire-builder-fixture')) {
+      predecessor = fs.readFileSync(marker('stop-builder'), 'utf8');
+      return call('session_stop', { name: predecessor });
+    }
     if (builder && fs.existsSync(marker('capture-test'))) {
       const image = fs.readFileSync(marker('capture-test'), 'utf8');
       return image ? call('image', { path: image, title: 'Prior capture' }) : end();
@@ -146,6 +150,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (id === 'session_stop') {
       if (JSON.parse(result.contentItems[0].text).pending && stops < 8)
         return setTimeout(() => call('session_stop', { name: predecessor }), 100);
+      if (!builder) {
+        fs.writeFileSync(marker('stop-receipt'), result.contentItems[0].text);
+        return end();
+      }
       return call('verifier_replace', { attempt: 'recovered-verifier', provider: 'gpt', replaces: predecessor,
         slot: 1, round, title: 'Recheck', brief: 'Retry the pinned fixture' });
     }
