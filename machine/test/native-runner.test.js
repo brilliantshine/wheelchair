@@ -1529,3 +1529,48 @@ test('stream planning reads only its pinned Git objects and pages complete Unico
   await assert.rejects(read({ ...config, planningRevision: '1'.repeat(40) }, { file: '.', page: 0 }), /snapshot changed/);
   await assert.rejects(read({ ...config, role: 'lead' }, { file: '.', page: 0 }), /invalid snapshot/);
 });
+
+test('native report readers see committed sources only in the enrolled lead repositories', async () => {
+  const { assigned, pin, read } = require('../lib/native/snapshot');
+  const { available } = require('../lib/native/tools');
+  const root = makeTempSync('native-report-reader-');
+  const group = { primary: 'main', repos: [] };
+  const session = { multi_repo: group, branch: 'work', worktree: root, repos: {} };
+  const git = (cwd, ...args) => require('node:child_process').execFileSync('git',
+    ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { cwd, encoding: 'utf8' }).trim();
+  for (const alias of ['main', 'other']) {
+    const source = path.join(root, alias + '-project'), worktree = path.join(root, alias);
+    fs.mkdirSync(source);
+    git(source, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(source, 'text'), alias);
+    git(source, 'add', 'text');
+    git(source, 'commit', '-qm', 'marker');
+    git(source, 'worktree', 'add', '-q', '-b', 'work', worktree);
+    fs.writeFileSync(path.join(worktree, 'text'), 'decoy');
+    group.repos.push({ alias, path: source });
+    session.repos[alias] = { branch: 'work', worktree };
+  }
+  const sourceSnapshot = await pin(session);
+  const config = { cwd: root, agentTools: 'reviewer-reader', role: 'reviewer', sandbox: 'read-only',
+    roleFile: 'fixture', sourceSnapshot };
+  for (const role of ['researcher', 'reviewer']) {
+    const agentTools = role + '-reader';
+    assert.ok(assigned({ ...config, role, agentTools }));
+    assert.deepEqual(available(agentTools).map(t => t.name).sort(), [
+      'wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_snapshot']);
+    for (const alias of ['main', 'other']) {
+      const response = JSON.parse(await read({ ...config, role, agentTools }, { file: alias + '/text', page: 0 }));
+      assert.equal(response.content, alias);
+      assert.equal(response.revision, sourceSnapshot.members[alias]);
+    }
+  }
+  for (const override of [{ role: 'verifier' }, { roleFile: null }, { sandbox: 'workspace-write' },
+    { buildBinding: 'unexpected' }, { sourceSnapshot: null }]) assert.equal(assigned({ ...config, ...override }), false);
+  await assert.rejects(read(config, { file: 'unknown/text', page: 0 }), /unknown repository/);
+  await assert.rejects(read(config, { file: 'other/../main/text', page: 0 }), /invalid snapshot/);
+  const single = { worktree: session.repos.main.worktree, branch: 'work' };
+  assert.equal((await pin(single, group.repos[0].path)).revision, sourceSnapshot.revision);
+  await assert.rejects(pin(single, group.repos[1].path), /reader checkout changed/);
+  git(session.repos.other.worktree, 'commit', '-qam', 'new revision');
+  await assert.rejects(read(config, { file: 'other/text', page: 0 }), /snapshot changed/);
+});

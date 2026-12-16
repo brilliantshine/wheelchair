@@ -140,7 +140,7 @@ function serve({ handle, config }) {
     config.toolFile = file;
     config.env.WHEELCHAIR_TOOL_FILE = file;
   }
-  if (reports.roles.includes(config.agentTools)) {
+  if (reports.roles.includes(config.agentTools) || require('./snapshot').assigned(config)) {
     config.saveReport = (turn, text) => reports.save(handle.directory, handle.launch, turn, text);
   }
   const permitted = new Set(require('./tools').available(config.agentTools).map(t => t.name));

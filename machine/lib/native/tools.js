@@ -72,7 +72,8 @@ function available(mode, repos) {
       { attempt: string, input_commit: string, title: string, brief: string }),
     tool('planning_read', 'Read a planning result using the ID from its notice.', { id: string }),
     tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } })];
-  if (mode === 'planning-reader') return [...available('planning'), tool('snapshot',
+  if (mode === 'planning-reader' || require('./snapshot').readers.some(role => mode === role + '-reader'))
+    return [...available(mode.slice(0, -7)), tool('snapshot',
     'List a directory or read committed text at the pinned revision. Paths are repository-relative, pages start at 0 and . denotes the root.',
     { file: string, page: { type: 'integer', minimum: 0 } })];
   if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'),
@@ -366,6 +367,7 @@ function streamProfile(config) {
     && !!config.buildBinding && !!config.documentBinding && config.sandbox === 'read-only'
     && (config.buildRepos === undefined || (Array.isArray(config.buildRepos) && config.buildRepos.length > 0
       && config.buildRepos.every(require('../multi-repo').validAlias)));
+  if (require('./snapshot').assigned(config)) return true;
   if (mode === 'planning-reader') return config.role === 'sub-lead' && !!config.roleFile
     && !!config.planningAttempt && /^[a-f0-9]{40}$/.test(config.planningRevision);
   if (mode === 'planning-lead') return config.role === 'lead' && !!config.roleFile;

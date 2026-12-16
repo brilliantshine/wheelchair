@@ -99,6 +99,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     }
     if (!draft) {
       const text = params.input[0].text;
+      if (text.includes('pinned-source-report')) fs.appendFileSync(marker('review-delivery'), text);
       if (text.startsWith('approval-fixture')) return call('approval', { objections: [], ready: true, missing: [] });
       if (fs.existsSync(marker('ask-approval')) && text.includes('[card ') && text.includes('start building'))
         return call('session_start', { role: 'sub-lead', attempt: 'direct-build', brief: 'Build the approved plan.', title: 'Build directly' });
@@ -218,6 +219,17 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
   const row = JSON.parse(line);
   if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
   send(row);
+  if (!coordinator && !names.includes('wheelchair_planning_result')) {
+    if (names.includes('wheelchair_session_list')) process.exit(12);
+    const root = await read('.');
+    const prefix = root.kind === 'repositories' ? 'main/' : '';
+    const plan = await read(prefix + 'docs/plans/no-origin/PLAN.md');
+    if (prefix && (await read('other/README')).revision !== root.members.other) process.exit(13);
+    const result = plan.content.split('\\n').find(line => line.startsWith('pinned-source-report'));
+    if (!result) process.exit(14);
+    send({ type: 'assistant', message: { content: [{ type: 'text', text: result }] } });
+    return send({ type: 'result', subtype: 'success', result });
+  }
   if (coordinator) {
     const fs = require('node:fs');
     const marker = name => require('node:path').join(${JSON.stringify(bin)}, name);

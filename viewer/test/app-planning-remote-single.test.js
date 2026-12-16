@@ -692,3 +692,31 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   assert.ok(!tmux.mock.calls.some(call => call.arguments[0].includes('new-session')));
   assert.ok(!Object.values(service.sessions).some(session => session.role === 'sub-lead'));
 });
+
+for (const multi of [false, true]) test('a stream reviewer reports committed evidence to the lead' +
+  (multi ? ' across repositories' : ''), async t => {
+  const f = await fixture(t, true, multi, 'claude');
+  const ctx = f.context;
+  assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
+    body: { provider_orders: { reviewer: ['claude'] } } })).status, 200);
+  const report = 'pinned-source-report ' + require('node:crypto').randomUUID();
+  await f.save('ready-for-review', report);
+  const file = path.join(f.worktree, 'docs/plans/no-origin/PLAN.md');
+  await fs.writeFile(file, 'uncommitted decoy');
+  const started = await machinePost(ctx, '/machine/session', { calling_session: f.lead, action: 'start',
+    role: 'reviewer', attempt_id: 'read-committed', title: 'Review', brief: 'Read the assigned plan.' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const name = started.body.session.name;
+  const deadline = Date.now() + 15000;
+  const received = () => fs.readFile(path.join(ctx.root, 'bin', 'review-delivery'), 'utf8').catch(() => '');
+  while (!(await received()).includes(report)) {
+    assert.ok(Date.now() < deadline, 'missing native review report');
+    await new Promise(resolve => setTimeout(resolve, 60));
+  }
+  const reviewer = ctx.instance.sessions[name];
+  assert.equal(reviewer.cli, 'claude');
+  assert.equal(reviewer.transport, 'native');
+  assert.equal(reviewer.started_by, f.lead);
+  assert.equal((await received()).split(report).length, 2);
+  assert.equal(await fs.readFile(file, 'utf8'), 'uncommitted decoy');
+});

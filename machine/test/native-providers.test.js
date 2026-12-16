@@ -288,6 +288,16 @@ test('multi-repository planning requires the complete local group and matching n
     assert.equal(helper({ started_by_instance: 'old-launch' }), null);
     assert.equal(helper({ worktree: '/other' }), null);
   }
+  service.options.nativePilotProviders = ['pi'];
+  for (const role of ['researcher', 'reviewer']) {
+    const helper = (changed, over = {}) => select(service, { ...lead, cli: 'pi', role, started_by: 'parent', ...over },
+      connectors.machine('pi'), { ...shared, started_by_instance: 'parent-launch', ...changed }, {});
+    assert.equal(helper({}), role + '-reader');
+    assert.equal(helper({ started_by_instance: 'old-launch' }), null);
+    assert.equal(helper({ branch: 'other' }), null);
+    assert.equal(helper({ repos: { ...shared.repos, other: shared.repos.primary } }), null);
+    assert.equal(helper({}, { project_lead_helper: true }), null);
+  }
   assert.equal(profile(lead, { restartAttempt: 'restart' }), null);
   assert.equal(profile(draft, { guarded: true }), null);
   for (const group of [undefined, { ...multi_repo, id: 'other' }, { ...multi_repo, primary: 'other' },

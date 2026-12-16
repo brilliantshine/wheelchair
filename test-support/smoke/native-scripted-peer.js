@@ -35,6 +35,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   reply({ turn });
   const text = params.input[0].text;
   if (ROLE === 'lead') {
+    if (process.env.RECORD_REPORT === '1') fs.appendFileSync(CHECKPOINT, text + '\n');
     if (text.includes('Check fixture?') && text.includes('[question ')) fs.appendFileSync(CHECKPOINT, 'question\n');
     return finish();
   }

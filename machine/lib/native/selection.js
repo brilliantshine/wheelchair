@@ -46,6 +46,12 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   const direct = adapter.native.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
   const coordinator = guarded && selected && canCoordinate(options, input);
+  const reader = !direct && selected && project && child && !guarded && !planning && !options.nativeReadOnlyTools
+    && options.nativePilotPlanning === true && require('./snapshot').readers.includes(role)
+    && parent.role === 'lead' && !parent.project_lead && !parent.assistant && !input.project_lead_helper
+    && !input.assistant && !input.project_lead && session.worktree && session.worktree === parent.worktree
+    && session.branch && session.branch === parent.branch && session.started_by_instance
+    && session.started_by_instance === parent.session_instance;
   if (input.multi_repo) {
     // Opt in to the entire group. A matching primary alone grants no access
     // to a second checkout, and a drafter must inherit the same group.
@@ -53,7 +59,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     const helper = child && ['mapper', 'designer', ...reporters].includes(role) && parent.role === 'lead'
       && session.worktree === parent.worktree && session.branch === parent.branch
       && session.started_by_instance && session.started_by_instance === parent.session_instance;
-    if ((!direct && !coordinator && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
+    if ((!direct && !coordinator && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
         || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)
@@ -63,6 +69,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
           || session.repos[alias].worktree !== path.join(session.worktree, alias)
           || parent.repos[alias].worktree !== path.join(parent.worktree, alias)))) return null;
   } else if (parent?.multi_repo) return null;
+  if (reader) return role + '-reader';
   if (guarded) {
     if ((!direct && !coordinator) || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
         || planning || !input.comparison_build

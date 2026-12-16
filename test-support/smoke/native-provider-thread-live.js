@@ -10,7 +10,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
 const messaging = process.argv[4] === '--message';
 const documents = process.argv[4] === '--documents';
-const drafting = process.argv[4] === '--draft';
+const reader = ['--reviewer', '--researcher'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
+const drafting = process.argv[4] === '--draft' || !!reader;
 assert.equal(process.argv.length, messaging || documents || drafting ? 5 : 4);
 assert.ok(process.argv[2] === '--live' && ['agy', 'kimi', 'pi'].includes(cli), 'Use --live with agy, kimi or pi');
 require('../../viewer/test/helpers/isolate-models');
@@ -27,9 +28,9 @@ async function until(read, limit = 120000) {
   } while (Date.now() < deadline);
   throw Error('Timed out waiting for native delivery');
 }
-async function draft(ctx, request, provider) {
+async function assignmentTest(ctx, request, provider, checkpoint) {
   const service = ctx.instance;
-  assert.equal((await request('/settings/preferences', { provider_orders: { 'sub-lead': [provider] } }, 'PUT')).status, 200);
+  assert.equal((await request('/settings/preferences', { provider_orders: { [reader || 'sub-lead']: [provider] } }, 'PUT')).status, 200);
   const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'peer' });
   const lead = service.sessions[made.sessions[0].name];
   assert.equal(lead.transport, 'native');
@@ -48,7 +49,9 @@ async function draft(ctx, request, provider) {
     assert.equal(res.status, 200, res.body?.detail);
     return res.body;
   };
-  const assignment = { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: git('rev-parse', 'HEAD'),
+  if (reader) await fs.writeFile(path.join(lead.worktree, dir, 'MAP.md'), 'uncommitted decoy');
+  const assignment = reader ? { action: 'start', role: reader, attempt_id: 'live-reader', title: 'Read',
+    brief: 'Read the committed example map and return its marker.' } : { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: git('rev-parse', 'HEAD'),
     attempt_id: 'live-draft', title: 'Draft', brief: 'Read the example map and report its marker.' };
   const started = await session(assignment);
   const name = started.session.name;
@@ -64,18 +67,29 @@ async function draft(ctx, request, provider) {
       assert.equal(review.helper, name);
       assert.equal(review.kind, 'tool');
       assert.equal(review.cwd, candidate.worktree);
+      if (reader) assert.equal(seen.size, 0);
       assert.equal(review.command, 'Wheelchair tool ' + ['wheelchair_snapshot', 'wheelchair_planning_result'][seen.size] + '()');
       const response = await request(route + '/native-review', { helper: name, key: review.key, decision: 'allow' });
       assert.ok([200, 202].includes(response.status), 'native helper permission refused');
       seen.add(review.key);
     }
     const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
+    if (reader) {
+      assert.ok(!state.sessions.some(s => s.name === name && s.status === 'failed'));
+      const received = await fs.readFile(checkpoint, 'utf8').catch(() => '');
+      return received.includes(marker);
+    }
     id = state.sessions.find(s => s.name === name)?.planning?.result?.id;
     return !!id;
   });
-  const saved = await session({ action: 'planning-result', id });
-  assert.ok(saved.report.trim() === marker, 'Private report did not match the pinned marker');
-  await session({ action: 'planning-close', id, as: 'set-aside' });
+  if (reader) {
+    assert.equal((await fs.readFile(checkpoint, 'utf8')).split(marker).length, 2);
+    assert.equal(await fs.readFile(path.join(lead.worktree, dir, 'MAP.md'), 'utf8'), 'uncommitted decoy');
+  } else {
+    const saved = await session({ action: 'planning-result', id });
+    assert.ok(saved.report.trim() === marker, 'Private report did not match the pinned marker');
+    await session({ action: 'planning-close', id, as: 'set-aside' });
+  }
   const owner = service.nativeOwners.owners.get(name);
   await until(async () => (await service.nativeOwners.inspect(owner.launch)).work === 'settled');
   await until(async () => !(await session({ action: 'stop', name })).pending);
@@ -84,14 +98,16 @@ async function draft(ctx, request, provider) {
     assert.equal(res.status, 200, res.body?.detail || 'archive refused');
     return !res.body.pending;
   });
-  console.log(cli, 'pinned planning marker received, private draft closed and thread archived');
+  console.log(cli, reader ? reader + ' committed marker delivered to lead and archived' : 'pinned planning marker received, private draft closed and thread archived');
 }
 
 async function smoke() {
   const executable = require('./native-cli-profile').locate(cli, home);
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
-  connector.native.roleInput = () => drafting
+  connector.native.roleInput = () => reader
+    ? '[wc:role] Synthetic read-only assignment. Call wheelchair_snapshot once with file docs/plans/example/MAP.md and page 0. Reply with its exact content value alone. Do not use other tools.'
+    : drafting
     ? '[wc:role] Synthetic draft. Call wheelchair_snapshot with file docs/plans/example/MAP.md and page 0. Then call wheelchair_planning_result with outcome done, summary Draft and report equal to the exact content string you read. No other tools. End your turn.'
     : documents
     ? '[wc:role] Synthetic document fixture. Reply READY only. On the next turn read the file using wheelchair_read_document and use the returned base to call wheelchair_document exactly once. No commands or other tools.'
@@ -115,7 +131,7 @@ async function smoke() {
         await fs.readFile(require.resolve('./native-scripted-peer'), 'utf8'), { mode: 0o700 });
       const env = instance.launchEnv.bind(instance);
       instance.launchEnv = (session, ...args) => session.cli === cli ? env(session, ...args)
-        : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint]];
+        : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint], ['RECORD_REPORT', reader ? '1' : '0']];
     } else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
       nativePilotProviders: [cli], nativePilotDocuments: 'example' });
     else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
@@ -132,14 +148,17 @@ async function smoke() {
     const start = instance.startIn.bind(instance);
     instance.startIn = (input, ...args) => {
       if (drafting && input.cli === cli) {
-        assert.equal(input.role, 'sub-lead');
-        assert.equal(input.purpose, 'planning');
+        assert.equal(input.role, reader || 'sub-lead');
+        if (!reader) assert.equal(input.purpose, 'planning');
         // Only the fixture-generated system prompt in the temporary machine.
         const prompt = path.join(instance.stateDir, 'prompts', args[0] + '.md');
         assert.equal(args[7], prompt);
         require('node:fs').writeFileSync(prompt, connector.native.roleInput());
       } else assert.ok(((!drafting && input.cli === cli) || ((messaging || drafting) && input.cli === 'codex')) && input.role === 'lead');
-      return start({ ...input, required_native_protocol: 1 }, ...args);
+      return start({ ...input, required_native_protocol: 1 }, ...args).catch(error => {
+        console.error('Launch failed', input.cli, input.role, input.model, error.message);
+        throw error;
+      });
     };
   } });
   const service = ctx.instance;
@@ -155,8 +174,8 @@ async function smoke() {
     if (cli === 'pi') assert.equal((await request('/settings/models',
       { provider, slot: 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (cli === 'agy') assert.equal((await request('/settings/models',
-      { provider, slot: 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
-    if (drafting) return await draft(ctx, request, provider);
+      { provider, slot: reader === 'researcher' ? 'light' : 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
+    if (drafting) return await assignmentTest(ctx, request, provider, checkpoint);
     assert.equal((await request('/settings/balancing', { lead_order: [provider] }, 'PUT')).status, 200);
     const made = await request('/threads', { project: ctx.project, cli });
     const lead = made.body.sessions?.[0];
