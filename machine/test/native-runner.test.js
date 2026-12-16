@@ -707,3 +707,64 @@ test('one late tool host delays process-group confirmation without treating prob
   assert.equal(await groupGone(123, 0, () => {}), false);
   assert.equal(await groupGone(123, 1000, () => { throw Object.assign(Error('unknown'), { code: 'EPERM' }); }), false);
 });
+
+for (const stage of ['reservation', 'receipt']) test('disk full during ' + stage + ' prevents duplicate dispatch', t => {
+  const root = makeTempSync('native-enospc-');
+  const journal = new Journal(root, identity);
+  t.after(() => journal.close());
+  let writes = 0;
+  const runtime = new Runtime(journal, { capabilities: ['submit'], encode: () => ({}) }, () => writes++);
+  runtime.observe({ type: 'ready', conversation: 'abc' });
+  const input = { op: 'submit', id: 'once', text: 'fixture' };
+  if (stage === 'receipt') runtime.command(input);
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (fd, ...args) => {
+    if (fd === journal.fd) throw Object.assign(Error('disk full'), { code: 'ENOSPC' });
+    return write(fd, ...args);
+  });
+  assert.throws(() => stage === 'reservation' ? runtime.command(input) :
+    runtime.observe({ type: 'receipt', submit: input.id, outcome: 'accepted', turn: 'turn' }), { code: 'ENOSPC' });
+  assert.equal(journal.failed, true);
+  assert.throws(() => runtime.command({ ...input, id: 'next' }), /backpressure/);
+  if (stage === 'receipt') assert.equal(runtime.command(input).outcome, 'uncertain');
+  else assert.throws(() => runtime.command(input), /backpressure/);
+  const saved = recover(root, identity);
+  assert.equal(saved.process, 'unknown');
+  assert.equal(saved.receipts.get(input.id)?.outcome, stage === 'receipt' ? 'uncertain' : undefined);
+  assert.equal(writes, stage === 'receipt' ? 1 : 0);
+});
+
+test('an isolated login terminal stays interactive across native launch, recovery and archive', async t => {
+  const { spawnSync } = require('node:child_process');
+  const { root, config } = prepare('normal');
+  const socket = path.join(root, 'login.sock');
+  const tmux = args => {
+    const result = spawnSync('tmux', ['-f', '/dev/null', '-S', socket, ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    return { ok: true, stdout: result.stdout };
+  };
+  const name = 'wc-login-fixture';
+  tmux(['new-session', '-d', '-s', name, 'printf "Enter OpenRouter API key: "; exec cat']);
+  t.after(() => tmux(['kill-server']));
+  const pane = () => tmux(['display-message', '-p', '-t', '=' + name + ':', '#{session_id}:#{pane_pid}']).stdout;
+  const initial = pane();
+  const create = async () => {
+    const service = new MachineService({ stateDir: root });
+    service.tmux = tmux;
+    service.logins = { fixture: { cli: 'pi', dir: root } };
+    service.nativeOwners.load();
+    await service.recoverFromTmux();
+    assert.ok(!service.sessions[name]);
+    assert.equal(service.loginState('fixture').wantsCode, true);
+    return service;
+  };
+  const before = await create();
+  await before.nativeOwners.start(config);
+  t.after(() => until(() => before.nativeOwners.stopThread(config.thread)));
+  const after = await create();
+  after.archiveConfirmed.records.set(config.thread, {});
+  await until(() => after.nativeOwners.stopThread(config.thread));
+  assert.equal(pane(), initial);
+  tmux(['send-keys', '-t', '=' + name + ':', 'still-interactive', 'Enter']);
+  await until(() => after.loginPane('fixture').includes('still-interactive'));
+});

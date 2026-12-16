@@ -2372,7 +2372,7 @@ class MachineService {
     checkCancelledOrRetired();
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
     if (recovery) await this.verifierReplacement().prepare(recovery);
-    const pilotChild = this.options.nativePilotChildren && ['sub-lead', 'worker'].includes(input.role)
+    const pilotChild = this.options.nativePilotChildren && ['sub-lead', 'worker', 'mapper', 'designer'].includes(input.role)
       && this.sessions[input.started_by]?.transport === 'native'
       && this.sessions[input.started_by].thread_id === input.thread_id;
     const pilotHistory = this.options.nativeReadOnlyTools && this.options.nativeHistoryProvider === input.cli

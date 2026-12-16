@@ -48,7 +48,7 @@ record('session_meta', { id: threadId });
 const log = ${JSON.stringify(path.join(root, 'native-calls'))};
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const { id, method, params, result } = JSON.parse(line);
-  if (!method && ['build', 'peer', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
+  if (!method && ['build', 'peer', 'mapper', 'designer', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
     fs.writeFileSync(log + '-' + id, result?.success ? result.contentItems[0].text : 'error');
     send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } });
     return;
@@ -104,6 +104,24 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const report = (id, task, outcome, summary) => send({ id, method: 'item/tool/call', params: {
         threadId, turnId: turn.id, callId: id, tool: 'wheelchair_result', arguments: { task, outcome, summary },
       } });
+      for (const role of ['mapper', 'designer']) {
+        if (text.startsWith('start-' + role)) return send({ id: role, method: 'item/tool/call', params: {
+          threadId, turnId: turn.id, callId: role + '-attempt', tool: 'wheelchair_session_start',
+          arguments: { role, attempt: role + '-fixture', title: 'Fixture', brief: 'Synthetic fixture' },
+        } });
+        if (text.includes('[wc:role] Role: ' + role)) {
+          const gate = setInterval(() => {
+            if (!fs.existsSync(log + '-' + role + '-trigger')) return;
+            clearInterval(gate);
+            report(role + '-result', role, 'done', role + ' checked fixture');
+          }, 50);
+          return;
+        }
+        if (text.includes(role + ' checked fixture')) {
+          turn.status = 'completed';
+          return notify('turn/completed');
+        }
+      }
       if (text.includes('[wc:role] Role: sub-lead')) {
         const gate = setInterval(() => {
           if (!fs.existsSync(log + '-start-trigger')) return;
@@ -321,6 +339,24 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const resultKey = await until(async () => (await chat()).sessions[0].native_turn?.key, 'result visible');
   assert.equal((await stop(resultKey)).status, 202);
   await until(async () => (await chat()).sessions[0].turn_ended, 'settled after result');
+  if (children) assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
+    body: { provider_orders: { mapper: ['gpt'], designer: ['gpt'] } } })).status, 200);
+  if (children) for (const role of ['mapper', 'designer']) {
+    await send('start-' + role);
+    const response = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-' + role), 'utf8').catch(() => ''), role + ' launch');
+    assert.notEqual(response, 'error');
+    const child = JSON.parse(response).session.name;
+    assert.equal(current.sessions[child].started_by, lead.name);
+    assert.equal(current.sessions[child].cli, 'codex');
+    assert.equal(current.nativeOwners.reserved(child), true);
+    await until(async () => (await chat()).sessions[0].turn_ended, role + ' launch settled');
+    await fs.writeFile(path.join(ctx.root, 'native-calls-' + role + '-trigger'), 'run');
+    const delivered = async () => (await calls()).filter(row => row[1].includes(role + ' checked fixture'));
+    await until(async () => (await delivered()).length, role + ' report');
+    await until(async () => (await chat()).sessions[0].turn_ended, role + ' report settled');
+    assert.equal((await delivered()).length, 1);
+    assert.ok(!pasted.some(row => row.name === child));
+  }
   const question = await card(lead.name, 'question', {
     fits: 'Fixture', question: 'Which direction?', leaning: 'left', why: 'Fixture route',
     options: ['left', 'right'].map(id => ({ id, label: id, consequence: 'Go ' + id })),

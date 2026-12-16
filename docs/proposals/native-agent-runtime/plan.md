@@ -149,8 +149,8 @@ Work in order. Keep each phase independently testable. Mark it complete only wit
 ### 3. Introduce the session runner and prove recovery
 
 - [x] Define the common connector surface, transport discovery, identity, liveness and event schema. Implement a deterministic fake CLI and runner before using paid calls. Retain the existing terminal implementation only for old launches during migration. Exclude native sessions from terminal polling and lost-pane recovery from day one.
-- [ ] Exercise service restart with live pipes, runner crash before and after write, duplicate and reordered events, version mismatch, malformed or oversized output, disk exhaustion, delayed shutdown, permission prompts and archive racing launch.
-- [ ] **Exit:** One verified owner can write per session. No injected failure silently loses an acknowledged message or causes an automatic duplicate. A stale generation cannot affect a replacement. Unknown liveness blocks destructive cleanup. Both transports can coexist on one machine without interfering with login.
+- [x] Exercise service restart with live pipes, runner crash before and after write, duplicate and reordered events, version mismatch, malformed or oversized output, disk exhaustion, delayed shutdown, permission prompts and archive racing launch.
+- [x] **Exit:** One verified owner can write per session. No injected failure silently loses an acknowledged message or causes an automatic duplicate. A stale generation cannot affect a replacement. Unknown liveness blocks destructive cleanup. Both transports can coexist on one machine without interfering with login.
 
 ### 4. Prove a complete Codex thread
 
@@ -320,7 +320,8 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 | Ordinary lead | Codex scratch thread, history, steering, queue, single command decisions, cancellation, limits, machine restart, archive and cross-thread question. Simulated Claude lead uses the hub and machine with a read-only tool profile | Full real-project tools, approval cases, account switching and succession still require evidence |
 | Sub-lead and worker | [Isolated hub and machine](../../../viewer/test/app-native-pilot.test.js) with simulated Codex processes. The lead launches its sub-lead. The sub-lead starts its worker. Both reports use authenticated native cards with scoped identity. The mixed-transport case remains covered | Read-only profiles cannot establish build and commit parity. No default change |
 | Assistant, project lead and project helpers | Existing saved-send path retained | Dedicated command sets, attachment delivery, delegation and follow updates still use their existing transport |
-| Mapper, designer, reviewer, verifier, researcher and comparisons | Existing report and launch paths retained | Verify assignment rules, recovery evidence, comparison isolation and actual tools before enabling |
+| Mapper and designer | The isolated Codex pilot follows the hub’s role preferences. Both receive a brief and return a single result through the native tool | Artifact production and designer feedback still need verification |
+| Reviewer, verifier, researcher and comparisons | Existing report and launch paths retained | Verify assignment rules, recovery evidence, comparison isolation and actual tools before enabling |
 | Consultations, asides and one-shot commands | Existing paths retained | Consultation delivery and model-specific command flags need separate checks. No new terminal dependency for native one-shot commands |
 
 ### Drain report
@@ -352,3 +353,9 @@ The 40-minute run passed. The healthy sessions completed 3,240 additional turns 
 | 0 | 580.1 MiB | 70.9 MiB | 21,848 |
 | 30 | 606.1 MiB | 83.8 MiB | 5,690,786 |
 | 40 | 606.4 MiB | 83.8 MiB | 5,690,786 |
+
+### Additional Linux recovery checks
+
+The [runner fixtures](../../../machine/test/native-runner.test.js) inject ENOSPC both before dispatch and while recording acceptance. The first case writes nothing to the CLI. The second retains the uncertain reservation and blocks a second write. In a private tmux server a synthetic login kept the same session ID and pane PID through launch, machine recovery and archive and still accepted input afterward. No real account was involved. This completes the phase 3 fixture checks on Linux. Platform and upgrade checks remain open in phase 6.
+
+The focused rerun passed 115 machine and 60 viewer Node cases, including both mixed and native child sessions. The mapper and designer use the hub’s configured provider order. The native start tool cannot override this policy.
