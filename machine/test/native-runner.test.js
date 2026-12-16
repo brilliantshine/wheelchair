@@ -599,6 +599,15 @@ test('local inventory excludes login and refuses unknown liveness or unresolved 
   const owners = new MachineService({ stateDir }).nativeOwners;
   await owners.start(config);
   t.after(() => until(() => owners.stop(config)));
+  const session = { name: config.name, session_instance: config.instance, pane_generation: config.generation,
+    transport: 'native', thread_id: config.thread, account: owners.owner(config).account, native_initial_pending: true };
+  fs.writeFileSync(path.join(stateDir, 'sessions.json'), JSON.stringify({ [session.name]: session }));
+  const beforeInput = await inventory(stateDir, []);
+  assert.equal(beforeInput.native.unknown, 0);
+  assert.equal(beforeInput.native.uncertain, 0);
+  assert.equal(beforeInput.native.pendingRoles, 1);
+  assert.equal(beforeInput.localDrainBlocked, true);
+  fs.writeFileSync(path.join(stateDir, 'sessions.json'), '{}');
   await owners.command(config, { op: 'submit', id: 'reserved', text: 'unconfirmed' });
   const native = await inventory(stateDir, []);
   assert.equal(native.native.uncertain, 1);

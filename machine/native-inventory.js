@@ -128,9 +128,12 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
   }
   const owners = new NativeOwners({ stateDir, sessions });
   owners.load();
-  let uncertain = 0, unresolvedTools = 0, unknown = owners.invalid.size, running = 0, stopped = 0, missingContext = 0;
+  let pendingRoles = 0, uncertain = 0, unresolvedTools = 0, unknown = owners.invalid.size, running = 0, stopped = 0, missingContext = 0;
   for (const session of Object.values(sessions)) {
-    if (session.transport === 'native' && !owners.matches(owners.owners.get(session.name), session)) unknown++;
+    if (session.transport !== 'native') continue;
+    if (!owners.matches(owners.owners.get(session.name), session)) unknown++;
+    // A crash before the first submit can leave no receipt in the journal.
+    if (session.native_initial_pending || session.comparison_launch === 'starting') pendingRoles++;
   }
   for (const handle of owners.owners.values()) {
     try {
@@ -157,12 +160,12 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
   const legacyReceipts = legacyWork(sessions);
   const stops = evidence ? [] : null;
   const { spool, custody } = outstanding(stateDir, sessions, stops);
-  const localDrainBlocked = !live || Boolean(agents.length || unknown || uncertain || unresolvedTools || missingContext);
+  const localDrainBlocked = !live || Boolean(agents.length || unknown || pendingRoles || uncertain || unresolvedTools || missingContext);
   const machines = fleet ? registry(stateDir) : undefined;
   const deliveryBlocked = Boolean(legacyReceipts.pending || legacyReceipts.unknown || legacyReceipts.awaitingCompletion
     || legacyReceipts.candidateSessions || Object.values(spool).some(Boolean) || Object.values(custody).some(Boolean));
   return { localOnly: true, legacy: live ? agents.length : null, legacyByProviderAndRole: tally,
-    native: { running, stopped, unknown, uncertain, unresolvedTools, missingContext },
+    native: { running, stopped, unknown, pendingRoles, uncertain, unresolvedTools, missingContext },
     legacyReceipts, spool, custody, deliveryBlocked, localDrainBlocked,
     ...(evidence ? { stopEvidence: audit(sessions, stops) } : {}),
     ...(fleet ? { machines, inventoryBlocked: localDrainBlocked || deliveryBlocked
