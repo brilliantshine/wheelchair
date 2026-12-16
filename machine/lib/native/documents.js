@@ -115,4 +115,4 @@ async function document(service, session, input, run, identity) {
   return result;
 }
 
-module.exports = { allowed, binding, document };
+module.exports = { allowed, binding, document, workspace };

@@ -328,6 +328,22 @@ test('multi-repository planning requires the complete local group and matching n
     assert.equal(helper({ started_by_instance: 'old-launch' }), null);
     assert.equal(helper({ worktree: '/other' }), null);
   }
+  const memberPaths = Object.fromEntries(repos.map(({ alias }) =>
+    [alias, { ...shared.repos[alias], branch: shared.branch }]));
+  for (const cli of ['pi', 'kimi', 'agy', 'claude']) {
+    const start = changes => select(service, { ...lead, cli }, connectors.machine(cli),
+      { ...shared, multi_repo, primary_worktree: '/group/primary', repos: memberPaths, ...changes }, {});
+    service.options.nativePilotProviders = [];
+    assert.equal(start({}), null);
+    service.options.nativePilotProviders = [cli];
+    assert.equal(start({}), 'lead');
+    for (const changes of [{ branch: 'other' }, { primary_worktree: '/group/other' },
+      { multi_repo: { ...multi_repo, id: 'another' } }, { repos: { primary: memberPaths.primary } },
+      { repos: { ...memberPaths, extra: memberPaths.primary } }]) assert.equal(start(changes), null);
+    service.options.nativePilotPlanning = false;
+    assert.equal(start({}), null);
+    service.options.nativePilotPlanning = true;
+  }
   service.options.nativePilotProviders = ['pi'];
   for (const role of ['researcher', 'reviewer', 'mapper', 'designer']) {
     const helper = (changed, over = {}) => select(service, { ...lead, cli: 'pi', role, started_by: 'parent', ...over },

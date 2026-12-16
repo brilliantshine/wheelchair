@@ -210,10 +210,11 @@ const session_id = value('--session-id');
 const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const client = require(entry.args[0]).connect(entry.args[1]);
 const names = client.tools.map(t => t.name);
+const lead = names.includes('wheelchair_planning_start');
 const coordinator = names.includes('wheelchair_worker_report');
 const author = !coordinator && names.includes('wheelchair_document');
 const isolated = names.includes('wheelchair_check');
-if (!coordinator && !isolated && (!names.includes('wheelchair_snapshot') || names.some(name => ![
+if (!lead && !coordinator && !isolated && (!names.includes('wheelchair_snapshot') || names.some(name => ![
   ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result'] : []),
   'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_context','wheelchair_ack_context'
 ].includes(name)))) process.exit(2);
@@ -223,6 +224,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
   const row = JSON.parse(line);
   if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
   send(row);
+  if (lead) {
+    if (!names.includes('wheelchair_read_document') || names.includes('wheelchair_edit') || isolated || coordinator) process.exit(23);
+    if (row.message.content.startsWith('after restart')) {
+      const read = await client.execute('wheelchair_read_document', { file: 'docs/plans/no-origin/PLAN.md' });
+      if (!JSON.parse(read.content[0].text).base) process.exit(24);
+    }
+    return send({ type: 'result', subtype: 'success', result: 'Ready' });
+  }
   if (isolated) {
     if (names.includes('wheelchair_git_commit') || names.includes('wheelchair_worker_start')) process.exit(18);
     const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
@@ -313,4 +322,27 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
   await client.execute('wheelchair_planning_result', { outcome: 'done', summary: 'Draft', report: 'Synthetic draft' });
   send({ type: 'result', subtype: 'success', result: 'done' });
 });`, { mode: 0o755 });
+};
+
+module.exports.group = async function group(context, machine) {
+  const { api } = require('../viewer/test/helpers/app');
+  const { execFileSync } = require('node:child_process');
+  const path = require('node:path');
+  const assert = require('node:assert/strict');
+  const { project } = context;
+  const other = path.join(context.root, 'other');
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('clone', project, other);
+  const repos = [{ alias: 'main', path: project }, { alias: 'other', path: other }];
+  for (const repo of repos) {
+    const origin = git('-C', repo.path, 'remote', 'get-url', 'origin');
+    const url = 'https://github.com/example/' + repo.alias + '.git';
+    git('-C', repo.path, 'remote', 'set-url', 'origin', url);
+    git('-C', repo.path, 'config', 'url.file://' + origin + '.insteadOf', url);
+  }
+  const group = await api(context, '/multi-repo-projects', { method: 'POST',
+    body: { machine, name: 'Native planning', primary: 'main', repos } });
+  assert.equal(group.status, 201, JSON.stringify(group.body));
+  context.instance.options.nativePilotMembers = repos;
+  return 'multi:' + group.body.project.id;
 };

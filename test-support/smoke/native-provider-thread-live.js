@@ -1,6 +1,6 @@
 'use strict';
 
-// Up to three synthetic turns on one installed CLI. Only scoped handoff and
+// Synthetic turns on one installed CLI, including a second launch for --multi-restart. Only scoped handoff and
 // optional loopback messaging, special thread listing, a workspace file card, pinned draft or disposable
 // document tools may be approved. Never answer a trust, account, or shell prompt.
 const assert = require('node:assert/strict');
@@ -9,6 +9,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
+const multi = process.argv[4] === '--multi-restart';
 const special = ['--assistant', '--project-lead'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
 const messaging = process.argv[4] === '--message';
 const documents = process.argv[4] === '--documents';
@@ -17,7 +18,7 @@ const author = ['mapper', 'designer'].includes(reader);
 const target = 'docs/plans/example/' + (reader === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html');
 const resultTool = reader === 'mapper' ? 'wheelchair_result' : 'wheelchair_mockups';
 const drafting = process.argv[4] === '--draft' || !!reader;
-assert.equal(process.argv.length, special || messaging || documents || drafting ? 5 : 4);
+assert.equal(process.argv.length, multi || special || messaging || documents || drafting ? 5 : 4);
 assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || (special && cli === 'codex')), 'Use --live with agy, kimi, pi or a Codex special role');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
@@ -203,7 +204,9 @@ async function smoke() {
   }
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
-  connector.native.roleInput = () => special
+  connector.native.roleInput = () => multi
+    ? '[wc:role] Synthetic local restart. Reply READY only. When asked for a marker, return the marker alone. No commands or tools.'
+    : special
     ? '[wc:role] Synthetic local test. Reply READY on initialization. After initialization use only the requested tools once each.'
     : author
     ? '[wc:role] Synthetic document assignment. Use exactly these four tools in order, once each. '
@@ -244,13 +247,15 @@ async function smoke() {
       instance.launchEnv = (session, ...args) => session.cli === cli && (!codex || session.assistant || session.project_lead)
         ? (codex ? [...env(session, ...args), ['CODEX_HOME', codexHome]] : env(session, ...args))
         : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint], ['RECORD_REPORT', special || reader ? '1' : '0']];
-    } else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
+    } else if (multi) Object.assign(instance.options, { nativeRequired: true, nativePilotChildren: true,
+      nativePilotProviders: [cli], nativePilotPlanning: true, nativePilotDocuments: 'example' });
+    else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
       nativePilotProviders: [cli], nativePilotDocuments: 'example' });
     else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
     if (!codex) await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home });
     // Pi also loads the role file as a system prompt. Keep both inputs
     // synthetic so the normal lead workflow doesn't conflict with this probe.
-    if (special || (documents && cli === 'pi')) {
+    if (multi || special || (documents && cli === 'pi')) {
       const launch = instance.startNamed.bind(instance);
       instance.startNamed = (input, ...args) => {
         if (input.cli === cli) input.role_prompt = connector.native.roleInput();
@@ -290,7 +295,8 @@ async function smoke() {
     if (special) return await specialTest(ctx, request, provider, checkpoint);
     if (drafting) return await assignmentTest(ctx, request, provider, checkpoint);
     assert.equal((await request('/settings/balancing', { lead_order: [provider] }, 'PUT')).status, 200);
-    const made = await request('/threads', { project: ctx.project, cli });
+    const project = multi ? await require('../native-planning').group(ctx, 'hub') : ctx.project;
+    const made = await request('/threads', { project, cli });
     const lead = made.body.sessions?.[0];
     assert.ok(lead?.transport === 'native' && lead.cli === cli, 'Native lead was not admitted');
     const route = '/threads/' + made.body.id;
@@ -334,6 +340,51 @@ async function smoke() {
       }
       return ended().length && (await chat()).thread.sessions[0].turn_ended;
     });
+    if (multi) {
+      const first = service.sessions[lead.name];
+      assert.equal(Object.keys(first.repos).length, 2);
+      for (const [alias, repo] of Object.entries(first.repos))
+        await fs.writeFile(path.join(repo.worktree, 'uncommitted'), alias, { flag: 'wx' });
+      const members = service.options.nativePilotMembers;
+      const restart = () => request(route + '/restart', { expected_lead: lead.name, attempt_id: randomUUID() });
+      service.options.nativePilotMembers = members.slice(0, 1);
+      assert.equal((await restart()).status, 409);
+      assert.equal(first.status, 'ready');
+      service.options.nativePilotMembers = members;
+      const result = await restart();
+      assert.ok([200, 202].includes(result.status), result.body.detail);
+      console.log(cli, 'restarting in both checkouts');
+      let replacement;
+      await until(async () => {
+        const next = (await chat()).thread.sessions.find(s => s.live && s.role === 'lead' && s.name !== lead.name);
+        if (!next?.ready) return false;
+        assert.equal(next.cli, cli);
+        assert.equal(next.transport, 'native');
+        replacement = service.sessions[next.name];
+        return next.turn_ended && !next.native_turn && !next.queue.length;
+      });
+      assert.deepEqual(replacement.repos, first.repos);
+      assert.equal(replacement.worktree, first.worktree);
+      for (const [alias, repo] of Object.entries(replacement.repos))
+        assert.equal(await fs.readFile(path.join(repo.worktree, 'uncommitted'), 'utf8'), alias);
+      assert.equal((await request(route + '/messages', { text: 'Reply only with ' + marker + '. No tools.', client_id: randomUUID(), ...(cli === 'pi' && { intent: 'next' }) })).status, 202);
+      await until(async () => {
+        const state = await chat();
+        const current = state.thread.sessions.find(s => s.name === replacement.name);
+        return current.turn_ended && !current.native_turn && !current.queue.length
+          && state.items.some(item => item.type === 'assistant' && item.text?.trim() === marker);
+      });
+      for (const repo of Object.values(replacement.repos)) await fs.unlink(path.join(repo.worktree, 'uncommitted'));
+      console.log(cli, 'received marker, archiving');
+      await until(async () => {
+        const result = await request(route + '/archive', {});
+        if (result.status === 409 && result.body.detail?.includes('still settling')) return false;
+        assert.equal(result.status, 200, result.body.detail);
+        return !result.body.pending;
+      });
+      console.log(cli, 'preserved both worktrees, answered after restart and archived');
+      return;
+    }
     if (messaging || documents) {
       const git = (...argv) => require('node:child_process').execFileSync('git', argv,
         { cwd: lead.worktree, encoding: 'utf8' }).trim();

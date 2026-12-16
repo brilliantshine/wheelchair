@@ -73,7 +73,12 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     const helper = child && ['mapper', 'designer', ...reporters].includes(role) && parent.role === 'lead'
       && session.worktree === parent.worktree && session.branch === parent.branch
       && session.started_by_instance && session.started_by_instance === parent.session_instance;
-    if ((!direct && !coordinator && !isolated && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
+    const streamLead = role === 'lead' && selected && !guarded && !planning && !options.nativeReadOnlyTools
+      && !input.started_by && session.worktree && session.branch && session.multi_repo
+      && require('node:util').isDeepStrictEqual(session.multi_repo, input.multi_repo)
+      && typeof session.worktree === 'string' && Array.isArray(repos) && Object.keys(session.repos || {}).length === repos.length
+      && require('./documents').workspace(options, session, session);
+    if ((!direct && !streamLead && !coordinator && !isolated && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
         || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)

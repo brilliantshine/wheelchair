@@ -12,11 +12,11 @@ const { api, machinePost, thread } = require('./helpers/app.js');
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t, native = false, multi = false, drafter = 'gpt') {
+async function fixture(t, native = false, multi = false, drafter = 'gpt', leadCli = 'codex') {
   const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
-    if (drafter === 'claude') {
+    if (drafter === 'claude' || leadCli === 'claude') {
       instance.options.nativePilotProviders = ['claude'];
       await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
     }
@@ -43,25 +43,8 @@ async function fixture(t, native = false, multi = false, drafter = 'gpt') {
   await fs.writeFile(registry, JSON.stringify(machines));
   if (native) assert.equal((await api(context, '/settings/preferences', { method: 'PUT',
     body: { provider_orders: { 'sub-lead': [drafter] } } })).status, 200);
-  let project = context.project;
-  if (multi) {
-    const other = path.join(context.root, 'other');
-    const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    git('clone', project, other);
-    const repos = [{ alias: 'main', path: project }, { alias: 'other', path: other }];
-    for (const repo of repos) {
-      const origin = git('-C', repo.path, 'remote', 'get-url', 'origin');
-      const url = 'https://github.com/example/' + repo.alias + '.git';
-      git('-C', repo.path, 'remote', 'set-url', 'origin', url);
-      git('-C', repo.path, 'config', 'url.file://' + origin + '.insteadOf', url);
-    }
-    const group = await api(context, '/multi-repo-projects', { method: 'POST',
-      body: { machine: 'far', name: 'Native planning', primary: 'main', repos } });
-    assert.equal(group.status, 201, JSON.stringify(group.body));
-    project = 'multi:' + group.body.project.id;
-    context.instance.options.nativePilotMembers = repos;
-  }
-  const made = await thread(context, { project, cli: native ? 'codex' : 'claude', machine: 'far' });
+  const project = multi ? await require('../../test-support/native-planning').group(context, 'far') : context.project;
+  const made = await thread(context, { project, cli: native ? leadCli : 'claude', machine: 'far' });
   if (native) assert.equal(made.sessions?.[0]?.transport, 'native', made.error);
   const f = { context, id: made.id, lead: made.sessions[0].name, worktree: made.sessions[0].worktree };
   if (multi) f.worktree = context.instance.sessions[f.lead].primary_worktree;
@@ -563,8 +546,8 @@ for (const drafter of ['gpt', 'claude']) for (const multi of [false, true]) test
   assert.equal(result.current, false);
 });
 
-test('a native multi-repository lead restarts in both original checkouts and takes a new turn', { timeout: 45000 }, async t => {
-  const f = await fixture(t, true, true);
+for (const cli of ['codex', 'claude']) test('a native multi-repository lead restarts in both original checkouts and takes a new turn via ' + cli, { timeout: 45000 }, async t => {
+  const f = await fixture(t, true, true, 'gpt', cli);
   const { instance } = f.context;
   const old = instance.sessions[f.lead];
   const route = '/threads/' + f.id;
@@ -580,6 +563,7 @@ test('a native multi-repository lead restarts in both original checkouts and tak
     assert.fail('lead did not settle');
   };
   assert.equal(await waitLead(), old);
+  assert.equal(old.cli, cli);
   for (const [alias, repo] of Object.entries(old.repos))
     await fs.writeFile(path.join(repo.worktree, 'uncommitted'), alias);
   const start = { ...old, name: f.lead + '-retry', project_dir: f.context.project,
@@ -598,6 +582,7 @@ test('a native multi-repository lead restarts in both original checkouts and tak
   const response = await restart('same-workspace');
   assert.ok([200, 202].includes(response.status), JSON.stringify(response.body).slice(0, 250));
   const replacement = await waitLead(f.lead);
+  assert.equal(replacement.cli, cli);
   assert.equal(replacement.worktree, old.worktree);
   assert.equal(replacement.primary_worktree, old.primary_worktree);
   assert.deepEqual(replacement.multi_repo, old.multi_repo);
