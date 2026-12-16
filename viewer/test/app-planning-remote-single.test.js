@@ -155,6 +155,7 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
     // Worker checkout creation fetches from the fixture's local bare repository.
     if (!multi) f.git('remote', 'add', 'origin', f.origin);
     f.context.instance.options.nativePilotWorkerWrites = true;
+    f.context.instance.options.nativePilotBuildMerges = true;
   }
   assert.ok(!Object.values(f.context.instance.sessions).some(s => s.role === 'sub-lead'));
   const pressed = await f.press(card);
@@ -256,6 +257,27 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
   assert.equal(reconnected.confirmedWorkerExit({ ...child, session_instance: 'replacement' }), false);
 
   const marker = name => path.join(f.context.root, 'bin', name);
+  const approvedHead = reports[0].scope.revision;
+  const merge = { name: child.name, ...(multi ? { repo: 'main', commit: approvedHead.main } : { commit: approvedHead }) };
+  const integrate = input => service.git(session, { operation: 'merge-worker', ...merge, ...input });
+  await assert.rejects(integrate({ commit: '0'.repeat(40) }), /expected accepted/);
+  await assert.rejects(integrate({ repo: 'unknown' }), /invalid repository/);
+  service.options.nativePilotBuildMerges = false;
+  await assert.rejects(integrate({}), /unavailable/);
+  service.options.nativePilotBuildMerges = true;
+  if (multi) execFileSync('git', ['-C', child.repos.main.worktree, '-c', 'user.name=Test', '-c',
+    'user.email=test@localhost', 'commit', '--allow-empty', '-m', 'later work']);
+  await fs.writeFile(marker('merge-now'), JSON.stringify(merge));
+  const merged = await receiptFromTool('worker_merge');
+  assert.equal(merged.commit, merge.commit);
+  assert.deepEqual(revision(session), approvedHead);
+  if (multi) {
+    assert.notDeepEqual(revision(child), approvedHead);
+    await assert.rejects(service.git(session, { operation: 'cleanup-worker', name: child.name }), /not fully merged/);
+  } else {
+    await fs.writeFile(marker('cleanup-now'), child.name);
+    assert.equal((await receiptFromTool('worker_cleanup')).ok, true);
+  }
   let original;
   const launch = service.start.bind(service);
   t.mock.method(service, 'start', input => {

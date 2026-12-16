@@ -228,8 +228,15 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     }
     if (agentTools === 'sub-lead') {
       config.agentTools = 'build-lead';
+      if (service.options.nativePilotBuildMerges === true && session.comparison_build.mode === 'comparison') {
+        config.agentTools = 'build-integrator';
+        if (session.repos) config.buildRepos = Object.keys(session.repos);
+        first += '\n\nReview the accepted report. Use wheelchair_worker_merge with its exact commit for each repository. After stopping the worker use wheelchair_worker_cleanup.';
+      }
       first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start. Use wheelchair_verification_open to pin the revision, then wheelchair_verifier_start for each selected slot.';
     }
+    if (service.options.nativePilotBuildMerges === true && ['worker', 'sub-lead'].includes(session.role))
+      session.native_merge_branch = session.branch;
     config.buildBinding = require('./build').binding(session);
     if (!config.buildBinding) throw refuse(409, 'missing build binding');
     Object.assign(session, { transport: 'native', native_runtime: { version: 1 }, comparison_launch: 'starting' });

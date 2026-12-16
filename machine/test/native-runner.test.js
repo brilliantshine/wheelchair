@@ -620,6 +620,11 @@ test('only sub-leads can start workers and child result tools cannot change repo
   const names = role => available(role).map(spec => spec.name);
   for (const role of ['lead', 'read', 'worker', 'mapper', 'designer']) assert.ok(!names(role).includes('wheelchair_worker_start'));
   assert.ok(names('sub-lead').includes('wheelchair_worker_start'));
+  for (const tool of ['wheelchair_worker_merge', 'wheelchair_worker_cleanup']) {
+    assert.ok(names('build-integrator').includes(tool));
+    for (const mode of ['build-lead', 'lead', 'sub-lead', 'build-worker', 'verifier', 'worker', 'assistant'])
+      assert.ok(!names(mode).includes(tool));
+  }
   for (const tool of ['verification_open', 'verifier_start', 'verifier_replace', 'verification_reconcile',
     'verification_report', 'verification_settle', 'verification_omit', 'session_stop']) {
     assert.ok(names('build-lead').includes('wheelchair_' + tool));

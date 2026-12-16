@@ -221,6 +221,11 @@ test('machine native pilot parses local options and refuses ambiguous scopes', (
     nativePilotWorkerWrites: 'false', nativePilotSpecial: 'false', nativeReadOnlyTools: 'true' }),
   { ...project, nativePilotProviders: ['claude', 'pi'], nativePilotChildren: false, nativePilotWorkerWrites: false,
     nativePilotSpecial: false, nativeReadOnlyTools: true });
+  const merges = { ...project, nativePilotBuildMerges: 'true', nativePilotChildren: 'true',
+    nativePilotWorkerWrites: 'true', nativePilotBuilds: 'true' };
+  assert.equal(startup({ ...merges }).nativePilotBuildMerges, true);
+  for (const flag of ['nativePilotWorkerWrites', 'nativePilotBuilds'])
+    assert.throws(() => startup({ ...merges, [flag]: 'false' }), /Worker merges/);
   assert.throws(() => startup({ nativePilotSpecial: 'true' }));
   for (const change of [{ nativePilotProject: '../project' }, { nativePilotProviders: 'claude,unknown' },
     { nativePilotChildren: '1' }, { nativePilotSpecial: undefined }, { nativePilotWorkerWrites: 'true' },

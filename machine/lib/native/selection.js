@@ -122,7 +122,7 @@ function discovery(service) {
 // Parse only local startup options. Never coerce strings with Boolean(),
 // which would enable a role or write permission for the value "false".
 function startup(options) {
-  const flags = ['nativePilotBuilds', 'nativePilotPlanning', 'nativePilotChildren', 'nativePilotSpecial', 'nativePilotWorkerWrites', 'nativeReadOnlyTools'];
+  const flags = ['nativePilotBuildMerges', 'nativePilotBuilds', 'nativePilotPlanning', 'nativePilotChildren', 'nativePilotSpecial', 'nativePilotWorkerWrites', 'nativeReadOnlyTools'];
   for (const [key, value] of Object.entries(options)) {
     if (!key.startsWith('native')) continue;
     if (flags.includes(key) && ['true', 'false'].includes(value)) {
@@ -158,6 +158,8 @@ function startup(options) {
     throw Error('Native pilot members require native planning');
   if ((options.nativePilotPlanning || options.nativePilotBuilds) && (!options.nativePilotChildren || options.nativeReadOnlyTools))
     throw Error('Planning and build pilots require native children and unrestricted lead tools');
+  if (options.nativePilotBuildMerges && (!options.nativePilotBuilds || !options.nativePilotWorkerWrites))
+    throw Error('Worker merges require native builds and writable workers');
   if (options.nativePilotWorkerWrites && (!options.nativePilotChildren || options.nativeReadOnlyTools))
     throw Error('Writable workers require native children and unrestricted tool profiles');
   return options;

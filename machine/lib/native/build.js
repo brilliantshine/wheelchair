@@ -10,9 +10,11 @@ function binding(session) {
     session.thread_id, session.name, session.role, session.cli, session.account, session.worktree,
     session.attempt_id, session.dispatch_attempt_id, session.started_by, session.started_by_instance,
     session.comparison_build, session.comparison_report,
-    ...(session.multi_repo ? [session.multi_repo, session.repos, session.primary_worktree] : []),
+    ...(session.multi_repo ? [session.multi_repo, Object.fromEntries(Object.entries(session.repos || {})
+      .map(([alias, { worktree_removed, ...member }]) => [alias, member])), session.primary_worktree] : []),
     ...(session.comparison_capture_grant || session.comparison_capture_sources
       ? [session.comparison_capture_grant, session.comparison_capture_sources] : []),
+    ...(session.native_merge_branch ? [session.native_merge_branch, session.branch] : []),
     ...(session.recovery_replaces ? [session.recovery_replaces] : [])]);
 }
 

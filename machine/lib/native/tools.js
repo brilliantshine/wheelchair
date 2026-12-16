@@ -55,6 +55,10 @@ function available(mode, repos) {
   if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'),
     tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
       { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
+  if (mode === 'build-integrator') return [...available('build-lead'),
+    tool('worker_merge', 'Merge only the accepted commit of your worker into the build checkout.',
+      { name: string, commit: string, ...(repos ? { repo: { type: 'string', enum: repos } } : {}) }),
+    tool('worker_cleanup', 'Remove or defer removal of a stopped and fully merged worker checkout.', { name: string })];
   if (mode === 'build-lead') return [...available('sub-lead'),
     tool('verification_open', 'Open a verification round on the current build revision. Reuse the attempt ID for retries.',
       { attempt: string, pass: { type: 'integer', minimum: 1 }, slots: { type: 'integer', enum: [1, 2] } }),
@@ -119,6 +123,11 @@ function request(mode, name, args, key, repos) {
         && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
         && (typeof args[field] !== 'string' || args[field].trim()))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_worker_merge' || name === 'wheelchair_worker_cleanup') {
+    const merge = name === 'wheelchair_worker_merge';
+    if (!validId(args.name) || (merge && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commit))) throw Error('invalid worker or revision');
+    return { route: 'git', body: { operation: merge ? 'merge-worker' : 'cleanup-worker', ...args } };
+  }
   if (name === 'wheelchair_git_commit') {
     if (args.paths.length < 1 || args.paths.length > 256 || args.paths.some(file =>
       typeof file !== 'string' || !file || file.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(file)
@@ -249,7 +258,7 @@ function create(config, journal, signal, context) {
     if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
     if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
-      ...(config.agentTools === 'build-lead' && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
+      ...(['build-lead', 'build-integrator'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') return JSON.stringify({ session: sessionInfo(value.session) });
     return JSON.stringify(value);
   }
@@ -290,7 +299,7 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  return ['wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
+  return ['wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
 module.exports = { available, create, streamProfile, toolTimeout };

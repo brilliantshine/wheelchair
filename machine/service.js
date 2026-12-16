@@ -7150,6 +7150,9 @@ class MachineService {
   async git(session, input) {
     if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
+    if (operation === 'merge-worker' || operation === 'cleanup-worker')
+      return this.withThreadLock(session.thread_id, () => require('./lib/native/integration').integrate(
+        this, session, input, commandAsync, gitIdentityArgs));
     const allowed = new Set(['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove']);
     if (!allowed.has(operation)) die('unsupported git operation');
     if (operation === 'commit' && (!Array.isArray(input.paths) || input.paths.length === 0)) throw Object.assign(new Error('commit requires explicit paths'), { status: 400 });

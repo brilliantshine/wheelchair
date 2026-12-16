@@ -110,8 +110,17 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (id === 'session_start' || id === 'approval') fs.writeFileSync(marker(id), result.contentItems[0].text);
     if (id === 'build_progress') return call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
       title: 'Task', brief: 'Do T1' });
-    if (id === 'worker_start') {
+    if (id === 'worker_start' || id === 'worker_merge' || id === 'worker_cleanup') {
+      if (id !== 'worker_start') fs.writeFileSync(marker(id), result.contentItems[0].text);
       const gate = setInterval(() => {
+        if (id === 'worker_start' && fs.existsSync(marker('merge-now'))) {
+          clearInterval(gate);
+          return call('worker_merge', JSON.parse(fs.readFileSync(marker('merge-now'))));
+        }
+        if (id === 'worker_merge' && fs.existsSync(marker('cleanup-now'))) {
+          clearInterval(gate);
+          return call('worker_cleanup', { name: fs.readFileSync(marker('cleanup-now'), 'utf8') });
+        }
         if (!fs.existsSync(marker('verify-now'))) return;
         clearInterval(gate);
         call('verification_open', { attempt: 'pinned-round', pass: 1, slots: 1 });
