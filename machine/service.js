@@ -1192,6 +1192,23 @@ class MachineService {
       }
     }, 2000);
     this.stepsTimer.unref();
+    this.nativeTimer = this.periodic(async () => {
+      const pilot = require('./lib/native/lead');
+      for (const owner of this.nativeOwners.owners.values()) {
+        if (owner.drained || owner.pumping || owner.retryAt > Date.now()
+            || !this.nativeOwners.matches(owner, this.sessions[owner.launch.name])) continue;
+        owner.pumping = pilot.pump(this, owner).then(() => {
+          owner.failures = Date.now() - owner.seen < 3000 ? 0 : (owner.failures || 0) + 1;
+        }).catch(error => {
+          owner.failures = (owner.failures || 0) + 1;
+          this.log(error);
+        }).finally(() => {
+          owner.retryAt = owner.failures ? Date.now() + Math.min(30000, 500 * 2 ** owner.failures) : 0;
+          owner.pumping = null;
+        });
+      }
+    }, 500);
+    this.nativeTimer.unref();
     this.kimiTimer = this.periodic(() => this.pollTurns(), 1000);
     this.kimiTimer.unref();
     // Trust is the one startup screen where waiting two seconds makes a newly-created
@@ -1230,7 +1247,16 @@ class MachineService {
         if (!await this.comparisonSourceHeld(source)) releasable.set(source.name, source.session_instance);
       }
       if (observedExit) await this.persistSessions();
-      this.tmpCleanup.sweep({ liveTmux: live, startingNames: new Set(this.startingNames.keys()), holdManaged: (key, directory) => {
+      // Native runners survive service restarts without a tmux pane. Keep
+      // scratch files until exit is known, including during socket failures.
+      const protectedNames = new Set(this.startingNames.keys());
+      for (const [name, owner] of this.nativeOwners.owners) {
+        if (!owner.stopped) protectedNames.add(name);
+      }
+      for (const session of Object.values(this.sessions)) {
+        if (session.transport === 'native' && !this.nativeOwners.owners.has(session.name)) protectedNames.add(session.name);
+      }
+      this.tmpCleanup.sweep({ liveTmux: live, startingNames: protectedNames, holdManaged: (key, directory) => {
         return comparisonSources.some(source => this.tmpCleanup.sessionDirKey(source.name) === key
           && this.tmpCleanup.sessionDir(source.name) === directory && (this.sessions[source.name] !== source || this.comparison.pendingRecovery(source.thread_id) || releasable.get(source.name) !== source.session_instance));
       } });
@@ -1352,7 +1378,7 @@ class MachineService {
       }
     }
     for (const name of live || []) {
-      if (!name.startsWith('wc-') || name.startsWith('wc-login-') || this.sessions[name]) continue;
+      if (!name.startsWith('wc-') || name.startsWith('wc-login-') || this.sessions[name] || this.nativeOwners.reserved(name)) continue;
       const parsed = /^wc-(.+?)-(sub-lead|lead|worker|reviewer|verifier|[a-z]+)(?:-\d+)?$/.exec(name);
       if (!parsed) continue;
       // An unrecorded drafting pane has no token and cannot report: end it so its start can be repeated.
@@ -1453,6 +1479,9 @@ class MachineService {
     const target = input ? args.indexOf('-t') : -1;
     const name = target < 0 ? null : String(args[target + 1]).replace(/^=/, '').replace(/:.*$/, '');
     const session = name && (this.sessions[name] || this.startingMeta?.get(name));
+    if (session?.transport === 'native' || (name && this.nativeOwners?.reserved(name))) {
+      return { ok: false, status: 409, stdout: '', stderr: 'native session has no terminal' };
+    }
     // The confirmed fence and the terminal write are both synchronous. Detached
     // login panes have no managed thread and keep their own input path.
     if (session && this.archiveFenced(session.thread_id)) {
@@ -2234,7 +2263,7 @@ class MachineService {
     } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
   async startNamed(input, name, restartAttempt = null, prepared = null) {
-    if (this.nativeOwners?.owners.has(name)) die('name belongs to a native session');
+    if (this.nativeOwners?.reserved(name)) die('name belongs to a native session');
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
     await this.versionGate(input.cli);
@@ -2343,6 +2372,11 @@ class MachineService {
     checkCancelledOrRetired();
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
     if (recovery) await this.verifierReplacement().prepare(recovery);
+    if (this.options.nativePilotProject && input.project_dir === this.options.nativePilotProject
+        && input.role === 'lead' && adapter.native && !input.project_lead && !input.assistant
+        && !input.multi_repo && !input.worktree && !input.idle_start && !guarded && !restartAttempt) {
+      return await require('./lib/native/lead').start(this, session, input, adapter, promptPath);
+    }
     const launch = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
     windowsTools = launch.windowsTools;
     const commandText = recovery
@@ -2478,6 +2512,7 @@ class MachineService {
     return connectors.manifest(cli);
   }
   async switchSession(name, input) {
+    if (this.sessions[name]?.transport === 'native') die('native session switching unavailable');
     this.switchRequests ||= new Map();
     const previous = this.switchRequests.get(name) || Promise.resolve();
     const request = previous.catch(() => {}).then(() => this.withSessionLock(name, () => this.withHookLock(name, () => this.acceptSwitch(name, input))));
@@ -3286,7 +3321,7 @@ class MachineService {
   async pollReadiness() {
     this.idleSince ||= new Map();
     await this.sampleMessageStarts();
-    const watched = Object.values(this.sessions);
+    const watched = Object.values(this.sessions).filter(s => s.transport !== 'native');
     // A receipt can observe a finished transcript before the hub receives its completion.
     const mayNeedCompletion = s => s.turn_active || (isSessionEnrolled(s) &&
       Object.values(s.lead_input.receipts || {}).some(r => r?.disposition === 'accepted' && !r.completion && !r.no_completion_due));
@@ -3529,7 +3564,7 @@ class MachineService {
     if (implicitToEmit) await this.emitEvent(implicitToEmit);
   }
   async reconcileLostLeadPanes() {
-    const candidates = Object.values(this.sessions).filter(s => s && s.role === 'lead' && !s.active_switch && (s.lead_input?.enrolled || leadInput.hasUnsettledLeadInput(s)));
+    const candidates = Object.values(this.sessions).filter(s => s && s.transport !== 'native' && s.role === 'lead' && !s.active_switch && (s.lead_input?.enrolled || leadInput.hasUnsettledLeadInput(s)));
     if (!candidates.length) return;
     const live = this.liveTmux();
     if (!live) return;
@@ -4498,6 +4533,7 @@ class MachineService {
     if (restartContext && !submitId) die('submit_id required for restart_context');
     if (typeof submitId !== 'string' || !submitId) submitId = null;
     const session = this.managed(name), adapter = adapters[session.cli];
+    if (session.transport === 'native') die('use native lead input');
     const binding = submitBinding(session);
     const protectedSubmit = !allowStarting && isProtectedSubmit(session, adapter);
     let trackingId = submitId || crypto.randomUUID();
@@ -5378,6 +5414,15 @@ class MachineService {
       return { pending: true, state: 'starting' };
     }
     const saved = this.sessions[name];
+    if (saved?.transport === 'native') {
+      return this.withSessionLock(name, async () => {
+        if (this.sessions[name] !== saved) throw Object.assign(Error('session changed before stop'), { status: 409 });
+        const stopped = await this.nativeOwners.stop({ version: saved.native_runtime.version, name,
+          instance: saved.session_instance, generation: saved.pane_generation });
+        if (!stopped) return { pending: true, state: 'unknown' };
+        if (saved.status !== 'stopped') await this.finalizeConfirmedStop(saved);
+      });
+    }
     if (saved?.comparison_launch === 'cancelled') return;
     if (saved && ['prepared', 'starting'].includes(saved.comparison_launch)) {
       const state = this.comparisonLaunchState(saved);
@@ -5748,6 +5793,12 @@ class MachineService {
     }
     const sessions = Object.values(this.sessions).filter(session => !session.name.startsWith('wc-login-') && session.thread_id === threadId);
     const stopped = []; const pending = [];
+    // Include owners whose launch never made it into the session registry.
+    // An interrupt or process signal alone cannot authorize checkout removal.
+    if (this.nativeOwners && !await this.nativeOwners.stopThread(threadId)) {
+      return { pending: true, pending_sessions: sessions.filter(s => s.transport === 'native').map(s => s.name),
+        stopped, committed: [], removed: [], kept: [], aside_turns_stopped };
+    }
     // Confirm fatal stops before touching any other session or worktree. A retry can
     // then archive the entire thread without a partially processed checkout.
     for (const session of sessions.filter(session => session.end_reason && !session.archived_pending)) {
@@ -5762,7 +5813,7 @@ class MachineService {
     for (const session of sessions) {
       if (session.archived_pending || session.end_reason) continue;
       const result = await this.stop(session.name);
-      if (session.comparison_launch && result?.pending) pending.push(session);
+      if ((session.comparison_launch || session.transport === 'native') && result?.pending) pending.push(session);
       else stopped.push(session.name);
     }
     const bridge = this.win.archiveCheck(threadId);
@@ -6438,6 +6489,7 @@ class MachineService {
 
   async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, rawFile = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
     const current = this.managed(session);
+    if (current.transport === 'native') return { ignored: true };
     const adapter = adapters[current.cli];
     const rawOrigin = event?.origin;
     const stampedOrigin = rawOrigin && typeof rawOrigin.account === 'string' && rawOrigin.account && Number.isInteger(rawOrigin.generation) && rawOrigin.generation >= 1 ? { account: rawOrigin.account, generation: rawOrigin.generation } : null;
@@ -7109,7 +7161,7 @@ class MachineService {
     const live = this.liveTmux();
     const others = [...(live || [])].filter(name => !name.startsWith('wc-login-') && !this.sessions[name]).map(name => ({ name, managed: false, running: true }));
     return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
-      && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(live ? { running: live.has(s.name) } : {}) })), ...others];
+      && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(s.transport === 'native' ? this.nativeOwners.running(s) : live ? { running: live.has(s.name) } : {}) })), ...others];
   }
   status() {
     const defaults = Object.fromEntries(Object.entries(adapters).map(([cli, adapter]) => [cli, adapter.loginStatus(null)]));
@@ -7136,7 +7188,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, ...(this.options.nativePilotProject ? { native_runtime_protocol: 1 } : {}), comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -8048,6 +8100,18 @@ class MachineService {
       if (pathBits[0] === 'v1' && pathBits[1] === 'lead-input' && pathBits[2]) {
         await this.authorize(request, 'hub');
         const name = decodeURIComponent(pathBits[2]);
+        const owner = this.nativeOwners.owners.get(name);
+        if (this.nativeOwners.reserved(name) || this.sessions[name]?.transport === 'native') {
+          if (!owner?.account || !this.nativeOwners.matches(owner, this.sessions[name])) {
+            return send(response, 409, { error: 'unverified native session' });
+          }
+          const native = require('./lib/native/lead');
+          if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await native.status(this.nativeOwners, owner));
+          if (request.method === 'POST' && pathBits[3] === 'interrupt' && pathBits.length === 4) return send(response, 200, await native.interrupt(this.nativeOwners, owner, await bodyOf(request)));
+          if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await native.submit(this.nativeOwners, owner, await bodyOf(request)));
+          if (request.method === 'GET' && pathBits[3] === 'receipts' && pathBits.length === 5) return send(response, 200, await native.receipt(this.nativeOwners, owner, decodeURIComponent(pathBits[4])));
+          return send(response, 409, { error: 'unsupported native operation' });
+        }
         if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await leadInput.getLeadInputStatus(this, name, { adapters, defaultAccount }));
         if (request.method === 'POST' && pathBits[3] === 'enroll' && pathBits.length === 4) return send(response, 200, await leadInput.enrollLeadInput(this, name, await bodyOf(request), { adapters, defaultAccount }));
         if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await leadInput.submitLeadInput(this, name, await bodyOf(request), { adapters, defaultAccount }));
@@ -8440,7 +8504,7 @@ class MachineService {
       for (const watcher of this.internalAgentWatchers.values()) closeDiscovery(watcher).catch(error => this.log(error));
       this.internalAgentWatchers.clear();
     });
-    this.server.once('close', () => { clearInterval(this.tmpCleanupTimer); clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
+    this.server.once('close', () => { clearInterval(this.tmpCleanupTimer); clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.nativeTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
     process.stdout.write(`machine service listening on ${this.config.host}:${this.config.port}\n`);
     await this.drainSpool('events'); await this.drainSpool('cards');
   }

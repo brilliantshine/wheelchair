@@ -625,3 +625,25 @@ test('managed custody fence is checked immediately before removal and fails clos
   c.sweep({ liveTmux: new Set(), holdManaged: () => false });
   assert.ok(!exists(held));
 });
+
+test('native scratch files survive unverified liveness until confirmed exit', async () => {
+  const { MachineService } = require('../service');
+  const service = new MachineService({ stateDir: fixture(), tmpManagedGraceMs: 10 });
+  service.liveTmux = () => new Set();
+  const name = 'wc-native-lead';
+  const dir = service.tmpCleanup.ensureSessionDir(name);
+  const sweepPastGrace = async () => {
+    await service.sweepTmp();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    await service.sweepTmp();
+  };
+  service.sessions[name] = { name, transport: 'native' };
+  await sweepPastGrace();
+  assert.ok(exists(dir));
+  service.nativeOwners.owners.set(name, {});
+  await sweepPastGrace();
+  assert.ok(exists(dir));
+  service.nativeOwners.owners.get(name).stopped = true;
+  await sweepPastGrace();
+  assert.equal(exists(dir), false);
+});

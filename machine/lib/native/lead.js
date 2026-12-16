@@ -1,0 +1,126 @@
+'use strict';
+
+// The existing authenticated lead-input API carries native launch identity in
+// session_instance and pane_generation. Terminal evidence never participates.
+const { setTimeout: delay } = require('node:timers/promises');
+const { digest, validId } = require('./journal');
+
+const refuse = (status, message) => Object.assign(Error(message), { status });
+function scope(handle) {
+  const { instance, generation } = handle.launch;
+  return { protocol: 1, session_instance: instance, pane_generation: generation, account: handle.account };
+}
+
+function completion(handle, row) {
+  const hash = digest([handle.launch, row.seq]);
+  const delivery_id = [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join('-');
+  return {
+    ...scope(handle), delivery_id, thread_id: handle.thread, session: handle.launch.name,
+    type: row.status === 'failed' ? 'turn-failed' : 'turn-ended',
+    ...(row.status === 'failed' ? { error: 'Native turn failed' } : {}),
+    ...(row.status === 'interrupted' ? { interrupted: true } : {}),
+    native_outcome: row.status, receipt_turn_id: row.turn, observed_at: row.at,
+  };
+}
+
+async function status(owners, handle) {
+  const state = await owners.inspect(handle.launch);
+  if (state.process !== 'running') throw refuse(503, 'native runner unavailable');
+  return { ...scope(handle), enrolled: true, enrollment_id: handle.launch.instance, turn_id: state.turn,
+    transport: 'native', native_runtime: { version: state.version, capabilities: state.capabilities } };
+}
+
+async function receipt(owners, handle, id, wait = false) {
+  const base = { ...scope(handle), id };
+  const deadline = Date.now() + (wait ? 3000 : 0);
+  do {
+    const record = await owners.command(handle.launch, { op: 'receipt', id });
+    // Even an absent receipt cannot prove non-delivery while a request is in flight.
+    if (record?.outcome === 'accepted') {
+      const state = await owners.command(handle.launch, { op: 'turn', turn: record.turn });
+      const accepted = { ...base, disposition: 'accepted', turn_id: record.turn };
+      if (state?.type === 'settled') return { ...accepted, turn_state: 'ended', completion: completion(handle, state) };
+      if (state?.type === 'started') return { ...accepted, turn_state: 'active' };
+    }
+    if (record?.outcome === 'refused') return { ...base, disposition: 'no_effect' };
+    if (Date.now() >= deadline) break;
+    await delay(25);
+  } while (true);
+  return { ...base, disposition: 'pending', reason: 'Waiting for native input evidence' };
+}
+
+async function submit(owners, handle, input) {
+  const { launch } = handle;
+  if (!validId(input?.id) || typeof input.text !== 'string' || !input.text
+      || !['ordinary', 'send_now'].includes(input.intent)) throw refuse(400, 'invalid native input');
+  if (input.account !== handle.account || input.session_instance !== launch.instance
+      || input.pane_generation !== launch.generation) throw refuse(409, 'stale native launch');
+  const steering = input.intent === 'send_now';
+  if (steering && (!validId(input.turn_id) || input.kind !== 'user')) throw refuse(409, 'invalid steering target');
+  try {
+    await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text: input.text,
+      ...(steering ? { turn: input.turn_id } : {}) });
+  } catch (error) {
+    if (['stale turn', 'turn unavailable', 'session busy', 'input pending'].includes(error.message)) {
+      return { ...scope(handle), id: input.id, disposition: 'no_effect', reason: error.message };
+    }
+    if (error.message === 'conflicting submit ID') throw refuse(409, error.message);
+    throw error;
+  }
+  return receipt(owners, handle, input.id, true);
+}
+
+async function pump(service, handle) {
+  const owners = service.nativeOwners;
+  let spooled = false;
+  await owners.relay(handle.launch, async event => {
+    if (event.type !== 'settled') return;
+    await service.spool('events', { ...completion(handle, event), prepared: true }, { durable: true });
+    spooled = true;
+  });
+  if (spooled) await service.drainSpool('events');
+}
+
+async function interrupt(owners, handle, input) {
+  if (!validId(input?.id) || !validId(input.turn) || input.account !== handle.account
+      || input.session_instance !== handle.launch.instance || input.pane_generation !== handle.launch.generation) {
+    throw refuse(409, 'stale interruption request');
+  }
+  const row = await owners.command(handle.launch, { op: 'interrupt', id: input.id, turn: input.turn });
+  return { id: row.submit, outcome: row.outcome };
+}
+
+// The pilot is enabled only by the local service constructor for one scratch
+// checkout. HTTP clients never select the transport, executable or environment.
+async function start(service, session, input, adapter, promptPath) {
+  const { name, thread_id: thread, cli, model, effort, account, worktree } = session;
+  const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
+  const tmp = service.tmpCleanup.ensureSessionDir(name);
+  Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
+  const versionString = service.cliStatus(cli, {}).version?.trim().split(/\s+/).at(-1);
+  const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only',
+    instance: session.session_instance, generation: session.pane_generation, version: 1 };
+  const owners = service.nativeOwners;
+  const state = await owners.start(config, session);
+  const handle = owners.owner(config);
+  if (service.cancelledStarts.has(name) || service.archiveFenced(thread)) {
+    await owners.stop(handle.launch);
+    throw refuse(409, 'launch cancelled');
+  }
+  Object.assign(session, { status: 'ready', transport: 'native', native_runtime: {
+    version: state.version, capabilities: state.capabilities, versionString,
+  }, ...adapter.nativeIdentity(state.conversation) });
+  service.sessions[name] = session;
+  await service.persistSessions();
+  const first = adapter.firstMessage(input, promptPath, name);
+  if (first) {
+    const result = await submit(owners, handle, { ...scope(handle), id: 'role-' + session.session_instance,
+      text: first, intent: 'ordinary', kind: 'initialize' });
+    if (result.disposition !== 'accepted') throw refuse(503, 'native role input unconfirmed');
+    session.native_initial = { submit_id: result.id, turn_id: result.turn_id };
+    await service.persistSessions();
+  }
+  return session;
+}
+
+module.exports = { start, status, receipt, submit, pump, interrupt };

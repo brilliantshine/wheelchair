@@ -689,7 +689,8 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   // The original submission still owns completion of a turn that took inline input.
   const existingTurnHold = resolvedTurnId && (target.active_turns?.[resolvedTurnId] ||
     (target.active_completion_hold?.turn_id === resolvedTurnId && target.active_completion_hold));
-  const keepExistingTurnHold = Number.isInteger(transcriptRecord?.inline_request_offset) && existingTurnHold;
+  const keepExistingTurnHold = existingTurnHold && (Number.isInteger(transcriptRecord?.inline_request_offset)
+    || (target.transport === 'native' && entry._lead_input?.intent === 'send_now'));
   if (!keepExistingTurnHold && (!isEnded || !completionApplied)) {
     const holdRecord = {
       submit_id: submitId || null,

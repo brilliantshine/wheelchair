@@ -1,5 +1,10 @@
 [
   {
+    "glob": "{machine/lib/native/**,machine/service.js,connectors/codex/native.js,connectors/codex/machine.js,viewer/app/native-control.js,viewer/app/lead-input.js,viewer/app/routes.js,viewer/app/sessions.js,viewer/pages/thread.js,viewer/pages/thread.html}",
+    "additive": true,
+    "tests": ["viewer/test/app-native-pilot.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-send-now.spec.js"]
+  },
+  {
     "glob": "{machine/lib/native/**,machine/service.js,machine/lib/archive-confirmed.js,connectors/codex/native.js,connectors/codex/machine.js,connectors/contract.js}",
     "additive": true,
     "tests": ["machine/test/native-runner.test.js"]

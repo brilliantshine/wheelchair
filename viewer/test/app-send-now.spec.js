@@ -520,3 +520,61 @@ test('a lost save response survives reload and a held chat refresh does not bloc
     expect(record.sessions[0].queue.map(item => item.id)).toEqual([requests[0].receipt.id, requests[2].receipt.id]);
   } finally { release(); }
 });
+
+test('native steering exposes a one-send Queue choice and keeps a later correction on the active turn', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  const queue = page.getByRole('checkbox', { name: 'Queue for the next turn' });
+  await expect(queue).toBeHidden();
+  await ctx.patch(made.id, t => Object.assign(t.sessions[0], {
+    transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] }, turn_ended: true,
+  }));
+  await page.reload();
+  await expect(queue).toBeVisible();
+  const send = async text => {
+    const input = page.locator('#msg');
+    await input.fill(text);
+    const saved = page.waitForResponse(r => r.url().endsWith('/messages'));
+    await page.locator('#send').click();
+    expect((await saved).status()).toBe(202);
+    await expect(input).toHaveValue('');
+  };
+  const machine = ctx.machine.sessions.get(made.sessions[0].name);
+  await send('first');
+  await expect.poll(() => machine.raw_submits?.length).toBe(1);
+  await queue.check();
+  await send('wait');
+  await expect(queue).not.toBeChecked();
+  await send('correction');
+  await expect.poll(() => machine.raw_submits?.length).toBe(2);
+  expectEnrolledSubmits(made.sessions[0], ['first', 'correction'], ['ordinary', 'send_now']);
+  await expect(page.locator('.human.pending').filter({ hasText: 'wait' })).toHaveCount(1);
+});
+
+for (const replace of [false, true]) {
+  test('native ' + (replace ? 'Stop and send' : 'Stop') + ' binds the displayed turn and disables repeat clicks', async ({ page }) => {
+    const { made } = await open(page, '', 0);
+    await expect(page.locator('#native-controls')).toBeHidden();
+    await ctx.patch(made.id, thread => {
+      const lead = thread.sessions[0];
+      Object.assign(lead, {
+        transport: 'native', native_runtime: { version: 1, capabilities: ['steer', 'interrupt'] },
+        active_completion_hold: { turn_id: 'active', session_instance: lead.session_instance, pane_generation: lead.pane_generation },
+      });
+    });
+    await page.reload();
+    await expect(page.locator('#native-controls')).toBeVisible();
+    const key = await page.locator('#native-controls').getAttribute('data-turn');
+    expect(key).toMatch(/^[a-f0-9]{64}$/);
+    const input = page.locator('#msg');
+    await input.fill('another thought');
+    const response = page.waitForResponse(r => r.url().endsWith(replace ? '/messages' : '/stop-turn'));
+    await page.locator(replace ? '#replace-turn' : '#stop-turn').click();
+    const result = await response;
+    expect(result.request().postDataJSON()).toMatchObject({ turn_key: key, ...(replace ? { intent: 'replace', text: 'another thought' } : {}) });
+    expect(result.status()).toBe(202);
+    await expect(input).toHaveValue(replace ? '' : 'another thought');
+    await expect(page.locator('#stop-turn')).toHaveText('Stopping…');
+    await expect(page.locator('#stop-turn')).toBeDisabled();
+    await expect(page.locator('#replace-turn')).toBeDisabled();
+  });
+}

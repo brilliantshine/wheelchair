@@ -1197,12 +1197,14 @@
 
   // Collin's own message to the lead: the composer's path, shared by the composer and spot comments.
   // Sends it, then shows the pending bubble; the caller refreshes the chat.
-  async function sendAsUser(message, attachmentRefs, pendingAttachments) {
+  async function sendAsUser(message, attachmentRefs, pendingAttachments, delivery) {
     const seen = humanCount(message);   // counted before sending: the reply may lag the transcript
     const payload = attachmentRefs && attachmentRefs.length
       ? { text: message, attachment_refs: attachmentRefs }
       : { text: message };
+    if (delivery) Object.assign(payload, delivery);
     const out = await window.wcSendMessage(post, T + '/messages', payload, 'thread');
+    if (delivery) $('next-turn').checked = false;
     const receiptText = out && typeof out.original_text === 'string'
       ? out.original_text
       : (out && typeof out.text === 'string' ? out.text : null);
@@ -6324,6 +6326,14 @@
     msgEl.disabled = !draftReady || !canSend || uploading;
     sendBtn.disabled = !draftReady || !canSend || uploading || credBlocked;
     $('attach').disabled = !draftReady || !canSend || uploading;
+    $('next-turn-option').hidden = !leads().some(s => s.live && s.transport === 'native' && s.native_runtime?.capabilities?.includes('steer'));
+    $('next-turn').disabled = msgEl.disabled;
+    const active = leads().find(s => s.live && s.native_turn)?.native_turn;
+    $('native-controls').hidden = !active;
+    $('native-controls').dataset.turn = active?.key || '';
+    $('stop-turn').disabled = !active || active.stopping || !canSend;
+    $('stop-turn').textContent = active?.stopping ? 'Stopping…' : 'Stop';
+    $('replace-turn').disabled = !active || active.stopping || sendBtn.disabled;
     const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
     document.querySelector('label[for=msg]').textContent = messageLabel;
     msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
@@ -6746,8 +6756,21 @@
   msgEl.addEventListener('paste', (ev) => { if (draftReady && data && data.thread && !data.thread.assistant && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); void addFiles(ev.clipboardData.files, true); } });
   composerEl.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('Files')) ev.preventDefault(); });
   composerEl.addEventListener('drop', (ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); if (draftReady && data && data.thread && !data.thread.assistant) void addFiles(ev.dataTransfer.files, false); } });
+  $('stop-turn').addEventListener('click', async () => {
+    const turn_key = $('native-controls').dataset.turn;
+    if (!turn_key) return;
+    $('stop-turn').disabled = true;
+    try { await post(T + '/stop-turn', { turn_key }); }
+    catch (error) { showError(error.message); }
+    finally { void poll(true); }
+  });
   composerEl.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const replace = ev.submitter === $('replace-turn');
+    const turnKey = $('native-controls').dataset.turn;
+    if (replace && (!turnKey || !msgEl.value.trim())) return;
+    const queue = !$('next-turn-option').hidden && $('next-turn').checked;
+    const delivery = replace ? { intent: 'replace', turn_key: turnKey } : queue ? { intent: 'next' } : undefined;
     if (!draftReady) return;
     showTakeBackNote('');
     if (data && thread().project_lead && plStore) {
@@ -6810,7 +6833,7 @@
         }
         const attachmentRefs = capture.entries.map((e) => e.ref.ref);
         const pendingAttachments = capture.entries.map((e) => ({ file: e.ref.file, name: e.ref.name }));
-        await sendAsUser(capture.text, attachmentRefs, pendingAttachments);
+        await sendAsUser(capture.text, attachmentRefs, pendingAttachments, delivery);
         const doneSnap = await plStore.finishSend(capture);
         applyPlSnapshot(doneSnap);
         attachmentError.textContent = '';
@@ -6850,7 +6873,7 @@
         } catch (e) { throw new Error('Upload failed: ' + e.message); }
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
-      await sendAsUser(message);
+      await sendAsUser(message, undefined, undefined, delivery);
       if (msgEl.value === rawDraft) { msgEl.value = ''; sizeMsg(); if (readDraft() === rawDraft) writeDraft(''); } attachments = attachments.filter((file) => !sending.includes(file)); saveDraftFiles(); attachmentError.textContent = ''; renderAttachments();
       sigs.chat = null; render(); void poll();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }

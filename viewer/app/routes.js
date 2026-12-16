@@ -1453,6 +1453,17 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'GET' && ['artifact', 'graph'].includes(bits[2])) {
     return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined));
   }
+  if (request.method === 'POST' && bits[2] === 'stop-turn' && bits.length === 3) {
+    const control = require('./native-control');
+    const stop = await hub.withThread(id, async () => {
+      const thread = await hub.thread(id);
+      const stop = control.reserve(hub, thread, body.turn_key);
+      await hub.save(thread);
+      return stop;
+    });
+    control.schedule(hub, id, stop.id);
+    return send(response, 202, { stopping: true });
+  }
   if (request.method === 'POST' && bits[2] === 'messages') {
     if (body.text !== undefined && body.text !== null && typeof body.text !== 'string') {
       throw appError(400, 'message text must be a string');
@@ -1472,7 +1483,11 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
     // The thread owns the ledger and this route has a single human sender.
     const key = clientId && hash(['user', clientId]);
-    const fingerprint = key && hash([messageText, body.attachment_refs ?? [], body.intent ?? 'ordinary']);
+    if (body.intent !== undefined && !['ordinary', 'next', 'replace'].includes(body.intent)) throw appError(400, 'invalid message intent');
+    if (body.intent === 'replace' && (!key || !body.turn_key)) throw appError(400, 'Stop and send needs a message ID and turn');
+    const fingerprint = key && hash([messageText, body.attachment_refs ?? [], body.intent ?? 'ordinary',
+      ...(body.intent === 'replace' ? [body.turn_key] : [])]);
+    let interrupt = null;
     let wakeLead = null;
     let startLead = false;
     const result = await hub.withThread(id, async () => {
@@ -1483,6 +1498,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
         return { queued: true, id: previous.id, at: previous.at };
       }
       const remember = item => {
+        if (body.intent === 'replace') item.delivery_intent = 'replace';
+        else if (body.intent === 'next') item.delivery_intent = 'next';
+        else if (key) item.delivery_intent = 'direct';
         if (key) (thread._user_receipts ||= {})[key] = { fingerprint, id: item.id, at: item.at };
       };
       require('./handoff.js').refuseFrozen(hub, thread);
@@ -1493,6 +1511,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
       const followRecovery = require('./project-follow-recovery.js');
       const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
+      if (body.intent === 'replace') {
+        if (recoveryHold || !messageText.trim()) throw appError(409, 'Cannot replace this turn');
+        interrupt = require('./native-control').reserve(hub, thread, body.turn_key);
+      }
       if (recoveryHold) return projectLead.message(hub, thread, messageText, attachments, { remember });
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
@@ -1519,6 +1541,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         return queue();
       });
     });
+    if (interrupt) require('./native-control').schedule(hub, id, interrupt.id);
     if (startLead) hub.trackDelivery(() => hub.withThread(id, async () => projectLead.startQueued(hub, await hub.thread(id))));
     if (wakeLead) {
       const wake = () => require('./sessions.js').wakeOrdinary(hub, id, wakeLead);

@@ -329,6 +329,11 @@ function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, roster_ready_pending, roster_startup_completion, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
+  delete value._native_stop;
+  if (session.transport === 'native') {
+    const key = require('./native-control').turnKey(session);
+    if (key) value.native_turn = { key, stopping: session._native_stop?.key === key };
+  }
   delete value._launch_binding;
   delete value._launch_failure;
   delete value._message_start;
@@ -1267,6 +1272,14 @@ async function finishStart(hub, thread, session, context, { started, error }) {
   delete session.ended_at;
   if (quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
+  if (started.transport === 'native' && started.native_initial?.turn_id) {
+    const scope = { session: session.name, session_instance: session.session_instance, pane_generation: session.pane_generation };
+    session._lead_input_enrollment = { ...scope, state: 'committed', id: session.session_instance, protocol: 1, account: session.account };
+    session.active_completion_hold = { ...scope, ...started.native_initial, initial_role: true, at: session.turn_started_at };
+    session.active_turns = { [started.native_initial.turn_id]: session.active_completion_hold };
+    session.turn_ended = false;
+    delete session.native_initial;
+  }
   adoptLeadReceipt(thread, role, started);
   await hub.save(thread);
   if (role === 'lead' && thread.slug && thread.worktree && hub.registerPlan) {
@@ -1586,6 +1599,7 @@ function deliveryBlockReason(hub, thread, target, midTurn = false, ignoreLimit =
   if (!target.turn_ended && !midTurn) return 'turn_active';
   if (!midTurn && !head?.send_now_priority && target.prompt_hold) return 'prompt_hold';
   if (isCompacting(target)) return 'compacting';
+  if (target._native_stop) return 'stopping';
   if (target.switching) return 'switching';
   if (target.recovery) return 'recovery';
   if (target.pending_submit_reconcile) return 'pending_submit_reconcile';
@@ -2103,6 +2117,35 @@ async function runSplitJob(hub, job) {
 
 // Deliver to a thread's sessions on a fresh read, keeping the machine call of an ordinary
 // submit outside the lock. Repeated wakes join the running pass, which goes round again once.
+function nativeCorrection(hub, thread, target) {
+  const hold = target.active_completion_hold;
+  if (target.transport !== 'native' || target.native_runtime?.version !== 1
+      || !target.native_runtime?.capabilities?.includes('steer')
+      || target._lead_input_enrollment?.state !== 'committed' || target.turn_ended !== false
+      || !hold?.turn_id || hold.initial_role || hold.session_instance !== target.session_instance || hold.pane_generation !== target.pane_generation
+      || currentLiveLead(thread)?.name !== target.name || target.prompt_hold || target._message_start
+      || splitState(hub).inflight.has(thread.id) || require('./live-restart.js').isSendNowBlocked(thread, target)
+      || require('./project-follow-delivery.js').blocksSendNow(thread, target)
+      || require('./typing-transfers.js').active(hub, thread.id, target.name)) return null;
+  const queue = target.queue || [];
+  if (queue.some(entry => entry.submit_id || entry._lead_input || entry.restart_context || entry.send_now_priority
+      || entry.source === 'initialize' || entry.source === 'context')) return null;
+  const entry = queue.find(item => item.source === 'user' && item.delivery_intent !== 'next');
+  if (entry?.delivery_intent !== 'direct' || !canDeliver(hub, thread, target, true, false, false, { head: entry })) return null;
+  return entry;
+}
+
+// The runner verifies the expected turn before writing. Only a committed native
+// session can use the hub's exact turn hold as admission evidence.
+async function steerNative(hub, thread, target, entry, split) {
+  const turn = target.active_completion_hold.turn_id;
+  target.queue.unshift(...target.queue.splice(target.queue.indexOf(entry), 1));
+  (thread.queues ||= {})[target.name] = target.queue;
+  return deliverEnrolled(hub, thread, target, entry, { midTurn: true, split, admissionStatus: {
+    turn_id: turn, session_instance: target.session_instance, pane_generation: target.pane_generation, account: target.account,
+  } });
+}
+
 function wakeOrdinary(hub, threadId, name) {
   const state = splitState(hub);
   const running = state.wakes.get(threadId);
@@ -2130,7 +2173,10 @@ function wakeOrdinary(hub, threadId, name) {
             if (current.archived) return;
             for (const wanted of names) {
               const recipient = current.sessions.find(item => item.name === wanted);
-              if (recipient) await deliver(hub, current, recipient, { split });
+              if (!recipient) continue;
+              const correction = nativeCorrection(hub, current, recipient);
+              if (correction) await steerNative(hub, current, recipient, correction, split);
+              else await deliver(hub, current, recipient, { split });
             }
           });
         } catch { /* the periodic retry reaches it again */ }
@@ -3344,6 +3390,10 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  if (payload.native_outcome && (target.transport !== 'native' || target.session_instance !== payload.session_instance
+      || target.pane_generation !== payload.pane_generation || target.account !== payload.account)) {
+    return { ok: true, ignored: 'stale native launch' };
+  }
   if (!skipRecoveryStage && target.comparison_report) {
     const slot = thread.comparison_rounds?.find(r => r.id === target.comparison_report.round_id)?.slots?.find(s => s.slot === target.comparison_report.slot);
     const entry = [slot?._recovery, ...(slot?._recovery_history || [])].find(r => r?.child.name === target.name && r.child.attempt_id === target.attempt_id);
@@ -3864,6 +3914,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
   const appliedTurnEnd = !lateIdleEnd && !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || (type === 'limit-hit' && legacyCompletion) || appliedLimit);
+  if (appliedTurnEnd && payload.native_outcome && target._native_stop?.turn === payload.receipt_turn_id) {
+    delete target._native_stop;
+  }
   if (Number.isInteger(target.awaiting_turn_end_seq) && appliedTurnEnd && payload.turn_end_seq === target.awaiting_turn_end_seq) {
     delete target.awaiting_turn_end_seq;
     target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, payload.turn_end_seq);
@@ -5275,7 +5328,8 @@ async function retryQueues(hub) {
           retryComparisonOmissions(hub, id, snapshot),
         ]);
         const lead = snapshot && currentLiveLead(snapshot);
-        if (lead?.ready && lead.turn_ended === false && lead.queue?.length) {
+        if (lead?._native_stop && !lead._native_stop.ack) require('./native-control').schedule(hub, id, lead._native_stop.id);
+        if (lead?.ready && lead.transport !== 'native' && lead.turn_ended === false && lead.queue?.length) {
           await require('./delivery-status.js').probeCompletionProof(hub, snapshot, lead);
         }
         if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
@@ -5313,7 +5367,9 @@ async function retryQueues(hub) {
                   && previous.limit_owned?.limited_until === target.limited_until;
                 if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
                 if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
-                if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
+                const correction = nativeCorrection(hub, thread, target);
+                if (correction) await steerNative(hub, thread, target, correction, split);
+                else if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
                   await deliver(hub, thread, target, { coordinated: true, split });
                 }
               }

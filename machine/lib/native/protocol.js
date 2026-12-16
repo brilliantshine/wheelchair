@@ -11,7 +11,7 @@ class Runtime {
     this.turn = this.inflight = this.conversation = null;
     this.permissions = new Set();
     this.answered = new Set();
-    this.completed = new Set();
+    this.turns = new Map();
   }
 
   inspect() {
@@ -24,6 +24,7 @@ class Runtime {
     const { op, id, text, turn, permission, decision } = input;
     const journal = this.journal;
     if (op === 'inspect') return this.inspect();
+    if (op === 'turn') return this.turns.get(turn) || null;
     if (op === 'receipt') return journal.receipts.get(id) || null;
     if (op === 'replay') return journal.replay(input.after);
     if (op === 'ack') return journal.acknowledge(input.seq);
@@ -79,7 +80,7 @@ class Runtime {
       if (this.inflight === submit && event.outcome !== 'uncertain') this.inflight = null;
     } else if (type === 'started') {
       if (!validId(turn)) throw Error('invalid turn');
-      if (turn === this.turn || this.completed.has(turn)) return;
+      if (turn === this.turn || this.turns.get(turn)?.type === 'settled') return;
       if (this.turn) throw Error('overlapping turns');
       this.turn = turn;
       this.work = 'active';
@@ -91,15 +92,15 @@ class Runtime {
       this.permissions.add(event.permission);
       this.work = 'blocked';
     } else if (type === 'settled') {
-      if (!turn || this.completed.has(turn)) return;
+      if (!turn || this.turns.get(turn)?.type === 'settled') return;
       if (turn !== this.turn && this.work !== 'starting_turn') return;
-      this.completed.add(turn);
       this.turn = null;
       this.work = 'settled';
       this.permissions.clear();
       this.answered.clear();
     } else throw Error('unknown event');
-    this.journal.append(type, event);
+    const saved = this.journal.append(type, event);
+    if (type === 'started' || type === 'settled') this.turns.set(turn, saved);
   }
 }
 

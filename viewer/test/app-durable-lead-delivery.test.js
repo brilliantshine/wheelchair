@@ -3828,12 +3828,28 @@ for (const midTurn of [false, true]) {
         assert.equal(released, false, 'receipt, thread lock and next message all precede dispatch release');
         if (midTurn) assert.deepEqual(response.result, { queued: true });
         else assert.equal(response.result.status, 202);
+        const ack = await h.hub.event({ type: 'ready', session: h.leadName, thread_id: h.threadId, delivery_id: 'ready-under-load' });
+        assert.ok(ack.ok);
+        assert.equal(released, false, 'a same-thread event can finish during dispatch');
+        const samples = [];
+        const ids = [];
+        for (let i = 0; i < 50; i++) {
+          const before = performance.now();
+          const response = await postMessage(h.hub, h.threadId, 'Rapid thought ' + i, { client_id: 'rapid-' + i });
+          samples.push(performance.now() - before);
+          assert.equal(response.status, 202);
+          ids.push(response.body.id);
+        }
+        samples.sort((a, b) => a - b);
+        t.diagnostic(JSON.stringify({ midTurn, saves: samples.length, medianMs: samples[24], p95Ms: samples[47], barrierStillHeld: !released }));
+        assert.equal(new Set(ids).size, ids.length);
         await waitFor(() => h.machineState.terminalWrites.some(write => write.id === held.ids[0]));
         assert.equal(held.ids.length, 1);
         assert.equal(h.machineState.terminalWrites.filter(write => write.id === held.ids[0]).length, 1);
         await waitFor(async () => {
           const remaining = (await h.hub.thread(h.threadId)).sessions[0].queue;
-          return remaining.length === 1 && remaining[0].text === 'Next thought';
+          return remaining.length === 51 && remaining[0].text === 'Next thought'
+            && remaining.slice(1).every((entry, index) => entry.id === ids[index]);
         }, { label: 'second thought retained' });
       } finally { delay.disable(); clearTimeout(release); }
     } finally { held?.release(); await h.close(); }
@@ -3900,4 +3916,28 @@ test('Send now admission releases the lock and checks the launch again before di
   } finally { release(); }
   assert.equal(await sending, false);
   assert.equal(h.machineState.terminalWrites.length, 1);
+});
+
+test('a native lead steers direct messages in order while explicit next-turn input stays queued', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const send = (text, intent) => postMessage(h.hub, h.threadId, text, { client_id: text, intent });
+  await h.hub.withThread(h.threadId, async () => {
+    const thread = await h.hub.thread(h.threadId);
+    Object.assign(thread.sessions[0], { transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] } });
+    await h.hub.save(thread);
+  });
+  await send('begin');
+  const lead = async () => (await h.hub.thread(h.threadId)).sessions[0];
+  const hold = await waitFor(async () => (await lead()).active_completion_hold);
+  await send('later', 'next');
+  await send('change');
+  await send('clarify');
+  await waitFor(async () => (await lead()).queue.length === 1, { label: 'both corrections' });
+  const current = await lead();
+  assert.deepEqual(current.queue.map(item => item.text), ['later']);
+  assert.deepEqual(current.active_completion_hold, hold);
+  assert.deepEqual(h.machineState.terminalWrites.map(w => [w.text.split('\n')[0], w.intent]),
+    [['begin', 'ordinary'], ['change', 'send_now'], ['clarify', 'send_now']]);
+  assert.equal(new Set(h.machineState.terminalWrites.map(w => w.id)).size, 3);
 });

@@ -58,7 +58,7 @@ function launch(root, config) {
   if (fs.existsSync(directory)) throw Object.assign(Error('launch already exists'), { code: 'EEXIST' });
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
   const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
-  const handle = { launch, thread: config.thread, directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
+  const handle = { launch, thread: config.thread, account: config.account, cli: config.cli, directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {
     fs.writeFileSync(path.join(staging, 'owner.json'), JSON.stringify(handle), { mode: 0o600, flag: 'wx', flush: true });
     // Atomic publication. A competing owner always has a nonempty directory.
@@ -128,7 +128,7 @@ function serve({ handle, config }) {
         let value;
         if (cmd.op === 'stop') { stop(); value = { stopping: true }; }
         else {
-          if (stopping || blocked && !['inspect', 'receipt', 'replay', 'ack'].includes(cmd.op)) throw Error('CLI unavailable');
+          if (stopping || blocked && !['inspect', 'receipt', 'turn', 'replay', 'ack'].includes(cmd.op)) throw Error('CLI unavailable');
           value = runtime.command(cmd);
         }
         socket.end(JSON.stringify({ value }) + '\n');

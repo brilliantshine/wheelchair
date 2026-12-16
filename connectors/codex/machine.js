@@ -432,6 +432,7 @@ function correlateSubmission(records, boundary) {
 }
 module.exports = {
   native: require('./native'),
+  nativeIdentity: conversation => ({ codex_thread_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   internalAgentSource,
   recognizePane: text => text.includes('Codex'),

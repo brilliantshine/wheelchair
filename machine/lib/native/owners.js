@@ -11,6 +11,7 @@ class NativeOwners {
     this.service = service;
     this.root = path.join(service.stateDir, 'native');
     this.owners = new Map();
+    this.invalid = new Set();
     this.replaying = new Map();
   }
 
@@ -18,10 +19,25 @@ class NativeOwners {
     if (!fs.existsSync(this.root)) return;
     for (const folder of fs.readdirSync(this.root)) {
       if (!/^[a-f0-9]{64}$/.test(folder)) continue;
-      const handle = JSON.parse(fs.readFileSync(path.join(this.root, folder, 'owner.json'), 'utf8'));
-      if (folder !== digest(handle.launch.name) || !validId(handle.thread)) throw Error('invalid native owner');
-      this.owners.set(handle.launch.name, runner.reconnect(this.root, handle.launch));
+      try {
+        const handle = JSON.parse(fs.readFileSync(path.join(this.root, folder, 'owner.json'), 'utf8'));
+        if (folder !== digest(handle.launch.name) || !validId(handle.thread)) throw Error('invalid native owner');
+        this.owners.set(handle.launch.name, runner.reconnect(this.root, handle.launch));
+      } catch {
+        this.invalid.add(folder);
+        this.service.log?.(new Error('Unverified native owner ' + folder));
+      }
     }
+  }
+
+  reserved(name) {
+    return this.owners.has(name) || (this.invalid.size > 0 && this.invalid.has(digest(name)));
+  }
+
+  matches(owner, session) {
+    return !!owner && session?.transport === 'native' && owner.launch.name === session.name
+      && owner.launch.instance === session.session_instance && owner.launch.generation === session.pane_generation
+      && owner.thread === session.thread_id && owner.account === session.account;
   }
 
   owner(launch) {
@@ -32,13 +48,13 @@ class NativeOwners {
 
   // Internal only. The caller supplies an already prepared CLI environment.
   // Never accept an executable, socket or environment from a remote request.
-  async start(config) {
+  async start(config, session = null) {
     if (!validId(config.thread) || !config.name?.startsWith('wc-') || config.name.startsWith('wc-login-')) throw Error('invalid agent');
     const service = this.service;
     const leave = service.archiveConfirmed.enterAdmission(config.thread);
     try {
-      if (service.archiveFenced(config.thread) || this.owners.has(config.name) || service.sessions[config.name]
-          || service.startingNames.has(config.name)) throw Error('session unavailable');
+      if (service.archiveFenced(config.thread) || this.reserved(config.name) || service.sessions[config.name]
+          || (service.startingNames.has(config.name) && (!session || service.startingMeta.get(config.name)?.thread_id !== config.thread))) throw Error('session unavailable');
       fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
       const handle = runner.launch(this.root, config);
       this.owners.set(config.name, handle);
@@ -55,9 +71,20 @@ class NativeOwners {
     } finally { leave(); }
   }
 
+  running(session) {
+    const owner = this.owners.get(session.name);
+    if (!this.matches(owner, session)) return {};
+    if (owner.stopped) return { running: false };
+    return Date.now() - owner.seen < 3000 ? { running: true } : {};
+  }
+
   async inspect(launch) {
     const handle = this.owner(launch);
-    try { return await runner.call(handle, { op: 'inspect' }, 500); }
+    try {
+      const status = await runner.call(handle, { op: 'inspect' }, 500);
+      handle.seen = Date.now();
+      return status;
+    }
     catch {
       // An inaccessible socket, missing file or dead runner alone proves nothing.
       try { return { ...handle.launch, process: recover(handle.directory, handle.launch).process }; }
@@ -67,11 +94,19 @@ class NativeOwners {
 
   async command(launch, command) {
     const handle = this.owner(launch);
+    if (command.op === 'turn') {
+      try { return await runner.call(handle, command); }
+      catch {
+        return recover(handle.directory, launch).events.findLast(event => event.turn === command.turn
+          && (event.type === 'started' || event.type === 'settled')) || null;
+      }
+    }
     if (command.op === 'receipt') {
       try { return await runner.call(handle, command); }
       catch { return recover(handle.directory, launch).receipts.get(command.id) || null; }
     }
     if (!['submit', 'steer', 'interrupt', 'answer'].includes(command.op)) throw Error('unsupported control');
+    if (handle.stopped) throw Error('session stopped');
     const leave = this.service.archiveConfirmed.enterAdmission(handle.thread);
     try {
       if (this.service.archiveFenced(handle.thread)) throw Error('thread is archiving');
@@ -94,11 +129,15 @@ class NativeOwners {
     let seq = fs.existsSync(cursor) ? Number(fs.readFileSync(cursor, 'utf8')) : 0;
     if (!Number.isSafeInteger(seq) || seq < 0) throw Error('invalid native cursor');
     let events, live = true;
-    try { ({ events } = await runner.call(handle, { op: 'replay', after: seq })); }
+    try {
+      ({ events } = await runner.call(handle, { op: 'replay', after: seq }));
+      handle.seen = Date.now();
+    }
     catch {
       const saved = recover(handle.directory, handle.launch);
       if (saved.events.length < seq) throw Error('native event gap');
       events = saved.events.slice(seq, seq + 64);
+      if (saved.process === 'stopped') handle.stopped = true;
       live = false;
     }
     for (const event of events) {
@@ -110,16 +149,28 @@ class NativeOwners {
       fs.writeFileSync(cursor + '.tmp', String(seq), { mode: 0o600, flush: true });
       fs.renameSync(cursor + '.tmp', cursor);
     }
-    if (live) await runner.call(handle, { op: 'ack', seq });
+    if (live && events.length) await runner.call(handle, { op: 'ack', seq });
+    if (handle.stopped && !live && events.length < 64) handle.drained = true;
     return seq;
   }
 
+  async stop(launch) {
+    const handle = this.owner(launch);
+    if (handle.stopped) return true;
+    await runner.call(handle, { op: 'stop' }, 500).catch(() => {});
+    const stopped = (await this.inspect(handle.launch)).process === 'stopped';
+    if (stopped) handle.stopped = true;
+    return stopped;
+  }
+
   async stopThread(thread) {
+    // A damaged record may belong to an orphan created before session save.
+    for (const hash of this.invalid) {
+      const session = Object.values(this.service.sessions).find(s => digest(s.name) === hash);
+      if (!session?.thread_id || session.thread_id === thread) return false;
+    }
     const matches = [...this.owners.values()].filter(handle => handle.thread === thread);
-    const results = await Promise.all(matches.map(async handle => {
-      await runner.call(handle, { op: 'stop' }, 500).catch(() => {});
-      return (await this.inspect(handle.launch)).process === 'stopped';
-    }));
+    const results = await Promise.all(matches.map(handle => this.stop(handle.launch)));
     return results.every(Boolean);
   }
 }

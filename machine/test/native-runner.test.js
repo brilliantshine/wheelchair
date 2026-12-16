@@ -284,3 +284,25 @@ test('permission responses are scoped, one-shot, and cannot reopen a completed t
     assert.equal(writes.length, 2);
   } finally { journal.close(); }
 });
+
+test('damaged ownership fences its name without blocking startup or unrelated known threads', async () => {
+  const { NativeOwners } = require('../lib/native/owners');
+  const { digest } = require('../lib/native/journal');
+  const sessions = {};
+  const owners = new NativeOwners({ stateDir: makeTempSync('native-bad-'), sessions });
+  const dir = path.join(owners.root, digest(identity.name));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'owner.json'), '{');
+  owners.load();
+  assert.ok(owners.reserved(identity.name));
+  assert.equal(await owners.stopThread('other'), false);
+  sessions[identity.name] = { name: identity.name, thread_id: 'example', account: 'one', transport: 'native',
+    session_instance: identity.instance, pane_generation: identity.generation };
+  assert.equal(await owners.stopThread('other'), true);
+  assert.equal(await owners.stopThread('example'), false);
+  const handle = { launch: identity, account: 'one', thread: 'example' };
+  assert.ok(owners.matches(handle, sessions[identity.name]));
+  for (const key of Object.keys(sessions[identity.name])) {
+    assert.equal(owners.matches(handle, { ...sessions[identity.name], [key]: 'changed' }), false);
+  }
+});
