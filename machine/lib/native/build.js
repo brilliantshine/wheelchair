@@ -12,6 +12,39 @@ function binding(session) {
     session.comparison_build, session.comparison_report]);
 }
 
+async function cancelStart(service, session) {
+  if (session.comparison_launch !== 'starting' || service.sessions[session.name] !== session) return;
+  // Preserve the cancellation even when the runner socket is unavailable.
+  session.status = 'stopping';
+  await service.persistSessions();
+  const owners = service.nativeOwners;
+  const owner = owners.owners.get(session.name);
+  if (owners.matches(owner, session) && await owners.stop(owner.launch)
+      && service.sessions[session.name] === session && owners.matches(owner, session)) {
+    session.comparison_launch = 'cancelled';
+    await service.finalizeConfirmedStop(session);
+  }
+}
+
+async function recoverRole(service, session) {
+  const owners = service.nativeOwners;
+  const owner = owners.owners.get(session.name);
+  if (!owner?.buildBinding || !owners.matches(owner, session) || session.status !== 'ready'
+      || session.comparison_launch !== 'starting' || service.startingNames.has(session.name)) return false;
+  const id = 'role-' + session.session_instance;
+  const result = await require('./lead').receipt(owners, owner, id);
+  if (result.disposition !== 'accepted') return false;
+  return service.withSessionLock(session.name, async () => {
+    if (service.sessions[session.name] !== session || !owners.matches(owner, session)
+        || session.status !== 'ready' || session.comparison_launch !== 'starting'
+        || service.cancelledStarts.has(session.name) || service.archiveFenced(session.thread_id)) return false;
+    session.native_initial = { submit_id: id, turn_id: result.turn_id };
+    service.confirmComparisonLaunch(session);
+    await service.persistSessions();
+    return true;
+  });
+}
+
 async function alive(service, session) {
   const owners = service.nativeOwners;
   const owner = owners?.owners.get(session.name);
@@ -24,4 +57,4 @@ async function alive(service, session) {
     && !session.archived_pending && !session.stopped_at;
 }
 
-module.exports = { binding, alive };
+module.exports = { binding, alive, recoverRole, cancelStart };

@@ -1290,3 +1290,26 @@ test('inventory checks offline stops and retained submissions even after session
     fs.unlinkSync(path.join(root, 'spool', kind, 'private.json'));
   }
 });
+
+test('an interrupted build launch keeps cancellation across a lost stop response', async () => {
+  const { cancelStart, recoverRole } = require('../lib/native/build');
+  const { pump } = require('../lib/native/lead');
+  const session = { name: 'wc-builder', transport: 'native', comparison_launch: 'starting', status: 'ready' };
+  const owner = { buildBinding: 'guarded', launch: { name: session.name } };
+  const saved = [];
+  const service = {
+    sessions: { [session.name]: session }, startingNames: new Map(),
+    nativeOwners: {
+      owners: new Map([[session.name, owner]]), matches: () => true, stop: async () => false,
+      command: () => assert.fail('cancelled launch must not recover its role'),
+    },
+    persistSessions: async () => saved.push(structuredClone(session)),
+    stop: async name => { assert.equal(name, session.name); return { pending: true }; },
+  };
+  await cancelStart(service, session);
+  assert.equal(saved[0].status, 'stopping');
+  assert.equal(session.comparison_launch, 'starting');
+  assert.equal(await recoverRole(service, session), false);
+  await assert.rejects(pump(service, owner), /cancellation pending/);
+  assert.equal(saved.length, 1);
+});

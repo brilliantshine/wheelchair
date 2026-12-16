@@ -121,8 +121,22 @@ async function consultation(owners, handle, input) {
 
 async function pump(service, handle) {
   const owners = service.nativeOwners;
+  if (handle.buildBinding) {
+    const name = handle.launch.name;
+    if (service.startingNames.has(name)) return;
+    const session = service.sessions[name];
+    if (session?.status === 'stopping' && session.comparison_launch === 'starting') {
+      if ((await service.stop(name))?.pending) throw Error('native build cancellation pending');
+    }
+  }
   let spooled = false;
   await owners.relay(handle.launch, async event => {
+    // Persist admission before advancing the event cursor. A crash between
+    // provider acceptance and the start response must never resend the role.
+    if (handle.buildBinding && ['receipt', 'started', 'settled'].includes(event.type)) {
+      const session = service.sessions[handle.launch.name];
+      if (session?.comparison_launch === 'starting') await require('./build').recoverRole(service, session);
+    }
     if (event.type !== 'settled') return;
     await service.spool('events', { ...completion(handle, event), prepared: true }, { durable: true });
     spooled = true;
@@ -184,7 +198,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   const owners = service.nativeOwners;
   if (session.comparison_launch) {
-    if (session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
+    if (!first || input.idle_start || session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
       throw refuse(409, 'build launch changed');
     if (agentTools === 'build-worker') {
       const parent = service.sessions[session.started_by];
@@ -219,7 +233,6 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     session.project_lead_consultation = true;
     if (input.prompt_role === 'project-lead') session.follow_update_protocol = 2;
   }
-  if (config.buildBinding) service.confirmComparisonLaunch(session);
   service.sessions[name] = session;
   await service.persistSessions();
   if (first && !input.idle_start) {
@@ -229,6 +242,11 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (config.planningAttempt && service.isRetiredStart(name, thread, config.planningAttempt)) {
       await owners.stop(handle.launch);
       throw refuse(409, 'planning start retired');
+    }
+    if (config.buildBinding) {
+      if (service.sessions[name] !== session || session.status !== 'ready' || service.cancelledStarts.has(name)
+          || !owners.matches(handle, session)) throw refuse(409, 'build launch changed');
+      service.confirmComparisonLaunch(session);
     }
     session.native_initial = { submit_id: result.id, turn_id: result.turn_id };
     await service.persistSessions();

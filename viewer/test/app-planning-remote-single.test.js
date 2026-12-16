@@ -179,11 +179,21 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
   const reconnected = new NativeOwners(service);
   reconnected.load();
   assert.ok(await require('../../machine/lib/native/build').alive({ sessions: service.sessions, nativeOwners: reconnected }, child));
+  // Restore the exact pre-ack snapshot, as after losing the machine response.
+  const initial = child.native_initial;
+  child.comparison_launch = 'starting';
+  delete child.native_initial;
+  assert.equal(await require('../../machine/lib/native/build').recoverRole(service, child), true);
+  assert.deepEqual(child.native_initial, initial);
+  assert.equal(child.comparison_launch, 'started');
+  assert.equal(await require('../../machine/lib/native/build').recoverRole(service, child), false);
+  assert.equal((await service.comparison.journal.status()).reports.length, 1);
   const until = Date.now() + 5000;
   while ((await service.stop(child.name))?.pending) {
     assert.ok(Date.now() < until);
     await new Promise(resolve => setTimeout(resolve, 50));
   }
+  await assert.rejects(service.authorize({ headers: { 'x-wheelchair-session-token': child.token } }, 'agent'), /session token required/);
   assert.ok(reconnected.confirmedWorkerExit(child));
   assert.equal(reconnected.confirmedWorkerExit({ ...child, session_instance: 'replacement' }), false);
 });

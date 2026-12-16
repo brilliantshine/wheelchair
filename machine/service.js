@@ -1496,11 +1496,27 @@ class MachineService {
       return null;
     }
     const token = request.headers[TOKEN_HEADER] || (request.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    let startingBuild;
     const found = Object.values(this.sessions).find(session => {
       if (!session.token) return false; // a recovered session has no token and must not match an empty one
       const got = Buffer.from(token || ''); const expected = Buffer.from(session.token || '');
-      return got.length === expected.length && crypto.timingSafeEqual(got, expected) && this.hasManagedLaunch(session);
+      if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) return false;
+      if (session.transport === 'native' && session.comparison_launch) {
+        if (session.comparison_launch === 'starting') startingBuild = session;
+        if (session.status !== 'ready' || !this.nativeOwners.matches(this.nativeOwners.owners.get(session.name), session)) return false;
+      }
+      return this.hasManagedLaunch(session);
     });
+    // A provider may emit its first tool immediately after accepting the role.
+    // Join only this launch, then require the same current, admitted identity.
+    if (!found && startingBuild && (!sessionName || sessionName === startingBuild.name)) {
+      const pending = this.startingNames.get(startingBuild.name);
+      if (pending) await pending.catch(() => {});
+      else await require('./lib/native/build').recoverRole(this, startingBuild);
+      if (this.sessions[startingBuild.name] === startingBuild && startingBuild.status === 'ready'
+          && startingBuild.comparison_launch === 'started'
+          && this.nativeOwners.matches(this.nativeOwners.owners.get(startingBuild.name), startingBuild)) return startingBuild;
+    }
     if (!found || (sessionName && found.name !== sessionName)) throw Object.assign(new Error('session token required'), { status: 401 });
     return found;
   }
@@ -2497,8 +2513,9 @@ class MachineService {
     else if (created.repos && input.role === 'worker' && input.worktree) this.transferWorkerWorktree(session);
     } catch (error) {
       if (this.cancelledStarts.has(name) && this.sessions[name] === session && session.comparison_launch) {
-        const live = this.liveTmux();
-        if (live && !live.has(name)) {
+        if (session.transport === 'native') {
+          await require('./lib/native/build').cancelStart(this, session);
+        } else if (this.liveTmux()?.has(name) === false) {
           session.comparison_launch = 'cancelled';
           session.status = 'stopped';
           session.stopped_at = new Date().toISOString();
