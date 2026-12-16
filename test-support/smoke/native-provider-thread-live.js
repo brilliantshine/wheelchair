@@ -1,7 +1,7 @@
 'use strict';
 
 // Up to three synthetic turns on one installed CLI. Only scoped handoff and
-// optional loopback messaging tools may be approved. Never answer a trust, account, or shell prompt.
+// optional loopback messaging or disposable document tools may be approved. Never answer a trust, account, or shell prompt.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -9,7 +9,8 @@ const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
 const messaging = process.argv[4] === '--message';
-assert.equal(process.argv.length, messaging ? 5 : 4);
+const documents = process.argv[4] === '--documents';
+assert.equal(process.argv.length, messaging || documents ? 5 : 4);
 assert.ok(process.argv[2] === '--live' && ['agy', 'kimi', 'pi'].includes(cli), 'Use --live with agy, kimi or pi');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
@@ -35,7 +36,9 @@ async function smoke() {
   assert.ok(path.isAbsolute(executable));
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
-  connector.native.roleInput = () => messaging
+  connector.native.roleInput = () => documents
+    ? '[wc:role] Synthetic document fixture. Reply READY only. On the next turn call wheelchair_document exactly once with the supplied arguments. No commands or other tools.'
+    : messaging
     ? '[wc:role] This is an isolated synthetic messaging test. Reply READY. When asked, use wheelchair_message exactly once. No files, commands or other tools.'
     : '[wc:role] You are a synthetic queue fixture. No commands, tools or files after confirming the handoff. ' +
     ' '.repeat(18000) + 'Answer the first turn with READY. For subsequent turns return only the marker requested by the user.';
@@ -55,7 +58,9 @@ async function smoke() {
       const env = instance.launchEnv.bind(instance);
       instance.launchEnv = (session, ...args) => session.cli === cli ? env(session, ...args)
         : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint]];
-    } else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
+    } else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
+      nativePilotProviders: [cli], nativePilotDocuments: 'example' });
+    else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
     if (cli === 'agy') {
       const find = connector.findTranscript;
       connector.findTranscript = session => {
@@ -127,10 +132,14 @@ async function smoke() {
       }
       return ended().length && (await chat()).thread.sessions[0].turn_ended;
     });
-    if (messaging) {
-      const args = { to: peer.sessions[0].name, text: 'Check fixture?', asks: true };
+    if (messaging || documents) {
+      const git = (...argv) => require('node:child_process').execFileSync('git', argv,
+        { cwd: lead.worktree, encoding: 'utf8' }).trim();
+      const tool = documents ? 'wheelchair_document' : 'wheelchair_message';
+      const args = documents ? { file: 'docs/plans/example/IDEA.md', base: git('rev-parse', 'HEAD'),
+        content: '# Example ' + randomUUID(), message: 'Save test idea' } : { to: peer.sessions[0].name, text: 'Check fixture?', asks: true };
       const sent = await request(route + '/messages', { client_id: randomUUID(),
-        text: 'Call wheelchair_message exactly once with ' + JSON.stringify(args) + '. Then reply SENT. No other tools.' });
+        text: 'Call ' + tool + ' exactly once with ' + JSON.stringify(args) + '. Then reply SENT. No other tools.' });
       assert.equal(sent.status, 202);
       let approval;
       await until(async () => {
@@ -138,7 +147,7 @@ async function smoke() {
         if (review && review.key !== approval) {
           assert.equal(approval, undefined);
           assert.equal(review.kind, 'tool');
-          assert.equal(review.command, 'Wheelchair tool wheelchair_message()');
+          assert.equal(review.command, 'Wheelchair tool ' + tool + '()');
           assert.equal(review.cwd, owner.cwd || lead.worktree);
           const answer = await request(route + '/native-review', { key: review.key, decision: 'allow' });
           assert.ok(answer.status >= 200 && answer.status < 300);
@@ -147,6 +156,20 @@ async function smoke() {
         return ended().length === 2 && (await chat()).thread.sessions[0].turn_ended;
       });
       assert.equal(evidence().filter(e => e.type === 'tool_confirmed').length, 1);
+      if (documents) {
+        assert.equal(git('rev-parse', 'HEAD^'), args.base);
+        assert.equal(git('diff', '--name-only', args.base, 'HEAD'), args.file);
+        assert.equal(git('show', 'HEAD:' + args.file), args.content);
+        assert.equal(git('status', '--porcelain'), '');
+        await until(async () => {
+          const res = await request(route + '/archive', {});
+          assert.equal(res.status, 200);
+          return !res.body.pending;
+        });
+        assert.equal((await service.nativeOwners.inspect(owner.launch)).process, 'stopped');
+        console.log(cli, 'one confirmed document commit and archive');
+        return;
+      }
       await until(() => fs.readFile(checkpoint, 'utf8').catch(() => ''));
       assert.equal((await chat()).thread.cards.filter(c => c.text === args.text).length, 1);
       for (const url of [route, '/threads/' + peer.id]) await until(async () => {

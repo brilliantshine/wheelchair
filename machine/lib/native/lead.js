@@ -208,7 +208,9 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   let first = adapter.native.roleInput
     ? adapter.native.roleInput(input, name, rolePrompt)
     : adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
-  if (adapter.native.pilotLead && service.options.nativePilotDocuments && ['mapper', 'designer'].includes(agentTools)
+  const documents = service.options.nativePilotDocuments && (adapter.native.pilotLead
+    || service.options.nativePilotProviders?.includes(cli));
+  if (documents && ['mapper', 'designer'].includes(agentTools)
       && service.sessions[session.started_by]?.role === 'lead'
       && service.sessions[session.started_by].worktree === session.worktree) {
     session.native_plan = service.options.nativePilotDocuments;
@@ -218,7 +220,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (agentTools === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
   }
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
-  if (adapter.native.pilotLead && service.options.nativePilotDocuments
+  if (documents
       && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
     session.native_plan = service.options.nativePilotDocuments;
     if (agentTools === 'lead') config.agentTools += '-docs';

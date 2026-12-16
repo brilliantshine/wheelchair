@@ -191,6 +191,12 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
       const profile = select(service, input, adapter, {}, {});
       assert.equal(profile, role);
       assert.ok(adapter.native({ ...config, role, agentTools: profile }));
+      const docs = { ...config, role, agentTools: role + '-docs' };
+      assert.throws(() => adapter.native(docs));
+      if (['lead', 'mapper', 'designer'].includes(role)) {
+        assert.ok(adapter.native({ ...docs, documentBinding: 'bound' }));
+        assert.throws(() => adapter.native({ ...docs, documentBinding: 'bound', role: 'worker' }));
+      } else assert.throws(() => adapter.native({ ...docs, documentBinding: 'bound' }));
       assert.throws(() => adapter.native({ ...config, role, agentTools: profile, sandbox: 'workspace-write' }));
       for (const change of [{ project_dir: '/elsewhere' }, { multi_repo: {} }, { assistant: true }]) {
         assert.equal(select(service, { ...input, ...change }, adapter, {}, {}), null);

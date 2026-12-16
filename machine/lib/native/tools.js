@@ -325,6 +325,8 @@ function streamProfile(config) {
   const mode = config.agentTools;
   if (config.specialRole) return config.role === 'lead' && !!config.roleFile
     && mode === config.specialRole && special.entries(mode).length > 0;
+  if (['lead-docs', 'designer-docs', 'mapper-docs'].includes(mode))
+    return !!config.documentBinding && mode === config.role + '-docs' && !!config.roleFile;
   if (['read', 'messaging'].includes(mode) || require('./report').roles.includes(mode)) return true;
   return ['lead', 'worker', 'sub-lead', 'mapper', 'designer'].includes(mode)
     && config.role === mode && !!config.roleFile;
