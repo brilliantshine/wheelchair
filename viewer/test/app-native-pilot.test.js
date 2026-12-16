@@ -43,6 +43,14 @@ record('session_meta', { id: threadId });
 const log = ${JSON.stringify(path.join(root, 'native-calls'))};
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const { id, method, params, result } = JSON.parse(line);
+  if (!method && ['build', 'peer'].includes(id)) {
+    fs.writeFileSync(log + '-' + id, result?.success ? result.contentItems[0].text : 'error');
+    send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } });
+    return;
+  }
+  if (!method && id === 'history') {
+    fs.writeFileSync(log + '-history', result?.success ? String(!!JSON.parse(result.contentItems[0].text)) : 'error');
+  }
   if (!method && id === 'approval') {
     fs.appendFileSync(log + '-decision', result.decision);
     send({ method: 'serverRequest/resolved', params: { threadId, requestId: id } });
@@ -61,7 +69,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       send({ method: 'turn/completed', params: { threadId, turn: { id: params.turnId, status: 'interrupted' } } });
     }, 25);
   }
-  if (method === 'thread/start') reply({ thread: { id: threadId }, model: params.model });
+  if (method === 'thread/start') {
+    if (!params.dynamicTools.some(tool => tool.name === 'wheelchair_session_history')) process.exit(2);
+    reply({ thread: { id: threadId }, model: params.model });
+  }
   if (method === 'turn/start' || method === 'turn/steer') {
     const text = params.input[0].text;
     require('node:fs').appendFileSync(log, JSON.stringify([method, text.split('\\n')[0], params.expectedTurnId]) + '\\n');
@@ -76,11 +87,15 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         record('turn_context', { turn_id: turn.id });
         record('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
         record('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'pilot response' }] });
-        require('node:child_process').execFile(process.execPath,
-          [${JSON.stringify(path.resolve(__dirname, '../app/wc.js'))}, 'session', 'history'],
-          { timeout: 5000 }, (error, stdout) => {
-            require('node:fs').writeFileSync(log + '-history', error ? 'error' : String(!!JSON.parse(stdout)));
-          });
+        send({ id: 'history', method: 'item/tool/call', params: {
+          threadId, turnId: turn.id, callId: 'read', tool: 'wheelchair_session_history', arguments: {},
+        } });
+      }
+      if (text.startsWith('build-fixture')) {
+        send({ id: 'build', method: 'item/tool/call', params: {
+          threadId, turnId: turn.id, callId: 'build-attempt', tool: 'wheelchair_session_start',
+          arguments: { role: 'sub-lead', attempt: 'sub-lead-fixture', title: 'Fixture', brief: 'Synthetic fixture' },
+        } });
       }
       if (text.startsWith('limit fixture')) {
         turn.status = 'failed';
@@ -93,11 +108,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       }
       if (n === 1) {
         if (require('node:fs').existsSync(log + '-question')) {
-          require('node:child_process').execFile(process.execPath,
-            [${JSON.stringify(path.resolve(__dirname, '../app/card.js'))}, 'message', log + '-question'],
-            { timeout: 5000 }, (error, stdout) => {
-              require('node:fs').writeFileSync(log + '-sent', error ? 'error' : String(!!JSON.parse(stdout).id));
-            });
+          return send({ id: 'peer', method: 'item/tool/call', params: {
+            threadId, turnId: turn.id, callId: 'send-peer', tool: 'wheelchair_message',
+            arguments: JSON.parse(fs.readFileSync(log + '-question', 'utf8')),
+          } });
         }
         turn.status = 'completed';
         notify('turn/completed');
@@ -237,7 +251,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     await fs.writeFile(file, JSON.stringify(data));
     return command(name, 'card.js', [kind, file]);
   };
-  const builder = await start(lead.name, 'sub-lead');
+  await send('build-fixture');
+  const built = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-build'), 'utf8').catch(() => ''), 'native start');
+  assert.notEqual(built, 'error');
+  const builder = JSON.parse(built).session.name;
+  assert.equal(current.sessions[builder].started_by, lead.name);
+  await until(async () => (await chat()).sessions[0].turn_ended, 'builder launch settled');
   await until(() => current.sessions[builder]?.status === 'ready', 'legacy builder ready');
   const worker = await start(builder, 'worker');
   assert.equal(current.sessions[worker].started_by, builder);
@@ -282,8 +301,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   await fs.writeFile(path.join(ctx.root, 'native-calls-question'), JSON.stringify({ to: lead.name, text: 'Can you check?', asks: true }));
   const peer = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'different thread' });
   assert.ok(peer.id, JSON.stringify(peer));
-  const accepted = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-sent'), 'utf8').catch(() => ''), 'message card receipt');
-  assert.equal(accepted, 'true');
+  const accepted = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-peer'), 'utf8').catch(() => ''), 'message card receipt');
+  assert.ok(JSON.parse(accepted).id);
   const peerMessage = await until(async () => (await calls()).find(call => call[1].includes('Can you check?')), 'cross-thread delivery');
   assert.equal(peerMessage[0], 'turn/start');
   assert.ok(peerMessage[1].includes(peer.sessions[0].name));

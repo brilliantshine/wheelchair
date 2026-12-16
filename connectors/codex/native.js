@@ -9,7 +9,9 @@ module.exports = function native(config) {
   const requests = new Map();
   const approvals = new Map();
   const seen = new Set();
-  let next = 0, thread, active;
+  let next = 0, thread, active, inFlight = 0;
+  const tools = config.agentTools && !conversation
+    ? require('../../machine/lib/native/tools').available(config.agentTools).map(spec => ({ ...spec, type: 'function' })) : [];
   function rpc(method, params, operation = {}) {
     const id = ++next;
     requests.set(id, { method, ...operation });
@@ -24,7 +26,8 @@ module.exports = function native(config) {
     },
     argv: ['codex', 'app-server'],
     start(send) {
-      send(rpc('initialize', { clientInfo: { name: 'wheelchair', version: '1.0.0' } }));
+      send(rpc('initialize', { clientInfo: { name: 'wheelchair', version: '1.0.0' },
+        ...(tools.length ? { capabilities: { experimentalApi: true } } : {}) }));
     },
     encode({ op, id, text, turn, permission, decision }) {
       if (op === 'answer') {
@@ -40,9 +43,21 @@ module.exports = function native(config) {
       if (op === 'interrupt') return rpc('turn/interrupt', { threadId: thread, turnId: turn }, task);
       throw Error('unsupported command');
     },
-    receive({ id, method, params, result, error }, send, emit) {
+    receive({ id, method, params, result, error }, send, emit, agentTool) {
       if (method) {
         if (id != null) {
+          if (method === 'item/tool/call' && tools.length) {
+            const reply = (success, text) => send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } });
+            const args = params?.arguments;
+            if (!agentTool || inFlight >= 4 || !active || params?.turnId !== active || params.threadId !== thread
+                || params.namespace != null || !tools.some(t => t.name === params.tool)) return reply(false, 'Tool unavailable for this request');
+            inFlight++;
+            return agentTool(active, params.callId, params.tool, args).then(text => {
+              if (active === params.turnId) reply(true, text);
+              else reply(false, 'Turn ended');
+            }, () => reply(false, 'Wheelchair could not confirm this operation. Check history before repeating it.'))
+              .finally(() => { inFlight--; });
+          }
           if (method === 'item/commandExecution/requestApproval') {
             if (seen.has(id)) return;
             seen.add(id);
@@ -107,6 +122,7 @@ module.exports = function native(config) {
         if (error || !result) throw Error('initialization refused');
         send({ method: 'initialized' });
         send(rpc(conversation ? 'thread/resume' : 'thread/start', {
+          ...(tools.length ? { dynamicTools: tools } : {}),
           cwd, model, sandbox: 'read-only', approvalPolicy: config.reviewCommands ? 'on-request' : 'never', ...(conversation ? { threadId: conversation } : {}),
         }));
       } else if (request.method.startsWith('thread/')) {

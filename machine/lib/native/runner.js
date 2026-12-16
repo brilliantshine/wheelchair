@@ -87,6 +87,8 @@ function reconnect(root, expected) {
 function serve({ handle, config }) {
   const journal = new Journal(handle.directory, handle.launch);
   const adapter = connectors.machine(config.cli).native(config);
+  const controls = new AbortController();
+  const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal) : null;
   const child = spawn(adapter.argv[0], adapter.argv.slice(1), {
     cwd: config.cwd, env: config.env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
   });
@@ -107,6 +109,7 @@ function serve({ handle, config }) {
   function stop() {
     if (stopping) return;
     stopping = true;
+    controls.abort();
     child.stdin.destroy();
     signal('SIGTERM');
     timer = setTimeout(() => signal('SIGKILL'), 3000);
@@ -145,6 +148,7 @@ function serve({ handle, config }) {
   child.on('error', fail);
   child.on('close', (code, signalName) => {
     stopping = true;
+    controls.abort();
     clearTimeout(startup);
     server.close();
     try {
@@ -160,7 +164,10 @@ function serve({ handle, config }) {
     }
   });
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, stop);
-  lines(child.stdout, frame => adapter.receive(frame, send, event => runtime.observe(event)), fail);
+  lines(child.stdout, frame => {
+    const result = adapter.receive(frame, send, event => runtime.observe(event), agentTool);
+    if (result?.then) result.catch(fail);
+  }, fail);
   child.once('spawn', () => {
     try {
       journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });

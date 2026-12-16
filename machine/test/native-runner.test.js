@@ -411,3 +411,48 @@ test('ten concurrent native sessions keep making progress while one CLI never an
   assert.equal((await owners.command(hung, { op: 'receipt', id: 'same-id' })).outcome, 'uncertain');
   assert.equal(fs.readFileSync(path.join(hung.cwd, 'calls'), 'utf8'), 'turn/start\n');
 });
+
+test('agent tools restrict their destinations, bind effects to call IDs and keep payloads private', async t => {
+  const root = makeTempSync('native-agent-tools-');
+  const journal = new Journal(root, identity);
+  t.after(() => journal.close());
+  const controller = new AbortController();
+  const { create } = require('../lib/native/tools');
+  const run = create({ agentTools: 'lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://127.0.0.1:12345', WHEELCHAIR_SESSION_TOKEN: 'synthetic-token',
+  } }, journal, controller.signal);
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    assert.equal(options.headers['x-wheelchair-session-token'], 'synthetic-token');
+    assert.equal(options.redirect, 'error');
+    if (calls.at(-1).body.text === 'lost response') throw Error('offline');
+    return Response.json({ id: 'posted', sessions: [{ name: 'helper', token: 'private' }], session: { name: 'builder', token: 'private' } });
+  });
+  const message = { to: 'wc-other-lead', text: 'private question', asks: true };
+  const send = args => run('turn', 'call', 'wheelchair_message', args);
+  const readOnly = create({ agentTools: 'read', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture' } }, journal, controller.signal);
+  await assert.rejects(readOnly('turn', 'call', 'wheelchair_message', message), /unavailable/);
+  await assert.rejects(send({ ...message, delivery_id: 'mine' }), /invalid/);
+  await assert.rejects(run('turn', 'id', 'wheelchair_session_history', { url: 'other' }), /invalid/);
+  await assert.rejects(run('turn', 'id', 'wheelchair_session_start', { role: 'lead', attempt: 'a', title: 'a', brief: 'b' }), /invalid/);
+  assert.equal(calls.length, 0);
+  const [first, duplicate] = await Promise.all([send(message), send(message)]);
+  assert.equal(first, duplicate);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'http://127.0.0.1:12345/v1/agent/cards');
+  assert.equal(calls[0].body.kind, 'message');
+  await assert.rejects(send({ ...message, text: 'changed' }), /conflicting/);
+  const lost = () => run('turn', 'lost', 'wheelchair_message', { ...message, text: 'lost response' });
+  await assert.rejects(lost, /offline/);
+  await assert.rejects(lost, /offline/);
+  assert.equal(calls.length, 2);
+  const listed = await run('turn', 'list', 'wheelchair_session_list', {});
+  assert.deepEqual(JSON.parse(listed), { sessions: [{ name: 'helper' }] });
+  const started = await run('turn', 'start', 'wheelchair_session_start', { role: 'sub-lead', attempt: 'one', title: 'build', brief: 'private brief' });
+  assert.deepEqual(JSON.parse(started), { session: { name: 'builder' } });
+  assert.equal(calls.at(-1).body.attempt_id, 'one');
+  assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /private|synthetic-token|lost response/);
+  controller.abort();
+  await assert.rejects(run('turn', 'list', 'wheelchair_session_list', {}), /unavailable/);
+});

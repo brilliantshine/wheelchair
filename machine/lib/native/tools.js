@@ -1,0 +1,104 @@
+'use strict';
+
+// Use the same agent endpoints as wc.js and card.js. The runner supplies the
+// origin, identity and delivery IDs. No caller-selected URL, shell or file.
+const { digest, validId } = require('./journal');
+const string = { type: 'string' };
+const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'sub-lead'];
+function tool(name, description, properties) {
+  return { name: 'wheelchair_' + name, description, inputSchema: {
+    type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
+  } };
+}
+const specs = [
+  tool('session_history', 'Read recent Wheelchair history for this thread.', {}),
+  tool('session_list', 'List sessions in this Wheelchair thread.', {}),
+  tool('message', 'Send a Wheelchair message to an agent by session name. Set asks for a question.',
+    { to: string, text: string, asks: { type: 'boolean' } }),
+  tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries.',
+    { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
+];
+
+function available(mode) {
+  if (mode === 'lead') return specs;
+  if (mode === 'read') return specs.filter(tool => ['wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
+  return [];
+}
+
+function request(name, args, key) {
+  const schema = specs.find(spec => spec.name === name)?.inputSchema;
+  if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
+      || Object.keys(args).length !== schema.required.length
+      || !schema.required.every(field => Object.hasOwn(args, field) && typeof args[field] === schema.properties[field].type
+        && (typeof args[field] !== 'string' || args[field].trim()))
+      || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_message') {
+    if (!validId(args.to)) throw Error('invalid recipient');
+    const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
+    return { route: 'cards', body: { kind: 'message', ...args, delivery_id } };
+  }
+  if (name === 'wheelchair_session_start') {
+    if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)) throw Error('invalid start');
+    return { route: 'session', body: { action: 'start', role: args.role, title: args.title, brief: args.brief,
+      tier: 'top', attempt_id: args.attempt } };
+  }
+  return { route: 'session', body: { action: name === 'wheelchair_session_history' ? 'history' : 'list' } };
+}
+
+function sessionInfo(session) {
+  const { name, role, status, live, ready, turn_ended } = session;
+  return { name, role, status, live, ready, turn_ended };
+}
+
+function create(config, journal, signal) {
+  const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
+  const token = config.env.WHEELCHAIR_SESSION_TOKEN;
+  const calls = new Map();
+  async function dispatch(route, body) {
+    const response = await fetch(origin + '/v1/agent/' + route, {
+      method: 'POST', redirect: 'error', body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' ? 90000 : 10000)]),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Error('unconfirmed tool request');
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 512 * 1024) throw Error('oversize tool response');
+      chunks.push(chunk);
+    }
+    const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
+    if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo) });
+    if (body.action === 'start') return JSON.stringify({ session: sessionInfo(value.session) });
+    return JSON.stringify(value);
+  }
+
+  return async (turn, callId, name, args) => {
+    if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
+    if (!available(config.agentTools).some(spec => spec.name === name)) throw Error('tool unavailable');
+    const key = digest([journal.identity, turn, callId]);
+    const { route, body } = request(name, args, key);
+    if (route === 'session' && body.action !== 'start') return dispatch(route, body);
+    const hash = digest(body);
+    const previous = calls.get(key);
+    if (previous) {
+      if (previous.hash !== hash) throw Error('conflicting tool call');
+      return previous.result;
+    }
+    if (journal.failed || journal.pending.length >= 4096 || calls.size >= 4096) throw Error('tool backpressure');
+    journal.append('tool_reserved', { turn, key, hash });
+    const result = dispatch(route, body).then(text => {
+      if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
+      return text;
+    });
+    calls.set(key, { hash, result });
+    return result;
+  };
+}
+
+module.exports = { available, create };

@@ -32,14 +32,19 @@ async function smoke() {
   connector.firstMessage = () => '[wc:role] Role: lead\nThis is a synthetic transport test. No tools for this first message. Respond only READY. For the next message follow its instructions literally. Do not launch other agents or change files.';
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project }) => {
     instance.options.nativePilotProject = project;
+    instance.options.nativeReadOnlyTools = true;
     const env = instance.launchEnv.bind(instance);
     instance.launchEnv = (...args) => [...env(...args), ['CODEX_HOME', home]];
   } });
   const service = ctx.instance;
   service.config.hub_url = ctx.server.url;
+  const history = [];
+  service.server.on('request', (request, response) => {
+    if (request.url === '/v1/agent/session') response.once('finish', () => history.push(response.statusCode));
+  });
   try {
     const made = await thread(ctx, { project: ctx.project, cli: 'codex',
-      message: 'Use the shell tool to run exactly this once: sleep 8 && printf hello. After it finishes, respond only ORIGINAL unless I correct you. No other tools.' });
+      message: 'First call the wheelchair_session_history tool exactly once with no arguments. Never print its contents. Then run only sleep 8 in the shell without escalation or retries. After sleep, respond only ORIGINAL unless I correct you. No other tools.' });
     assert.ok(made.id, 'Scratch thread creation failed');
     const lead = made.sessions[0];
     assert.equal(lead.transport, 'native');
@@ -67,7 +72,8 @@ async function smoke() {
     assert.ok(start && steer && finish && start.seq < steer.seq && steer.seq < finish.seq);
     assert.equal(events.filter(e => e.outcome === 'accepted' && e.turn === turn).length, 2);
     await until(async () => (await chat()).items?.some(item => item.type === 'assistant' && item.text?.trim() === marker), 10000);
-    console.log('Verified in-command steering, retry and visible answer on Codex', lead.native_runtime.versionString);
+    assert.deepEqual(history, [200], 'Expected one authenticated agent request');
+    console.log('Verified authenticated history, in-command steering, retry and visible answer on Codex', lead.native_runtime.versionString);
   } finally {
     try {
       for (const owner of service.nativeOwners.owners.values()) await until(() => service.nativeOwners.stop(owner.launch), 10000);
