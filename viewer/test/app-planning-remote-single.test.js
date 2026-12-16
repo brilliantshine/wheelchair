@@ -16,7 +16,7 @@ async function fixture(t, native = false, multi = false) {
   const context = await setupRealMachine({ beforeViewerStart({ instance, project, root }) {
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
-    Object.assign(instance.options, { nativePilotProject: project, nativePilotChildren: true, nativePilotPlanning: true });
+    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotChildren: true, nativePilotPlanning: true });
   } });
   t.after(async () => {
     try {
@@ -609,4 +609,22 @@ test('a native lead shares a workspace file and its replacement builder inherits
   await fs.rename(capture, capture + '.saved');
   await fs.writeFile(capture, png);
   await assert.rejects(instance.openCardSource(next, capture, true), /source refused/);
+});
+
+
+test('strict native pilot refuses an ineligible drafter without opening a terminal', async t => {
+  const f = await fixture(t, true);
+  const service = f.context.instance;
+  const commit = await f.save('planning');
+  service.options.nativePilotPlanning = false;
+  const tmux = t.mock.method(service, 'tmux');
+  const launch = t.mock.method(service, 'start');
+  const result = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
+    role: 'sub-lead', purpose: 'planning', input_commit: commit, attempt_id: 'strict', brief: 'Draft', title: 'Draft' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const deadline = Date.now() + 8000;
+  while (!launch.mock.calls.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 30));
+  await assert.rejects(launch.mock.calls[0].result, { status: 409, message: 'required native launch unavailable' });
+  assert.ok(!tmux.mock.calls.some(call => call.arguments[0].includes('new-session')));
+  assert.ok(!Object.values(service.sessions).some(session => session.role === 'sub-lead'));
 });

@@ -367,3 +367,18 @@ test('Pi only offers the original handoff tools during a private handoff', async
   before(role);
   assert.deepEqual(active, original);
 });
+
+test('strict enrollment follows native parents and keeps other projects outside the pilot', () => {
+  const { required, startup } = require('../lib/native/selection');
+  const service = { options: startup({ nativePilotProject: '/scratch', nativeRequired: 'true' }),
+    sessions: { parent: { thread_id: 'one', transport: 'native' } } };
+  assert.equal(required(service, { project_dir: '/scratch' }), true);
+  assert.equal(required(service, { project_dir: '/other' }), false);
+  assert.equal(required(service, { started_by: 'parent', thread_id: 'one' }), true);
+  assert.equal(required(service, { started_by: 'parent', thread_id: 'two' }), false);
+  assert.equal(required(service, { assistant: true }), false);
+  service.options.nativePilotSpecial = true;
+  assert.equal(required(service, { assistant: true }), true);
+  service.options.nativeRequired = false;
+  assert.equal(required(service, { project_dir: '/scratch' }), false);
+});

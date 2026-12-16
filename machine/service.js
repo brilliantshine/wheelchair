@@ -2469,10 +2469,12 @@ class MachineService {
     };
     await this.admitSplit(input, dir, input.cli);
     checkCancelledOrRetired();
-    const profile = !prepared && require('./lib/native/selection').select(this, input, adapter, session, {
+    const selection = require('./lib/native/selection');
+    const profile = !prepared && selection.select(this, input, adapter, session, {
       guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
     });
-    if (input.required_native_protocol !== undefined && (input.required_native_protocol !== 1 || !profile)) {
+    if ((input.required_native_protocol !== undefined && input.required_native_protocol !== 1)
+        || (!profile && (input.required_native_protocol === 1 || selection.required(this, input)))) {
       throw Object.assign(new Error('required native launch unavailable'), { status: 409 });
     }
     if (profile) {
