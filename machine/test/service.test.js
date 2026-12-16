@@ -1742,6 +1742,10 @@ for (const source of ['raw spool', 'live hook']) {
       const line = (used, reset) => JSON.stringify({ timestamp: '2026-01-01T00:00:00Z', payload: { rate_limits: { primary: { used_percent: used, window_minutes: 300, resets_at: reset }, rate_limit_reached_type: 'primary' } } }) + '\n';
       await write(rollout, line(100, 2100000000));
       const event = { type: 'turn-ended', 'thread-id': 'abc', 'input-messages': ['[wc:role] hi'] };
+      // The outage is for Stop delivery. Initial readiness now drains after
+      // POST /sessions returns, so establish its delivery before the outage.
+      assert.ok(await waitFor(() => hub.calls.some(call => call.status === 200
+        && call.path.endsWith('/events') && JSON.parse(call.body).type === 'ready')));
       hub.setStatus(503);
       const dir = path.join(env.state, 'spool', 'events');
       if (source === 'raw spool') {
