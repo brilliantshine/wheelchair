@@ -60,6 +60,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     reply({ turn });
     if (params.input[0].text.includes('complete verification report as your final answer')) {
       if (!readOnly) process.exit(7);
+      // This extra verifier tests the machine admission gate only. There
+      // is no corresponding hub session to receive a verdict.
+      if (fs.existsSync(marker('admission-only'))) return;
       const message = (turnId, phase, text) => send({ method: 'item/completed', params: {
         threadId, turnId, item: { id: phase, type: 'agentMessage', phase, text } } });
       message(turn.id, 'commentary', 'still checking');
@@ -87,6 +90,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     }
     if (!draft) {
       const text = params.input[0].text;
+      if (text.startsWith('approval-fixture')) return call('approval', { objections: [], ready: true, missing: [] });
+      if (fs.existsSync(marker('ask-approval')) && text.includes('[card ') && text.includes('start building'))
+        return call('session_start', { role: 'sub-lead', attempt: 'direct-build', brief: 'Build the approved plan.', title: 'Build directly' });
       if (text.startsWith('post-file-fixture')) return call('file', { path: path.join(process.cwd(), 'README'), title: 'Readme' });
       if (text.startsWith('plan-fixture ')) return invoke('start', { attempt: 'native-draft',
         input_commit: text.slice(13, 53), title: 'Draft', brief: 'Draft it.' });
@@ -101,6 +107,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (!method && result?.success === false) fs.writeFileSync(marker('refused'), id);
   if (!method && result?.success) {
     if (recovering) fs.appendFileSync(marker('stages'), id + ' ');
+    if (id === 'session_start' || id === 'approval') fs.writeFileSync(marker(id), result.contentItems[0].text);
     if (id === 'build_progress') return call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
       title: 'Task', brief: 'Do T1' });
     if (id === 'worker_start') {

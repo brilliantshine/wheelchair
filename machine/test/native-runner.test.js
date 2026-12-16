@@ -650,6 +650,22 @@ test('only sub-leads can start workers and child result tools cannot change repo
   assert.equal(journal.seq, 0);
 });
 
+test('approval requests stay with ordinary leads and cannot carry a decision or a forged receipt', async t => {
+  const { create, available } = require('../lib/native/tools');
+  for (const profile of ['assistant', 'project-lead', 'worker', 'sub-lead', 'build-lead', 'read', 'messaging', 'planning'])
+    assert.ok(!available(profile).some(tool => tool.name === 'wheelchair_approval'));
+  const journal = new Journal(makeTempSync('lead-approval-'), identity);
+  t.after(() => journal.close());
+  const lead = create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost',
+    WHEELCHAIR_SESSION_TOKEN: 'fixture' } }, journal, new AbortController().signal);
+  const args = { ready: true, missing: [], objections: [] };
+  for (const change of [{ decision: 'accepted' }, { delivery_id: 'forged' }, { answered: true },
+    { missing: [null] }, { objections: [{ id: 'o', finding: 'f', reason: 'r', severity: 'false' }] }]) {
+    await assert.rejects(lead('turn', 'call', 'wheelchair_approval', { ...args, ...change }), /invalid/);
+  }
+  assert.equal(journal.seq, 0);
+});
+
 test('approved native workers can only address their group and report a complete revision map', async t => {
   const { create, available } = require('../lib/native/tools');
   const journal = new Journal(makeTempSync('group-tools-'), identity);

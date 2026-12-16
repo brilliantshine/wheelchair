@@ -89,6 +89,12 @@ function available(mode, repos) {
         paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
   if (mode === 'lead') return [file, image,
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
+    tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
+      objections: { type: 'array', items: { type: 'object', additionalProperties: false,
+        properties: { id: string, finding: string, severity: { type: 'string', enum: ['blocking', 'major'] }, reason: string },
+        required: ['id', 'finding', 'severity', 'reason'] } },
+      ready: { type: 'boolean' }, missing: { type: 'array', items: string },
+    }),
     tool('question', 'Ask the user a question with two to four options. Set leaning to the preferred option ID.', {
       fits: string, question: string, leaning: string, why: string,
       options: { type: 'array', minItems: 2, maxItems: 4, items: {
@@ -126,6 +132,12 @@ function request(mode, name, args, key, repos) {
   }
   const scoped = special.request(mode, name, args, key);
   if (scoped) return scoped;
+  if (name === 'wheelchair_approval') {
+    const card = { objections: args.objections, ready: { ok: args.ready, missing: args.missing } };
+    if (args.objections.some(item => !item || Object.keys(item).length !== 4)
+        || !require('../../../viewer/app/card').validate('approval', card, 'lead').ok) throw Error('invalid approval card');
+    args = card;
+  }
   if (name === 'wheelchair_question') {
     const { options, leaning } = args;
     if (options.length < 2 || options.length > 4
@@ -164,7 +176,7 @@ function request(mode, name, args, key, repos) {
     if (args.tasks.some(task => !task || typeof task !== 'object')) throw Error('invalid task');
     args = { ...args, total: args.tasks.length, done: args.tasks.filter(task => task.status === 'done').length };
   }
-  const cards = { wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
+  const cards = { wheelchair_approval: 'approval', wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
   if (Object.hasOwn(cards, name)) {
     if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
     if (name === 'wheelchair_message' && !validId(args.to)) throw Error('invalid recipient');

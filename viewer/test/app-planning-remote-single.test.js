@@ -132,21 +132,45 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
   };
   if (native) f.context.instance.options.nativePilotBuilds = true;
   await f.save('approved');
-  const card = await f.approval();
-  const pressed = await f.press(card);
-  assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
-  assert.equal(pressed.body.queued, true);
+  const markerPath = name => path.join(f.context.root, 'bin', name);
+  const receiptFromTool = async name => {
+    const end = Date.now() + 12000;
+    while (Date.now() < end) {
+      const value = await fs.readFile(markerPath(name), 'utf8').catch(() => '');
+      if (value) return JSON.parse(value);
+      const refused = await fs.readFile(markerPath('refused'), 'utf8').catch(() => '');
+      assert.equal(refused, '');
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    assert.fail('missing ' + name + ' tool receipt');
+  };
+  if (multi) {
+    await fs.writeFile(markerPath('ask-approval'), '');
+    assert.equal((await api(f.context, '/threads/' + f.id + '/messages', { method: 'POST',
+      body: { text: 'approval-fixture', client_id: 'request-approval' } })).status, 202);
+  }
+  const card = multi ? (await receiptFromTool('approval')).id : await f.approval();
+  assert.ok(card);
   if (native) {
     // Worker checkout creation fetches from the fixture's local bare repository.
     if (!multi) f.git('remote', 'add', 'origin', f.origin);
     f.context.instance.options.nativePilotWorkerWrites = true;
   }
-  const started = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
-    role: 'sub-lead', attempt_id: 'direct-build', brief: 'Build the approved plan.', title: 'Build directly' });
-  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.ok(!Object.values(f.context.instance.sessions).some(s => s.role === 'sub-lead'));
+  const pressed = await f.press(card);
+  assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
+  assert.equal(pressed.body.queued, true);
+  let builder;
+  if (multi) builder = (await receiptFromTool('session_start')).session;
+  else {
+    const started = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
+      role: 'sub-lead', attempt_id: 'direct-build', brief: 'Build the approved plan.', title: 'Build directly' });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    builder = started.body.session;
+  }
   const stored = JSON.parse(await fs.readFile(path.join(f.context.state, 'threads', `${f.id}.json`), 'utf8'));
   const binding = { run_id: stored.local_run_id, approval_id: card, mode: 'comparison' };
-  const session = f.context.instance.sessions[started.body.session.name];
+  const session = f.context.instance.sessions[builder.name];
   if (native) {
     assert.equal(session.transport, 'native', JSON.stringify([session.role, session.cli, session.started_by, !!session.started_by_instance, session.worktree === f.worktree]));
     const { alive } = require('../../machine/lib/native/build');
@@ -312,6 +336,7 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
   assert.equal(replacementReceipt(loser).state, 'retired');
   const rejected = service.nativeOwners.owners.get(loser.name);
   assert.ok(!service.nativeOwners.saved(rejected).events.some(event => event.type === 'launched'));
+  await fs.writeFile(marker('admission-only'), '');
   const winner = candidate(3);
   const admitted = await service.start(winner);
   assert.equal(admitted.transport, 'native');
