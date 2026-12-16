@@ -8,6 +8,24 @@ function check(value, message) {
   if (!value) throw Object.assign(Error(message), { status: 409 });
 }
 
+function binding(session) {
+  return require('./journal').digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
+    session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
+}
+
+function workspace(options, lead, session) {
+  if (!session.multi_repo) return !session.repos && !session.primary_worktree && !lead.multi_repo && !lead.repos;
+  const { primary, repos } = session.multi_repo;
+  const same = require('node:util').isDeepStrictEqual;
+  return options.nativePilotPlanning === true && Array.isArray(repos) && same(options.nativePilotMembers, repos)
+    && same(lead.multi_repo, session.multi_repo) && lead.primary_worktree === session.primary_worktree
+    && session.primary_worktree === path.join(session.worktree, primary)
+    && session.repos?.[primary]?.path === options.nativePilotProject
+    && repos.every(({ alias, path: source }) => session.repos[alias]?.path === source
+      && session.repos[alias].worktree === path.join(session.worktree, alias)
+      && session.repos[alias].branch === session.branch && lead.repos?.[alias]?.worktree === session.repos[alias].worktree);
+}
+
 function allowed(role, slug, file) {
   if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || typeof file !== 'string') return false;
   const base = 'docs/plans/' + slug + '/';
@@ -22,18 +40,20 @@ function allowed(role, slug, file) {
 // exact clean base it read, never replace a previous mockup or follow a link.
 async function commit(service, session, input, run, identity) {
   const { file, content, base, message } = input;
-  const { role, worktree: cwd, native_plan: slug } = session;
+  const { role, native_plan: slug } = session;
+  const cwd = session.primary_worktree || session.worktree;
   const owners = service.nativeOwners;
   const lead = role === 'lead' ? session : service.sessions[session.started_by];
   const parent = lead && owners.owners.get(lead.name);
   const active = () => service.options.nativePilotDocuments === slug && slug && session.cli === 'codex'
     && service.options.nativePilotChildren === true && !service.options.nativeReadOnlyTools
-    && service.sessions[session.name] === session && session.status === 'ready' && !session.repos
+    && service.sessions[session.name] === session && session.status === 'ready' && owners.owners.get(session.name)?.documentBinding === binding(session)
     && !parent?.stopped && !owners.owners.get(session.name)?.stopped
     && lead?.status === 'ready' && lead.role === 'lead' && parent?.restartProject === service.options.nativePilotProject
     && !lead.assistant && !lead.project_lead && owners.matches(parent, lead)
     && (role === 'lead' || lead.session_instance === session.started_by_instance)
-    && lead.thread_id === session.thread_id && lead.worktree === cwd && lead.branch === session.branch
+    && lead.thread_id === session.thread_id && lead.worktree === session.worktree && lead.branch === session.branch
+    && workspace(service.options, lead, session)
     && !service.archiveFenced(session.thread_id) && owners.matches(owners.owners.get(session.name), session);
   check(active() && allowed(role, slug, file), 'document outside assignment');
   check(typeof content === 'string' && content.trim() && !content.includes('\0') && Buffer.byteLength(content) <= 120 * 1024
@@ -79,4 +99,4 @@ async function commit(service, session, input, run, identity) {
   return result;
 }
 
-module.exports = { allowed, commit };
+module.exports = { allowed, binding, commit };

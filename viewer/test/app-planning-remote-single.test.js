@@ -131,7 +131,7 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
     return multi ? Object.fromEntries(['main', 'other'].map(alias => [alias, head(path.join(session.worktree, alias))])) : head(session.worktree);
   };
   if (native) f.context.instance.options.nativePilotBuilds = true;
-  await f.save(native && !multi ? 'ready-for-review' : 'approved');
+  await f.save(native ? 'ready-for-review' : 'approved');
   const markerPath = name => path.join(f.context.root, 'bin', name);
   const receiptFromTool = async name => {
     const end = Date.now() + 12000;
@@ -144,11 +144,22 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
     }
     assert.fail('missing ' + name + ' tool receipt');
   };
-  if (native && !multi) {
+  if (native) {
+    const parent = f.context.instance.sessions[f.lead];
+    const secondaryHead = multi && revision(parent).other;
     assert.equal((await api(f.context, '/threads/' + f.id + '/messages', { method: 'POST',
       body: { text: 'document-fixture', client_id: 'edit-plan' } })).status, 202);
     assert.equal((await receiptFromTool('document')).commit, f.git('rev-parse', 'HEAD'));
     assert.match(f.git('show', 'HEAD:docs/plans/no-origin/PLAN.md'), /status: approved/);
+    if (multi) {
+      assert.equal(revision(parent).other, secondaryHead);
+      const original = parent.primary_worktree;
+      parent.primary_worktree = parent.repos.other.worktree;
+      try {
+        await assert.rejects(f.context.instance.git(parent, { operation: 'commit-document',
+          file: 'docs/plans/no-origin/PLAN.md', base: secondaryHead, content: 'changed', message: 'wrong' }), /outside assignment/);
+      } finally { parent.primary_worktree = original; }
+    }
     await fs.writeFile(markerPath('implement-plan'), '');
   }
   if (multi) {
@@ -218,7 +229,7 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
   const children = Object.values(f.context.instance.sessions).filter(s => s.attempt_id === 'approved-worker');
   assert.equal(children.length, 1);
   const [child] = children;
-  if (!multi) assert.match(f.git('show', 'HEAD:docs/plans/no-origin/PLAN.md'), /status: implementing/);
+  assert.match(f.git('show', 'HEAD:docs/plans/no-origin/PLAN.md'), /status: implementing/);
   assert.equal(child.transport, 'native');
   assert.notEqual(child.worktree, session.worktree);
   await assert.rejects(f.context.instance.removeWorkerWorktree(session, child.name, session.worktree), /exit unconfirmed/);

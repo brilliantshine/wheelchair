@@ -89,9 +89,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if ((!builder && params.input[0].text.startsWith('document-fixture')) ||
         (builder && fs.existsSync(marker('implement-plan')) && params.input[0].text.includes('wheelchair_build_progress'))) {
       if (process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(11);
+      const cwd = process.env.WHEELCHAIR_PRIMARY_WORKTREE || process.cwd();
       const file = 'docs/plans/no-origin/PLAN.md';
-      const base = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-      const content = fs.readFileSync(file, 'utf8').replace(/status: [a-z-]+/, builder ? 'status: implementing' : 'status: approved');
+      const base = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+      const content = fs.readFileSync(path.join(cwd, file), 'utf8').replace(/status: [a-z-]+/, builder ? 'status: implementing' : 'status: approved');
       return call('document', { file, base, content, message: 'Record fixture stage' });
     }
     if (builder && params.input[0].text.includes('wheelchair_build_progress')) return call('build_progress', {

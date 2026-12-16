@@ -255,6 +255,16 @@ test('multi-repository planning requires the complete local group and matching n
   service.options = startup({ ...flags, nativePilotMembers: JSON.stringify(repos) });
   assert.equal(profile(lead), 'lead');
   assert.equal(profile(draft), 'planning');
+  const shared = { worktree: '/group', branch: 'wc/t', repos: Object.fromEntries(repos.map(r =>
+    [r.alias, { path: r.path, worktree: '/group/' + r.alias }])) };
+  Object.assign(parent, shared, { session_instance: 'parent-launch' });
+  for (const role of ['designer', 'mapper', 'researcher', 'reviewer']) {
+    const helper = changed => select(service, { ...lead, role, started_by: 'parent' }, connectors.machine('codex'),
+      { ...shared, started_by_instance: 'parent-launch', ...changed }, {});
+    assert.equal(helper({}), role);
+    assert.equal(helper({ started_by_instance: 'old-launch' }), null);
+    assert.equal(helper({ worktree: '/other' }), null);
+  }
   assert.equal(profile(lead, { restartAttempt: 'restart' }), null);
   assert.equal(profile(draft, { guarded: true }), null);
   for (const group of [undefined, { ...multi_repo, id: 'other' }, { ...multi_repo, primary: 'other' },

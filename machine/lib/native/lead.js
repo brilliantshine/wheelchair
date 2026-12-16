@@ -209,7 +209,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     ? adapter.native.roleInput(input, name, rolePrompt)
     : adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
   if (adapter.native.pilotLead && service.options.nativePilotDocuments && ['mapper', 'designer'].includes(agentTools)
-      && !session.repos && service.sessions[session.started_by]?.role === 'lead'
+      && service.sessions[session.started_by]?.role === 'lead'
       && service.sessions[session.started_by].worktree === session.worktree) {
     session.native_plan = service.options.nativePilotDocuments;
     config.agentTools = agentTools + '-docs';
@@ -218,7 +218,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (agentTools === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
   }
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
-  if (adapter.native.pilotLead && service.options.nativePilotDocuments && !session.repos
+  if (adapter.native.pilotLead && service.options.nativePilotDocuments
       && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
     session.native_plan = service.options.nativePilotDocuments;
     if (agentTools === 'lead') config.agentTools += '-docs';
@@ -264,6 +264,10 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     service.sessions[name] = session;
     await service.persistSessions();
     if (config.verifierGate) await service.verifierReplacement().enter(service.verifierLaunchIdentity(session));
+  }
+  if (session.native_plan) {
+    config.documentBinding = require('./documents').binding(session);
+    if (session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
   }
   const state = await owners.start(config, session);
   const handle = owners.owner(config);
