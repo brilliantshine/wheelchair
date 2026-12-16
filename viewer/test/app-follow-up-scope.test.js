@@ -405,24 +405,28 @@ test('9 a brief quoting the trailer marker reaches the lead exactly while the pu
 
 // 10 ------------------------------------------------------------------------------------------------
 test('10 a scoped classification needs the context and receipt delivered with that answer', () => fixture(async f => {
-  const run = async (damage, label) => {
-    const q = await f.offer(open({ title: label })); ok(q);
-    ok(await f.type(q.body.id, 'Yes'));
-    const r = await f.deliver(`[card ${q.body.id}] answered:`);
-    if (damage) await f.edit(s => damage(follow.find(s, r.id), s.follow_through.find(item => item.offers?.[q.body.id]).offers[q.body.id]));
-    return { r, q };
+  const q = await f.offer(open()); ok(q);
+  ok(await f.type(q.body.id, 'Yes'));
+  const r = await f.deliver(`[card ${q.body.id}] answered:`);
+  // Keep the delivered receipt intact on disk. The server can save a queue
+  // update while a second Hub is trying to persist a damaged copy.
+  const delivered = await f.read();
+  const classify = async (damage, action = 'follow-up') => {
+    const s = structuredClone(delivered);
+    damage(follow.find(s, r.id), s.follow_through.find(item => item.offers?.[q.body.id]).offers[q.body.id]);
+    return consent.applyDisposition(f.hub, s, s.sessions.find(item => item.name === f.lead),
+      { kind: 'disposition', id: r.id, proof: r.proof, outcome: 'working', consent: action });
   };
-  const classify = ({ r }) => f.disposition(r, { outcome: 'working', consent: 'follow-up' });
-  refused(await classify(await run(record => { delete record.scope_context; }, 'missing')), /answer context/);
-  refused(await classify(await run(record => { record.scope_context.proof = 'someone-elses'; }, 'proof')), /answer context/);
-  refused(await classify(await run(record => { record.scope_context.option = 'no'; }, 'option')), /answer context/);
-  refused(await classify(await run(record => { record.scope_context.answer = 'different'; }, 'answer')), /answer context/);
-  refused(await classify(await run(record => { record.scope_context.digest = 'stale'; }, 'digest')), /answer context/);
-  refused(await classify(await run((record, offered) => { offered.scope.stub.title = 'edited'; }, 'scope')), /answer context/);
-  refused(await classify(await run(record => { record.proof = 'rotated-receipt'; }, 'rotated')), /answer context|delivery|proof/);
-  // The same card's other answers do not need a context.
-  const none = await run(record => { delete record.scope_context; }, 'none-ok');
-  ok(await f.disposition(none.r, { outcome: 'working', consent: 'none' }));
+  const reject = (damage, pattern = /answer context/) => assert.rejects(classify(damage),
+    error => [409, 422].includes(error.status) && pattern.test(error.message));
+  await reject(record => { delete record.scope_context; });
+  await reject(record => { record.scope_context.proof = 'someone-elses'; });
+  await reject(record => { record.scope_context.option = 'no'; });
+  await reject(record => { record.scope_context.answer = 'different'; });
+  await reject(record => { record.scope_context.digest = 'stale'; });
+  await reject((record, offered) => { offered.scope.stub.title = 'edited'; });
+  await reject(record => { record.proof = 'rotated-receipt'; }, /answer context|delivery|proof/);
+  await classify(record => { delete record.scope_context; }, 'none');
   assert.equal((await f.children()).length, 0);
 }));
 
