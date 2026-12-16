@@ -578,3 +578,26 @@ for (const replace of [false, true]) {
     await expect(page.locator('#replace-turn')).toBeDisabled();
   });
 }
+
+test('native command review shows literal text and sends only a one-request decision', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  await ctx.patch(made.id, thread => Object.assign(thread.sessions[0], {
+    transport: 'native', native_runtime: { version: 1, capabilities: ['answer'], versionString: 'test' },
+  }));
+  let answered;
+  await page.route('**/native-review', route => {
+    if (route.request().method() === 'POST') {
+      answered = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: { outcome: 'uncertain' } });
+    }
+    return route.fulfill({ json: { work: answered ? 'active' : 'blocked', latest: 12,
+      review: answered ? null : { key: 'one-time', command: 'echo "<b>hello</b>"', cwd: '/scratch' } } });
+  });
+  await page.reload();
+  await expect(page.locator('#native-command')).toContainText('echo "<b>hello</b>"');
+  await expect(page.locator('#native-command b')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  await expect.poll(() => answered).toEqual({ key: 'one-time', decision: 'allow' });
+  await expect(page.locator('#native-review')).toBeHidden();
+  await expect(page.locator('#native-work')).toContainText('Working');
+});

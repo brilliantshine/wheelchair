@@ -52,4 +52,43 @@ function schedule(hub, threadId, id) {
   });
 }
 
-module.exports = { turnKey, reserve, schedule };
+// Command details stay on the runner. Fetch only for the browser viewing the
+// active thread. Never persist a reusable permission or trust client-supplied text.
+function reviewTarget(hub, thread) {
+  const lead = currentLiveLead(thread);
+  const hold = lead?.active_completion_hold;
+  require('./handoff').refuseFrozen(hub, thread);
+  if (!lead?.live || lead.transport !== 'native' || lead.native_runtime?.version !== 1
+      || !lead.native_runtime.capabilities?.includes('answer') || !hold?.turn_id
+      || hold.session_instance !== lead.session_instance || hold.pane_generation !== lead.pane_generation
+      || lead.turn_ended !== false || lead._native_stop || lead.switching || lead.restart_hold || lead.recovery
+      || thread.archived || thread._archive_input_hold || require('./live-restart').isSendNowBlocked(thread, lead)) {
+    throw appError(409, 'No active native turn to review');
+  }
+  return { machine: thread.machine, name: lead.name, account: lead.account, turn: hold.turn_id,
+    session_instance: lead.session_instance, pane_generation: lead.pane_generation };
+}
+
+async function review(hub, id, input = null) {
+  const target = reviewTarget(hub, await hub.thread(id));
+  const path = '/v1/lead-input/' + encodeURIComponent(target.name);
+  const state = await hub.call(target.machine, path + '/review', 'GET', undefined, 3000);
+  if (!state || ['account', 'session_instance', 'pane_generation', 'turn'].some(k => state[k] !== target[k])) {
+    throw appError(409, 'The native turn changed');
+  }
+  const request = state.review;
+  const key = request && createHash('sha256').update(JSON.stringify([target, request])).digest('hex');
+  if (!input) {
+    return { work: state.work, commands: state.commands, latest: state.latest, review: request
+      ? { key, command: request.command, cwd: request.cwd } : null };
+  }
+  if (!key || input.key !== key || !['allow', 'deny'].includes(input.decision)) throw appError(409, 'This request is no longer available');
+  await hub.withThread(id, async () => {
+    const current = reviewTarget(hub, await hub.thread(id));
+    if (Object.keys(target).some(k => current[k] !== target[k])) throw appError(409, 'The native turn changed');
+  });
+  const { machine, name, ...scope } = target;
+  return hub.call(machine, path + '/answer', 'POST', { ...scope, permission: request.permission, decision: input.decision }, 3000);
+}
+
+module.exports = { turnKey, reserve, schedule, review };

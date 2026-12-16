@@ -1453,6 +1453,11 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'GET' && ['artifact', 'graph'].includes(bits[2])) {
     return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined));
   }
+  if (bits.length === 3 && bits[2] === 'native-review' && ['GET', 'POST'].includes(request.method)) {
+    const decide = request.method === 'POST';
+    const result = await require('./native-control').review(hub, id, decide ? body || {} : null);
+    return send(response, decide ? 202 : 200, result);
+  }
   if (request.method === 'POST' && bits[2] === 'stop-turn' && bits.length === 3) {
     const control = require('./native-control');
     const stop = await hub.withThread(id, async () => {

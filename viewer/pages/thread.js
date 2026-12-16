@@ -6329,6 +6329,7 @@
     $('next-turn-option').hidden = !leads().some(s => s.live && s.transport === 'native' && s.native_runtime?.capabilities?.includes('steer'));
     $('next-turn').disabled = msgEl.disabled;
     const active = leads().find(s => s.live && s.native_turn)?.native_turn;
+    if (!reviewingLead()) { clearReview(); $('native-status').hidden = true; }
     $('native-controls').hidden = !active;
     $('native-controls').dataset.turn = active?.key || '';
     $('stop-turn').disabled = !active || active.stopping || !canSend;
@@ -6520,12 +6521,64 @@
     } catch { /* keep the last package data; the next poll retries */ }
   }
   let pollInFlight = null;
+  let reviewing = false, deciding = false, reviewKey = null;
+  function reviewingLead() {
+    return data && !thread().archived && leads().find(s => s.live && s.transport === 'native'
+      && s.native_runtime?.capabilities?.includes('answer') && s.turn_ended === false && !s.native_turn?.stopping);
+  }
+  function clearReview() {
+    reviewKey = null;
+    $('native-command').textContent = '';
+    $('native-review').hidden = true;
+  }
+  async function refreshReview() {
+    const lead = reviewingLead();
+    if (!lead) {
+      $('native-status').hidden = true;
+      clearReview();
+      return;
+    }
+    if (reviewing || deciding || document.hidden) return;
+    reviewing = true;
+    try {
+      const response = await fetch(T + '/native-review', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw Error();
+      const { work, commands, latest, review } = await response.json();
+      if (reviewingLead()?.name !== lead.name || deciding) return;
+      $('native-status').hidden = false;
+      const label = review ? 'Waiting for your decision' : work === 'blocked' ? 'Waiting for command confirmation' : commands ? 'Running a command' : 'Working';
+      $('native-work').textContent = [lead.cli, lead.native_runtime.versionString, label, 'Event ' + latest].filter(Boolean).join(' · ');
+      if (!review) return clearReview();
+      if (review.key !== reviewKey) {
+        reviewKey = review.key;
+        $('native-command').textContent = 'Directory: ' + review.cwd + '\nCommand: ' + review.command;
+        $('native-review').hidden = false;
+        $('native-deny').disabled = $('native-allow').disabled = false;
+      }
+    } catch {
+      if (reviewingLead()?.name !== lead.name || deciding) return;
+      clearReview();
+      $('native-status').hidden = false;
+      $('native-work').textContent = 'Waiting for native session status…';
+    } finally { reviewing = false; }
+  }
+  for (const decision of ['deny', 'allow']) {
+    $('native-' + decision).addEventListener('click', async () => {
+      if (!reviewKey || deciding || !reviewingLead()) return;
+      deciding = true;
+      $('native-deny').disabled = $('native-allow').disabled = true;
+      try { await post(T + '/native-review', { key: reviewKey, decision }); }
+      catch (error) { showError(error.message); }
+      finally { clearReview(); deciding = false; void poll(true); }
+    });
+  }
   async function poll(force = false) {
     if (pollInFlight) {
       if (!force) return false;
       await pollInFlight;
       return poll(true);
     }
+    void refreshReview();
     pollInFlight = fetchChat();
     try { return await pollInFlight; } finally { pollInFlight = null; }
   }

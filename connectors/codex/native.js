@@ -7,7 +7,9 @@ module.exports = function native(config) {
   if (versionString !== '0.178.0') throw Error('unsupported App Server version');
   if (!model || !cwd || config.sandbox !== 'read-only') throw Error('unsupported launch configuration');
   const requests = new Map();
-  let next = 0, thread;
+  const approvals = new Map();
+  const seen = new Set();
+  let next = 0, thread, active;
   function rpc(method, params, operation = {}) {
     const id = ++next;
     requests.set(id, { method, ...operation });
@@ -15,12 +17,22 @@ module.exports = function native(config) {
   }
 
   return {
-    versionString, capabilities: ['submit', 'steer', 'interrupt'],
+    versionString, capabilities: ['submit', 'steer', 'interrupt', ...(config.reviewCommands ? ['answer'] : [])],
+    review(permission) {
+      const entry = approvals.get(permission);
+      return entry && !entry.submit ? entry.review : null;
+    },
     argv: ['codex', 'app-server'],
     start(send) {
       send(rpc('initialize', { clientInfo: { name: 'wheelchair', version: '1.0.0' } }));
     },
-    encode({ op, id, text, turn }) {
+    encode({ op, id, text, turn, permission, decision }) {
+      if (op === 'answer') {
+        const entry = approvals.get(permission);
+        if (!entry || entry.submit || turn !== entry.turn || active !== turn) throw Error('stale permission');
+        entry.submit = id;
+        return { id: entry.id, result: { decision: decision === 'allow' ? 'accept' : 'decline' } };
+      }
       const input = [{ type: 'text', text }];
       const task = { submit: id, turn };
       if (op === 'submit') return rpc('turn/start', { threadId: thread, input, ...(effort ? { effort } : {}) }, task);
@@ -31,17 +43,53 @@ module.exports = function native(config) {
     receive({ id, method, params, result, error }, send, emit) {
       if (method) {
         if (id != null) {
+          if (method === 'item/commandExecution/requestApproval') {
+            if (seen.has(id)) return;
+            seen.add(id);
+            // Only plain, complete command requests support one-time consent.
+            const valid = config.reviewCommands && params?.threadId === thread && active && params.turnId === active
+              && (params.kind ?? 'command') === 'command' && !params.networkApprovalContext
+              && !params.environmentId && !params.additionalPermissions
+              && typeof params.command === 'string' && params.command.trim() && params.command.length <= 8192
+              && typeof params.cwd === 'string' && params.cwd === cwd && approvals.size < 8
+              && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(params.command + params.cwd);
+            if (!valid) return send({ id, result: { decision: 'decline' } });
+            const permission = require('node:crypto').randomUUID();
+            approvals.set(permission, { id, turn: active, review: { command: params.command, cwd: params.cwd } });
+            emit({ type: 'permission', turn: active, permission });
+            return;
+          }
           // Never grant an unhandled request, including a new permission type.
           send({ id, error: { code: -32601, message: 'Unsupported request' } });
           return;
         }
         if (!thread || params?.threadId !== thread) return;
+        if (method === 'serverRequest/resolved') {
+          for (const [permission, entry] of approvals) {
+            if (entry.id !== params.requestId) continue;
+            approvals.delete(permission);
+            if (entry.submit) emit({ type: 'receipt', submit: entry.submit, turn: entry.turn, outcome: 'accepted' });
+            else emit({ type: 'withdrawn', turn: entry.turn, permission });
+          }
+        }
+        if ((method === 'item/started' || method === 'item/completed') && params.item?.type === 'commandExecution'
+            && params.turnId === active && typeof params.item.id === 'string') {
+          emit({ type: method === 'item/started' ? 'command_started' : 'command_finished', turn: active,
+            item: require('node:crypto').createHash('sha256').update(params.item.id).digest('hex') });
+        }
         if (method === 'item/completed' && params.item?.type === 'agentMessage' && typeof params.item.text === 'string') {
           emit({ type: 'message', turn: params.turnId, item: params.item.id,
             digest: require('node:crypto').createHash('sha256').update(params.item.text.trim()).digest('hex') });
         }
-        if (method === 'turn/started') emit({ type: 'started', turn: params.turn.id });
+        if (method === 'turn/started') {
+          active = params.turn.id;
+          emit({ type: 'started', turn: active });
+        }
         if (method === 'turn/completed') {
+          if (active === params.turn.id) {
+            active = null;
+            approvals.clear();
+          }
           const status = params.turn.status;
           if (!['completed', 'failed', 'interrupted'].includes(status)) throw Error('unknown completion');
           emit({ type: 'settled', turn: params.turn.id, status });
@@ -55,7 +103,7 @@ module.exports = function native(config) {
         if (error || !result) throw Error('initialization refused');
         send({ method: 'initialized' });
         send(rpc(conversation ? 'thread/resume' : 'thread/start', {
-          cwd, model, sandbox: 'read-only', approvalPolicy: 'never', ...(conversation ? { threadId: conversation } : {}),
+          cwd, model, sandbox: 'read-only', approvalPolicy: config.reviewCommands ? 'on-request' : 'never', ...(conversation ? { threadId: conversation } : {}),
         }));
       } else if (request.method.startsWith('thread/')) {
         thread = result?.thread?.id;

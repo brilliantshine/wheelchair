@@ -306,3 +306,53 @@ test('damaged ownership fences its name without blocking startup or unrelated kn
     assert.equal(owners.matches(handle, { ...sessions[identity.name], [key]: 'changed' }), false);
   }
 });
+
+test('App Server reviews are single-use, bound to one turn and never persist command text', () => {
+  const directory = makeTempSync('native-reviews-');
+  const adapter = require('../../connectors/codex/native')({
+    model: 'test', cwd: directory, sandbox: 'read-only', versionString: '0.178.0', reviewCommands: true,
+  });
+  const journal = new Journal(directory, identity);
+  const sent = [];
+  const send = packet => sent.push(packet);
+  const runtime = new Runtime(journal, adapter, send);
+  const receive = packet => adapter.receive(packet, send, event => runtime.observe(event));
+  const turn = 'active';
+  const threadId = 'conversation';
+  const ask = (id, changes) => receive({ method: 'item/commandExecution/requestApproval', id,
+    params: { threadId, turnId: turn, command: 'echo private-argument', cwd: directory, ...changes } });
+  const review = () => runtime.command({ op: 'review' }).review;
+  try {
+    adapter.start(send);
+    receive({ id: sent.at(-1).id, result: {} });
+    assert.equal(sent.at(-1).params.approvalPolicy, 'on-request');
+    receive({ id: sent.at(-1).id, result: { thread: { id: threadId }, model: 'test' } });
+    receive({ method: 'turn/started', params: { threadId, turn: { id: turn } } });
+    for (const [id, changes] of [{ turnId: 'other' }, { threadId: 'other' }, { kind: 'writeStdin' },
+      { cwd: '/' }, { networkApprovalContext: {} }, { command: 'foo\u202ebar' }, { command: 'a'.repeat(8193) }].entries()) {
+      ask(id, changes);
+      assert.deepEqual(sent.at(-1), { id, result: { decision: 'decline' } });
+      assert.equal(review(), null);
+    }
+    ask(20);
+    const { permission } = review();
+    ask(20);
+    assert.equal(review().permission, permission);
+    const command = { op: 'answer', id: 'allow-once', turn, permission, decision: 'allow' };
+    runtime.command(command);
+    assert.deepEqual(sent.at(-1), { id: 20, result: { decision: 'accept' } });
+    assert.equal(review(), null);
+    assert.equal(runtime.command(command).outcome, 'uncertain');
+    assert.throws(() => runtime.command({ ...command, decision: 'deny' }), /conflicting/);
+    receive({ method: 'serverRequest/resolved', params: { threadId, requestId: 20 } });
+    assert.equal(runtime.command(command).outcome, 'accepted');
+    assert.equal(sent.filter(packet => packet.id === 20).length, 1);
+    ask(21);
+    const withdrawn = review();
+    receive({ method: 'serverRequest/resolved', params: { threadId, requestId: 21 } });
+    assert.equal(review(), null);
+    assert.throws(() => runtime.command({ ...command, id: 'late', permission: withdrawn.permission }), /stale/);
+    assert.equal(runtime.work, 'active');
+    assert.doesNotMatch(fs.readFileSync(path.join(directory, 'events.jsonl'), 'utf8'), /private-argument/);
+  } finally { journal.close(); }
+});

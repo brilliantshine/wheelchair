@@ -8110,6 +8110,11 @@ class MachineService {
           }
           const native = require('./lib/native/lead');
           if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await native.status(this.nativeOwners, owner));
+          if (request.method === 'GET' && pathBits[3] === 'review' && pathBits.length === 4) {
+            const state = await this.nativeOwners.command(owner.launch, { op: 'review' });
+            return send(response, 200, { ...state, session_instance: owner.launch.instance, pane_generation: owner.launch.generation, account: owner.account });
+          }
+          if (request.method === 'POST' && pathBits[3] === 'answer' && pathBits.length === 4) return send(response, 202, await native.answer(this.nativeOwners, owner, await bodyOf(request)));
           if (request.method === 'POST' && pathBits[3] === 'interrupt' && pathBits.length === 4) return send(response, 200, await native.interrupt(this.nativeOwners, owner, await bodyOf(request)));
           if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await native.submit(this.nativeOwners, owner, await bodyOf(request)));
           if (request.method === 'GET' && pathBits[3] === 'receipts' && pathBits.length === 5) return send(response, 200, await native.receipt(this.nativeOwners, owner, decodeURIComponent(pathBits[4])));

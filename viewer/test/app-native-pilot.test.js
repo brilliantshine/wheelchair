@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-const { thread, api } = require('./helpers/app');
+const { thread, api, event } = require('./helpers/app');
 const { setupRealMachine } = require('./helpers/real-machine');
 
 async function until(read, description) {
@@ -18,7 +18,7 @@ async function until(read, description) {
   assert.fail(description);
 }
 
-test('scratch thread creates a native lead and steers it through the authenticated machine API', { timeout: 50000 }, async t => {
+test('scratch thread creates a native lead and steers it through the authenticated machine API', { timeout: 90000 }, async t => {
   const connector = require('../../connectors').machine('codex');
   t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const priorHome = process.env.CODEX_HOME;
@@ -42,9 +42,16 @@ function record(type, payload) {
 record('session_meta', { id: threadId });
 const log = ${JSON.stringify(path.join(root, 'native-calls'))};
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
-  const { id, method, params } = JSON.parse(line);
+  const { id, method, params, result } = JSON.parse(line);
+  if (!method && id === 'approval') {
+    fs.appendFileSync(log + '-decision', result.decision);
+    send({ method: 'serverRequest/resolved', params: { threadId, requestId: id } });
+  }
   const reply = result => send({ id, result });
   if (method === 'initialize') reply({});
+  if (method === 'configRequirements/read') reply({ requirements: null });
+  if (method === 'config/read') reply({ config: { features: { hooks: false } } });
+  if (method === 'hooks/list') reply({ data: [] });
   if (method === 'turn/interrupt') {
     reply({});
     require('node:fs').appendFileSync(log, JSON.stringify([method, params.turnId]) + '\\n');
@@ -64,6 +71,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       notify('turn/started');
       reply({ turn });
       if (n === 2) {
+        if (text.startsWith('first')) send({ id: 'approval', method: 'item/commandExecution/requestApproval',
+          params: { threadId, turnId: turn.id, cwd: process.cwd(), command: 'echo approval-check' } });
         record('turn_context', { turn_id: turn.id });
         record('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
         record('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'pilot response' }] });
@@ -128,10 +137,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const history = path.join(ctx.root, 'native-calls-history');
   await until(() => fs.readFile(history, 'utf8').catch(() => ''), 'agent command');
   assert.equal(await fs.readFile(history, 'utf8'), 'true');
+  const review = body => api(ctx, '/threads/' + made.id + '/native-review', body ? { method: 'POST', body } : {});
+  const prompt = await until(async () => (await review()).body.review, 'command review');
+  assert.equal(prompt.command, 'echo approval-check');
+  assert.equal((await review({ key: 'wrong', decision: 'allow' })).status, 409);
   await shutdown(current);
   const replacementMachine = new (require('../../machine/service').MachineService)({
     stateDir: ctx.machineState, host: '127.0.0.1', port: ctx.machine.port,
-    hubUrl: ctx.server.url, nativePilotProject: ctx.project,
+    hubUrl: ctx.server.url, nativePilotProject: ctx.project, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10,
   });
   await replacementMachine.listen();
   current = replacementMachine;
@@ -140,6 +153,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const { items } = (await api(ctx, '/threads/' + made.id + '/chat')).body;
     return items?.some(item => item.text === 'pilot response');
   }, 'transcript after restart');
+  assert.deepEqual((await review()).body.review, prompt);
+  assert.equal((await review({ key: prompt.key, decision: 'deny' })).status, 202);
+  await until(async () => (await review()).body.work === 'active', 'provider settled approval');
+  assert.equal((await review({ key: prompt.key, decision: 'allow' })).status, 409);
+  assert.equal(await fs.readFile(path.join(ctx.root, 'native-calls-decision'), 'utf8'), 'decline');
+  const directory = current.nativeOwners.owners.get(lead.name).directory;
+  assert.doesNotMatch(await fs.readFile(path.join(directory, 'events.jsonl'), 'utf8'), /approval-check/);
   const receipt = await send('correction');
   assert.deepEqual(await send('correction'), receipt);
   const calls = async () => (await fs.readFile(path.join(ctx.root, 'native-calls'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
@@ -164,6 +184,83 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal((await stop(final)).status, 202);
   await until(async () => (await chat()).sessions[0].turn_ended, 'settled after stop');
   assert.equal((await calls()).length, 7);
+  // CLI commands go through the real machine proxy with each actor's token.
+  // Only the terminal processes are simulated for the two legacy roles.
+  const panes = new Set();
+  const codexPanes = new Set();
+  const originalStart = current.startIn.bind(current);
+  current.startIn = async (input, name, ...args) => {
+    if (['worker', 'sub-lead'].includes(input.role)) panes.add(name);
+    if (panes.has(name) && input.cli === 'codex') codexPanes.add(name);
+    return originalStart(input, name, ...args);
+  };
+  current.liveTmux = () => new Set(panes);
+  const pasted = [];
+  const buffers = new Map();
+  const tmux = current.tmux.bind(current);
+  current.tmux = (args, options) => {
+    const result = tmux(args, options);
+    const target = args[args.indexOf('-t') + 1]?.replace(/^=/, '').split(':')[0];
+    if (args[0] === 'capture-pane' && codexPanes.has(target)) {
+      result.stdout = result.stdout.replace('auto mode on', 'permissions: read-only').replace('❯', '›')
+        .replace(/› *\n$/, '› Ask Codex to do anything\n');
+    }
+    if (result.ok && args[0] === 'load-buffer') buffers.set(args[args.indexOf('-b') + 1], options.input);
+    if (result.ok && args[0] === 'paste-buffer') {
+      pasted.push({ name: args[args.indexOf('-t') + 1].replace(/^=/, '').split(':')[0], text: buffers.get(args[args.indexOf('-b') + 1]) });
+    }
+    return result;
+  };
+  const run = require('node:util').promisify(require('node:child_process').execFile);
+  const command = async (name, file, args) => {
+    const session = current.sessions[name];
+    const env = { ...process.env, WHEELCHAIR_MACHINE_URL: '', WHEELCHAIR_MACHINE_ORIGIN: 'http://127.0.0.1:' + ctx.machine.port,
+      WHEELCHAIR_SESSION_TOKEN: session.token };
+    const { stdout } = await run(process.execPath, [path.resolve(__dirname, '../app', file), ...args], { env, cwd: session.worktree, timeout: 25000 });
+    return JSON.parse(stdout.trim().split('\n').pop());
+  };
+  const brief = path.join(ctx.root, 'brief');
+  await fs.writeFile(brief, 'Synthetic fixture');
+  const start = async (name, role) => {
+    const result = await command(name, 'wc.js', ['session', 'start', '--role', role,
+      '--brief-file', brief, '--attempt', role + '-fixture', '--title', 'Fixture', ...(role === 'worker' ? ['--task', 'fixture'] : [])]);
+    assert.ok(result.session?.name, JSON.stringify(result));
+    return result.session.name;
+  };
+  const card = async (name, kind, data) => {
+    const file = path.join(ctx.root, 'fixture-card');
+    await fs.writeFile(file, JSON.stringify(data));
+    return command(name, 'card.js', [kind, file]);
+  };
+  const builder = await start(lead.name, 'sub-lead');
+  await until(() => current.sessions[builder]?.status === 'ready', 'legacy builder ready');
+  const worker = await start(builder, 'worker');
+  assert.equal(current.sessions[worker].started_by, builder);
+  assert.ok(!current.nativeOwners.reserved(worker));
+  const builderSession = current.sessions[builder];
+  await event(ctx, made.id, builder, 'turn-ended', { turn_end_seq: 1,
+    delivery_id: require('node:crypto').randomUUID(), session_instance: builderSession.session_instance, pane_generation: builderSession.pane_generation });
+  await card(worker, 'result', { task: 'fixture', outcome: 'done', summary: 'Worker checked fixture' });
+  await until(() => pasted.find(row => row.name === builder && row.text?.includes('Worker checked fixture')), 'worker report in builder pane');
+  await card(builder, 'result', { task: 'build', outcome: 'blocked', summary: 'Builder received fixture report' });
+  await until(async () => (await calls()).some(call => call[1].includes('Builder received fixture report')), 'builder report');
+  assert.equal(pasted.filter(row => row.name === builder && row.text?.includes('Worker checked fixture')).length, 1);
+  assert.ok(!pasted.some(row => row.name === lead.name));
+  const resultKey = await until(async () => (await chat()).sessions[0].native_turn?.key, 'result visible');
+  assert.equal((await stop(resultKey)).status, 202);
+  await until(async () => (await chat()).sessions[0].turn_ended, 'settled after result');
+  const question = await card(lead.name, 'question', {
+    fits: 'Fixture', question: 'Which direction?', leaning: 'left', why: 'Fixture route',
+    options: ['left', 'right'].map(id => ({ id, label: id, consequence: 'Go ' + id })),
+  });
+  const answer = await api(ctx, '/threads/' + made.id + '/cards/' + question.id + '/press', {
+    method: 'POST', body: { action: 'answered', value: 'Go north' },
+  });
+  assert.equal(answer.status, 202, JSON.stringify(answer.body));
+  await until(async () => (await calls()).some(call => call[1].includes('Go north')), 'card answer');
+  const answerKey = await until(async () => (await chat()).sessions[0].native_turn?.key, 'answer visible');
+  assert.equal((await stop(answerKey)).status, 202);
+  await until(async () => (await chat()).sessions[0].turn_ended, 'settled after card');
   await fs.writeFile(path.join(ctx.root, 'native-calls-question'), JSON.stringify({ to: lead.name, text: 'Can you check?', asks: true }));
   const peer = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'different thread' });
   assert.ok(peer.id, JSON.stringify(peer));

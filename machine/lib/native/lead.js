@@ -81,6 +81,21 @@ async function pump(service, handle) {
   if (spooled) await service.drainSpool('events');
 }
 
+async function answer(owners, handle, input) {
+  if (!validId(input?.permission) || !validId(input.turn) || !['allow', 'deny'].includes(input.decision)
+      || input.account !== handle.account || input.session_instance !== handle.launch.instance
+      || input.pane_generation !== handle.launch.generation) throw refuse(409, 'stale native decision');
+  const id = 'approval-' + digest([handle.launch, input.permission]);
+  try {
+    const row = await owners.command(handle.launch, { op: 'answer', id, turn: input.turn,
+      permission: input.permission, decision: input.decision });
+    return { outcome: row.outcome };
+  } catch (error) {
+    if (['conflicting submit ID', 'stale permission', 'stale turn'].includes(error.message)) throw refuse(409, 'request no longer available');
+    throw error;
+  }
+}
+
 async function interrupt(owners, handle, input) {
   if (!validId(input?.id) || !validId(input.turn) || input.account !== handle.account
       || input.session_instance !== handle.launch.instance || input.pane_generation !== handle.launch.generation) {
@@ -98,7 +113,7 @@ async function start(service, session, input, adapter, promptPath) {
   const tmp = service.tmpCleanup.ensureSessionDir(name);
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
   const versionString = service.cliStatus(cli, {}).version?.trim().split(/\s+/).at(-1);
-  const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only',
+  const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only', reviewCommands: true,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
   const owners = service.nativeOwners;
   const state = await owners.start(config, session);
@@ -123,4 +138,4 @@ async function start(service, session, input, adapter, promptPath) {
   return session;
 }
 
-module.exports = { start, status, receipt, submit, pump, interrupt };
+module.exports = { start, status, receipt, submit, pump, interrupt, answer };

@@ -94,6 +94,7 @@ class NativeOwners {
 
   async command(launch, command) {
     const handle = this.owner(launch);
+    if (command.op === 'review') return runner.call(handle, command, 1000);
     if (command.op === 'turn') {
       try { return await runner.call(handle, command); }
       catch {

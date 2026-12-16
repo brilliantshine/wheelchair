@@ -1,0 +1,78 @@
+'use strict';
+
+// Opt-in only. One role turn, one shell command turn and one steering input.
+// The temporary hub and machine use their own state and a disposable Git repo.
+// Only the installed native CLI reads its normal account.
+if (process.argv[2] !== '--live') throw Error('Pass --live to spend two Codex turns');
+require('../../viewer/test/helpers/isolate-models');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
+const { thread, api } = require('../../viewer/test/helpers/app');
+const { recover } = require('../../machine/lib/native/journal');
+const connector = require('../../connectors').machine('codex');
+
+async function until(read, limit = 45000) {
+  const deadline = Date.now() + limit;
+  while (Date.now() < deadline) {
+    const result = await read();
+    if (result) return result;
+    await delay(200);
+  }
+  throw Error('Timed out waiting for native evidence');
+}
+
+async function smoke() {
+  const home = process.env.CODEX_HOME || path.join(process.env.HOME, '.codex');
+  process.env.CODEX_HOME = home;
+  // Do not run the standalone credential refresher in the test machine.
+  connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
+  connector.firstMessage = () => '[wc:role] Role: lead\nThis is a synthetic transport test. No tools for this first message. Respond only READY. For the next message follow its instructions literally. Do not launch other agents or change files.';
+  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project }) => {
+    instance.options.nativePilotProject = project;
+    const env = instance.launchEnv.bind(instance);
+    instance.launchEnv = (...args) => [...env(...args), ['CODEX_HOME', home]];
+  } });
+  const service = ctx.instance;
+  service.config.hub_url = ctx.server.url;
+  try {
+    const made = await thread(ctx, { project: ctx.project, cli: 'codex',
+      message: 'Use the shell tool to run exactly this once: sleep 8 && printf hello. After it finishes, respond only ORIGINAL unless I correct you. No other tools.' });
+    assert.ok(made.id, 'Scratch thread creation failed');
+    const lead = made.sessions[0];
+    assert.equal(lead.transport, 'native');
+    const route = '/threads/' + made.id;
+    const chat = async () => (await api(ctx, route + '/chat')).body;
+    const owner = service.nativeOwners.owners.get(lead.name);
+    const turn = await until(async () => {
+      const state = await service.nativeOwners.inspect(owner.launch);
+      assert.equal(state.process, 'running');
+      assert.notEqual(state.work, 'blocked', 'Unexpected permission prompt');
+      return state.commands && (await chat()).thread.sessions[0].native_turn?.key && state.turn;
+    });
+    const marker = randomUUID();
+    const send = () => api(ctx, route + '/messages', { method: 'POST', body: {
+      text: 'Correction. Respond only with this exact string ' + marker + ' when the command ends.', client_id: marker,
+    } });
+    const response = await send();
+    assert.equal(response.status, 202);
+    assert.deepEqual((await send()).body, response.body);
+    await until(async () => (await service.nativeOwners.inspect(owner.launch)).work === 'settled');
+    const { events } = recover(owner.directory, owner.launch);
+    const start = events.find(e => e.type === 'command_started' && e.turn === turn);
+    const finish = events.find(e => e.type === 'command_finished' && e.turn === turn && e.item === start?.item);
+    const steer = events.find(e => e.op === 'steer' && e.outcome === 'accepted' && e.turn === turn);
+    assert.ok(start && steer && finish && start.seq < steer.seq && steer.seq < finish.seq);
+    assert.equal(events.filter(e => e.outcome === 'accepted' && e.turn === turn).length, 2);
+    await until(async () => (await chat()).items?.some(item => item.type === 'assistant' && item.text?.trim() === marker), 10000);
+    console.log('Verified in-command steering, retry and visible answer on Codex', lead.native_runtime.versionString);
+  } finally {
+    try {
+      for (const owner of service.nativeOwners.owners.values()) await until(() => service.nativeOwners.stop(owner.launch), 10000);
+    } finally { await ctx.close(); }
+  }
+}
+
+smoke().catch(error => { console.error(error.message); process.exitCode = 1; });

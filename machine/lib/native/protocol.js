@@ -12,17 +12,24 @@ class Runtime {
     this.permissions = new Set();
     this.answered = new Set();
     this.turns = new Map();
+    this.commands = new Set();
   }
 
   inspect() {
     return { ...this.journal.identity, process: 'running', work: this.work, turn: this.turn,
-      conversation: this.conversation, permissions: [...this.permissions], latest: this.journal.seq,
+      conversation: this.conversation, commands: this.commands.size, permissions: [...this.permissions], latest: this.journal.seq,
       capabilities: this.adapter.capabilities, versionString: this.adapter.versionString };
   }
 
   command(input) {
     const { op, id, text, turn, permission, decision } = input;
     const journal = this.journal;
+    if (op === 'review') {
+      const permission = this.permissions.values().next().value;
+      const review = permission && this.adapter.review?.(permission);
+      return { work: this.work, turn: this.turn, commands: this.commands.size, latest: journal.seq,
+        review: review && this.work === 'blocked' ? { ...review, permission } : null };
+    }
     if (op === 'inspect') return this.inspect();
     if (op === 'turn') return this.turns.get(turn) || null;
     if (op === 'receipt') return journal.receipts.get(id) || null;
@@ -43,7 +50,7 @@ class Runtime {
       if (op === 'submit' && !['idle', 'settled'].includes(this.work)) throw Error('session busy');
     }
     if (op !== 'submit' && (!this.turn || turn !== this.turn)) throw Error('stale turn');
-    if (op === 'answer' && !this.permissions.has(permission)) throw Error('stale permission');
+    if (op === 'answer' && (this.work !== 'blocked' || !this.permissions.has(permission))) throw Error('stale permission');
     if (op === 'answer' && !['allow', 'deny'].includes(decision)) throw Error('invalid decision');
     if (op === 'interrupt' && this.work === 'cancelling') throw Error('cancellation pending');
     if (op === 'steer' && this.work !== 'active') throw Error('turn unavailable');
@@ -84,18 +91,27 @@ class Runtime {
       if (this.turn) throw Error('overlapping turns');
       this.turn = turn;
       this.work = 'active';
+    } else if (type === 'command_started' || type === 'command_finished') {
+      if (!turn || turn !== this.turn || !/^[a-f0-9]{64}$/.test(event.item)) return;
+      if (type === 'command_started') this.commands.add(event.item);
+      else this.commands.delete(event.item);
     } else if (type === 'message') {
       if (!turn || !validId(event.item) || !/^[0-9a-f]{64}$/.test(event.digest)) throw Error('invalid message coordinate');
     } else if (type === 'permission') {
       if (!turn || turn !== this.turn || !validId(event.permission)) throw Error('unbound permission');
       if (this.permissions.has(event.permission) || this.answered.has(event.permission)) return;
       this.permissions.add(event.permission);
-      this.work = 'blocked';
+      if (this.work !== 'cancelling') this.work = 'blocked';
+    } else if (type === 'withdrawn') {
+      if (turn !== this.turn || !this.permissions.delete(event.permission)) return;
+      this.answered.add(event.permission);
+      if (!this.permissions.size && this.work === 'blocked') this.work = 'active';
     } else if (type === 'settled') {
       if (!turn || this.turns.get(turn)?.type === 'settled') return;
       if (turn !== this.turn && this.work !== 'starting_turn') return;
       this.turn = null;
       this.work = 'settled';
+      this.commands.clear();
       this.permissions.clear();
       this.answered.clear();
     } else throw Error('unknown event');
