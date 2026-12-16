@@ -467,4 +467,8 @@ Set `WHEELCHAIR_TEST_ROLE` to `worker`, `assistant` or `project-lead` with the p
 
 Times include provider settlement and represent one sample per cell. The probes exposed a separate hub gap. ACP helpers could wait for approval while the app checked only the lead. A scripted Kimi researcher now requests a decision through the real machine and hub. The browser shows the helper and tool. The integration test declines the request and verifies rejection for the wrong session, wrong key and repeated decision. The live probes do not cover an entire delegated build.
 
+### Approved build launches
+
+The opt-in single-repository path now tests a real hub and machine with a scripted Codex sub-lead. The approval, launch attempt, checkout and both session identities are bound to the runner. The machine reads the current Git head only with a responding runner. Lost contact and a replaced identity both fail the authority check. The focused tests passed 129 machine and 13 viewer cases. This covers admission and receipts. Verifier replacement and full comparison recovery still need separate checks.
+
 The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison recovery and multi-repository planning, a historical upgrade, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.

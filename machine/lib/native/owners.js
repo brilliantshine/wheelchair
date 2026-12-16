@@ -38,7 +38,9 @@ class NativeOwners {
   matches(owner, session) {
     return !!owner && session?.transport === 'native' && owner.launch.name === session.name
       && owner.launch.instance === session.session_instance && owner.launch.generation === session.pane_generation
-      && owner.thread === session.thread_id && owner.account === session.account;
+      && owner.thread === session.thread_id && owner.account === session.account
+      && (!(owner.buildBinding || session.comparison_launch)
+        || (!!owner.buildBinding && owner.buildBinding === require('./build').binding(session)));
   }
 
   owner(launch) {
@@ -54,7 +56,10 @@ class NativeOwners {
     const service = this.service;
     const leave = service.archiveConfirmed.enterAdmission(config.thread);
     try {
-      if (service.archiveFenced(config.thread) || this.reserved(config.name) || service.sessions[config.name]
+      const admitted = config.buildBinding && service.sessions[config.name] === session
+        && session?.comparison_launch === 'starting' && service.startingNames.has(config.name)
+        && config.buildBinding === require('./build').binding(session);
+      if (service.archiveFenced(config.thread) || this.reserved(config.name) || (service.sessions[config.name] && !admitted)
           || (service.startingNames.has(config.name) && (!session || service.startingMeta.get(config.name)?.thread_id !== config.thread))) throw Error('session unavailable');
       fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
       const handle = runner.launch(this.root, config);

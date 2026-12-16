@@ -7,7 +7,7 @@
   {
     "glob": "{test-support/native-planning.js,machine/lib/native/**,machine/native-*.js,test-support/smoke/native-*.js,machine/service.js,machine/lib/archive-confirmed.js,connectors/*/native.js,connectors/native-*.js,connectors/pi/native-extension.mjs,connectors/codex/machine.js,connectors/contract.js}",
     "additive": true,
-    "tests": ["machine/test/planning-sub-lead.test.js", "machine/test/native-runner.test.js", "machine/test/native-providers.test.js"]
+    "tests": ["machine/test/comparison-launch.test.js", "machine/test/comparison-runtime.test.js", "machine/test/comparison-fallback.test.js", "machine/test/planning-sub-lead.test.js", "machine/test/native-runner.test.js", "machine/test/native-providers.test.js"]
   },
   {
     "glob": "viewer/{pages/message-send.js,app/sessions.js,app/project-lead.js,app/routes.js}",

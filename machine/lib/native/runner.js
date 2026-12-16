@@ -73,7 +73,7 @@ function launch(root, config) {
   const workerCheckout = config.role === 'worker' ? fs.realpathSync(config.cwd) : undefined;
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
   const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
-  const handle = { launch, workerCheckout, planningAttempt: config.planningAttempt,
+  const handle = { launch, workerCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
     restartProject: config.restartProject, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
@@ -196,7 +196,7 @@ function serve({ handle, config }) {
           value = { fenced: fences.has(cmd.attempt) };
         } else if (cmd.op === 'takeover') {
           if (fences.size || awaitingRole || calls) throw Error('takeover unavailable');
-          if (process.platform !== 'linux' || !adapter.manualArgv || stopping || blocked || manual
+          if (config.buildBinding || process.platform !== 'linux' || !adapter.manualArgv || stopping || blocked || manual
               || runtime.turn || runtime.inflight || context?.pending || !['idle', 'settled'].includes(runtime.work)
               || !/^\/dev\/pts\/[0-9]+$/.test(cmd.tty)) throw Error('takeover unavailable');
           const fd = fs.openSync(cmd.tty, fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NOFOLLOW);
@@ -225,6 +225,7 @@ function serve({ handle, config }) {
           if (input && fences.size) throw Error('succession fence');
           if (input && awaitingRole && (cmd.op !== 'submit' || !cmd.initialize)) throw Error('initialization required');
           value = runtime.command(cmd);
+          if (cmd.op === 'inspect' && config.buildBinding) value.buildBinding = config.buildBinding;
           if (input && awaitingRole) awaitingRole = false;
           if (cmd.op === 'ack' && journal.pending.length <= 2048) setImmediate(resumeOutput);
         }

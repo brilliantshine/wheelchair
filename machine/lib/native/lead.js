@@ -183,10 +183,21 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     : adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   const owners = service.nativeOwners;
+  if (session.comparison_launch) {
+    if (session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
+      throw refuse(409, 'build launch changed');
+    config.buildBinding = require('./build').binding(session);
+    if (!config.buildBinding) throw refuse(409, 'missing build binding');
+    Object.assign(session, { transport: 'native', native_runtime: { version: 1 }, comparison_launch: 'starting' });
+    service.sessions[name] = session;
+    await service.persistSessions();
+  }
   const state = await owners.start(config, session);
   const handle = owners.owner(config);
   if (service.cancelledStarts.has(name) || service.archiveFenced(thread)
-      || service.isRetiredStart(name, thread, config.planningAttempt || session.restart_attempt)) {
+      || (config.buildBinding && (state.buildBinding !== config.buildBinding || service.sessions[name] !== session
+        || service.closingThreads?.has(thread) || service.archivingThreads?.has(thread) || service.archivedThreads?.has(thread)))
+      || service.isRetiredStart(name, thread, session.restart_attempt || input.dispatch_attempt_id || input.attempt_id)) {
     await owners.stop(handle.launch);
     throw refuse(409, 'launch cancelled');
   }
@@ -197,6 +208,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     session.project_lead_consultation = true;
     if (input.prompt_role === 'project-lead') session.follow_update_protocol = 2;
   }
+  if (config.buildBinding) service.confirmComparisonLaunch(session);
   service.sessions[name] = session;
   await service.persistSessions();
   if (first && !input.idle_start) {

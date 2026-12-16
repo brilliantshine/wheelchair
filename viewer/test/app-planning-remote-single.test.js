@@ -103,8 +103,9 @@ test('a PLAN change after the approval card on a remote no-origin checkout refus
   assert.match(JSON.stringify(pressed.body), /changed after this approval/);
 });
 
-test('a direct approval starts a guarded build on the real remote machine', async t => {
-  const f = await fixture(t);
+for (const native of [false, true]) test('a direct approval starts a guarded ' + (native ? 'native' : 'terminal') + ' build on the remote machine', async t => {
+  const f = await fixture(t, native);
+  if (native) f.context.instance.options.nativePilotBuilds = true;
   await f.save('approved');
   const card = await f.approval();
   const pressed = await f.press(card);
@@ -116,6 +117,25 @@ test('a direct approval starts a guarded build on the real remote machine', asyn
   const stored = JSON.parse(await fs.readFile(path.join(f.context.state, 'threads', `${f.id}.json`), 'utf8'));
   const binding = { run_id: stored.local_run_id, approval_id: card, mode: 'comparison' };
   const session = f.context.instance.sessions[started.body.session.name];
+  if (native) {
+    assert.equal(session.transport, 'native', JSON.stringify([session.role, session.cli, session.started_by, !!session.started_by_instance, session.worktree === f.worktree]));
+    const { alive } = require('../../machine/lib/native/build');
+    const service = f.context.instance;
+    assert.ok(await alive(service, session));
+    assert.deepEqual(await service.comparison.heads({ session: session.name, thread_id: f.id,
+      local_run_id: binding.run_id, attempt_id: session.attempt_id }), { revision: f.git('rev-parse', 'HEAD') });
+    const owner = service.nativeOwners.owners.get(session.name);
+    const socket = owner.socket;
+    owner.socket += '-disconnected';
+    assert.equal(await alive(service, session), false);
+    owner.socket = socket;
+    const marker = session.comparison_instance;
+    session.comparison_instance = 'different';
+    assert.equal(await alive(service, session), false);
+    assert.deepEqual(await service.stop(session.name), { pending: true, state: 'unknown' });
+    session.comparison_instance = marker;
+    assert.ok(await alive(service, session));
+  }
   assert.deepEqual(session.comparison_build, binding);
   assert.equal(session.comparison_launch, 'started');
   assert.equal(session.status, 'ready');

@@ -1,0 +1,27 @@
+'use strict';
+
+const { digest } = require('./journal');
+
+// An admission record cannot be reused for another approval, reporter,
+// checkout or caller. The original runner must echo the same binding.
+function binding(session) {
+  if (!session?.comparison_instance || !session.session_instance || !session.comparison_build) return null;
+  return digest([session.comparison_instance, session.session_instance, session.pane_generation,
+    session.thread_id, session.name, session.role, session.cli, session.account, session.worktree,
+    session.attempt_id, session.dispatch_attempt_id, session.started_by, session.started_by_instance,
+    session.comparison_build, session.comparison_report]);
+}
+
+async function alive(service, session) {
+  const owners = service.nativeOwners;
+  const owner = owners?.owners.get(session.name);
+  const expected = binding(session);
+  if (!expected || owner?.buildBinding !== expected || !owners.matches(owner, session) || owner.stopped) return false;
+  const state = await owners.inspect(owner.launch);
+  return state.process === 'running' && state.buildBinding === expected
+    && service.sessions[session.name] === session && owners.matches(owner, session) && !owner.stopped
+    && binding(session) === expected && session.status === 'ready' && session.comparison_launch === 'started'
+    && !session.archived_pending && !session.stopped_at;
+}
+
+module.exports = { binding, alive };

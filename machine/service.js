@@ -1920,11 +1920,12 @@ class MachineService {
     return { comparison_build: structuredClone(build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}),
       ...(recovery ? { recovery_replaces: structuredClone(recovery) } : {}) };
   }
-  checkPlannedVerifier(input) {
+  checkPlannedVerifier(input, verifiedStarter = null) {
     if (input.role !== 'verifier' || input.comparison_build?.mode !== 'comparison') return;
     const starter = this.sessions[input.started_by];
     if (!starter || starter.thread_id !== input.thread_id || starter.role !== 'sub-lead' || starter.status !== 'ready'
-      || starter.archived_pending || starter.comparison_launch !== 'started' || !this.liveTmux()?.has(starter.name) || !this.comparisonPaneMatches(starter)
+      || starter.archived_pending || starter.comparison_launch !== 'started' || (starter.transport === 'native'
+        ? verifiedStarter !== starter : !this.liveTmux()?.has(starter.name) || !this.comparisonPaneMatches(starter))
       || !isDeepStrictEqual(starter.comparison_build, input.comparison_build)) die('invalid comparison verification starter');
     const current = input.comparison_report;
     const children = [...Object.values(this.sessions), ...this.startingMeta.values()].filter(s => s.role === 'verifier' && s.name !== input.name && s.thread_id === input.thread_id
@@ -1987,6 +1988,7 @@ class MachineService {
     return { grant: structuredClone(grant), sources };
   }
   comparisonPaneMatches(record) {
+    if (record.transport === 'native') return false;
     if (!record.comparison_instance) return false;
     const marker = this.tmux(['show-environment', '-t', `=${record.name}`, COMPARISON_TMUX_INSTANCE]);
     return marker.ok && marker.stdout.trim() === `${COMPARISON_TMUX_INSTANCE}=${record.comparison_instance}`;
@@ -2014,7 +2016,9 @@ class MachineService {
       withSessionLock: (...args) => this.withSessionLock(...args),
     });
   }
-  comparisonLaunchState(record, live = this.liveTmux()) {
+  comparisonLaunchState(record, live) {
+    if (record.transport === 'native') return record.comparison_launch === 'started' ? 'started' : 'starting';
+    if (live === undefined) live = this.liveTmux();
     if (record.recovery_replaces && record.comparison_instance) {
       const state = readVerifierGate(verifierGatePath(this.stateDir, record));
       if (state === 'admitted') return 'started';
@@ -2193,6 +2197,12 @@ class MachineService {
   async start(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
     const comparison = this.comparisonInput(input);
+    // Obtain fresh evidence before the synchronous reservation checks. No
+    // await between checking for conflicting launches and reserving the name.
+    const parent = input.role === 'verifier' && comparison?.comparison_build?.mode === 'comparison'
+      ? this.sessions[input.started_by] : null;
+    const verifiedStarter = parent?.transport === 'native' && await require('./lib/native/build').alive(this, parent)
+      ? parent : null;
     if (Object.hasOwn(input, 'comparison_capture_grant') && (input.role !== 'sub-lead' || input.purpose || input.assistant || input.project_lead || input.prompt_role)) die('invalid comparison capture grant');
     if (Object.hasOwn(input, 'package_coordinator') && (typeof input.package_coordinator !== 'boolean'
       || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) die('invalid start body');
@@ -2292,7 +2302,7 @@ class MachineService {
       if (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id)) {
         throw Object.assign(new Error('thread is archiving'), { status: 409 });
       }
-      this.checkPlannedVerifier(input);
+      this.checkPlannedVerifier(input, verifiedStarter);
     }
     this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
       effort: input.effort || null, quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
@@ -2422,9 +2432,7 @@ class MachineService {
     };
     await this.admitSplit(input, dir, input.cli);
     checkCancelledOrRetired();
-    if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
-    if (recovery) await this.verifierReplacement().prepare(recovery);
-    const profile = require('./lib/native/selection').select(this, input, adapter, session, {
+    const profile = !prepared && require('./lib/native/selection').select(this, input, adapter, session, {
       guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
     });
     if (input.required_native_protocol !== undefined && (input.required_native_protocol !== 1 || !profile)) {
@@ -2433,6 +2441,8 @@ class MachineService {
     if (profile) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt, profile);
     }
+    if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
+    if (recovery) await this.verifierReplacement().prepare(recovery);
     const launch = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
     windowsTools = launch.windowsTools;
     const commandText = recovery
@@ -5488,9 +5498,12 @@ class MachineService {
     if (saved?.transport === 'native') {
       return this.withSessionLock(name, async () => {
         if (this.sessions[name] !== saved) throw Object.assign(Error('session changed before stop'), { status: 409 });
+        if (saved.comparison_launch && !this.nativeOwners.matches(this.nativeOwners.owners.get(name), saved))
+          return { pending: true, state: 'unknown' };
         const stopped = await this.nativeOwners.stop({ version: saved.native_runtime.version, name,
           instance: saved.session_instance, generation: saved.pane_generation });
         if (!stopped) return { pending: true, state: 'unknown' };
+        if (saved.comparison_launch === 'starting') saved.comparison_launch = 'cancelled';
         if (saved.status !== 'stopped') await this.finalizeConfirmedStop(saved);
         if (planning.isPlanning(saved) && !await this.removePlanningCheckout(name)) return { pending: true, state: 'cleanup' };
       });
