@@ -163,26 +163,30 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
+    planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
     restartProject: agentTools === 'lead' ? input.project_dir : undefined,
     roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
     idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
     sandbox: agentTools === 'worker-write' ? 'workspace-write' : 'read-only',
     reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'), agentTools,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
+  if (adapter.native.pilotLead && agentTools === 'lead' && service.options.nativePilotChildren === true
+      && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
   if (!adapter.native.pilotLead) {
     config.roleFile = promptPath;
     if (input.assistant) config.specialRole = 'assistant';
     else if (input.project_lead && !input.project_lead_helper) config.specialRole = 'project-lead';
     config.executable = adapter.resolveCli?.() || cli;
   }
-  const first = adapter.native.roleInput
+  let first = adapter.native.roleInput
     ? adapter.native.roleInput(input, name, rolePrompt)
     : adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
+  if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   const owners = service.nativeOwners;
   const state = await owners.start(config, session);
   const handle = owners.owner(config);
   if (service.cancelledStarts.has(name) || service.archiveFenced(thread)
-      || service.isRetiredStart(name, thread, session.restart_attempt)) {
+      || service.isRetiredStart(name, thread, config.planningAttempt || session.restart_attempt)) {
     await owners.stop(handle.launch);
     throw refuse(409, 'launch cancelled');
   }
@@ -199,6 +203,10 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     const result = await submit(owners, handle, { ...scope(handle), id: 'role-' + session.session_instance,
       text: first, intent: 'ordinary', kind: 'initialize' }, 20000);
     if (result.disposition !== 'accepted') throw refuse(503, 'native role input unconfirmed');
+    if (config.planningAttempt && service.isRetiredStart(name, thread, config.planningAttempt)) {
+      await owners.stop(handle.launch);
+      throw refuse(409, 'planning start retired');
+    }
     session.native_initial = { submit_id: result.id, turn_id: result.turn_id };
     await service.persistSessions();
   }

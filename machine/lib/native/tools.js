@@ -39,6 +39,14 @@ function available(mode) {
     return allowed.concat(entries.map(({ name, description, fields }) => tool(name, description,
       Object.fromEntries(fields.map(field => [field, string])))));
   }
+  if (mode === 'planning-lead') return [...available('lead'),
+    tool('planning_start', 'Request a draft against a saved plan commit. Reuse the attempt ID for retries.',
+      { attempt: string, input_commit: string, title: string, brief: string }),
+    tool('planning_read', 'Read a planning result using the ID from its notice.', { id: string }),
+    tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } })];
+  if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'),
+    tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
+      { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
   if (mode === 'worker-write') return [...available('worker'),
     tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
       { paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
@@ -84,6 +92,23 @@ function request(mode, name, args, key) {
             Object.hasOwn(option, field) && typeof option[field] === 'string' && option[field].trim()))
         || new Set(options.map(o => o.id)).size !== options.length
         || !options.some(o => o.id === leaning)) throw Error('invalid question');
+  }
+  if (name === 'wheelchair_planning_start') {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !/^[0-9a-f]{40}$/.test(args.input_commit))
+      throw Error('invalid planning input');
+    return { route: 'session', body: { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: args.input_commit,
+      title: args.title, brief: args.brief, attempt_id: args.attempt } };
+  }
+  if (name === 'wheelchair_planning_read' || name === 'wheelchair_planning_close') {
+    if (!validId(args.id)) throw Error('invalid planning id');
+    return { route: 'session', body: { action: name === 'wheelchair_planning_read' ? 'planning-result' : 'planning-close', ...args } };
+  }
+  if (name === 'wheelchair_planning_result') {
+    const { SUMMARY_MAX, REPORT_MAX } = require('../../../viewer/app/planning-contract');
+    if (/[\r\n]/.test(args.summary) || args.summary.length > SUMMARY_MAX || Buffer.byteLength(args.report) > REPORT_MAX)
+      throw Error('invalid planning result');
+    name = 'wheelchair_result';
+    args = { ...args, task: 'planning' };
   }
   const cards = { wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
   if (Object.hasOwn(cards, name)) {
@@ -146,7 +171,7 @@ function create(config, journal, signal, context) {
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
     const { route, body, read } = request(config.agentTools, name, args, key);
-    if (read || (route === 'session' && body.action !== 'start')) return dispatch(route, body);
+    if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
     const hash = digest(body);
     const previous = calls.get(key);
     if (previous) {

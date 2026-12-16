@@ -322,8 +322,9 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 | Assistant, project lead and project helpers | Isolated Codex and Claude runs cover each tool profile, cross-thread messages, mid-turn correction, consultation, a researcher report and read-only follow delivery | Live provider tools, attachment and delegation workflows still need verification |
 | Mapper and designer | The isolated Codex pilot follows the hub’s role preferences. Both receive a brief and return a single result through the native tool | Artifact production and designer feedback still need verification |
 | Reviewer, verifier and researcher | Simulated Codex helpers launched by the lead. Each final answer reached the lead once through the hub. Progress and unrelated turns were ignored. | Read-only, ordinary assignments only. Real task execution still needs verification |
-| Comparison and planning assignments | Existing report and launch paths retained | Verify assignment rules, recovery evidence and comparison isolation before enabling |
-| Consultations, asides and one-shot commands | Existing paths retained | Consultation delivery and model-specific command flags need separate checks. No new terminal dependency for native one-shot commands |
+| Single-repository planning | Scripted Codex lead and drafter, pinned input, duplicate request, lookup, closure and retirement after restart | The remote route uses one machine registered under a second name. Physical remote machines and multi-repo drafts remain unverified |
+| Comparison assignments | Existing guarded launch, worker custody and verifier recovery retained | Native comparison authority and admission still need verification |
+| Consultations and asides | Scripted Codex and Claude consultations. Existing one-shot aside commands on four providers | Kimi has no aside support. Antigravity requires full access. Native parent forks need live checks |
 
 ### Drain report
 
@@ -437,4 +438,12 @@ The live Codex check with `--live --delay-steer --handoff --roundtrip` saved a c
 
 A machine restart between saving the event cursor and acknowledging it could strand a paused runner with no new events. The machine now synchronizes the cursor directory and acknowledges a recovered cursor even on an empty batch. A regression test reproduced the missing acknowledgment before the fix and verified no duplicate delivery or repeated idle acknowledgment afterward. The focused native machine suite passed 58 cases.
 
-The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison and planning recovery, a historical upgrade, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.
+### Planning, replacement workers and asides
+
+A [scripted lead and drafter](../../../test-support/native-planning.js) use the existing machine and hub routes. The [remote route test](../../../viewer/test/app-planning-remote-single.test.js) starts with a user message. The lead requests a draft, receives a notice, reads the private result and sets it aside. Repeating the start request retrieves that same assignment. The [machine test](../../../machine/test/planning-sub-lead.test.js) restarts with the draft open, refuses an unrelated cancellation and preserves the checkout during runner disconnection. It removes the checkout after confirmed exit. The pilot flag is off by default.
+
+A replacement worker previously used a terminal listing to check whether its checkout was in use. The machine now persists the native worker's resolved checkout with its launch identity. A missing session record, an unreachable runner or a symlink alias cannot authorize reuse while the worker might still be running.
+
+[Aside turns](../../../machine/lib/aside-turns.js) already spawn CLI processes with pipes and persist their outcomes. Codex uses exec, Claude uses print mode, Pi uses JSON print mode with its configured provider and Antigravity uses JSON print mode with the existing full-access requirement. Kimi advertises no aside capability. Preserve these paths. The machine aside and comparison suites passed 73 cases. Comparison still requires a guarded start receipt, evidence tied to the exact reporter and recovery gate decisions. Ordinary child startup cannot supply those proofs.
+
+The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison recovery and multi-repository planning, a historical upgrade, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.

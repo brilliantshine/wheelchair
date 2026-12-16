@@ -9,12 +9,18 @@ const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
 function select(service, input, adapter, session, { guarded, recovery, planning, restartAttempt }) {
   const options = service.options || {};
   const { role, cli } = input;
-  if (!adapter.native || input.multi_repo || guarded || recovery || planning) return null;
+  if (!adapter.native || input.multi_repo || guarded || recovery) return null;
   const project = options.nativePilotProject && input.project_dir === options.nativePilotProject;
   const parent = service.sessions[input.started_by];
   const child = options.nativePilotChildren === true && children.includes(role) && parent?.transport === 'native'
     && parent.thread_id === input.thread_id;
   const direct = adapter.native.pilotLead;
+  if (planning) {
+    return direct && project && child && role === 'sub-lead' && parent.role === 'lead'
+      && !input.assistant && !input.project_lead && !input.project_lead_helper
+      && !parent.assistant && !parent.project_lead && session.created_worktree && input.purpose === 'planning' && !options.nativeReadOnlyTools
+      && options.nativePilotPlanning === true ? 'planning' : null;
+  }
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
   if (input.assistant || input.project_lead || input.project_lead_helper) {
     if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected) || restartAttempt
@@ -58,7 +64,7 @@ function discovery(service) {
 // Parse only local startup options. Never coerce strings with Boolean(),
 // which would enable a role or write permission for the value "false".
 function startup(options) {
-  const flags = ['nativePilotChildren', 'nativePilotSpecial', 'nativePilotWorkerWrites', 'nativeReadOnlyTools'];
+  const flags = ['nativePilotPlanning', 'nativePilotChildren', 'nativePilotSpecial', 'nativePilotWorkerWrites', 'nativeReadOnlyTools'];
   for (const [key, value] of Object.entries(options)) {
     if (!key.startsWith('native')) continue;
     if (flags.includes(key) && ['true', 'false'].includes(value)) {
@@ -81,6 +87,8 @@ function startup(options) {
   }
   if (!options.nativePilotProject && Object.keys(options).some(key => key.startsWith('native') && options[key]))
     throw Error('Native pilot requires --nativePilotProject');
+  if (options.nativePilotPlanning && (!options.nativePilotChildren || options.nativeReadOnlyTools))
+    throw Error('Planning requires native children and unrestricted lead tools');
   if (options.nativePilotWorkerWrites && (!options.nativePilotChildren || options.nativeReadOnlyTools))
     throw Error('Writable workers require native children and unrestricted tool profiles');
   return options;

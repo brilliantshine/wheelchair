@@ -73,7 +73,7 @@ function launch(root, config) {
   const workerCheckout = config.role === 'worker' ? fs.realpathSync(config.cwd) : undefined;
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
   const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
-  const handle = { launch, workerCheckout,
+  const handle = { launch, workerCheckout, planningAttempt: config.planningAttempt,
     restartProject: config.restartProject, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
@@ -287,7 +287,7 @@ function serve({ handle, config }) {
     const env = { ...config.env };
     // Scoped tool calls authenticate in this process. Never pass the parent
     // session token to a CLI that only needs the tool descriptor.
-    if (config.toolFile || config.agentTools === 'worker-write') delete env.WHEELCHAIR_SESSION_TOKEN;
+    if (config.toolFile || config.agentTools === 'worker-write' || config.planningAttempt) delete env.WHEELCHAIR_SESSION_TOKEN;
     child = spawn(adapter.argv[0], adapter.argv.slice(1), {
       cwd: config.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
     });

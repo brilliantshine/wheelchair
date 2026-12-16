@@ -1588,6 +1588,10 @@ class MachineService {
     });
   }
   async removePlanningCheckout(name) {
+    if (this.nativeOwners?.reserved(name)) {
+      const owner = this.nativeOwners.owners.get(name);
+      if (!owner?.planningAttempt || (await this.nativeOwners.inspect(owner.launch)).process !== 'stopped') return false;
+    }
     return planning.removeCheckout(this.stateDir, name, { run: commandAsync, inRepoQueue: this.inRepoQueue.bind(this) });
   }
   async sweepPlanningCheckouts() {
@@ -1607,10 +1611,21 @@ class MachineService {
     const other = item => item.thread_id !== threadId || item.attempt_id !== attemptId;
     const current = this.sessions[name], starting = this.startingMeta.get(name);
     if ([current, starting].some(item => item && (!planning.isPlanning(item) || other(item))) || (record && other(record))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+    const native = this.nativeOwners.reserved(name) || current?.transport === 'native';
+    const owner = this.nativeOwners.owners.get(name);
+    if (native && (!owner || owner.thread !== threadId || owner.planningAttempt !== attemptId
+        || (current && !this.nativeOwners.matches(owner, current)))) return { pending: true, state: 'unknown' };
     const key = this.retireKey(name, threadId, attemptId);
     if (!this.retiredRestarts.has(key)) this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: attemptId, retired_at: new Date().toISOString() });
     await this.ensureRetiredPersisted(key);
     const pending = state => ({ pending: true, state });
+    if (native) {
+      if (!await this.nativeOwners.stop(owner.launch)) return pending('running');
+      if (this.startingNames.has(name)) return pending('starting');
+      if (current && (await this.stop(name))?.pending) return pending('running');
+      if (!await this.removePlanningCheckout(name)) return pending('cleanup');
+      return { ok: true, state: 'retired' };
+    }
     this.tmux(['kill-session', '-t', `=${name}`]);
     // A start in progress sees the retirement and removes what it made.
     if (this.startingNames.has(name)) return pending('starting');
@@ -2334,7 +2349,12 @@ class MachineService {
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
-      if (planning.isPlanning(input) && !this.sessions[name]) await this.removePlanningCheckout(name).catch(cleanup => this.log(cleanup));
+      if (planning.isPlanning(input) && !this.sessions[name]) {
+        const owner = this.nativeOwners.owners.get(name);
+        if (owner?.planningAttempt === input.attempt_id && owner.thread === input.thread_id)
+          await this.nativeOwners.stop(owner.launch).catch(cleanup => this.log(cleanup));
+        await this.removePlanningCheckout(name).catch(cleanup => this.log(cleanup));
+      }
       const retired = planning.isPlanning(input) && this.isRetiredStart(name, input.thread_id, input.attempt_id);
       if (retired) throw Object.assign(new Error('planning start was retired'), { status: 409 });
       throw error;
@@ -5472,6 +5492,7 @@ class MachineService {
           instance: saved.session_instance, generation: saved.pane_generation });
         if (!stopped) return { pending: true, state: 'unknown' };
         if (saved.status !== 'stopped') await this.finalizeConfirmedStop(saved);
+        if (planning.isPlanning(saved) && !await this.removePlanningCheckout(name)) return { pending: true, state: 'cleanup' };
       });
     }
     if (saved?.comparison_launch === 'cancelled') return;

@@ -12,16 +12,35 @@ const { api, machinePost, thread } = require('./helpers/app.js');
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t) {
-  const context = await setupRealMachine();
-  t.after(() => context.close());
+async function fixture(t, native = false) {
+  const context = await setupRealMachine({ beforeViewerStart({ instance, project, root }) {
+    if (!native) return;
+    require('../../test-support/native-planning')(t, path.join(root, 'bin'));
+    Object.assign(instance.options, { nativePilotProject: project, nativePilotChildren: true, nativePilotPlanning: true });
+  } });
+  t.after(async () => {
+    try {
+      const owners = context.instance.nativeOwners;
+      for (const { launch } of owners.owners.values()) {
+        const deadline = Date.now() + 5000;
+        while (!await owners.stop(launch)) {
+          assert.ok(Date.now() < deadline);
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+      }
+    } finally { await context.close(); }
+  });
+  if (native) context.instance.config.hub_url = context.server.url;
   // The same real machine, listed under a second name, is a remote machine to the hub.
   const registry = path.join(context.state, 'machines.json');
   const machines = JSON.parse(await fs.readFile(registry, 'utf8'));
   machines.far = { ...machines.hub, name: 'far' };
   delete machines.hub;
   await fs.writeFile(registry, JSON.stringify(machines));
-  const made = await thread(context, { project: context.project, cli: 'claude', machine: 'far' });
+  if (native) assert.equal((await api(context, '/settings/preferences', { method: 'PUT',
+    body: { provider_orders: { 'sub-lead': ['gpt'] } } })).status, 200);
+  const made = await thread(context, { project: context.project, cli: native ? 'codex' : 'claude', machine: 'far' });
+  if (native) assert.equal(made.sessions[0].transport, 'native');
   const f = { context, id: made.id, lead: made.sessions[0].name, worktree: made.sessions[0].worktree };
   // The lead's checkout exists; now the project has no origin at all.
   execFileSync('git', ['-C', context.project, 'remote', 'remove', 'origin']);
@@ -107,4 +126,42 @@ test('a direct approval starts a guarded build on the real remote machine', asyn
   assert.equal(receipt.status, 200);
   assert.deepEqual(receipt.body.comparison_build, binding);
   assert.equal(receipt.body.session.status, 'ready');
+});
+
+test('a native lead on the remote path requests and retrieves one pinned draft', { timeout: 45000 }, async t => {
+  const f = await fixture(t, true);
+  const { instance, machine } = f.context;
+  const session = async body => {
+    const response = await fetch('http://127.0.0.1:' + machine.port + '/v1/agent/session', {
+      method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json',
+        'x-wheelchair-session-token': instance.sessions[f.lead].token },
+    });
+    const value = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(value).slice(0, 200));
+    return value;
+  };
+  const input_commit = await f.save('planning');
+  const request = { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit, attempt_id: 'native-draft',
+    brief: 'Draft it.', title: 'Draft' };
+  const route = '/threads/' + f.id;
+  const deadline = Date.now() + 20000;
+  while (!(await api(f.context, route + '/chat')).body.thread.sessions[0].turn_ended) {
+    assert.ok(Date.now() < deadline, 'role initialization');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const sent = await api(f.context, route + '/messages', { method: 'POST',
+    body: { text: 'plan-fixture ' + input_commit, client_id: 'plan-native' } });
+  assert.equal(sent.status, 202);
+  let id;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    id = await fs.readFile(path.join(f.context.root, 'bin', 'closed-report'), 'utf8').catch(() => null);
+    assert.ok(Date.now() < deadline, JSON.stringify(Object.values(instance.sessions).map(s => [s.role, s.status, s.transport])));
+  } while (!id);
+  const { session: draft } = await session(request);
+  assert.equal(draft.assignment.result_id, id);
+  assert.equal(instance.sessions[draft.name].transport, 'native');
+  const result = await session({ action: 'planning-result', id });
+  assert.equal(result.report, 'Synthetic draft');
+  assert.equal(result.current, false);
 });
