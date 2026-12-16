@@ -140,7 +140,7 @@ test('confirmed archive skips absent slices and still stops live or unverified o
   }
 });
 
-test('child readiness is durable before returning even when the hub cannot take the thread lock', { timeout: 5000 }, async () => {
+test('initial readiness is durable before returning even when the hub cannot take the thread lock', { timeout: 5000 }, async () => {
   const service = new MachineService({ stateDir: await makeTemp('ready-') });
   let release, started;
   const held = new Promise(resolve => { release = resolve; });

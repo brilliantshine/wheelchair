@@ -6861,3 +6861,35 @@ test('legacy verifier Stop exhaustion after a verifier stops relays one observat
     assert.equal(expired.source, undefined);
   } finally { await env.close(); await hub.close(); }
 });
+
+test('launch replies before a same-thread ready callback can acquire the hub lock', { timeout: 15000 }, async () => {
+  const env = await service(await temp());
+  let release, started;
+  const pending = new Promise(resolve => { release = resolve; });
+  const attempted = new Promise(resolve => { started = resolve; });
+  const original = env.instance.drainSpool.bind(env.instance);
+  env.instance.drainSpool = async kind => {
+    if (kind !== 'events') return original(kind);
+    started();
+    await pending;
+  };
+  // Simulate the hub holding the thread lock until POST /sessions answers.
+  // The timer only bounds a regression that would otherwise deadlock teardown.
+  const fallback = setTimeout(release, 8000);
+  let released = false;
+  pending.then(() => { released = true; });
+  try {
+    const lead = await start(env);
+    assert.equal(lead.status, 'ready');
+    await attempted;
+    assert.equal(released, false, 'launch waited for its own event');
+    const dir = path.join(env.state, 'spool', 'events');
+    const files = (await fs.readdir(dir)).filter(file => file.endsWith('.json'));
+    const saved = await Promise.all(files.map(async file => JSON.parse(await fs.readFile(path.join(dir, file), 'utf8'))));
+    assert.equal(saved.filter(event => event.type === 'ready' && event.session === lead.name).length, 1);
+  } finally {
+    clearTimeout(fallback);
+    release();
+    await env.close();
+  }
+});

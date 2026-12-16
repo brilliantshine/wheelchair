@@ -2450,7 +2450,7 @@ class MachineService {
     try {
       await fsp.appendFile(path.join(this.stateDir, 'session-ledger.jsonl'), `${json({ at: new Date().toISOString(), name, role: input.role, provider: connectors.manifest(input.cli).provider, model: input.model || null, account_dir: dir, cli_session_id: session.cli_session_id, thread_id: input.thread_id })}\n`);
     } catch (error) { console.error('session ledger append failed:', error.message); }
-    await this.checkReady(session, { deferReady: Boolean(session.started_by) });
+    await this.checkReady(session, { deferReady: true });
     const fencedAtPublish = this.archiveFenced(input.thread_id);
     if (fencedAtPublish || this.isRetiredStart(name, input.thread_id, guard)) {
       this.tmux(['kill-session', '-t', `=${name}`]);
@@ -3009,7 +3009,7 @@ class MachineService {
 
   async emitEvent(event, { defer = false } = {}) {
     const spool = await this.spool('events', event, { durable: defer });
-    // The hub can still hold the thread lock while waiting for a child launch.
+    // The hub can still hold the thread lock while waiting for the launch.
     // Commit readiness locally before replying, then let the spool deliver it.
     if (defer) setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
     else await this.drainSpool('events');
