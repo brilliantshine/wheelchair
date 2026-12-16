@@ -54,10 +54,24 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     const dispatch = () => tool.execute('wheelchair_message', message, 'retry');
     await Promise.all([dispatch(), dispatch()]);
   }
-  if (row.message.content.startsWith('stop this request')) {
+  if (row.message.content.startsWith('stop this request') || row.message.content.startsWith('offer a plan')
+      || row.message.content.includes('Choose synthetic plan')) {
     const lines = row.message.content.split('\\n');
     const value = key => lines.find(line => line.startsWith(key + ': ')).slice(key.length + 2);
-    await tool.execute('wheelchair_disposition', { id: value('id'), proof: value('proof'), outcome: 'stopped' }, 'stop-request');
+    const receipt = { id: value('id'), proof: value('proof') };
+    const decision = { record: receipt.id, proof: receipt.proof };
+    const question = { fits: 'Fixture', question: 'Start planning?', leaning: 'yes', why: 'Fixture',
+      options: [{ id: 'yes', label: 'Choose synthetic plan', consequence: 'Plan' },
+        { id: 'no', label: 'Leave it', consequence: 'Stop' }] };
+    if (row.message.content.startsWith('stop this request')) {
+      await tool.execute('wheelchair_disposition', { ...receipt, outcome: 'stopped' }, 'stop-request');
+    } else if (row.message.content.startsWith('offer a plan')) {
+      await tool.execute('wheelchair_question', { ...question, consent: { ...decision, actions: { yes: 'plan', no: 'none' } } });
+    } else {
+      await tool.execute('wheelchair_disposition', { ...receipt, outcome: 'working', action: 'plan' });
+      const card = await tool.execute('wheelchair_question', { ...question, question: 'Include fixtures?', decision });
+      await tool.execute('wheelchair_disposition', { ...receipt, outcome: 'done', card: JSON.parse(card.content[0].text).id });
+    }
   }
   if (row.message.content.startsWith('launch research')) {
     const args = { role: 'researcher', title: 'Fixture', attempt: 'mcp-research', brief: 'Synthetic fixture' };
@@ -127,6 +141,22 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     assert.ok(record.proof && !JSON.stringify((await api(ctx, route + '/chat')).body).includes(record.proof));
     const history = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
     assert.ok(!JSON.stringify(history.events).includes(record.proof));
+    const offer = await api(ctx, route + '/messages', { method: 'POST', body: { text: 'offer a plan', client_id: 'offer' } });
+    assert.equal(offer.status, 202);
+    const read = async () => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
+    const card = await until(async () => (await current()).turn_ended && (await read()).cards.find(c => c.question === 'Start planning?'));
+    assert.equal(card.consent, undefined);
+    assert.ok(!(await read()).follow_through.some(r => r.workflow));
+    const press = await api(ctx, route + '/cards/' + card.id + '/press', {
+      method: 'POST', body: { action: 'picked', value: 'Choose synthetic plan' },
+    });
+    assert.equal(press.status, 202);
+    const settled = await until(async () => (await read()).follow_through.find(r => r.workflow && r.outcome === 'done'));
+    const linked = (await read()).cards.find(c => c.question === 'Include fixtures?');
+    assert.equal(linked.decision, undefined);
+    assert.deepEqual(settled.evidence, { card: linked.id });
+    assert.equal(settled.workflow.action, 'plan');
+    await until(async () => (await current()).turn_ended);
     const start = await api(ctx, route + '/messages', { method: 'POST', body: { text: 'launch research', client_id: 'research' } });
     assert.equal(start.status, 202);
     await until(() => fs.readFile(path.join(ctx.root, 'reports'), 'utf8').catch(() => ''));

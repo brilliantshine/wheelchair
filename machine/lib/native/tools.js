@@ -5,6 +5,11 @@
 const { digest, validId } = require('./journal');
 const special = require('./special');
 const string = { type: 'string' };
+const decision = { type: 'object', properties: { record: string, proof: string },
+  required: ['record', 'proof'], additionalProperties: false };
+const consent = { type: 'object', properties: { ...decision.properties,
+  actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'none'] } } },
+  required: ['record', 'proof', 'actions'], additionalProperties: false };
 const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
 function tool(name, description, properties, required = Object.keys(properties)) {
   return { name: 'wheelchair_' + name, description, inputSchema: {
@@ -136,18 +141,19 @@ function available(mode, repos) {
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
-      objections: { type: 'array', items: { type: 'object', additionalProperties: false,
+      decision, objections: { type: 'array', items: { type: 'object', additionalProperties: false,
         properties: { id: string, finding: string, severity: { type: 'string', enum: ['blocking', 'major'] }, reason: string },
         required: ['id', 'finding', 'severity', 'reason'] } },
       ready: { type: 'boolean' }, missing: { type: 'array', items: string },
-    }),
-    tool('question', 'Ask the user a question with two to four options. Set leaning to the preferred option ID.', {
+    }, ['objections', 'ready', 'missing']),
+    tool('question', 'Ask a question with two to four options. For plan or fix consent map every option ID to an action including none. Use decision only for a previously authorized plan.', {
+      decision, consent,
       fits: string, question: string, leaning: string, why: string,
       options: { type: 'array', minItems: 2, maxItems: 4, items: {
         type: 'object', properties: { id: string, label: string, consequence: string },
         required: ['id', 'label', 'consequence'], additionalProperties: false,
       } },
-    }),
+    }, ['fits', 'question', 'leaning', 'why', 'options']),
   ];
   if (mode === 'sub-lead') return [image, ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
   if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history');
@@ -211,7 +217,7 @@ function request(config, name, args, key) {
   const scoped = special.request(mode, name, args, key);
   if (scoped) return scoped;
   if (name === 'wheelchair_approval') {
-    const card = { objections: args.objections, ready: { ok: args.ready, missing: args.missing } };
+    const card = { decision: args.decision, objections: args.objections, ready: { ok: args.ready, missing: args.missing } };
     if (args.objections.some(item => !item || Object.keys(item).length !== 4)
         || !require('../../../viewer/app/card').validate('approval', card, 'lead').ok) throw Error('invalid approval card');
     args = card;
@@ -223,7 +229,9 @@ function request(config, name, args, key) {
           || !schema.properties.options.items.required.every(field =>
             Object.hasOwn(option, field) && typeof option[field] === 'string' && option[field].trim()))
         || new Set(options.map(o => o.id)).size !== options.length
-        || !options.some(o => o.id === leaning)) throw Error('invalid question');
+        || !options.some(o => o.id === leaning)
+        || !require('../../../viewer/app/card').validate('question', args, 'lead').ok
+        || (args.consent && (!args.consent.proof || Object.values(args.consent.actions).includes('follow-up')))) throw Error('invalid question');
   }
   if (name === 'wheelchair_planning_start') {
     if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !/^[0-9a-f]{40}$/.test(args.input_commit))

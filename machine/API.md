@@ -444,6 +444,8 @@ The native socket accepts one authenticated command per connection, up to 32 con
 
 Ordinary native thread leads can call `wheelchair_disposition` with the private follow-through ID, proof and outcome. It uses the synchronous agent card endpoint. Acknowledgment means the hub accepted the claim. An answered claim settles only after the hub finds its quoted reply in the corresponding public transcript. The tool returns only the acknowledgment.
 
+Native lead questions can offer plan or fix consent using the current record, proof and one action per option including a decline. A question or approval implementing a plan can carry a decision receipt. Only the hub can bind it to the accepted choice and active workflow. Scoped follow-up offers require separate child details and remain outside this tool.
+
 History-only provider profiles use a private tool capability separate from runner control. Only history, list and handoff reads and acknowledgments are reachable through it. It allows four concurrent requests. ACP clients require an explicit decision on the exact supported request. The runner cancels unsupported operations. The scoped MCP server and Pi extension expose no general filesystem access. A handoff read is tied to one active turn and ID and returns at most 32,769 UTF-16 code units, keeping surrogate pairs together. Every page must be served before the tail acknowledgment counts.
 
 When a socket is unreachable, the service caches recovery evidence for up to eight journals and 16,384 records total. It compares device, inode, size and nanosecond modification and change times before reuse. A changing or absent file cannot establish a stopped process.

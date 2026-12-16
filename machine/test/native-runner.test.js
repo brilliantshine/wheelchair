@@ -541,6 +541,16 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   assert.equal(await ask(question), await ask(question));
   assert.equal(calls.length, before + 1);
   assert.equal(calls.at(-1).body.kind, 'question');
+  const decision = { record: 'request', proof: 'private-proof' };
+  const consent = { ...decision, actions: { a: 'plan', b: 'none' } };
+  for (const invalid of [{ decision: { ...decision, authorized: true } }, { decision, consent },
+    { consent: { ...consent, proof: '' } }, { consent: { ...consent, actions: { a: 'fix' } } },
+    { consent: { ...consent, actions: { a: 'fix', b: 'plan' } } }])
+    await assert.rejects(ask({ ...question, ...invalid }), /invalid/);
+  await run('turn', 'offer', 'wheelchair_question', { ...question, consent });
+  assert.deepEqual(calls.at(-1).body.consent, consent);
+  await run('turn', 'plan', 'wheelchair_approval', { ready: true, missing: [], objections: [], decision });
+  assert.deepEqual(calls.at(-1).body.decision, decision);
   const record = { id: 'request', proof: 'private-proof', outcome: 'answered', reply: 'private answer' };
   const dispose = (args, call = 'receipt') => run('turn', call, 'wheelchair_disposition', args);
   for (const change of [{ proof: '' }, { proof: undefined }, { session: 'other' }, { reply: undefined },
