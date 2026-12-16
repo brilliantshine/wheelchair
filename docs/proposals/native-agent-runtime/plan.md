@@ -654,6 +654,10 @@ Set `WHEELCHAIR_SMOKE_DELEGATE=1` with `--project-lead` to run a real project le
 
 The Codex probe exposed duplicate human rows when chat displayed both the durable input and its transcript echo. New native Codex receipts retain the turn ID. Chat matches plain text once per occurrence within the same session instance and turn. Older entries without a turn ID remain unchanged. The focused chat suite passed 118 tests, including 10,000 identical inputs in order in about 62 ms for the synthetic merge test. This timing excludes provider and network latency.
 
+### Repeated messages in stream transcripts
+
+The live Pi, Kimi and Antigravity tests each reproduced four human rows for two submissions and two replies. Their private native sessions have no manual input, and their runner turn IDs differ from transcript IDs. Chat now pairs plain user echoes within the same provider, session instance and attribution, once per occurrence. This display rule cannot confirm a receipt, settle a turn or trigger a retry. It leaves unmatched rows visible. All three live reruns showed two distinct submission IDs, two replies and clean archive. The focused viewer run passed 127 tests.
+
 ### Local diagnosis during a stall
 
 The [inspect command](../../guide/threads.md#can-i-take-control-of-a-native-agent) requests a redacted summary directly from the runner. It retains the latest event type and time in memory after journal acknowledgement and distinguishes input waiting for a provider receipt from events awaiting machine acknowledgement. It also reports pending approvals, context, manual control, tool activity, input backpressure and takeover support. The default polling response stays unchanged. All 59 runner tests passed with the Linux sandbox enabled, including a deliberately silent provider. After the machine acknowledged every event, inspection still showed the outstanding provider receipt without revealing the input, request ID or conversation.

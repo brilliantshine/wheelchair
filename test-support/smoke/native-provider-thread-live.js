@@ -524,7 +524,8 @@ async function smoke() {
     }
     assert.ok(evidence().some(e => e.type === 'handoff_confirmed'), 'Role was not confirmed');
     console.log(cli, 'handoff confirmed', lead.native_runtime.versionString);
-    const post = client_id => request(route + '/messages', { text: 'Reply only with ' + marker + '. No tools.', client_id, ...(cli === 'pi' && { intent: 'next' }) });
+    const prompt = 'Reply only with ' + marker + '. No tools.';
+    const post = client_id => request(route + '/messages', { text: prompt, client_id, ...(cli === 'pi' && { intent: 'next' }) });
     assert.equal((await post('first')).status, 202);
     // A short reply can settle before the first chat poll. Send the next
     // thought immediately, including while the first receipt is pending.
@@ -536,12 +537,15 @@ async function smoke() {
     assert.deepEqual(ended().map(e => e.status), ['completed', 'completed', 'completed']);
     assert.equal(new Set(ended().map(e => e.turn)).size, 3);
     await until(async () => (await chat()).items.filter(item => item.type === 'assistant' && item.text?.trim() === marker).length === 2);
+    const inputs = (await chat()).items.filter(item => item.type === 'human' && item.text === prompt);
     await until(async () => {
       const res = await request(route + '/archive', {});
       assert.equal(res.status, 200);
       return !res.body.pending;
     });
     assert.equal((await service.nativeOwners.inspect(owner.launch)).process, 'stopped');
+    assert.equal(inputs.length, 2, 'expected two visible user messages, got ' + inputs.length);
+    assert.equal(new Set(inputs.map(item => item.submit_id).filter(Boolean)).size, 2);
     console.log(cli, 'two identical follow-ups completed and visible, archive confirmed');
   } finally {
     try {

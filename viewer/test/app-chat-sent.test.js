@@ -195,3 +195,27 @@ test('long native turn keeps repeated steering in receipt order', async () => {
   const result = await mergeDurableSentItems({}, { sessions }, rows, undefined, entries);
   assert.deepEqual(result.map(item => item.submit_id), entries.map(entry => entry.submit_id));
 });
+
+for (const [cli, provider] of [['pi', 'pi'], ['kimi', 'kimi'], ['agy', 'gemini']]) {
+  test(cli + ' displays each native user input once and preserves unbound transcript rows', async () => {
+    const session = { name: 'lead', session_instance: 'instance', transport: 'native', cli };
+    const entries = ['a', 'b'].map(submit_id => ({
+      submit_id, to: 'lead', text: 'again', raw_text: 'again', source: 'user',
+      receipt_binding: { session_instance: 'instance' },
+    }));
+    const rows = [1, 2].map(offset => ({
+      type: 'human', session: 'lead', text: 'again',
+      _transcript_record: { provider, offset, turn_id: String(offset) },
+    }));
+    const merge = (items, sent = entries) => mergeDurableSentItems({}, { sessions: [session] }, items, undefined, sent);
+    assert.deepEqual((await merge(rows)).map(row => row.submit_id), ['a', 'b']);
+    assert.equal((await merge(rows.slice(0, 1))).length, 2);
+    assert.equal((await merge(rows, entries.slice(0, 1))).length, 2);
+    for (const extra of [{ by: 'assistant' }, { session: 'elsewhere' }, { card: true }, { _transcript_record: { provider: 'gpt' } }]) {
+      assert.equal((await merge([{ ...rows[0], ...extra }])).length, 3);
+    }
+    for (const extra of [{ receipt_binding: null }, { receipt_binding: { session_instance: 'old' } }, { source: 'result' }]) {
+      assert.equal((await merge(rows, [{ ...entries[0], ...extra }])).length, 3);
+    }
+  });
+}

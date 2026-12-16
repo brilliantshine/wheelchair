@@ -178,6 +178,21 @@ function firstGreater(n, time, stats) {
 }
 function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row); flatten(n.right, out); }
 
+// The stream adapters have isolated conversations with no manual input.
+// Their transcript turn IDs are unrelated to the runner's. Match visible
+// echoes only for presentation, never as proof of delivery or completion.
+const streamProviders = new Map([['pi', 'pi'], ['kimi', 'kimi'], ['agy', 'gemini']]);
+function nativeDisplayKey(session, item, turn, provider) {
+  if (session?.transport !== 'native' || !item.text || item.card || item.attachments?.length) return null;
+  if (session.cli === 'codex') {
+    if (!turn || (provider !== undefined && provider !== 'gpt')) return null;
+  } else {
+    if (!streamProviders.has(session.cli) || (provider !== undefined && streamProviders.get(session.cli) !== provider)) return null;
+    turn = null;
+  }
+  return JSON.stringify([session.name, turn, item.by || null, item.text]);
+}
+
 async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, sentEntries) {
   const finalizeRow = (item) => {
     const pub = stripPrivateChatFields(item);
@@ -197,9 +212,8 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
   for (let i = 0; i < result.length; i++) {
     const item = result[i], c = item._transcript_record;
     if (item.type !== 'human' || !c) continue;
-    if (c.provider === 'gpt' && c.turn_id && item.text && !item.card && !item.attachments?.length
-        && sessions.get(item.session)?.transport === 'native') {
-      const key = JSON.stringify([item.session, c.turn_id, item.text]);
+    const key = c.provider && nativeDisplayKey(sessions.get(item.session), item, c.turn_id, c.provider);
+    if (key) {
       if (!nativeTurns.has(key)) nativeTurns.set(key, { rows: [], next: 0 });
       nativeTurns.get(key).rows.push(i);
     }
@@ -235,11 +249,11 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
         if (!used.has(i) && (!entry.to || !item.session || item.session === entry.to) && matchTranscriptRecord(item, target)) { matched = i; break; }
       }
     }
-    if (!target && !entry._file_delivery && session?.transport === 'native' && session.cli === 'codex'
-        && entry.receipt_binding?.native_turn_id && session.session_instance
-        && entry.receipt_binding.session_instance === session.session_instance && bindingCompatibleWithSession(entry, session)
+    if (!target && !entry._file_delivery && session?.transport === 'native' && session.session_instance
+        && (session.cli === 'codex' || entry.source === 'user')
+        && entry.receipt_binding?.session_instance === session.session_instance && bindingCompatibleWithSession(entry, session)
         && row.text && !row.card && !row.attachments?.length) {
-      const key = JSON.stringify([entry.to, entry.receipt_binding.native_turn_id, row.text]);
+      const key = nativeDisplayKey(session, row, entry.receipt_binding.native_turn_id);
       const group = nativeTurns.get(key);
       if (group) {
         while (group.next < group.rows.length && used.has(group.rows[group.next])) group.next++;
