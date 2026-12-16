@@ -3,6 +3,8 @@
 // Opt-in only. One role turn, one shell command turn and one steering input.
 // --roundtrip adds two live turns and deterministic local peers.
 // --question adds two turns, a machine reconnect and archive.
+// --login-fixture keeps a synthetic login terminal open on a private socket
+// during --question. It never launches an account command in that terminal.
 // --delay-steer holds dispatch for a second and measures save and acceptance.
 // --documents adds a single scoped IDEA.md commit and includes --question.
 // --takeover adds one turn to check the restored tools and history.
@@ -29,6 +31,34 @@ async function until(read, limit = 45000) {
   throw Error('Timed out waiting for native evidence');
 }
 
+async function openLogin(root, executable) {
+  const fs = require('node:fs/promises');
+  const socket = path.join(root, 'login.sock');
+  const name = 'wc-login-synthetic';
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  // All machine-side terminal operations must use the same isolated server.
+  await fs.writeFile(path.join(root, 'bin', 'tmux'),
+    '#!/bin/sh\nexec ' + quote(executable) + ' -f /dev/null -S ' + quote(socket) + ' "$@"\n');
+  const tmux = (...argv) => require('node:child_process').execFileSync(executable,
+    ['-f', '/dev/null', '-S', socket, ...argv], { encoding: 'utf8', cwd: root, timeout: 5000,
+      env: { HOME: root, PATH: '/usr/bin:/bin', TERM: 'xterm' } }).trim();
+  const pane = () => tmux('list-panes', '-a', '-F', '#{session_name}/#{session_id}/#{pane_id}/#{pane_pid}');
+  tmux('new-session', '-d', '-s', name, 'exec cat');
+  const close = () => tmux('kill-server');
+  try {
+    const initial = pane();
+    assert.match(initial, /^wc-login-synthetic\/\$\d+\/%\d+\/\d+$/);
+    return { close, async probe(machine) {
+      assert.equal(machine.sessions[name], undefined);
+      assert.ok(!machine.nativeOwners.owners.has(name));
+      assert.equal(pane(), initial);
+      const marker = randomUUID();
+      tmux('send-keys', '-t', '=' + name + ':', marker, 'Enter');
+      await until(() => tmux('capture-pane', '-p', '-t', '=' + name + ':').split(marker).length === 3, 3000);
+    } };
+  } catch (error) { close(); throw error; }
+}
+
 async function smoke() {
   const home = process.env.CODEX_HOME || path.join(process.env.HOME, '.codex');
   process.env.CODEX_HOME = home;
@@ -38,7 +68,9 @@ async function smoke() {
   const roundtrip = process.argv.includes('--roundtrip');
   const documents = process.argv.includes('--documents');
   if (documents) connector.firstMessage = () => '[wc:role] Role: lead\nSynthetic runtime test. Reply READY without tools. On subsequent turns follow the supplied test literally. Never delegate. The only authorized edit is an explicitly requested wheelchair_document call.';
-  const question = documents || roundtrip || process.argv.includes('--question');
+  const terminal = process.argv.includes('--login-fixture')
+    && require('node:child_process').execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+  const question = terminal || documents || roundtrip || process.argv.includes('--question');
   const fs = require('node:fs/promises');
   const receipt = randomUUID();
   let checkpoint;
@@ -89,11 +121,17 @@ async function smoke() {
     await Promise.all([...machine.nativeOwners.owners.values()].map(handle => handle.pumping));
   };
   service.config.hub_url = ctx.server.url;
+  let login;
   const history = [];
   service.server.on('request', (request, response) => {
     if (request.url === '/v1/agent/session') response.once('finish', () => history.push(response.statusCode));
   });
   try {
+    if (terminal) {
+      assert.ok(path.isAbsolute(terminal));
+      login = await openLogin(ctx.root, terminal);
+      await login.probe(service);
+    }
     const made = await thread(ctx, { project: ctx.project, cli: 'codex',
       message: 'First call the wheelchair_session_history tool exactly once with no arguments. Never print its contents. Then run only sleep 8 in the shell without escalation or retries. After sleep, respond only ORIGINAL unless I correct you. No other tools.' });
     assert.ok(made.id, 'Scratch thread creation failed');
@@ -109,6 +147,7 @@ async function smoke() {
       if (handoff && !history.length) return false;
       return state.commands && (await chat()).thread.sessions[0].native_turn?.key && state.turn;
     });
+    await login?.probe(service);
     const marker = randomUUID();
     const send = () => api(ctx, route + '/messages', { method: 'POST', body: {
       text: 'Correction. Respond only with this exact string ' + marker + ' when the command ends.', client_id: marker,
@@ -236,6 +275,7 @@ async function smoke() {
         hubUrl: ctx.server.url, nativePilotProject: ctx.project,
       });
       await service.listen();
+      await login?.probe(service);
       assert.equal(service.nativeOwners.owners.get(lead.name).directory, owner.directory);
       const reply = randomUUID();
       const answer = await api(ctx, route + '/cards/' + card.id + '/press', {
@@ -257,6 +297,8 @@ async function smoke() {
       });
       assert.ok(archived);
       assert.equal((await service.nativeOwners.inspect(owner.launch)).process, 'stopped');
+      await login?.probe(service);
+      if (login) console.log('Verified the same responsive synthetic login pane before launch, during work, after restart and after archive');
       console.log('Verified one native question, machine restart, exact answer in chat and archive');
     }
     console.log('Verified authenticated history, in-command steering, retry and visible answer on Codex', lead.native_runtime.versionString);
@@ -265,7 +307,7 @@ async function smoke() {
       for (const owner of service.nativeOwners.owners.values()) await until(() => service.nativeOwners.stop(owner.launch), 10000);
     } finally {
       if (service !== ctx.instance && service.server?.listening) await shutdown(service);
-      await ctx.close();
+      try { login?.close(); } finally { await ctx.close(); }
     }
   }
 }
