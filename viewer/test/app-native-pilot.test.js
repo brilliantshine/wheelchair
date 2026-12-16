@@ -149,14 +149,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         }
       }
       if (text.includes('[wc:role] Role: sub-lead')) {
-        const gate = setInterval(() => {
-          if (!fs.existsSync(log + '-start-trigger')) return;
-          clearInterval(gate);
-          send({ id: 'worker-start', method: 'item/tool/call', params: {
-            threadId, turnId: turn.id, callId: 'worker-attempt', tool: 'wheelchair_worker_start',
-            arguments: { task: 'fixture', provider: 'gpt', attempt: 'worker-fixture', title: 'Fixture', brief: 'Synthetic fixture' },
-          } });
-        }, 50);
+        // Exercise a child launch before the parent start HTTP reply.
+        send({ id: 'worker-start', method: 'item/tool/call', params: {
+          threadId, turnId: turn.id, callId: 'worker-attempt', tool: 'wheelchair_worker_start',
+          arguments: { task: 'fixture', provider: 'gpt', attempt: 'worker-fixture', title: 'Fixture', brief: 'Synthetic fixture' },
+        } });
         return;
       }
       if (text.includes('[wc:role] Role: worker')) {
@@ -340,7 +337,6 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   await fs.writeFile(brief, 'Synthetic fixture');
   const start = async (name, role) => {
     if (children) {
-      await fs.writeFile(path.join(ctx.root, 'native-calls-start-trigger'), 'start');
       const response = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-worker-start'), 'utf8').catch(() => ''), 'worker launch');
       assert.notEqual(response, 'error');
       return JSON.parse(response).session.name;

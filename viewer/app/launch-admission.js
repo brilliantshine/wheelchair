@@ -62,7 +62,7 @@ function admit(hub, threadId, caller, payload, transport, launch) {
   );
   if (deadline <= entered || transport.signal?.aborted) throw appError(503, 'launch receipt pending');
   const key = JSON.stringify([threadId, caller.name, payload.attempt_id]);
-  const digest = requestDigest(payload);
+  const digest = JSON.stringify([requestDigest(payload), transport.nativeInstance ?? null]);
   let active = admissions.get(hub);
   if (!active) { active = new Map(); admissions.set(hub, active); }
   let entry = active.get(key);
@@ -99,7 +99,7 @@ function admitRecovery(hub, threadId, caller, payload, transport, { prepare, dis
   let active = recoveries.get(hub);
   if (!active) { active = new Map(); recoveries.set(hub, active); }
   const key = JSON.stringify([threadId, caller.name, payload.attempt_id]);
-  const digest = requestDigest(payload);
+  const digest = JSON.stringify([requestDigest(payload), transport.nativeInstance ?? null]);
   let entry = active.get(key);
   if (entry && entry.digest !== digest) throw appError(409, 'that attempt id binds a different launch request');
   if (!entry) {

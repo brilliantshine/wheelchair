@@ -436,13 +436,26 @@ class Hub {
         }
       };
       await checkMachine(thread);
+      // A fast native tool can arrive while the hub is saving its parent's
+      // launch. Only the authenticated machine can supply the missing stamp.
+      const stamp = transport.nativeInstance;
+      if (stamp !== undefined && (!authenticatedMachine || typeof stamp !== 'string' || !stamp
+          || (caller.session_instance && caller.session_instance !== stamp))) {
+        throw appError(403, 'launch caller changed or ended');
+      }
+      const verifyCaller = author => {
+        if (!author?.live || author.session_instance !== (stamp ?? caller.session_instance)
+            || (stamp !== undefined && author.transport !== 'native')) {
+          throw appError(403, 'launch caller changed or ended');
+        }
+      };
       if (sessions.recoveryForStart(thread, caller, payload)) {
         return require('./launch-admission.js').admitRecovery(this, thread.id, caller, payload, transport, {
           prepare: async () => {
             const current = await this.thread(thread.id);
             await checkMachine(current);
             const author = current.sessions.find(s => s.name === caller.name);
-            if (!author?.live || author.session_instance !== caller.session_instance) throw appError(403, 'launch caller changed or ended');
+            verifyCaller(author);
             return sessions.prepareRecovery(this, payload);
           },
           dispatch: prepared => sessions.dispatchRecovery(this, prepared),
@@ -453,7 +466,7 @@ class Hub {
         const current = await this.thread(thread.id);
         await checkMachine(current);
         const author = current.sessions.find(session => session.name === caller.name);
-        if (!author?.live || author.session_instance !== caller.session_instance) throw appError(403, 'launch caller changed or ended');
+        verifyCaller(author);
         return sessions.sessionRequest(this, payload);
       });
     }

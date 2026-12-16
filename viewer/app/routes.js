@@ -1111,7 +1111,9 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       response.once('close', disconnect);
       if (response.destroyed) controller.abort();
       try {
-        const result = await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request), { deadline, signal: controller.signal });
+        const result = await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request), {
+          deadline, signal: controller.signal, nativeInstance: request.headers['x-wheelchair-native-caller'],
+        });
         if (!response.destroyed) return send(response, 200, result);
         return;
       } finally {

@@ -725,3 +725,18 @@ test(`HTTP recovery settles staged early evidence after the exact receipt, ${ord
   else assert.equal(selected[0].payload.report_text, completion['last-assistant-message']);
 });
 }
+
+test('an overlapping start from another native caller instance cannot share the pending launch', async () => {
+  const { admit } = require('../app/launch-admission');
+  const { promise, resolve } = Promise.withResolvers();
+  const hub = { withThread: (_id, run) => promise.then(run) };
+  const start = nativeInstance => admit(hub, 'thread', { name: 'caller' }, {
+    action: 'start', role: 'worker', attempt_id: 'same-attempt',
+  }, { nativeInstance }, async () => 'original');
+  const accepted = start('original');
+  try {
+    assert.throws(() => start('replacement'), { status: 409 });
+    assert.throws(() => start(undefined), { status: 409 });
+  } finally { resolve(); }
+  assert.equal(await accepted, 'original');
+});

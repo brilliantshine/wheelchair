@@ -412,7 +412,9 @@ Responses identify the exact instance and chain. Status can report `absent`, `wa
 
 ### Native handoff files
 
-For native Codex initialization or an internal restart marked `restart_context: true`, the runner moves rendered text above 16 KiB to a private file. User messages remain inline. The file includes a random final marker. The header contains its path, byte count, SHA-256 and handoff ID. The `wheelchair_ack_context` tool requires that ID and marker on the same active turn. Missing confirmation turns even a successful provider result into a `turn-failed` event with `native_context_failed`. The file stays available for recovery and the hub holds subsequent messages. Confirmed files are removed on settlement.
+For native initialization or an internal restart marked `restart_context: true`, the runner moves rendered text above 16 KiB to a private file. User messages remain inline. The file includes a random final marker. Codex receives the path, byte count, SHA-256 and handoff ID. Stream and ACP providers read numbered pages through the scoped tool instead. Every page must be read before confirmation. The `wheelchair_ack_context` tool requires that ID and marker on the same active turn. Missing confirmation turns even a successful provider result into a `turn-failed` event with `native_context_failed`. The file stays available for recovery and the hub holds subsequent messages. Confirmed files are removed on settlement.
+
+The machine derives `x-wheelchair-native-caller` from the verified owner for every native child launch. The caller cannot set it through agent input. This lets the hub check a request that arrived while the parent launch record was still being saved. The committed instance and transport must match under the thread lock.
 
 ### Native restart eligibility
 
@@ -420,7 +422,7 @@ A machine with the restart pilot advertises `native_restart_protocol: 1` and `na
 
 ### Local native ownership
 
-`node machine/native-inventory.js [STATE_DIR]` inspects the local registry, runner journals and the tmux session list. A positive local drain blocker exits 2. A failed inventory exits 1. Zero is local evidence only. A disconnected machine still requires its own check. Login terminals are excluded.
+`node machine/native-inventory.js [STATE_DIR]` inspects the local registry, runner journals and the tmux session list. Pass `--registry` to also compare the registered machine endpoints against the local service. This is an offline check. No network request, account lookup or change to queued work occurs. `localDrainBlocked` covers live legacy agent terminals and incomplete native evidence. `deliveryBlocked` covers unresolved legacy lead receipts and staged completion candidates. Receipts already transferred to the terminal ledger are counted separately. Either blocker returns exit 2. With `--registry`, a missing or ambiguous local match or an unverified remote machine also returns 2. Failed reads exit 1. A clean inventory alone does not establish version or platform compatibility. Login terminals are excluded.
 
 Linux operators can use [local control](../docs/guide/threads.md#can-i-take-control-of-a-native-agent) for an idle pilot lead. The private socket accepts takeover only on a local terminal owned by the same user. It fences inputs through native client exit and explicit return. The previous process group must be gone before another client starts. A different account, model, sandbox or executable cannot be selected by the caller. Return checks the event cursor and provider conversation. A provider writer conflict delays return for up to about 90 seconds. An unresolved conflict fails closed.
 

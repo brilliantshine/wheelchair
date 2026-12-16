@@ -7101,6 +7101,12 @@ class MachineService {
     const started = Date.now();
     const until = launch ? Math.min(started + this.retryWindow, Number.isSafeInteger(deadline) ? deadline : Infinity) : started + this.retryWindow;
     const headers = { [HUB_HEADER]: await this.secret(), ...(launch ? { 'x-wheelchair-launch-deadline': String(until) } : {}) };
+    if (launch && agent.transport === 'native') {
+      if (!agent.session_instance || !this.nativeOwners.matches(this.nativeOwners.owners.get(agent.name), agent)) {
+        throw Object.assign(new Error('unverified native caller'), { status: 403 });
+      }
+      headers['x-wheelchair-native-caller'] = agent.session_instance;
+    }
     let diagnostics = 0;
     const problem = (time, outcome) => { if (diagnostics++ < 8) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, time, outcome, true); };
     while (true) {
