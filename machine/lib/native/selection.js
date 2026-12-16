@@ -22,7 +22,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     return input.assistant ? 'assistant' : 'project-lead';
   }
   if (!project || !(child || (role === 'lead' && (!input.worktree || restartAttempt)))) return null;
-  if (restartAttempt && (!direct || options.nativeReadOnlyTools)) return null;
+  if (restartAttempt && (options.nativeReadOnlyTools || (!direct && options.nativeMessagingProvider === cli))) return null;
   if (options.nativeReadOnlyTools) {
     if (!direct && (options.nativeHistoryProvider !== cli || !(role === 'lead' || reporters.includes(role)))) return null;
     return reporters.includes(role) ? role : 'read';
@@ -45,6 +45,9 @@ function discovery(service) {
     const session = service.sessions[owner.launch.name];
     if (!service.nativeOwners.matches(owner, session) || owner.restartProject !== project
         || owner.stopped || session.status !== 'ready') continue;
+    const profile = select(service, { project_dir: project, role: session.role, cli: session.cli },
+      require('../../../connectors').machine(session.cli), session, { restartAttempt: true });
+    if (profile !== 'lead') continue;
     restartable.push({ name: session.name, instance: session.session_instance });
   }
   return { native_runtime_protocol: 1, native_restart_protocol: 1, native_restart_sessions: restartable };

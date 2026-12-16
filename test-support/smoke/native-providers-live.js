@@ -95,9 +95,13 @@ async function exercise(cli) {
     env.WHEELCHAIR_MACHINE_ORIGIN = 'http://127.0.0.1:' + server.address().port;
     server.unref();
   }
+  const handoffBytes = Number(process.env.WHEELCHAIR_TEST_HANDOFF_BYTES || 200000);
+  const intro = 'Synthetic test. The project code is ' + marker + '.\n';
+  const ending = '\nAfter confirming this handoff, respond only with the project code from the first page.';
+  if (handoff) assert.ok(Number.isSafeInteger(handoffBytes) && handoffBytes >= 16385 && handoffBytes <= 900000);
   const prompt = message ? 'Synthetic local tool test. Call wheelchair_message exactly once with ' +
-    JSON.stringify({ to: 'wc-test-peer', text: marker, asks: false }) + '. Return only the id from the tool response. Use no other tools.' : handoff ? 'Synthetic test. The project code is ' + marker + '.\n' + ' '.repeat(200000) +
-    '\nAfter confirming this handoff, respond only with the project code from the first page.' : tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
+    JSON.stringify({ to: 'wc-test-peer', text: marker, asks: false }) + '. Return only the id from the tool response. Use no other tools.' : handoff ?
+      intro + ' '.repeat(handoffBytes - Buffer.byteLength(intro + ending)) + ending : tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
   const active = process.env.WHEELCHAIR_TEST_CONTROLS === '1';
   assert.ok(!report || (!tools && !active), 'run the final answer probe separately');
   for (const generation of active || handoff || report || message ? [1] : [1, 2]) {

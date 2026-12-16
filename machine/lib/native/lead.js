@@ -80,8 +80,16 @@ async function submit(owners, handle, input, timeout) {
   if (steering && (!validId(input.turn_id) || input.kind !== 'user')) throw refuse(409, 'invalid steering target');
   try {
     const initialize = project?.idle_start && input.kind === 'initialize';
-    const text = initialize ? require('../../../connectors').machine(project.cli).firstMessage(
-      { role: project.role, brief: input.text }, require('node:path').join(owners.service.stateDir, 'prompts', launch.name + '.md'), launch.name) : input.text;
+    let text = input.text;
+    if (initialize) {
+      const adapter = require('../../../connectors').machine(project.cli);
+      const prompt = require('node:path').join(owners.service.stateDir, 'prompts', launch.name + '.md');
+      const role = await require('node:fs/promises').readFile(prompt, 'utf8');
+      if (digest(role) !== handle.roleDigest) throw refuse(409, 'native role changed');
+      const initial = { role: project.role, brief: text };
+      text = adapter.native.roleInput ? adapter.native.roleInput(initial, launch.name, role)
+        : adapter.firstMessage(initial, prompt, launch.name);
+    }
     await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text, initialize,
       ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
       ...(input.kind === 'consultation' ? { deadline: input.deadline } : {}),
@@ -155,7 +163,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
-    restartProject: adapter.native.pilotLead && agentTools === 'lead' ? input.project_dir : undefined,
+    restartProject: agentTools === 'lead' ? input.project_dir : undefined,
+    roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
     idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
     sandbox: agentTools === 'worker-write' ? 'workspace-write' : 'read-only',
     reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'), agentTools,

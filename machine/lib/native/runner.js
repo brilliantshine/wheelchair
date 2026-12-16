@@ -72,7 +72,9 @@ function launch(root, config) {
   if (fs.existsSync(directory)) throw Object.assign(Error('launch already exists'), { code: 'EEXIST' });
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
   const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
-  const handle = { launch, restartProject: config.restartProject, role: config.role, restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli, directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
+  const handle = { launch, restartProject: config.restartProject, role: config.role, roleDigest: config.roleDigest,
+    restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
+    directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {
     fs.writeFileSync(path.join(staging, 'owner.json'), JSON.stringify(handle), { mode: 0o600, flag: 'wx', flush: true });
     // Atomic publication. A competing owner always has a nonempty directory.

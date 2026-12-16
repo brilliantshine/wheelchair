@@ -13,7 +13,36 @@ function terminals() {
   return result.status === 0 ? result.stdout.trim().split('\n') : null;
 }
 
-async function inventory(stateDir, live = terminals()) {
+// A positive process drain is separate from delivery reconciliation. Never
+// infer acceptance from an absent pane or replay anything during inspection.
+function legacyWork(sessions) {
+  let pending = 0, unknown = 0, awaitingCompletion = 0, candidateSessions = 0, transferred = 0;
+  for (const s of Object.values(sessions)) {
+    if (s.transport === 'native' || !s.lead_input || s.name?.startsWith('wc-login-')) continue;
+    if (Object.keys(s.lead_input.pending_candidates || {}).length) candidateSessions++;
+    for (const row of Object.values(s.lead_input.receipts || {})) {
+      if (!row) continue;
+      if (row.terminal_transferred) { transferred++; continue; }
+      if (['pending', 'buffered', 'queued'].includes(row.disposition)) pending++;
+      if (row.disposition === 'unknown') unknown++;
+      if (row.disposition === 'accepted' && !row.no_completion_due
+          && (row.turn_state !== 'ended' || !row.completion_applied)) awaitingCompletion++;
+    }
+  }
+  return { pending, unknown, awaitingCompletion, candidateSessions, transferred };
+}
+
+function registry(stateDir) {
+  const local = JSON.parse(fs.readFileSync(path.join(stateDir, 'machine.json'), 'utf8'));
+  const entries = Object.values(JSON.parse(fs.readFileSync(path.join(stateDir, 'machines.json'), 'utf8')));
+  const matches = entries.filter(m => local.host && (m.address || m.host) === local.host
+    && (m.port || 7374) === (local.port || 7374));
+  // Do not trust cached last_seen or infer a remote machine's compatibility.
+  return { registered: entries.length, localMatches: matches.length,
+    unverified: entries.length - Number(matches.length === 1) };
+}
+
+async function inventory(stateDir, live = terminals(), fleet = false) {
   const sessions = JSON.parse(fs.readFileSync(path.join(stateDir, 'sessions.json'), 'utf8'));
   const agents = (live || []).filter(name => name.startsWith('wc-') && !name.startsWith('wc-login-'));
   const tally = {};
@@ -50,15 +79,24 @@ async function inventory(stateDir, live = terminals()) {
       missingContext += contexts.size;
     } catch { unknown++; }
   }
+  const legacyReceipts = legacyWork(sessions);
+  const localDrainBlocked = !live || Boolean(agents.length || unknown || uncertain || unresolvedTools || missingContext);
+  const machines = fleet ? registry(stateDir) : undefined;
+  const deliveryBlocked = Boolean(legacyReceipts.pending || legacyReceipts.unknown || legacyReceipts.awaitingCompletion
+    || legacyReceipts.candidateSessions);
   return { localOnly: true, legacy: live ? agents.length : null, legacyByProviderAndRole: tally,
     native: { running, stopped, unknown, uncertain, unresolvedTools, missingContext },
-    localDrainBlocked: !live || Boolean(agents.length || unknown || uncertain || unresolvedTools || missingContext) };
+    legacyReceipts, deliveryBlocked, localDrainBlocked,
+    ...(fleet ? { machines, inventoryBlocked: localDrainBlocked || deliveryBlocked
+      || machines.localMatches !== 1 || machines.unverified !== 0 } : {}) };
 }
 
 if (require.main === module) {
-  inventory(process.argv[2] || path.join(require('node:os').homedir(), '.local/state/wheelchair')).then(report => {
+  const args = process.argv.slice(2);
+  const state = args.find(arg => arg !== '--registry') || path.join(require('node:os').homedir(), '.local/state/wheelchair');
+  inventory(state, terminals(), args.includes('--registry')).then(report => {
     console.log(JSON.stringify(report, null, 2));
-    if (report.localDrainBlocked) process.exitCode = 2;
+    if (report.localDrainBlocked || report.deliveryBlocked || report.inventoryBlocked) process.exitCode = 2;
   }).catch(() => { console.error('Unable to verify local session inventory'); process.exitCode = 1; });
 }
 module.exports = { inventory };

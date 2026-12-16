@@ -589,6 +589,9 @@ test('only sub-leads can start workers and child result tools cannot change repo
   assert.ok(names('sub-lead').includes('wheelchair_worker_start'));
   assert.ok(!names('worker').includes('wheelchair_session_start'));
   assert.ok(!names('lead').includes('wheelchair_result'));
+  for (const role of ['sub-lead', 'worker', 'worker-write', 'mapper', 'designer']) {
+    assert.ok(!names(role).includes('wheelchair_session_history'));
+  }
   const journal = new Journal(makeTempSync('worker-tools-'), identity);
   t.after(() => journal.close());
   const worker = create({ agentTools: 'worker', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost',
@@ -822,11 +825,32 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
 });`, { mode: 0o700 });
     const owners = service.nativeOwners;
     t.after(() => until(() => owners.stopThread(session.thread_id)));
-    await start('private role' + 'x'.repeat(70000));
+    // A real legacy initialization was 268,494 bytes. Its CLI transcript
+    // truncated the user row at 192 KB before the final assignment.
+    const prefix = 'private role' + 'x'.repeat(191985);
+    const role = prefix + '界'.repeat(400) + 'y'.repeat(268494 - Buffer.byteLength(prefix) - 1200);
+    assert.equal(Buffer.byteLength(role), 268494);
+    if (cli === 'agy') {
+      const native = require('../lib/native/lead');
+      const name = session.name;
+      const prompt = path.join(root, 'prompts', name + '.md');
+      fs.mkdirSync(path.dirname(prompt), { recursive: true });
+      fs.writeFileSync(prompt, role);
+      Object.assign(session, { role: 'lead', idle_start: true, restart_attempt: 'replace' });
+      Object.assign(input, { idle_start: true, project_dir: root });
+      await native.start(service, session, input, adapter, prompt, role, 'lead');
+      const handle = owners.owner(identity);
+      const request = { ...await native.status(owners, handle), id: 'init', text: input.brief, intent: 'ordinary', kind: 'initialize' };
+      await service.succession(name, { action: 'activate', attempt_id: 'replace', thread_id: session.thread_id });
+      fs.writeFileSync(prompt, 'changed');
+      await assert.rejects(native.submit(owners, handle, request), /role changed/);
+      fs.writeFileSync(prompt, role);
+      assert.equal((await native.submit(owners, handle, request)).disposition, 'accepted');
+    } else await start(role);
     const owner = owners.owner(identity);
     await until(async () => (await owners.inspect(identity)).work === 'settled');
     const { events } = recover(owner.directory, identity);
-    assert.equal(events.filter(row => row.type === 'handoff_page').length, 3);
+    assert.deepEqual(events.filter(row => row.type === 'handoff_page').map(row => row.page), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     assert.equal(events.filter(row => row.type === 'handoff_confirmed').length, 1);
     assert.equal(events.at(-1).status, 'completed');
     assert.doesNotMatch(JSON.stringify(events), /private role|private assignment/);
@@ -1094,4 +1118,81 @@ test('a replacement survives loss of the machine between runner spawn and sessio
   assert.ok(!fs.existsSync(path.join(root, 'calls')));
   await until(async () => (await restart('retire')).state === 'retired');
   assert.deepEqual(await restart('inspect'), { state: 'retired' });
+});
+
+test('drain inventory distinguishes pane exit, outstanding legacy receipts and offline machines', async () => {
+  const { inventory } = require('../native-inventory');
+  const root = makeTempSync('native-registry-');
+  const write = (file, body) => fs.writeFileSync(path.join(root, file + '.json'), JSON.stringify(body));
+  const hub = { host: 'localhost', port: 8000 };
+  const remote = { address: 'private-host', port: 8001, secret_file: 'private-token' };
+  write('machine', hub);
+  write('machines', { hub, remote });
+  const receipts = { a: { disposition: 'pending', text: 'private-message' },
+    b: { disposition: 'pending', terminal_transferred: true },
+    c: { disposition: 'unknown' }, d: { disposition: 'accepted', turn_state: 'ended' } };
+  write('sessions', { old: { status: 'stopped', lead_input: { pending_candidates: { x: {} }, receipts } } });
+  const report = await inventory(root, [], true);
+  assert.equal(report.localDrainBlocked, false);
+  assert.equal(report.deliveryBlocked, true);
+  assert.deepEqual(report.legacyReceipts, { pending: 1, unknown: 1, awaitingCompletion: 1, candidateSessions: 1, transferred: 1 });
+  assert.equal(report.machines.unverified, 1);
+  assert.doesNotMatch(JSON.stringify(report), /private-/);
+  write('sessions', {});
+  assert.equal((await inventory(root, [], true)).inventoryBlocked, true);
+  for (const list of [[], [hub, hub], [remote], [hub]]) {
+    write('machines', list);
+    assert.equal((await inventory(root, [], true)).inventoryBlocked, list.length !== 1 || list[0] !== hub);
+  }
+});
+
+test('rollback preserves mixed ownership and does not dispatch a previously accepted ID twice', async t => {
+  const { root, config } = prepare('normal');
+  const socket = path.join(root, 'mixed.sock');
+  const tmux = args => {
+    const result = require('node:child_process').spawnSync('tmux', ['-f', '/dev/null', '-S', socket, ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    return { ok: true, stdout: result.stdout };
+  };
+  const legacy = 'wc-older-worker-1';
+  tmux(['new-session', '-d', '-s', legacy, 'exec cat']);
+  t.after(() => tmux(['kill-server']));
+  const pid = () => tmux(['display-message', '-p', '-t', '=' + legacy + ':', '#{pane_pid}']).stdout;
+  const original = pid();
+  const machine = new MachineService({ stateDir: root, nativePilotProject: root });
+  machine.tmux = tmux;
+  await machine.recoverFromTmux();
+  assert.equal(machine.sessions[legacy].recovered, true);
+  Object.assign(config, { account: 'default-gpt', restartProject: root, role: 'lead' });
+  await machine.nativeOwners.start(config);
+  t.after(() => until(() => machine.nativeOwners.stopThread(config.thread)));
+  machine.sessions[config.name] = { name: config.name, thread_id: config.thread, role: 'lead', cli: config.cli,
+    account: config.account, status: 'ready', transport: 'native', session_instance: config.instance,
+    pane_generation: config.generation, native_runtime: { version: 1 } };
+  await machine.persistSessions();
+  const submit = { op: 'submit', id: 'before-rollback', text: 'same input' };
+  await machine.nativeOwners.command(config, submit);
+  await until(async () => (await machine.nativeOwners.command(config, { op: 'receipt', id: submit.id }))?.outcome === 'accepted');
+  const { select, discovery } = require('../lib/native/selection');
+  const input = { project_dir: root, cli: config.cli, role: 'lead' };
+  const adapter = require('../../connectors').machine(config.cli);
+  assert.equal(select(machine, input, adapter, {}, {}), 'lead');
+  assert.deepEqual(discovery(machine).native_restart_sessions, [{ name: config.name, instance: config.instance }]);
+  const reverted = new MachineService({ stateDir: root });
+  reverted.tmux = tmux;
+  reverted.sessions = JSON.parse(fs.readFileSync(reverted.sessionsPath));
+  reverted.nativeOwners.load();
+  await reverted.recoverFromTmux();
+  assert.equal(select(reverted, input, adapter, {}, {}), null);
+  assert.deepEqual(discovery(reverted), {});
+  assert.equal((await reverted.nativeOwners.inspect(config)).turn, 'turn-1');
+  assert.equal((await reverted.nativeOwners.command(config, submit)).outcome, 'accepted');
+  assert.equal(fs.readFileSync(path.join(root, 'calls'), 'utf8'), 'turn/start\n');
+  const sessions = reverted.sessionList();
+  assert.equal(sessions.length, 2);
+  assert.ok(sessions.every(s => s.running));
+  assert.equal(sessions.find(s => s.name === config.name).transport, 'native');
+  assert.deepEqual([...reverted.liveTmux()], [legacy]);
+  await until(() => reverted.nativeOwners.stopThread(config.thread));
+  assert.equal(pid(), original);
 });

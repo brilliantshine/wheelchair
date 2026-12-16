@@ -52,8 +52,8 @@ function available(mode) {
       } },
     }),
   ];
-  if (mode === 'sub-lead') return specs.filter(tool => tool.name !== 'wheelchair_session_start');
-  if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start'));
+  if (mode === 'sub-lead') return specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name));
+  if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history');
   if (require('./report').roles.includes(mode)) return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name));
   if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message')];
   if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
