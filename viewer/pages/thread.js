@@ -6329,7 +6329,8 @@
     $('next-turn-option').hidden = !leads().some(s => s.live && s.transport === 'native' && s.native_runtime?.capabilities?.includes('steer'));
     $('next-turn').disabled = msgEl.disabled;
     const limit = leads().find(s => s.live && s.transport === 'native' && s.native_limit)?.native_limit;
-    $('native-limit').hidden = !limit;
+    $('native-limit').hidden = !limit || !!limit.context;
+    $('native-handoff').hidden = !limit?.context;
     $('native-resume').dataset.key = limit?.key || '';
     const active = leads().find(s => s.live && s.native_turn)?.native_turn;
     if (!reviewingLead()) { clearReview(); $('native-status').hidden = true; }

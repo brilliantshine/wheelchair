@@ -29,6 +29,7 @@ agents own neither tmux nor the machine secret.
 | `lib/project-lead.js` | Project lead clone creation and serialized refresh from the project repository. |
 | `lib/try.js` | Folder-local Try records, checks, Git switches and metadata-only status. |
 | `test/try.test.js` | Try endpoint, record, switching and status tests against isolated repositories. |
+| `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/tools.js` | Scoped native agent calls for history, session listings, messages and child starts. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
 | `lib/native/lead.js` | Scratch lead launch, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |
 | `lib/native/owners.js`, `lib/native/runner.js` | Internal native pilot. Private launch ownership, detached CLI process, socket controls, replay cursor, archive fencing and exit evidence. |

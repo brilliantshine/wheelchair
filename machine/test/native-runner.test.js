@@ -488,3 +488,41 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   controller.abort();
   await assert.rejects(run('turn', 'list', 'wheelchair_session_list', {}), /unavailable/);
 });
+
+test('large handoff requires the private tail marker from the current instance and turn', () => {
+  const { Context, limit } = require('../lib/native/context');
+  const root = makeTempSync('native-handoff-');
+  const journal = new Journal(root, identity);
+  const context = new Context(root, journal);
+  try {
+    const large = 'sensitive-early-data' + '界'.repeat(70000);
+    assert.equal(context.prepare({ text: large }).text, large);
+    assert.equal(context.prepare({ text: 'x'.repeat(limit), context: true }).text.length, limit);
+    const input = { text: large, context: true };
+    const header = context.prepare(input);
+    const file = context.pending.file;
+    const raw = fs.readFileSync(file, 'utf8');
+    const marker = raw.trim().split(' ').at(-1);
+    const args = { marker, id: context.pending.id };
+    assert.ok(raw.startsWith(large) && header.text.includes(String(Buffer.byteLength(raw))));
+    assert.ok(!header.text.includes(marker) && !header.text.includes('sensitive-early-data'));
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.throws(() => context.prepare(input));
+    context.observe({ type: 'started', turn: 't' });
+    assert.throws(() => context.acknowledge('stale', args));
+    assert.throws(() => context.acknowledge('t', { ...args, marker: 'wrong' }));
+    context.acknowledge('t', args);
+    context.acknowledge('t', args);
+    assert.equal(context.observe({ type: 'settled', turn: 't', status: 'completed' }).status, 'completed');
+    assert.ok(!fs.existsSync(file));
+    context.prepare(input);
+    context.observe({ type: 'started', turn: 'new' });
+    assert.throws(() => context.acknowledge('new', args));
+    const failure = context.observe({ type: 'settled', turn: 'new', status: 'completed' });
+    assert.equal(failure.status, 'failed');
+    assert.equal(failure.missingContext, true);
+    assert.ok(fs.existsSync(context.pending.file));
+    assert.throws(() => context.prepare({ text: 'queued input' }));
+    assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), new RegExp('sensitive-early-data|' + marker));
+  } finally { journal.close(); }
+});

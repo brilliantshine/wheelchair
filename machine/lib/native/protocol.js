@@ -3,7 +3,8 @@
 const { digest, validId } = require('./journal');
 
 class Runtime {
-  constructor(journal, adapter, write) {
+  constructor(journal, adapter, write, context = null) {
+    this.context = context;
     this.journal = journal;
     this.adapter = adapter;
     this.write = write;
@@ -37,7 +38,7 @@ class Runtime {
     if (op === 'ack') return journal.acknowledge(input.seq);
     if (!this.adapter.capabilities.includes(op)) throw Error('unsupported operation');
     if (!validId(id)) throw Error('invalid submit ID');
-    const hash = digest([op, text, turn, permission, decision]);
+    const hash = digest([op, text, turn, permission, decision, Boolean(input.context)]);
     const receipt = journal.receipts.get(id);
     if (receipt) {
       if (receipt.hash !== hash) throw Error('conflicting submit ID');
@@ -54,7 +55,9 @@ class Runtime {
     if (op === 'answer' && !['allow', 'deny'].includes(decision)) throw Error('invalid decision');
     if (op === 'interrupt' && this.work === 'cancelling') throw Error('cancellation pending');
     if (op === 'steer' && this.work !== 'active') throw Error('turn unavailable');
-    const packet = this.adapter.encode({ op, id, text, turn, permission, decision, conversation: this.conversation });
+    const command = { op, id, text, turn, permission, decision, conversation: this.conversation };
+    const packet = this.adapter.encode(this.context && op === 'submit'
+      ? this.context.prepare({ ...command, context: input.context }) : command);
     const reserved = journal.append('reserved', { submit: id, hash, op, turn: this.turn, outcome: 'uncertain' });
     if (op === 'submit' || op === 'steer') this.inflight = id;
     if (op === 'submit') this.work = 'starting_turn';
@@ -115,6 +118,7 @@ class Runtime {
       this.permissions.clear();
       this.answered.clear();
     } else throw Error('unknown event');
+    if (this.context) event = this.context.observe(event);
     const saved = this.journal.append(type, event);
     if (type === 'started' || type === 'settled') this.turns.set(turn, saved);
   }

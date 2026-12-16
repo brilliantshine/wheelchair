@@ -30,6 +30,12 @@ async function smoke() {
   // Do not run the standalone credential refresher in the test machine.
   connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
   connector.firstMessage = () => '[wc:role] Role: lead\nThis is a synthetic transport test. No tools for this first message. Respond only READY. For the next message follow its instructions literally. Do not launch other agents or change files.';
+  const handoff = process.argv.includes('--handoff');
+  const continuity = randomUUID();
+  if (handoff) connector.firstMessage = () => '[wc:role] Role: lead\nThe project code is ' + continuity +
+    '. This is a synthetic handoff. Read the first and last lines and skip the padding.\n' +
+    'padding\n'.repeat(25000) +
+    'After calling wheelchair_ack_context, respond only with the project code from the first part. No other actions. Follow the next user message literally.';
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project }) => {
     instance.options.nativePilotProject = project;
     instance.options.nativeReadOnlyTools = true;
@@ -55,6 +61,7 @@ async function smoke() {
       const state = await service.nativeOwners.inspect(owner.launch);
       assert.equal(state.process, 'running');
       assert.notEqual(state.work, 'blocked', 'Unexpected permission prompt');
+      if (handoff && !history.length) return false;
       return state.commands && (await chat()).thread.sessions[0].native_turn?.key && state.turn;
     });
     const marker = randomUUID();
@@ -66,6 +73,14 @@ async function smoke() {
     assert.deepEqual((await send()).body, response.body);
     await until(async () => (await service.nativeOwners.inspect(owner.launch)).work === 'settled');
     const { events } = recover(owner.directory, owner.launch);
+    if (handoff) {
+      const confirmed = events.find(e => e.type === 'handoff_confirmed');
+      assert.ok(confirmed && confirmed.turn !== turn);
+      assert.ok(events.some(e => e.type === 'message' && e.turn === confirmed.turn &&
+        e.digest === require('node:crypto').createHash('sha256').update(continuity).digest('hex')));
+      assert.ok(!require('node:fs').readdirSync(owner.directory).some(name => name.endsWith('.handoff')));
+      console.log('Confirmed handoff, early content recall and cleanup');
+    }
     const start = events.find(e => e.type === 'command_started' && e.turn === turn);
     const finish = events.find(e => e.type === 'command_finished' && e.turn === turn && e.item === start?.item);
     const steer = events.find(e => e.op === 'steer' && e.outcome === 'accepted' && e.turn === turn);

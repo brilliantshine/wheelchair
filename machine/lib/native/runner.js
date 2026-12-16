@@ -88,7 +88,8 @@ function serve({ handle, config }) {
   const journal = new Journal(handle.directory, handle.launch);
   const adapter = connectors.machine(config.cli).native(config);
   const controls = new AbortController();
-  const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal) : null;
+  const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal) : null;
+  const agentTool = context ? require('./tools').create(config, journal, controls.signal, context) : null;
   const child = spawn(adapter.argv[0], adapter.argv.slice(1), {
     cwd: config.cwd, env: config.env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
   });
@@ -97,7 +98,7 @@ function serve({ handle, config }) {
     if (blocked || stopping) throw Error('CLI unavailable');
     blocked = !child.stdin.write(JSON.stringify(packet) + '\n');
   };
-  const runtime = new Runtime(journal, adapter, send);
+  const runtime = new Runtime(journal, adapter, send, context);
   const startup = setTimeout(() => {
     if (runtime.work === 'starting') fail();
   }, 10000);

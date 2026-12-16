@@ -276,3 +276,19 @@ An explicit provider limit on a failed turn holds later input. Resume queue rele
 The broad machine rerun passed 314 tests. The focused viewer run passed 201 Node tests. Overlapping reruns covered 18 launch and recovery cases, 19 browser cases, 35 machine tests and 57 viewer cases. These are separate runs with overlapping coverage. Full repository and platform verification remain open.
 
 Keep the pilot restricted to scratch projects. Next verify the remaining live role and permission paths, tool parity, takeover and return, large context handoff and sustained mixed load. Existing sessions, other roles and account login retain their terminal paths.
+
+### Five-provider Linux runner check
+
+Commit `b520979b0` adds the four other factories and the [opt-in live fixture](../../../test-support/smoke/native-providers-live.js). All five installed versions in the provider table passed two identical inputs with separate IDs, a retry of each ID, and fresh-process recall under the same provider conversation. Each input produced one accepted receipt and the expected reply digest. The tests use disposable directories and synthetic text. These are runner checks. The four additional connectors reject the lead tool profile pending tool and role parity.
+
+| Provider | First acceptance | Repeat acceptance | Resume acceptance | Resume settlement |
+|---|---:|---:|---:|---:|
+| Codex | 4 ms | 7 ms | 3 ms | 3808 ms |
+| Claude Code | 630 ms | 591 ms | 620 ms | 774 ms |
+| Pi | 3 ms | 2 ms | 4 ms | 619 ms |
+| Kimi Code | 1697 ms | 1960 ms | 1675 ms | 2681 ms |
+| Antigravity | 2623 ms | 2273 ms | 2197 ms | 2320 ms |
+
+### Large handoff on Linux
+
+Running `node test-support/smoke/native-thread-live.js --live --handoff` against the isolated hub and machine passed with a 200 KB initialization. Codex returned the random project code near the beginning, acknowledged the unique final marker via its native tool and released the queue. The file was removed. The next message used history and accepted an in-command correction. The machine fixture checks a wrong marker, a stale turn, a missing acknowledgment, repeated acknowledgments and queue fencing. Full live succession remains separate.

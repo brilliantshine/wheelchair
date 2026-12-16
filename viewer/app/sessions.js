@@ -1843,6 +1843,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     id: next.submit_id,
     text: next._lead_input.text,
     kind: next._lead_input.kind,
+    ...(target.transport === 'native' && next.restart_context ? { restart_context: true } : {}),
     pane_generation: next._lead_input.pane_generation,
     session_instance: next._lead_input.session_instance,
     account: next._lead_input.account,
@@ -3774,12 +3775,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-    if (payload.native_limit && payload.native_outcome === 'failed' && target.transport === 'native') {
+    if ((payload.native_limit || payload.native_context_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
       // A failed turn consumed its submission. Preserve subsequent input and
       // wait for the owner. No inferred reset time, account switch or resubmit.
       if (!effectiveStaleTurnEnd && !stalePaneEvent && payload.receipt_turn_id
           && (payload.receipt_turn_id === target.active_completion_hold?.turn_id || (receiptResult && skipFollowBoundary))) {
-        target.native_limit = { key: crypto.randomUUID(), at: receivedAt };
+        target.native_limit = payload.native_context_failed ? { context: true, at: receivedAt }
+          : { key: crypto.randomUUID(), at: receivedAt };
       }
     } else if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {

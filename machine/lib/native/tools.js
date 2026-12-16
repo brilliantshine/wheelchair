@@ -11,6 +11,7 @@ function tool(name, description, properties) {
   } };
 }
 const specs = [
+  tool('ack_context', 'Confirm access to the current private handoff file.', { id: string, marker: string }),
   tool('session_history', 'Read recent Wheelchair history for this thread.', {}),
   tool('session_list', 'List sessions in this Wheelchair thread.', {}),
   tool('message', 'Send a Wheelchair message to an agent by session name. Set asks for a question.',
@@ -21,7 +22,7 @@ const specs = [
 
 function available(mode) {
   if (mode === 'lead') return specs;
-  if (mode === 'read') return specs.filter(tool => ['wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
+  if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
 }
 
@@ -50,7 +51,7 @@ function sessionInfo(session) {
   return { name, role, status, live, ready, turn_ended };
 }
 
-function create(config, journal, signal) {
+function create(config, journal, signal, context) {
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
   const calls = new Map();
@@ -81,6 +82,7 @@ function create(config, journal, signal) {
   return async (turn, callId, name, args) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
     if (!available(config.agentTools).some(spec => spec.name === name)) throw Error('tool unavailable');
+    if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
     const { route, body } = request(name, args, key);
     if (route === 'session' && body.action !== 'start') return dispatch(route, body);

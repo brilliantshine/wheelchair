@@ -18,6 +18,7 @@ function completion(handle, row) {
     ...scope(handle), delivery_id, thread_id: handle.thread, session: handle.launch.name,
     type: row.status === 'failed' ? 'turn-failed' : 'turn-ended',
     ...(row.status === 'failed' ? { error: 'Native turn failed' } : {}),
+    ...(row.missingContext ? { native_context_failed: true, error: 'The lead did not confirm the handoff' } : {}),
     ...(row.limited ? { native_limit: true, error: 'The provider reported a usage limit' } : {}),
     ...(row.status === 'interrupted' ? { interrupted: true } : {}),
     native_outcome: row.status, receipt_turn_id: row.turn, observed_at: row.at,
@@ -60,6 +61,7 @@ async function submit(owners, handle, input) {
   if (steering && (!validId(input.turn_id) || input.kind !== 'user')) throw refuse(409, 'invalid steering target');
   try {
     await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text: input.text,
+      context: !steering && (input.kind === 'initialize' || input.restart_context === true && input.kind !== 'user'),
       ...(steering ? { turn: input.turn_id } : {}) });
   } catch (error) {
     if (['stale turn', 'turn unavailable', 'session busy', 'input pending'].includes(error.message)) {
