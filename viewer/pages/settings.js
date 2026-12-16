@@ -2797,11 +2797,18 @@
 
   function renderUsage() {
     const providers = Object.entries(usage?.providers || {});
-    const thirdPartyIndex = providers.findIndex(([p]) => p === 'gemini-third-party');
-    if (thirdPartyIndex !== -1 && providers.some(([p]) => p === 'gemini')) {
-      const [thirdParty] = providers.splice(thirdPartyIndex, 1);
-      const geminiIndex = providers.findIndex(([p]) => p === 'gemini');
-      providers.splice(geminiIndex + 1, 0, thirdParty);
+    // Keep a connector's additional quota pools beside its primary bar.
+    for (const tool of TOOLS.filter(tool => tool.usage?.splitQuotas)) {
+      if (!providers.some(([key]) => key === tool.provider)) continue;
+      let previous = tool.provider;
+      for (const [key] of selectionEntries(tool)) {
+        if (key === tool.provider) continue;
+        const index = providers.findIndex(([provider]) => provider === key);
+        if (index < 0) continue;
+        const [bar] = providers.splice(index, 1);
+        providers.splice(providers.findIndex(([provider]) => provider === previous) + 1, 0, bar);
+        previous = key;
+      }
     }
     return h('div', { class: 'models usage' },
       h('div', {}, h('h2', { text: 'Usage' }),
