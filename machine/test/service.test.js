@@ -6897,3 +6897,44 @@ test('launch replies before a same-thread ready callback can acquire the hub loc
     await env.close();
   }
 });
+
+test('one event spool pass reads each large payload once for scheduling and once for dispatch', async t => {
+  const stateDir = await temp();
+  const machine = new MachineService({ stateDir, win: noWsl });
+  machine.config = { hub_url: 'http://unused.invalid' };
+  machine.startingUp = false;
+  const dir = path.join(stateDir, 'spool', 'events');
+  await fs.mkdir(dir, { recursive: true });
+  const count = 27;
+  for (let i = 0; i < count; i++) await machine.spool('events',
+    { prepared: true, thread_id: 'test', order: i, text: 'x'.repeat(256 * 1024) });
+  const read = fs.readFile;
+  let reads = 0;
+  t.mock.method(fs, 'readFile', async (file, ...args) => {
+    if (typeof file === 'string' && path.dirname(file) === dir) reads++;
+    return read(file, ...args);
+  });
+  const sent = [];
+  machine.drainSpoolNow = async (kind, file) => {
+    const target = path.join(dir, file);
+    sent.push(JSON.parse(await fs.readFile(target, 'utf8')).order);
+    await fs.unlink(target);
+    if (sent.length === 2) await machine.spool(kind, { prepared: true, thread_id: 'test', order: count });
+  };
+  const start = performance.now();
+  await machine.drainSpool('events');
+  t.diagnostic(JSON.stringify({ files: sent.length, reads, elapsedMs: Math.round(performance.now() - start) }));
+  assert.deepEqual(sent, Array.from({ length: count + 1 }, (_, i) => i));
+  assert.equal(reads, 2 * sent.length);
+});
+
+test('an event with changed ownership cannot use the earlier thread reservation', async () => {
+  const stateDir = await temp();
+  const machine = new MachineService({ stateDir, win: noWsl });
+  machine.config = { hub_url: 'http://unused.invalid' };
+  const queued = await machine.spool('events', { prepared: true, thread_id: 'new' });
+  for (const old of [null, 'prior']) {
+    assert.equal(await machine.drainSpoolNow('events', path.basename(queued.file), old), 'reroute');
+    assert.deepEqual(JSON.parse(await fs.readFile(queued.file, 'utf8')), queued.payload);
+  }
+});

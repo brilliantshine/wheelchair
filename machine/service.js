@@ -6153,14 +6153,22 @@ class MachineService {
   }
   // The earliest unsent item for each thread across the ordinary card files and the journal. Order
   // is the stored time (file name or journal created_at), then journal before card, then identity.
-  async spoolHeads(kind, dir, skipped = new Set()) {
+  async spoolHeads(kind, dir, skipped = new Set(), index = new Map()) {
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
     const heads = new Map();
     for (const file of files) {
       if (skipped.has(file)) continue;
-      const payload = await readJson(path.join(dir, file), null);
-      if (!payload) continue;
-      const owner = this.spoolOwner(kind, payload);
+      // Share tiny routing records between workers for this pass only. The
+      // directory is listed again for new arrivals and dispatch reads the
+      // current payload. Never retain prompts, transcripts or card bodies.
+      if (!index.has(file)) index.set(file, readJson(path.join(dir, file), null).then(payload => {
+        if (!payload) { index.delete(file); return null; }
+        const { session, thread_id, prepared } = payload;
+        return { session, thread_id, prepared };
+      }));
+      const route = await index.get(file);
+      if (!route) continue;
+      const owner = this.spoolOwner(kind, route);
       if (!heads.has(owner)) heads.set(owner, { file, key: [Number(/^(\d{1,15})-/.exec(file)?.[1] ?? 0), 1, this.deliveryId(file)] });
     }
     if (kind === 'cards') {
@@ -6193,11 +6201,11 @@ class MachineService {
       }
       await this.legacySpoolRecovery;
     }
-    const active = this.spoolActive(kind), paused = new Set(), skipped = new Set();
+    const active = this.spoolActive(kind), paused = new Set(), skipped = new Set(), index = new Map();
     let starts = 0;
     const worker = async () => {
       while (starts < 32) {
-        const heads = await this.spoolHeads(kind, dir, skipped);
+        const heads = await this.spoolHeads(kind, dir, skipped, index);
         // Rotate through eligible threads by name so a thread with a long queue cannot keep the slot.
         const eligible = [...heads].filter(([owner]) => !paused.has(owner) && !active.has(owner)).sort(([a], [b]) => String(a ?? '').localeCompare(String(b ?? '')));
         if (!eligible.length || starts >= 32 || active.size >= 2) return;
@@ -6214,11 +6222,15 @@ class MachineService {
             if (result.body?.spooled || result.status < 200 || (result.status >= 300 && ![400, 403, 409, 422].includes(result.status))) paused.add(owner);
           } else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) {
             // Another pass may have removed its snapshot before this reservation.
-            const outcome = await this.drainSpoolNow(kind, head.file);
+            const outcome = await this.drainSpoolNow(kind, head.file, owner);
+            if (outcome === 'reroute') continue;
             if (outcome === 'skip') skipped.add(head.file);
             else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) paused.add(owner);
           }
-        } finally { active.delete(owner); }
+        } finally {
+          if (head.file) index.delete(head.file);
+          active.delete(owner);
+        }
       }
     };
     await Promise.all([worker(), worker()]);
@@ -6270,7 +6282,7 @@ class MachineService {
     inflight.set(id, relay);
     return relay;
   }
-  async drainSpoolNow(kind, onlyFile = null) {
+  async drainSpoolNow(kind, onlyFile = null, reservedOwner = undefined) {
     if (!this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json') && (!onlyFile || f === onlyFile)).sort();
@@ -6279,6 +6291,9 @@ class MachineService {
       const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
       const threadId = this.spoolOwner(kind, payload);
+      // A raw hook may have been prepared or its session replaced since
+      // scheduling. Reacquire the correct thread before doing any work.
+      if (reservedOwner !== undefined && threadId !== reservedOwner) return 'reroute';
       if (pausedThreads.has(threadId)) continue;
       if (!payload.delivery_id) {
         payload.delivery_id = this.deliveryId(file);
