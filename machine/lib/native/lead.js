@@ -247,6 +247,13 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (session.comparison_launch) {
     if (!first || input.idle_start || session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
       throw refuse(409, 'build launch changed');
+    if (agentTools === 'verifier' && !adapter.native.pilotLead) {
+      config.agentTools = 'sandbox-verifier';
+      config.check = await require('./check').prepare(session, service.options.nativePilotProject,
+        service.options.nativePilotSandbox);
+      first += '\n\nRun checks with wheelchair_check. Each command starts from a fresh isolated copy of the pinned commit. '
+        + 'No network, host files, previous revisions or installed project dependencies are available. State any gaps in your report.';
+    }
     if (agentTools === 'build-worker' || agentTools === 'verifier') {
       const parent = service.sessions[session.started_by];
       if (!parent || parent.session_instance !== session.started_by_instance || !await require('./build').alive(service, parent)

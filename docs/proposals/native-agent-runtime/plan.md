@@ -607,3 +607,11 @@ With `WHEELCHAIR_SMOKE_ZERO_RESERVE=1` in disposable hubs, Codex, Pi, Kimi and A
 The installed Codex Linux read-only sandbox returned `spawnSync git EPERM` inside Node. The hub delivered the failure report. The passing fixture uses the shell to supply the Git revision and runs `node:test` in process. This proves a small read-only check. It leaves multi-process suites, tests requiring writes or network access, and other providers’ worker and verifier execution open.
 
 After adding the launch reminder, the Pi live build passed again. All 90 focused machine and connector tests and 31 viewer integration tests passed, including the six routed source checks.
+
+### Isolated Linux verifier execution
+
+Pi, Kimi and Antigravity each served as the verifier for a live four-session build. Each ran the test in a fresh Bubblewrap environment and returned the revision-dependent digest to its Codex coordinator. Kimi and Antigravity each used one reviewed tool request. A launch timeout recovered under the same attempt without duplicating the verifier. Antigravity passed again after binding cancellation to the active turn. The harness used a temporary copy of the Debian Bubblewrap executable. No installed service or provider login changed.
+
+To reproduce, set `WHEELCHAIR_SMOKE_SANDBOX=/usr/bin/bwrap` for `node test-support/smoke/native-build-live.js --live --pi`, substituting `--kimi` or `--agy` as needed. Use `WHEELCHAIR_TEST_BWRAP` for the namespace tests in `machine/test/native-runner.test.js`. The tests cover isolation from prior commits and uncommitted files, separate network and PID namespaces, clean environment, exit status, truncated output, stale checkout rejection, duplicate calls and cancellation. All 91 focused machine and connector tests passed. The same sandbox exported commit `04bded459` and ran 35 Wheelchair provider, name guard and connector tests in 3.86 seconds including export.
+
+This pilot supports one repository and one shallow revision at a time. Networked verification, installed dependencies outside Git, multi-repository execution, macOS and live Claude checks remain open. See [machine options](../../../machine/API.md#local-startup-for-the-native-pilot) for prerequisites.

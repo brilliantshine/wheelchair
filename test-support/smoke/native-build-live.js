@@ -4,6 +4,9 @@
 // sessions. --pi, --kimi or --agy selects a coordinator on its own profile.
 // Use a synthetic brief for each role and no production hub data.
 const mixed = ['--pi', '--kimi', '--agy'].includes(process.argv[3]);
+const sandbox = process.env.WHEELCHAIR_SMOKE_SANDBOX;
+if (sandbox && !mixed) throw Error('Choose a stream or ACP verifier');
+const mixedRole = sandbox ? 'verifier' : 'sub-lead';
 const cli = mixed ? process.argv[3].slice(2) : 'codex';
 if (process.argv.length !== (mixed ? 4 : 3) || process.argv[2] !== '--live') throw Error('Pass --live to spend Codex turns');
 require('../../viewer/test/helpers/isolate-models');
@@ -44,12 +47,18 @@ async function smoke() {
   connector.firstMessage = input => '[wc:role] Role: ' + input.role + '\nSynthetic local test. ' + prompts[input.role];
   const coordinator = require('../../connectors').machine(cli);
   const provider = require('../../connectors').manifest(cli).provider;
+  if (sandbox) {
+    prompts['sub-lead'] = prompts['sub-lead'].replace('live-verifier, provider gpt', 'live-verifier, provider ' + provider);
+    prompts.verifier = 'Call wheelchair_check once with command ' + JSON.stringify('node fixture.test.cjs "$(git rev-parse HEAD)"')
+      + '. If code is zero return only the 64 hex digits after PROOF. Otherwise report the failure. No other tools.';
+  }
   const profile = require('./native-cli-profile');
   const executable = mixed && profile.locate(cli, userHome);
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     if (mixed) {
       Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotDocuments: 'example' });
-      coordinator.native.roleInput = () => '[wc:role] Synthetic build. ' + prompts['sub-lead'];
+      if (sandbox) instance.options.nativePilotSandbox = sandbox;
+      coordinator.native.roleInput = () => '[wc:role] Synthetic build. ' + prompts[mixedRole];
       await profile.install({ instance, root, cli, connector: coordinator, executable, home: userHome });
       const launch = instance.startIn.bind(instance);
       instance.startIn = (input, ...args) => {
@@ -70,7 +79,7 @@ async function smoke() {
     const roles = new Map();
     instance.startNamed = async (input, ...args) => {
       console.log('Starting', input.role, input.cli);
-      assert.equal(input.cli, input.role === 'sub-lead' ? cli : 'codex');
+      assert.equal(input.cli, input.role === mixedRole ? cli : 'codex');
       assert.ok(Object.hasOwn(prompts, input.role));
       if (roles.has(input.role)) assert.equal(args[0], roles.get(input.role));
       roles.set(input.role, args[0]);
@@ -94,7 +103,7 @@ async function smoke() {
       const response = await api(ctx, '/settings/balancing', { method: 'PUT', body: { leave: 0 } });
       assert.equal(response.status, 200, response.body?.detail);
     }
-    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [provider], verifier: ['gpt'] } } });
+    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [sandbox ? 'gpt' : provider], verifier: [sandbox ? provider : 'gpt'] } } });
     assert.equal(prefs.status, 200);
     const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Ready' });
     const lead = made.sessions[0];
@@ -138,16 +147,27 @@ test('the worker report matches the assignment', () => {
       if (['agy', 'kimi'].includes(cli)) {
         const review = (await api(ctx, route + '/native-review')).body.review;
         if (review && !approvals.has(review.key)) {
-          assert.equal(review.helper, launched.body.session.name);
-          assert.equal(review.kind, 'tool');
-          assert.equal(review.cwd, lead.worktree);
-          // A coordinator may re-read its own accepted report. No
-          // repeated mutations or arbitrary file reads are approved.
-          if (step === 3 && review.command === 'Wheelchair tool wheelchair_worker_report()') {
-            assert.ok(++repeatedReads <= 2, 'Too many report read attempts');
+          if (sandbox) {
+            const helper = service.sessions[review.helper];
+            assert.equal(helper?.role, 'verifier');
+            assert.equal(helper.cli, cli);
+            assert.equal(helper.started_by, launched.body.session.name);
+            assert.equal(review.kind, 'tool');
+            assert.equal(review.cwd, helper.worktree);
+            assert.equal(review.command, 'Wheelchair tool wheelchair_check()');
+            assert.equal(approvals.size, 0);
           } else {
-            assert.ok(step < steps.length);
-            assert.equal(review.command, 'Wheelchair tool wheelchair_' + steps[step++] + '()');
+            assert.equal(review.helper, launched.body.session.name);
+            assert.equal(review.kind, 'tool');
+            assert.equal(review.cwd, lead.worktree);
+            // A coordinator may re-read its own accepted report. No
+            // repeated mutations or arbitrary file reads are approved.
+            if (step === 3 && review.command === 'Wheelchair tool wheelchair_worker_report()') {
+              assert.ok(++repeatedReads <= 2, 'Too many report read attempts');
+            } else {
+              assert.ok(step < steps.length);
+              assert.equal(review.command, 'Wheelchair tool wheelchair_' + steps[step++] + '()');
+            }
           }
           const response = await api(ctx, route + '/native-review', { method: 'POST',
             body: { helper: review.helper, key: review.key, decision: 'allow' } });
@@ -183,7 +203,11 @@ test('the worker report matches the assignment', () => {
     const owner = service.nativeOwners.owners.get(sessions.find(s => s.role === 'verifier').name);
     const { events } = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
     const commands = events.filter(e => e.type === 'command_started');
-    assert.ok(commands.length && commands.every(c => events.some(e => e.type === 'command_finished'
+    if (sandbox) {
+      const call = events.filter(e => e.type === 'tool_reserved');
+      assert.equal(call.length, 1);
+      assert.ok(events.some(e => e.type === 'tool_confirmed' && e.key === call[0].key));
+    } else assert.ok(commands.length && commands.every(c => events.some(e => e.type === 'command_finished'
       && e.turn === c.turn && e.item === c.item && e.seq > c.seq)), 'Missing verifier command evidence');
     const builder = service.nativeOwners.owners.get(launched.body.session.name);
     const digest = createHash('sha256').update(proof).digest('hex');

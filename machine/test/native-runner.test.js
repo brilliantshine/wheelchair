@@ -1638,3 +1638,91 @@ test('native child start distinguishes a confirmed refusal from unanswered deliv
   assert.equal(journal.pending.filter(e => e.type === 'tool_reserved').length, 3);
   assert.equal(journal.pending.filter(e => e.type === 'tool_confirmed').length, 1);
 });
+
+test('isolated verification requires a pinned detached checkout and a locally enrolled sandbox', async t => {
+  const check = require('../lib/native/check');
+  const { available, streamProfile, create } = require('../lib/native/tools');
+  const binary = process.env.WHEELCHAIR_TEST_BWRAP || '/usr/bin/bwrap';
+  const root = makeTempSync('sandbox-verifier-');
+  const project = path.join(root, 'project');
+  const cwd = path.join(root, 'verifier');
+  const git = (dir, ...args) => require('node:child_process').execFileSync('git',
+    ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], {
+      cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }).trim();
+  git(root, 'init', project);
+  fs.writeFileSync(path.join(project, 'marker'), 'older');
+  git(project, 'add', 'marker');
+  git(project, 'commit', '-m', 'older');
+  const older = git(project, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(project, 'marker'), 'pinned');
+  git(project, 'commit', '-am', 'pinned');
+  const revision = git(project, 'rev-parse', 'HEAD');
+  git(project, 'worktree', 'add', '--detach', cwd, revision);
+  const session = { role: 'verifier', created_worktree: true, worktree: cwd, comparison_report: { revision } };
+  const base = { role: 'verifier', sandbox: 'read-only', roleFile: 'prompt', buildBinding: 'bound', cwd,
+    agentTools: 'sandbox-verifier', check: { root: cwd, revision, binary } };
+  assert.deepEqual(available(base.agentTools).map(t => t.name).sort(),
+    ['wheelchair_ack_context', 'wheelchair_check', 'wheelchair_read_context']);
+  assert.ok(!available('verifier').some(tool => tool.name === 'wheelchair_check'));
+  for (const changed of [{ role: 'worker' }, { sandbox: 'workspace-write' }, { buildBinding: null },
+    { roleFile: null }, { check: null }, { check: { ...base.check, revision: 'main' } }, { buildRepos: ['other'] }])
+    assert.equal(streamProfile({ ...base, ...changed }), false);
+  await assert.rejects(check.prepare(session, project, 'bwrap'), /unavailable/);
+  if (process.platform !== 'linux') return;
+  assert.ok(streamProfile(base));
+  await assert.rejects(check.prepare({ ...session, worktree: project }, project, binary), /checkout changed/);
+  await assert.rejects(check.prepare({ ...session, comparison_report: { revision: older } }, project, binary), /checkout changed/);
+  if (!process.env.WHEELCHAIR_TEST_BWRAP && !fs.existsSync(binary)) {
+    t.diagnostic('Set WHEELCHAIR_TEST_BWRAP to an absolute bwrap path to exercise Linux namespaces');
+    return;
+  }
+  const config = { ...base, check: await check.prepare(session, project, binary), env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'host-only' } };
+  const controller = new AbortController();
+  const journal = new Journal(makeTempSync('sandbox-tool-'), identity);
+  t.after(() => journal.close());
+  const runtime = new Runtime(journal, { capabilities: ['interrupt'], encode: x => x }, () => {});
+  runtime.observe({ type: 'ready', conversation: 'verify' });
+  runtime.observe({ type: 'started', turn: 'turn' });
+  const invoke = create(config, journal, controller.signal, null, turn => runtime.checkSignal(turn));
+  const call = async (key, command) => JSON.parse(await invoke('turn', key, 'wheelchair_check', { command }));
+  fs.writeFileSync(path.join(cwd, 'marker'), 'dirty');
+  fs.writeFileSync(path.join(cwd, 'private'), 'host-only');
+  const command = `set -eu
+test -z "$(printenv WHEELCHAIR_SESSION_TOKEN)"
+test ! -e private
+test ! -e '${cwd}/private'
+test "$(git rev-parse HEAD)" = ${revision}
+test "$(git rev-list --count HEAD)" = 1
+if git cat-file -e ${older} 2>/dev/null; then exit 25; fi
+test "$(cat marker)" = pinned
+test "$(readlink /proc/self/ns/net)" != '${fs.readlinkSync('/proc/self/ns/net')}'
+test "$(readlink /proc/self/ns/pid)" != '${fs.readlinkSync('/proc/self/ns/pid')}'
+printf changed >marker
+echo passed`;
+  const result = await call('first', command);
+  assert.deepEqual(result, { code: 0, revision, output: 'passed\n', truncated: false });
+  assert.deepEqual(await call('first', command), result);
+  await assert.rejects(call('first', 'true'), /conflicting/);
+  assert.equal(fs.readFileSync(path.join(cwd, 'marker'), 'utf8'), 'dirty');
+  assert.deepEqual(await call('failure', 'cat marker; exit 12'), { code: 12, revision, output: 'pinned', truncated: false });
+  const large = await call('large', 'yes x | head -c 40000');
+  assert.ok(large.truncated && large.output.length === 32768);
+  git(cwd, 'checkout', '--force', '--detach', older);
+  await assert.rejects(call('stale', 'true'), /checkout changed/);
+  git(cwd, 'checkout', '--detach', revision);
+  const waiting = call('wait', 'sleep 60');
+  await delay(150);
+  assert.throws(() => runtime.command({ op: 'interrupt', id: 'wrong', turn: 'stale' }), /stale/);
+  assert.equal(runtime.checkSignal('turn').aborted, false);
+  runtime.command({ op: 'interrupt', id: 'cancel', turn: 'turn' });
+  await assert.rejects(waiting);
+  await assert.rejects(call('late', 'true'), /inactive/);
+  runtime.observe({ type: 'settled', turn: 'turn', status: 'interrupted' });
+  runtime.observe({ type: 'started', turn: 'next' });
+  const next = runtime.checkSignal('next');
+  assert.equal(next.aborted, false);
+  runtime.observe({ type: 'settled', turn: 'next', status: 'completed' });
+  assert.equal(next.aborted, true);
+  assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /host-only|passed|sleep 60/);
+});

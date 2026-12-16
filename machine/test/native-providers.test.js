@@ -220,6 +220,27 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
     const choose = (over, flags) => select({ options: { ...buildOptions, ...flags }, sessions: { parent } },
       { ...approved, ...over }, adapter, { started_by_instance: 'original', worktree: '/scratch' }, { guarded: true });
     assert.equal(choose({}), 'sub-lead');
+    if (process.platform === 'linux') {
+      const gate = { ...buildOptions, nativePilotSandbox: '/usr/bin/bwrap' };
+      const starter = { ...parent, role: 'sub-lead', comparison_launch: 'started', comparison_build: approved.comparison_build };
+      const verifier = { ...approved, role: 'verifier', comparison_report: { revision: 'a'.repeat(40) } };
+      const check = (flags, changes, launch) => select({ options: { ...gate, ...flags }, sessions: { parent: starter } },
+        { ...verifier, ...changes }, adapter,
+        { started_by_instance: 'original', worktree: '/verify', created_worktree: true, ...launch }, { guarded: true });
+      assert.equal(check(), 'verifier');
+      for (const flag of ['nativePilotProviders', 'nativePilotSandbox', 'nativePilotBuilds', 'nativePilotChildren'])
+        assert.equal(check({ [flag]: undefined }), null);
+      assert.equal(check({}, { role: 'worker' }), null);
+      assert.equal(check({}, { multi_repo: {} }), null);
+      assert.equal(check({}, { comparison_report: {} }), null);
+      assert.equal(check({}, {}, { worktree: parent.worktree }), null);
+      assert.equal(check({}, {}, { created_worktree: false }), null);
+      assert.equal(check({}, {}, { started_by_instance: 'different' }), null);
+      const isolated = { ...config, role: 'verifier', agentTools: 'sandbox-verifier', buildBinding: 'approval',
+        check: { binary: gate.nativePilotSandbox, root: config.cwd, revision: verifier.comparison_report.revision } };
+      assert.ok(adapter.native(isolated));
+      assert.throws(() => adapter.native({ ...isolated, buildBinding: null }));
+    }
     for (const change of [{ role: 'worker' }, { role: 'verifier' }, { comparison_capture_grant: {} }, { thread_id: 'other' }])
       assert.equal(choose(change), null);
     for (const flag of Object.keys(buildOptions)) assert.equal(choose({}, { [flag]: false }), null);
@@ -239,6 +260,11 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
 test('machine native pilot parses local options and refuses ambiguous scopes', () => {
   const { startup } = require('../lib/native/selection');
   const project = { nativePilotProject: __dirname };
+  const sandbox = { ...project, nativePilotProviders: 'pi', nativePilotBuilds: 'true', nativePilotChildren: 'true',
+    nativePilotSandbox: '/usr/bin/bwrap' };
+  if (process.platform === 'linux') assert.equal(startup({ ...sandbox }).nativePilotSandbox, sandbox.nativePilotSandbox);
+  for (const change of [{ nativePilotProviders: '' }, { nativePilotBuilds: 'false' }, { nativePilotSandbox: 'bwrap' }])
+    assert.throws(() => startup({ ...sandbox, ...change }));
   assert.deepEqual(startup({ host: 'localhost' }), { host: 'localhost' });
   assert.deepEqual(startup({ ...project, nativePilotProviders: 'claude,pi,pi', nativePilotChildren: 'false',
     nativePilotWorkerWrites: 'false', nativePilotSpecial: 'false', nativeReadOnlyTools: 'true' }),

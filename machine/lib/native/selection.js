@@ -25,8 +25,14 @@ function checkRestart(service, input) {
   }
 }
 
-// Stream and ACP coordinators only have typed tools. Keep writable
-// checkouts and pinned verification on the sandboxed adapter.
+// Only the machine operator can enable execution for a stream or ACP verifier.
+// A multi-repository checkout needs a separate pack for each pinned member.
+function canCheck(options, input) {
+  return input.role === 'verifier' && !input.multi_repo && !input.comparison_capture_grant
+    && input.comparison_build?.mode === 'comparison' && !!input.comparison_report?.revision
+    && require('./check').enabled(options.nativePilotSandbox);
+}
+
 function canCoordinate(options, input) {
   return input.role === 'sub-lead' && !input.comparison_capture_grant
     && input.comparison_build?.mode === 'comparison' && !!options.nativePilotDocuments
@@ -45,6 +51,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     && parent.thread_id === input.thread_id;
   const direct = adapter.native.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
+  const isolated = guarded && selected && canCheck(options, input);
   const coordinator = guarded && selected && canCoordinate(options, input);
   const readerMode = require('./snapshot').modes.get(role);
   const reader = !direct && selected && project && child && !guarded && !planning && !options.nativeReadOnlyTools
@@ -73,7 +80,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   } else if (parent?.multi_repo) return null;
   if (reader) return readerMode;
   if (guarded) {
-    if ((!direct && !coordinator) || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
+    if ((!direct && !coordinator && !isolated) || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
         || planning || !input.comparison_build
         || !session.started_by_instance || session.started_by_instance !== parent.session_instance) return null;
     if (input.comparison_capture_grant && (role !== 'sub-lead' || !session.comparison_capture_sources?.length
@@ -145,7 +152,7 @@ function preflight(service, input, adapter) {
       || (input.purpose === 'planning' && (!options.nativePilotPlanning || !(direct || selected)))
       || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
         || (input.role === 'worker' && !options.nativePilotWorkerWrites)
-        || (!direct && !(selected && canCoordinate(options, input)))))) {
+        || (!direct && !(selected && (canCoordinate(options, input) || canCheck(options, input))))))) {
     throw Object.assign(Error('required native launch unavailable'), { status: 409 });
   }
 }
@@ -180,6 +187,7 @@ function startup(options) {
       options[key] = value === 'true';
       continue;
     }
+    if (key === 'nativePilotSandbox' && require('./check').enabled(value)) continue;
     if (key === 'nativePilotDocuments' && typeof value === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(value)) continue;
     if (key === 'nativePilotMembers') {
       let members;
@@ -206,6 +214,8 @@ function startup(options) {
   }
   if (!options.nativePilotProject && Object.keys(options).some(key => key.startsWith('native') && options[key]))
     throw Error('Native pilot requires --nativePilotProject');
+  if (options.nativePilotSandbox && (!options.nativePilotBuilds || !options.nativePilotProviders?.length))
+    throw Error('Native sandbox requires builds and an explicit provider list');
   if (options.nativePilotMembers && !options.nativePilotPlanning)
     throw Error('Native pilot members require native planning');
   if ((options.nativePilotPlanning || options.nativePilotBuilds || options.nativePilotDocuments) && (!options.nativePilotChildren || options.nativeReadOnlyTools))

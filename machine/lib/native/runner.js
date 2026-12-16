@@ -140,14 +140,14 @@ function serve({ handle, config }) {
     config.toolFile = file;
     config.env.WHEELCHAIR_TOOL_FILE = file;
   }
-  if (reports.roles.includes(config.agentTools) || (reports.roles.includes(config.role) && require('./snapshot').assigned(config))) {
+  if (reports.roles.includes(config.agentTools) || (reports.roles.includes(config.role)
+      && (require('./snapshot').assigned(config) || require('./check').assigned(config)))) {
     config.saveReport = (turn, text) => reports.save(handle.directory, handle.launch, turn, text);
   }
   const permitted = new Set(require('./tools').available(config.agentTools).map(t => t.name));
   let adapter = factory(config);
   const controls = new AbortController();
   const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal, !!config.toolFile) : null;
-  const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context) : null;
   const fences = new Set();
   let awaitingRole = !!config.idleStart;
   let child, startup, timer, terminal, resumeOutput, manual = false, stopping = false, blocked = false;
@@ -156,6 +156,8 @@ function serve({ handle, config }) {
     blocked = !child.stdin.write(JSON.stringify(packet) + '\n');
   };
   const runtime = new Runtime(journal, adapter, send, context);
+  const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context,
+    turn => runtime.checkSignal(turn)) : null;
   const signal = sig => {
     if (!child?.pid) return;
     try { process.kill(-child.pid, sig); } catch (error) { if (error.code !== 'ESRCH') throw error; }

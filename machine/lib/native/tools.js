@@ -37,6 +37,9 @@ const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
 function available(mode, repos) {
+  if (mode === 'sandbox-verifier') return [...available('verifier'), tool('check',
+    'Run a shell command on a fresh disposable copy of the pinned commit. No network. Returns revision, exit code and up to 32 KiB of output.',
+    { command: string })];
   const entries = special.entries(mode);
   if (entries.length) {
     const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image];
@@ -153,6 +156,7 @@ function request(config, name, args, key) {
         && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
         && (typeof args[field] !== 'string' || args[field].trim()))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_check') return { route: 'check', body: args };
   if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
   if (name === 'wheelchair_publish_mockups') {
     if (!validId(args.result_id)) throw Error('invalid designer result');
@@ -290,12 +294,22 @@ function sessionInfo(session) {
   return info;
 }
 
-function create(config, journal, signal, context) {
+function create(config, journal, signal, context, checkSignal) {
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
   const calls = new Map();
   const writes = new Map();
-  async function dispatch(route, body) {
+  let checking = false;
+  async function dispatch(route, body, turn) {
+    if (route === 'check') {
+      if (checking) throw Error('verification in progress');
+      checking = true;
+      try {
+        const stop = AbortSignal.any([signal, checkSignal(turn)]);
+        return await require('./check').run(config, body.command, stop);
+      }
+      finally { checking = false; }
+    }
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
@@ -362,7 +376,7 @@ function create(config, journal, signal, context) {
       return pending.result;
     }
     journal.append('tool_reserved', { turn, key, hash });
-    const result = dispatch(route, body).then(text => {
+    const result = dispatch(route, body, turn).then(text => {
       if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
       return text;
     });
@@ -381,6 +395,7 @@ function streamProfile(config) {
     && !!config.buildBinding && !!config.documentBinding && config.sandbox === 'read-only'
     && (config.buildRepos === undefined || (Array.isArray(config.buildRepos) && config.buildRepos.length > 0
       && config.buildRepos.every(require('../multi-repo').validAlias)));
+  if (mode === 'sandbox-verifier') return require('./check').assigned(config);
   if (require('./snapshot').assigned(config)) return true;
   if (mode === 'planning-reader') return config.role === 'sub-lead' && !!config.roleFile
     && !!config.planningAttempt && /^[a-f0-9]{40}$/.test(config.planningRevision);
@@ -393,7 +408,7 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  return ['wheelchair_publish_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
+  return ['wheelchair_check', 'wheelchair_publish_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
 module.exports = { available, create, streamProfile, toolTimeout };

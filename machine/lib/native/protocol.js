@@ -17,6 +17,12 @@ class Runtime {
     this.commands = new Set();
   }
 
+  checkSignal(turn) {
+    if (!turn || this.turn !== turn || this.work !== 'active') throw Error('inactive verification turn');
+    this.checkController ||= new AbortController();
+    return this.checkController.signal;
+  }
+
   inspect() {
     return { ...this.journal.identity, process: 'running', work: this.work, turn: this.turn,
       pending: Boolean(this.inflight || this.context?.pending || this.journal.failed),
@@ -75,7 +81,10 @@ class Runtime {
       this.permissions.delete(permission);
       this.answered.add(permission);
     }
-    if (op === 'interrupt') this.work = 'cancelling';
+    if (op === 'interrupt') {
+      this.work = 'cancelling';
+      this.checkController?.abort();
+    }
     this.write(packet);
     return reserved;
   }
@@ -125,6 +134,8 @@ class Runtime {
       if (turn !== this.turn && this.work !== 'starting_turn') return;
       if (this.follow) event = { ...event, followId: this.follow.id };
       this.follow = null;
+      this.checkController?.abort();
+      this.checkController = null;
       this.turn = null;
       this.work = 'settled';
       this.commands.clear();
