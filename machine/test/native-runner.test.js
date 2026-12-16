@@ -356,3 +356,58 @@ test('App Server reviews are single-use, bound to one turn and never persist com
     assert.doesNotMatch(fs.readFileSync(path.join(directory, 'events.jsonl'), 'utf8'), /private-argument/);
   } finally { journal.close(); }
 });
+
+test('ten concurrent native sessions keep making progress while one CLI never answers', { timeout: 30000 }, async t => {
+  const { monitorEventLoopDelay } = require('node:perf_hooks');
+  const configs = Array.from({ length: 10 }, (_, index) => {
+    const { config } = prepare(index === 0 ? 'lost' : 'normal');
+    const thread = 'load-' + index;
+    return { ...config, name: 'wc-' + thread + '-lead', instance: 'instance-' + index, thread, account: 'fixture' };
+  });
+  const stateDir = makeTempSync('native-busy-');
+  const owners = new MachineService({ stateDir }).nativeOwners;
+  const loop = monitorEventLoopDelay({ resolution: 10 });
+  t.after(async () => {
+    loop.disable();
+    await Promise.all(configs.map(config => until(() => owners.stopThread(config.thread))));
+  });
+  const launches = await Promise.allSettled(configs.map(config => owners.start(config)));
+  for (const launch of launches) assert.equal(launch.status, 'fulfilled', launch.reason?.message);
+  const [hung, ...healthy] = configs;
+  const { submit } = require('../lib/native/lead');
+  const input = (config, text, id = 'same-id', turn) => submit(owners, owners.owner(config), {
+    id, text, kind: 'user', intent: turn ? 'send_now' : 'ordinary', turn_id: turn,
+    account: config.account, session_instance: config.instance, pane_generation: config.generation,
+  });
+  await owners.command(hung, { op: 'submit', id: 'same-id', text: 'unanswered' });
+  await until(() => fs.existsSync(path.join(hung.cwd, 'calls')));
+  const times = { submit: [], steer: [] };
+  loop.enable();
+  await Promise.all(healthy.map(async (config, index) => {
+    const start = performance.now();
+    const first = await input(config, index === 0 ? 'large'.repeat(40000) : 'start');
+    const accepted = performance.now();
+    assert.equal(first.disposition, 'accepted');
+    times.submit.push(accepted - start);
+    const next = await input(config, 'correction', 'correction', first.turn_id);
+    times.steer.push(performance.now() - accepted);
+    assert.equal(next.disposition, 'accepted');
+    assert.equal(next.turn_id, first.turn_id);
+    await owners.command(config, { op: 'interrupt', id: 'stop', turn: first.turn_id });
+    await until(async () => (await owners.inspect(config)).work === 'settled');
+    const events = [];
+    await owners.relay(config, row => events.push(row));
+    assert.equal(events.filter(row => row.type === 'settled').length, 1);
+    assert.doesNotMatch(JSON.stringify(events), /largelarge/);
+    assert.equal(fs.readFileSync(path.join(config.cwd, 'calls'), 'utf8'), 'turn/start\nturn/steer\n');
+  }));
+  loop.disable();
+  const summary = values => {
+    values.sort((a, b) => a - b);
+    return { medianMs: Math.round(values[4]), p95Ms: Math.round(values[8]) };
+  };
+  t.diagnostic(JSON.stringify({ submit: summary(times.submit), steer: summary(times.steer),
+    loopMaxMs: Math.round(loop.max / 1e6), serviceRssMiB: Math.round(process.memoryUsage.rss() / 1048576) }));
+  assert.equal((await owners.command(hung, { op: 'receipt', id: 'same-id' })).outcome, 'uncertain');
+  assert.equal(fs.readFileSync(path.join(hung.cwd, 'calls'), 'utf8'), 'turn/start\n');
+});
