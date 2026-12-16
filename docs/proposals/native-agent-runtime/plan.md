@@ -204,10 +204,10 @@ Use the repository's [verification instructions](../../../AGENTS.md#verification
 
 | Phase | Commit or change | Evidence and remaining limits |
 |---|---|---|
-| 1 · Baseline and stabilization | `5c7230760` | [Initial measurements](#initial-measurements) · in progress |
+| 1 · Baseline and stabilization | `5c7230760`, `87c6e8561`, `00c17b841`, `a687f7faf` | [Initial measurements](#initial-measurements) · in progress |
 | 2 · Responsive send | `3288282f3`, `19fc69119` | [Save latency](#save-latency) and browser recovery checks |
-| 3 · Runner and recovery | `6c952071e`, `19fc69119` | [Runner evidence](#runner-evidence) on Linux |
-| 4 · Codex thread | `19fc69119` | [Scratch thread](#scratch-thread) with a simulated provider. Live thread verification remains open. |
+| 3 · Runner and recovery | `6c952071e`, `19fc69119`, `249c18505` | [Runner evidence](#runner-evidence) on Linux |
+| 4 · Codex thread | `19fc69119`, `19db4adac`, `ea046824c`, `d07561600` | [Scratch thread](#scratch-thread) and [live Codex test](#live-codex-test). Partial coverage. |
 | 5 · Provider and role coverage | Pending | |
 | 6 · Cutover and removal | Pending | |
 
@@ -251,4 +251,28 @@ The [integration test](../../../viewer/test/app-native-pilot.test.js) opts one t
 
 Focused runs passed 305 machine, 593 viewer Node, 257 Chromium and Firefox, and 115 test-support checks. Subsequent overlapping checks covered the archive and temporary directory fixes, the 100 additional saves and both stop buttons. Full repository and platform runs remain open.
 
-Next, verify real permission decisions and steering during tool execution, worker launch and report, card answer, takeover and return, context handoff, account limits and the live thread sequence. Keep the pilot restricted to scratch projects while these checks and the mixed-load soak are open. Existing sessions, other roles and account login retain their terminal paths.
+### Launch latency and simultaneous sessions
+
+The machine waited for the hub to accept readiness while the hub was still waiting for the launch. The initial callback timed out at about five seconds. Ordinary launches now persist readiness in the event spool before replying and drain it asynchronously. Idle, succession and switch readiness retain their prior ordering. The [machine regression](../../../machine/test/service.test.js) holds the callback until the HTTP launch response arrives.
+
+In consecutive Linux fixture runs, isolated Codex lead setup fell from 5.82 s to 0.90 s. Missed-turn recovery case 1 fell from 6.28 s to 1.43 s. With the [mixed transport fixture](../../../viewer/test/app-native-pilot.test.js), each terminal child took about 1.6 s to start. The simulated CLI also needed to answer the hook discovery probe. Its previous eight-second timeout was a fixture limitation.
+
+The [concurrent runner test](../../../machine/test/native-runner.test.js) left one CLI silent and ran nine peers through submission, steering and interruption. One peer received a synthetic 200,000-byte input. All nine settled once and the silent CLI retained its uncertain reservation. One local run measured median/p95 acceptance of 5/35 ms for submission and 4/9 ms for steering. Maximum event-loop delay was 10 ms and service test process RSS was 79 MiB. With nine samples per operation p95 is the slowest observation. The large input tests transport capacity only. It does not establish restart context consumption, steady-state memory or throughput under sustained load.
+
+### Live Codex test
+
+Run `node test-support/smoke/native-thread-live.js --live` explicitly from the build checkout. It uses the installed CLI and spends two turns. The [smoke script](../../../test-support/smoke/native-thread-live.js) uses a disposable Git repository, temporary hub and machine, synthetic role prompt, native login status check, read-only sandbox and read-only agent tools.
+
+Codex 0.178.0 on Linux requested session history exactly once through the authenticated agent endpoint. A real shell command started, a correction was accepted on that same turn, and the command finished. Repeating the keyed HTTP send produced the original receipt. The corrected answer appeared in chat and shutdown confirmed process exit.
+
+The earlier shell-only history probe never reached the machine. Keep shell network restrictions in place. The pinned connector registers the four scoped operations through App Server dynamic tools. The runner supplies the session token and machine address. A tool call cannot choose the destination or inject executable arguments. The runner journals effect identifiers and hashes and deduplicates repeated effectful call IDs within the running launch.
+
+### Remaining phase 4 checks
+
+The mixed fixture now uses native tool calls for history, a sub-lead start and a cross-thread question. The sub-lead starts a worker through the existing CLI. The test checks one report paste to the sub-lead, delivery of the builder report to the native lead, an answered question card and archive. It also verifies that a pending command review survives machine restart and that a stale decision cannot act on another request. The one-time Allow and Decline paths use simulated requests. Actual execution outside the sandbox was never approved in the live test.
+
+An explicit provider limit on a failed turn holds later input. Resume queue releases only the matching hold. It leaves the failed input consumed, with no automatic account switch or guessed reset time. The fixtures cover both immediate and delayed failure evidence. Live quota exhaustion was not induced.
+
+The broad machine rerun passed 314 tests. The focused viewer run passed 201 Node tests. Overlapping reruns covered 18 launch and recovery cases, 19 browser cases, 35 machine tests and 57 viewer cases. These are separate runs with overlapping coverage. Full repository and platform verification remain open.
+
+Keep the pilot restricted to scratch projects. Next verify the remaining live role and permission paths, tool parity, takeover and return, large context handoff and sustained mixed load. Existing sessions, other roles and account login retain their terminal paths.
