@@ -107,6 +107,9 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
     ask(4, 'wrong', tool);
     ask(5, 'sid', { ...tool, toolCallId: 'unknown' });
     assert.deepEqual(packets.slice(-2).map(r => r.result.outcome.outcome), ['cancelled', 'cancelled']);
+    const changed = { ...args, Arguments: { text: 'changed' } };
+    ask(55, 'sid', { ...tool, args: changed, rawInput: changed });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
     ask(6, 'sid', tool);
     const { turn, permission } = events.at(-1);
     assert.equal(adapter.review(permission).command, 'Wheelchair tool wheelchair_session_history()');
@@ -174,3 +177,28 @@ test('Claude binds typed authentication failures to one failed turn and ignores 
   }
   assert.doesNotMatch(JSON.stringify(events), /authentication_failed/);
 });
+
+for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi', '1.10.0'], ['claude', '2.1.348']]) {
+  test(cli + ' scratch profiles bind the selected role to scoped tools without enabling writes or special roles', () => {
+    const adapter = connectors.machine(cli);
+    const { select } = require('../lib/native/selection');
+    const options = { nativePilotProject: '/scratch', nativePilotProviders: [cli], nativePilotChildren: true };
+    const service = { options, sessions: { parent: { thread_id: 't', transport: 'native' } } };
+    const config = { cli, versionString, sandbox: 'read-only', cwd: '/fixture', roleFile: '/prompt', toolFile: '/private/tools.json',
+      ...(cli === 'pi' && { model: 'model', sessionDir: '/fixture' }) };
+    for (const role of ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier']) {
+      const input = { cli, role, thread_id: 't', project_dir: '/scratch', started_by: role === 'lead' ? undefined : 'parent' };
+      const profile = select(service, input, adapter, {}, {});
+      assert.equal(profile, role);
+      assert.ok(adapter.native({ ...config, role, agentTools: profile }));
+      assert.throws(() => adapter.native({ ...config, role, agentTools: profile, sandbox: 'workspace-write' }));
+      for (const change of [{ project_dir: '/elsewhere' }, { multi_repo: {} }, { assistant: true }]) {
+        assert.equal(select(service, { ...input, ...change }, adapter, {}, {}), null);
+      }
+      if (role !== 'lead') assert.equal(select(service, { ...input, thread_id: 'other' }, adapter, {}, {}), null);
+      for (const guard of ['guarded', 'recovery', 'planning']) assert.equal(select(service, input, adapter, {}, { [guard]: true }), null);
+    }
+    assert.throws(() => adapter.native({ ...config, role: 'worker', agentTools: 'lead' }));
+    assert.throws(() => adapter.native({ ...config, role: 'lead', agentTools: 'assistant' }));
+  });
+}

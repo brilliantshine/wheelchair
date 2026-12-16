@@ -72,7 +72,7 @@ function launch(root, config) {
   if (fs.existsSync(directory)) throw Object.assign(Error('launch already exists'), { code: 'EEXIST' });
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
   const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
-  const handle = { launch, role: config.role, restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli, directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
+  const handle = { launch, restartProject: config.restartProject, role: config.role, restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli, directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {
     fs.writeFileSync(path.join(staging, 'owner.json'), JSON.stringify(handle), { mode: 0o600, flag: 'wx', flush: true });
     // Atomic publication. A competing owner always has a nonempty directory.
@@ -117,7 +117,7 @@ function serve({ handle, config }) {
   const toolKey = crypto.randomBytes(32).toString('hex');
   let calls = 0;
   const reports = require('./report');
-  if ((['messaging', 'read'].includes(config.agentTools) || reports.roles.includes(config.agentTools)) && !factory.pilotLead) {
+  if (require('./tools').streamProfile(config) && !factory.pilotLead) {
     const file = path.join(path.dirname(handle.socket), 'tools.json');
     fs.writeFileSync(file, JSON.stringify({ launch: handle.launch, socket: handle.socket,
       mode: config.agentTools, key: toolKey }), { mode: 0o600, flag: 'wx' });
@@ -174,7 +174,7 @@ function serve({ handle, config }) {
                 && !(runtime.work === 'blocked' && !runtime.permissions.size))) throw Error('tool unavailable');
           const turn = runtime.turn || runtime.inflight;
           calls++;
-          socket.setTimeout(15000);
+          socket.setTimeout(require('./tools').toolTimeout(name));
           agentTool(turn, id, name, args).then(value => socket.end(JSON.stringify({ value }) + '\n'),
             () => socket.end('{"error":"tool unavailable"}\n')).finally(() => { calls--; });
           return;

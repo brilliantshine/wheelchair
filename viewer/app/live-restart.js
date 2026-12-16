@@ -257,7 +257,7 @@ async function checkSourceLeadCell(hub, pool, thread) {
   if (!result.ok) throw appError(409, `${result.reason}; the lead remains running`);
 }
 
-async function checkMachineCompatibility(hub, machineName) {
+async function checkMachineCompatibility(hub, machineName, nativeProtocol) {
   let status;
   try {
     status = await hub.call(machineName, '/v1/status', 'GET');
@@ -266,6 +266,9 @@ async function checkMachineCompatibility(hub, machineName) {
   }
   if (!status || status.live_restart !== 1) {
     throw appError(409, 'machine service does not support live restart; update it first');
+  }
+  if (nativeProtocol != null && (nativeProtocol !== 1 || status.native_restart_protocol !== nativeProtocol)) {
+    throw appError(409, 'Native lead restart requires a compatible machine with the pilot enabled');
   }
   if (await outOfDate(hub, status)) {
     throw appError(409, 'machine service out of date');
@@ -456,6 +459,7 @@ function matchesExpectedReplacement(id, op, session) {
   if (session.status === 'stopped' || session.retired === true) return false;
   const placement = op.placement;
   if (!placement) return false;
+  if (op.native_protocol && (session.transport !== 'native' || session.native_runtime?.version !== op.native_protocol)) return false;
   if (session.cli !== placement.cli) return false;
   if (session.account !== placement.account) return false;
   if ((session.model || null) !== (placement.model || null)) return false;
@@ -912,7 +916,7 @@ async function replayPooledReplacement(hub, id, attemptId, machineName, replacem
       await holdReplacementWait(hub, id, attemptId, replacementName, placement.selection?.wait || placement.wait);
       return latestOutcome(await hub.threadSnapshot(id).catch(() => null));
     }
-    await checkMachineCompatibility(hub, machine);
+    await checkMachineCompatibility(hub, machine, op.native_protocol);
     await settingsStore.projectAdmission(hub, thread.machine, thread.project);
     require('./handoff.js').refuseFrozen(hub, thread);
   } catch { return latestOutcome(await hub.threadSnapshot(id).catch(() => null)); }
@@ -1171,7 +1175,7 @@ async function stopStep(hub, thread, op) {
       refusal = await checkPermanentEligibility(hub, thread, op);
       if (!refusal) {
         await settingsStore.projectAdmission(hub, machine, project);
-        await checkMachineCompatibility(hub, machine);
+        await checkMachineCompatibility(hub, machine, op.native_protocol);
       }
     } catch (error) { refusal = error.message; }
   }
@@ -1446,7 +1450,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     }
 
     try {
-      await checkMachineCompatibility(hub, thread.machine);
+      await checkMachineCompatibility(hub, thread.machine, op.native_protocol);
     } catch (error) {
       failUnlaunchedReplacement(thread, op, error.message);
       await hub.save(thread);
@@ -1501,7 +1505,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       }
       try {
         await settingsStore.projectAdmission(hub, thread.machine, thread.project);
-        await checkMachineCompatibility(hub, thread.machine);
+        await checkMachineCompatibility(hub, thread.machine, op.native_protocol);
       } catch (error) {
         dispatch = { refused: true, error: error.message };
         return;
@@ -1579,6 +1583,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
                 brief: '',
               },
             );
+            if (nextOp.native_protocol) startBody.required_native_protocol = nextOp.native_protocol;
             if (startBody.quota_pool) nextOp.launch_body = startBody;
             nextOp.launch_permissions = {
               permission_mode: startBody.permission_mode,
@@ -1863,7 +1868,12 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     if (!thread.worktree) {
       throw appError(409, 'lead has no checkout yet');
     }
-    const status = await checkMachineCompatibility(hub, thread.machine);
+    const nativeProtocol = currentLead.transport === 'native' ? (currentLead.native_runtime?.version ?? 0) : null;
+    const status = await checkMachineCompatibility(hub, thread.machine, nativeProtocol);
+    if (nativeProtocol && (!currentLead.session_instance || !Array.isArray(status.native_restart_sessions)
+        || !status.native_restart_sessions.some(s => s.name === currentLead.name && s.instance === currentLead.session_instance))) {
+      throw appError(409, 'This native launch is outside the machine restart pilot');
+    }
     if (!hasLaunchEvidence(currentLead)) {
       const liveEvidence = await findMachineLiveLead(hub, thread.machine, id, currentLead.name, status);
       if (!liveEvidence) {
@@ -1891,6 +1901,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
       ...(quotaPool ? { quota_pool: quotaPool } : {}),
       attempt_id: attemptId,
       expected_lead: targetLead,
+      ...(nativeProtocol && { native_protocol: nativeProtocol }),
       state: 'pending',
       phase: 'stop_intent',
       stop_dispatched: false,

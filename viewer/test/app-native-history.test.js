@@ -17,9 +17,11 @@ async function until(read) {
   throw Error('Timed out waiting for native input');
 }
 
-for (const messaging of [false, true]) test((messaging ? 'messaging' : 'read-only') + ' Claude lead receives role and tool profile, accepts a correction and settles once', { timeout: 40000 }, async t => {
+for (const profile of ['read-only', 'messaging', 'lead']) test(profile + ' profile Claude lead receives role and tool profile, accepts a correction and settles once', { timeout: 40000 }, async t => {
+  const messaging = profile !== 'read-only';
+  const full = profile === 'lead';
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    Object.assign(instance.options, { nativePilotProject: project, ...(messaging ? { nativeMessagingProvider: 'claude' } : { nativeReadOnlyTools: true, nativeHistoryProvider: 'claude' }) });
+    Object.assign(instance.options, { nativePilotProject: project, ...(full ? { nativePilotProviders: ['claude'], nativePilotChildren: true } : messaging ? { nativeMessagingProvider: 'claude' } : { nativeReadOnlyTools: true, nativeHistoryProvider: 'claude' }) });
     await fs.writeFile(path.join(root, 'bin', 'claude'), `#!${process.execPath}
 const fs = require('node:fs');
 const argv = process.argv;
@@ -30,12 +32,19 @@ if (!argv.includes('--strict-mcp-config') || value('--tools') !== '' || !fs.stat
 const session_id = value('--session-id');
 const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const tool = require(entry.args[0]).connect(entry.args[1]);
-if (process.env.WHEELCHAIR_SESSION_TOKEN || tool.tools.some(t => t.name === 'wheelchair_message') !== ${messaging}) process.exit(2);
+const reporter = tool.tools.length === 2 && tool.tools.every(t => t.name.endsWith('_context'));
+if (process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(2);
+if (!reporter && tool.tools.some(t => t.name === 'wheelchair_message') !== ${messaging}) process.exit(2);
+if (tool.tools.some(t => t.name === 'wheelchair_session_start') !== (${full} && !reporter)) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
 let n = 0;
 require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
   const row = JSON.parse(line);
   if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
+  if (reporter) {
+    send(row);
+    return setTimeout(() => send({ type: 'result', subtype: 'success', result: 'MCP research complete' }), 500);
+  }
   n++;
   fs.appendFileSync(${JSON.stringify(path.join(root, 'inputs'))}, row.uuid + '\\n');
   if (n === 2) await tool.execute('wheelchair_session_history', {});
@@ -44,6 +53,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     const message = { to, text: 'synthetic MCP question', asks: true };
     const dispatch = () => tool.execute('wheelchair_message', message, 'retry');
     await Promise.all([dispatch(), dispatch()]);
+  }
+  if (row.message.content.startsWith('launch research')) {
+    const args = { role: 'researcher', title: 'Fixture', attempt: 'mcp-research', brief: 'Synthetic fixture' };
+    await tool.execute('wheelchair_session_start', args, 'research');
+  }
+  if (row.message.content.includes('MCP research complete')) {
+    fs.appendFileSync(${JSON.stringify(path.join(root, 'reports'))}, 'received');
   }
   send(row);
   if (n !== 2) send({ type: 'result', subtype: 'success', result: 'done' });
@@ -86,5 +102,17 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     assert.equal((await cards()).length, 1);
     const saved = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
     assert.equal(saved.events.filter(e => e.type === 'tool_confirmed').length, 1);
+  }
+  if (full) {
+    assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
+      body: { provider_orders: { researcher: ['claude'] } } })).status, 200);
+    const start = await api(ctx, route + '/messages', { method: 'POST', body: { text: 'launch research', client_id: 'research' } });
+    assert.equal(start.status, 202);
+    await until(() => fs.readFile(path.join(ctx.root, 'reports'), 'utf8').catch(() => ''));
+    await until(async () => (await current()).turn_ended);
+    const child = Object.values(instance.sessions).find(s => s.role === 'researcher');
+    assert.equal(child.transport, 'native');
+    assert.equal(child.started_by, lead.name);
+    assert.equal(await fs.readFile(path.join(ctx.root, 'reports'), 'utf8'), 'received');
   }
 });

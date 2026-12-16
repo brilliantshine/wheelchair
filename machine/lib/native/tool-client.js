@@ -4,13 +4,13 @@
 // client from a local extension. Only a scoped tool key crosses this boundary.
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { available } = require('./tools');
+const { available, toolTimeout } = require('./tools');
 function connect(file) {
   const handle = JSON.parse(fs.readFileSync(file, 'utf8'));
   const tools = available(handle.mode);
   async function execute(name, args, id = randomUUID()) {
     if (!tools.some(t => t.name === name)) throw Error('unavailable');
-    const result = await require('./runner').call(handle, { op: 'agent', id, name, args }, 15000);
+    const result = await require('./runner').call(handle, { op: 'agent', id, name, args }, toolTimeout(name));
     return { content: [{ type: 'text', text: result }] };
   }
   return { tools, execute };

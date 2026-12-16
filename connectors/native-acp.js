@@ -8,12 +8,14 @@ module.exports = function acp(config, cli, versionString) {
   const approvals = new Map();
   const calls = new Map();
   const tools = run.tools;
+  const fingerprint = tool => require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([tool?.args, tool?.rawInput])).digest('hex');
   function scopedTool(tool) {
     if (cli === 'kimi') return tools.find(name => tool?.title === 'mcp__wheelchair__' + name);
     const args = tool?.args;
     if (tool?.name !== 'call_mcp_tool' || !args || args.ServerName !== 'wheelchair'
         || !tools.includes(args.ToolName) || JSON.stringify(args) !== JSON.stringify(tool.rawInput)
-        || (args.ToolName.startsWith('wheelchair_session_') && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
+        || (['wheelchair_session_list', 'wheelchair_session_history'].includes(args.ToolName) && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
     return args.ToolName;
   }
   let next = 0, request, sid, active, cancellation, text = '';
@@ -59,7 +61,7 @@ module.exports = function acp(config, cli, versionString) {
           const option = Array.isArray(params?.options) && params.options.find(o => o.kind === 'allow_once');
           if (method === 'session/request_permission' && run.server && run.turn && params.sessionId === sid
               && name && option?.optionId && calls.get(tool.toolCallId)?.name === name
-              && !calls.get(tool.toolCallId).asked && approvals.size < 8) {
+              && calls.get(tool.toolCallId).input === fingerprint(tool) && !calls.get(tool.toolCallId).asked && approvals.size < 8) {
             const permission = require('node:crypto').randomUUID();
             const entry = calls.get(tool.toolCallId);
             Object.assign(entry, { id, optionId: option.optionId, asked: true });
@@ -74,7 +76,7 @@ module.exports = function acp(config, cli, versionString) {
         if (method !== 'session/update' || !active || params.sessionId !== sid) return;
         const update = params.update;
         if (update.sessionUpdate === 'tool_call' && update.toolCallId && !calls.has(update.toolCallId) && calls.size < 128) {
-          calls.set(update.toolCallId, { name: scopedTool(update) });
+          calls.set(update.toolCallId, { name: scopedTool(update), input: fingerprint(update) });
         }
         if (update.sessionUpdate === 'tool_call_update') {
           const entry = calls.get(update.toolCallId);

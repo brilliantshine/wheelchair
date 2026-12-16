@@ -2401,25 +2401,14 @@ class MachineService {
     checkCancelledOrRetired();
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
     if (recovery) await this.verifierReplacement().prepare(recovery);
-    const pilotChild = this.options?.nativePilotChildren && !planning.isPlanning(input)
-      && ['sub-lead', 'worker', 'mapper', 'designer', ...require('./lib/native/report').roles].includes(input.role)
-      && this.sessions[input.started_by]?.transport === 'native'
-      && this.sessions[input.started_by].thread_id === input.thread_id;
-    const pilotHistory = this.options?.nativeReadOnlyTools && this.options?.nativeHistoryProvider === input.cli
-      && (input.role === 'lead' || (pilotChild && require('./lib/native/report').roles.includes(input.role))) && adapter.native;
-    const pilotMessaging = !this.options?.nativeReadOnlyTools && this.options?.nativeMessagingProvider === input.cli
-      && input.role === 'lead' && adapter.native;
-    const pilotProject = this.options?.nativePilotProject && input.project_dir === this.options?.nativePilotProject;
-    const special = input.assistant || input.project_lead || input.project_lead_helper;
-    const pilotSpecial = special && this.options?.nativePilotSpecial === true && !this.options?.nativeReadOnlyTools
-      && adapter.native?.pilotLead && (input.assistant || pilotProject)
-      && (input.project_lead_helper ? pilotChild && input.role === 'researcher' : input.role === 'lead');
-    const pilotRestart = restartAttempt && !special && adapter.native?.pilotLead && pilotProject
-      && input.role === 'lead' && !this.options?.nativeReadOnlyTools;
-    if ((pilotSpecial || (!special && pilotProject && (adapter.native?.pilotLead || pilotHistory || pilotMessaging)
-        && ((input.role === 'lead' && !input.worktree) || pilotChild || pilotRestart)))
-        && !input.multi_repo && !guarded && !recovery && (!restartAttempt || pilotRestart)) {
-      return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt);
+    const profile = require('./lib/native/selection').select(this, input, adapter, session, {
+      guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
+    });
+    if (input.required_native_protocol !== undefined && (input.required_native_protocol !== 1 || !profile)) {
+      throw Object.assign(new Error('required native launch unavailable'), { status: 409 });
+    }
+    if (profile) {
+      return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt, profile);
     }
     const launch = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
     windowsTools = launch.windowsTools;
@@ -7256,7 +7245,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, ...(this.options?.nativePilotProject ? { native_runtime_protocol: 1 } : {}), comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;

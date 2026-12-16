@@ -792,7 +792,7 @@ for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
     const session = { name: identity.name, cli, account: 'test', thread_id: 'example', token: 'fixture',
       worktree: root, session_instance: identity.instance, pane_generation: identity.generation };
     const input = { role: 'lead', brief: 'private assignment' };
-    const start = role => require('../lib/native/lead').start(service, session, input, adapter, '/unreadable', role);
+    const start = role => require('../lib/native/lead').start(service, session, input, adapter, '/unreadable', role, 'read');
     await assert.rejects(start(''), /missing native role/);
     assert.equal(service.nativeOwners.reserved(session.name), false);
     await fs.promises.writeFile(executable, `#!${process.execPath}

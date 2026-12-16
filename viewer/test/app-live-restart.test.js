@@ -3373,3 +3373,16 @@ test('latestOutcome carries a gated pending request waiting_reason and nothing p
   assert.equal(Object.hasOwn(liveRestart.latestOutcome({ _gated_restart: { request: { ...request, state: 'failed' } } }), 'waiting_reason'), false);
   assert.equal(Object.hasOwn(liveRestart.latestOutcome({ _gated_restart: { request: { ...request, waiting_reason: '' } } }), 'waiting_reason'), false);
 });
+
+test('a native lead stays live when its machine lacks the required restart protocol', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  const lead = thread.sessions[0];
+  Object.assign(lead, { transport: 'native', native_runtime: { version: 1 } });
+  await hub.save(thread);
+  const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: lead.name, attempt_id: 'no-runtime' });
+  assert.equal(response.status, 409);
+  assert.match(response.body.error, /compatible machine/);
+  assert.equal(machine.calls.some(call => call.body?.action === 'stop'), false);
+  assert.equal((await hub.thread(thread.id)).sessions[0].live, true);
+});
