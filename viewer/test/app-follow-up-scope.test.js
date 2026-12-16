@@ -184,13 +184,27 @@ test('4 a repeat copies the exact fields and identity with its own decision, and
   refused(await f.offer({ option: 'yes', repeat: foreign.body.id }), /earlier question card in this thread/);
   // A pre-upgrade prose offer, a plain question and an addition have no verifiable proposal.
   const prose = await f.offer(open()); ok(prose);
-  await f.edit(s => { delete s.follow_through.find(item => item.offers?.[prose.body.id]).offers[prose.body.id].scope; });
-  refused(await f.offer({ option: 'yes', repeat: prose.body.id }), /verifiable follow-up scope/);
+  // Exercise the same admission function with a real delivered receipt.
+  // Keep simulated legacy damage local so concurrent hub saves cannot erase it.
+  const damagedRepeat = async (source, damage, reason) => {
+    const receipt = await f.record();
+    const snapshot = structuredClone(await f.read());
+    damage(snapshot);
+    const lead = snapshot.sessions.find(item => item.name === f.lead);
+    await assert.rejects(consent.prepareConsentCard(f.hub, snapshot, lead,
+      offerCard(receipt, { option: 'yes', repeat: source })), error => error.status === 422 && reason.test(error.message));
+  };
+  await damagedRepeat(prose.body.id, s => {
+    delete s.follow_through.find(item => item.offers?.[prose.body.id]).offers[prose.body.id].scope;
+  }, /verifiable follow-up scope/);
   const plain = await f.post({ kind: 'question', fits: 'x', question: 'Plain?', options: OPTIONS, leaning: 'yes', why: 'x' }); ok(plain);
   refused(await f.offer({ option: 'yes', repeat: plain.body.id }), /verifiable follow-up scope/);
   // Durable evidence that makes prior creation ambiguous blocks the actionable repeat, with the reason.
-  await f.edit(s => { s.follow_through.find(item => item.offers?.[first.body.id]).workflow = undefined; s.follow_through.push({ id: 'ambiguous', kind: 'card', card_id: first.body.id, state: 'confirmed', lead: f.lead, waits: [], workflow: { action: 'follow-up', start: { cards: 0, prs: [] } } }); });
-  refused(await f.offer({ option: 'yes', repeat: first.body.id }), /repeat blocked: .*without recording its result/);
+  await damagedRepeat(first.body.id, s => {
+    s.follow_through.find(item => item.offers?.[first.body.id]).workflow = undefined;
+    s.follow_through.push({ id: 'ambiguous', kind: 'card', card_id: first.body.id, state: 'confirmed',
+      lead: f.lead, waits: [], workflow: { action: 'follow-up', start: { cards: 0, prs: [] } } });
+  }, /repeat blocked: .*without recording its result/);
   assert.equal((await f.read()).cards.filter(item => item.kind === 'question' && item.follow_up_scope?.reuse).length, 1);
 }));
 
