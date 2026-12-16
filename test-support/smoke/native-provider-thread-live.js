@@ -1,7 +1,7 @@
 'use strict';
 
 // Synthetic turns on one installed CLI, including a second launch for --multi-restart. Only scoped handoff and
-// optional loopback messaging, special thread listing, a workspace file card, pinned draft or disposable
+// a private disposition, optional loopback messaging, special thread listing, a workspace file card, pinned draft or disposable
 // document tools may be approved. Never answer a trust, account, or shell prompt.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -9,6 +9,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
+const disposition = process.argv[4] === '--disposition';
 const multi = process.argv[4] === '--multi-restart';
 const special = ['--assistant', '--project-lead'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
 const messaging = process.argv[4] === '--message';
@@ -18,8 +19,8 @@ const author = ['mapper', 'designer'].includes(reader);
 const target = 'docs/plans/example/' + (reader === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html');
 const resultTool = reader === 'mapper' ? 'wheelchair_result' : 'wheelchair_mockups';
 const drafting = process.argv[4] === '--draft' || !!reader;
-assert.equal(process.argv.length, multi || special || messaging || documents || drafting ? 5 : 4);
-assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || (special && cli === 'codex')), 'Use --live with agy, kimi, pi or a Codex special role');
+assert.equal(process.argv.length, disposition || multi || special || messaging || documents || drafting ? 5 : 4);
+assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || ((special || disposition || multi) && cli === 'codex')), 'Use --live with agy, kimi, pi or Codex (special, restart or disposition)');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
 const { api, thread } = require('../../viewer/test/helpers/app');
@@ -204,7 +205,9 @@ async function smoke() {
   }
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
-  connector.native.roleInput = () => multi
+  connector.native.roleInput = () => disposition
+    ? '[wc:role] Synthetic test. First reply READY only. On the next user message use wheelchair_disposition exactly once with the supplied id and proof, then send the requested text. No other tools.'
+    : multi
     ? '[wc:role] Synthetic local restart. Reply READY only. When asked for a marker, return the marker alone. No commands or tools.'
     : special
     ? '[wc:role] Synthetic local test. Reply READY on initialization. After initialization use only the requested tools once each.'
@@ -249,13 +252,18 @@ async function smoke() {
         : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint], ['RECORD_REPORT', special || reader ? '1' : '0']];
     } else if (multi) Object.assign(instance.options, { nativeRequired: true, nativePilotChildren: true,
       nativePilotProviders: [cli], nativePilotPlanning: true, nativePilotDocuments: 'example' });
+    else if (disposition) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true, nativePilotProviders: [cli] });
     else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
       nativePilotProviders: [cli], nativePilotDocuments: 'example' });
     else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
     if (!codex) await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home });
+    else if (!special) {
+      const env = instance.launchEnv.bind(instance);
+      instance.launchEnv = (...args) => [...env(...args), ['CODEX_HOME', codexHome]];
+    }
     // Pi also loads the role file as a system prompt. Keep both inputs
     // synthetic so the normal lead workflow doesn't conflict with this probe.
-    if (multi || special || (documents && cli === 'pi')) {
+    if (disposition || multi || special || (documents && cli === 'pi')) {
       const launch = instance.startNamed.bind(instance);
       instance.startNamed = (input, ...args) => {
         if (input.cli === cli) input.role_prompt = connector.native.roleInput();
@@ -340,6 +348,43 @@ async function smoke() {
       }
       return ended().length && (await chat()).thread.sessions[0].turn_ended;
     });
+    if (disposition) {
+      assert.equal(ended()[0].status, 'completed');
+      const reply = 'The test marker is ' + marker + '.';
+      const sent = await request(route + '/messages', { client_id: randomUUID(), ...(cli === 'pi' && { intent: 'next' }),
+        text: 'Call wheelchair_disposition using the private id and proof below, outcome answered, reply exactly "' + reply
+          + '". Then send only this sentence in chat: ' + reply });
+      assert.equal(sent.status, 202);
+      const read = async () => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.body.id + '.json'), 'utf8'));
+      await until(async () => {
+        const review = (await api(ctx, route + '/native-review')).body.review;
+        if (review && !reviewed.has(review.key)) {
+          assert.equal(review.kind, 'tool');
+          assert.equal(review.command, 'Wheelchair tool wheelchair_disposition()');
+          assert.equal(review.cwd, owner.cwd || lead.worktree);
+          assert.ok(reviewed.size < 7);
+          const answer = await request(route + '/native-review', { key: review.key, decision: 'allow' });
+          assert.ok(answer.status >= 200 && answer.status < 300);
+          reviewed.add(review.key);
+        }
+        assert.ok(ended().length <= 2, 'unexpected recovery turn');
+        const record = (await read()).follow_through?.at(-1);
+        return ended().length === 2 && record?.state === 'settled' && record.outcome === 'answered';
+      });
+      const state = await chat();
+      assert.equal(state.items.filter(item => item.type === 'assistant' && item.text?.trim() === reply).length, 1);
+      const record = (await read()).follow_through.at(-1);
+      assert.ok(record.proof && !JSON.stringify(state).includes(record.proof));
+      assert.ok(!JSON.stringify(evidence()).includes(record.proof));
+      await until(async () => {
+        const res = await request(route + '/archive', {});
+        if (res.status === 409 && /settling/.test(res.body.error)) return false;
+        assert.equal(res.status, 200);
+        return !res.body.pending;
+      });
+      console.log(cli, 'private receipt settled with one public reply and no recovery turn');
+      return;
+    }
     if (multi) {
       const first = service.sessions[lead.name];
       assert.equal(Object.keys(first.repos).length, 2);

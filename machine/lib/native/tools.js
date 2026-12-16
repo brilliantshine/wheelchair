@@ -6,9 +6,9 @@ const { digest, validId } = require('./journal');
 const special = require('./special');
 const string = { type: 'string' };
 const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
-function tool(name, description, properties) {
+function tool(name, description, properties, required = Object.keys(properties)) {
   return { name: 'wheelchair_' + name, description, inputSchema: {
-    type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
+    type: 'object', properties, required, additionalProperties: false,
   } };
 }
 const specs = [
@@ -126,6 +126,11 @@ function available(mode, repos) {
       { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
         paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
   if (mode === 'lead') return [file, image,
+    tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and then send it verbatim in chat. For waiting, name a card or agent.',
+      { id: string, proof: string, outcome: { ...string, enum: ['answered', 'done', 'waiting', 'working', 'stopped'] },
+        reply: string, card: string, agent: string, head: string,
+        action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } },
+      ['id', 'proof', 'outcome']),
     tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID.',
       { result_id: string, caption: string }),
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
@@ -156,8 +161,8 @@ function request(config, name, args, key) {
   const { agentTools: mode, buildRepos: repos } = config;
   const schema = available(mode, repos).find(spec => spec.name === name)?.inputSchema;
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
-      || Object.keys(args).length !== schema.required.length
-      || !schema.required.every(field => Object.hasOwn(args, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
+      || !schema.required.every(field => Object.hasOwn(args, field))
+      || !Object.keys(args).every(field => Object.hasOwn(schema.properties, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
         && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
         && (typeof args[field] !== 'string' || args[field].trim() || (name === 'wheelchair_edit' && field === 'content')))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
@@ -249,7 +254,9 @@ function request(config, name, args, key) {
     if (args.tasks.some(task => !task || typeof task !== 'object')) throw Error('invalid task');
     args = { ...args, total: args.tasks.length, done: args.tasks.filter(task => task.status === 'done').length };
   }
-  const cards = { wheelchair_approval: 'approval', wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
+  if (name === 'wheelchair_disposition' && !require('../../../viewer/app/card').validate('disposition', args, 'lead').ok)
+    throw Error('invalid disposition');
+  const cards = { wheelchair_disposition: 'disposition', wheelchair_approval: 'approval', wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
   if (Object.hasOwn(cards, name)) {
     if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
     if (name === 'wheelchair_message' && (!validId(args.to) || !args.to.startsWith('wc-') || args.to.startsWith('wc-login-'))) throw Error('invalid recipient');
@@ -342,6 +349,10 @@ function create(config, journal, signal, context, checkSignal) {
     if (refused) {
       if (value?.refused !== true) throw Error('unconfirmed tool request');
       return JSON.stringify({ ok: false, status: 'refused', reason: 'The hub refused this launch. Check the role, model and session details before starting a new attempt.' });
+    }
+    if (route === 'cards' && body.kind === 'disposition') {
+      if (value.ok !== true || value.spooled) throw Error('unconfirmed disposition');
+      return JSON.stringify({ ok: true });
     }
     if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
     if (route === 'git' && body.operation === 'worker-edit') {

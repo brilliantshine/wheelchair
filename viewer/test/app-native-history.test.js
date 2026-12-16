@@ -54,6 +54,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     const dispatch = () => tool.execute('wheelchair_message', message, 'retry');
     await Promise.all([dispatch(), dispatch()]);
   }
+  if (row.message.content.startsWith('stop this request')) {
+    const lines = row.message.content.split('\\n');
+    const value = key => lines.find(line => line.startsWith(key + ': ')).slice(key.length + 2);
+    await tool.execute('wheelchair_disposition', { id: value('id'), proof: value('proof'), outcome: 'stopped' }, 'stop-request');
+  }
   if (row.message.content.startsWith('launch research')) {
     const args = { role: 'researcher', title: 'Fixture', attempt: 'mcp-research', brief: 'Synthetic fixture' };
     await tool.execute('wheelchair_session_start', args, 'research');
@@ -111,6 +116,17 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   if (full) {
     assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
       body: { provider_orders: { researcher: ['claude'] } } })).status, 200);
+    const stop = await api(ctx, route + '/messages', { method: 'POST', body: { text: 'stop this request', client_id: 'stop' } });
+    assert.equal(stop.status, 202);
+    const record = await until(async () => {
+      const thread = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
+      return thread.follow_through.find(r => r.outcome === 'stopped');
+    });
+    assert.equal(record.state, 'settled');
+    await until(async () => (await current()).turn_ended);
+    assert.ok(record.proof && !JSON.stringify((await api(ctx, route + '/chat')).body).includes(record.proof));
+    const history = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+    assert.ok(!JSON.stringify(history.events).includes(record.proof));
     const start = await api(ctx, route + '/messages', { method: 'POST', body: { text: 'launch research', client_id: 'research' } });
     assert.equal(start.status, 202);
     await until(() => fs.readFile(path.join(ctx.root, 'reports'), 'utf8').catch(() => ''));

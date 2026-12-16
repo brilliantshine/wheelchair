@@ -491,6 +491,8 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
     calls.push({ url, body: JSON.parse(options.body) });
     assert.equal(options.headers['x-wheelchair-session-token'], 'synthetic-token');
     assert.equal(options.redirect, 'error');
+    if (calls.at(-1).body.kind === 'disposition')
+      return Response.json({ ok: true, spooled: calls.at(-1).body.id === 'queued' });
     if (calls.at(-1).body.text === 'lost response') throw Error('offline');
     return Response.json({ id: 'posted', sessions: [{ name: 'helper', token: 'private', waiting_reason: 'obsolete' }, { name: 'builder', ...wait }],
       session: { name: 'builder', ...wait, token: 'private', pending_start: { brief: 'private' } } });
@@ -539,6 +541,19 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   assert.equal(await ask(question), await ask(question));
   assert.equal(calls.length, before + 1);
   assert.equal(calls.at(-1).body.kind, 'question');
+  const record = { id: 'request', proof: 'private-proof', outcome: 'answered', reply: 'private answer' };
+  const dispose = (args, call = 'receipt') => run('turn', call, 'wheelchair_disposition', args);
+  for (const change of [{ proof: '' }, { proof: undefined }, { session: 'other' }, { reply: undefined },
+    { outcome: 'waiting' }, { outcome: 'waiting', agent: 'child', card: 'card' }, { action: 'other' }])
+    await assert.rejects(dispose({ ...record, ...change }), /invalid/);
+  const prior = calls.length;
+  assert.deepEqual(JSON.parse(await dispose(record)), { ok: true });
+  await dispose(record);
+  assert.equal(calls.length, prior + 1);
+  assert.equal(calls.at(-1).body.proof, record.proof);
+  await assert.rejects(dispose({ ...record, id: 'queued' }, 'other'));
+  for (const role of ['assistant', 'project-lead', 'worker', 'sub-lead', 'build-lead', 'read', 'messaging', 'planning'])
+    assert.ok(!require('../lib/native/tools').available(role).some(t => t.name === 'wheelchair_disposition'));
   for (const role of ['worker', 'messaging', 'sub-lead', 'reviewer', 'assistant']) {
     assert.ok(!require('../lib/native/tools').available(role).some(t => t.name === 'wheelchair_question'));
   }
