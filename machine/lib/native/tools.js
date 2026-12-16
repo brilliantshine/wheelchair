@@ -11,6 +11,8 @@ function tool(name, description, properties) {
   } };
 }
 const specs = [
+  tool('read_context', 'Read a page of the current private handoff. Start at page zero.',
+    { id: string, page: { type: 'integer', minimum: 0 } }),
   tool('ack_context', 'Confirm access to the current private handoff file.', { id: string, marker: string }),
   tool('session_history', 'Read recent Wheelchair history for this thread.', {}),
   tool('session_list', 'List sessions in this Wheelchair thread.', {}),
@@ -28,7 +30,7 @@ function available(mode) {
   if (mode === 'lead') return specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name));
   if (mode === 'sub-lead') return specs.filter(tool => tool.name !== 'wheelchair_session_start');
   if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start'));
-  if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
+  if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
 }
 
@@ -94,6 +96,7 @@ function create(config, journal, signal, context) {
   return async (turn, callId, name, args) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
     if (!available(config.agentTools).some(spec => spec.name === name)) throw Error('tool unavailable');
+    if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
     const { route, body } = request(name, args, key);

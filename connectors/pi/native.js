@@ -9,7 +9,7 @@ module.exports = function native(config) {
   return {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: [config.executable || 'pi', '--mode', 'rpc', '--provider', config.provider, '--model', config.model,
-      '--thinking', config.effort || 'off', ...(run.server ? ['--tools', 'wheelchair_session_history,wheelchair_session_list'] : ['--no-tools']),
+      '--thinking', config.effort || 'off', ...(run.server ? ['--tools', 'wheelchair_session_history,wheelchair_session_list,wheelchair_read_context,wheelchair_ack_context'] : ['--no-tools']),
       '--no-extensions', '--no-skills', ...(config.sessionDir ? ['--session-dir', config.sessionDir] : []),
       ...(config.roleFile ? ['--append-system-prompt', config.roleFile] : []),
       '--session-id', run.conversation, ...(run.server ? ['-e', require.resolve('./native-extension.mjs')] : [])],

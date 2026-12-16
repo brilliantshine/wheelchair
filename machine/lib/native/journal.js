@@ -28,6 +28,9 @@ class Journal {
 
   append(type, details = {}) {
     if (this.failed) throw Error('journal unavailable');
+    if (this.pending.length >= 4096 && !['fault', 'stopped', 'exit_unconfirmed'].includes(type)) {
+      throw Error('journal backpressure');
+    }
     const event = { ...details, ...this.identity, type, seq: this.seq + 1, at: new Date().toISOString() };
     try {
       fs.writeFileSync(this.fd, JSON.stringify(event) + '\n');

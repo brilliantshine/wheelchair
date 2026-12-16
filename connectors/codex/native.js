@@ -11,7 +11,7 @@ module.exports = function native(config) {
   const seen = new Set();
   let next = 0, thread, active, inFlight = 0;
   const tools = config.agentTools
-    ? require('../../machine/lib/native/tools').available(config.agentTools).map(spec => ({ ...spec, type: 'function' })) : [];
+    ? require('../../machine/lib/native/tools').available(config.agentTools).filter(t => t.name !== 'wheelchair_read_context').map(spec => ({ ...spec, type: 'function' })) : [];
   let resumeAttempts = 0;
   function openThread() {
     return rpc(conversation ? 'thread/resume' : 'thread/start', {

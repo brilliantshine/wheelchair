@@ -12,22 +12,36 @@ const connectors = require('../../../connectors');
 
 const MAX = 1024 * 1024;
 
-function lines(stream, onLine, fail) {
-  let partial = Buffer.alloc(0);
+function lines(stream, onLine, fail, full = () => false) {
+  let partial = Buffer.alloc(0), held = null;
   stream.on('error', fail);
-  stream.on('data', chunk => {
+  function consume(chunk) {
     try {
       const buffer = partial.length ? Buffer.concat([partial, chunk]) : chunk;
       let start = 0, end;
+      partial = Buffer.alloc(0);
       while ((end = buffer.indexOf(10, start)) !== -1) {
         if (end - start > MAX) throw Error('oversized line');
+        if (full()) {
+          stream.pause();
+          held = buffer.subarray(start);
+          return;
+        }
         onLine(JSON.parse(buffer.toString('utf8', start, end)));
         start = end + 1;
       }
       partial = buffer.subarray(start);
       if (partial.length > MAX) throw Error('oversized line');
     } catch (error) { stream.destroy(); fail(error); }
-  });
+  }
+  stream.on('data', consume);
+  return () => {
+    if (!held || full() || stream.destroyed) return;
+    const next = held;
+    held = null;
+    consume(next);
+    if (!held && !stream.destroyed) stream.resume();
+  };
 }
 
 function call(handle, command, timeout = 5000) {
@@ -99,9 +113,9 @@ function serve({ handle, config }) {
   }
   let adapter = factory(config);
   const controls = new AbortController();
-  const context = config.agentTools && factory.pilotLead ? new (require('./context').Context)(handle.directory, journal) : null;
+  const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal, !!config.toolFile) : null;
   const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context) : null;
-  let child, startup, timer, terminal, manual = false, stopping = false, blocked = false;
+  let child, startup, timer, terminal, resumeOutput, manual = false, stopping = false, blocked = false;
   const send = packet => {
     if (blocked || stopping) throw Error('CLI unavailable');
     blocked = !child.stdin.write(JSON.stringify(packet) + '\n');
@@ -117,6 +131,7 @@ function serve({ handle, config }) {
     controls.abort();
     if (!child) return finish(true, null, null);
     child.stdin?.destroy();
+    if (child.stdout?.isPaused()) child.stdout.destroy();
     signal('SIGTERM');
     timer = setTimeout(() => signal('SIGKILL'), 3000);
   }
@@ -135,8 +150,9 @@ function serve({ handle, config }) {
         if (digest(request.launch) !== digest(handle.launch)) throw Error('stale launch');
         if (request.key === toolKey && config.toolFile && !stopping && agentTool) {
           const { op, name, args, id } = request.command;
-          if (op !== 'agent' || !['wheelchair_session_list', 'wheelchair_session_history'].includes(name)
-              || calls >= 4 || !['active', 'starting_turn'].includes(runtime.work)) throw Error('tool unavailable');
+          if (op !== 'agent' || !['wheelchair_session_list', 'wheelchair_session_history', 'wheelchair_read_context', 'wheelchair_ack_context'].includes(name)
+              || calls >= 4 || (!['active', 'starting_turn'].includes(runtime.work)
+                && !(runtime.work === 'blocked' && !runtime.permissions.size))) throw Error('tool unavailable');
           const turn = runtime.turn || runtime.inflight;
           calls++;
           socket.setTimeout(15000);
@@ -175,6 +191,7 @@ function serve({ handle, config }) {
               && !['inspect', 'receipt', 'turn', 'replay', 'ack', 'review'].includes(cmd.op)) throw Error('manual control');
           if (stopping || blocked && !['inspect', 'receipt', 'turn', 'replay', 'ack'].includes(cmd.op)) throw Error('CLI unavailable');
           value = runtime.command(cmd);
+          if (cmd.op === 'ack' && journal.pending.length <= 2048) setImmediate(resumeOutput);
         }
         socket.end(JSON.stringify({ value }) + '\n');
       } catch (error) {
@@ -244,10 +261,10 @@ function serve({ handle, config }) {
     child.stdin.on('error', fail);
     child.on('error', fail);
     child.once('close', closed);
-    lines(child.stdout, frame => {
+    resumeOutput = lines(child.stdout, frame => {
       const result = adapter.receive(frame, send, event => runtime.observe(event), agentTool);
       if (result?.then) result.catch(fail);
-    }, fail);
+    }, fail, () => journal.pending.length >= 3072);
     child.once('spawn', () => {
       try {
         journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });

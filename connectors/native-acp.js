@@ -7,13 +7,13 @@ module.exports = function acp(config, cli, versionString) {
   if (config.effort) throw Error('ACP effort not verified');
   const approvals = new Map();
   const calls = new Map();
-  const reads = ['wheelchair_session_list', 'wheelchair_session_history'];
+  const reads = ['wheelchair_session_list', 'wheelchair_session_history', 'wheelchair_read_context', 'wheelchair_ack_context'];
   function readTool(tool) {
     if (cli === 'kimi') return reads.find(name => tool?.title === 'mcp__wheelchair__' + name);
     const args = tool?.args;
     if (tool?.name !== 'call_mcp_tool' || !args || args.ServerName !== 'wheelchair'
         || !reads.includes(args.ToolName) || JSON.stringify(args) !== JSON.stringify(tool.rawInput)
-        || !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments))) return;
+        || (args.ToolName.startsWith('wheelchair_session_') && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
     return args.ToolName;
   }
   let next = 0, request, sid, active, cancellation, text = '';

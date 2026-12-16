@@ -55,7 +55,8 @@ async function exercise(cli) {
   const owners = new MachineService({ stateDir: path.join(cwd, 'state') }).nativeOwners;
   let marker = crypto.randomBytes(6).toString('hex');
   const takeover = cli === 'codex' && process.env.WHEELCHAIR_TEST_TAKEOVER === '1';
-  const tools = takeover || process.env.WHEELCHAIR_TEST_TOOLS === '1';
+  const handoff = process.env.WHEELCHAIR_TEST_HANDOFF === '1';
+  const tools = handoff || takeover || process.env.WHEELCHAIR_TEST_TOOLS === '1';
   let conversation, server, history = 0;
   if (tools) {
     env.WHEELCHAIR_SESSION_TOKEN = crypto.randomUUID();
@@ -72,9 +73,10 @@ async function exercise(cli) {
     env.WHEELCHAIR_MACHINE_ORIGIN = 'http://127.0.0.1:' + server.address().port;
     server.unref();
   }
-  const prompt = tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
+  const prompt = handoff ? 'Synthetic test. The project code is ' + marker + '.\n' + ' '.repeat(200000) +
+    '\nAfter confirming this handoff, respond only with the project code from the first page.' : tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
   const active = process.env.WHEELCHAIR_TEST_CONTROLS === '1';
-  for (const generation of active ? [1] : [1, 2]) {
+  for (const generation of active || handoff ? [1] : [1, 2]) {
     const config = { version: 1, instance: crypto.randomUUID(), thread: 'example', generation,
       name: 'wc-' + cli + '-' + generation, cwd, env, cli, versionString: versions[cli], sandbox: 'read-only',
       conversation, ...(tools && generation === 1 && { agentTools: 'read' }), ...({
@@ -90,13 +92,14 @@ async function exercise(cli) {
         await controls(owners, config, marker);
         continue;
       }
-      for (const id of generation === 1 ? ['first', 'repeat'] : ['recall']) {
+      for (const id of handoff ? ['first'] : generation === 1 ? ['first', 'repeat'] : ['recall']) {
         if (takeover && id === 'repeat') {
           await require('./native-takeover')(owners.owner(config), marker);
           console.log('Verified native UI takeover and return');
         }
         const start = Date.now();
         const input = { op: 'submit', id, text: id === 'recall' ? 'Repeat your last reply verbatim, marker only. No tools.' : tools && id === 'repeat' ? 'The previous marker has expired. ' + prompt : prompt };
+        if (handoff) input.context = true;
         await owners.command(config, input);
         await owners.command(config, input);
         const events = [];
@@ -104,20 +107,25 @@ async function exercise(cli) {
           await owners.relay(config, row => events.push(row));
           const review = await owners.command(config, { op: 'review' });
           if (review.review) {
-            assert.equal(review.review.command, 'Wheelchair tool wheelchair_session_history()');
+            if (handoff) assert.match(review.review.command, /^Wheelchair tool wheelchair_(read|ack)_context\(\)$/);
+            else assert.equal(review.review.command, 'Wheelchair tool wheelchair_session_history()');
             assert.equal(review.review.cwd, cwd);
             await owners.command(config, { op: 'answer', permission: review.review.permission, turn: review.turn,
               decision: 'allow', id: 'approval-' + review.review.permission });
           }
-          if (events.some(e => ['stopped', 'fault'].includes(e.type)) || Date.now() - start > 60000) throw Error('provider unavailable');
+          if (events.some(e => ['stopped', 'fault'].includes(e.type)) || Date.now() - start > (handoff ? 120000 : 60000)) throw Error('provider unavailable');
           await delay(50);
         }
+        if (handoff) console.log(cli, 'pages', events.filter(e => e.type === 'handoff_page').map(e => e.page));
         const accepted = events.filter(e => e.type === 'receipt' && e.submit === id && e.outcome === 'accepted');
         assert.equal(accepted.length, 1);
         assert.equal(events.find(e => e.type === 'settled').turn, accepted[0].turn);
         assert.equal(events.find(e => e.type === 'settled').status, 'completed');
         assert.ok(events.some(e => e.type === 'message' && e.digest === hash(marker)), 'marker mismatch');
-        if (tools && generation === 1) assert.equal(history, id === 'first' ? 1 : 2, 'missing history call');
+        if (handoff) {
+          assert.ok(events.some(e => e.type === 'handoff_confirmed' && e.turn === accepted[0].turn));
+          assert.ok(!fs.readdirSync(owners.owner(config).directory).some(f => f.endsWith('.handoff')));
+        } else if (tools && generation === 1) assert.equal(history, id === 'first' ? 1 : 2, 'missing history call');
         console.log(cli, id, 'accepted', Date.parse(accepted[0].at) - start, 'settled', Date.now() - start);
       }
     } finally {

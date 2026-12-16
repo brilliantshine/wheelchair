@@ -587,3 +587,71 @@ test('only sub-leads can start workers and child result tools cannot change repo
   await assert.rejects(worker('t', 'i', 'wheelchair_worker_start', {}), /unavailable/);
   assert.equal(journal.seq, 0);
 });
+
+test('paged handoffs reject other attempts, skip no Unicode characters and detect modification', () => {
+  const { Context } = require('../lib/native/context');
+  const root = makeTempSync('native-pages-');
+  const journal = new Journal(root, identity);
+  try {
+    const context = new Context(root, journal, true);
+    const text = 'x'.repeat(32767) + '🌍' + 'y'.repeat(168000);
+    const header = context.prepare({ text, context: true });
+    const { id, marker, file } = context.pending;
+    assert.ok(header.text.includes('wheelchair_read_context'));
+    assert.ok(!header.text.includes(file));
+    assert.throws(() => context.read('t', { id, page: 0 }));
+    context.observe({ type: 'started', turn: 't' });
+    assert.throws(() => context.read('t', { id: 'other', page: 0 }));
+    assert.throws(() => context.read('other', { id, page: 0 }));
+    for (const page of [-1, 1000, 0.5, '0']) assert.throws(() => context.read('t', { id, page }));
+    let combined = '';
+    for (let page = 0; page < 8; page++) {
+      const part = JSON.parse(context.read('t', { id, page }));
+      assert.ok(part.text.isWellFormed());
+      combined += part.text;
+      if (part.final) break;
+    }
+    assert.equal(combined, fs.readFileSync(file, 'utf8'));
+    assert.ok(combined.startsWith(text) && combined.trim().endsWith(marker));
+    fs.appendFileSync(file, 'tampered');
+    assert.throws(() => context.read('t', { id, page: 0 }), /changed/);
+  } finally { journal.close(); }
+});
+
+test('native parser pauses inside one chunk, keeps the unread suffix and enforces byte limits', async () => {
+  const { PassThrough } = require('node:stream');
+  const { lines } = require('../lib/native/runner');
+  const stream = new PassThrough();
+  const events = [];
+  let capacity = 1, failed = false;
+  const drain = lines(stream, event => events.push(event), () => { failed = true; }, () => events.length >= capacity);
+  stream.write('1\n2\n3\n"par');
+  assert.deepEqual(events, [1]);
+  stream.write('tial"\n');
+  assert.ok(stream.isPaused());
+  capacity++;
+  drain();
+  assert.deepEqual(events, [1, 2]);
+  capacity = 8;
+  drain();
+  await until(() => events.length === 4);
+  assert.deepEqual(events, [1, 2, 3, 'partial']);
+  stream.write(JSON.stringify('x'.repeat(1048574)) + '\n');
+  assert.equal(events[4].length, 1048574);
+  assert.equal(failed, false);
+  stream.write(JSON.stringify('x'.repeat(1048575)) + '\n');
+  assert.equal(failed, true);
+  assert.equal(events.length, 5);
+});
+
+test('journal backpressure preserves reserved space for failure and exit evidence', () => {
+  const root = makeTempSync('native-pressure-');
+  const journal = new Journal(root, identity);
+  journal.pending.length = 4095;
+  journal.append('message');
+  assert.throws(() => journal.append('message'), /backpressure/);
+  journal.append('fault');
+  journal.append('stopped');
+  journal.close();
+  assert.equal(recover(root, identity).process, 'stopped');
+});

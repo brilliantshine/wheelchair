@@ -11,7 +11,7 @@ module.exports = function native(config) {
     argv: ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
       '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
       ...(run.server ? ['--mcp-config', JSON.stringify({ mcpServers: { wheelchair: run.server } }),
-        '--allowedTools', 'mcp__wheelchair__wheelchair_session_history,mcp__wheelchair__wheelchair_session_list'] : []),
+        '--allowedTools', 'mcp__wheelchair__wheelchair_session_history,mcp__wheelchair__wheelchair_session_list,mcp__wheelchair__wheelchair_read_context,mcp__wheelchair__wheelchair_ack_context'] : []),
       ...(config.roleFile ? ['--append-system-prompt-file', config.roleFile] : []),
       ...(config.effort ? ['--effort', config.effort] : []),
       ...(config.model ? ['--model', config.model] : []), config.conversation ? '--resume' : '--session-id', run.conversation],
@@ -40,6 +40,7 @@ module.exports = function native(config) {
         send({ type: 'control_response', response: { subtype: 'error', request_id: event.request_id, error: 'Unsupported request' } });
       }
       if (event.session_id !== run.conversation) return;
+      if (type === 'stream_event' && pending.size && event.event?.type === 'message_start') run.begin(emit);
       if (type === 'user' && pending.has(event.uuid)) {
         run.begin(emit);
         run.receipt(emit, pending.get(event.uuid));
