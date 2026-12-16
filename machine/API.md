@@ -410,6 +410,10 @@ Hub-authenticated `/v1/sessions/:name/message-start/v1/` routes expose `GET capa
 
 Responses identify the exact instance and chain. Status can report `absent`, `watching`, `started`, `unstarted`, `blocked`, `unavailable`, `unverified`, `stopped`, or `retired`, with durable verdicts where present. Transport receipt of a verdict does not acknowledge the watch; explicit ACK retires its identities, which remain fenced from legacy submit. Status without a scan is read-only and remains available for a known stopped instance. Submissions require the current instance and exact pane generation; a successor cannot receive keys for an old watch.
 
+### Native file and image cards
+
+`wheelchair_file` and `wheelchair_image` take an absolute path and a title. Ordinary lead, assistant and project lead profiles can post both kinds. Sub-leads can post images. The machine assigns upload paths and checks the opened descriptor against the agent workspace and credential exclusions. Project follow-update restrictions apply before copying. Approved builders may also share images registered to their own launch or authorized reporters. Replacement grants and source instances are part of the runner binding. A changed file at the same registered path fails the identity check.
+
 ### Native role admission
 
 For an ordinary native launch with initial input, `POST /v1/sessions` joins an in-flight request for the same launch. The session list reports `starting` until the runner confirms the role turn. A `503` with `code: "native_role_pending"` leaves the original attempt open. Keep its name, token, account and request. Use the existing authenticated start receipt where available. A retry with the original request checks that same launch. Never resubmit the role as a user message.

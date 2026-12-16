@@ -72,6 +72,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       message('stale', 'final_answer', 'wrong report');
       return end();
     }
+    if (builder && fs.existsSync(marker('capture-test'))) {
+      const image = fs.readFileSync(marker('capture-test'), 'utf8');
+      return image ? call('image', { path: image, title: 'Prior capture' }) : end();
+    }
     if (builder && params.input[0].text.includes('Verified pinned fixture')) fs.appendFileSync(marker('verified'), '1');
     if (builder && recovering && params.input[0].text.includes('wheelchair_build_progress'))
       return call('verification_open', { attempt: 'missing-report', pass: 1, slots: 1 });
@@ -83,6 +87,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     }
     if (!draft) {
       const text = params.input[0].text;
+      if (text.startsWith('post-file-fixture')) return call('file', { path: path.join(process.cwd(), 'README'), title: 'Readme' });
       if (text.startsWith('plan-fixture ')) return invoke('start', { attempt: 'native-draft',
         input_commit: text.slice(13, 53), title: 'Draft', brief: 'Draft it.' });
       const notice = text.match(/planning result ([0-9a-f-]{36})/);

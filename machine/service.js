@@ -1089,7 +1089,8 @@ class MachineService {
     try {
       return await openUploadSource({ sourcePath, stateDir: this.stateDir, image, maxBytes: UPLOAD_LIMIT,
         sessionRoots: roots, captureRecords: this.uploadCaptureSources(agent),
-        ...(agent.project_lead ? { allowedRoots: [agent.worktree] } : {}),
+        ...(agent.project_lead || agent.transport === 'native' ? { allowedRoots: [agent.worktree] } : {}),
+        allowCapturedImage: agent.transport === 'native' && agent.role === 'sub-lead' && !!agent.comparison_build,
         credentialPaths: credentials });
     } catch (error) {
       if (agent.project_lead) throw Object.assign(new Error('a project lead can only send files from its own folder'), { status: 403 });

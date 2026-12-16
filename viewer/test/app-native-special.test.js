@@ -45,6 +45,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   send(row);
   const text = row.message.content;
   if (mode === 'ordinary') log('got ' + text.split('\\n')[0]);
+  else if (text.startsWith('file-fixture')) {
+    const share = () => tool.execute('wheelchair_file', { path: process.cwd() + '/example.txt', title: 'Example' }, 'one-file');
+    await Promise.all([share(), share()]);
+  }
   else if (text.startsWith('list-fixture')) return log('listed ' + await call('threads', {}));
   else if (text.startsWith('correction')) log('steered correction');
   else if (text.startsWith('relay-fixture')) {
@@ -110,6 +114,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       send({ method: 'item/completed', params: { threadId, turnId: turn.id,
         item: { id: 'answer', type: 'agentMessage', phase: 'final_answer', text: 'Research fixture complete' } } });
       end();
+    } else if (text.startsWith('file-fixture')) {
+      send({ id: 'file', method: 'item/tool/call', params: { threadId, turnId: turn.id,
+        callId: 'one-file', tool: 'wheelchair_file', arguments: { path: process.cwd() + '/example.txt', title: 'Example' } } });
     } else if (text.startsWith('helper-fixture')) {
       send({ id: 'helper', method: 'item/tool/call', params: {
         threadId, turnId: turn.id, callId: 'helper', tool: 'wheelchair_session_start',
@@ -150,7 +157,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     log(result.success ? 'sent' : 'rejected');
     if (++replies === 2) end();
   }
-  if (!method && ['consult', 'consult-reply', 'follow', 'fenced', 'helper'].includes(id)) {
+  if (!method && ['consult', 'consult-reply', 'follow', 'fenced', 'helper', 'file'].includes(id)) {
     log(id + ' ' + (result.success ? result.contentItems[0].text : 'rejected'));
     end();
   }
@@ -200,6 +207,16 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     assert.ok(names.includes('wheelchair_' + mode + '_threads'));
     assert.ok(!names.includes('wheelchair_' + (mode === 'assistant' ? 'project_lead' : 'assistant') + '_threads'));
     await until(async () => { const s = await lead(); return s.turn_ended && !s.queue.length; }, mode + ' initialized');
+    assert.ok(names.includes('wheelchair_file') && names.includes('wheelchair_image'));
+    const current = instance.sessions[session.name];
+    await fs.writeFile(path.join(current.worktree, 'example.txt'), mode);
+    await send('file-fixture');
+    const files = async () => (await api(ctx, route + '/chat')).body.thread.cards.filter(c => c.kind === 'file');
+    await until(async () => (await files()).length && (await lead()).turn_ended, mode + ' file card');
+    const cards = await files();
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0].title, 'Example');
+    assert.equal(await fs.readFile(path.join(instance.stateDir, 'uploads', made.body.thread, cards[0].file), 'utf8'), mode);
     await send('list-fixture');
     await until(async () => (await log()).includes('listed ') || (await log()).includes('failed'), mode + ' list call');
     assert.ok((await log()).includes(ordinary.id), mode + ' thread visibility');

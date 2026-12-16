@@ -27,13 +27,18 @@ const specs = [
     { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
 ];
 
+const image = tool('image', 'Post an image card from this workspace or an authorized registered capture. Supply its absolute path and title.',
+  { path: string, title: string });
+const file = tool('file', 'Post a file card from this workspace. Supply its absolute path and title.',
+  { path: string, title: string });
+
 const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
 function available(mode, repos) {
   const entries = special.entries(mode);
   if (entries.length) {
-    const allowed = specs.filter(t => t.name.endsWith('_context'));
+    const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image];
     if (mode === 'project-lead') {
       allowed.push(specs.find(t => t.name === 'wheelchair_session_list'));
       allowed.push(tool('session_start', 'Start a read-only researcher.',
@@ -82,7 +87,7 @@ function available(mode, repos) {
     tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
       { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
         paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
-  if (mode === 'lead') return [
+  if (mode === 'lead') return [file, image,
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('question', 'Ask the user a question with two to four options. Set leaning to the preferred option ID.', {
       fits: string, question: string, leaning: string, why: string,
@@ -92,7 +97,7 @@ function available(mode, repos) {
       } },
     }),
   ];
-  if (mode === 'sub-lead') return specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name));
+  if (mode === 'sub-lead') return [image, ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
   if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history');
   if (require('./report').roles.includes(mode)) return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name));
   if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message')];
@@ -113,6 +118,11 @@ function request(mode, name, args, key, repos) {
       typeof file !== 'string' || !file || file.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(file)
       || file.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw Error('invalid commit paths');
     return { route: 'git', body: { operation: 'commit', ...(repos ? { repo: args.repo } : {}), paths: args.paths, message: args.message, args: [] } };
+  }
+  if (name === 'wheelchair_image' || name === 'wheelchair_file') {
+    if (!require('node:path').isAbsolute(args.path) || args.path.includes('\0')) throw Error('invalid card path');
+    // Upload identity and the copied path are assigned by the machine.
+    return { route: 'cards', body: { kind: name === 'wheelchair_image' ? 'image' : 'file', ...args } };
   }
   const scoped = special.request(mode, name, args, key);
   if (scoped) return scoped;

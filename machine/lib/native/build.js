@@ -11,6 +11,8 @@ function binding(session) {
     session.attempt_id, session.dispatch_attempt_id, session.started_by, session.started_by_instance,
     session.comparison_build, session.comparison_report,
     ...(session.multi_repo ? [session.multi_repo, session.repos, session.primary_worktree] : []),
+    ...(session.comparison_capture_grant || session.comparison_capture_sources
+      ? [session.comparison_capture_grant, session.comparison_capture_sources] : []),
     ...(session.recovery_replaces ? [session.recovery_replaces] : [])]);
 }
 

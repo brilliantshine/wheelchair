@@ -52,8 +52,10 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   } else if (parent?.multi_repo) return null;
   if (guarded) {
     if (!direct || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
-        || input.comparison_capture_grant || planning || !input.comparison_build
+        || planning || !input.comparison_build
         || !session.started_by_instance || session.started_by_instance !== parent.session_instance) return null;
+    if (input.comparison_capture_grant && (role !== 'sub-lead' || !session.comparison_capture_sources?.length
+        || !require('node:util').isDeepStrictEqual(input.comparison_capture_grant, session.comparison_capture_grant))) return null;
     if (role === 'verifier' && session.created_worktree && session.worktree !== parent.worktree
         && parent.role === 'sub-lead' && parent.comparison_launch === 'started'
         && input.comparison_build.mode === 'comparison' && input.comparison_report?.revision

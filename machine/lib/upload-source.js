@@ -19,7 +19,7 @@ async function canonical(p) {
 
 // All arguments besides sourcePath must come from authenticated machine state, never the request.
 // The caller owns the returned handle and must close it after copying.
-async function openUploadSource({ sourcePath, stateDir, sessionRoots = [], captureRecords = [], allowedRoots, allowedPaths = [], image = false, maxBytes = 25 * 1024 * 1024, homeDir = os.homedir(), environment = process.env, credentialPaths = [] }) {
+async function openUploadSource({ sourcePath, stateDir, sessionRoots = [], captureRecords = [], allowCapturedImage = false, allowedRoots, allowedPaths = [], image = false, maxBytes = 25 * 1024 * 1024, homeDir = os.homedir(), environment = process.env, credentialPaths = [] }) {
   let handle;
   try {
     if (typeof sourcePath !== 'string' || !path.isAbsolute(sourcePath) || !Number.isSafeInteger(maxBytes) || maxBytes < 0) throw refused();
@@ -55,7 +55,8 @@ async function openUploadSource({ sourcePath, stateDir, sessionRoots = [], captu
     const exactCapture = matchesCapture(captureRecords, realPath, stat);
     if (!exactCapture && captureRecords.some(record => record.path === realPath)) throw refused();
     if (within(state, realPath) && !exactCapture && !await matchesRoot(sessionRoots)) throw refused();
-    if (allowedRoots !== undefined && !await matchesRoot(allowedRoots) && !await matchesPath(allowedPaths)) throw refused();
+    if (allowedRoots !== undefined && !(allowCapturedImage && image && exactCapture)
+        && !await matchesRoot(allowedRoots) && !await matchesPath(allowedPaths)) throw refused();
     return { handle, stat, realPath };
   } catch {
     if (handle) await handle.close().catch(() => {});

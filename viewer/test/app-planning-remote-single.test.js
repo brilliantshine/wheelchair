@@ -498,3 +498,68 @@ test('a native multi-repository lead restarts in both original checkouts and tak
   await waitLead(f.lead);
   assert.equal(turns(), before + 1);
 });
+
+test('a native lead shares a workspace file and its replacement builder inherits only a registered image', { timeout: 45000 }, async t => {
+  const f = await fixture(t, true);
+  const { instance, state, root } = f.context;
+  const route = '/threads/' + f.id;
+  const waitCard = async kind => {
+    const until = Date.now() + 12000;
+    while (Date.now() < until) {
+      const saved = JSON.parse(await fs.readFile(path.join(state, 'threads', f.id + '.json'), 'utf8'));
+      const cards = saved.cards.filter(c => c.kind === kind);
+      if (cards.length) {
+        assert.equal(cards.length, 1);
+        return fs.readFile(path.join(instance.stateDir, 'uploads', f.id, cards[0].file));
+      }
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    assert.fail('missing ' + kind + ' card');
+  };
+  assert.equal((await api(f.context, route + '/messages', { method: 'POST',
+    body: { text: 'post-file-fixture', client_id: 'workspace-file' } })).status, 202);
+  assert.equal(String(await waitCard('file')), 'test\n');
+  const marker = path.join(root, 'bin', 'capture-test');
+  await fs.writeFile(marker, '');
+  instance.options.nativePilotBuilds = true;
+  await f.save('approved');
+  assert.equal((await f.press(await f.approval())).status, 202);
+  const session = body => machinePost(f.context, '/machine/session', { calling_session: f.lead, ...body });
+  const builder = async attempt_id => {
+    const reply = await session({ action: 'start', role: 'sub-lead', attempt_id, title: 'Build', brief: 'Check capture.' });
+    assert.equal(reply.status, 200, JSON.stringify(reply.body).slice(0, 200));
+    assert.equal(reply.body.session.comparison_capture_grant, undefined);
+    const target = instance.sessions[reply.body.session.name];
+    assert.equal(target.transport, 'native');
+    return target;
+  };
+  const old = await builder('old-builder');
+  const capture = path.join(instance.stateDir, 'screens', 'prior.png');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=', 'base64');
+  await fs.mkdir(path.dirname(capture), { recursive: true });
+  await fs.writeFile(capture, png);
+  require('../../machine/lib/upload-scope').registerCapture(instance.stateDir, old, capture);
+  const deadline = Date.now() + 8000;
+  while (true) {
+    const stopped = await session({ action: 'stop', name: old.name });
+    assert.equal(stopped.status, 200, JSON.stringify(stopped.body).slice(0, 200));
+    if (!stopped.body.pending) break;
+    assert.ok(Date.now() < deadline, 'builder exit pending');
+    await new Promise(resolve => setTimeout(resolve, 80));
+  }
+  await fs.writeFile(marker, capture);
+  const next = await builder('new-builder');
+  assert.deepEqual(next.comparison_capture_sources, [{ name: old.name, session_instance: old.session_instance }]);
+  assert.deepEqual(await waitCard('image'), png);
+  const altered = structuredClone(next);
+  altered.comparison_capture_sources[0].session_instance = 'wrong';
+  assert.equal(instance.nativeOwners.matches(instance.nativeOwners.owners.get(next.name), altered), false);
+  const outside = path.join(root, 'outside.png');
+  await fs.writeFile(outside, png);
+  await fs.symlink(outside, path.join(next.worktree, 'linked.png'));
+  for (const file of [outside, path.join(next.worktree, 'linked.png')])
+    await assert.rejects(instance.openCardSource(next, file, true), /source refused/);
+  await fs.rename(capture, capture + '.saved');
+  await fs.writeFile(capture, png);
+  await assert.rejects(instance.openCardSource(next, capture, true), /source refused/);
+});
