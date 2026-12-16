@@ -23,6 +23,15 @@ async function setup() {
   return { service, session, file, calls, events, setPane: p => { pane = p; } };
 }
 async function until(fn) { const end = Date.now() + 3000; while (!fn() && Date.now() < end) await sleep(10); assert.ok(fn(), 'deadline reached'); }
+test('a stale compact request cannot touch a terminal for a native session', async () => {
+  const e = await setup();
+  e.session.transport = 'native';
+  e.service.liveTmux = e.service.pane = () => assert.fail('unexpected terminal inspection');
+  await assert.rejects(e.service.compact(e.session.name), { status: 409, message: /terminal compaction/ });
+  assert.equal(e.session.compacting, undefined);
+  assert.deepEqual(e.calls, []);
+});
+
 test('adapter context and compaction state', async () => {
   const e = await setup(), row = x => JSON.stringify(x) + '\n';
   fs.writeFileSync(e.file, row({type:'PLANNER_RESPONSE',input_tokens:100,cache_read_tokens:25}) + 'bad\n');

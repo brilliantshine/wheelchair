@@ -4004,7 +4004,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       && !target.limited_until && !target.recovery) followThrough.wake(hub, thread);
   }
   let compact = false;
-  if ((!lateIdleEnd || hasContextTokens) && !effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !succession.blocksDelivery(thread, target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+  // runtimeCompact requires a terminal prompt. A native turn cannot
+  // release that hold through a pane-based compact-ended event.
+  if (target.transport !== 'native' && (!lateIdleEnd || hasContextTokens) && !effectiveStaleTurnEnd
+      && turnEnded && target.live && target.ready && target.turn_ended && !held(target)
+      && !succession.blocksDelivery(thread, target) && !target.finished
+      && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
     const settings = await settingsStore.load(hub);
     const limit = settings.compaction_limits?.[target.provider] ?? null;
     if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {

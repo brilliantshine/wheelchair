@@ -1321,6 +1321,7 @@ test('a replacement survives loss of the machine between runner spawn and sessio
 test('drain inventory distinguishes pane exit, outstanding legacy receipts and offline machines', async () => {
   const { inventory } = require('../native-inventory');
   const root = makeTempSync('native-registry-');
+  fs.mkdirSync(path.join(root, 'threads'));
   const write = (file, body) => fs.writeFileSync(path.join(root, file + '.json'), JSON.stringify(body));
   const hub = { host: 'localhost', port: 8000 };
   const remote = { address: 'private-host', port: 8001, secret_file: 'private-token' };
@@ -1342,6 +1343,33 @@ test('drain inventory distinguishes pane exit, outstanding legacy receipts and o
     write('machines', list);
     assert.equal((await inventory(root, [], true)).inventoryBlocked, list.length !== 1 || list[0] !== hub);
   }
+  const old = { name: 'private-old', role: 'lead', live: true, init_gate: { state: 'recovering' } };
+  const file = 'threads/123456789abc';
+  const deferred = [{ payload: { type: 'turn-ended', text: 'private-body' } }];
+  write(file, { sessions: [old] });
+  const stale = await inventory(root, [], true);
+  assert.equal(stale.localDrainBlocked, false);
+  assert.equal(stale.deliveryBlocked, false);
+  assert.equal(stale.inventoryBlocked, true);
+  assert.equal(stale.hub.legacyLive, 1);
+  assert.equal(stale.hub.gatedLeads, 1);
+  old.live = false;
+  write(file, { sessions: [{ ...old, active_completion_hold: { turn_id: 'private-turn' } }] });
+  const held = await inventory(root, [], true);
+  assert.equal(held.hub.receiptHolds, 1);
+  assert.equal(held.inventoryBlocked, true);
+  write(file, { sessions: [old], _deferred_completions: deferred });
+  const delayed = await inventory(root, [], true);
+  assert.equal(delayed.hub.deferred, 1);
+  assert.equal(delayed.inventoryBlocked, true);
+  write(file, { archived: true, sessions: [old], _deferred_completions: deferred });
+  write('threads/abcdef123456', { sessions: [{ ...old, live: true, transport: 'native' }] });
+  const historical = await inventory(root, [], true);
+  assert.equal(historical.hub.archivedDeferred, 1);
+  assert.equal(historical.inventoryBlocked, false);
+  assert.doesNotMatch(JSON.stringify([stale, held, delayed, historical]), /private-/);
+  write(file, { sessions: null });
+  await assert.rejects(inventory(root, [], true), /Invalid hub thread/);
 });
 
 test('rollback preserves mixed ownership and does not dispatch a previously accepted ID twice', async t => {

@@ -3933,6 +3933,7 @@ class MachineService {
   }
   async compact(name) {
     const session = this.managed(name), adapter = adapters[session.cli];
+    if (session.transport === 'native') throw Object.assign(new Error('terminal compaction unavailable for native sessions'), { status: 409 });
     const generation = session.pane_generation || 1, instance = session.session_instance ?? null, takeover = JSON.stringify(session.typing_takeover ?? null);
     const check = () => {
       this.typing.assertUnattended(session);

@@ -107,6 +107,34 @@ function audit(sessions, stops) {
   return counts;
 }
 
+// A machine acknowledgment can mean the hub has durably deferred an
+// event. Process exit and an empty spool alone cannot clear that work.
+function hubWork(stateDir) {
+  const input = require('../viewer/app/lead-input');
+  const dir = path.join(stateDir, 'threads');
+  const result = { legacyLive: 0, gatedLeads: 0, receiptHolds: 0, deferred: 0, archivedDeferred: 0 };
+  for (const file of fs.readdirSync(dir)) {
+    if (!file.endsWith('.json')) continue;
+    const thread = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+    if (!Array.isArray(thread?.sessions) || !Array.isArray(thread._deferred_completions ?? []))
+      throw Error('Invalid hub thread inventory');
+    const deferred = thread._deferred_completions?.length || 0;
+    // Archived histories are retained for readers. Hub startup deliberately
+    // skips them. Still report any live legacy owner regardless of archive.
+    if (thread.archived) result.archivedDeferred += deferred;
+    else result.deferred += deferred;
+    for (const session of thread.sessions) {
+      if (session.transport === 'native' || session.name?.startsWith('wc-login-')) continue;
+      if (session.live) result.legacyLive++;
+      if (thread.archived || session.role !== 'lead') continue;
+      if (session.live && session.init_gate && session.init_gate.state !== 'open') result.gatedLeads++;
+      if (input.hasUnresolvedSessionReceipt(thread, session) || input.hasUnsettledCompletionHold(thread, session))
+        result.receiptHolds++;
+    }
+  }
+  return result;
+}
+
 function registry(stateDir) {
   const local = JSON.parse(fs.readFileSync(path.join(stateDir, 'machine.json'), 'utf8'));
   const entries = Object.values(JSON.parse(fs.readFileSync(path.join(stateDir, 'machines.json'), 'utf8')));
@@ -161,6 +189,7 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
   const stops = evidence ? [] : null;
   const { spool, custody } = outstanding(stateDir, sessions, stops);
   const localDrainBlocked = !live || Boolean(agents.length || unknown || pendingRoles || uncertain || unresolvedTools || missingContext);
+  const hub = fleet ? hubWork(stateDir) : undefined;
   const machines = fleet ? registry(stateDir) : undefined;
   const deliveryBlocked = Boolean(legacyReceipts.pending || legacyReceipts.unknown || legacyReceipts.awaitingCompletion
     || legacyReceipts.candidateSessions || Object.values(spool).some(Boolean) || Object.values(custody).some(Boolean));
@@ -168,7 +197,8 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
     native: { running, stopped, unknown, pendingRoles, uncertain, unresolvedTools, missingContext },
     legacyReceipts, spool, custody, deliveryBlocked, localDrainBlocked,
     ...(evidence ? { stopEvidence: audit(sessions, stops) } : {}),
-    ...(fleet ? { machines, inventoryBlocked: localDrainBlocked || deliveryBlocked
+    ...(fleet ? { machines, hub, inventoryBlocked: localDrainBlocked || deliveryBlocked
+      || hub.legacyLive > 0 || hub.gatedLeads > 0 || hub.receiptHolds > 0 || hub.deferred > 0
       || machines.localMatches !== 1 || machines.unverified !== 0 } : {}) };
 }
 
