@@ -492,10 +492,12 @@ A late ready event can no longer overwrite the status of a stopped worker. The g
 
 The final read-only inventory still showed zero legacy processes, two unresolved receipts and 27 saved event files. No historical input was replayed. Phase 6 remains blocked. The native build path is opt-in, and login terminals remain unchanged.
 
-### Live ACP threads on 16 December
+### Live provider threads on 16 December
 
 The installed Kimi 2.10.1 and Antigravity 1.5.32 CLIs each completed a disposable thread through the isolated viewer and machine. A private handoff required one-time approval for its read and acknowledgment. Two identical prompts with different IDs reached separate turns. Both replies appeared in chat and archive confirmed process exit. These tests used synthetic roles, read-only tools and temporary hub settings. Repeat with `node test-support/smoke/native-acp-thread-live.js --live kimi` or `--live agy`. Each run uses up to three paid inputs.
 
+The live Pi 1.10.0 test used the existing OpenRouter profile, Qwen 3.5 9B at low effort and the explicit next-turn option. In the first attempt Pi repeatedly requested the expired handoff. The disposable runner was stopped. The Pi extension now removes the two handoff tools on ordinary turns. The rerun completed both identical messages, displayed both replies and confirmed archive. The model still called the history tool repeatedly on one turn, which increased latency. All 20 focused provider tests passed.
+
 Kimi returns a model selector in ACP configuration options. The connector now checks the selected value before launch. Both providers completed turns without binding chat in earlier attempts. Antigravity now finds the transcript through its conversation UUID. Kimi binds its wire log by ACP session ID even when the initial role is paged. Native Kimi sessions skip the legacy turn poller. The scripted tests check two identical inputs queued during a held request, a duplicate completion, hidden role content and chat after archive. The focused machine suite passed 140 cases.
 
-The Linux run at `655d69642` found an intermittent handoff fixture race. The second hub in the test could overwrite the server’s delivery updates. Commit `8544ee787` moved delivery to the server and waited for both durable queue changes. The case passed 48 concurrent repetitions in groups of four. This fixture is separate from the earlier succession ID issue.
+The Linux run at `655d69642` passed seven suites. It found a Chromium gallery timeout and an intermittent handoff fixture race. The second hub in the test could overwrite the server’s delivery updates. Commit `8544ee787` moved delivery to the server and waited for both durable queue changes. The case passed 48 concurrent repetitions in groups of four. This fixture is separate from the earlier succession ID issue.

@@ -8,7 +8,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
-assert.ok(process.argv[2] === '--live' && ['agy', 'kimi'].includes(cli), 'Use --live agy or --live kimi');
+assert.ok(process.argv[2] === '--live' && ['agy', 'kimi', 'pi'].includes(cli), 'Use --live with agy, kimi or pi');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
 const { api } = require('../../viewer/test/helpers/app');
@@ -22,7 +22,7 @@ async function until(read, limit = 120000) {
     if (await read()) return;
     await delay(150);
   } while (Date.now() < deadline);
-  throw Error('Timed out waiting for ACP delivery');
+  throw Error('Timed out waiting for native delivery');
 }
 async function smoke() {
   if (cli === 'kimi') {
@@ -45,11 +45,19 @@ async function smoke() {
         finally { process.env.HOME = temporary; }
       };
     }
+    if (cli === 'pi') {
+      // Point read-only account and transcript discovery at the same normal
+      // CLI profile that the wrapper below uses. Never copy credentials.
+      const profile = path.join(home, '.pi/agent');
+      const { loginStatus, findTranscript } = connector;
+      connector.loginStatus = dir => loginStatus(dir || profile);
+      connector.findTranscript = (session, dir) => findTranscript(session, dir || profile);
+    }
     const bin = path.join(root, 'bin', cli);
     await fs.rm(bin, { force: true });
     // Only the CLI gets its usual home. Wheelchair keeps its own temporary home.
     const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-    await fs.writeFile(bin, '#!/bin/sh\ncase "$1" in acp|models|--version) ;; *) exit 1 ;; esac\n' +
+    await fs.writeFile(bin, '#!/bin/sh\ncase "$1" in acp|models|--mode|--version) ;; *) exit 1 ;; esac\n' +
       'export HOME=' + quote(home) + '\nexec ' + quote(executable) + ' "$@"\n', { mode: 0o700 });
     if (connector.checkVersion) await instance.checkVersion(cli);
     const start = instance.startIn.bind(instance);
@@ -60,9 +68,11 @@ async function smoke() {
   } });
   const service = ctx.instance;
   service.config.hub_url = ctx.server.url;
-  const provider = cli === 'agy' ? 'gemini' : cli;
+  const provider = require('../../connectors').manifest(cli).provider;
   const request = (url, body, method = 'POST') => api(ctx, url, { method, body, timeoutMs: 65000 });
   try {
+    if (cli === 'pi') assert.equal((await request('/settings/models',
+      { provider, slot: 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (cli === 'agy') assert.equal((await request('/settings/models',
       { provider, slot: 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
     assert.equal((await request('/settings/balancing', { lead_order: [provider] }, 'PUT')).status, 200);
@@ -73,7 +83,11 @@ async function smoke() {
     const owner = service.nativeOwners.owners.get(lead.name);
     const chat = async () => (await api(ctx, route + '/chat')).body;
     const evidence = () => require('../../machine/lib/native/journal').recover(owner.directory, owner.launch).events;
-    const ended = () => evidence().filter(e => e.type === 'settled');
+    const ended = () => {
+      const events = evidence();
+      assert.ok(!events.some(e => ['fault', 'stopped'].includes(e.type)), 'Runner exited during delivery');
+      return events.filter(e => e.type === 'settled');
+    };
     const reviewed = new Set();
     await until(async () => {
       const review = (await api(ctx, route + '/native-review')).body.review;
@@ -90,7 +104,7 @@ async function smoke() {
     });
     assert.ok(evidence().some(e => e.type === 'handoff_confirmed'), 'Role was not confirmed');
     console.log(cli, 'handoff confirmed', lead.native_runtime.versionString);
-    const post = client_id => request(route + '/messages', { text: 'Reply only with ' + marker + '. No tools.', client_id });
+    const post = client_id => request(route + '/messages', { text: 'Reply only with ' + marker + '. No tools.', client_id, ...(cli === 'pi' && { intent: 'next' }) });
     assert.equal((await post('first')).status, 202);
     // A short reply can settle before the first chat poll. Send the next
     // thought immediately, including while the first receipt is pending.

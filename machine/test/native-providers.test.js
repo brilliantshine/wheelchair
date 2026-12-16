@@ -332,3 +332,33 @@ test('native Antigravity uses the exact local ACP transcript and rejects a linke
   fs.symlinkSync(file + '.other', file);
   assert.equal(adapter.findTranscript(session), null);
 });
+
+test('Pi only offers the original handoff tools during a private handoff', async t => {
+  const path = require('node:path');
+  const file = path.join(require('../../test-support/run-dir').makeTempSync('pi-tools-'), 'tools.json');
+  require('node:fs').writeFileSync(file, JSON.stringify({ mode: 'read' }));
+  const prior = process.env.WHEELCHAIR_TOOL_FILE;
+  process.env.WHEELCHAIR_TOOL_FILE = file;
+  t.after(() => {
+    if (prior === undefined) delete process.env.WHEELCHAIR_TOOL_FILE;
+    else process.env.WHEELCHAIR_TOOL_FILE = prior;
+  });
+  const register = (await import('../../connectors/pi/native-extension.mjs')).default;
+  let before, active = ['wheelchair_session_history', 'wheelchair_read_context', 'wheelchair_ack_context'];
+  register({
+    on(name, callback) { assert.equal(name, 'before_agent_start'); before = callback; },
+    getActiveTools() { return active; },
+    setActiveTools(next) { active = next; },
+    registerTool() {},
+  });
+  const original = [...active];
+  const role = { prompt: '[wc:role] Read private handoff abcd-1234 (100000 bytes)' };
+  before(role);
+  assert.deepEqual(active, original);
+  before({ prompt: 'ordinary user message' });
+  assert.deepEqual(active, ['wheelchair_session_history']);
+  before({});
+  assert.deepEqual(active, ['wheelchair_session_history']);
+  before(role);
+  assert.deepEqual(active, original);
+});

@@ -3,6 +3,18 @@ import { createRequire } from 'node:module';
 export default function register(pi) {
   const client = createRequire(import.meta.url)('../../machine/lib/native/tool-client.js')
     .connect(process.env.WHEELCHAIR_TOOL_FILE);
+  // A completed handoff stays in Pi's conversation history. Do not offer
+  // its page tools on subsequent user turns. Actual access still requires
+  // the active runner's turn, handoff ID and marker.
+  const context = new Set(['wheelchair_read_context', 'wheelchair_ack_context']);
+  let allowed;
+  pi.on('before_agent_start', event => {
+    const current = pi.getActiveTools();
+    allowed ??= current.filter(name => context.has(name));
+    const handoff = /^\[wc:role\] Read private handoff [a-f0-9-]+ /.test(event.prompt || '');
+    const ordinary = current.filter(name => !context.has(name));
+    pi.setActiveTools(handoff ? [...ordinary, ...allowed] : ordinary);
+  });
   for (const tool of client.tools) {
     pi.registerTool({
       name: tool.name, label: tool.name, description: tool.description,
