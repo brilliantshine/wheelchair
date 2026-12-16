@@ -431,3 +431,55 @@ for (const multi of [false, true]) test('a native lead on the remote path reques
   assert.equal(result.report, 'Synthetic draft');
   assert.equal(result.current, false);
 });
+
+test('a native multi-repository lead restarts in both original checkouts and takes a new turn', { timeout: 45000 }, async t => {
+  const f = await fixture(t, true, true);
+  const { instance } = f.context;
+  const old = instance.sessions[f.lead];
+  const route = '/threads/' + f.id;
+  const waitLead = async previous => {
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      const state = (await api(f.context, route + '/chat')).body.thread;
+      const lead = state.sessions.find(s => s.role === 'lead' && s.name !== previous && s.live
+        && s.transport === 'native' && s.turn_ended && !s.queue?.length && !s.native_turn);
+      if (lead) return instance.sessions[lead.name];
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    assert.fail('lead did not settle');
+  };
+  assert.equal(await waitLead(), old);
+  for (const [alias, repo] of Object.entries(old.repos))
+    await fs.writeFile(path.join(repo.worktree, 'uncommitted'), alias);
+  const start = { ...old, name: f.lead + '-retry', project_dir: f.context.project,
+    account: { id: old.account }, required_native_protocol: 1, restart_attempt: 'changed-workspace' };
+  for (const change of [{ branch: 'wrong' }, { worktree: f.context.root }, { multi_repo: undefined },
+    { multi_repo: { ...old.multi_repo, id: 'changed' } }]) {
+    await assert.rejects(instance.start({ ...start, ...change }), /native restart workspace changed/);
+  }
+  const restart = attempt_id => api(f.context, route + '/restart', { method: 'POST',
+    body: { expected_lead: f.lead, attempt_id }, timeoutMs: 25000 });
+  const members = instance.options.nativePilotMembers;
+  instance.options.nativePilotMembers = members.slice(0, 1);
+  assert.equal((await restart('missing-member')).status, 409);
+  assert.equal(old.status, 'ready');
+  instance.options.nativePilotMembers = members;
+  const response = await restart('same-workspace');
+  assert.ok([200, 202].includes(response.status), JSON.stringify(response.body).slice(0, 250));
+  const replacement = await waitLead(f.lead);
+  assert.equal(replacement.worktree, old.worktree);
+  assert.equal(replacement.primary_worktree, old.primary_worktree);
+  assert.deepEqual(replacement.multi_repo, old.multi_repo);
+  assert.deepEqual(replacement.repos, old.repos);
+  for (const [alias, repo] of Object.entries(replacement.repos))
+    assert.equal(await fs.readFile(path.join(repo.worktree, 'uncommitted'), 'utf8'), alias);
+  const owner = instance.nativeOwners.owners.get(replacement.name);
+  const turns = () => require('../../machine/lib/native/journal').recover(owner.directory, owner.launch)
+    .events.filter(e => e.type === 'settled').length;
+  const before = turns();
+  assert.ok(before > 0);
+  assert.equal((await api(f.context, route + '/messages', { method: 'POST',
+    body: { text: 'after restart', client_id: 'multi-later' } })).status, 202);
+  await waitLead(f.lead);
+  assert.equal(turns(), before + 1);
+});

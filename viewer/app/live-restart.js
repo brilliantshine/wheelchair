@@ -1162,6 +1162,19 @@ function matchesStopAttempt(thread, attemptId, expectedLead, first) {
     && Boolean(op.stop_dispatched) !== first;
 }
 
+function checkNativeSource(status, thread, lead) {
+  if (!lead?.session_instance || !Array.isArray(status.native_restart_sessions)
+      || !status.native_restart_sessions.some(s => s.name === lead.name && s.instance === lead.session_instance))
+    throw appError(409, 'This native launch is outside the machine restart pilot');
+  const source = status.sessions?.find(s => s.name === lead.name && s.session_instance === lead.session_instance);
+  if (source?.multi_repo || isMultiRepoThread(thread)) {
+    const expected = require('./sessions').sessionProject(thread);
+    if (!source?.multi_repo || source.worktree !== thread.worktree || source.branch !== thread.branch
+        || !require('node:util').isDeepStrictEqual(source.multi_repo, expected.multi_repo))
+      throw appError(409, 'The native lead workspace changed before restart');
+  }
+}
+
 async function stopStep(hub, thread, op) {
   const archive = require('./archive-confirmed.js');
   const { id, machine, project } = thread;
@@ -1175,7 +1188,8 @@ async function stopStep(hub, thread, op) {
       refusal = await checkPermanentEligibility(hub, thread, op);
       if (!refusal) {
         await settingsStore.projectAdmission(hub, machine, project);
-        await checkMachineCompatibility(hub, machine, op.native_protocol);
+        const status = await checkMachineCompatibility(hub, machine, op.native_protocol);
+        if (op.native_protocol) checkNativeSource(status, thread, thread.sessions.find(s => s.name === op.expected_lead));
       }
     } catch (error) { refusal = error.message; }
   }
@@ -1870,10 +1884,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     }
     const nativeProtocol = currentLead.transport === 'native' ? (currentLead.native_runtime?.version ?? 0) : null;
     const status = await checkMachineCompatibility(hub, thread.machine, nativeProtocol);
-    if (nativeProtocol && (!currentLead.session_instance || !Array.isArray(status.native_restart_sessions)
-        || !status.native_restart_sessions.some(s => s.name === currentLead.name && s.instance === currentLead.session_instance))) {
-      throw appError(409, 'This native launch is outside the machine restart pilot');
-    }
+    if (nativeProtocol) checkNativeSource(status, thread, currentLead);
     if (!hasLaunchEvidence(currentLead)) {
       const liveEvidence = await findMachineLiveLead(hub, thread.machine, id, currentLead.name, status);
       if (!liveEvidence) {

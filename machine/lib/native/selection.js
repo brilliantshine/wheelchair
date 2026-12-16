@@ -4,6 +4,27 @@ const { roles: reporters } = require('./report');
 const path = require('node:path');
 const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
 
+// A multi-repository restart reuses the exact lead workspace. Bind the
+// ordered group and branch at launch, independently of later hub settings.
+function workspace(input) {
+  const group = input.multi_repo;
+  if (!group || !Array.isArray(group.repos) || group.repos.some(r => !r?.alias || !r.path) || !input.worktree || !input.branch) return null;
+  return require('./journal').digest([group.id, group.primary, group.repos.map(r => [r.alias, r.path]),
+    input.worktree, input.branch]);
+}
+
+function checkRestart(service, input) {
+  const owners = service.nativeOwners;
+  const leads = [...owners.owners.values()].filter(owner => owner.thread === input.thread_id
+    && owner.role === 'lead' && owner.restartWorkspace);
+  if (!leads.length && !input.multi_repo) return;
+  const key = workspace(input);
+  if (!key || !leads.some(owner => owner.restartWorkspace === key && owner.restartProject === input.project_dir
+      && owners.matches(owner, service.sessions[owner.launch.name]))) {
+    throw Object.assign(Error('native restart workspace changed'), { status: 409 });
+  }
+}
+
 // Only local machine configuration can expand the scratch cohort. A thread
 // cannot request a wider tool profile or override a read-only test.
 function select(service, input, adapter, session, { guarded, recovery, planning, restartAttempt }) {
@@ -20,7 +41,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     // to a second checkout, and a drafter must inherit the same group.
     const { primary, repos } = input.multi_repo;
     if (!direct || !project || !options.nativePilotPlanning || !options.nativePilotMembers
-        || guarded || restartAttempt || input.assistant || input.project_lead || input.project_lead_helper
+        || guarded || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)
         || (planning ? !require('node:util').isDeepStrictEqual(parent?.multi_repo, input.multi_repo) : role !== 'lead')) return null;
@@ -79,9 +100,12 @@ function discovery(service) {
   const restartable = [];
   for (const owner of service.nativeOwners.owners.values()) {
     const session = service.sessions[owner.launch.name];
-    if (session?.multi_repo || session?.native_initial_pending || !service.nativeOwners.matches(owner, session) || owner.restartProject !== project
+    if (session?.native_initial_pending || !service.nativeOwners.matches(owner, session) || owner.restartProject !== project
         || owner.stopped || session.status !== 'ready') continue;
-    const profile = select(service, { project_dir: project, role: session.role, cli: session.cli },
+    if ((session.multi_repo || owner.restartWorkspace)
+        && (!owner.restartWorkspace || owner.restartWorkspace !== workspace(session))) continue;
+    const profile = select(service, { project_dir: project, role: session.role, cli: session.cli,
+      multi_repo: session.multi_repo, worktree: session.worktree, branch: session.branch, required_native_protocol: 1 },
       require('../../../connectors').machine(session.cli), session, { restartAttempt: true });
     if (profile !== 'lead') continue;
     restartable.push({ name: session.name, instance: session.session_instance });
@@ -133,4 +157,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { select, discovery, startup };
+module.exports = { select, discovery, startup, workspace, checkRestart };

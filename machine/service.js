@@ -1797,6 +1797,8 @@ class MachineService {
           if (!detached && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
           if (pinned && (await run('-C', target, 'branch', '--show-current') || await run('-C', target, 'rev-parse', 'HEAD') !== pinned[repo.alias])) die('unexpected comparison verification checkout');
         } else {
+          if (input.restart_attempt && input.required_native_protocol === 1)
+            throw Object.assign(Error('native restart checkout missing'), { status: 409 });
           // A planning snapshot names commits this clone already holds, so it needs no fetch.
           const fetch = drafting ? { ok: true } : await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
           if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
@@ -2265,6 +2267,7 @@ class MachineService {
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    if (restartAttempt && input.required_native_protocol === 1) require('./lib/native/selection').checkRestart(this, input);
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
     if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();

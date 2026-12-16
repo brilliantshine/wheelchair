@@ -191,6 +191,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
     planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
     restartProject: agentTools === 'lead' ? input.project_dir : undefined,
+    restartWorkspace: agentTools === 'lead' && session.multi_repo ? require('./selection').workspace(session) : undefined,
     roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
     idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
     sandbox: ['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only',
