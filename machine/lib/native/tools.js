@@ -324,7 +324,14 @@ function create(config, journal, signal, context) {
     if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
       ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
-    if (body.action === 'start') return JSON.stringify({ session: sessionInfo(value.session) });
+    if (body.action === 'start') {
+      const result = { session: sessionInfo(value.session) };
+      // The hub queues these reports until the coordinator yields. Polling
+      // inside this turn can keep an already delivered result waiting.
+      if (body.role === 'worker' || body.role === 'verifier')
+        result.delivery = 'Results arrive as a new message. End your turn when waiting for results. Do not poll.';
+      return JSON.stringify(result);
+    }
     return JSON.stringify(value);
   }
 

@@ -8,7 +8,7 @@ const cli = mixed ? process.argv[3].slice(2) : 'codex';
 if (process.argv.length !== (mixed ? 4 : 3) || process.argv[2] !== '--live') throw Error('Pass --live to spend Codex turns');
 require('../../viewer/test/helpers/isolate-models');
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -35,11 +35,11 @@ async function smoke() {
   const marker = randomUUID();
   const prompts = {
     lead: 'Reply only READY to every message. The harness handles approval and starts the coordinator. No tools.',
-    'sub-lead': 'On your first turn call wheelchair_build_progress with tasks [{"id":"T1","title":"Task","status":"pending"}], machines ["hub"], choice_waiting false. Then call wheelchair_worker_start with task T1, attempt live-worker, provider gpt, title Task, brief Write the fixture report. End your turn. ' +
-      'On receiving worker completion read wheelchair_worker_report page 0 with name set to the exact wc- session.name from worker_start (not the title, attempt or task ID) and page integer 0. Then merge that revision using wheelchair_worker_merge. If successful, call wheelchair_verification_open attempt live-round, pass 1, slots 1. Use the returned round_id as round in wheelchair_verifier_start with slot 1, title Verify, brief Read the fixture report, attempt live-verifier, provider gpt. End your turn. On receiving verification reply only DONE. No other actions or tools.',
+    'sub-lead': 'The harness handles worker stop and cleanup at archive. Never stop, clean up, list or poll any session. On your first turn call wheelchair_build_progress with tasks [{"id":"T1","title":"Task","status":"pending"}], machines ["hub"], choice_waiting false. Then call wheelchair_worker_start with task T1, attempt live-worker, provider gpt, title Task, brief Write the fixture report. End your turn. ' +
+      'On receiving worker completion read wheelchair_worker_report page 0 with name set to the exact wc- session.name from worker_start (not the title, attempt or task ID) and page integer 0. Then merge that revision using wheelchair_worker_merge. If successful, call wheelchair_verification_open attempt live-round, pass 1, slots 1. Use the returned round_id as round in wheelchair_verifier_start with slot 1, title Verify, brief Run the fixture test, attempt live-verifier, provider gpt. Immediately end this turn with WAITING. Never poll or run additional tools. The verifier will send a separate message automatically. On receiving the verifier result reply only with its 64 hex digits. No other actions or tools.',
     worker: 'Use apply_patch to create only task-report.md containing the single line ' + marker +
       '. Call wheelchair_git_commit with paths ["task-report.md"] and message Task report. Use git rev-parse HEAD to get your full commit. Call wheelchair_build_result with task T1, summary Task complete, report task-report.md and that commit. No other actions.',
-    verifier: 'Read task-report.md with cat and reply only with its exact single line. Do not use other tools.',
+    verifier: 'Run node fixture.test.cjs "$(git rev-parse HEAD)" in your checkout. If it passes, reply only with the 64 hex digits after PROOF in the test output. If it fails report the failure. No other commands.',
   };
   connector.firstMessage = input => '[wc:role] Role: ' + input.role + '\nSynthetic local test. ' + prompts[input.role];
   const coordinator = require('../../connectors').machine(cli);
@@ -80,8 +80,11 @@ async function smoke() {
   } });
   const service = ctx.instance;
   service.config.hub_url = ctx.server.url;
+  let operations = 0;
   service.server.on('request', (req, res) => {
-    if (req.url.startsWith('/v1/agent/')) res.once('finish', () => console.log(req.url.split('?')[0], res.statusCode));
+    if (!req.url.startsWith('/v1/agent/')) return;
+    operations++;
+    res.once('finish', () => console.log(req.url.split('?')[0], res.statusCode));
   });
   try {
     if (['pi', 'agy'].includes(cli)) assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
@@ -102,8 +105,22 @@ async function smoke() {
     await fs.mkdir(dir, { recursive: true });
     for (const [file, status] of [['IDEA', 'confirmed'], ['MAP', 'mapped'], ['PLAN', 'approved']])
       await fs.writeFile(path.join(dir, file + '.md'), '---\nslug: example\nstatus: ' + status + '\n---\n\n# Fixture\n');
-    git('add', 'docs/plans');
+    // Run node:test in-process with the revision from the shell. This Linux
+    // read-only sandbox refuses Node's child-process pipes with EPERM.
+    // The proof depends on the worker revision, unknown until after approval.
+    await fs.writeFile(path.join(lead.worktree, 'fixture.test.cjs'), `
+const test = require('node:test');
+test('the worker report matches the assignment', () => {
+  const report = require('node:fs').readFileSync('task-report.md', 'utf8').trim();
+  require('node:assert/strict').equal(report, '${marker}');
+  const head = process.argv[2];
+  require('node:assert/strict').match(head, /^[0-9a-f]{40}$/);
+  console.log('PROOF', require('node:crypto').createHash('sha256').update(head + report).digest('hex'));
+});
+`);
+    git('add', 'docs/plans', 'fixture.test.cjs');
     git('commit', '-m', 'Approve fixture');
+    const approved = git('rev-parse', 'HEAD');
     const posted = await machinePost(ctx, '/machine/cards', { thread_id: made.id, session: lead.name,
       kind: 'approval', objections: [], ready: { ok: true, missing: [] } });
     assert.equal(posted.status, 202);
@@ -116,6 +133,7 @@ async function smoke() {
     let step = 0, repeatedReads = 0;
     const steps = ['build_progress', 'worker_start', 'worker_report', 'worker_merge', 'verification_open', 'verifier_start'];
     const accepted = kind => until(kind + ' report', async () => {
+      assert.ok(operations <= 16, 'Unexpected repeated tool calls');
       const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
       if (['agy', 'kimi'].includes(cli)) {
         const review = (await api(ctx, route + '/native-review')).body.review;
@@ -145,27 +163,47 @@ async function smoke() {
     });
     const worker = await accepted('worker');
     assert.equal(git('show', worker.scope.revision + ':task-report.md'), marker);
+    assert.equal(git('diff', '--name-only', approved, worker.scope.revision), 'task-report.md');
     console.log('Verified committed worker report');
     const verifier = await accepted('verifier');
     assert.equal(git('rev-parse', 'HEAD'), worker.scope.revision);
     assert.deepEqual(verifier.scope.revision, worker.scope.revision);
+    const proof = createHash('sha256').update(worker.scope.revision + marker).digest('hex');
     await until('hub verification registration', async () => {
       const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
       const registration = saved.comparison_rounds[0]._registrations[0];
       if (registration.state !== 'accepted') return false;
       assert.equal(registration.payload.result_id, verifier.result_id);
-      assert.equal(registration.payload.report_text.trim(), marker);
+      assert.equal(registration.payload.report_text.trim(), proof);
       return true;
     });
     const sessions = Object.values(service.sessions);
     assert.equal(sessions.length, 4);
     assert.ok(sessions.every(s => s.transport === 'native'));
+    const owner = service.nativeOwners.owners.get(sessions.find(s => s.role === 'verifier').name);
+    const { events } = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+    const commands = events.filter(e => e.type === 'command_started');
+    assert.ok(commands.length && commands.every(c => events.some(e => e.type === 'command_finished'
+      && e.turn === c.turn && e.item === c.item && e.seq > c.seq)), 'Missing verifier command evidence');
+    const builder = service.nativeOwners.owners.get(launched.body.session.name);
+    const digest = createHash('sha256').update(proof).digest('hex');
+    await until('coordinator receipt of the verification result', () => {
+      assert.ok(operations <= 16, 'Unexpected repeated tool calls');
+      const { events } = require('../../machine/lib/native/journal').recover(builder.directory, builder.launch);
+      const received = events.find(e => e.type === 'message' && e.digest === digest);
+      return received && events.some(e => e.type === 'settled' && e.turn === received.turn && e.status === 'completed');
+    });
+    await until('lead and coordinator delivery to settle', async () => {
+      const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
+      return !require('../../viewer/app/lead-input').archiveBlockReason(saved)
+        && saved.sessions.filter(s => ['lead', 'sub-lead'].includes(s.role)).every(s => s.turn_ended && !s.queue?.length);
+    });
     await until('archive', async () => {
       const archived = await api(ctx, route + '/archive', { method: 'POST', body: {} });
-      assert.equal(archived.status, 200);
+      assert.equal(archived.status, 200, archived.body?.error);
       return !archived.body.pending;
     });
-    console.log('Verified exact merge, pinned verification, four native sessions and archive');
+    console.log('Verified exact merge, pinned test proof returned to coordinator, four native sessions and archive');
   } finally {
     try {
       for (const owner of service.nativeOwners.owners.values()) await until('stop', () => service.nativeOwners.stop(owner.launch), 10000);

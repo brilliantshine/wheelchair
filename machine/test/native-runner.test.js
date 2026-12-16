@@ -519,6 +519,17 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const started = await run('turn', 'start', 'wheelchair_session_start', { role: 'sub-lead', attempt: 'one', title: 'build', brief: 'private brief' });
   assert.deepEqual(JSON.parse(started), { session: { name: 'builder', ...wait } });
   assert.equal(calls.at(-1).body.attempt_id, 'one');
+  const build = create({ agentTools: 'build-lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'synthetic-token',
+  } }, journal, controller.signal);
+  for (const role of ['worker', 'verifier']) {
+    const result = JSON.parse(await build('turn', role, 'wheelchair_' + role + '_start', {
+      attempt: role, provider: 'gpt', brief: 'check', title: 'test',
+      ...(role === 'worker' ? { task: 'T1' } : { round: 'round', slot: 1 }),
+    }));
+    assert.deepEqual(result.session, { name: 'builder', ...wait });
+    assert.match(result.delivery, /End your turn/);
+  }
   const ask = args => run('turn', 'ask', 'wheelchair_question', args);
   const question = { fits: 'fixture', question: 'Pick one', why: 'private', leaning: 'a',
     options: ['a', 'b'].map(id => ({ id, label: id, consequence: id })) };
