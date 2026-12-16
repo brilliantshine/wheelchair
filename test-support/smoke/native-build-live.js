@@ -1,8 +1,11 @@
 'use strict';
 
 // Paid opt-in. A disposable local comparison build with four native Codex
-// sessions. Use a synthetic brief for each role and no production hub data.
-if (process.argv.length !== 3 || process.argv[2] !== '--live') throw Error('Pass --live to spend Codex turns');
+// sessions. --pi, --kimi or --agy selects a coordinator on its own profile.
+// Use a synthetic brief for each role and no production hub data.
+const mixed = ['--pi', '--kimi', '--agy'].includes(process.argv[3]);
+const cli = mixed ? process.argv[3].slice(2) : 'codex';
+if (process.argv.length !== (mixed ? 4 : 3) || process.argv[2] !== '--live') throw Error('Pass --live to spend Codex turns');
 require('../../viewer/test/helpers/isolate-models');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
@@ -25,6 +28,7 @@ async function until(label, read, ms = 120000) {
 }
 
 async function smoke() {
+  const userHome = process.env.HOME;
   const home = process.env.CODEX_HOME || path.join(process.env.HOME, '.codex');
   process.env.CODEX_HOME = home;
   connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
@@ -38,16 +42,35 @@ async function smoke() {
     verifier: 'Read task-report.md with cat and reply only with its exact single line. Do not use other tools.',
   };
   connector.firstMessage = input => '[wc:role] Role: ' + input.role + '\nSynthetic local test. ' + prompts[input.role];
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project }) => {
+  const coordinator = require('../../connectors').machine(cli);
+  const provider = require('../../connectors').manifest(cli).provider;
+  const profile = require('./native-cli-profile');
+  const executable = mixed && profile.locate(cli, userHome);
+  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
+    if (mixed) {
+      Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotDocuments: 'example' });
+      coordinator.native.roleInput = () => '[wc:role] Synthetic build. ' + prompts['sub-lead'];
+      await profile.install({ instance, root, cli, connector: coordinator, executable, home: userHome });
+      const launch = instance.startIn.bind(instance);
+      instance.startIn = (input, ...args) => {
+        if (input.cli === cli) {
+          const prompt = path.join(instance.stateDir, 'prompts', args[0] + '.md');
+          assert.equal(args[7], prompt);
+          require('node:fs').writeFileSync(prompt, coordinator.native.roleInput());
+        }
+        return launch(input, ...args);
+      };
+    }
     Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotChildren: true,
       nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
     const env = instance.launchEnv.bind(instance);
-    instance.launchEnv = (...args) => [...env(...args), ['CODEX_HOME', home]];
+    instance.launchEnv = (session, ...args) => session.cli === 'codex'
+      ? [...env(session, ...args), ['CODEX_HOME', home]] : env(session, ...args);
     const start = instance.startNamed.bind(instance);
     const roles = new Map();
     instance.startNamed = async (input, ...args) => {
       console.log('Starting', input.role, input.cli);
-      assert.equal(input.cli, 'codex');
+      assert.equal(input.cli, input.role === 'sub-lead' ? cli : 'codex');
       assert.ok(Object.hasOwn(prompts, input.role));
       if (roles.has(input.role)) assert.equal(args[0], roles.get(input.role));
       roles.set(input.role, args[0]);
@@ -61,7 +84,9 @@ async function smoke() {
     if (req.url.startsWith('/v1/agent/')) res.once('finish', () => console.log(req.url.split('?')[0], res.statusCode));
   });
   try {
-    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': ['gpt'], verifier: ['gpt'] } } });
+    if (['pi', 'agy'].includes(cli)) assert.equal((await api(ctx, '/settings/models', { method: 'PUT',
+      body: { provider, slot: 'heavy', model: cli === 'agy' ? 'gemini-4-neon' : 'qwen/qwen3.5-9b', effort: 'low' } })).status, 200);
+    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [provider], verifier: ['gpt'] } } });
     assert.equal(prefs.status, 200);
     const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Ready' });
     const lead = made.sessions[0];
@@ -82,8 +107,27 @@ async function smoke() {
     const launched = await machinePost(ctx, '/machine/session', { calling_session: lead.name, action: 'start',
       role: 'sub-lead', attempt_id: 'live-build', brief: 'Coordinate the approved fixture.', title: 'Build' });
     assert.equal(launched.status, 200);
+    const approvals = new Set();
+    const steps = ['build_progress', 'worker_start', 'worker_report', 'worker_merge', 'verification_open', 'verifier_start'];
     const accepted = kind => until(kind + ' report', async () => {
       const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
+      if (['agy', 'kimi'].includes(cli)) {
+        const review = (await api(ctx, route + '/native-review')).body.review;
+        if (review && !approvals.has(review.key)) {
+          assert.equal(review.helper, launched.body.session.name);
+          assert.equal(review.kind, 'tool');
+          assert.equal(review.cwd, lead.worktree);
+          assert.ok(approvals.size < steps.length);
+          assert.equal(review.command, 'Wheelchair tool wheelchair_' + steps[approvals.size] + '()');
+          const response = await api(ctx, route + '/native-review', { method: 'POST',
+            body: { helper: review.helper, key: review.key, decision: 'allow' } });
+          assert.ok([200, 202].includes(response.status));
+          approvals.add(review.key);
+          console.log('Approved', review.command);
+        }
+      }
+      const waiting = state.sessions.find(s => s.status === 'waiting');
+      if (waiting) throw Error(waiting.role + ' launch waiting until ' + waiting.waiting_until + ' (' + waiting.waiting_reason + ')');
       assert.ok(!state.sessions.some(s => s.status === 'failed'), 'Failed native session');
       return (await service.comparison.journal.status()).reports.find(r => r.kind === kind && r.result_id);
     });

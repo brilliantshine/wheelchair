@@ -16,7 +16,7 @@ const specs = [
     { id: string, page: { type: 'integer', minimum: 0 } }),
   tool('ack_context', 'Confirm access to the current private handoff file.', { id: string, marker: string }),
   tool('session_history', 'Read recent Wheelchair history for this thread.', {}),
-  tool('session_list', 'List sessions in this Wheelchair thread.', {}),
+  tool('session_list', 'List sessions in this Wheelchair thread. Waiting means the launch is queued. Check waiting_reason and waiting_until before retrying.', {}),
   tool('result', 'Report the outcome of this assignment to the agent that started it.',
     { task: string, outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string }),
   tool('message', 'Contact another agent only by its exact wc- session name. Set asks for a question. For the user, write plain reply text without this tool.',
@@ -280,7 +280,13 @@ function request(config, name, args, key) {
 
 function sessionInfo(session) {
   const { name, role, status, live, ready, turn_ended } = session;
-  return { name, role, status, live, ready, turn_ended };
+  const info = { name, role, status, live, ready, turn_ended };
+  if (status === 'waiting') {
+    for (const key of ['waiting_reason', 'waiting_until', 'waiting_provider']) {
+      if (typeof session[key] === 'string') info[key] = session[key].slice(0, 512);
+    }
+  }
+  return info;
 }
 
 function create(config, journal, signal, context) {

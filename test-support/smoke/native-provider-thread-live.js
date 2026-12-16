@@ -18,7 +18,6 @@ const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
 const { api, thread } = require('../../viewer/test/helpers/app');
 const connector = require('../../connectors').machine(cli);
 const home = process.env.HOME;
-const originalPath = process.env.PATH;
 const marker = randomUUID();
 async function until(read, limit = 120000) {
   const deadline = Date.now() + limit;
@@ -89,12 +88,7 @@ async function draft(ctx, request, provider) {
 }
 
 async function smoke() {
-  if (cli === 'kimi') {
-    process.env.KIMI_CODE_HOME ||= path.join(home, '.kimi-code');
-    process.env.PATH = path.join(home, '.kimi-code/bin') + path.delimiter + originalPath;
-  }
-  const executable = require('node:child_process').execFileSync('sh', ['-c', 'command -v "$1"', 'sh', cli], { encoding: 'utf8' }).trim();
-  assert.ok(path.isAbsolute(executable));
+  const executable = require('./native-cli-profile').locate(cli, home);
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
   connector.native.roleInput = () => drafting
@@ -125,30 +119,7 @@ async function smoke() {
     } else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
       nativePilotProviders: [cli], nativePilotDocuments: 'example' });
     else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
-    if (cli === 'agy') {
-      const find = connector.findTranscript;
-      connector.findTranscript = session => {
-        // The disposable machine has a separate home from the live CLI.
-        const temporary = process.env.HOME;
-        try { process.env.HOME = home; return find(session); }
-        finally { process.env.HOME = temporary; }
-      };
-    }
-    if (cli === 'pi') {
-      // Point read-only account and transcript discovery at the same normal
-      // CLI profile that the wrapper below uses. Never copy credentials.
-      const profile = path.join(home, '.pi/agent');
-      const { loginStatus, findTranscript } = connector;
-      connector.loginStatus = dir => loginStatus(dir || profile);
-      connector.findTranscript = (session, dir) => findTranscript(session, dir || profile);
-    }
-    const bin = path.join(root, 'bin', cli);
-    await fs.rm(bin, { force: true });
-    // Only the CLI gets its usual home. Wheelchair keeps its own temporary home.
-    const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-    await fs.writeFile(bin, '#!/bin/sh\ncase "$1" in acp|models|--mode|--version) ;; *) exit 1 ;; esac\n' +
-      'export HOME=' + quote(home) + '\nexec ' + quote(executable) + ' "$@"\n', { mode: 0o700 });
-    if (connector.checkVersion) await instance.checkVersion(cli);
+    await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home });
     // Pi also loads the role file as a system prompt. Keep both inputs
     // synthetic so the normal lead workflow doesn't conflict with this probe.
     if (documents && cli === 'pi') {

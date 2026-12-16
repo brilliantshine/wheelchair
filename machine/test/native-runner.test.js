@@ -484,13 +484,16 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const run = create({ agentTools: 'lead', env: {
     WHEELCHAIR_MACHINE_ORIGIN: 'http://127.0.0.1:12345', WHEELCHAIR_SESSION_TOKEN: 'synthetic-token',
   } }, journal, controller.signal);
+  const wait = { status: 'waiting', waiting_provider: 'gpt', waiting_reason: 'no gpt account has room',
+    waiting_until: '2026-12-21T23:45:08Z' };
   const calls = [];
   t.mock.method(global, 'fetch', async (url, options) => {
     calls.push({ url, body: JSON.parse(options.body) });
     assert.equal(options.headers['x-wheelchair-session-token'], 'synthetic-token');
     assert.equal(options.redirect, 'error');
     if (calls.at(-1).body.text === 'lost response') throw Error('offline');
-    return Response.json({ id: 'posted', sessions: [{ name: 'helper', token: 'private' }], session: { name: 'builder', token: 'private' } });
+    return Response.json({ id: 'posted', sessions: [{ name: 'helper', token: 'private', waiting_reason: 'obsolete' }, { name: 'builder', ...wait }],
+      session: { name: 'builder', ...wait, token: 'private', pending_start: { brief: 'private' } } });
   });
   const message = { to: 'wc-other-lead', text: 'private question', asks: true };
   const send = args => run('turn', 'call', 'wheelchair_message', args);
@@ -512,9 +515,9 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   await assert.rejects(lost, /offline/);
   assert.equal(calls.length, 2);
   const listed = await run('turn', 'list', 'wheelchair_session_list', {});
-  assert.deepEqual(JSON.parse(listed), { sessions: [{ name: 'helper' }] });
+  assert.deepEqual(JSON.parse(listed), { sessions: [{ name: 'helper' }, { name: 'builder', ...wait }] });
   const started = await run('turn', 'start', 'wheelchair_session_start', { role: 'sub-lead', attempt: 'one', title: 'build', brief: 'private brief' });
-  assert.deepEqual(JSON.parse(started), { session: { name: 'builder' } });
+  assert.deepEqual(JSON.parse(started), { session: { name: 'builder', ...wait } });
   assert.equal(calls.at(-1).body.attempt_id, 'one');
   const ask = args => run('turn', 'ask', 'wheelchair_question', args);
   const question = { fits: 'fixture', question: 'Pick one', why: 'private', leaning: 'a',
