@@ -5,6 +5,8 @@
 module.exports = function acp(config, cli, versionString) {
   const run = require('./native-stream')(config, versionString);
   if (config.effort) throw Error('ACP effort not verified');
+  const unverified = (message = 'unverified ACP model') =>
+    Object.assign(Error(message), { code: 'NATIVE_MODEL_UNVERIFIED' });
   const approvals = new Map();
   const calls = new Map();
   const tools = run.tools;
@@ -105,6 +107,7 @@ module.exports = function acp(config, cli, versionString) {
       if (request && id === request.id) {
         const stage = request.method;
         request = null;
+        if ((error || !result) && ['session/set_model', 'session/set_config_option'].includes(stage)) throw unverified();
         if (error || !result) throw Error('ACP startup failed');
         if (stage === 'initialize') {
           if (result.protocolVersion !== 1) throw Error('unsupported ACP version');
@@ -121,7 +124,7 @@ module.exports = function acp(config, cli, versionString) {
         const choice = choices[0];
         if (stage === 'session/set_config_option') {
           if (choices.length !== 1 || choice.type !== 'select' || choice.id !== 'model'
-              || choice.currentValue !== config.model) throw Error('unverified ACP model change');
+              || choice.currentValue !== config.model) throw unverified('unverified ACP model change');
           return ready(emit);
         }
         sid = result.sessionId || config.conversation;
@@ -129,12 +132,12 @@ module.exports = function acp(config, cli, versionString) {
         if (cli === 'kimi' && config.model && choices.length) {
           if (choices.length !== 1 || choice.id !== 'model' || choice.type !== 'select'
               || !Array.isArray(choice.options) || !choice.options.some(item => item.value === config.model))
-            throw Error('unverified ACP model');
+            throw unverified();
           if (choice.currentValue === config.model) return ready(emit);
           return init(send, 'session/set_config_option', { sessionId: sid, configId: choice.id, value: config.model });
         }
         if (config.model && result.models?.currentModelId !== config.model) {
-          if (!result.models?.availableModels?.some(m => m.modelId === config.model)) throw Error('unverified ACP model');
+          if (!result.models?.availableModels?.some(m => m.modelId === config.model)) throw unverified();
           return init(send, 'session/set_model', { sessionId: sid, modelId: config.model });
         }
         return ready(emit);

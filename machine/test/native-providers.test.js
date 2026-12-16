@@ -324,7 +324,8 @@ test('Antigravity requires the exact model and effort advertised by ACP', () => 
   };
   for (const requested of [model, model + '-high']) {
     select(requested, [model, model + '-high']);
-    assert.throws(() => select(requested, [model, model + '-low']), /unverified ACP model/);
+    assert.throws(() => select(requested, [model, model + '-low']),
+      { code: 'NATIVE_MODEL_UNVERIFIED', message: /unverified ACP model/ });
   }
 });
 

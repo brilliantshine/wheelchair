@@ -173,7 +173,7 @@ async function smoke() {
     }
     if (cli === 'pi') assert.equal((await request('/settings/models',
       { provider, slot: 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
-    if (cli === 'agy') assert.equal((await request('/settings/models',
+    if (cli === 'agy' && process.env.WHEELCHAIR_SMOKE_DEFAULT_MODEL !== '1') assert.equal((await request('/settings/models',
       { provider, slot: reader === 'researcher' ? 'light' : 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
     if (drafting) return await assignmentTest(ctx, request, provider, checkpoint);
     assert.equal((await request('/settings/balancing', { lead_order: [provider] }, 'PUT')).status, 200);

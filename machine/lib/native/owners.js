@@ -68,7 +68,16 @@ class NativeOwners {
       do {
         if (service.archiveFenced(config.thread)) throw Error('thread is archiving');
         const state = await this.inspect(handle.launch);
-        if (state.process === 'stopped') throw Error('native startup failed');
+        if (state.process === 'stopped') {
+          // A missing socket alone is ambiguous. Only a closed journal with
+          // no ready or input event proves refusal before the first submit.
+          const saved = this.saved(handle);
+          if (saved.process === 'stopped' && saved.events.every(e => ['launched', 'fault', 'stopped'].includes(e.type))
+              && saved.events.some(e => e.type === 'fault' && e.reason === 'model_unverified')) {
+            throw Object.assign(Error('The CLI could not confirm the selected model. Check the model for this role in Settings.'), { status: 422 });
+          }
+          throw Error('native startup failed');
+        }
         if (service.archiveFenced(config.thread)) throw Error('thread is archiving');
         if (state.work === 'idle') return state;
         await delay(25);

@@ -158,7 +158,8 @@ module.exports = function native(config) {
             .then(() => send(openThread()));
         }
         thread = result?.thread?.id;
-        if (error || !thread || (conversation && thread !== conversation) || result.model !== model) throw Error('unexpected thread');
+        if (error || !thread || (conversation && thread !== conversation)) throw Error('unexpected thread');
+        if (result.model !== model) throw Object.assign(Error('unexpected thread model'), { code: 'NATIVE_MODEL_UNVERIFIED' });
         if (writable) {
           const policy = result.sandbox;
           if (result.cwd !== cwd || result.approvalPolicy !== 'never' || policy?.type !== 'workspaceWrite'

@@ -172,7 +172,10 @@ function serve({ handle, config }) {
   }
   const fail = error => {
     if (stopping) return;
-    try { journal.append('fault', { reason: ['unexpected thread', 'initialization refused', 'unexpected initialization', 'oversized line', 'CLI unavailable'].includes(error?.message) ? error.message : 'unavailable' }); } catch { /* a failed journal already fences writes */ }
+    const safe = ['unexpected thread', 'initialization refused', 'unexpected initialization', 'oversized line', 'CLI unavailable'];
+    const reason = runtime.work === 'starting' && error?.code === 'NATIVE_MODEL_UNVERIFIED'
+      ? 'model_unverified' : safe.includes(error?.message) ? error.message : 'unavailable';
+    try { journal.append('fault', { reason }); } catch { /* a failed journal already fences writes */ }
     stop();
   };
   const server = net.createServer(socket => {

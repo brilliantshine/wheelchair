@@ -24,8 +24,9 @@ module.exports = function native(config) {
       const { type, id, data, message } = event;
       if (type === 'response') {
         if (id === 'init') {
-          if (!event.success || data.sessionId !== run.conversation || data.model?.provider !== config.provider
-              || data.model.id !== config.model || data.isStreaming) throw Error('unexpected Pi session');
+          if (!event.success || data?.sessionId !== run.conversation || data.isStreaming) throw Error('unexpected Pi session');
+          if (data.model?.provider !== config.provider || data.model.id !== config.model)
+            throw Object.assign(Error('unexpected Pi session model'), { code: 'NATIVE_MODEL_UNVERIFIED' });
           if (config.effort && data.thinkingLevel !== config.effort) throw Error('unexpected Pi effort');
           return run.ready(emit);
         }

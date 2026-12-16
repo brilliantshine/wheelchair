@@ -50,7 +50,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   }
   if (method === 'thread/start' || method === 'thread/resume') {
     if (params.sandbox !== 'read-only' || params.approvalPolicy !== 'never') process.exit(1);
-    reply({ thread: { id: 'thread-1' }, model: params.model });
+    reply({ thread: { id: 'thread-1' }, model: process.env.MODE === 'changed-model' ? 'private-model-text' : params.model });
   }
   if (method === 'turn/start') {
     fs.appendFileSync('calls', method + '\\n');
@@ -1573,4 +1573,41 @@ test('native report readers see committed sources only in the enrolled lead repo
   await assert.rejects(pin(single, group.repos[1].path), /reader checkout changed/);
   git(session.repos.other.worktree, 'commit', '-qam', 'new revision');
   await assert.rejects(read(config, { file: 'other/text', page: 0 }), /snapshot changed/);
+});
+
+test('confirmed model refusal before the first native turn is terminal and sanitized', async t => {
+  const { root, config } = prepare('changed-model');
+  const owners = new MachineService({ stateDir: root }).nativeOwners;
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  await assert.rejects(owners.start(config), { status: 422, message: /could not confirm the selected model/ });
+  const saved = owners.saved(owners.owner(config));
+  assert.equal(saved.process, 'stopped');
+  assert.equal(saved.receipts.size, 0);
+  assert.doesNotMatch(JSON.stringify(saved.events), /private-model-text/);
+  assert.ok(!fs.existsSync(path.join(root, 'calls')));
+});
+
+test('native child start distinguishes a confirmed refusal from unanswered delivery', async t => {
+  const journal = new Journal(makeTempSync('native-start-refusal-'), identity);
+  t.after(() => journal.close());
+  const run = require('../lib/native/tools').create({ agentTools: 'lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture',
+  } }, journal, new AbortController().signal);
+  const start = key => run('turn', key, 'wheelchair_session_start',
+    { role: 'reviewer', attempt: key, brief: 'Review', title: 'Review' });
+  const responses = [[422, true], [422, false], [503, true]];
+  t.mock.method(global, 'fetch', async () => {
+    const [status, refused] = responses.shift();
+    return Response.json({ error: 'private diagnostic', refused }, { status });
+  });
+  const refusal = JSON.parse(await start('refused'));
+  assert.equal(refusal.status, 'refused');
+  assert.equal(refusal.ok, false);
+  assert.equal(refusal.session, undefined);
+  assert.doesNotMatch(JSON.stringify(refusal), /private/);
+  assert.deepEqual(JSON.parse(await start('refused')), refusal);
+  await assert.rejects(start('ambiguous'), /unconfirmed/);
+  await assert.rejects(start('unavailable'), /unconfirmed/);
+  assert.equal(journal.pending.filter(e => e.type === 'tool_reserved').length, 3);
+  assert.equal(journal.pending.filter(e => e.type === 'tool_confirmed').length, 1);
 });

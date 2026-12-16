@@ -301,7 +301,8 @@ function create(config, journal, signal, context) {
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
       signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
     });
-    if (!response.ok) {
+    const refused = route === 'session' && body.action === 'start' && response.status === 422;
+    if (!response.ok && !refused) {
       await response.body?.cancel();
       throw Error('unconfirmed tool request');
     }
@@ -313,6 +314,12 @@ function create(config, journal, signal, context) {
       chunks.push(chunk);
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
+    // A terminal launch refusal is a confirmed disposition. Never forward
+    // raw CLI diagnostics, and never turn a timeout into a refusal.
+    if (refused) {
+      if (value?.refused !== true) throw Error('unconfirmed tool request');
+      return JSON.stringify({ ok: false, status: 'refused', reason: 'The hub refused this launch. Check the role, model and session details before starting a new attempt.' });
+    }
     if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
     if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
