@@ -165,6 +165,15 @@ function planStatus(hub, thread) {
 
 // Delivery callers already own the thread lock. A package member also needs its
 // coordinator lock, so its caller re-enters the delivery boundary with both locks.
+function successorMatches(op, session) {
+  return op.native_protocol == null || (op.native_protocol === 1 && session?.transport === 'native'
+    && session.native_runtime?.version === op.native_protocol && !!session.session_instance && !!session.pane_generation);
+}
+
+function requireTransport(op) {
+  return op.native_protocol == null ? {} : { required_native_protocol: op.native_protocol };
+}
+
 async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = false }) {
   if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) return false;
   if (!queueDeliverable || !lead.account || gatedPending(thread) || needsReconcile(thread) || lead.role !== 'lead' || !admitted(hub, thread, lead)
@@ -175,6 +184,11 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   if (!limit && !policy.usageTrigger({ ...reading, provider: lead.provider }, settings).trigger) return false;
 
   const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
+  if (lead.transport === 'native') {
+    if (lead.native_runtime?.version !== 1 || machineStatus?.native_restart_protocol !== 1) return false;
+    try { require('./live-restart.js').checkNativeSource(machineStatus, thread, lead); }
+    catch (error) { if (error.status === 409) return false; throw error; }
+  }
   const assessment = await assessApproval(hub, thread);
   if (!policy.shouldAttempt(thread, lead, { reading, settings, machineStatus, queueDeliverable, assessment }).attempt
       || await require('./ready.js').outOfDate(hub, machineStatus)) return false;
@@ -209,6 +223,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   };
   thread._succession = {
     attempt_id: id, state: 'pending', phase: 'reserved', predecessor: lead.name, candidate: name,
+    ...(lead.transport === 'native' ? { native_protocol: lead.native_runtime.version } : {}),
     account: { id: account.id, name: account.name }, provider, model: candidate.model, effort: candidate.effort,
     ...(pool.quota_pool ? { quota_pool: pool.quota_pool, ...(pool.sign_in_generation ? { sign_in_generation: pool.sign_in_generation } : {}) } : {}),
     deadline_at: new Date(now + PREPARATION_MS).toISOString(), decision: null,
@@ -243,6 +258,7 @@ function expired(op) {
 
 async function markReady(hub, thread, op, candidate, info) {
   if (thread.archived || op.phase !== 'launch_dispatched' || op.decision) return;
+  if (!successorMatches(op, info)) return markAbort(hub, thread, op, 'native candidate identity unavailable');
   if (expired(op)) {
     await markAbort(hub, thread, op, 'preparation deadline expired');
     return;
@@ -270,7 +286,7 @@ async function revalidationFailure(hub, thread, op, fence, inspection) {
       || !await projectAdmitted(hub, thread)) return 'predecessor or thread no longer admitted';
   if (!candidate?.live || !candidate.ready || candidate.succession_candidate !== op.attempt_id
       || candidate.account !== op.account.id || candidate.provider !== op.provider
-      || inspection.state !== 'running' || pane?.name !== candidate.name || pane.restart_attempt !== op.attempt_id
+      || !successorMatches(op, pane) || inspection.state !== 'running' || pane?.name !== candidate.name || pane.restart_attempt !== op.attempt_id
       || pane.idle_start !== true || pane.status !== 'ready' || leadInput.hasIdentityDisagreement(candidate, pane)) {
     return 'candidate no longer ready';
   }
@@ -929,7 +945,7 @@ async function advance(hub, id, attemptId) {
     op.phase = 'launch_dispatched';
     await hub.save(thread);
     // Let the next sweep expire or cancel the attempt even if this POST hangs.
-    work = () => { launch(hub, thread, op, { ...body, ...poolBody(candidate), idle_start: true }).catch(() => {}); };
+    work = () => { launch(hub, thread, op, { ...body, ...poolBody(candidate), ...requireTransport(op), idle_start: true }).catch(() => {}); };
   });
   if (work && !hub.closed) await work();
 }
@@ -1040,6 +1056,12 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
   require('./handoff.js').refuseFrozen(hub, thread);
   // Resolved before the stop is saved: a refusal leaves the source lead running.
   const quotaPool = await gatedQuotaPool(hub, thread, lead, { check: !automatic, requestedPool });
+  const native = lead.transport === 'native';
+  if (native) {
+    const restart = require('./live-restart.js');
+    const status = await restart.checkMachineCompatibility(hub, thread.machine, lead.native_runtime?.version ?? 0);
+    if (lead.live) restart.checkNativeSource(status, thread, lead);
+  }
   const previous = thread._gated_restart;
   if (previous?.request) {
     const history = thread._live_restart_history ||= [];
@@ -1057,6 +1079,7 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
   if (thread._succession?.candidate === lead.name) delete thread._succession.recovery_required;
   thread._gated_restart = {
     from: lead.name, phase: 'stopping', by,
+    ...(native ? { native_protocol: lead.native_runtime.version } : {}),
     ...(quotaPool ? { quota_pool: quotaPool } : {}),
     ...(restartEntry ? { restart_entry: restartEntry } : {}),
     ...(attemptId ? { request: { attempt_id: attemptId, expected_lead: lead.name, state: 'pending' } } : {}),
@@ -1240,7 +1263,9 @@ async function gatedReady(hub, thread, op, lead, info) {
   if (op.phase !== 'dispatched' || op.cancel_for || thread.archived || require('./handoff.js').frozen(hub, thread)) return;
   // A late pooled start is first reconciled through retire-if-unadmitted, which keeps it.
   if (expired(op) && splitStart(lead) && !op.admitted) return scheduleGated(hub, thread.id);
-  if (expired(op)) {
+  if (!successorMatches(op, info)) {
+    failGatedLaunch(thread, op, lead, 'native candidate identity unavailable');
+  } else if (expired(op)) {
     failGatedLaunch(thread, op, lead, 'Lead startup deadline expired');
   } else {
     const origin = thread.sessions.find(session => session.name === op.from);
@@ -1673,7 +1698,7 @@ async function advanceGated(hub, id) {
     });
     Object.assign(target, { template_id: layers.template?.id || null, style_version: settings.style_version });
     op.phase = 'dispatched';
-    const dispatch = { ...body, ...poolBody(target), idle_start: true };
+    const dispatch = { ...body, ...poolBody(target), ...requireTransport(op), idle_start: true };
     // A pooled start saves its exact dispatch first, so a lost POST is repeated byte for byte,
     // even by a later hub process. The record is private: it carries the session token.
     if (splitStart(target)) op.dispatch = { machine: thread.machine, body: dispatch, tuple: gatedTuple(target, thread.machine) };

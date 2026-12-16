@@ -1980,6 +1980,7 @@ async function resumeWaiting(hub, threadOrId, targetOrName, restartAttempt) {
 }
 
 module.exports = {
+  checkMachineCompatibility, checkNativeSource,
   isPending,
   retireForArchive,
   publicOutcome,

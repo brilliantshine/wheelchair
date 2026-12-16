@@ -1286,3 +1286,60 @@ for (const changed of [false, true]) {
     assert.equal((await f.saved()).active_lead ?? leadName, leadName);
   });
 }
+
+for (const mode of ['ineligible', 'terminal', 'native']) test('native succession checks the source and replacement transport: ' + mode, async t => {
+  const f = await fixture(t);
+  const native = { transport: 'native', native_runtime: { version: 1 } };
+  await f.change((thread, lead) => Object.assign(lead, native));
+  Object.assign(f.machine.sessions.get(leadName), native);
+  Object.assign(f.machine.status, { native_restart_protocol: 1,
+    native_restart_sessions: [{ name: leadName, instance: mode === 'ineligible' ? 'other' : 'lead-instance' }] });
+  await f.low();
+  await f.message('queued');
+  if (mode === 'ineligible') {
+    assert.equal(await f.op(), undefined);
+    assert.equal(f.starts.length, 0);
+    assert.equal(f.submits().length, 1);
+    return;
+  }
+  await f.waitStart();
+  const op = await f.op();
+  assert.equal(op.native_protocol, 1);
+  assert.equal(f.starts[0].required_native_protocol, 1);
+  const metadata = { session_instance: op.candidate, pane_generation: 1, ...(mode === 'native' ? native : {}) };
+  Object.assign(f.machine.sessions.get(op.candidate), metadata);
+  await f.ready(op, metadata);
+  await until(async () => (await f.op()).state === (mode === 'native' ? 'promoted' : 'aborted'));
+  const saved = await f.saved();
+  if (mode === 'native') {
+    assert.equal(saved.active_lead, op.candidate);
+    assert.equal(saved.sessions.find(s => s.name === op.candidate).transport, 'native');
+  } else {
+    assert.ok(!f.stopped.includes(leadName));
+    assert.notEqual(saved.active_lead, op.candidate);
+  }
+});
+
+test('gated native restart checks eligibility before stopping and refuses a terminal replacement', async t => {
+  const f = await fixture(t);
+  const native = { transport: 'native', native_runtime: { version: 1 } };
+  await f.change((thread, lead) => {
+    Object.assign(lead, native);
+    thread.active_lead = lead.name;
+  });
+  Object.assign(f.machine.sessions.get(leadName), native);
+  const restart = () => f.change((thread, lead) => succession.requestGatedRestart(f.hub, thread, lead,
+    { by: 'user', attemptId: 'native-restart' }));
+  await assert.rejects(restart(), /compatible machine/);
+  assert.equal(f.stopped.length, 0);
+  Object.assign(f.machine.status, { native_restart_protocol: 1,
+    native_restart_sessions: [{ name: leadName, instance: 'lead-instance' }] });
+  await restart();
+  await f.waitStart();
+  const launch = f.starts[0];
+  assert.equal(launch.required_native_protocol, 1);
+  await f.ready({ candidate: launch.name, attempt_id: launch.restart_attempt });
+  await until(async () => (await f.saved())._gated_restart?.request?.state === 'failed');
+  assert.equal(f.activated.size, 0);
+  assert.equal(f.inputs.length, 0);
+});
