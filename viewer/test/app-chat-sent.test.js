@@ -160,3 +160,38 @@ test('structured receipts cannot restore input hidden by recorded publication or
   }
   assert.deepEqual(await mergeDurableSentItems({}, { id: 't', sent: [{ ...base, private: true }], sessions: [] }, []), []);
 });
+
+test('native Codex receipts merge once per input, including identical steering on the same turn', async () => {
+  const session = { name: 'lead', session_instance: 'instance', transport: 'native', cli: 'codex' };
+  const entries = ['a', 'b'].map(submit_id => ({
+    submit_id, to: 'lead', text: 'again', raw_text: 'again', source: 'user',
+    receipt_binding: { session_instance: 'instance', native_turn_id: 'turn' },
+  }));
+  const rows = [1, 2].map(offset => ({
+    type: 'human', session: 'lead', text: 'again',
+    _transcript_record: { provider: 'gpt', turn_id: 'turn', offset },
+  }));
+  const merge = (items, overrides = {}) => mergeDurableSentItems({}, {
+    sessions: [{ ...session, ...overrides }],
+  }, items, undefined, entries);
+  assert.deepEqual((await merge(rows)).map(row => row.submit_id), ['a', 'b']);
+  assert.equal((await merge(rows.slice(0, 1))).length, 2);
+  assert.equal((await merge(rows, { session_instance: 'other' })).length, 4);
+  assert.equal((await merge(rows, { transport: 'tmux' })).length, 4);
+  for (const extra of [{ session: 'other' }, { text: 'different' }, { _transcript_record: { provider: 'gpt', turn_id: 'other' } }]) {
+    assert.equal((await merge([{ ...rows[0], ...extra }])).length, 3);
+  }
+});
+
+test('long native turn keeps repeated steering in receipt order', async () => {
+  const sessions = [{ name: 'lead', session_instance: 'instance', transport: 'native', cli: 'codex' }];
+  const entries = Array.from({ length: 10000 }, (_, index) => ({
+    submit_id: String(index), to: 'lead', text: 'repeat', raw_text: 'repeat',
+    receipt_binding: { session_instance: 'instance', native_turn_id: 'turn' },
+  }));
+  const rows = entries.map((_, offset) => ({
+    type: 'human', session: 'lead', text: 'repeat', _transcript_record: { provider: 'gpt', turn_id: 'turn', offset },
+  }));
+  const result = await mergeDurableSentItems({}, { sessions }, rows, undefined, entries);
+  assert.deepEqual(result.map(item => item.submit_id), entries.map(entry => entry.submit_id));
+});

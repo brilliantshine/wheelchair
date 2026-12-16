@@ -189,17 +189,26 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
   const entries = sentEntries || await sentInputs(hub, thread);
   if (!entries.length) return transcriptItemsList.map(finalizeRow);
   const result = transcriptItemsList.slice();
+  // Codex steering can add several identical inputs to one turn. Consume
+  // transcript rows once, in order, within the confirmed session and turn.
+  const sessions = new Map((thread.sessions || []).map((s) => [s.name, s]));
+  const nativeTurns = new Map();
   const uuid = new Map(), offset = new Map(), ordinal = new Map(), legacy = new Map();
   for (let i = 0; i < result.length; i++) {
     const item = result[i], c = item._transcript_record;
     if (item.type !== 'human' || !c) continue;
+    if (c.provider === 'gpt' && c.turn_id && item.text && !item.card && !item.attachments?.length
+        && sessions.get(item.session)?.transport === 'native') {
+      const key = JSON.stringify([item.session, c.turn_id, item.text]);
+      if (!nativeTurns.has(key)) nativeTurns.set(key, { rows: [], next: 0 });
+      nativeTurns.get(key).rows.push(i);
+    }
     if (typeof c.uuid === 'string' && c.uuid) add(uuid, c.uuid, i);
     if (Number.isInteger(c.offset)) add(offset, c.offset, i);
     if (Array.isArray(c.offsets)) for (const o of new Set(c.offsets)) if (Number.isInteger(o) && o !== c.offset) add(offset, o, i);
     if (Number.isInteger(c.ordinal)) add(ordinal, c.ordinal, i);
     if (c.legacy_submit_id && item.session) add(legacy, JSON.stringify([item.session, c.legacy_submit_id]), i);
   }
-  const sessions = new Map((thread.sessions || []).map((s) => [s.name, s]));
   const used = new Set(), gaps = Array.from({ length: result.length + 1 }, () => null);
   const prefix = []; let high = -Infinity;
   for (const item of result) { const t = Date.parse(item.at); if (Number.isFinite(t)) high = Math.max(high, t); prefix.push(high); }
@@ -224,6 +233,17 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
         if (stats) stats.receiptCandidates++;
         const item = result[i];
         if (!used.has(i) && (!entry.to || !item.session || item.session === entry.to) && matchTranscriptRecord(item, target)) { matched = i; break; }
+      }
+    }
+    if (!target && !entry._file_delivery && session?.transport === 'native' && session.cli === 'codex'
+        && entry.receipt_binding?.native_turn_id && session.session_instance
+        && entry.receipt_binding.session_instance === session.session_instance && bindingCompatibleWithSession(entry, session)
+        && row.text && !row.card && !row.attachments?.length) {
+      const key = JSON.stringify([entry.to, entry.receipt_binding.native_turn_id, row.text]);
+      const group = nativeTurns.get(key);
+      if (group) {
+        while (group.next < group.rows.length && used.has(group.rows[group.next])) group.next++;
+        if (group.next < group.rows.length) matched = group.rows[group.next++];
       }
     }
     if (matched !== undefined) {
