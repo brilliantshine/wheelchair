@@ -86,6 +86,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (builder && params.input[0].text.includes('Verified pinned fixture')) fs.appendFileSync(marker('verified'), '1');
     if (builder && recovering && params.input[0].text.includes('wheelchair_build_progress'))
       return call('verification_open', { attempt: 'missing-report', pass: 1, slots: 1 });
+    if ((!builder && params.input[0].text.startsWith('document-fixture')) ||
+        (builder && fs.existsSync(marker('implement-plan')) && params.input[0].text.includes('wheelchair_build_progress'))) {
+      if (process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(11);
+      const file = 'docs/plans/no-origin/PLAN.md';
+      const base = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      const content = fs.readFileSync(file, 'utf8').replace(/status: [a-z-]+/, builder ? 'status: implementing' : 'status: approved');
+      return call('document', { file, base, content, message: 'Record fixture stage' });
+    }
     if (builder && params.input[0].text.includes('wheelchair_build_progress')) return call('build_progress', {
       tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
     if (worker && params.input[0].text.includes('wheelchair_build_result')) {
@@ -112,6 +120,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (!method && result?.success) {
     if (recovering) fs.appendFileSync(marker('stages'), id + ' ');
     if (id === 'session_start' || id === 'approval') fs.writeFileSync(marker(id), result.contentItems[0].text);
+    if (id === 'document') {
+      if (builder) return call('build_progress', { tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
+      fs.writeFileSync(marker('document'), result.contentItems[0].text);
+      return end();
+    }
     if (id === 'build_progress') return call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
       title: 'Task', brief: 'Do T1' });
     if (id === 'worker_start' || id === 'worker_merge' || id === 'worker_cleanup') {

@@ -4,6 +4,7 @@
 // --roundtrip adds two live turns and deterministic local peers.
 // --question adds two turns, a machine reconnect and archive.
 // --delay-steer holds dispatch for a second and measures save and acceptance.
+// --documents adds a single scoped IDEA.md commit and includes --question.
 // --takeover adds one turn to check the restored tools and history.
 // The temporary hub and machine use their own state and a disposable Git repo.
 // Only the installed native CLI reads its normal account.
@@ -35,7 +36,9 @@ async function smoke() {
   connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
   connector.firstMessage = () => '[wc:role] Role: lead\nThis is a synthetic transport test. No tools for this first message. Respond only READY. For the next message follow its instructions literally. Do not launch other agents or change files.';
   const roundtrip = process.argv.includes('--roundtrip');
-  const question = roundtrip || process.argv.includes('--question');
+  const documents = process.argv.includes('--documents');
+  if (documents) connector.firstMessage = () => '[wc:role] Role: lead\nSynthetic runtime test. Reply READY without tools. On subsequent turns follow the supplied test literally. Never delegate. The only authorized edit is an explicitly requested wheelchair_document call.';
+  const question = documents || roundtrip || process.argv.includes('--question');
   const fs = require('node:fs/promises');
   const receipt = randomUUID();
   let checkpoint;
@@ -54,6 +57,8 @@ async function smoke() {
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     instance.options.nativePilotProject = project;
     instance.options.nativeReadOnlyTools = !question;
+    if (documents) Object.assign(instance.options, { nativeRequired: true, nativePilotChildren: true,
+      nativePilotDocuments: 'example' });
     const env = instance.launchEnv.bind(instance);
     instance.launchEnv = (...args) => [...env(...args), ['CODEX_HOME', home]];
     if (roundtrip) {
@@ -191,6 +196,26 @@ async function smoke() {
       assert.equal(service.liveTmux()?.has(lead.name), false);
       console.log('Verified scripted worker receipt and cross-thread question from live Codex');
     }
+    if (documents) {
+      const cwd = service.sessions[lead.name].worktree;
+      const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+      const file = 'docs/plans/example/IDEA.md';
+      const base = git('rev-parse', 'HEAD');
+      const args = { base, file, content: '# Fixture ' + randomUUID(), message: 'Record the fixture idea' };
+      const reply = randomUUID();
+      assert.equal((await api(ctx, route + '/messages', { method: 'POST', body: { client_id: randomUUID(),
+        text: 'Call wheelchair_document exactly once with ' + JSON.stringify(args)
+          + '. No other tools. On success reply only ' + reply + '. Otherwise say FAILED.' } })).status, 202);
+      await until(async () => {
+        const state = await chat();
+        return state.thread.sessions[0].turn_ended && state.items?.some(item => item.type === 'assistant' && item.text?.trim() === reply);
+      });
+      assert.equal(git('rev-parse', 'HEAD^'), base);
+      assert.equal(git('diff', '--name-only', base, 'HEAD'), file);
+      assert.equal(git('show', 'HEAD:' + file), args.content);
+      assert.equal(git('status', '--porcelain'), '');
+      console.log('Verified scoped lead document and a single clean commit');
+    }
     if (question) {
       const prompt = 'Which direction?';
       const data = { fits: 'Synthetic test', question: prompt, leaning: 'left', why: 'Shorter',
@@ -224,7 +249,7 @@ async function smoke() {
       assert.ok((await chat()).items.some(item => item.type === 'assistant' && item.text?.trim() === marker),
         'earlier correction missing after machine restart');
       const saved = recover(owner.directory, owner.launch);
-      assert.equal(saved.events.filter(row => row.type === 'tool_confirmed').length, roundtrip ? 3 : 1);
+      assert.equal(saved.events.filter(row => row.type === 'tool_confirmed').length, (roundtrip ? 3 : 1) + Number(documents));
       const archived = await until(async () => {
         const response = await api(ctx, route + '/archive', { method: 'POST', body: {} });
         assert.equal(response.status, 200);

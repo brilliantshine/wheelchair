@@ -47,6 +47,25 @@ function available(mode, repos) {
     return allowed.concat(entries.map(({ name, description, fields }) => tool(name, description,
       Object.fromEntries(fields.map(field => [field, string])))));
   }
+  if (['lead-docs', 'planning-lead-docs', 'build-lead-docs', 'build-integrator-docs'].includes(mode))
+    return [...available(mode.slice(0, -5), repos), tool('document',
+      'Commit one assigned plan file using a repository-relative path and current full HEAD. '
+        + (mode.startsWith('build-') ? 'PLAN.md or COMPLETION.md.' : 'IDEA.md or PLAN.md.'),
+      { file: string, content: string, base: string, message: string })];
+  if (mode === 'mapper-docs' || mode === 'designer-docs') {
+    const designer = mode === 'designer-docs';
+    const tools = [...available(designer ? 'designer' : 'mapper'),
+      tool('document', designer ? 'Create and commit a new mockup-*.html in the assigned plan artifacts directory.'
+        : 'Commit a docs/maps/<area>.md or the assigned plan MAP.md. Use a repository-relative path.',
+      { file: string, content: string, base: string, message: string })];
+    if (designer) tools.push(tool('mockups', 'Report the complete ordered screen manifest to your lead.',
+      { summary: string, manifest: { type: 'array', items: { anyOf: [
+        { type: 'object', properties: { card: string }, required: ['card'], additionalProperties: false },
+        { type: 'object', properties: { artifact: string, title: string, width: { type: 'integer' }, height: { type: 'integer' } },
+          required: ['artifact', 'title', 'width', 'height'], additionalProperties: false },
+      ] } } }));
+    return tools;
+  }
   if (mode === 'planning-lead') return [...available('lead'),
     tool('planning_start', 'Request a draft against a saved plan commit. Reuse the attempt ID for retries.',
       { attempt: string, input_commit: string, title: string, brief: string }),
@@ -92,6 +111,8 @@ function available(mode, repos) {
       { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
         paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
   if (mode === 'lead') return [file, image,
+    tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID.',
+      { result_id: string, caption: string }),
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
@@ -124,6 +145,16 @@ function request(mode, name, args, key, repos) {
         && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
         && (typeof args[field] !== 'string' || args[field].trim()))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_publish_mockups') {
+    if (!validId(args.result_id)) throw Error('invalid designer result');
+    return { route: 'gallery', body: { op: 'publish', ...args } };
+  }
+  if (name === 'wheelchair_document') return { route: 'git', body: { operation: 'commit-document', ...args } };
+  if (name === 'wheelchair_mockups') {
+    args = { task: 'mockups', outcome: 'done', ...args };
+    if (!require('../../../viewer/app/card').validate('result', args, 'designer').ok) throw Error('invalid mockup result');
+    name = 'wheelchair_result';
+  }
   if (name === 'wheelchair_worker_merge' || name === 'wheelchair_worker_cleanup') {
     const merge = name === 'wheelchair_worker_merge';
     if (!validId(args.name) || (merge && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commit))) throw Error('invalid worker or revision');
@@ -242,7 +273,7 @@ function create(config, journal, signal, context) {
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' ? 35000 : 10000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -259,7 +290,7 @@ function create(config, journal, signal, context) {
     if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
     if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
-      ...(['build-lead', 'build-integrator'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
+      ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') return JSON.stringify({ session: sessionInfo(value.session) });
     return JSON.stringify(value);
   }
@@ -300,7 +331,7 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  return ['wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
+  return ['wheelchair_publish_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
 module.exports = { available, create, streamProfile, toolTimeout };

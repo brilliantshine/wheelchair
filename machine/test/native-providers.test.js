@@ -382,3 +382,24 @@ test('strict enrollment follows native parents and keeps other projects outside 
   service.options.nativeRequired = false;
   assert.equal(required(service, { project_dir: '/scratch' }), false);
 });
+
+test('the document pilot grants only role-specific paths and a single local plan', () => {
+  const { startup } = require('../lib/native/selection');
+  const { allowed } = require('../lib/native/documents');
+  const { available } = require('../lib/native/tools');
+  const options = { nativePilotProject: '/scratch', nativePilotDocuments: 'my-task' };
+  assert.throws(() => startup({ ...options }));
+  assert.throws(() => startup({ ...options, nativePilotChildren: 'true', nativePilotDocuments: '../escape' }));
+  assert.equal(startup({ ...options, nativePilotChildren: 'true' }).nativePilotDocuments, 'my-task');
+  const paths = { lead: ['IDEA.md', 'PLAN.md'], 'sub-lead': ['PLAN.md', 'COMPLETION.md'],
+    mapper: ['MAP.md'], designer: ['artifacts/mockup-a-v2.html'], worker: [] };
+  for (const [role, permitted] of Object.entries(paths)) {
+    for (const name of [...Object.values(paths).flat(), '../other/PLAN.md', 'artifacts/mockup-a.js', 'MAP.md\n']) {
+      assert.equal(allowed(role, 'my-task', 'docs/plans/my-task/' + name), permitted.includes(name));
+      assert.equal(allowed(role, 'my-task', 'docs/plans/other/' + name), false);
+    }
+    assert.equal(allowed(role, 'my-task', 'docs/maps/queue.md'), role === 'mapper');
+    assert.equal(available(role).some(tool => tool.name === 'wheelchair_document'), false);
+    assert.equal(available(role).some(tool => tool.name === 'wheelchair_publish_mockups'), role === 'lead');
+  }
+});

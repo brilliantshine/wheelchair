@@ -1,0 +1,82 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+
+function check(value, message) {
+  if (!value) throw Object.assign(Error(message), { status: 409 });
+}
+
+function allowed(role, slug, file) {
+  if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || typeof file !== 'string') return false;
+  const base = 'docs/plans/' + slug + '/';
+  if (role === 'lead') return ['IDEA.md', 'PLAN.md'].some(name => file === base + name);
+  if (role === 'sub-lead') return ['PLAN.md', 'COMPLETION.md'].some(name => file === base + name);
+  if (role === 'mapper') return file === base + 'MAP.md' || /^docs\/maps\/[A-Za-z0-9][A-Za-z0-9_-]*\.md$/.test(file);
+  return role === 'designer' && file.startsWith(base)
+    && /^artifacts\/mockup-[A-Za-z0-9][A-Za-z0-9_-]*\.html$/.test(file.slice(base.length));
+}
+
+// A read-only CLI may submit one complete document at a time. Require the
+// exact clean base it read, never replace a previous mockup or follow a link.
+async function commit(service, session, input, run, identity) {
+  const { file, content, base, message } = input;
+  const { role, worktree: cwd, native_plan: slug } = session;
+  const owners = service.nativeOwners;
+  const lead = role === 'lead' ? session : service.sessions[session.started_by];
+  const parent = lead && owners.owners.get(lead.name);
+  const active = () => service.options.nativePilotDocuments === slug && slug && session.cli === 'codex'
+    && service.options.nativePilotChildren === true && !service.options.nativeReadOnlyTools
+    && service.sessions[session.name] === session && session.status === 'ready' && !session.repos
+    && !parent?.stopped && !owners.owners.get(session.name)?.stopped
+    && lead?.status === 'ready' && lead.role === 'lead' && parent?.restartProject === service.options.nativePilotProject
+    && !lead.assistant && !lead.project_lead && owners.matches(parent, lead)
+    && (role === 'lead' || lead.session_instance === session.started_by_instance)
+    && lead.thread_id === session.thread_id && lead.worktree === cwd && lead.branch === session.branch
+    && !service.archiveFenced(session.thread_id) && owners.matches(owners.owners.get(session.name), session);
+  check(active() && allowed(role, slug, file), 'document outside assignment');
+  check(typeof content === 'string' && content.trim() && !content.includes('\0') && Buffer.byteLength(content) <= 120 * 1024
+    && typeof message === 'string' && message.trim() && message.length <= 500 && !message.includes('\0')
+    && typeof base === 'string' && /^[a-f0-9]{40}$/.test(base), 'invalid document');
+  const git = async (...args) => {
+    const result = await run('git', args, { cwd });
+    check(result.ok, 'document git operation failed');
+    return result.stdout.trim();
+  };
+  const clean = async () => {
+    check(await git('rev-parse', '--show-toplevel') === await fs.realpath(cwd)
+      && await git('branch', '--show-current') === session.branch && await git('rev-parse', 'HEAD') === base
+      && !await git('status', '--porcelain', '--ignored', '--', file), 'document base changed');
+  };
+  if (role === 'sub-lead') check(service.options.nativePilotBuilds === true && await require('./build').alive(service, session), 'inactive builder');
+  await clean();
+  let dir = await fs.realpath(cwd);
+  const parts = file.split('/');
+  const dest = path.join(dir, file);
+  for (const name of parts.slice(0, -1)) {
+    dir = path.join(dir, name);
+    try { await fs.mkdir(dir); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    check(await fs.realpath(dir) === dir, 'invalid document directory');
+  }
+  const temp = path.join(dir, '.wc-' + randomUUID());
+  await fs.writeFile(temp, content, { flag: 'wx' });
+  try {
+    await clean();
+    check(active() && await fs.realpath(dir) === dir, 'document owner changed');
+    if (await git('ls-files', '--', file)) {
+      const stat = await fs.lstat(dest);
+      check(role !== 'designer' && stat.isFile() && stat.nlink === 1 && !(stat.mode & 0o111), 'document cannot be replaced');
+      await fs.rename(temp, dest);
+    } else await fs.link(temp, dest);
+  } finally {
+    await fs.unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  }
+  await git('add', '--', file);
+  await git(...identity(cwd), 'commit', '--only', '-m', message, '--', file);
+  const result = { ok: true, file, commit: await git('rev-parse', 'HEAD'), stderr: '' };
+  if (role === 'sub-lead') await service.publishCommittedProgress(session, cwd, [file], result);
+  return result;
+}
+
+module.exports = { allowed, commit };

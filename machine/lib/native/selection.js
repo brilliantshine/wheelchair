@@ -140,6 +140,7 @@ function startup(options) {
       options[key] = value === 'true';
       continue;
     }
+    if (key === 'nativePilotDocuments' && typeof value === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(value)) continue;
     if (key === 'nativePilotMembers') {
       let members;
       try { members = JSON.parse(value); } catch { /* invalid option below */ }
@@ -167,8 +168,8 @@ function startup(options) {
     throw Error('Native pilot requires --nativePilotProject');
   if (options.nativePilotMembers && !options.nativePilotPlanning)
     throw Error('Native pilot members require native planning');
-  if ((options.nativePilotPlanning || options.nativePilotBuilds) && (!options.nativePilotChildren || options.nativeReadOnlyTools))
-    throw Error('Planning and build pilots require native children and unrestricted lead tools');
+  if ((options.nativePilotPlanning || options.nativePilotBuilds || options.nativePilotDocuments) && (!options.nativePilotChildren || options.nativeReadOnlyTools))
+    throw Error('Planning, document and build pilots require native children and unrestricted lead tools');
   if (options.nativePilotBuildMerges && (!options.nativePilotBuilds || !options.nativePilotWorkerWrites))
     throw Error('Worker merges require native builds and writable workers');
   if (options.nativePilotWorkerWrites && (!options.nativePilotChildren || options.nativeReadOnlyTools))

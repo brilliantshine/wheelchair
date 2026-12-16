@@ -48,6 +48,19 @@ record('session_meta', { id: threadId });
 const log = ${JSON.stringify(path.join(root, 'native-calls'))};
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const { id, method, params, result } = JSON.parse(line);
+  if (!method && id?.endsWith?.('-document')) {
+    const role = id.split('-')[0];
+    const saved = result.success && JSON.parse(result.contentItems[0].text);
+    fs.writeFileSync(log + '-' + id, JSON.stringify(saved));
+    if (!saved.ok) return;
+    const screen = { artifact: 'mockup-start', title: 'Start', width: 400, height: 600 };
+    return send({ id: role + '-result', method: 'item/tool/call', params: {
+      threadId, turnId: 'turn-' + n, callId: role + '-result',
+      tool: role === 'designer' ? 'wheelchair_mockups' : 'wheelchair_result',
+      arguments: { summary: role + ' checked fixture', ...(role === 'designer'
+        ? { manifest: [screen] } : { task: role, outcome: 'done' }) },
+    } });
+  }
   if (!method && id === 'commit') {
     if (!result.success || !JSON.parse(result.contentItems[0].text).ok) {
       fs.writeFileSync(log + '-commit-error', result.contentItems[0].text);
@@ -59,7 +72,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     } });
     return;
   }
-  if (!method && ['build', 'peer', 'ask-user', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
+  if (!method && ['publish', 'build', 'peer', 'ask-user', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
     fs.writeFileSync(log + '-' + id, result?.success ? result.contentItems[0].text : 'error');
     send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } });
     return;
@@ -111,6 +124,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (method === 'turn/start') {
       notify('turn/started');
       reply({ turn });
+      if (text.startsWith('publish-fixture ')) return send({ id: 'publish', method: 'item/tool/call', params: {
+        threadId, turnId: turn.id, callId: 'publish', tool: 'wheelchair_publish_mockups',
+        arguments: { result_id: text.split(/\\s+/)[1], caption: 'Here is the first screen.' },
+      } });
       if (n === 2) {
         if (text.startsWith('first')) send({ id: 'approval', method: 'item/commandExecution/requestApproval',
           params: { threadId, turnId: turn.id, cwd: process.cwd(), command: 'echo approval-check' } });
@@ -143,7 +160,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
               turn.status = 'completed';
               return notify('turn/completed');
             }
-            report(role + '-result', role, 'done', role + ' checked fixture');
+            if (process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(7);
+            const id = role + '-document';
+            const base = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+            send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
+              tool: 'wheelchair_document', arguments: { base, message: 'Save ' + role,
+                file: 'docs/plans/test/' + (role === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html'),
+                content: role === 'mapper' ? '# Map' : '<html><body>Start</body></html>' } } });
           }, 50);
           return;
         }
@@ -301,6 +324,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   // CLI commands go through the real machine proxy with each actor's token.
   // Only the terminal processes are simulated for the two legacy roles.
   current.options.nativePilotChildren = children;
+  if (children) current.options.nativePilotDocuments = 'test';
   current.options.nativePilotWorkerWrites = children;
   const panes = new Set();
   const codexPanes = new Set();
@@ -404,9 +428,31 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     await until(async () => (await chat()).sessions[0].turn_ended, role + ' launch settled');
     await fs.writeFile(path.join(ctx.root, 'native-calls-' + role + '-trigger'), 'run');
     const delivered = async () => (await calls()).filter(row => row[1].includes(role + ' checked fixture'));
+    if (['designer', 'mapper'].includes(role)) {
+      const saved = JSON.parse(await until(() => fs.readFile(path.join(ctx.root, 'native-calls-' + role + '-document'), 'utf8').catch(() => ''), role + ' document'));
+      assert.ok(saved.ok);
+      const cwd = current.sessions[child].worktree;
+      assert.equal((await run('git', ['show', saved.commit + ':' + saved.file], { cwd })).stdout,
+        role === 'mapper' ? '# Map' : '<html><body>Start</body></html>');
+      const commit = changes => current.git(current.sessions[child], { operation: 'commit-document',
+        file: saved.file, content: 'replacement', message: 'change', base: saved.commit, ...changes });
+      await assert.rejects(commit({ file: '../escape' }), /outside assignment/);
+      await assert.rejects(commit({ file: saved.file.replace('test', 'other') }), /outside assignment/);
+      await assert.rejects(commit({ base: '0'.repeat(40) }), /base changed/);
+      if (role === 'designer') await assert.rejects(commit({}), /cannot be replaced/);
+    }
     await until(async () => (await delivered()).length, role + ' report');
     await until(async () => (await chat()).sessions[0].turn_ended, role + ' report settled');
     assert.equal((await delivered()).length, 1);
+    if (role === 'designer') {
+      const id = (await delivered())[0][1].match(/result-card ([^\]]+)/)[1];
+      await api(ctx, '/threads');
+      await send('publish-fixture ' + id);
+      const reply = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-publish'), 'utf8').catch(() => ''), 'publication');
+      assert.notEqual(reply, 'error');
+      assert.equal(JSON.parse(reply).members.length, 1);
+      await until(async () => (await chat()).sessions[0].turn_ended, 'published');
+    }
     assert.ok(!(await calls()).some(row => /stale report|not the report/.test(row[1])));
     assert.ok(!pasted.some(row => row.name === child));
   }

@@ -208,7 +208,23 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   let first = adapter.native.roleInput
     ? adapter.native.roleInput(input, name, rolePrompt)
     : adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
+  if (adapter.native.pilotLead && service.options.nativePilotDocuments && ['mapper', 'designer'].includes(agentTools)
+      && !session.repos && service.sessions[session.started_by]?.role === 'lead'
+      && service.sessions[session.started_by].worktree === session.worktree) {
+    session.native_plan = service.options.nativePilotDocuments;
+    config.agentTools = agentTools + '-docs';
+    first += '\n\nThe CLI is read-only. Use wheelchair_document to commit each document for plan ' + session.native_plan
+      + ' with the current full HEAD as base. Refresh HEAD before the next file.';
+    if (agentTools === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
+  }
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
+  if (adapter.native.pilotLead && service.options.nativePilotDocuments && !session.repos
+      && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
+    session.native_plan = service.options.nativePilotDocuments;
+    if (agentTools === 'lead') config.agentTools += '-docs';
+    first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
+      + '/ with the current full HEAD as base. Refresh HEAD before each write.';
+  }
   const owners = service.nativeOwners;
   if (session.comparison_launch) {
     if (!first || input.idle_start || session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
@@ -233,6 +249,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
         if (session.repos) config.buildRepos = Object.keys(session.repos);
         first += '\n\nReview the accepted report. Use wheelchair_worker_merge with its exact commit for each repository. After stopping the worker use wheelchair_worker_cleanup.';
       }
+      if (session.native_plan) config.agentTools += '-docs';
       first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start. Use wheelchair_verification_open to pin the revision, then wheelchair_verifier_start for each selected slot.';
     }
     if (service.options.nativePilotBuildMerges === true && ['worker', 'sub-lead'].includes(session.role))
