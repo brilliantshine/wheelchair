@@ -10,8 +10,16 @@ module.exports = function native(config) {
   const approvals = new Map();
   const seen = new Set();
   let next = 0, thread, active, inFlight = 0;
-  const tools = config.agentTools && !conversation
+  const tools = config.agentTools
     ? require('../../machine/lib/native/tools').available(config.agentTools).map(spec => ({ ...spec, type: 'function' })) : [];
+  let resumeAttempts = 0;
+  function openThread() {
+    return rpc(conversation ? 'thread/resume' : 'thread/start', {
+      ...(tools.length && !conversation ? { dynamicTools: tools } : {}),
+      cwd, model, sandbox: 'read-only', approvalPolicy: config.reviewCommands ? 'on-request' : 'never',
+      ...(conversation ? { threadId: conversation } : {}),
+    });
+  }
   function rpc(method, params, operation = {}) {
     const id = ++next;
     requests.set(id, { method, ...operation });
@@ -25,6 +33,7 @@ module.exports = function native(config) {
       return entry && !entry.submit ? entry.review : null;
     },
     argv: ['codex', 'app-server'],
+    manualArgv: () => ['codex', '--sandbox', 'read-only', '--ask-for-approval', 'never', '--model', model, 'resume', thread],
     start(send) {
       send(rpc('initialize', { clientInfo: { name: 'wheelchair', version: '1.0.0' },
         ...(tools.length ? { capabilities: { experimentalApi: true } } : {}) }));
@@ -121,11 +130,15 @@ module.exports = function native(config) {
       if (request.method === 'initialize') {
         if (error || !result) throw Error('initialization refused');
         send({ method: 'initialized' });
-        send(rpc(conversation ? 'thread/resume' : 'thread/start', {
-          ...(tools.length ? { dynamicTools: tools } : {}),
-          cwd, model, sandbox: 'read-only', approvalPolicy: config.reviewCommands ? 'on-request' : 'never', ...(conversation ? { threadId: conversation } : {}),
-        }));
+        send(openThread());
       } else if (request.method.startsWith('thread/')) {
+        // The TUI can leave a short-lived writer lease after clean exit.
+        // Retry only that explicit refusal, never a user or tool operation.
+        if (conversation && config.returning && error?.message === 'thread ' + conversation + ' already has an active writer'
+            && resumeAttempts++ < 23) {
+          return require('node:timers/promises').setTimeout(Math.min(4000, 250 * 2 ** resumeAttempts))
+            .then(() => send(openThread()));
+        }
         thread = result?.thread?.id;
         if (error || !thread || (conversation && thread !== conversation) || result.model !== model) throw Error('unexpected thread');
         emit({ type: 'ready', conversation: thread, model });
@@ -138,3 +151,5 @@ module.exports = function native(config) {
     },
   };
 };
+
+module.exports.pilotLead = true;

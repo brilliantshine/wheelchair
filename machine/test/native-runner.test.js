@@ -28,6 +28,12 @@ function prepare(mode) {
     model: 'test-model', versionString: '0.178.0', sandbox: 'read-only', effort: 'high' };
   fs.writeFileSync(path.join(root, 'codex'), `#!${process.execPath}
 const fs = require('node:fs');
+if (process.env.MODE === 'manual' && process.argv.includes('resume')) {
+  if (process.argv.at(-1) !== 'thread-1' || !process.stdin.isTTY || process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(1);
+  process.stdin.setRawMode(true);
+  process.stdout.write('recalled');
+  process.stdin.once('data', () => process.exit(0));
+} else {
 const send = event => console.log(JSON.stringify(event));
 const turn = { id: 'turn-1' };
 if (process.env.MODE === 'delayed') process.on('SIGTERM', () => setTimeout(() => process.exit(0), 200));
@@ -66,6 +72,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     notify('turn/completed', 'interrupted');
   }
 });
+}
 `, { mode: 0o700 });
   return { root, config };
 }
@@ -525,4 +532,40 @@ test('large handoff requires the private tail marker from the current instance a
     assert.throws(() => context.prepare({ text: 'queued input' }));
     assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), new RegExp('sensitive-early-data|' + marker));
   } finally { journal.close(); }
+});
+
+
+test('manual control waits for exclusive ownership and returns to the same conversation', {
+  skip: process.platform !== 'linux', timeout: 20000,
+}, async t => {
+  const { handle } = fixture(t, 'manual');
+  await ready(handle);
+  await assert.rejects(call(handle, { op: 'takeover', tty: '/dev/null' }), /unavailable/);
+  await require('../../test-support/smoke/native-takeover')(handle, 'recalled');
+  const events = recover(handle.directory, handle.launch).events;
+  assert.deepEqual(events.map(e => e.type), ['launched', 'ready', 'pausing', 'manual', 'manual_ended', 'returning', 'launched', 'ready']);
+  assert.equal(events.find(e => e.type === 'manual_ended').code, 0);
+  await call(handle, { op: 'submit', id: 'after', text: 'after manual session' });
+  assert.equal((await receipt(handle, 'after')).outcome, 'accepted');
+  await assert.rejects(call(handle, { op: 'takeover', tty: '/dev/pts/0' }), /unavailable/);
+});
+
+test('local inventory excludes login and refuses unknown liveness or unresolved work', async t => {
+  const { inventory } = require('../native-inventory');
+  const stateDir = makeTempSync('native-inventory-');
+  fs.writeFileSync(path.join(stateDir, 'sessions.json'), JSON.stringify({ 'wc-old': { cli: 'pi', role: 'lead', token: 'private' } }));
+  assert.equal((await inventory(stateDir, null)).localDrainBlocked, true);
+  assert.equal((await inventory(stateDir, ['wc-login-cli'])).localDrainBlocked, false);
+  const report = await inventory(stateDir, ['wc-old', 'wc-login-cli', 'unrelated']);
+  assert.equal(report.legacy, 1);
+  assert.doesNotMatch(JSON.stringify(report), /private/);
+  const { config } = prepare('lost');
+  const owners = new MachineService({ stateDir }).nativeOwners;
+  await owners.start(config);
+  t.after(() => until(() => owners.stop(config)));
+  await owners.command(config, { op: 'submit', id: 'reserved', text: 'unconfirmed' });
+  const native = await inventory(stateDir, []);
+  assert.equal(native.native.uncertain, 1);
+  assert.equal(native.native.unknown, 1);
+  assert.equal(native.localDrainBlocked, true);
 });

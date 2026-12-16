@@ -6528,7 +6528,7 @@
   let reviewing = false, deciding = false, reviewKey = null;
   function reviewingLead() {
     return data && !thread().archived && leads().find(s => s.live && s.transport === 'native'
-      && s.native_runtime?.capabilities?.includes('answer') && s.turn_ended === false && !s.native_turn?.stopping);
+      && s.native_runtime?.capabilities?.includes('answer') && !s.native_turn?.stopping);
   }
   function clearReview() {
     reviewKey = null;
@@ -6550,7 +6550,9 @@
       const { work, commands, latest, review } = await response.json();
       if (reviewingLead()?.name !== lead.name || deciding) return;
       $('native-status').hidden = false;
-      const label = review ? 'Waiting for your decision' : work === 'blocked' ? 'Waiting for command confirmation' : commands ? 'Running a command' : 'Working';
+      const labels = { manual: 'Manual control · messages queued', manual_ended: 'Waiting for local return · messages queued',
+        pausing: 'Pausing for manual control', starting: 'Connecting', settled: 'Idle', idle: 'Idle' };
+      const label = labels[work] || (review ? 'Waiting for your decision' : work === 'blocked' ? 'Waiting for command confirmation' : commands ? 'Running a command' : 'Working');
       $('native-work').textContent = [lead.cli, lead.native_runtime.versionString, label, 'Event ' + latest].filter(Boolean).join(' · ');
       if (!review) return clearReview();
       if (review.key !== reviewKey) {

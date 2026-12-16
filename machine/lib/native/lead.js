@@ -29,7 +29,7 @@ async function status(owners, handle) {
   const state = await owners.inspect(handle.launch);
   if (state.process !== 'running') throw refuse(503, 'native runner unavailable');
   return { ...scope(handle), enrolled: true, enrollment_id: handle.launch.instance, turn_id: state.turn,
-    transport: 'native', native_runtime: { version: state.version, capabilities: state.capabilities } };
+    transport: 'native', native_work: state.work, native_runtime: { version: state.version, capabilities: state.capabilities } };
 }
 
 async function receipt(owners, handle, id, wait = false) {
@@ -64,7 +64,7 @@ async function submit(owners, handle, input) {
       context: !steering && (input.kind === 'initialize' || input.restart_context === true && input.kind !== 'user'),
       ...(steering ? { turn: input.turn_id } : {}) });
   } catch (error) {
-    if (['stale turn', 'turn unavailable', 'session busy', 'input pending'].includes(error.message)) {
+    if (['manual control', 'stale turn', 'turn unavailable', 'session busy', 'input pending'].includes(error.message)) {
       return { ...scope(handle), id: input.id, disposition: 'no_effect', reason: error.message };
     }
     if (error.message === 'conflicting submit ID') throw refuse(409, error.message);

@@ -240,3 +240,16 @@ Source: `connectors/codex/machine.js:580`, `machine/lib/structured-turns.js:194`
 The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
 
 Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:5475`
+
+### Can I take control of a native agent?
+
+The Linux scratch pilot supports a local Codex terminal. Wait until the agent is idle, then run these commands on its machine from the Wheelchair checkout. Replace SESSION with the agent session name.
+
+```sh
+node machine/native-control.js inspect SESSION
+node machine/native-control.js takeover SESSION
+```
+
+Wheelchair pauses delivery and closes its Codex process before opening the terminal on the same conversation. The terminal uses the original account and a read-only sandbox. Wheelchair tools may be unavailable during manual work. If Codex asks about project trust, decide in the terminal. After leaving the terminal, check the history and queued messages. Use the printed return command to resume. Codex can keep its writer lock for about a minute after exit. If the terminal closes unexpectedly, run inspect and use the current event number with `node machine/native-control.js return SESSION EVENT` only when the state is `manual_ended`.
+
+Source: [Local control](../../machine/native-control.js), [runner](../../machine/lib/native/runner.js)

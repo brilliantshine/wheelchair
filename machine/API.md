@@ -413,3 +413,9 @@ Responses identify the exact instance and chain. Status can report `absent`, `wa
 ### Native handoff files
 
 For native Codex initialization or an internal restart marked `restart_context: true`, the runner moves rendered text above 16 KiB to a private file. User messages remain inline. The file includes a random final marker. The header contains its path, byte count, SHA-256 and handoff ID. The `wheelchair_ack_context` tool requires that ID and marker on the same active turn. Missing confirmation turns even a successful provider result into a `turn-failed` event with `native_context_failed`. The file stays available for recovery and the hub holds subsequent messages. Confirmed files are removed on settlement.
+
+### Local native ownership
+
+`node machine/native-inventory.js [STATE_DIR]` inspects the local registry, runner journals and the tmux session list. A positive local drain blocker exits 2. A failed inventory exits 1. Zero is local evidence only. A disconnected machine still requires its own check. Login terminals are excluded.
+
+Linux operators can use [local control](../docs/guide/threads.md#can-i-take-control-of-a-native-agent) for an idle pilot lead. The private socket accepts takeover only on a local terminal owned by the same user. It fences inputs through native client exit and explicit return. The previous process group must be gone before another client starts. A different account, model, sandbox or executable cannot be selected by the caller. Return checks the event cursor and provider conversation. A provider writer conflict delays return for up to about 90 seconds. An unresolved conflict fails closed.

@@ -26,7 +26,7 @@ function lines(stream, onLine, fail) {
       }
       partial = buffer.subarray(start);
       if (partial.length > MAX) throw Error('oversized line');
-    } catch { stream.destroy(); fail(); }
+    } catch (error) { stream.destroy(); fail(error); }
   });
 }
 
@@ -86,38 +86,32 @@ function reconnect(root, expected) {
 
 function serve({ handle, config }) {
   const journal = new Journal(handle.directory, handle.launch);
-  const adapter = connectors.machine(config.cli).native(config);
+  let adapter = connectors.machine(config.cli).native(config);
   const controls = new AbortController();
   const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal) : null;
   const agentTool = context ? require('./tools').create(config, journal, controls.signal, context) : null;
-  const child = spawn(adapter.argv[0], adapter.argv.slice(1), {
-    cwd: config.cwd, env: config.env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
-  });
-  let stopping = false, blocked = false, timer;
+  let child, startup, timer, terminal, manual = false, stopping = false, blocked = false;
   const send = packet => {
     if (blocked || stopping) throw Error('CLI unavailable');
     blocked = !child.stdin.write(JSON.stringify(packet) + '\n');
   };
   const runtime = new Runtime(journal, adapter, send, context);
-  const startup = setTimeout(() => {
-    if (runtime.work === 'starting') fail();
-  }, 10000);
-  startup.unref();
   const signal = sig => {
-    if (!child.pid) return;
+    if (!child?.pid) return;
     try { process.kill(-child.pid, sig); } catch (error) { if (error.code !== 'ESRCH') throw error; }
   };
   function stop() {
     if (stopping) return;
     stopping = true;
     controls.abort();
-    child.stdin.destroy();
+    if (!child) return finish(true, null, null);
+    child.stdin?.destroy();
     signal('SIGTERM');
     timer = setTimeout(() => signal('SIGKILL'), 3000);
   }
-  const fail = () => {
+  const fail = error => {
     if (stopping) return;
-    try { journal.append('fault'); } catch { /* a failed journal already fences writes */ }
+    try { journal.append('fault', { reason: ['unexpected thread', 'initialization refused', 'unexpected initialization', 'oversized line', 'CLI unavailable'].includes(error?.message) ? error.message : 'unavailable' }); } catch { /* a failed journal already fences writes */ }
     stop();
   };
   const server = net.createServer(socket => {
@@ -131,7 +125,31 @@ function serve({ handle, config }) {
         const cmd = request.command;
         let value;
         if (cmd.op === 'stop') { stop(); value = { stopping: true }; }
-        else {
+        else if (cmd.op === 'takeover') {
+          if (process.platform !== 'linux' || !adapter.manualArgv || stopping || blocked || manual
+              || runtime.turn || runtime.inflight || context?.pending || !['idle', 'settled'].includes(runtime.work)
+              || !/^\/dev\/pts\/[0-9]+$/.test(cmd.tty)) throw Error('takeover unavailable');
+          const fd = fs.openSync(cmd.tty, fs.constants.O_RDWR | fs.constants.O_NOCTTY | fs.constants.O_NOFOLLOW);
+          try {
+            if (!require('node:tty').isatty(fd) || fs.fstatSync(fd).uid !== process.getuid()) throw Error('invalid terminal');
+            journal.append('pausing');
+            terminal = fd;
+          } catch (error) { fs.closeSync(fd); throw error; }
+          runtime.work = 'pausing';
+          child.stdin.end();
+          timer = setTimeout(() => signal('SIGTERM'), 3000);
+          value = { paused: true };
+        } else if (cmd.op === 'return') {
+          if (stopping || child || runtime.work !== 'manual_ended' || cmd.seq !== journal.seq) throw Error('return unavailable');
+          const resumed = connectors.machine(config.cli).native({ ...config, returning: true, conversation: runtime.conversation });
+          journal.append('returning');
+          runtime.work = 'starting';
+          runtime.adapter = adapter = resumed;
+          start();
+          value = { returning: true };
+        } else {
+          if (['pausing', 'manual', 'manual_ended'].includes(runtime.work)
+              && !['inspect', 'receipt', 'turn', 'replay', 'ack', 'review'].includes(cmd.op)) throw Error('manual control');
           if (stopping || blocked && !['inspect', 'receipt', 'turn', 'replay', 'ack'].includes(cmd.op)) throw Error('CLI unavailable');
           value = runtime.command(cmd);
         }
@@ -144,38 +162,78 @@ function serve({ handle, config }) {
   });
   server.maxConnections = 32;
   server.on('error', fail);
-  child.stdin.on('drain', () => { blocked = false; });
-  child.stdin.on('error', fail);
-  child.on('error', fail);
-  child.on('close', (code, signalName) => {
+  function finish(gone, code, signalName) {
     stopping = true;
     controls.abort();
     clearTimeout(startup);
+    if (terminal != null) fs.closeSync(terminal);
     server.close();
     try {
-      const gone = (() => {
-        if (!child.pid) return true;
-        try { process.kill(-child.pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }
-      })();
-      if (gone) clearTimeout(timer);
       journal.append(gone ? 'stopped' : 'exit_unconfirmed', { code, signal: signalName });
     } finally {
       journal.close();
       try { fs.rmdirSync(path.dirname(handle.socket)); } catch {}
     }
-  });
+  }
+
+  function closed(code, signalName) {
+    clearTimeout(startup);
+    let gone = !child.pid;
+    if (!gone) {
+      try { process.kill(-child.pid, 0); } catch (error) { gone = error.code === 'ESRCH'; }
+    }
+    if (gone) clearTimeout(timer);
+    if (stopping || !gone) return finish(gone, code, signalName);
+    child = null;
+    if (manual) {
+      manual = false;
+      runtime.work = 'manual_ended';
+      journal.append('manual_ended', { code, signal: signalName });
+      return;
+    }
+    if (terminal == null) return finish(true, code, signalName);
+    // The old process group is gone. Run the native client with this launch's
+    // account and sandbox. The calling terminal supplies only its open tty.
+    manual = true;
+    runtime.work = 'manual';
+    const env = { ...config.env, TERM: 'xterm-256color' };
+    delete env.WHEELCHAIR_SESSION_TOKEN;
+    const [file, ...args] = adapter.manualArgv();
+    child = spawn(file, args, {
+      cwd: config.cwd, env, detached: true, stdio: [terminal, terminal, terminal],
+    });
+    fs.closeSync(terminal);
+    terminal = null;
+    child.on('error', fail);
+    child.once('close', closed);
+    child.once('spawn', () => journal.append('manual', { pid: child.pid }));
+  }
+
+  function start() {
+    blocked = false;
+    child = spawn(adapter.argv[0], adapter.argv.slice(1), {
+      cwd: config.cwd, env: config.env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    startup = setTimeout(() => { if (runtime.work === 'starting') fail(); }, runtime.conversation ? 100000 : 10000);
+    startup.unref();
+    child.stdin.on('drain', () => { blocked = false; });
+    child.stdin.on('error', fail);
+    child.on('error', fail);
+    child.once('close', closed);
+    lines(child.stdout, frame => {
+      const result = adapter.receive(frame, send, event => runtime.observe(event), agentTool);
+      if (result?.then) result.catch(fail);
+    }, fail);
+    child.once('spawn', () => {
+      try {
+        journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });
+        if (!server.listening) server.listen(handle.socket);
+        adapter.start(send, event => runtime.observe(event));
+      } catch { fail(); }
+    });
+  }
   for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, stop);
-  lines(child.stdout, frame => {
-    const result = adapter.receive(frame, send, event => runtime.observe(event), agentTool);
-    if (result?.then) result.catch(fail);
-  }, fail);
-  child.once('spawn', () => {
-    try {
-      journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });
-      server.listen(handle.socket);
-      adapter.start(send, event => runtime.observe(event));
-    } catch { fail(); }
-  });
+  start();
 }
 
 if (require.main === module) process.once('message', serve);

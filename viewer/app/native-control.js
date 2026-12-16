@@ -70,7 +70,17 @@ function reviewTarget(hub, thread) {
 }
 
 async function review(hub, id, input = null) {
-  const target = reviewTarget(hub, await hub.thread(id));
+  const thread = await hub.thread(id);
+  const lead = currentLiveLead(thread);
+  if (!input && lead?.live && lead.transport === 'native' && lead.native_runtime?.version === 1
+      && !lead.active_completion_hold && !thread.archived && !thread._archive_input_hold) {
+    const state = await hub.call(thread.machine, '/v1/lead-input/' + encodeURIComponent(lead.name) + '/review', 'GET', undefined, 3000);
+    if (!state || ['account', 'session_instance', 'pane_generation'].some(k => state[k] !== lead[k])) {
+      throw appError(409, 'The native session changed');
+    }
+    return { work: state.work, commands: state.commands, latest: state.latest, review: null };
+  }
+  const target = reviewTarget(hub, thread);
   const path = '/v1/lead-input/' + encodeURIComponent(target.name);
   const state = await hub.call(target.machine, path + '/review', 'GET', undefined, 3000);
   if (!state || ['account', 'session_instance', 'pane_generation', 'turn'].some(k => state[k] !== target[k])) {

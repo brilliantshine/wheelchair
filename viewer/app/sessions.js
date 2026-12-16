@@ -1730,6 +1730,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   }
   if (status) {
     if (leadInput.hasIdentityDisagreement(target, status)) return false;
+    if (target.transport === 'native' && ['pausing', 'manual', 'manual_ended', 'starting'].includes(status.native_work)) return false;
     leadInput.syncAdmissionMetadata(target, status);
   }
 

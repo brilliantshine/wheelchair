@@ -1,6 +1,7 @@
 'use strict';
 
 // Opt-in only. One role turn, one shell command turn and one steering input.
+// --takeover adds one turn to check the restored tools and history.
 // The temporary hub and machine use their own state and a disposable Git repo.
 // Only the installed native CLI reads its normal account.
 if (process.argv[2] !== '--live') throw Error('Pass --live to spend two Codex turns');
@@ -88,6 +89,18 @@ async function smoke() {
     assert.equal(events.filter(e => e.outcome === 'accepted' && e.turn === turn).length, 2);
     await until(async () => (await chat()).items?.some(item => item.type === 'assistant' && item.text?.trim() === marker), 10000);
     assert.deepEqual(history, [200], 'Expected one authenticated agent request');
+    if (process.argv.includes('--takeover')) {
+      await require('./native-takeover')(owner, marker.slice(-12));
+      const id = randomUUID();
+      const resumed = await api(ctx, route + '/messages', { method: 'POST', body: {
+        text: 'Call wheelchair_session_history exactly once. Do not print the contents. Then reply only ' + id + '. No other actions.',
+        client_id: id,
+      } });
+      assert.equal(resumed.status, 202);
+      await until(async () => (await chat()).items?.some(item => item.type === 'assistant' && item.text?.trim() === id));
+      assert.deepEqual(history, [200, 200]);
+      console.log('Verified restored tools after exclusive manual control');
+    }
     console.log('Verified authenticated history, in-command steering, retry and visible answer on Codex', lead.native_runtime.versionString);
   } finally {
     try {

@@ -5,6 +5,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Threads
 
 - [What is a thread?](threads.md#what-is-a-thread)
+- [Can I take control of a native agent?](threads.md#can-i-take-control-of-a-native-agent)
 - [Where do built screen comparisons appear?](threads.md#where-do-built-screen-comparisons-appear)
 - [How do I read older messages in a long thread?](threads.md#how-do-i-read-older-messages-in-a-long-thread) Includes browser Find scope.
 - [How do I search a thread's history?](threads.md#how-do-i-search-a-threads-history) Covers mobile and desktop openers, search scope and opening results.
