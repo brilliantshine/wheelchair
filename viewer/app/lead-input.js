@@ -50,6 +50,7 @@ function manifestFor(target) {
 // on the legacy delivery path. `capabilities.spend` is uniquely true on that
 // connector manifest, avoiding literal tool names outside `connectors/`.
 function isEnrollableLead(thread, target) {
+  if (thread && target?.transport === 'native' && target.native_runtime?.version === 1) return true;
   if (!thread || !target || target.role !== 'lead') return false;
   const manifest = manifestFor(target);
   if (!manifest) return false;
@@ -833,7 +834,7 @@ function clearEntryReservation(entry, { preservePriority = false } = {}) {
 
 async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   if (require('./typing-transfers.js').active(hub, thread.id, target?.name)) return { changed: false, unresolved: true };
-  if (!target || target.role !== 'lead') return { changed: false, unresolved: false };
+  if (!target || (target.role !== 'lead' && target.transport !== 'native')) return { changed: false, unresolved: false };
   const queue = sessionQueue(thread, target);
   let changed = false;
   let unresolved = false;

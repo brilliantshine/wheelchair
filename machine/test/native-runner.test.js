@@ -569,3 +569,21 @@ test('local inventory excludes login and refuses unknown liveness or unresolved 
   assert.equal(native.native.unknown, 1);
   assert.equal(native.localDrainBlocked, true);
 });
+
+test('only sub-leads can start workers and child result tools cannot change reporter identity', async t => {
+  const { create, available } = require('../lib/native/tools');
+  const names = role => available(role).map(spec => spec.name);
+  for (const role of ['lead', 'read', 'worker', 'mapper', 'designer']) assert.ok(!names(role).includes('wheelchair_worker_start'));
+  assert.ok(names('sub-lead').includes('wheelchair_worker_start'));
+  assert.ok(!names('worker').includes('wheelchair_session_start'));
+  assert.ok(!names('lead').includes('wheelchair_result'));
+  const journal = new Journal(makeTempSync('worker-tools-'), identity);
+  t.after(() => journal.close());
+  const worker = create({ agentTools: 'worker', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost',
+    WHEELCHAIR_SESSION_TOKEN: 'test' } }, journal, new AbortController().signal);
+  const args = { task: 'job', outcome: 'blocked', summary: 'fixture' };
+  await assert.rejects(worker('t', 'i', 'wheelchair_result', { ...args, session: 'someone-else' }), /invalid/);
+  await assert.rejects(worker('t', 'i', 'wheelchair_result', { ...args, outcome: 'approved' }), /invalid/);
+  await assert.rejects(worker('t', 'i', 'wheelchair_worker_start', {}), /unavailable/);
+  assert.equal(journal.seq, 0);
+});

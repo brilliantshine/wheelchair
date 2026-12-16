@@ -14,14 +14,20 @@ const specs = [
   tool('ack_context', 'Confirm access to the current private handoff file.', { id: string, marker: string }),
   tool('session_history', 'Read recent Wheelchair history for this thread.', {}),
   tool('session_list', 'List sessions in this Wheelchair thread.', {}),
+  tool('result', 'Report the outcome of this assignment to the agent that started it.',
+    { task: string, outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string }),
   tool('message', 'Send a Wheelchair message to an agent by session name. Set asks for a question.',
     { to: string, text: string, asks: { type: 'boolean' } }),
+  tool('worker_start', 'Start a worker for this assignment. Use the same attempt ID for retries.',
+    { attempt: string, task: string, title: string, brief: string, provider: string }),
   tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries.',
     { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
 ];
 
 function available(mode) {
-  if (mode === 'lead') return specs;
+  if (mode === 'lead') return specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name));
+  if (mode === 'sub-lead') return specs.filter(tool => tool.name !== 'wheelchair_session_start');
+  if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start'));
   if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
 }
@@ -33,10 +39,16 @@ function request(name, args, key) {
       || !schema.required.every(field => Object.hasOwn(args, field) && typeof args[field] === schema.properties[field].type
         && (typeof args[field] !== 'string' || args[field].trim()))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
-  if (name === 'wheelchair_message') {
-    if (!validId(args.to)) throw Error('invalid recipient');
+  if (name === 'wheelchair_message' || name === 'wheelchair_result') {
+    if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
+    if (name === 'wheelchair_message' && !validId(args.to)) throw Error('invalid recipient');
     const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
-    return { route: 'cards', body: { kind: 'message', ...args, delivery_id } };
+    return { route: 'cards', body: { kind: name === 'wheelchair_result' ? 'result' : 'message', ...args, delivery_id } };
+  }
+  if (name === 'wheelchair_worker_start') {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.provider)) throw Error('invalid start');
+    return { route: 'session', body: { action: 'start', role: 'worker', title: args.title, task: args.task, brief: args.brief,
+      provider: args.provider, tier: 'top', attempt_id: args.attempt } };
   }
   if (name === 'wheelchair_session_start') {
     if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)) throw Error('invalid start');

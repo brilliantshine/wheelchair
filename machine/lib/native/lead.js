@@ -116,8 +116,8 @@ async function start(service, session, input, adapter, promptPath) {
   const tmp = service.tmpCleanup.ensureSessionDir(name);
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
   const versionString = service.cliStatus(cli, {}).version?.trim().split(/\s+/).at(-1);
-  const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only', reviewCommands: true,
-    agentTools: service.options.nativeReadOnlyTools ? 'read' : 'lead',
+  const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only', reviewCommands: input.role === 'lead',
+    agentTools: service.options.nativeReadOnlyTools ? 'read' : input.role,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
   const owners = service.nativeOwners;
   const state = await owners.start(config, session);

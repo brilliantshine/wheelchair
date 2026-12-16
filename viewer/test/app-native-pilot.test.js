@@ -18,7 +18,7 @@ async function until(read, description) {
   assert.fail(description);
 }
 
-test('scratch thread creates a native lead and steers it through the authenticated machine API', { timeout: 90000 }, async t => {
+for (const children of [false, true]) test('scratch thread creates a native lead with ' + (children ? 'native' : 'legacy') + ' children', { timeout: 90000 }, async t => {
   const connector = require('../../connectors').machine('codex');
   t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const priorHome = process.env.CODEX_HOME;
@@ -43,7 +43,7 @@ record('session_meta', { id: threadId });
 const log = ${JSON.stringify(path.join(root, 'native-calls'))};
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const { id, method, params, result } = JSON.parse(line);
-  if (!method && ['build', 'peer'].includes(id)) {
+  if (!method && ['build', 'peer', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
     fs.writeFileSync(log + '-' + id, result?.success ? result.contentItems[0].text : 'error');
     send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } });
     return;
@@ -91,6 +91,29 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
           threadId, turnId: turn.id, callId: 'read', tool: 'wheelchair_session_history', arguments: {},
         } });
       }
+      const report = (id, task, outcome, summary) => send({ id, method: 'item/tool/call', params: {
+        threadId, turnId: turn.id, callId: id, tool: 'wheelchair_result', arguments: { task, outcome, summary },
+      } });
+      if (text.includes('[wc:role] Role: sub-lead')) {
+        const gate = setInterval(() => {
+          if (!fs.existsSync(log + '-start-trigger')) return;
+          clearInterval(gate);
+          send({ id: 'worker-start', method: 'item/tool/call', params: {
+            threadId, turnId: turn.id, callId: 'worker-attempt', tool: 'wheelchair_worker_start',
+            arguments: { task: 'fixture', provider: 'gpt', attempt: 'worker-fixture', title: 'Fixture', brief: 'Synthetic fixture' },
+          } });
+        }, 50);
+        return;
+      }
+      if (text.includes('[wc:role] Role: worker')) {
+        const gate = setInterval(() => {
+          if (!fs.existsSync(log + '-worker-trigger')) return;
+          clearInterval(gate);
+          report('worker-result', 'fixture', 'done', 'Worker checked fixture');
+        }, 50);
+        return;
+      }
+      if (text.includes('Worker checked fixture')) return report('builder-result', 'build', 'blocked', 'Builder received fixture report');
       if (text.startsWith('build-fixture')) {
         send({ id: 'build', method: 'item/tool/call', params: {
           threadId, turnId: turn.id, callId: 'build-attempt', tool: 'wheelchair_session_start',
@@ -205,11 +228,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal((await calls()).length, 7);
   // CLI commands go through the real machine proxy with each actor's token.
   // Only the terminal processes are simulated for the two legacy roles.
+  current.options.nativePilotChildren = children;
   const panes = new Set();
   const codexPanes = new Set();
   const originalStart = current.startIn.bind(current);
   current.startIn = async (input, name, ...args) => {
-    if (['worker', 'sub-lead'].includes(input.role)) panes.add(name);
+    if (!children && ['worker', 'sub-lead'].includes(input.role)) panes.add(name);
     if (panes.has(name) && input.cli === 'codex') codexPanes.add(name);
     return originalStart(input, name, ...args);
   };
@@ -241,6 +265,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const brief = path.join(ctx.root, 'brief');
   await fs.writeFile(brief, 'Synthetic fixture');
   const start = async (name, role) => {
+    if (children) {
+      await fs.writeFile(path.join(ctx.root, 'native-calls-start-trigger'), 'start');
+      const response = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-worker-start'), 'utf8').catch(() => ''), 'worker launch');
+      assert.notEqual(response, 'error');
+      return JSON.parse(response).session.name;
+    }
     const result = await command(name, 'wc.js', ['session', 'start', '--role', role,
       '--brief-file', brief, '--attempt', role + '-fixture', '--title', 'Fixture', ...(role === 'worker' ? ['--task', 'fixture'] : [])]);
     assert.ok(result.session?.name, JSON.stringify(result));
@@ -257,18 +287,21 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const builder = JSON.parse(built).session.name;
   assert.equal(current.sessions[builder].started_by, lead.name);
   await until(async () => (await chat()).sessions[0].turn_ended, 'builder launch settled');
-  await until(() => current.sessions[builder]?.status === 'ready', 'legacy builder ready');
+  await until(() => current.sessions[builder]?.status === 'ready', 'builder ready');
   const worker = await start(builder, 'worker');
   assert.equal(current.sessions[worker].started_by, builder);
-  assert.ok(!current.nativeOwners.reserved(worker));
+  assert.equal(current.nativeOwners.reserved(worker), children);
+  assert.equal(current.nativeOwners.reserved(builder), children);
   const builderSession = current.sessions[builder];
-  await event(ctx, made.id, builder, 'turn-ended', { turn_end_seq: 1,
+  if (!children) await event(ctx, made.id, builder, 'turn-ended', { turn_end_seq: 1,
     delivery_id: require('node:crypto').randomUUID(), session_instance: builderSession.session_instance, pane_generation: builderSession.pane_generation });
-  await card(worker, 'result', { task: 'fixture', outcome: 'done', summary: 'Worker checked fixture' });
-  await until(() => pasted.find(row => row.name === builder && row.text?.includes('Worker checked fixture')), 'worker report in builder pane');
-  await card(builder, 'result', { task: 'build', outcome: 'blocked', summary: 'Builder received fixture report' });
+  if (children) await fs.writeFile(path.join(ctx.root, 'native-calls-worker-trigger'), 'run');
+  else await card(worker, 'result', { task: 'fixture', outcome: 'done', summary: 'Worker checked fixture' });
+  if (children) await until(async () => (await calls()).some(row => row[1].includes('Worker checked fixture')), 'native worker report');
+  else await until(() => pasted.find(row => row.name === builder && row.text?.includes('Worker checked fixture')), 'worker report in builder pane');
+  if (!children) await card(builder, 'result', { task: 'build', outcome: 'blocked', summary: 'Builder received fixture report' });
   await until(async () => (await calls()).some(call => call[1].includes('Builder received fixture report')), 'builder report');
-  assert.equal(pasted.filter(row => row.name === builder && row.text?.includes('Worker checked fixture')).length, 1);
+  assert.equal(pasted.filter(row => row.name === builder && row.text?.includes('Worker checked fixture')).length, children ? 0 : 1);
   assert.ok(!pasted.some(row => row.name === lead.name));
   const resultKey = await until(async () => (await chat()).sessions[0].native_turn?.key, 'result visible');
   assert.equal((await stop(resultKey)).status, 202);
@@ -307,7 +340,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal(peerMessage[0], 'turn/start');
   assert.ok(peerMessage[1].includes(peer.sessions[0].name));
   assert.match(peerMessage[1], /\[question /);
-  await until(async () => (await api(ctx, '/threads/' + peer.id + '/chat')).body.thread.sessions[0].turn_ended, 'peer settled');
+  await until(async () => {
+    const session = (await api(ctx, '/threads/' + peer.id + '/chat')).body.thread.sessions[0];
+    return session.turn_ended && !session.queue?.length && !session.native_turn;
+  }, 'peer settled');
   const archive = () => api(ctx, '/threads/' + peer.id + '/archive', { method: 'POST', body: {} });
   const owner = replacementMachine.nativeOwners.owners.get(peer.sessions[0].name);
   const archived = await archive();
