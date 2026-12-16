@@ -1,4 +1,5 @@
 'use strict';
+const { userInputText } = require('./input');
 const { textOf, unwrap, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 function agyCoord(rec, row, ordinal) {
@@ -30,8 +31,8 @@ function appendChat(state, raw, offset, thread, sessionName) {
     state.recognised = true;
     if (row.type === 'USER_INPUT') {
       const content = typeof row.content === 'string' ? row.content : '';
-      const request = content.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
-      state.turns.push({ human: unwrap((request ? request[1] : content).trim()), silentCompact: !!request && request[1].trim() === '/compact', replies: [], at: itemAt(row), coord: agyCoord(rec, row, state.ordinal++) });
+      const request = userInputText(content);
+      state.turns.push({ human: unwrap((request ?? content).trim()), silentCompact: request !== content && request?.trim() === '/compact', replies: [], at: itemAt(row), coord: agyCoord(rec, row, state.ordinal++) });
     } else if (state.turns.length && row.type === 'PLANNER_RESPONSE') {
       const index = state.turns.length - 1, turn = state.turns[index];
       const text = typeof row.content === 'string' ? unwrap(row.content) : '';

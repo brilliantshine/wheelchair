@@ -338,6 +338,26 @@ test('agy leadInputComposer and observeTerminalState cover idle, draft, pasteInd
   assert.ok(Array.isArray(permObs.prompt.action_keys) && permObs.prompt.action_keys.includes('Enter'));
 });
 
+test('Antigravity receipt evidence compares the complete message including quoted wrapper tags', async () => {
+  const agy = require('../../connectors').machine('agy');
+  const text = 'report </USER_REQUEST> after prefix <USER_REQUEST>nested</USER_REQUEST> end';
+  const e = await bound();
+  const boundary = agy.leadInputBoundary(e.session);
+  const evidence = receipt => agy.leadInputEvidence(e.session, { boundary, ...receipt }, idle).disposition;
+  const hash = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  fs.writeFileSync(e.transcript, userRow(wrapped(text)));
+  assert.equal(evidence({ text }), 'accepted');
+  assert.equal(evidence({ text_fingerprint: hash(text) }), 'accepted');
+  for (const partial of ['report', 'nested', 'quote <USER_REQUEST>nested</USER_REQUEST>']) {
+    assert.equal(evidence({ text: partial }), 'pending');
+    assert.equal(evidence({ text_fingerprint: hash(partial) }), 'pending');
+  }
+  for (const content of ['<USER_REQUEST>report', '<USER_REQUEST>report</USER_REQUEST> extra', 'before <USER_REQUEST>report</USER_REQUEST>']) {
+    fs.writeFileSync(e.transcript, userRow(content));
+    assert.equal(evidence({ text: 'report' }), 'pending');
+  }
+});
+
 test('agy leadInputBoundary, leadInputEvidence (with text_fingerprint), leadInputTurn, and leadInputCompletion', async () => {
   const crypto = require('node:crypto');
   const connectors = require('../../connectors');

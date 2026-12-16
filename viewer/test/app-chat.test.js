@@ -550,6 +550,12 @@ test('stub markers distinguish a parent from a saved idea', () => {
   assert.equal(transcriptItems('claude', raw, {})[0].text, 'Started from a saved idea');
 });
 
+test('Antigravity chat preserves a quoted closing tag after a command prefix', () => {
+  const text = '/compact</USER_REQUEST> is quoted in a result';
+  const raw = lines([{ type: 'USER_INPUT', content: '<USER_REQUEST>' + text + '</USER_REQUEST>\n<ADDITIONAL_METADATA>time</ADDITIONAL_METADATA>' }]);
+  assert.deepEqual(transcriptItems('agy', raw, {}).map(item => item.text), [text]);
+});
+
 test('omits silent Antigravity compaction turns', () => {
   const raw = [
     { type: 'USER_INPUT', content: '<USER_REQUEST>hello</USER_REQUEST>' },

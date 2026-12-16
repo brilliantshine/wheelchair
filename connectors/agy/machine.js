@@ -7,6 +7,7 @@ const { StringDecoder } = require('node:string_decoder');
 const { execFile } = require('node:child_process');
 const c = require('../common');
 const manifest = require('./manifest');
+const { userInputText } = require('./input');
 const { poolForModel } = require('./selection');
 const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
@@ -135,14 +136,6 @@ function parseAgyJson(out) {
   }
   return null;
 }
-// The text one USER_INPUT row recorded. The closing tag is the last one, so input that
-// itself contains the tag is never cut short into a match for something shorter.
-function userInputText(content) {
-  if (typeof content !== 'string') return null;
-  if (!content.startsWith('<USER_REQUEST>')) return content;
-  const end = content.lastIndexOf('</USER_REQUEST>');
-  return end < 0 ? null : content.slice('<USER_REQUEST>'.length, end);
-}
 // A bracketed paste can deliver line breaks as carriage returns.
 function normalizeInput(text) { return text.replace(/\r\n?/g, '\n').trim(); }
 
@@ -189,17 +182,15 @@ function readJsonlComplete(file, fromOffset = 0) {
     if (fd !== undefined) fs.closeSync(fd);
   }
 }
-function normalizeAgyText(content) {
-  const raw = typeof content === 'string' ? content : '';
-  const match = raw.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
-  return (match ? match[1] : raw).trim();
-}
 function matchAgyReceiptText(rawText, receipt) {
-  const norm = normalizeAgyText(rawText);
-  if (typeof receipt?.text === 'string') return norm === normalizeAgyText(receipt.text);
+  const recorded = userInputText(rawText);
+  if (recorded === null || !recorded.trim()) return false;
+  const norm = normalizeInput(recorded);
+  // Receipt text is the actual input, including any quoted transcript tags.
+  if (typeof receipt?.text === 'string') return norm === normalizeInput(receipt.text);
   const fp = receipt?.text_fingerprint;
   if (typeof fp === 'string' && fp) {
-    return crypto.createHash('sha256').update(String(rawText || '')).digest('hex') === fp ||
+    return crypto.createHash('sha256').update(recorded.trim()).digest('hex') === fp ||
       crypto.createHash('sha256').update(norm).digest('hex') === fp;
   }
   return false;
