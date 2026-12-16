@@ -1246,3 +1246,39 @@ test('worker checkout stays reserved across machine restart, registry loss and r
   resumed.refuseSharedWorktree(key, 'replacement');
   assert.equal(resumed.startingWorktrees.size, 1);
 });
+
+test('inventory checks offline stops and retained submissions even after session removal', async () => {
+  const { inventory } = require('../native-inventory');
+  const root = makeTempSync('native-inventory-upgrade-');
+  const write = (file, body) => {
+    const target = path.join(root, file + '.json');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, JSON.stringify(body));
+  };
+  write('sessions', { old: { accepted_submits: { a: { accepted: false }, b: { state: 'done' } },
+    legacy_submit_attempts: [{ id: 'c', state: 'uncertain' }, { id: 'd', state: 'terminal_transferred' }],
+    follow_updates: { f: { state: 'pending' }, g: { turn_ended: true } } } });
+  const old = await inventory(root, []);
+  assert.equal(old.custody.submissions, 2);
+  assert.equal(old.custody.follows, 1);
+  assert.equal(old.deliveryBlocked, true);
+  write('sessions', {});
+  write('legacy-submit-custody/old', [{ state: 'terminal_transferred' }, { state: 'pending_enter', text: 'private' }]);
+  write('follow-update-custody/old', [{ state: 'no_effect' }, { state: 'pending', text: 'private' }]);
+  const retained = await inventory(root, []);
+  assert.equal(retained.custody.retainedSubmissions, 1);
+  assert.equal(retained.custody.retainedFollows, 1);
+  assert.equal(retained.deliveryBlocked, true);
+  write('legacy-submit-custody/old', [{ state: 'terminal_transferred' }]);
+  write('follow-update-custody/old', [{ turn_ended: true }]);
+  write('spool/rejected/events/old', { type: 'turn-ended' });
+  assert.equal((await inventory(root, [])).deliveryBlocked, false);
+  for (const kind of ['events', 'cards', 'staged-clears', 'structured-hooks']) {
+    write('spool/' + kind + '/private', { type: 'turn-ended', text: 'private' });
+    const report = await inventory(root, []);
+    assert.equal(report.deliveryBlocked, true);
+    assert.equal(report.spool.turnEnds, Number(kind === 'events'));
+    assert.doesNotMatch(JSON.stringify([report, retained]), /private/);
+    fs.unlinkSync(path.join(root, 'spool', kind, 'private.json'));
+  }
+});

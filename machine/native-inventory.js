@@ -32,6 +32,49 @@ function legacyWork(sessions) {
   return { pending, unknown, awaitingCompletion, candidateSessions, transferred };
 }
 
+// Report counts only. A queued stop may also have a staged candidate or
+// pending receipt. These are separate checks, never a count of lost turns.
+function outstanding(stateDir, sessions) {
+  const spool = { events: 0, turnEnds: 0, cards: 0, stagedClears: 0, structuredHooks: 0 };
+  const files = directory => {
+    const dir = path.join(stateDir, directory);
+    try { return fs.readdirSync(dir).filter(file => file.endsWith('.json')).map(file => path.join(dir, file)); }
+    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  };
+  for (const [directory, key] of [['events', 'events'], ['cards', 'cards'],
+    ['staged-clears', 'stagedClears'], ['structured-hooks', 'structuredHooks']]) {
+    const pending = files(path.join('spool', directory));
+    spool[key] = pending.length;
+    if (key === 'events') {
+      for (const file of pending) {
+        if (JSON.parse(fs.readFileSync(file, 'utf8')).type === 'turn-ended') spool.turnEnds++;
+      }
+    }
+  }
+  const custody = { submissions: 0, follows: 0, retainedSubmissions: 0, retainedFollows: 0 };
+  const followDue = row => row.state !== 'no_effect' && row.turn_ended !== true;
+  const attemptDue = row => row.state !== 'terminal_transferred';
+  for (const s of Object.values(sessions)) {
+    if (s.transport === 'native' || s.name?.startsWith('wc-login-')) continue;
+    const attempts = s.legacy_submit_attempts || [];
+    const finished = row => ['done', 'aborted'].includes(row?.state);
+    custody.submissions += attempts.filter(row => attemptDue(row) && !finished(s.accepted_submits?.[row.id])).length;
+    // Some releases wrote a protected receipt before adding attempt records.
+    const bound = new Set(attempts.map(row => row.id));
+    custody.submissions += Object.entries(s.accepted_submits || {}).filter(([id, row]) =>
+      !bound.has(id) && !finished(row) && (row?.accepted === false || row?.state === 'running')).length;
+    custody.follows += Object.values(s.follow_updates || {}).filter(followDue).length;
+  }
+  for (const [directory, key, due] of [['legacy-submit-custody', 'retainedSubmissions', attemptDue],
+    ['follow-update-custody', 'retainedFollows', followDue]]) {
+    for (const file of files(directory)) {
+      const records = JSON.parse(fs.readFileSync(file, 'utf8'));
+      custody[key] += records.filter(due).length;
+    }
+  }
+  return { spool, custody };
+}
+
 function registry(stateDir) {
   const local = JSON.parse(fs.readFileSync(path.join(stateDir, 'machine.json'), 'utf8'));
   const entries = Object.values(JSON.parse(fs.readFileSync(path.join(stateDir, 'machines.json'), 'utf8')));
@@ -80,13 +123,14 @@ async function inventory(stateDir, live = terminals(), fleet = false) {
     } catch { unknown++; }
   }
   const legacyReceipts = legacyWork(sessions);
+  const { spool, custody } = outstanding(stateDir, sessions);
   const localDrainBlocked = !live || Boolean(agents.length || unknown || uncertain || unresolvedTools || missingContext);
   const machines = fleet ? registry(stateDir) : undefined;
   const deliveryBlocked = Boolean(legacyReceipts.pending || legacyReceipts.unknown || legacyReceipts.awaitingCompletion
-    || legacyReceipts.candidateSessions);
+    || legacyReceipts.candidateSessions || Object.values(spool).some(Boolean) || Object.values(custody).some(Boolean));
   return { localOnly: true, legacy: live ? agents.length : null, legacyByProviderAndRole: tally,
     native: { running, stopped, unknown, uncertain, unresolvedTools, missingContext },
-    legacyReceipts, deliveryBlocked, localDrainBlocked,
+    legacyReceipts, spool, custody, deliveryBlocked, localDrainBlocked,
     ...(fleet ? { machines, inventoryBlocked: localDrainBlocked || deliveryBlocked
       || machines.localMatches !== 1 || machines.unverified !== 0 } : {}) };
 }
