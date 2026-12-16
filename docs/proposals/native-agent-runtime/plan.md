@@ -322,7 +322,7 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 | Assistant, project lead and project helpers | Isolated Codex and Claude runs cover each tool profile, cross-thread messages, mid-turn correction, consultation, a researcher report and read-only follow delivery | Live provider tools, attachment and delegation workflows still need verification |
 | Mapper and designer | The isolated Codex pilot follows the hub’s role preferences. Both receive a brief and return a single result through the native tool | Artifact production and designer feedback still need verification |
 | Reviewer, verifier and researcher | Simulated Codex helpers launched by the lead. Each final answer reached the lead once through the hub. Progress and unrelated turns were ignored. | Read-only, ordinary assignments only. Real task execution still needs verification |
-| Single-repository planning | Scripted Codex lead and drafter, pinned input, duplicate request, lookup, closure and retirement after restart | The remote route uses one machine registered under a second name. Physical remote machines and multi-repo drafts remain unverified |
+| Planning | Scripted Codex lead and drafter, pinned input, duplicate request, lookup, closure and retirement after restart. Two-repository draft checked both detached commits and private retrieval. | The remote route uses one machine registered under a second name. Physical remote machines and multi-repository restart remain unverified |
 | Comparison assignments | Scripted Codex build, task progress, isolated worker commit and report accepted through real comparison custody | Pinned read-only verifier and controlled replacement tested with scripted Codex. Capture grants and multi-repository builds still require the original path |
 | Consultations and asides | Scripted Codex and Claude consultations. Existing one-shot aside commands on four providers | Kimi has no aside support. Antigravity requires full access. Native parent forks need live checks |
 
@@ -475,7 +475,7 @@ The scripted builder publishes progress and starts a sandboxed worker. The worke
 
 A scripted verifier checked out the pinned Git revision. A missing final answer triggered source reservation, confirmed exit and a replacement. The test delivers the replacement verdict before the launch response and checks that the machine retains it, then registers it once and keeps report text out of public sent history. Other checks cover a wrong turn, a mismatched report and both orders of retirement and admission. These checks use loopback and scripted CLIs.
 
-The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, capture grants and multi-repository planning, an installed upgrade with historical data, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.
+The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, capture grants and multi-repository builds, an installed upgrade with historical data, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.
 
 
 ### Linux verification on 16 December

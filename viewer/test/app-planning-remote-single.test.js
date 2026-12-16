@@ -12,7 +12,7 @@ const { api, machinePost, thread } = require('./helpers/app.js');
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t, native = false) {
+async function fixture(t, native = false, multi = false) {
   const context = await setupRealMachine({ beforeViewerStart({ instance, project, root }) {
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
@@ -39,12 +39,31 @@ async function fixture(t, native = false) {
   await fs.writeFile(registry, JSON.stringify(machines));
   if (native) assert.equal((await api(context, '/settings/preferences', { method: 'PUT',
     body: { provider_orders: { 'sub-lead': ['gpt'] } } })).status, 200);
-  const made = await thread(context, { project: context.project, cli: native ? 'codex' : 'claude', machine: 'far' });
-  if (native) assert.equal(made.sessions[0].transport, 'native');
+  let project = context.project;
+  if (multi) {
+    const other = path.join(context.root, 'other');
+    const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    git('clone', project, other);
+    const repos = [{ alias: 'main', path: project }, { alias: 'other', path: other }];
+    for (const repo of repos) {
+      const origin = git('-C', repo.path, 'remote', 'get-url', 'origin');
+      const url = 'https://github.com/example/' + repo.alias + '.git';
+      git('-C', repo.path, 'remote', 'set-url', 'origin', url);
+      git('-C', repo.path, 'config', 'url.file://' + origin + '.insteadOf', url);
+    }
+    const group = await api(context, '/multi-repo-projects', { method: 'POST',
+      body: { machine: 'far', name: 'Native planning', primary: 'main', repos } });
+    assert.equal(group.status, 201, JSON.stringify(group.body));
+    project = 'multi:' + group.body.project.id;
+    context.instance.options.nativePilotMembers = repos;
+  }
+  const made = await thread(context, { project, cli: native ? 'codex' : 'claude', machine: 'far' });
+  if (native) assert.equal(made.sessions?.[0]?.transport, 'native', made.error);
   const f = { context, id: made.id, lead: made.sessions[0].name, worktree: made.sessions[0].worktree };
+  if (multi) f.worktree = context.instance.sessions[f.lead].primary_worktree;
   // The lead's checkout exists; now the project has no origin at all.
   f.origin = execFileSync('git', ['-C', context.project, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim();
-  execFileSync('git', ['-C', context.project, 'remote', 'remove', 'origin']);
+  if (!multi) execFileSync('git', ['-C', context.project, 'remote', 'remove', 'origin']);
   const git = (...args) => execFileSync('git', ['-C', f.worktree, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   f.git = git;
   const dir = path.join(f.worktree, 'docs', 'plans', slug);
@@ -363,8 +382,9 @@ test('a missing native verdict requires custody and confirmed exit before a repl
   assert.doesNotMatch(JSON.stringify(chat.body), /Verified pinned fixture|wrong report|still checking|verification_recovery|native_initial|_native_verifier_turn/);
 });
 
-test('a native lead on the remote path requests and retrieves one pinned draft', { timeout: 45000 }, async t => {
-  const f = await fixture(t, true);
+for (const multi of [false, true]) test('a native lead on the remote path requests and retrieves one pinned draft' +
+  (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
+  const f = await fixture(t, true, multi);
   const { instance, machine } = f.context;
   const session = async body => {
     const response = await fetch('http://127.0.0.1:' + machine.port + '/v1/agent/session', {
@@ -396,6 +416,17 @@ test('a native lead on the remote path requests and retrieves one pinned draft',
   const { session: draft } = await session(request);
   assert.equal(draft.assignment.result_id, id);
   assert.equal(instance.sessions[draft.name].transport, 'native');
+  if (multi) {
+    const saved = instance.sessions[draft.name];
+    assert.equal(saved.input_members.main, input_commit);
+    assert.deepEqual(Object.keys(saved.input_members).sort(), ['main', 'other']);
+    for (const [alias, sha] of Object.entries(saved.input_members)) {
+      const dir = path.join(saved.worktree, alias);
+      const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+      assert.equal(git('rev-parse', 'HEAD'), sha);
+      assert.equal(git('branch', '--show-current'), '');
+    }
+  }
   const result = await session({ action: 'planning-result', id });
   assert.equal(result.report, 'Synthetic draft');
   assert.equal(result.current, false);

@@ -9,12 +9,22 @@ const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
 function select(service, input, adapter, session, { guarded, recovery, planning, restartAttempt }) {
   const options = service.options || {};
   const { role, cli } = input;
-  if (!adapter.native || input.multi_repo || (recovery && (!guarded || role !== 'verifier'))) return null;
+  if (!adapter.native || (recovery && (!guarded || role !== 'verifier'))) return null;
   const project = options.nativePilotProject && input.project_dir === options.nativePilotProject;
   const parent = service.sessions[input.started_by];
   const child = options.nativePilotChildren === true && children.includes(role) && parent?.transport === 'native'
     && parent.thread_id === input.thread_id;
   const direct = adapter.native.pilotLead;
+  if (input.multi_repo) {
+    // Opt in to the entire group. A matching primary alone grants no access
+    // to a second checkout, and a drafter must inherit the same group.
+    const { primary, repos } = input.multi_repo;
+    if (!direct || !project || !options.nativePilotPlanning || !options.nativePilotMembers
+        || guarded || restartAttempt || input.assistant || input.project_lead || input.project_lead_helper
+        || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
+        || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)
+        || (planning ? !require('node:util').isDeepStrictEqual(parent?.multi_repo, input.multi_repo) : role !== 'lead')) return null;
+  } else if (parent?.multi_repo) return null;
   if (guarded) {
     if (!direct || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
         || input.comparison_capture_grant || planning || !input.comparison_build
@@ -69,7 +79,7 @@ function discovery(service) {
   const restartable = [];
   for (const owner of service.nativeOwners.owners.values()) {
     const session = service.sessions[owner.launch.name];
-    if (!service.nativeOwners.matches(owner, session) || owner.restartProject !== project
+    if (session?.multi_repo || !service.nativeOwners.matches(owner, session) || owner.restartProject !== project
         || owner.stopped || session.status !== 'ready') continue;
     const profile = select(service, { project_dir: project, role: session.role, cli: session.cli },
       require('../../../connectors').machine(session.cli), session, { restartAttempt: true });
@@ -89,6 +99,15 @@ function startup(options) {
       options[key] = value === 'true';
       continue;
     }
+    if (key === 'nativePilotMembers') {
+      let members;
+      try { members = JSON.parse(value); } catch { /* invalid option below */ }
+      if (Array.isArray(members) && members.length > 1 && members.every(m =>
+        typeof m?.alias === 'string' && m.alias && typeof m.path === 'string' && path.isAbsolute(m.path))) {
+        options[key] = members.map(m => ({ alias: m.alias, path: path.resolve(m.path) }));
+        continue;
+      }
+    }
     if (key === 'nativePilotProject' && value && path.isAbsolute(value)) {
       options[key] = path.resolve(value);
       continue;
@@ -105,6 +124,8 @@ function startup(options) {
   }
   if (!options.nativePilotProject && Object.keys(options).some(key => key.startsWith('native') && options[key]))
     throw Error('Native pilot requires --nativePilotProject');
+  if (options.nativePilotMembers && !options.nativePilotPlanning)
+    throw Error('Native pilot members require native planning');
   if ((options.nativePilotPlanning || options.nativePilotBuilds) && (!options.nativePilotChildren || options.nativeReadOnlyTools))
     throw Error('Planning and build pilots require native children and unrestricted lead tools');
   if (options.nativePilotWorkerWrites && (!options.nativePilotChildren || options.nativeReadOnlyTools))

@@ -232,3 +232,27 @@ test('machine native pilot parses local options and refuses ambiguous scopes', (
   assert.equal(result.status, 1);
   assert.match(result.stderr, /duplicate option --nativePilotSpecial/);
 });
+
+test('multi-repository planning requires the complete local group and matching native parent', () => {
+  const { select, startup } = require('../lib/native/selection');
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const multi_repo = { primary: 'primary', id: 'm', repos };
+  const flags = { nativePilotProject: '/one', nativePilotChildren: 'true', nativePilotPlanning: 'true' };
+  for (const value of ['bad', '[]', '[{}]', JSON.stringify([...repos, { alias: 'x', path: '../x' }])])
+    assert.throws(() => startup({ ...flags, nativePilotMembers: value }));
+  const parent = { role: 'lead', thread_id: 't', transport: 'native', multi_repo };
+  const service = { options: startup({ ...flags }), sessions: { parent } };
+  const lead = { role: 'lead', thread_id: 't', cli: 'codex', project_dir: '/one', multi_repo };
+  const draft = { ...lead, role: 'sub-lead', purpose: 'planning', started_by: 'parent' };
+  const profile = (input, opts = {}) => select(service, input, connectors.machine(input.cli),
+    { created_worktree: true }, { planning: input.purpose === 'planning', ...opts });
+  assert.equal(profile(lead), null);
+  service.options = startup({ ...flags, nativePilotMembers: JSON.stringify(repos) });
+  assert.equal(profile(lead), 'lead');
+  assert.equal(profile(draft), 'planning');
+  assert.equal(profile(lead, { restartAttempt: 'restart' }), null);
+  assert.equal(profile(draft, { guarded: true }), null);
+  for (const group of [undefined, { ...multi_repo, id: 'other' }, { ...multi_repo, primary: 'other' },
+    { ...multi_repo, repos: repos.slice(0, 1) }, { ...multi_repo, repos: [repos[0], { alias: 'other', path: '/three' }] }])
+    assert.equal(profile({ ...draft, multi_repo: group }), null);
+});
