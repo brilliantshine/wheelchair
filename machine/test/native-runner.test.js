@@ -768,3 +768,55 @@ test('an isolated login terminal stays interactive across native launch, recover
   tmux(['send-keys', '-t', '=' + name + ':', 'still-interactive', 'Enter']);
   await until(() => after.loginPane('fixture').includes('still-interactive'));
 });
+
+for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
+  test(cli + ' native launch supplies role and brief through scoped context without machine file access', async t => {
+    const root = makeTempSync('native-acp-role-');
+    const service = new MachineService({ stateDir: root, nativeReadOnlyTools: true });
+    const executable = path.join(root, cli);
+    const adapter = { ...require('../../connectors').machine(cli), resolveCli: () => executable };
+    service.cliStatus = () => ({ version });
+    service.launchEnv = () => [['WHEELCHAIR_MACHINE_ORIGIN', 'http://127.0.0.1:1']];
+    const session = { name: identity.name, cli, account: 'test', thread_id: 'example', token: 'fixture',
+      worktree: root, session_instance: identity.instance, pane_generation: identity.generation };
+    const input = { role: 'lead', brief: 'private assignment' };
+    const start = role => require('../lib/native/lead').start(service, session, input, adapter, '/unreadable', role);
+    await assert.rejects(start(''), /missing native role/);
+    assert.equal(service.nativeOwners.reserved(session.name), false);
+    await fs.promises.writeFile(executable, `#!${process.execPath}
+const send = packet => console.log(JSON.stringify(packet));
+let client;
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const { method, params, id } = JSON.parse(line);
+  if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
+  if (method === 'session/new') {
+    const [modulePath, config] = params.mcpServers[0].args;
+    client = require(modulePath).connect(config);
+    return send({ id, result: { sessionId: 'room' } });
+  }
+  if (method !== 'session/prompt') return;
+  send({ method: 'session/update', params: { sessionId: 'room', update: { sessionUpdate: 'tool_call', toolCallId: 'read' } } });
+  const key = params.prompt[0].text.match(/private handoff ([a-f0-9-]+)/)[1];
+  let body = '';
+  for (let page = 0; ; page++) {
+    const result = await client.execute('wheelchair_read_context', { id: key, page });
+    const part = JSON.parse(result.content[0].text);
+    body += part.text;
+    if (part.final) break;
+  }
+  if (!body.includes('private role') || !body.includes('private assignment') || body.includes('/unreadable')) process.exit(1);
+  await client.execute('wheelchair_ack_context', { id: key, marker: body.trim().split(' ').at(-1) });
+  send({ id, result: { stopReason: 'end_turn' } });
+});`, { mode: 0o700 });
+    const owners = service.nativeOwners;
+    t.after(() => until(() => owners.stopThread(session.thread_id)));
+    await start('private role' + 'x'.repeat(70000));
+    const owner = owners.owner(identity);
+    await until(async () => (await owners.inspect(identity)).work === 'settled');
+    const { events } = recover(owner.directory, identity);
+    assert.equal(events.filter(row => row.type === 'handoff_page').length, 3);
+    assert.equal(events.filter(row => row.type === 'handoff_confirmed').length, 1);
+    assert.equal(events.at(-1).status, 'completed');
+    assert.doesNotMatch(JSON.stringify(events), /private role|private assignment/);
+  });
+}

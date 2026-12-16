@@ -33,7 +33,7 @@ agents own neither tmux nor the machine secret.
 | `native-control.js`, `native-inventory.js` | Local inspection, Linux Codex terminal takeover, explicit return and read-only drain report. |
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/tools.js` | Scoped native agent calls for history, session listings, messages, role-scoped child starts and results. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
-| `lib/native/lead.js` | Scratch lead launch, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |
+| `lib/native/lead.js` | Scratch lead and child launch, provider role input, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |
 | `lib/native/owners.js`, `lib/native/runner.js` | Internal native pilot. Private launch ownership, detached CLI process, socket controls, replay cursor, archive fencing and exit evidence. |
 | `lib/native/protocol.js`, `lib/native/journal.js` | Native control and event state, durable reservations, receipts and ordered replay. `test/native-runner.test.js` exercises them with a fake CLI. |
 | `lib/aside-turns.js` | Durable headless aside turns, CLI spawning, parsing and restart recovery. |

@@ -2381,7 +2381,7 @@ class MachineService {
         && ((input.role === 'lead' && !input.worktree) || pilotChild)
         && (adapter.native?.pilotLead || pilotHistory) && !input.project_lead && !input.assistant && !input.project_lead_helper
         && !input.multi_repo && !input.idle_start && !guarded && !recovery && !restartAttempt) {
-      return await require('./lib/native/lead').start(this, session, input, adapter, promptPath);
+      return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt);
     }
     const launch = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
     windowsTools = launch.windowsTools;

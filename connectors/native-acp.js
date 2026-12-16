@@ -144,3 +144,10 @@ module.exports = function acp(config, cli, versionString) {
     },
   };
 };
+
+// ACP has no system prompt file argument. The restricted tool profile can
+// read the current handoff, but cannot open arbitrary machine paths.
+module.exports.roleInput = function roleInput(input, name, rolePrompt) {
+  if (typeof rolePrompt !== 'string' || !rolePrompt.trim()) throw Error('missing native role instructions');
+  return `[wc:role] Role: ${input.role}\nSession: ${name}\n\n${rolePrompt}\n\n${input.brief || input.first_message || ''}`;
+};

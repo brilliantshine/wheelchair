@@ -112,7 +112,7 @@ async function interrupt(owners, handle, input) {
 
 // The pilot is enabled only by the local service constructor for one scratch
 // checkout. HTTP clients never select the transport, executable or environment.
-async function start(service, session, input, adapter, promptPath) {
+async function start(service, session, input, adapter, promptPath, rolePrompt) {
   const { name, thread_id: thread, cli, model, effort, account, worktree } = session;
   const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const tmp = service.tmpCleanup.ensureSessionDir(name);
@@ -126,6 +126,9 @@ async function start(service, session, input, adapter, promptPath) {
     config.roleFile = promptPath;
     config.executable = adapter.resolveCli?.() || cli;
   }
+  const first = adapter.native.roleInput
+    ? adapter.native.roleInput(input, name, rolePrompt)
+    : adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
   const owners = service.nativeOwners;
   const state = await owners.start(config, session);
   const handle = owners.owner(config);
@@ -138,7 +141,6 @@ async function start(service, session, input, adapter, promptPath) {
   }, ...adapter.nativeIdentity(state.conversation) });
   service.sessions[name] = session;
   await service.persistSessions();
-  const first = adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
   if (first) {
     const result = await submit(owners, handle, { ...scope(handle), id: 'role-' + session.session_instance,
       text: first, intent: 'ordinary', kind: 'initialize' }, 20000);
