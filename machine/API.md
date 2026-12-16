@@ -448,6 +448,8 @@ For an isolated machine service, pass `--nativePilotProject /absolute/scratch/ch
 - `--nativeReadOnlyTools true` restricts tool access. Use `--nativeHistoryProvider` for one additional history provider. The separate `--nativeMessagingProvider` profile includes messaging for one additional ordinary lead.
 - `--nativePilotWorkerWrites true` requires native children and conflicts with read-only tools. Only isolated sandboxed Codex worker launches can qualify.
 
+Native ACP leads read history using the conversation identity returned by the CLI. The existing transcript copier keeps complete records through archive. The CLI protocol supplies completion evidence independently of transcript reads. A provider without steering keeps distinct inputs queued in order, including identical messages sent with different IDs.
+
 To stop selecting new native launches, remove the pilot options on the next machine restart. Existing owners retain their transport. Inspect outstanding receipts before retiring sessions. Account login is independent of these options.
 
 `node machine/native-inventory.js --registry` reads the local registry, process evidence, retained attempts and queue files. Exit 2 means the inventory is incomplete or work remains. An empty terminal list alone cannot clear delivery. The counts can overlap because a pending receipt may have its completion waiting in the event queue. This check never publishes, removes or retries an event.

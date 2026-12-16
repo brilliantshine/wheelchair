@@ -114,8 +114,25 @@ module.exports = function acp(config, cli, versionString) {
           });
         }
         if (stage === 'session/set_model') return ready(emit);
+        // Kimi reports the configured model as a select option. Require the
+        // updated option in the reply before admitting the first turn.
+        const choices = Array.isArray(result.configOptions)
+          ? result.configOptions.filter(option => option?.category === 'model') : [];
+        const choice = choices[0];
+        if (stage === 'session/set_config_option') {
+          if (choices.length !== 1 || choice.type !== 'select' || choice.id !== 'model'
+              || choice.currentValue !== config.model) throw Error('unverified ACP model change');
+          return ready(emit);
+        }
         sid = result.sessionId || config.conversation;
         if (!sid || config.conversation && config.conversation !== sid) throw Error('unexpected ACP session');
+        if (cli === 'kimi' && config.model && choices.length) {
+          if (choices.length !== 1 || choice.id !== 'model' || choice.type !== 'select'
+              || !Array.isArray(choice.options) || !choice.options.some(item => item.value === config.model))
+            throw Error('unverified ACP model');
+          if (choice.currentValue === config.model) return ready(emit);
+          return init(send, 'session/set_config_option', { sessionId: sid, configId: choice.id, value: config.model });
+        }
         if (config.model && result.models?.currentModelId !== config.model) {
           if (!result.models?.availableModels?.some(m => m.modelId === config.model)) throw Error('unverified ACP model');
           return init(send, 'session/set_model', { sessionId: sid, modelId: config.model });

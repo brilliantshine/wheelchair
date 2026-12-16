@@ -200,7 +200,15 @@ if (process.argv[2] === '--version') { console.log('${cli === 'kimi' ? '2.10.1' 
 if (process.argv[2] === 'models') { console.log('gemini-4-neon-high'); process.exit(0); }
 if (process.argv[2] !== 'acp') process.exit(1);
 const send = data => console.log(JSON.stringify(data));
-const sessionId = 'acp-lead';
+const sessionId = require('node:crypto').randomUUID();
+const kimi = ${cli === 'kimi'};
+const path = require('node:path');
+const log = kimi
+  ? path.join(process.env.KIMI_CODE_HOME, 'sessions', 'fixture', sessionId, 'agents/main/wire.jsonl')
+  : path.join(process.env.HOME, '.gemini/antigravity-cli/brain', sessionId, '.system_generated/logs/transcript.jsonl');
+fs.mkdirSync(path.dirname(log), { recursive: true });
+const append = row => fs.appendFileSync(log, JSON.stringify({ time: Date.now(), ...row }) + '\\n');
+if (kimi) append({ type: 'metadata', protocol_version: '1.5' });
 const models = ['kimi-code/kimi-for-coding', 'kimi-code/k3', 'kimi-code/k3.1-pro', 'gemini-4-neon-high'];
 let held, client;
 require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
@@ -209,8 +217,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   if (method === 'session/new') {
     const [modulePath, config] = params.mcpServers[0].args;
     client = require(modulePath).connect(config);
+    if (kimi) return send({ id, result: { sessionId, configOptions: [{ id: 'model', category: 'model',
+      type: 'select', currentValue: 'kimi-code/k3.1-pro', options: models.map(value => ({ value })) }] } });
     return send({ id, result: { sessionId,
-    models: { availableModels: models.map(modelId => ({ modelId })) } } });
+      models: { availableModels: models.map(modelId => ({ modelId })) } } });
   }
   if (method === 'session/set_model') return send({ id, result: {} });
   if (method !== 'session/prompt') return;
@@ -219,7 +229,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   if (text === 'hold' || text === 'identical') fs.appendFileSync(root + '/inputs', JSON.stringify([id, text]) + '\\n');
   send({ method: 'session/update', params: { sessionId, update: {
     sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
-  const finish = () => send({ id, result: { stopReason: 'end_turn' } });
+  append(kimi ? { type: 'turn.prompt', origin: { kind: 'user' }, input: params.prompt, turnId: id }
+    : { type: 'USER_INPUT', content: text, turn_id: id });
+  const finish = () => {
+    append(kimi ? { type: 'context.append_loop_event', event: { stepUuid: String(id), type: 'content.part',
+      part: { type: 'text', text: 'ok' } } } : { type: 'PLANNER_RESPONSE', content: 'ok', turn_id: id });
+    send({ id, result: { stopReason: 'end_turn' } });
+  };
   const key = text.match(/private handoff ([a-f0-9-]+)/)?.[1];
   if (key) {
     for (let page = 0; ; page++) {
@@ -232,7 +248,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   }
   if (text !== 'hold') return finish();
   held = setInterval(() => {
-    if (fs.existsSync(root + '/release')) { clearInterval(held); held = null; finish(); finish(); }
+    if (fs.existsSync(root + '/release')) { clearInterval(held); held = null; finish(); send({ id, result: { stopReason: 'end_turn' } }); }
   }, 25);
 });`, { mode: 0o755 });
       if (connector.checkVersion) await instance.checkVersion(cli);
@@ -279,4 +295,15 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     const rows = await inputs();
     assert.deepEqual(rows.map(row => row[1]), ['hold', 'identical', 'identical']);
     assert.equal(new Set(rows.map(row => row[0])).size, 3);
+    const replies = async () => (await api(ctx, route + '/chat')).body.items.filter(item => item.type === 'assistant');
+    await until(async () => (await replies()).length >= 3);
+    assert.deepEqual((await replies()).map(item => item.text), ['ok', 'ok', 'ok']);
+    const saved = instance.sessions[lead.name];
+    assert.ok(saved.source_transcript.includes(path.sep + (saved.kimi_session_id || saved.agy_conversation_id) + path.sep));
+    await until(async () => {
+      const result = await api(ctx, route + '/archive', { method: 'POST', body: {} });
+      assert.equal(result.status, 200);
+      return !result.body.pending;
+    });
+    assert.equal((await replies()).length, 3);
   });

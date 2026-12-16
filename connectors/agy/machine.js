@@ -394,7 +394,22 @@ module.exports = {
   readyText(session, pane) { return pane.includes('? for shortcuts') && !onboarding.some(s => pane.includes(s)); },
   answerPrompts() { return null; },
   promptText(pane) { return pane.includes('Requesting permission for:') && pane.includes('Run this command?'); },
-  findTranscript(session) { return session.source_transcript || null; },
+  findTranscript(session) {
+    if (session.source_transcript) return session.source_transcript;
+    // ACP supplies the conversation ID directly. A Stop hook may never run.
+    const id = session.agy_conversation_id;
+    if (session.transport !== 'native' || typeof id !== 'string'
+        || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return null;
+    const root = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
+    try {
+      const file = path.join(fs.realpathSync(root), id, '.system_generated', 'logs', 'transcript.jsonl');
+      if (fs.realpathSync(file) !== file || !fs.statSync(file).isFile()) return null;
+      return file;
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  },
   hookEvent(raw) {
     if (raw.hookEventName !== 'Stop') return null;
     const error = typeof raw.error === 'string' ? raw.error : '';

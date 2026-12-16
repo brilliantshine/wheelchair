@@ -279,3 +279,56 @@ test('Antigravity requires the exact model and effort advertised by ACP', () => 
     assert.throws(() => select(requested, [model, model + '-low']), /unverified ACP model/);
   }
 });
+
+test('Kimi waits for the exact ACP config option before accepting a pinned model', () => {
+  const model = 'kimi-code/k3.1-pro';
+  function open(conversation) {
+    const adapter = connectors.machine('kimi').native({ cli: 'kimi', model, conversation, versionString: '2.10.1',
+      sandbox: 'read-only', cwd: '/fixture' });
+    const packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const receive = result => adapter.receive({ id: packets.at(-1).id, result }, send, event => events.push(event));
+    adapter.start(send);
+    receive({ protocolVersion: 1 });
+    assert.equal(packets.at(-1).method, conversation ? 'session/load' : 'session/new');
+    return { packets, events, receive };
+  }
+  const option = currentValue => ({ type: 'select', id: 'model', category: 'model', currentValue,
+    options: [model, 'kimi-code/k3'].map(value => ({ value })) });
+  const selected = open();
+  selected.receive({ sessionId: 's', configOptions: [option(model)] });
+  assert.equal(selected.events[0].conversation, 's');
+  for (const confirmation of [model, 'kimi-code/k3', null]) {
+    const resumed = open('saved');
+    resumed.receive({ configOptions: [option('kimi-code/k3')] });
+    assert.deepEqual(resumed.packets.at(-1).params, { sessionId: 'saved', configId: 'model', value: model });
+    assert.equal(resumed.packets.at(-1).method, 'session/set_config_option');
+    assert.equal(resumed.events.length, 0);
+    const confirm = () => resumed.receive({ configOptions: confirmation ? [option(confirmation)] : [] });
+    if (confirmation !== model) assert.throws(confirm, /unverified/);
+    else { confirm(); assert.equal(resumed.events[0].conversation, 'saved'); }
+  }
+  for (const configOptions of [[{ ...option(model), options: [] }], [option(model), option(model)]])
+    assert.throws(() => open().receive({ sessionId: 's', configOptions }), /unverified/);
+});
+
+test('native Antigravity uses the exact local ACP transcript and rejects a linked file', t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = require('../../test-support/run-dir').makeTempSync('native-acp-');
+  t.mock.method(require('node:os'), 'homedir', () => root);
+  const adapter = connectors.machine('agy');
+  const id = require('node:crypto').randomUUID();
+  const session = { transport: 'native', agy_conversation_id: id };
+  const dir = path.join(root, '.gemini/antigravity-cli/brain', id, '.system_generated/logs');
+  const file = path.join(dir, 'transcript.jsonl');
+  assert.equal(adapter.findTranscript(session), null);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, '{}\n');
+  assert.equal(adapter.findTranscript(session), file);
+  assert.equal(adapter.findTranscript({ ...session, transport: 'legacy' }), null);
+  assert.equal(adapter.findTranscript({ ...session, agy_conversation_id: '../brain/' + id }), null);
+  fs.renameSync(file, file + '.other');
+  fs.symlinkSync(file + '.other', file);
+  assert.equal(adapter.findTranscript(session), null);
+});
