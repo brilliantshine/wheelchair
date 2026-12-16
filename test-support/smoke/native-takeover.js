@@ -2,13 +2,13 @@
 
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { once } = require('node:events');
+const { createInterface } = require('node:readline');
 const { setTimeout: delay } = require('node:timers/promises');
 const { call } = require('../../machine/lib/native/runner');
 
 // Provide a disposable Linux terminal. The test only answers cursor position
 // queries and exits the UI. Never submit another prompt or accept a dialog.
-module.exports = async function takeover(handle, marker) {
+module.exports = async function takeover(handle, marker, whileManual = async () => {}) {
   const terminal = spawn('python3', ['-uc', `
 import os, pty, fcntl, termios, struct, time, select, sys, re
 fd, slave = pty.openpty()
@@ -35,13 +35,14 @@ else:
     print('no marker',len(data),[phrase for phrase in ['trust','workspace','writer','error','approval','sign in','resume','update','permission'] if phrase.encode() in data.lower()])
 `]);
   try {
-    const tty = (await once(terminal.stdout, 'data'))[0].toString().trim();
-    const shown = once(terminal.stdout, 'data');
+    const lines = createInterface({ input: terminal.stdout })[Symbol.asyncIterator]();
+    const { value: tty } = await lines.next();
     terminal.stdin.write(marker + '\n');
     await call(handle, { op: 'takeover', tty });
-    assert.equal((await shown)[0].toString().trim(), 'visible');
+    assert.equal((await lines.next()).value, 'visible');
     await assert.rejects(call(handle, { op: 'submit', id: 'blocked', text: 'held' }), /manual control/);
     await assert.rejects(call(handle, { op: 'takeover', tty }), /unavailable/);
+    await whileManual();
     terminal.stdin.end('exit\n');
     const wait = async work => {
       for (let i = 0; i < 1030; i++) {

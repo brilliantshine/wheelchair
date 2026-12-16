@@ -32,9 +32,10 @@ async function status(owners, handle) {
     transport: 'native', native_work: state.work, native_runtime: { version: state.version, capabilities: state.capabilities } };
 }
 
-async function receipt(owners, handle, id, wait = false) {
+async function receipt(owners, handle, id, wait = false, timeout = 3000) {
   const base = { ...scope(handle), id };
-  const deadline = Date.now() + (wait ? 3000 : 0);
+  const deadline = Date.now() + (wait ? timeout : 0);
+  let interval = 25;
   do {
     const record = await owners.command(handle.launch, { op: 'receipt', id });
     // Even an absent receipt cannot prove non-delivery while a request is in flight.
@@ -46,12 +47,13 @@ async function receipt(owners, handle, id, wait = false) {
     }
     if (record?.outcome === 'refused') return { ...base, disposition: 'no_effect' };
     if (Date.now() >= deadline) break;
-    await delay(25);
+    await delay(Math.min(interval, Math.max(0, deadline - Date.now())));
+    interval = Math.min(250, interval * 2);
   } while (true);
   return { ...base, disposition: 'pending', reason: 'Waiting for native input evidence' };
 }
 
-async function submit(owners, handle, input) {
+async function submit(owners, handle, input, timeout) {
   const { launch } = handle;
   if (!validId(input?.id) || typeof input.text !== 'string' || !input.text
       || !['ordinary', 'send_now'].includes(input.intent)) throw refuse(400, 'invalid native input');
@@ -70,7 +72,7 @@ async function submit(owners, handle, input) {
     if (error.message === 'conflicting submit ID') throw refuse(409, error.message);
     throw error;
   }
-  return receipt(owners, handle, input.id, true);
+  return receipt(owners, handle, input.id, true, timeout);
 }
 
 async function pump(service, handle) {
@@ -139,7 +141,7 @@ async function start(service, session, input, adapter, promptPath) {
   const first = adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
   if (first) {
     const result = await submit(owners, handle, { ...scope(handle), id: 'role-' + session.session_instance,
-      text: first, intent: 'ordinary', kind: 'initialize' });
+      text: first, intent: 'ordinary', kind: 'initialize' }, 20000);
     if (result.disposition !== 'accepted') throw refuse(503, 'native role input unconfirmed');
     session.native_initial = { submit_id: result.id, turn_id: result.turn_id };
     await service.persistSessions();

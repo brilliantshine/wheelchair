@@ -29,10 +29,15 @@ for (const children of [false, true]) test('scratch thread creates a native lead
     const script = `#!${process.execPath}
 if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
 if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (process.argv.includes('resume')) {
+  process.stdin.setRawMode(true);
+  process.stdout.write('manual-session');
+  process.stdin.once('data', () => process.exit(0));
+} else {
 if (process.argv[2] !== 'app-server') process.exit(1);
 const send = value => console.log(JSON.stringify(value));
 let n = 0;
-const threadId = require('node:crypto').randomUUID();
+let threadId = require('node:crypto').randomUUID();
 const sessions = ${JSON.stringify(path.join(root, 'home', '.codex', 'sessions'))};
 const fs = require('node:fs');
 fs.mkdirSync(sessions, { recursive: true });
@@ -68,6 +73,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       clearInterval(timer);
       send({ method: 'turn/completed', params: { threadId, turn: { id: params.turnId, status: 'interrupted' } } });
     }, 25);
+  }
+  if (method === 'thread/resume') {
+    n = 40;
+    threadId = params.threadId;
+    reply({ thread: { id: threadId }, model: params.model });
   }
   if (method === 'thread/start') {
     if (!params.dynamicTools.some(tool => tool.name === 'wheelchair_session_history')) process.exit(2);
@@ -120,6 +130,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
           arguments: { role: 'sub-lead', attempt: 'sub-lead-fixture', title: 'Fixture', brief: 'Synthetic fixture' },
         } });
       }
+      if (text.startsWith('held during takeover')) {
+        turn.status = 'completed';
+        notify('turn/completed');
+      }
       if (text.startsWith('limit fixture')) {
         turn.status = 'failed';
         turn.error = { codexErrorInfo: 'usageLimitExceeded', message: 'do not copy provider text' };
@@ -145,7 +159,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       notify('turn/completed');
     }
   }
-});`;
+});
+}`;
     await fs.writeFile(path.join(root, 'bin', 'codex'), script, { mode: 0o755 });
   } });
   let current = ctx.instance;
@@ -331,6 +346,20 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   for (const text of ['limit fixture', 'after limit']) assert.equal((await calls()).filter(call => call[1] === text).length, 1);
   assert.equal((await stop(resumed)).status, 202);
   await until(async () => (await chat()).sessions[0].turn_ended, 'settled after resume');
+  if (children && process.platform === 'linux') {
+    const handle = current.nativeOwners.owners.get(lead.name);
+    const text = 'held during takeover';
+    await require('../../test-support/smoke/native-takeover')(handle, 'manual-session', async () => {
+      assert.equal((await review()).body.work, 'manual');
+      await send(text);
+      await delay(400);
+      assert.ok((await chat()).sessions[0].queue.some(entry => entry.text === text));
+      assert.ok(!(await calls()).some(row => row[1] === text));
+    });
+    await until(async () => (await calls()).some(row => row[1] === text), 'queued manual input resumed');
+    await until(async () => (await chat()).sessions[0].turn_ended, 'manual queue settled');
+    assert.equal((await calls()).filter(row => row[1] === text).length, 1);
+  }
   await fs.writeFile(path.join(ctx.root, 'native-calls-question'), JSON.stringify({ to: lead.name, text: 'Can you check?', asks: true }));
   const peer = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'different thread' });
   assert.ok(peer.id, JSON.stringify(peer));

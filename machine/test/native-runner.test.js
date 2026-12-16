@@ -655,3 +655,21 @@ test('journal backpressure preserves reserved space for failure and exit evidenc
   journal.close();
   assert.equal(recover(root, identity).process, 'stopped');
 });
+
+test('slow initial evidence backs off without resubmitting the role or declaring a missed turn', async () => {
+  const { submit } = require('../lib/native/lead');
+  const handle = { launch: identity, account: 'profile' };
+  const started = Date.now();
+  let sends = 0, queries = 0;
+  const owners = { command: async (launch, command) => {
+    if (command.op === 'submit') { sends++; return; }
+    if (command.op === 'turn') return { type: 'started' };
+    queries++;
+    return Date.now() - started >= 3100 ? { outcome: 'accepted', turn: 'slow' } : { outcome: 'uncertain' };
+  } };
+  const result = await submit(owners, handle, { kind: 'initialize', intent: 'ordinary', text: 'role', id: 'init',
+    session_instance: identity.instance, pane_generation: identity.generation, account: handle.account }, 5000);
+  assert.equal(result.disposition, 'accepted');
+  assert.equal(sends, 1);
+  assert.ok(queries <= 20);
+});
