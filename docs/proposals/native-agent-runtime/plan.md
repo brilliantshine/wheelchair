@@ -2,7 +2,7 @@
 
 **Implementation plan · 15 December 2026 · Baseline `f78ec313b`**
 
-**Implementation update · Linux**  The [Codex end-to-end check](#codex-end-to-end-check) passed with a live lead and scripted peers. [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) now shows zero local legacy agents after a verified backup and shutdown. Two unresolved historical receipts still block delivery clearance. Production cutover remains blocked by incomplete role and platform parity and provider failures. The installed services have not been upgraded.
+**Implementation update · Linux**  The [Codex end-to-end check](#codex-end-to-end-check) passed with a live lead and scripted peers. See the [latest Linux verification](#linux-verification-on-16-december). [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) now shows zero local legacy agents after a verified backup and shutdown. Two unresolved historical receipts still block delivery clearance. Production cutover remains blocked by incomplete role and platform parity and provider failures. The installed services have not been upgraded.
 
 This is a standalone engineering plan. It has no Wheelchair thread, stage status or implied review approval. The checklist below tracks work on the redesign. Nothing in this document authorizes changes to a running installation.
 
@@ -155,8 +155,8 @@ Work in order. Keep each phase independently testable. Mark it complete only wit
 ### 4. Prove a complete Codex thread
 
 - [x] Enable native execution only for a new opt-in Codex lead on a scratch project. Keep existing workers during this test. Use the real hub, machine, agent commands and browser. Exercise two rapid thoughts, a correction during a tool call, explicit Queue, Stop, Stop and send, late acceptance and a permission decision.
-- [ ] Have the lead launch a worker, receive its report, ask another thread a question, accept a card answer and survive machine restart. Verify chat history after reload, manual takeover and return, context handoff, account limit handling and archive.
-- [ ] **Exit:** The real thread completes with matching receipts, visible history and no agent pane for the native lead. Compare against the delayed-machine baseline. No direct injection into the hub's saved state counts as an end-to-end pass.
+- [x] Have the lead launch a worker, receive its report, ask another thread a question, accept a card answer and survive machine restart. Verify chat history after reload, manual takeover and return, context handoff, account limit handling and archive.
+- [x] **Exit:** The real thread completes with matching receipts, visible history and no agent pane for the native lead. Compare against the delayed-machine baseline. No direct injection into the hub's saved state counts as an end-to-end pass.
 
 ### 5. Cover every provider and role
 
@@ -209,7 +209,7 @@ Use the repository's [verification instructions](../../../AGENTS.md#verification
 | 1 · Baseline and stabilization | `5c7230760`, `87c6e8561`, `00c17b841`, `a687f7faf` | [Initial measurements](#initial-measurements) · local exit reproduced, measurement coverage partial |
 | 2 · Responsive send | `3288282f3`, `19fc69119` | [Save latency](#save-latency) and browser recovery checks |
 | 3 · Runner and recovery | `6c952071e`, `19fc69119`, `249c18505` | [Runner evidence](#runner-evidence) on Linux |
-| 4 · Codex thread | `19fc69119`, `19db4adac`, `ea046824c`, `d07561600` | [Scratch thread](#scratch-thread) and [live Codex test](#live-codex-test), [takeover](#manual-control) and [handoff](#large-handoff-on-linux). Partial coverage. |
+| 4 · Codex thread | `1ee4b9be2`, `001205362`, `a5ae40426`, `01a296a98` | [Scratch thread](#scratch-thread) and [live Codex test](#live-codex-test), [takeover](#manual-control) and [handoff](#large-handoff-on-linux). Linux scratch exit met across separate checks. See [limits](#linux-verification-on-16-december). |
 | 5 · Provider and role coverage | `b520979b0`, `c5044bbe9`, `76e62632b`, `53a818052`, `4808d4ee6` | [Provider and role matrix](#provider-and-role-matrix) · partial |
 | 6 · Cutover and removal | `a5ae40426` | [Drain report](#drain-report) · blocked |
 
@@ -473,4 +473,15 @@ The opt-in single-repository path now tests a real hub and machine with a script
 
 The scripted builder publishes progress and starts a sandboxed worker. The worker commits a report in an isolated Git checkout and calls the typed result tool. The test verifies one receipt bound to the reporter, task acceptance, path and Git revision. A reconnected owner can verify the worker and later prove exit. An unconfirmed exit or mismatched session cannot authorize deleting the checkout. These checks passed 129 machine cases and seven viewer cases. Worker checkout setup uses the fixture's local origin after the no-origin approval.
 
-The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison recovery and multi-repository planning, a historical upgrade, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.
+The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison recovery and multi-repository planning, an installed upgrade with historical data, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.
+
+
+### Linux verification on 16 December
+
+Phase 4 covers the Linux scratch thread. The real lead completed the delayed correction, handoff, cross-thread question, worker receipt, card answer, restart and archive through normal APIs. The provider peers were scripted. The correction saved in 8 ms during a one-second hold, compared with the earlier 1,028 ms Send now response. These are individual observations. The [manual control check](#manual-control) ran separately. The integrated takeover test and account limit tests used simulated provider events. The live Git checkout still requested workspace trust. No prompt was accepted and no account was deliberately exhausted. Live child parity belongs to phase 5.
+
+The full run on `4c89abcff` passed eight of nine suites. Machine passed 1,902 cases and skipped two. Browser passed 3,542 and skipped 57. Test support, sensitivity, Codex, install and both protected helpers passed. The only failure was the viewer Node test for a private credential outcome during lead replacement. The fixture assigned a temporary turn ID before the simulated machine issued a different one. Commit `76956bd4d` removed that extra ID in three test files. The affected case passed 25 successive runs, all 101 succession tests passed and the complete viewer Node rerun passed 3,342 tests. There is no single successful full-run record for the final revision.
+
+A late ready event can no longer overwrite the status of a stopped worker. The guarded start path waits for acceptance of the role before it authorizes the first tool. The recovery test restores the pre-acknowledgment state and verifies the original turn and one report. A lost stop response keeps cancellation pending until exit is confirmed.
+
+The final read-only inventory still showed zero legacy processes, two unresolved receipts and 27 saved event files. No historical input was replayed. Phase 6 remains blocked. The native build path is opt-in, and login terminals remain unchanged.
