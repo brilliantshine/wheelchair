@@ -874,3 +874,97 @@ test('only completed, current final answers can become native reports and replay
   fs.writeFileSync(file, 'other');
   assert.throws(() => reports.read(handle, row), /changed/);
 });
+
+for (const delegated of [false, true]) test('native follow authority survives reconnect and ends with its exact turn, delegated=' + delegated, async t => {
+  const { root, config } = prepare('normal');
+  config.account = 'fixture';
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const handle = owners.owner(config);
+  const session = service.sessions[config.name] = {
+    transport: 'native', project_lead: true, follow_update_protocol: 2, name: config.name, thread_id: config.thread,
+    session_instance: config.instance, pane_generation: config.generation, account: config.account,
+  };
+  const lead = require('../lib/native/lead');
+  const input = { id: 'follow-1', text: '[wc:follow-update follow-1]\nnotice', kind: 'follow_update', intent: 'ordinary',
+    account: config.account, session_instance: config.instance, pane_generation: config.generation, follow_update_delegated: delegated };
+  await assert.rejects(lead.submit(owners, handle, { ...input, text: 'bad' }), /invalid follow/);
+  await assert.rejects(lead.submit(owners, handle, { ...input, kind: 'user' }), /invalid follow/);
+  const receipt = await lead.submit(owners, handle, input);
+  assert.deepEqual(receipt.follow_update, { state: 'consumed', turn_ended: false });
+  const after = new MachineService({ stateDir: root });
+  const resumed = after.nativeOwners;
+  resumed.load();
+  after.sessions[session.name] = session;
+  const scope = () => require('../lib/lead-input').followUpdateFenceMode(session, { service: after });
+  assert.deepEqual(await scope(), { mode: delegated ? 'delegated' : 'read-only', submit_id: input.id });
+  await assert.rejects(lead.submit(resumed, handle, { ...input, follow_update_delegated: !delegated }), /conflicting/);
+  const correction = await lead.submit(resumed, handle, { ...input, id: 'change', kind: 'user',
+    follow_update_delegated: undefined, intent: 'send_now', turn_id: receipt.turn_id });
+  assert.equal(correction.disposition, 'no_effect');
+  await resumed.command(config, { op: 'interrupt', id: 'cancel', turn: receipt.turn_id });
+  const ended = await until(async () => {
+    const row = await lead.receipt(resumed, handle, input.id);
+    return row.turn_state === 'ended' && row;
+  });
+  assert.deepEqual(ended.follow_update, { state: 'consumed', turn_ended: true });
+  assert.equal(ended.completion.follow_update.submit_id, input.id);
+  assert.equal((await scope()).mode, 'none');
+  session.pane_generation++;
+  assert.equal((await scope()).mode, 'read-only');
+  assert.equal(fs.readFileSync(path.join(root, 'calls'), 'utf8'), 'turn/start\n');
+});
+
+test('native project lead consultations check expiry and the active launch before dispatch', async t => {
+  const { root, config } = prepare('early');
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const handle = owners.owner(config);
+  const input = { request_id: 'consult', text: '[wc:from app]\n[wc:consultation consult]\nfixture', deadline: Date.now() + 10000,
+    session_instance: config.instance, pane_generation: config.generation, account: config.account };
+  const send = args => require('../lib/native/lead').consultation(owners, handle, { ...input, ...args });
+  await assert.rejects(send(), /unavailable/);
+  service.sessions[config.name] = { project_lead: true, project_lead_consultation: true, status: 'ready' };
+  await assert.rejects(send({ deadline: Date.now() - 1 }), /unavailable/);
+  await assert.rejects(send({ session_instance: 'old' }), /stale/);
+  await assert.rejects(send({ mid_turn: true }), /unavailable/);
+  assert.deepEqual(await send(), { ok: true, request_id: 'consult' });
+  await send();
+  assert.equal(fs.readFileSync(path.join(root, 'calls'), 'utf8'), 'turn/start\n');
+});
+
+test('special lead tools enforce role, authority and identity before sending any request', async t => {
+  const { create } = require('../lib/native/tools');
+  const journal = new Journal(makeTempSync('native-special-tools-'), identity);
+  t.after(() => journal.close());
+  const tools = agentTools => create({ agentTools, env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture',
+  } }, journal, new AbortController().signal);
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    calls.push([url, JSON.parse(options.body)]);
+    return Response.json({ ok: true });
+  });
+  const project = tools('project-lead'), assistant = tools('assistant');
+  const message = { thread: 'example', text: 'synthetic' };
+  const tool = 'wheelchair_project_lead_message';
+  await assert.rejects(assistant('t', 'id', tool, message), /unavailable/);
+  await assert.rejects(project('t', 'id', 'wheelchair_assistant_projects', {}), /unavailable/);
+  await assert.rejects(tools('lead')('t', 'id', tool, message), /unavailable/);
+  for (const field of ['calling_session', 'follow_update_submit_id', 'action', 'url']) {
+    await assert.rejects(project('t', 'id', tool, { ...message, [field]: 'override' }), /invalid/);
+  }
+  await assert.rejects(project('t', 'id', 'wheelchair_session_start', {
+    role: 'worker', attempt: 'fixture', title: 'fixture', brief: 'fixture',
+  }), /invalid/);
+  assert.equal(calls.length, 0);
+  await project('t', 'id', tool, message);
+  await project('t', 'id', tool, message);
+  assert.deepEqual(calls, [['http://localhost/v1/agent/project-lead', { action: 'message', ...message }]]);
+  await assert.rejects(project('t', 'id', tool, { ...message, thread: 'another' }), /conflicting/);
+  assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /example.*synthetic/);
+});

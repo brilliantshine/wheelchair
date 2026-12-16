@@ -177,6 +177,17 @@ function isFollowUpdateFenced(session, { excludeId = null } = {}) {
 
 async function followUpdateFenceMode(session, { service = null, adapters = null, defaultAccount = null } = {}) {
   if (!session) return { mode: 'none', submit_id: null };
+  if (session.transport === 'native' && session.project_lead) {
+    const closed = { mode: 'read-only', submit_id: null };
+    const owners = service?.nativeOwners;
+    const handle = owners?.owners.get(session.name);
+    if (session.follow_update_recovery_stop || !handle || !owners.matches(handle, session)) return closed;
+    const state = await owners.inspect(handle.launch).catch(() => null);
+    if (state?.process !== 'running') return closed;
+    if (!state.follow) return { mode: 'none', submit_id: null };
+    return { mode: state.follow.confirmed && state.follow.mode === 'delegated' ? 'delegated' : 'read-only',
+      submit_id: state.follow.id };
+  }
   const active = activeFollowUpdateReceipts(session);
   if (session.follow_update_recovery_stop) {
     return { mode: 'read-only', submit_id: session.follow_update_recovery_stop.submit_id || active[0]?.rec?.id || null };

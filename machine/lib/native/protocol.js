@@ -10,6 +10,7 @@ class Runtime {
     this.write = write;
     this.work = 'starting';
     this.turn = this.inflight = this.conversation = null;
+    this.follow = null;
     this.permissions = new Set();
     this.answered = new Set();
     this.turns = new Map();
@@ -18,6 +19,7 @@ class Runtime {
 
   inspect() {
     return { ...this.journal.identity, process: 'running', work: this.work, turn: this.turn,
+      ...(this.follow ? { follow: { ...this.follow, confirmed: this.journal.receipts.get(this.follow.id)?.outcome === 'accepted' } } : {}),
       conversation: this.conversation, commands: this.commands.size, permissions: [...this.permissions], latest: this.journal.seq,
       capabilities: this.adapter.capabilities, versionString: this.adapter.versionString };
   }
@@ -38,12 +40,16 @@ class Runtime {
     if (op === 'ack') return journal.acknowledge(input.seq);
     if (!this.adapter.capabilities.includes(op)) throw Error('unsupported operation');
     if (!validId(id)) throw Error('invalid submit ID');
-    const hash = digest([op, text, turn, permission, decision, Boolean(input.context)]);
+    const follow = input.follow;
+    if (follow && (op !== 'submit' || !['read-only', 'delegated'].includes(follow))) throw Error('invalid follow scope');
+    const hash = digest([op, text, turn, permission, decision, Boolean(input.context), ...(follow ? [follow] : [])]);
     const receipt = journal.receipts.get(id);
     if (receipt) {
       if (receipt.hash !== hash) throw Error('conflicting submit ID');
       return receipt;
     }
+    if (input.deadline != null && (!Number.isFinite(input.deadline) || Date.now() >= input.deadline)) throw Error('consultation deadline expired');
+    if (this.follow && op === 'steer') throw Error('turn unavailable');
     if (journal.failed || journal.pending.length >= 4096) throw Error('journal backpressure');
     if (op === 'submit' || op === 'steer') {
       if (typeof text !== 'string' || !text.length) throw Error('invalid input');
@@ -58,9 +64,12 @@ class Runtime {
     const command = { op, id, text, turn, permission, decision, conversation: this.conversation };
     const packet = this.adapter.encode(this.context && op === 'submit'
       ? this.context.prepare({ ...command, context: input.context }) : command);
-    const reserved = journal.append('reserved', { submit: id, hash, op, turn: this.turn, outcome: 'uncertain' });
+    const reserved = journal.append('reserved', { submit: id, hash, op, turn: this.turn, outcome: 'uncertain', ...(follow ? { follow } : {}) });
     if (op === 'submit' || op === 'steer') this.inflight = id;
-    if (op === 'submit') this.work = 'starting_turn';
+    if (op === 'submit') {
+      this.work = 'starting_turn';
+      this.follow = follow ? { id, mode: follow } : null;
+    }
     if (op === 'answer') {
       this.permissions.delete(permission);
       this.answered.add(permission);
@@ -81,12 +90,13 @@ class Runtime {
       const previous = this.journal.receipts.get(submit);
       if (!previous || previous.outcome !== 'uncertain') return;
       if (!['accepted', 'refused', 'uncertain'].includes(event.outcome)) throw Error('invalid receipt');
-      event = { ...event, hash: previous.hash, op: previous.op };
+      event = { ...event, hash: previous.hash, op: previous.op, ...(previous.follow ? { follow: previous.follow } : {}) };
       if (event.outcome === 'accepted' && previous.op === 'submit' && (!turn ||
           (this.turn && this.turn !== turn))) throw Error('turn identity disagreement');
       if (previous.op === 'answer' && event.outcome === 'accepted' && !this.permissions.size
           && this.turn === turn && this.work === 'blocked') this.work = 'active';
       if (previous.op === 'submit' && event.outcome === 'refused' && this.work === 'starting_turn') this.work = 'idle';
+      if (this.follow?.id === submit && event.outcome === 'refused') this.follow = null;
       if (this.inflight === submit && event.outcome !== 'uncertain') this.inflight = null;
     } else if (type === 'started') {
       if (!validId(turn)) throw Error('invalid turn');
@@ -112,6 +122,8 @@ class Runtime {
     } else if (type === 'settled') {
       if (!turn || this.turns.get(turn)?.type === 'settled') return;
       if (turn !== this.turn && this.work !== 'starting_turn') return;
+      if (this.follow) event = { ...event, followId: this.follow.id };
+      this.follow = null;
       this.turn = null;
       this.work = 'settled';
       this.commands.clear();

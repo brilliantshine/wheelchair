@@ -3,6 +3,7 @@
 // Use the same agent endpoints as wc.js and card.js. The runner supplies the
 // origin, identity and delivery IDs. No caller-selected URL, shell or file.
 const { digest, validId } = require('./journal');
+const special = require('./special');
 const string = { type: 'string' };
 const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
 function tool(name, description, properties) {
@@ -27,6 +28,17 @@ const specs = [
 ];
 
 function available(mode) {
+  const entries = special.entries(mode);
+  if (entries.length) {
+    const allowed = specs.filter(t => t.name.endsWith('_context'));
+    if (mode === 'project-lead') {
+      allowed.push(specs.find(t => t.name === 'wheelchair_session_list'));
+      allowed.push(tool('session_start', 'Start a read-only researcher.',
+        { role: { type: 'string', enum: ['researcher'] }, attempt: string, title: string, brief: string }));
+    }
+    return allowed.concat(entries.map(({ name, description, fields }) => tool(name, description,
+      Object.fromEntries(fields.map(field => [field, string])))));
+  }
   if (mode === 'lead') return specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name));
   if (mode === 'sub-lead') return specs.filter(tool => tool.name !== 'wheelchair_session_start');
   if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start'));
@@ -35,13 +47,16 @@ function available(mode) {
   return [];
 }
 
-function request(name, args, key) {
-  const schema = specs.find(spec => spec.name === name)?.inputSchema;
+function request(mode, name, args, key) {
+  const schema = available(mode).find(spec => spec.name === name)?.inputSchema;
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || Object.keys(args).length !== schema.required.length
       || !schema.required.every(field => Object.hasOwn(args, field) && typeof args[field] === schema.properties[field].type
+        && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
         && (typeof args[field] !== 'string' || args[field].trim()))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  const scoped = special.request(mode, name, args, key);
+  if (scoped) return scoped;
   if (name === 'wheelchair_message' || name === 'wheelchair_result') {
     if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
     if (name === 'wheelchair_message' && !validId(args.to)) throw Error('invalid recipient');
@@ -74,7 +89,7 @@ function create(config, journal, signal, context) {
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' ? 90000 : 10000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' ? 90000 : body.action === 'consult' ? 35000 : 10000)]),
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -89,6 +104,7 @@ function create(config, journal, signal, context) {
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
     if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
+    if (route !== 'session') return JSON.stringify(value);
     if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo) });
     if (body.action === 'start') return JSON.stringify({ session: sessionInfo(value.session) });
     return JSON.stringify(value);
@@ -100,8 +116,8 @@ function create(config, journal, signal, context) {
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
-    const { route, body } = request(name, args, key);
-    if (route === 'session' && body.action !== 'start') return dispatch(route, body);
+    const { route, body, read } = request(config.agentTools, name, args, key);
+    if (read || (route === 'session' && body.action !== 'start')) return dispatch(route, body);
     const hash = digest(body);
     const previous = calls.get(key);
     if (previous) {

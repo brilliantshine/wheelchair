@@ -24,6 +24,7 @@ function completion(handle, row) {
     ...(row.authenticationFailed ? { native_auth_failed: true, error: 'Provider authentication failed' } : {}),
     ...(row.limited ? { native_limit: true, error: 'The provider reported a usage limit' } : {}),
     ...(row.status === 'interrupted' ? { interrupted: true } : {}),
+    ...(row.followId ? { follow_update: { submit_id: row.followId, state: 'consumed', turn_ended: true } } : {}),
     native_outcome: row.status, receipt_turn_id: row.turn, observed_at: row.at,
   };
 }
@@ -42,8 +43,12 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
   do {
     const record = await owners.command(handle.launch, { op: 'receipt', id });
     // Even an absent receipt cannot prove non-delivery while a request is in flight.
+    if (record?.follow) base.follow_update = { state: record.outcome === 'refused' ? 'no_effect' : 'uncertain', turn_ended: false };
     if (record?.outcome === 'accepted') {
       const state = await owners.command(handle.launch, { op: 'turn', turn: record.turn });
+      if (record.follow && ['started', 'settled'].includes(state?.type)) {
+        base.follow_update = { state: 'consumed', turn_ended: state.type === 'settled' };
+      }
       const accepted = { ...base, disposition: 'accepted', turn_id: record.turn };
       if (state?.type === 'settled') return { ...accepted, turn_state: 'ended', completion: completion(handle, state) };
       if (state?.type === 'started') return { ...accepted, turn_state: 'active' };
@@ -62,20 +67,44 @@ async function submit(owners, handle, input, timeout) {
       || !['ordinary', 'send_now'].includes(input.intent)) throw refuse(400, 'invalid native input');
   if (input.account !== handle.account || input.session_instance !== launch.instance
       || input.pane_generation !== launch.generation) throw refuse(409, 'stale native launch');
+  const follow = input.kind === 'follow_update';
+  const project = owners.service?.sessions?.[launch.name];
+  if (follow && (!project?.project_lead || project.follow_update_protocol !== 2 || input.intent !== 'ordinary'
+      || input.text.split(/\r?\n/, 1)[0] !== '[wc:follow-update ' + input.id + ']'
+      || (input.follow_update_delegated !== undefined && typeof input.follow_update_delegated !== 'boolean'))) {
+    throw refuse(409, 'invalid follow update');
+  }
+  if (!follow && input.follow_update_delegated !== undefined) throw refuse(409, 'invalid follow authority');
   const steering = input.intent === 'send_now';
   if (steering && (!validId(input.turn_id) || input.kind !== 'user')) throw refuse(409, 'invalid steering target');
   try {
     await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text: input.text,
+      ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
+      ...(input.kind === 'consultation' ? { deadline: input.deadline } : {}),
       context: !steering && (input.kind === 'initialize' || input.restart_context === true && input.kind !== 'user'),
       ...(steering ? { turn: input.turn_id } : {}) });
   } catch (error) {
     if (['manual control', 'stale turn', 'turn unavailable', 'session busy', 'input pending'].includes(error.message)) {
-      return { ...scope(handle), id: input.id, disposition: 'no_effect', reason: error.message };
+      return { ...scope(handle), id: input.id, disposition: 'no_effect', reason: error.message,
+        ...(follow ? { follow_update: { state: 'no_effect', turn_ended: false } } : {}) };
     }
     if (error.message === 'conflicting submit ID') throw refuse(409, error.message);
     throw error;
   }
   return receipt(owners, handle, input.id, true, timeout);
+}
+
+async function consultation(owners, handle, input) {
+  const session = owners.service.sessions[handle.launch.name];
+  if (!session?.project_lead || !session.project_lead_consultation || session.status !== 'ready'
+      || !validId(input?.request_id) || !Number.isFinite(input.deadline) || Date.now() >= input.deadline
+      || input.mid_turn || session.follow_update_recovery_stop) throw refuse(409, 'consultation unavailable');
+  const result = await submit(owners, handle, {
+    id: 'consult-' + digest(input.request_id), account: input.account, pane_generation: input.pane_generation,
+    session_instance: input.session_instance, text: input.text, intent: 'ordinary', kind: 'consultation', deadline: input.deadline,
+  });
+  if (result.disposition !== 'accepted') throw refuse(409, 'consultation unconfirmed');
+  return { ok: true, request_id: input.request_id };
 }
 
 async function pump(service, handle) {
@@ -123,7 +152,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt) {
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
   const reporting = require('./report').roles.includes(input.role);
   const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only', reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'),
-    agentTools: !reporting && service.options.nativeReadOnlyTools ? 'read' : input.role,
+    agentTools: !reporting && service.options.nativeReadOnlyTools ? 'read'
+      : input.assistant ? 'assistant' : input.project_lead ? 'project-lead' : input.role,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
   if (!adapter.native.pilotLead) {
     if (!reporting && config.agentTools !== 'read') throw refuse(409, 'unsupported native tool profile');
@@ -143,6 +173,10 @@ async function start(service, session, input, adapter, promptPath, rolePrompt) {
   Object.assign(session, { status: 'ready', transport: 'native', native_runtime: {
     version: state.version, capabilities: state.capabilities, versionString,
   }, ...adapter.nativeIdentity(state.conversation) });
+  if (input.project_lead && config.agentTools === 'project-lead') {
+    session.project_lead_consultation = true;
+    if (input.prompt_role === 'project-lead') session.follow_update_protocol = 2;
+  }
   service.sessions[name] = session;
   await service.persistSessions();
   if (first) {
@@ -155,4 +189,4 @@ async function start(service, session, input, adapter, promptPath, rolePrompt) {
   return session;
 }
 
-module.exports = { start, status, receipt, submit, pump, interrupt, answer };
+module.exports = { start, status, receipt, submit, consultation, pump, interrupt, answer };

@@ -2378,9 +2378,13 @@ class MachineService {
       && this.sessions[input.started_by].thread_id === input.thread_id;
     const pilotHistory = this.options.nativeReadOnlyTools && this.options.nativeHistoryProvider === input.cli
       && (input.role === 'lead' || (pilotChild && require('./lib/native/report').roles.includes(input.role))) && adapter.native;
-    if (this.options.nativePilotProject && input.project_dir === this.options.nativePilotProject
-        && ((input.role === 'lead' && !input.worktree) || pilotChild)
-        && (adapter.native?.pilotLead || pilotHistory) && !input.project_lead && !input.assistant && !input.project_lead_helper
+    const pilotProject = this.options.nativePilotProject && input.project_dir === this.options.nativePilotProject;
+    const special = input.assistant || input.project_lead || input.project_lead_helper;
+    const pilotSpecial = special && this.options.nativePilotSpecial === true && !this.options.nativeReadOnlyTools
+      && adapter.native?.pilotLead && (input.assistant || pilotProject)
+      && (input.project_lead_helper ? pilotChild && input.role === 'researcher' : input.role === 'lead');
+    if ((pilotSpecial || (!special && pilotProject && (adapter.native?.pilotLead || pilotHistory)
+        && ((input.role === 'lead' && !input.worktree) || pilotChild)))
         && !input.multi_repo && !input.idle_start && !guarded && !recovery && !restartAttempt) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt);
     }
@@ -8121,6 +8125,9 @@ class MachineService {
           if (request.method === 'GET' && pathBits[3] === 'review' && pathBits.length === 4) {
             const state = await this.nativeOwners.command(owner.launch, { op: 'review' });
             return send(response, 200, { ...state, session_instance: owner.launch.instance, pane_generation: owner.launch.generation, account: owner.account });
+          }
+          if (request.method === 'POST' && pathBits[3] === 'consultation' && pathBits.length === 4) {
+            return send(response, 200, await native.consultation(this.nativeOwners, owner, await bodyOf(request)));
           }
           if (request.method === 'POST' && pathBits[3] === 'answer' && pathBits.length === 4) return send(response, 202, await native.answer(this.nativeOwners, owner, await bodyOf(request)));
           if (request.method === 'POST' && pathBits[3] === 'interrupt' && pathBits.length === 4) return send(response, 200, await native.interrupt(this.nativeOwners, owner, await bodyOf(request)));
