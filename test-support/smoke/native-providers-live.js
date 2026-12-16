@@ -138,7 +138,7 @@ async function exercise(cli) {
       conversation, ...(role && { roleFile, role: role === 'worker' ? role : 'lead', agentTools: role,
         ...(role !== 'worker' && { specialRole: role }) }), ...(report && { agentTools: 'researcher' }), ...(tools && !role && generation === 1 && { agentTools: message ? 'messaging' : 'read' }), ...({
         pi: { provider: 'openrouter', model: 'qwen/qwen3.5-9b', sessionDir: cwd, effort: process.env.WHEELCHAIR_TEST_PI_EFFORT },
-        agy: { model: 'gemini-4-neon-low' }, codex: { model: 'gpt-6.1-sol' },
+        agy: { model: 'gemini-4-neon', effort: 'low' }, codex: { model: 'gpt-6.1-sol' },
       }[cli] || {}) };
     try {
       const state = await owners.start(config);

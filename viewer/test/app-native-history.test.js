@@ -187,3 +187,96 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   assert.equal(await until(() => fs.readFile(path.join(ctx.root, 'decision'), 'utf8').catch(() => '')), 'cancelled');
   assert.equal((await review(deny)).status, 409);
 });
+
+for (const cli of ['kimi', 'agy']) test(cli + ' queues identical follow-ups visibly until the current ACP request settles',
+  { timeout: 45000 }, async t => {
+    const connector = require('../../connectors').machine(cli);
+    t.mock.method(connector, 'loginStatus', () => ({ logged_in: true, authenticated: true }));
+    const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
+      Object.assign(instance.options, { nativePilotProject: project, nativePilotProviders: [cli] });
+      await fs.writeFile(path.join(root, 'bin', cli), `#!${process.execPath}
+const fs = require('node:fs'), root = ${JSON.stringify(root)};
+if (process.argv[2] === '--version') { console.log('${cli === 'kimi' ? '2.10.1' : '1.5.32'}'); process.exit(0); }
+if (process.argv[2] === 'models') { console.log('gemini-4-neon-high'); process.exit(0); }
+if (process.argv[2] !== 'acp') process.exit(1);
+const send = data => console.log(JSON.stringify(data));
+const sessionId = 'acp-lead';
+const models = ['kimi-code/kimi-for-coding', 'kimi-code/k3', 'kimi-code/k3.1-pro', 'gemini-4-neon-high'];
+let held, client;
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const { method, id, params } = JSON.parse(line);
+  if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
+  if (method === 'session/new') {
+    const [modulePath, config] = params.mcpServers[0].args;
+    client = require(modulePath).connect(config);
+    return send({ id, result: { sessionId,
+    models: { availableModels: models.map(modelId => ({ modelId })) } } });
+  }
+  if (method === 'session/set_model') return send({ id, result: {} });
+  if (method !== 'session/prompt') return;
+  if (held) process.exit(2);
+  const text = params.prompt[0].text.split('\\n')[0];
+  if (text === 'hold' || text === 'identical') fs.appendFileSync(root + '/inputs', JSON.stringify([id, text]) + '\\n');
+  send({ method: 'session/update', params: { sessionId, update: {
+    sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+  const finish = () => send({ id, result: { stopReason: 'end_turn' } });
+  const key = text.match(/private handoff ([a-f0-9-]+)/)?.[1];
+  if (key) {
+    for (let page = 0; ; page++) {
+      const value = await client.execute('wheelchair_read_context', { id: key, page });
+      const part = JSON.parse(value.content[0].text);
+      if (!part.final) continue;
+      await client.execute('wheelchair_ack_context', { id: key, marker: part.text.trim().split(' ').at(-1) });
+      break;
+    }
+  }
+  if (text !== 'hold') return finish();
+  held = setInterval(() => {
+    if (fs.existsSync(root + '/release')) { clearInterval(held); held = null; finish(); finish(); }
+  }, 25);
+});`, { mode: 0o755 });
+      if (connector.checkVersion) await instance.checkVersion(cli);
+    } });
+    const { instance } = ctx;
+    t.after(async () => {
+      try {
+        for (const owner of instance.nativeOwners.owners.values()) await until(() => instance.nativeOwners.stop(owner.launch));
+      } finally { await ctx.close(); }
+    });
+    instance.config.hub_url = ctx.server.url;
+    const provider = cli === 'agy' ? 'gemini' : cli;
+    if (cli === 'agy') {
+      const pinned = await api(ctx, '/settings/models', { method: 'PUT',
+        body: { provider, slot: 'heavy', model: 'gemini-4-neon', effort: 'high' } });
+      assert.equal(pinned.status, 200, pinned.body.detail);
+    }
+    const configured = await api(ctx, '/settings/balancing', { method: 'PUT', body: { lead_order: [provider] } });
+    assert.equal(configured.status, 200, configured.body.detail);
+    const made = (await api(ctx, '/threads', { method: 'POST', body: { project: ctx.project, cli } })).body;
+    const lead = made.sessions?.[0];
+    assert.equal(lead?.cli, cli, made.detail);
+    assert.equal(lead.transport, 'native', lead.status);
+    assert.equal(lead.native_runtime.capabilities.includes('steer'), false);
+    const route = '/threads/' + made.id;
+    const current = async () => (await api(ctx, route + '/chat')).body.thread.sessions[0];
+    const inputs = async () => (await fs.readFile(path.join(ctx.root, 'inputs'), 'utf8')).trim().split('\n').map(JSON.parse);
+    const post = async (text, client_id) => {
+      const result = await api(ctx, route + '/messages', { method: 'POST', body: { text, client_id } });
+      assert.equal(result.status, 202, result.body.detail);
+    };
+    await until(async () => (await current()).turn_ended);
+    await post('hold', 'holding');
+    await until(async () => (await current()).native_turn);
+    await post('identical', 'first');
+    await post('identical', 'second');
+    await until(async () => (await current()).queue?.length === 2);
+    assert.deepEqual((await inputs()).map(row => row[1]), ['hold']);
+    await fs.writeFile(path.join(ctx.root, 'release'), '');
+    await until(async () => {
+      const session = await current();
+      return session.turn_ended && !session.queue?.length && (await inputs()).length === 3;
+    });
+    const rows = await inputs();
+    assert.deepEqual(rows.map(row => row[1]), ['hold', 'identical', 'identical']);
+    assert.equal(new Set(rows.map(row => row[0])).size, 3);
+  });

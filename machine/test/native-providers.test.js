@@ -256,3 +256,26 @@ test('multi-repository planning requires the complete local group and matching n
     { ...multi_repo, repos: repos.slice(0, 1) }, { ...multi_repo, repos: [repos[0], { alias: 'other', path: '/three' }] }])
     assert.equal(profile({ ...draft, multi_repo: group }), null);
 });
+
+test('Antigravity requires the exact model and effort advertised by ACP', () => {
+  const factory = connectors.machine('agy').native;
+  const config = { cli: 'agy', versionString: '1.5.32', sandbox: 'read-only', cwd: '/fixture', effort: 'high' };
+  const model = 'gemini-4-neon';
+  assert.throws(() => factory(config), /unsupported Antigravity effort/);
+  assert.throws(() => factory({ ...config, model: model + '-low' }), /conflicting/);
+  const select = (requested, available) => {
+    const adapter = factory({ ...config, model: requested });
+    const packets = [];
+    const send = packet => packets.push(packet);
+    const receive = result => adapter.receive({ id: packets.at(-1).id, result }, send, () => assert.fail('ready before model selection'));
+    adapter.start(send);
+    receive({ protocolVersion: 1 });
+    receive({ sessionId: 'fixture', models: { availableModels: available.map(modelId => ({ modelId })) } });
+    assert.equal(packets.at(-1).method, 'session/set_model');
+    assert.equal(packets.at(-1).params.modelId, model + '-high');
+  };
+  for (const requested of [model, model + '-high']) {
+    select(requested, [model, model + '-high']);
+    assert.throws(() => select(requested, [model, model + '-low']), /unverified ACP model/);
+  }
+});
