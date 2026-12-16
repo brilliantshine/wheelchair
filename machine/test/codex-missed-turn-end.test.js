@@ -54,12 +54,19 @@ async function setup(options = {}) {
   const logs = [];
   const calls = [];
   const events = [];
-  let pane = IDLE_PANE;
-  let bufferText = '';
+  // Loading a named buffer and pasting it span an asynchronous save.
+  // Preserve each session's draft when two enrollments interleave.
+  const panes = new Map(), buffers = new Map(), entered = new Map();
   let tmuxHandler = (args, opts) => {
-    if (args[0] === 'load-buffer') bufferText = opts?.input || '';
-    if (args[0] === 'paste-buffer') pane = `› ${bufferText}\n`;
-    if (args[0] === 'send-keys' && args.includes('Enter')) pane = IDLE_PANE;
+    const buffer = args[args.indexOf('-b') + 1];
+    const target = args[args.indexOf('-t') + 1];
+    if (args[0] === 'load-buffer') buffers.set(buffer, opts?.input || '');
+    if (args[0] === 'paste-buffer') panes.set(target, `› ${buffers.get(buffer)}\n`);
+    if (args[0] === 'delete-buffer' || (args[0] === 'paste-buffer' && args.includes('-d'))) buffers.delete(buffer);
+    if (args[0] === 'send-keys' && args.includes('Enter')) {
+      entered.set(target, panes.get(target));
+      panes.set(target, IDLE_PANE);
+    }
     return { ok: true };
   };
 
@@ -74,7 +81,7 @@ async function setup(options = {}) {
   });
   service.config.secret_file = secretFile;
   service.log = err => logs.push(String(err?.message || err));
-  service.pane = () => pane;
+  service.pane = name => panes.get(name) ?? IDLE_PANE;
   service.tmux = (args, opts) => { calls.push(args); return tmuxHandler(args, opts); };
   if (!options.realEmit) {
     service.emitEvent = async event => { events.push(event); };
@@ -124,7 +131,7 @@ async function setup(options = {}) {
 
   return {
     root, secretFile, transcript, service, session, traces, logs, calls, events,
-    pane: v => { pane = v; },
+    entered, pane: v => { panes.set(session.name, v); },
     tmuxHandler: fn => { tmuxHandler = fn; },
     postHub, getHub, postAgent, close,
   };
@@ -586,8 +593,10 @@ test('(20) concurrent first enrollments share one persisted HMAC key across rest
       e.postHub('/v1/managed-turns/wc-t1-lead/submit', { text: 'msg one', submit_id: 's20-1' }),
       e.postHub('/v1/managed-turns/wc-t2-lead/submit', { text: 'msg two', submit_id: 's20-2' }),
     ]);
-    assert.equal(sub1.status, 200);
-    assert.equal(sub2.status, 200);
+    assert.equal(sub1.status, 200, JSON.stringify(sub1.body));
+    assert.equal(sub2.status, 200, JSON.stringify(sub2.body));
+    assert.equal(e.entered.get('wc-t1-lead'), '› msg one\n');
+    assert.equal(e.entered.get('wc-t2-lead'), '› msg two\n');
 
     fs.appendFileSync(e.transcript, rowStarted('t1') + rowUser('t1', 'msg one') + rowComplete('t1'));
     fs.appendFileSync(transcript2, rowStarted('t2a') + rowUser('t2a', 'msg two') + rowComplete('t2a'));
