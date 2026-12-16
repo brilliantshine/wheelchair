@@ -389,7 +389,11 @@ for (const method of ['live', 'stopped']) {
     } else await f.hub.restartLead(threadId);
     const op = await f.waitLaunch();
     await f.ready(op);
-    const before = await f.saved();
+    // The fake machine observes dispatch before the hub saves acceptance.
+    const before = await until(async () => {
+      const saved = await f.saved();
+      return active(saved).init_gate.turn_id && saved;
+    });
     assert.equal(f.submits.length, 1);
     const workingId = active(before).init_gate.restart_entry.id;
     assert.deepEqual(active(before).queue, []);
