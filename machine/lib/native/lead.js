@@ -33,6 +33,7 @@ function completion(handle, row) {
 }
 
 async function status(owners, handle) {
+  if (owners.service?.sessions?.[handle.launch.name]?.native_initial_pending) throw refuse(503, 'native role input unconfirmed');
   const state = await owners.inspect(handle.launch);
   if (state.process !== 'running') throw refuse(503, 'native runner unavailable');
   return { ...scope(handle), enrolled: true, enrollment_id: handle.launch.instance, turn_id: state.turn,
@@ -65,7 +66,7 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
   return { ...base, disposition: 'pending', reason: 'Waiting for native input evidence' };
 }
 
-async function submit(owners, handle, input, timeout) {
+async function submit(owners, handle, input, timeout, initial = false) {
   const { launch } = handle;
   if (!validId(input?.id) || typeof input.text !== 'string' || !input.text
       || !['ordinary', 'send_now'].includes(input.intent)) throw refuse(400, 'invalid native input');
@@ -73,6 +74,9 @@ async function submit(owners, handle, input, timeout) {
       || input.pane_generation !== launch.generation) throw refuse(409, 'stale native launch');
   const follow = input.kind === 'follow_update';
   const project = owners.service?.sessions?.[launch.name];
+  if (project?.native_initial_pending && !initial) {
+    throw refuse(503, 'native role input unconfirmed');
+  }
   if (follow && (!project?.project_lead || project.follow_update_protocol !== 2 || input.intent !== 'ordinary'
       || input.text.split(/\r?\n/, 1)[0] !== '[wc:follow-update ' + input.id + ']'
       || (input.follow_update_delegated !== undefined && typeof input.follow_update_delegated !== 'boolean'))) {
@@ -132,6 +136,11 @@ async function pump(service, handle) {
       if ((await service.stop(name))?.pending) throw Error('native build cancellation pending');
     }
   }
+  // An early completion must not pass the cursor while the start response
+  // is unresolved. Check even when no new events arrived after a restart.
+  const current = service.sessions[handle.launch.name];
+  if (current?.native_initial_pending && current.status === 'ready'
+      && !await require('./build').recoverRole(service, current)) return;
   let spooled = false;
   await owners.relay(handle.launch, async event => {
     // Persist admission before advancing the event cursor. A crash between
@@ -242,21 +251,21 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     session.project_lead_consultation = true;
     if (input.prompt_role === 'project-lead') session.follow_update_protocol = 2;
   }
+  if (first && !input.idle_start && !config.buildBinding) session.native_initial_pending = true;
   service.sessions[name] = session;
   await service.persistSessions();
   if (first && !input.idle_start) {
     const result = await submit(owners, handle, { ...scope(handle), id: 'role-' + session.session_instance,
-      text: first, intent: 'ordinary', kind: 'initialize' }, 20000);
+      text: first, intent: 'ordinary', kind: 'initialize' }, 20000, true);
     if (result.disposition !== 'accepted') throw refuse(503, 'native role input unconfirmed');
     if (config.planningAttempt && service.isRetiredStart(name, thread, config.planningAttempt)) {
       await owners.stop(handle.launch);
       throw refuse(409, 'planning start retired');
     }
-    if (config.buildBinding) {
-      if (service.sessions[name] !== session || session.status !== 'ready' || service.cancelledStarts.has(name)
-          || !owners.matches(handle, session)) throw refuse(409, 'build launch changed');
-      service.confirmComparisonLaunch(session);
-    }
+    if (service.sessions[name] !== session || session.status !== 'ready' || service.cancelledStarts.has(name)
+        || !owners.matches(handle, session) || service.archiveFenced(thread)) throw refuse(409, 'native launch changed');
+    if (config.buildBinding) service.confirmComparisonLaunch(session);
+    delete session.native_initial_pending;
     session.native_initial = { submit_id: result.id, turn_id: result.turn_id };
     await service.persistSessions();
   }

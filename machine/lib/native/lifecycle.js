@@ -35,6 +35,7 @@ async function restart(service, name, action, thread, attempt, publicSession) {
     return retired ? { state: 'retired' } : { state: 'stopped', session: publicSession(session) };
   }
   if (status.process !== 'running') return { state: 'unknown' };
+  if (session?.native_initial_pending && session.status === 'ready') return { state: 'starting' };
   if (!session || retired || session.status === 'stopped') return { state: 'running' };
   return { state: 'running', session: publicSession(session) };
 }

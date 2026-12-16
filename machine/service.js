@@ -293,6 +293,8 @@ async function readJson(file, fallback) {
 function publicSession(record) {
   const copy = { ...record };
   delete copy.follow_update_recovery_stop;
+  if (copy.native_initial_pending && copy.status === 'ready') copy.status = 'starting';
+  delete copy.native_initial_pending;
   for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'legacy_submit_attempts', 'protected_submit', 'protected_submits', 'follow_updates', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
@@ -2083,7 +2085,7 @@ class MachineService {
     if (!matches || (caller && record.started_by !== caller) || (callerInstance && record.started_by_instance !== callerInstance)) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
     if (record.comparison_launch === 'cancelled' || this.cancelledStarts.has(name)) throw Object.assign(new Error('session start was cancelled'), { status: 409 });
     if (record.recovery_replaces) return this.recoveryLaunchReceipt(record, this.comparisonLaunchState(record));
-    const state = pending ? 'starting' : ['prepared', 'starting'].includes(record.comparison_launch)
+    const state = pending || record.native_initial_pending ? 'starting' : ['prepared', 'starting'].includes(record.comparison_launch)
       ? this.comparisonLaunchState(record) : 'started';
     if (state === 'absent') throw Object.assign(new Error('start receipt not found'), { status: 404 });
     const result = { state, thread_id: threadId, role, name, attempt_id: attemptId };
@@ -2293,7 +2295,7 @@ class MachineService {
         || !isDeepStrictEqual(item.recovery_replaces, comparison.recovery_replaces)) throw Object.assign(new Error('comparison launch identity mismatch'), { status: 409 });
     };
     let prepared = null;
-    if (this.sessions[name] && (!this.startingNames.has(name) || !comparison)) {
+    if (this.sessions[name] && (!this.startingNames.has(name) || (!comparison && this.sessions[name].transport !== 'native'))) {
       const existing = this.sessions[name];
       checkComparison(existing);
       if (!sameKind(existing) || !sameAdmission(existing)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
@@ -2301,6 +2303,7 @@ class MachineService {
         && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       }
+      if (existing.native_initial_pending) throw Object.assign(new Error('native role input unconfirmed'), { status: 503 });
       if (existing.comparison_launch === 'cancelled') throw Object.assign(new Error('session start was cancelled'), { status: 409 });
       if (!['prepared', 'starting'].includes(existing.comparison_launch)) return publicSession(existing);
       const state = this.comparisonLaunchState(existing);

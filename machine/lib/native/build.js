@@ -29,17 +29,20 @@ async function cancelStart(service, session) {
 async function recoverRole(service, session) {
   const owners = service.nativeOwners;
   const owner = owners.owners.get(session.name);
-  if (!owner?.buildBinding || !owners.matches(owner, session) || session.status !== 'ready'
-      || session.comparison_launch !== 'starting' || service.startingNames.has(session.name)) return false;
+  const pending = () => owner?.buildBinding ? session.comparison_launch === 'starting'
+    : !session.comparison_launch && session.native_initial_pending === true;
+  if (!pending() || !owners.matches(owner, session) || session.status !== 'ready'
+      || service.startingNames.has(session.name)) return false;
   const id = 'role-' + session.session_instance;
   const result = await require('./lead').receipt(owners, owner, id);
   if (result.disposition !== 'accepted') return false;
   return service.withSessionLock(session.name, async () => {
     if (service.sessions[session.name] !== session || !owners.matches(owner, session)
-        || session.status !== 'ready' || session.comparison_launch !== 'starting'
+        || session.status !== 'ready' || !pending() || service.startingNames.has(session.name)
         || service.cancelledStarts.has(session.name) || service.archiveFenced(session.thread_id)) return false;
     session.native_initial = { submit_id: id, turn_id: result.turn_id };
-    service.confirmComparisonLaunch(session);
+    if (owner.buildBinding) service.confirmComparisonLaunch(session);
+    delete session.native_initial_pending;
     await service.persistSessions();
     return true;
   });

@@ -72,6 +72,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     send({ method: 'serverRequest/resolved', params: { threadId, requestId: id } });
   }
   const reply = result => send({ id, result });
+  // The machine can launch a separate usage probe during this thread.
+  // Answer it so the fixture does not retain an app-server until timeout.
+  if (method === 'account/rateLimits/read') return reply({ rateLimits: { limitId: 'codex',
+    primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 300 } } });
   if (method === 'initialize') reply({});
   if (method === 'configRequirements/read') reply({ requirements: null });
   if (method === 'config/read') reply({ config: { features: { hooks: false } } });

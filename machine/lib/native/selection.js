@@ -79,7 +79,7 @@ function discovery(service) {
   const restartable = [];
   for (const owner of service.nativeOwners.owners.values()) {
     const session = service.sessions[owner.launch.name];
-    if (session?.multi_repo || !service.nativeOwners.matches(owner, session) || owner.restartProject !== project
+    if (session?.multi_repo || session?.native_initial_pending || !service.nativeOwners.matches(owner, session) || owner.restartProject !== project
         || owner.stopped || session.status !== 'ready') continue;
     const profile = select(service, { project_dir: project, role: session.role, cli: session.cli },
       require('../../../connectors').machine(session.cli), session, { restartAttempt: true });

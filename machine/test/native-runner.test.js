@@ -1369,3 +1369,56 @@ test('offline evidence distinguishes a full Stop echo from a shortened transcrip
   stop.source_evidence.transcript.complete_offset = fs.statSync(file).size;
   await inspect('complete');
 });
+
+test('native retries join a slow role and a recovered launch waits for its own receipt before relaying', async () => {
+  const root = makeTempSync('native-role-retry-');
+  const machine = new MachineService({ stateDir: root });
+  const native = require('../lib/native/lead');
+  const owners = machine.nativeOwners;
+  const launch = { ...identity };
+  const input = { name: launch.name, cli: 'codex', role: 'lead', thread_id: 'example', token: 'fixture' };
+  const session = { ...input, status: 'ready', account: 'test', session_instance: launch.instance,
+    pane_generation: launch.generation, transport: 'native', native_initial_pending: true };
+  const owner = { launch, thread: session.thread_id, account: session.account };
+  owners.owners.set(input.name, owner);
+  let release, starts = 0, relays = 0, accepted = false;
+  machine.liveTmux = () => new Set();
+  machine.startNamed = async () => {
+    starts++;
+    machine.sessions[input.name] = session;
+    await new Promise(resolve => { release = resolve; });
+    throw Object.assign(Error('native role input unconfirmed'), { status: 503 });
+  };
+  owners.command = async (_, request) => {
+    if (request.op === 'turn') {
+      assert.equal(request.turn, 'first');
+      return { type: 'settled', turn: 'first' };
+    }
+    assert.deepEqual(request, { op: 'receipt', id: 'role-one' });
+    return accepted ? { outcome: 'accepted', turn: 'first' } : null;
+  };
+  owners.relay = async () => { relays++; };
+  const first = assert.rejects(machine.start(input), { status: 503 });
+  const second = assert.rejects(machine.start(input), { status: 503 });
+  const listed = machine.sessionList()[0];
+  assert.equal(listed.status, 'starting');
+  assert.equal(Object.hasOwn(listed, 'native_initial_pending'), false);
+  await native.pump(machine, owner);
+  release();
+  await Promise.all([first, second]);
+  assert.equal(starts, 1);
+  await native.pump(machine, owner);
+  assert.equal(relays, 0);
+  await assert.rejects(machine.start(input), { status: 503 });
+  await assert.rejects(native.status(owners, owner), { status: 503 });
+  await assert.rejects(native.submit(owners, owner, { account: session.account, session_instance: launch.instance,
+    pane_generation: launch.generation, id: 'role-one', kind: 'initialize', intent: 'ordinary', text: 'duplicate' }), { status: 503 });
+  accepted = true;
+  await native.pump(machine, owner);
+  assert.equal(relays, 1);
+  const ready = await machine.start(input);
+  assert.equal(ready.status, 'ready');
+  assert.deepEqual(ready.native_initial, { submit_id: 'role-one', turn_id: 'first' });
+  assert.equal(ready.comparison_launch, undefined);
+  assert.equal(starts, 1);
+});
