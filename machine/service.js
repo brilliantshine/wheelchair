@@ -1213,6 +1213,11 @@ class MachineService {
     }
     this.recoveringCompactions = false;
     await this.reconcileLostLeadPanes();
+    for (const session of Object.values(this.sessions)) {
+      if (session?.lead_input?.enrolled && session.status === 'stopped') {
+        await leadInput.recoverArchivedResult(this, session, adapters[session.cli]).catch(error => this.log(error));
+      }
+    }
     await this.leadTerminal.reconcileStartup();
     await this.recoverCompactions();
     this.pollTimer = this.periodic(() => this.pollReadiness(), 2000);
@@ -3863,7 +3868,7 @@ class MachineService {
         if (result.deferred) continue;
         if (result.consumed) await fsp.rm(path.join(dir, file), { force: true });
         else if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
-        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
+        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: result.event.delivery_id || deliveryId })}\n`);
       } catch (error) {
         if (!error.retryVerifierReport) await this.rejectSpool('events', file, error.message || String(error));
       }
@@ -3883,7 +3888,7 @@ class MachineService {
         if (result.deferred) continue;
         if (result.consumed) await fsp.rm(path.join(dir, file), { force: true });
         else if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
-        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
+        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: result.event.delivery_id || deliveryId })}\n`);
       } catch (error) {
         if (!error.retryVerifierReport) await this.rejectSpool('events', file, error.message || String(error));
       }
@@ -6377,7 +6382,8 @@ class MachineService {
           if (prepared.deferred) return 'skip';
           if (prepared.consumed) { await fsp.rm(path.join(dir, file), { force: true }); continue; }
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
-          payload = { ...prepared.event, delivery_id: payload.delivery_id };
+          // An earlier preparation for the same source already owns its ID.
+          payload = { ...prepared.event, delivery_id: prepared.event.delivery_id || payload.delivery_id };
         } catch (error) {
           if (error.retryVerifierReport) return 'skip';
           await this.rejectSpool(kind, file, error.message || String(error));
@@ -6847,7 +6853,9 @@ class MachineService {
           turnEndedResult?.reading ? { ...event, reading: turnEndedResult.reading } : event, adapter, {
             receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId, initializeObservation,
             canStageInitialize: !lockHeld && !stoppedReconcile && !initializeObservation,
-            stoppedReconcile: lockHeld || stoppedReconcile,
+            // The second pass holds both locks. Reconcile a verified offline
+            // launch here so its original spool file owns the completion.
+            stoppedReconcile: lockHeld || stoppedReconcile || Boolean(verifiedRawLaunch && initializeObservation),
           })
         : null;
       if (liPrep?.ignored) {

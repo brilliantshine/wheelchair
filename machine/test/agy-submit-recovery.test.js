@@ -496,3 +496,188 @@ test('agy leadInputCompletion defers Stop with continuationActive false while pa
     assert.equal(fallback.turn_id, 'agy:conv-idle:0');
   }
 });
+
+async function recoverTwice(session, stop) {
+  const dir = await makeTemp('agy-restart-');
+  const save = (file, value) => fs.writeFileSync(path.join(dir, file), JSON.stringify(value));
+  const spool = path.join(dir, 'spool/events');
+  const delivery = require('node:crypto').randomUUID();
+  fs.mkdirSync(spool, { recursive: true });
+  save('sessions.json', { [session.name]: session });
+  if (stop) save('spool/events/' + Date.now() + '-' + delivery + '.json', { ...stop, session: session.name });
+  else save('archive-markers.json', { archived: [session.thread_id] });
+  for (let i = 0; i < 2; i++) {
+    const machine = new MachineService({ stateDir: dir, host: '127.0.0.1', port: 0,
+      win: { procRoot: dir, etcRoot: dir, runRoot: dir } });
+    machine.liveTmux = () => new Set();
+    machine.pane = () => null;
+    machine.checkVersion = async () => {};
+    machine.tmux = () => assert.fail('unexpected tmux operation');
+    machine.drainSpool = async () => {};
+    await machine.listen();
+    await new Promise(resolve => machine.server.close(resolve));
+    const saved = JSON.parse(fs.readFileSync(machine.sessionsPath))[session.name];
+    const result = saved.lead_input.receipts[stop ? 'role' : 'result'];
+    assert.equal(result.disposition, 'accepted');
+    assert.equal(result.turn_state, 'ended');
+    assert.equal(saved.status, 'stopped');
+    const ends = fs.readdirSync(spool).map(file => JSON.parse(fs.readFileSync(path.join(spool, file))))
+      .filter(e => e.type === 'turn-ended');
+    if (stop) {
+      assert.equal(ends.length, 1);
+      assert.equal(ends[0].delivery_id, delivery);
+      assert.equal(ends[0].turn_end_seq, 1);
+      assert.equal(result.completion.delivery_id, delivery);
+    } else {
+      assert.equal(ends.length, 0);
+      assert.equal(result.no_completion_due, true);
+    }
+  }
+}
+
+test('stopped initialization uses the staged full Stop echo only with a complete matching turn', async () => {
+  const input = require('../lib/lead-input');
+  const agy = require('../../connectors').machine('agy');
+  const { session, service, root } = await setup();
+  const file = path.join(root, 'transcript.jsonl');
+  const text = '[wc:role] ' + 'x'.repeat(268484);
+  const row = '<USER_REQUEST>\n' + text.slice(0, 191985) + '\n<truncated 76914 bytes>\n\nNOTE: The output was truncated';
+  const original = userRow(row) + JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', content: 'ready' }) + '\n';
+  fs.writeFileSync(file, original);
+  const { dev, ino, size } = fs.statSync(file);
+  const launch = { session_instance: 'test-instance', account: 'default-gemini', pane_generation: 1 };
+  Object.assign(session, launch, { role: 'lead', idle_start: true, source_transcript: file, agy_conversation_id: 'conv' });
+  const receipt = { ...launch, id: 'role', attempt_id: 'attempt', disposition: 'pending', kind: 'initialize', text,
+    enter_attempted: true, paste_succeeded: true, paste_record: { ...launch, physical: { target: session.name } },
+    boundary: { file, dev, ino, offset: 0, conversation_id: 'conv', was_unbound: true, unbound: false,
+      pane_generation: 1, account: launch.account } };
+  const event = { type: 'turn-ended', source_id: 'stop-a', session_instance: launch.session_instance,
+    origin: { account: launch.account, generation: 1 }, conversation_id: 'conv', agy_transcript: file, last_user_input: text,
+    payload: { hookEventName: 'Stop', conversationId: 'conv', transcriptPath: file, lastUserInput: text,
+      fullyIdle: true, continuationActive: false },
+    source_evidence: { ...launch, provider: 'agy', session: session.name, provider_ids: { conversation_id: 'conv' },
+      transcript: { path: file, dev, ino, last_user_offset: 0, complete_offset: size } } };
+  const li = input.ensureLeadInputState(session);
+  li.enrolled = true;
+  li.receipts.role = receipt;
+  li.pending_candidates['stop-a'] = { source_id: 'stop-a', staged_turn_id: 'agy:conv:0', event };
+  service.pane = () => null;
+  const prepare = async (edit, live = new Set()) => {
+    service.liveTmux = () => live;
+    const copy = structuredClone(session);
+    const ev = structuredClone(event);
+    edit(copy.lead_input, ev);
+    service.sessions[session.name] = copy;
+    await input.prepareCompletionForHook(service, copy, ev, agy, {
+      stoppedReconcile: true, defaultAccount: () => launch.account,
+    });
+    assert.equal(copy.lead_input.receipts.role.disposition, 'pending');
+  };
+  await prepare(() => {}, new Set([session.name]));
+  await prepare(() => {}, null);
+  await prepare((_, e) => { e.payload.lastUserInput += 'changed'; });
+  await prepare((_, e) => { e.source_evidence.pane_generation++; });
+  await prepare((_, e) => { e.source_evidence.transcript.ino++; });
+  await prepare((_, e) => { e.source_evidence.account = 'other'; });
+  await prepare((_, e) => { e.source_id = 'other'; });
+  await prepare(state => { state.receipts.second = { ...receipt, id: 'second' }; });
+  await prepare(state => { state.receipts.role.enter_attempted = false; });
+  await prepare(state => { state.pending_candidates['stop-a'].staged_turn_id = 'other'; });
+  fs.appendFileSync(file, userRow('successor'));
+  await prepare(() => {});
+  fs.writeFileSync(file, original);
+  await recoverTwice(session, event);
+  // A raw copy may arrive before or after the saved candidate. Both must
+  // preserve the same durable delivery ID even across a second spool file.
+  const copy = structuredClone(session);
+  service.sessions[session.name] = copy;
+  const spool = path.join(root, 'spool/events');
+  fs.mkdirSync(spool, { recursive: true });
+  const originalId = require('node:crypto').randomUUID();
+  for (const id of [originalId, require('node:crypto').randomUUID()]) {
+    const target = path.join(spool, Date.now() + '-' + id + '.json');
+    fs.writeFileSync(target, JSON.stringify({ ...event, session: session.name }));
+    await service.prepareOfflineHooks();
+    const prepared = JSON.parse(fs.readFileSync(target, 'utf8'));
+    assert.equal(prepared.prepared, true);
+    assert.equal(prepared.session_instance, launch.session_instance);
+    assert.equal(prepared.delivery_id, originalId);
+    assert.equal(prepared.turn_end_seq, 1);
+    assert.equal(copy.lead_input.receipts.role.completion_applied, true);
+  }
+  service.sessions[session.name] = session;
+  const saved = [];
+  service.spool = async (kind, message) => { assert.equal(kind, 'events'); saved.push(message); };
+  await input.revisitPendingCandidates(service, session, { adapter: agy });
+  assert.equal(receipt.disposition, 'accepted');
+  assert.equal(receipt.turn_state, 'ended');
+  assert.equal(receipt.completion_applied, true);
+  assert.equal(receipt.transcript_record.offset, 0);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].delivery_id, event.source_id);
+  assert.equal(saved[0].receipt_turn_id, 'agy:conv:0');
+  await input.revisitPendingCandidates(service, session, { adapter: agy });
+  assert.equal(saved.length, 1);
+  const replay = await input.prepareCompletionForHook(service, session, event, agy, { defaultAccount: () => launch.account });
+  assert.equal(replay.replay, true);
+  assert.equal(replay.event.delivery_id, saved[0].delivery_id);
+});
+
+test('archived result recovery requires an exact final turn, a stopped pane and no outstanding Stop', async () => {
+  const input = require('../lib/lead-input');
+  const agy = require('../../connectors').machine('agy');
+  const { service, session, root } = await setup();
+  const launch = { session_instance: 'instance', pane_generation: 1, account: 'default-gemini' };
+  const file = path.join(root, 'result.jsonl');
+  const text = 'report </USER_REQUEST> including the rest of the answer';
+  const old = userRow(wrapped('earlier turn'));
+  fs.writeFileSync(file, old);
+  Object.assign(session, launch, { role: 'lead', status: 'stopped', source_transcript: file, agy_conversation_id: 'conv' });
+  const boundary = agy.leadInputBoundary(session);
+  const receipt = { ...launch, id: 'result', kind: 'result', text, text_fingerprint: 'fp', disposition: 'pending',
+    intent: 'ordinary', attempt_id: 'attempt', enter_attempted: true, paste_succeeded: true, boundary,
+    paste_record: { ...launch, physical: { target: session.name } } };
+  const li = input.ensureLeadInputState(session);
+  li.enrolled = true;
+  li.receipts.result = receipt;
+  const complete = old + userRow(wrapped(text)) + JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE' }) + '\n';
+  const recover = () => input.recoverArchivedResult(service, session, agy);
+  service.liveTmux = () => new Set();
+  service.persistSessions = async () => assert.fail('unexpected write');
+  fs.writeFileSync(file, complete);
+  assert.equal(await recover(), false);
+  service.archivedThreads.add(session.thread_id);
+  await recoverTwice(session);
+  for (const data of [complete.replace('answer', 'different'), complete + userRow('next'), complete + '{',
+    old + userRow(wrapped(text)), complete.replace('DONE', 'ACTIVE')]) {
+    fs.writeFileSync(file, data);
+    assert.equal(await recover(), false);
+  }
+  fs.writeFileSync(file, complete);
+  service.liveTmux = () => new Set([session.name]);
+  assert.equal(await recover(), false);
+  service.liveTmux = () => null;
+  assert.equal(await recover(), false);
+  service.liveTmux = () => new Set();
+  const stop = path.join(root, 'spool/events/stop.json');
+  fs.mkdirSync(path.dirname(stop), { recursive: true });
+  fs.writeFileSync(stop, JSON.stringify({ session: session.name, type: 'turn-ended' }));
+  assert.equal(await recover(), false);
+  fs.unlinkSync(stop);
+  li.receipts.another = { ...receipt, id: 'another', disposition: 'accepted' };
+  assert.equal(await recover(), false);
+  delete li.receipts.another;
+  service.persistSessions = async () => { throw Error('disk full'); };
+  await assert.rejects(recover(), /disk full/);
+  assert.equal(li.receipts.result, receipt);
+  let writes = 0;
+  service.persistSessions = async () => { writes++; };
+  assert.equal(await recover(), true);
+  assert.equal(await recover(), false);
+  assert.equal(writes, 1);
+  assert.equal(li.receipts.result.disposition, 'accepted');
+  assert.equal(li.receipts.result.turn_state, 'ended');
+  assert.equal(li.receipts.result.no_completion_due, true);
+  assert.equal(li.receipts.result.transcript_record.offset, Buffer.byteLength(old));
+  assert.equal(input.hasUnsettledLeadInput(session), false);
+});
