@@ -3159,7 +3159,10 @@ class MachineService {
   }
   async reconcileLostWorkers(live) {
     if (!live) return;
-    const eligible = s => s.transport !== 'native' && s.role && s.role !== 'lead' && !s.name.startsWith('wc-login-')
+    // Comparison recovery owns its original report through the last Stop.
+    // Pane disappearance alone must not retire that delivery.
+    const eligible = s => s.transport !== 'native' && !s.comparison_build && !s.comparison_report
+      && !s.comparison_launch && s.role && s.role !== 'lead' && !s.name.startsWith('wc-login-')
       && s.status === 'ready' && !s.end_reason && !s.active_switch && !isSessionEnrolled(s)
       && !this.startingNames?.has(s.name) && !this.submitting?.has(s.name);
     for (const s of Object.values(this.sessions)) {

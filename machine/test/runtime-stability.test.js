@@ -62,9 +62,10 @@ test('archive timer leaves drained attention records alone but retries pending o
 test('non-lead pane loss requires a fresh positive listing and the same launch', async () => {
   const service = Object.create(MachineService.prototype);
   const worker = { name: 'wc-t-worker-1', role: 'worker', status: 'ready', session_instance: 'w1' };
+  const verifier = { name: 'wc-t-verifier', role: 'verifier', status: 'ready', comparison_report: { slot: 1 } };
   const stopped = [];
   Object.assign(service, {
-    sessions: { [worker.name]: worker }, withSessionLock: async (_, fn) => fn(), withHookLock: async (_, fn) => fn(),
+    sessions: { [worker.name]: worker, [verifier.name]: verifier }, withSessionLock: async (_, fn) => fn(), withHookLock: async (_, fn) => fn(),
     finalizeConfirmedStop: async s => { stopped.push(s); s.status = 'stopped'; },
     log: err => { throw err; },
   });
@@ -83,6 +84,7 @@ test('non-lead pane loss requires a fresh positive listing and the same launch',
   await service.reconcileLostWorkers(new Set());
   await service.reconcileLostWorkers(new Set());
   assert.deepEqual(stopped.map(s => s.session_instance), ['w2']);
+  assert.equal(verifier.status, 'ready');
 });
 
 test('implicit transcript evidence ends at the last complete line even across a large partial row', async () => {
