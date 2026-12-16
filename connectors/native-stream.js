@@ -6,11 +6,12 @@ const { randomUUID, createHash } = require('node:crypto');
 // correlation evidence. Only the connector can recognize a terminal result.
 module.exports = function stream(config, versionString) {
   if (config.versionString !== versionString || !config.cwd || config.sandbox !== 'read-only'
-      || (config.agentTools && config.agentTools !== 'read') || config.reviewCommands) throw Error('unsupported native configuration');
-  let turn = null;
+      || (config.agentTools && config.agentTools !== 'read' && !require('../machine/lib/native/report').roles.includes(config.agentTools)) || config.reviewCommands) throw Error('unsupported native configuration');
+  let turn = null, finalAnswer;
+  const tools = config.toolFile ? require('../machine/lib/native/tools').available(config.agentTools).map(tool => tool.name) : [];
   const conversation = config.conversation || randomUUID();
   return {
-    versionString, conversation,
+    versionString, conversation, tools,
     server: config.toolFile && { command: process.execPath,
       args: [require.resolve('../machine/lib/native/tool-client'), config.toolFile] },
     get turn() { return turn; },
@@ -24,11 +25,18 @@ module.exports = function stream(config, versionString) {
       emit({ type: 'receipt', submit, turn: target, outcome });
     },
     message(emit, text, progress = false) {
+      if (config.saveReport && turn) finalAnswer = progress ? undefined : text?.trim();
       if (turn && text) emit({ type: 'message', turn, ...(progress ? { progress } : {}), item: randomUUID(),
         digest: createHash('sha256').update(text.trim()).digest('hex') });
     },
     end(emit, status) {
-      if (turn) emit({ type: 'settled', turn, status });
+      if (!turn) return;
+      if (status === 'completed' && config.saveReport) {
+        const report = config.saveReport(turn, finalAnswer);
+        emit(report ? { type: 'settled', turn, status, report }
+          : { type: 'settled', turn, status: 'failed', missingReport: true });
+      } else emit({ type: 'settled', turn, status });
+      finalAnswer = undefined;
       turn = null;
     },
   };

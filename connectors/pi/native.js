@@ -9,7 +9,7 @@ module.exports = function native(config) {
   return {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: [config.executable || 'pi', '--mode', 'rpc', '--provider', config.provider, '--model', config.model,
-      ...(config.effort ? ['--thinking', config.effort] : []), ...(run.server ? ['--tools', 'wheelchair_session_history,wheelchair_session_list,wheelchair_read_context,wheelchair_ack_context'] : ['--no-tools']),
+      ...(config.effort ? ['--thinking', config.effort] : []), ...(run.server ? ['--tools', run.tools.join(',')] : ['--no-tools']),
       '--no-extensions', '--no-skills', ...(config.sessionDir ? ['--session-dir', config.sessionDir] : []),
       ...(config.roleFile ? ['--append-system-prompt', config.roleFile] : []),
       '--session-id', run.conversation, ...(run.server ? ['-e', require.resolve('./native-extension.mjs')] : [])],
@@ -41,7 +41,8 @@ module.exports = function native(config) {
         if (data.disposition === 'handled' && task.op === 'submit') run.end(emit, 'completed');
       } else if (type === 'message_end' && message.role === 'assistant') {
         failed ||= message.stopReason === 'error';
-        run.message(emit, message.content.filter(c => c.type === 'text').map(c => c.text).join(''));
+        run.message(emit, message.content.filter(c => c.type === 'text').map(c => c.text).join(''),
+          message.stopReason !== 'stop');
       } else if (type === 'agent_settled') {
         run.end(emit, event.aborted ? 'interrupted' : failed ? 'failed' : 'completed');
         failed = false;

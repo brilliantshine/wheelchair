@@ -18,6 +18,8 @@ function completion(handle, row) {
     ...scope(handle), delivery_id, thread_id: handle.thread, session: handle.launch.name,
     type: row.status === 'failed' ? 'turn-failed' : 'turn-ended',
     ...(row.status === 'failed' ? { error: 'Native turn failed' } : {}),
+    ...(row.report && row.status === 'completed' ? { 'last-assistant-message': require('./report').read(handle, row) } : {}),
+    ...(row.missingReport ? { error: 'No verified final answer for this assignment' } : {}),
     ...(row.missingContext ? { native_context_failed: true, error: 'The lead did not confirm the handoff' } : {}),
     ...(row.limited ? { native_limit: true, error: 'The provider reported a usage limit' } : {}),
     ...(row.status === 'interrupted' ? { interrupted: true } : {}),
@@ -118,11 +120,12 @@ async function start(service, session, input, adapter, promptPath, rolePrompt) {
   const tmp = service.tmpCleanup.ensureSessionDir(name);
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
+  const reporting = require('./report').roles.includes(input.role);
   const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only', reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'),
-    agentTools: service.options.nativeReadOnlyTools ? 'read' : input.role,
+    agentTools: !reporting && service.options.nativeReadOnlyTools ? 'read' : input.role,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
   if (!adapter.native.pilotLead) {
-    if (config.agentTools !== 'read') throw refuse(409, 'unsupported native tool profile');
+    if (!reporting && config.agentTools !== 'read') throw refuse(409, 'unsupported native tool profile');
     config.roleFile = promptPath;
     config.executable = adapter.resolveCli?.() || cli;
   }

@@ -116,12 +116,16 @@ function serve({ handle, config }) {
   delete config.toolFile;
   const toolKey = crypto.randomBytes(32).toString('hex');
   let calls = 0;
-  if (config.agentTools === 'read' && !factory.pilotLead) {
+  const reports = require('./report');
+  if ((config.agentTools === 'read' || reports.roles.includes(config.agentTools)) && !factory.pilotLead) {
     const file = path.join(path.dirname(handle.socket), 'tools.json');
     fs.writeFileSync(file, JSON.stringify({ launch: handle.launch, socket: handle.socket,
       mode: config.agentTools, key: toolKey }), { mode: 0o600, flag: 'wx' });
     config.toolFile = file;
     config.env.WHEELCHAIR_TOOL_FILE = file;
+  }
+  if (reports.roles.includes(config.agentTools)) {
+    config.saveReport = (turn, text) => reports.save(handle.directory, handle.launch, turn, text);
   }
   let adapter = factory(config);
   const controls = new AbortController();

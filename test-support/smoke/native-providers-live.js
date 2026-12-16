@@ -9,7 +9,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { MachineService } = require('../../machine/service');
-const versions = { codex: '0.178.0', pi: '1.10.0', claude: '2.1.348', kimi: '2.10.1', agy: '1.5.31' };
+const versions = { codex: '0.178.0', pi: '1.10.0', claude: '2.1.348', kimi: '2.10.1', agy: '1.5.32' };
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 async function controls(owners, config, marker) {
   const send = command => owners.command(config, command);
@@ -56,6 +56,7 @@ async function exercise(cli) {
   let marker = crypto.randomBytes(6).toString('hex');
   const takeover = cli === 'codex' && process.env.WHEELCHAIR_TEST_TAKEOVER === '1';
   const handoff = process.env.WHEELCHAIR_TEST_HANDOFF === '1';
+  const report = process.env.WHEELCHAIR_TEST_REPORT === '1';
   const tools = handoff || takeover || process.env.WHEELCHAIR_TEST_TOOLS === '1';
   let conversation, server, history = 0;
   if (tools) {
@@ -82,10 +83,11 @@ async function exercise(cli) {
   const prompt = handoff ? 'Synthetic test. The project code is ' + marker + '.\n' + ' '.repeat(200000) +
     '\nAfter confirming this handoff, respond only with the project code from the first page.' : tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
   const active = process.env.WHEELCHAIR_TEST_CONTROLS === '1';
-  for (const generation of active || handoff ? [1] : [1, 2]) {
+  assert.ok(!report || (!tools && !active), 'run the final answer probe separately');
+  for (const generation of active || handoff || report ? [1] : [1, 2]) {
     const config = { version: 1, instance: crypto.randomUUID(), thread: 'example', generation,
       name: 'wc-' + cli + '-' + generation, cwd, env, cli, versionString: versions[cli], sandbox: 'read-only',
-      conversation, ...(tools && generation === 1 && { agentTools: 'read' }), ...({
+      conversation, ...(report && { agentTools: 'researcher' }), ...(tools && generation === 1 && { agentTools: 'read' }), ...({
         pi: { provider: 'openrouter', model: 'qwen/qwen3.5-9b', sessionDir: cwd, effort: process.env.WHEELCHAIR_TEST_PI_EFFORT },
         agy: { model: 'gemini-4-neon-low' }, codex: { model: 'gpt-6.1-sol' },
       }[cli] || {}) };
@@ -98,7 +100,7 @@ async function exercise(cli) {
         await controls(owners, config, marker);
         continue;
       }
-      for (const id of handoff ? ['first'] : generation === 1 ? ['first', 'repeat'] : ['recall']) {
+      for (const id of handoff || report ? ['first'] : generation === 1 ? ['first', 'repeat'] : ['recall']) {
         if (takeover && id === 'repeat') {
           await require('./native-takeover')(owners.owner(config), marker);
           console.log('Verified native UI takeover and return');
@@ -129,6 +131,11 @@ async function exercise(cli) {
         assert.equal(events.find(e => e.type === 'settled').status, 'completed');
         const answer = events.findLast(e => e.type === 'message' && !e.progress && e.turn === accepted[0].turn);
         assert.ok(answer && answer.digest === hash(marker), 'final marker mismatch');
+        if (report) {
+          const final = events.find(e => e.type === 'settled');
+          assert.equal(require('../../machine/lib/native/report').read(owners.owner(config), final), marker);
+          assert.ok(!JSON.stringify(events).includes(marker));
+        }
         if (handoff) {
           assert.ok(events.some(e => e.type === 'handoff_confirmed' && e.turn === accepted[0].turn));
           assert.ok(!fs.readdirSync(owners.owner(config).directory).some(f => f.endsWith('.handoff')));

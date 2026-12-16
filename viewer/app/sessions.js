@@ -1295,6 +1295,12 @@ async function deliverReport(hub, thread, target, payload) {
   if (!['reviewer', 'verifier', 'researcher'].includes(target.role) || !target.started_by || target.finished) return;
   const chat = require('./chat.js');
   let text = payload.structured_stop ? String(payload.verified_answer || '').trim() : connectors.manifest(target.cli)?.report?.useHookText !== false ? String(payload['last-assistant-message'] || payload.payload?.last_assistant_message || '').trim() : '';
+  if (target.transport === 'native') {
+    // Native report text is verified by the runner at settlement. Never fall
+    // back to the last transcript entry, which may be progress from another turn.
+    text = String(payload['last-assistant-message'] || '').trim();
+    if (!text || payload.native_outcome !== 'completed') return;
+  }
   if (!text && !payload.structured_stop && !require('./report-lookup.js').eligible(target, payload)) {
     const now = hub.reportNow || Date.now;
     const sleep = hub.reportSleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));

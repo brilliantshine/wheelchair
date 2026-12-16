@@ -7,7 +7,7 @@ module.exports = function acp(config, cli, versionString) {
   if (config.effort) throw Error('ACP effort not verified');
   const approvals = new Map();
   const calls = new Map();
-  const reads = ['wheelchair_session_list', 'wheelchair_session_history', 'wheelchair_read_context', 'wheelchair_ack_context'];
+  const reads = run.tools;
   function readTool(tool) {
     if (cli === 'kimi') return reads.find(name => tool?.title === 'mcp__wheelchair__' + name);
     const args = tool?.args;

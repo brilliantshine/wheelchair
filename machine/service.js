@@ -2372,11 +2372,12 @@ class MachineService {
     checkCancelledOrRetired();
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
     if (recovery) await this.verifierReplacement().prepare(recovery);
-    const pilotChild = this.options.nativePilotChildren && ['sub-lead', 'worker', 'mapper', 'designer'].includes(input.role)
+    const pilotChild = this.options.nativePilotChildren && !planning.isPlanning(input)
+      && ['sub-lead', 'worker', 'mapper', 'designer', ...require('./lib/native/report').roles].includes(input.role)
       && this.sessions[input.started_by]?.transport === 'native'
       && this.sessions[input.started_by].thread_id === input.thread_id;
     const pilotHistory = this.options.nativeReadOnlyTools && this.options.nativeHistoryProvider === input.cli
-      && input.role === 'lead' && adapter.native;
+      && (input.role === 'lead' || (pilotChild && require('./lib/native/report').roles.includes(input.role))) && adapter.native;
     if (this.options.nativePilotProject && input.project_dir === this.options.nativePilotProject
         && ((input.role === 'lead' && !input.worktree) || pilotChild)
         && (adapter.native?.pilotLead || pilotHistory) && !input.project_lead && !input.assistant && !input.project_lead_helper

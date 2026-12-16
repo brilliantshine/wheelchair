@@ -11,7 +11,7 @@ module.exports = function native(config) {
     argv: ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
       '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
       ...(run.server ? ['--mcp-config', JSON.stringify({ mcpServers: { wheelchair: run.server } }),
-        '--allowedTools', 'mcp__wheelchair__wheelchair_session_history,mcp__wheelchair__wheelchair_session_list,mcp__wheelchair__wheelchair_read_context,mcp__wheelchair__wheelchair_ack_context'] : []),
+        '--allowedTools', run.tools.map(name => 'mcp__wheelchair__' + name).join(',')] : []),
       ...(config.roleFile ? ['--append-system-prompt-file', config.roleFile] : []),
       ...(config.effort ? ['--effort', config.effort] : []),
       ...(config.model ? ['--model', config.model] : []), config.conversation ? '--resume' : '--session-id', run.conversation],

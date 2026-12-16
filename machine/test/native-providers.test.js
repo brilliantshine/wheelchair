@@ -18,7 +18,7 @@ function fixture(cli, versionString) {
   return { adapter, events, packets, receive };
 }
 
-for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
+for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
   test(cli + ' matches ACP terminal evidence and declines unsupported requests', () => {
     const { adapter, events, packets, receive } = fixture(cli, version);
     receive({ id: packets[0].id, result: { protocolVersion: 1 } });
@@ -86,7 +86,7 @@ test('Claude requires matching UUIDs and handles two echoes before one result', 
   assert.doesNotMatch(JSON.stringify(events), /secret/);
 });
 
-for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
+for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
   test(cli + ' ACP binds one permission to a read-only Wheelchair call and one active session', () => {
     const adapter = connectors.machine(cli).native({ cli, versionString, sandbox: 'read-only', cwd: '/fixture',
       agentTools: 'read', toolFile: '/private/tools.json' });
@@ -119,7 +119,7 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
   });
 }
 
-for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
+for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
   test(cli + ' separates progress before a tool from the final streamed answer', () => {
     const { adapter, events, packets, receive } = fixture(cli, version);
     receive({ id: packets[0].id, result: { protocolVersion: 1 } });

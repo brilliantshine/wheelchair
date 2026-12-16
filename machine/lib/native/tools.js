@@ -4,7 +4,7 @@
 // origin, identity and delivery IDs. No caller-selected URL, shell or file.
 const { digest, validId } = require('./journal');
 const string = { type: 'string' };
-const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'sub-lead'];
+const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
 function tool(name, description, properties) {
   return { name: 'wheelchair_' + name, description, inputSchema: {
     type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
@@ -30,6 +30,7 @@ function available(mode) {
   if (mode === 'lead') return specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name));
   if (mode === 'sub-lead') return specs.filter(tool => tool.name !== 'wheelchair_session_start');
   if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start'));
+  if (require('./report').roles.includes(mode)) return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name));
   if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
 }

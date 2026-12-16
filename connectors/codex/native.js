@@ -9,6 +9,7 @@ module.exports = function native(config) {
   const requests = new Map();
   const approvals = new Map();
   const seen = new Set();
+  let finalAnswer;
   let next = 0, thread, active, inFlight = 0;
   const tools = config.agentTools
     ? require('../../machine/lib/native/tools').available(config.agentTools).filter(t => t.name !== 'wheelchair_read_context').map(spec => ({ ...spec, type: 'function' })) : [];
@@ -102,15 +103,22 @@ module.exports = function native(config) {
             item: require('node:crypto').createHash('sha256').update(params.item.id).digest('hex') });
         }
         if (method === 'item/completed' && params.item?.type === 'agentMessage' && typeof params.item.text === 'string') {
+          if (config.saveReport && active && params.turnId === active && params.item.phase === 'final_answer') {
+            finalAnswer = params.item.text.trim();
+          }
           emit({ type: 'message', turn: params.turnId, item: params.item.id,
             digest: require('node:crypto').createHash('sha256').update(params.item.text.trim()).digest('hex') });
         }
         if (method === 'turn/started') {
+          if (active !== params.turn.id) finalAnswer = undefined;
           active = params.turn.id;
           emit({ type: 'started', turn: active });
         }
         if (method === 'turn/completed') {
+          let report;
           if (active === params.turn.id) {
+            if (config.saveReport && params.turn.status === 'completed') report = config.saveReport(active, finalAnswer);
+            finalAnswer = undefined;
             active = null;
             approvals.clear();
           }
@@ -120,7 +128,9 @@ module.exports = function native(config) {
           const limit = status === 'failed' && ['usageLimitExceeded', 'rateLimitExceeded', 'sessionBudgetExceeded',
             'apiKeySpendLimitExceeded', 'projectSpendLimitExceeded', 'organizationSpendLimitExceeded',
             'gatewaySpendLimitExceeded'].includes(code);
-          emit({ type: 'settled', turn: params.turn.id, status, ...(limit ? { limited: true } : {}) });
+          const missingReport = config.saveReport && status === 'completed' && !report;
+          emit({ type: 'settled', turn: params.turn.id, status: missingReport ? 'failed' : status,
+            ...(missingReport ? { missingReport: true } : {}), ...(report ? { report } : {}), ...(limit ? { limited: true } : {}) });
         }
         return;
       }

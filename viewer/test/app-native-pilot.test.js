@@ -48,7 +48,7 @@ record('session_meta', { id: threadId });
 const log = ${JSON.stringify(path.join(root, 'native-calls'))};
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const { id, method, params, result } = JSON.parse(line);
-  if (!method && ['build', 'peer', 'mapper', 'designer', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
+  if (!method && ['build', 'peer', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
     fs.writeFileSync(log + '-' + id, result?.success ? result.contentItems[0].text : 'error');
     send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } });
     return;
@@ -80,7 +80,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     reply({ thread: { id: threadId }, model: params.model });
   }
   if (method === 'thread/start') {
-    if (!params.dynamicTools.some(tool => tool.name === 'wheelchair_session_history')) process.exit(2);
+    if (!params.dynamicTools.some(tool => tool.name === 'wheelchair_ack_context')) process.exit(2);
     reply({ thread: { id: threadId }, model: params.model });
   }
   if (method === 'turn/start' || method === 'turn/steer') {
@@ -104,7 +104,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const report = (id, task, outcome, summary) => send({ id, method: 'item/tool/call', params: {
         threadId, turnId: turn.id, callId: id, tool: 'wheelchair_result', arguments: { task, outcome, summary },
       } });
-      for (const role of ['mapper', 'designer']) {
+      for (const role of ['mapper', 'designer', 'reviewer', 'researcher', 'verifier']) {
         if (text.startsWith('start-' + role)) return send({ id: role, method: 'item/tool/call', params: {
           threadId, turnId: turn.id, callId: role + '-attempt', tool: 'wheelchair_session_start',
           arguments: { role, attempt: role + '-fixture', title: 'Fixture', brief: 'Synthetic fixture' },
@@ -113,6 +113,16 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
           const gate = setInterval(() => {
             if (!fs.existsSync(log + '-' + role + '-trigger')) return;
             clearInterval(gate);
+            if (['reviewer', 'researcher', 'verifier'].includes(role)) {
+              const message = (turnId, phase, text) => send({ method: 'item/completed', params: {
+                threadId, turnId, item: { id: phase, type: 'agentMessage', phase, text },
+              } });
+              message(turn.id, 'commentary', 'not the report');
+              message(turn.id, 'final_answer', role + ' checked fixture');
+              message('older-turn', 'final_answer', 'stale report');
+              turn.status = 'completed';
+              return notify('turn/completed');
+            }
             report(role + '-result', role, 'done', role + ' checked fixture');
           }, 50);
           return;
@@ -340,8 +350,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal((await stop(resultKey)).status, 202);
   await until(async () => (await chat()).sessions[0].turn_ended, 'settled after result');
   if (children) assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
-    body: { provider_orders: { mapper: ['gpt'], designer: ['gpt'] } } })).status, 200);
-  if (children) for (const role of ['mapper', 'designer']) {
+    body: { provider_orders: { mapper: ['gpt'], designer: ['gpt'], reviewer: ['gpt'], researcher: ['gpt'], verifier: ['gpt'] } } })).status, 200);
+  if (children) for (const role of ['mapper', 'designer', 'reviewer', 'researcher', 'verifier']) {
     await send('start-' + role);
     const response = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-' + role), 'utf8').catch(() => ''), role + ' launch');
     assert.notEqual(response, 'error');
@@ -355,6 +365,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     await until(async () => (await delivered()).length, role + ' report');
     await until(async () => (await chat()).sessions[0].turn_ended, role + ' report settled');
     assert.equal((await delivered()).length, 1);
+    assert.ok(!(await calls()).some(row => /stale report|not the report/.test(row[1])));
     assert.ok(!pasted.some(row => row.name === child));
   }
   const question = await card(lead.name, 'question', {

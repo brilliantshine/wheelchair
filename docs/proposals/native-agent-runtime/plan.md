@@ -2,7 +2,7 @@
 
 **Implementation plan · 15 December 2026 · Baseline `f78ec313b`**
 
-**Implementation update · Linux**  [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) found six legacy agents. Production cutover remains blocked by those sessions, incomplete role and platform parity and provider failures. The installed services have not been upgraded.
+**Implementation update · Linux**  [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) now shows zero local legacy agents after a verified backup and shutdown. Production cutover remains blocked by incomplete role and platform parity and provider failures. The installed services have not been upgraded.
 
 This is a standalone engineering plan. It has no Wheelchair thread, stage status or implied review approval. The checklist below tracks work on the redesign. Nothing in this document authorizes changes to a running installation.
 
@@ -321,12 +321,13 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 | Sub-lead and worker | [Isolated hub and machine](../../../viewer/test/app-native-pilot.test.js) with simulated Codex processes. The lead launches its sub-lead. The sub-lead starts its worker. Both reports use authenticated native cards with scoped identity. The mixed-transport case remains covered | Read-only profiles cannot establish build and commit parity. No default change |
 | Assistant, project lead and project helpers | Existing saved-send path retained | Dedicated command sets, attachment delivery, delegation and follow updates still use their existing transport |
 | Mapper and designer | The isolated Codex pilot follows the hub’s role preferences. Both receive a brief and return a single result through the native tool | Artifact production and designer feedback still need verification |
-| Reviewer, verifier, researcher and comparisons | Existing report and launch paths retained | Verify assignment rules, recovery evidence, comparison isolation and actual tools before enabling |
+| Reviewer, verifier and researcher | Simulated Codex helpers launched by the lead. Each final answer reached the lead once through the hub. Progress and unrelated turns were ignored. | Read-only, ordinary assignments only. Real task execution still needs verification |
+| Comparison and planning assignments | Existing report and launch paths retained | Verify assignment rules, recovery evidence and comparison isolation before enabling |
 | Consultations, asides and one-shot commands | Existing paths retained | Consultation delivery and model-specific command flags need separate checks. No new terminal dependency for native one-shot commands |
 
 ### Drain report
 
-`node machine/native-inventory.js` reported six local legacy agent sessions while the installed services were down. Three Antigravity leads, one Codex lead, one Claude sub-lead and one Antigravity verifier remained. There were no installed native launches. Login sessions are excluded. The report is local only. A failed listing, unreadable ownership, an unconfirmed tool effect or an unresolved native input blocks clearance.
+`node machine/native-inventory.js` reported six local legacy agent sessions while the installed services were down. Three Antigravity leads, one Codex lead, one Claude sub-lead and one Antigravity verifier remained. After the owner authorized shutdown, a private recovery snapshot preserved the six agents, four thread histories, checkouts, transcripts and pending state. All 24,907 files passed checksum verification. The previously unbound verifier transcript contained its verdict. Session IDs, PIDs, pane contents and transcripts matched immediately before shutdown. All six processes exited and a second inventory returned zero legacy agents and no local blockers. There were no installed native launches. Login sessions are excluded. The report is local only. A failed listing, unreadable ownership, an unconfirmed tool effect or an unresolved native input blocks clearance.
 
 Keep the existing launch path for users outside the scratch cohort. An upgrade, a mixed rollback, live account sign-in continuity, remote ownership, macOS and the Windows bridge still need verification. No service installation or credential change is part of this check. The owner-directed emergency repair proposal remains separate.
 
@@ -361,3 +362,9 @@ The [runner fixtures](../../../machine/test/native-runner.test.js) inject ENOSPC
 The focused rerun passed 115 machine and 60 viewer Node cases, including both mixed and native child sessions. The mapper and designer use the hub’s configured provider order. The native start tool cannot override this policy.
 
 The Kimi and Antigravity scratch launchers now supply the composed role and brief through the same private handoff as other large inputs. The restricted profile previously asked the CLI to open a local prompt path. Two simulated ACP executables read all three pages of a 70 KB role through the scoped tool and acknowledged the final marker. Missing role instructions fail before launch. The broader Linux rerun passed 137 machine and 150 viewer Node checks. Live role-specific tool coverage remains open.
+
+### Native final reports
+
+Set `WHEELCHAIR_TEST_REPORT=1` with the provider smoke script for one synthetic marker input per CLI. The runner saves a private report file and logs a digest bound to the launch and turn. The machine validates that binding before delivering the final answer. Files remain with the private launch data for receipt replay. Missing verified answers fail the assignment. Progress, failed output and cancelled turns cannot become reports.
+
+The Linux probe passed on Codex 0.178.0, Pi 1.10.0, Kimi 2.10.1 and Antigravity 1.5.32. Claude Code 2.1.348 returned authentication_failed using its existing profile. The account was left unchanged. Earlier successful Claude runs predate this failure. The focused fixture runs passed 72 machine and 69 viewer Node tests.

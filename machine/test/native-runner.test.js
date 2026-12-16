@@ -820,3 +820,57 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     assert.doesNotMatch(JSON.stringify(events), /private role|private assignment/);
   });
 }
+
+test('only completed, current final answers can become native reports and replay is bound to the launch', t => {
+  const directory = makeTempSync('native-report-');
+  const reports = require('../lib/native/report');
+  const { available } = require('../lib/native/tools');
+  for (const role of reports.roles) {
+    assert.deepEqual(available(role).map(tool => tool.name), ['wheelchair_read_context', 'wheelchair_ack_context']);
+  }
+  const journal = new Journal(directory, identity);
+  t.after(() => journal.close());
+  const adapter = require('../../connectors/codex/native')({
+    model: 'test', cwd: directory, sandbox: 'read-only', versionString: '0.178.0', agentTools: 'reviewer',
+    saveReport: (turn, text) => reports.save(directory, identity, turn, text),
+  });
+  const sent = [];
+  const send = packet => sent.push(packet);
+  const runtime = new Runtime(journal, adapter, send);
+  const receive = packet => adapter.receive(packet, send, event => runtime.observe(event));
+  const threadId = 'conversation';
+  adapter.start(send);
+  receive({ id: sent.at(-1).id, result: {} });
+  receive({ id: sent.at(-1).id, result: { thread: { id: threadId }, model: 'test' } });
+  const answer = (turnId, phase, text) => receive({ method: 'item/completed', params: {
+    threadId, turnId, item: { id: phase, type: 'agentMessage', phase, text },
+  } });
+  for (const turn of ['cancelled', 'empty', 'valid']) {
+    receive({ method: 'turn/started', params: { threadId, turn: { id: turn } } });
+    answer(turn, 'commentary', 'private progress');
+    if (turn !== 'empty') answer(turn, 'final_answer', 'private ' + turn);
+    answer('unrelated', 'final_answer', 'private other');
+    const done = { method: 'turn/completed', params: { threadId, turn: {
+      id: turn, status: turn === 'cancelled' ? 'interrupted' : 'completed',
+    } } };
+    receive(done);
+    receive(done);
+  }
+  const events = recover(directory, identity).events;
+  const settled = events.filter(row => row.type === 'settled');
+  assert.deepEqual(settled.map(row => row.status), ['interrupted', 'failed', 'completed']);
+  assert.equal(settled[1].missingReport, true);
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+  const handle = { directory, launch: identity };
+  const row = settled[2];
+  assert.equal(reports.read(handle, row), 'private valid');
+  assert.throws(() => reports.read(handle, { ...row, turn: 'other' }), /changed/);
+  assert.throws(() => reports.read({ directory, launch: { ...identity, generation: 2 } }, row), /changed/);
+  assert.throws(() => reports.read(handle, { ...row, report: '../example' }), /invalid/);
+  const files = fs.readdirSync(directory).filter(name => name.endsWith('.report'));
+  assert.equal(files.length, 1);
+  const file = path.join(directory, files[0]);
+  assert.equal(fs.statSync(file).mode & 0o077, 0);
+  fs.writeFileSync(file, 'other');
+  assert.throws(() => reports.read(handle, row), /changed/);
+});
