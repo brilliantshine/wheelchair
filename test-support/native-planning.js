@@ -188,3 +188,38 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   }
 });`, { mode: 0o755 });
 };
+
+// The stream fixture runs without shell tools. It has to retrieve the
+// pinned document and its listing through the same scoped client as the CLI.
+module.exports.stream = async function stream(bin) {
+  await require('node:fs/promises').writeFile(require('node:path').join(bin, 'claude'), `#!${process.execPath}
+const argv = process.argv;
+if (argv[2] === '--version') { console.log('2.1.348 (Claude Code)'); process.exit(0); }
+if (argv[2] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0); }
+const value = flag => argv[argv.indexOf(flag) + 1];
+if (process.env.WHEELCHAIR_SESSION_TOKEN || value('--tools') !== '') process.exit(1);
+const session_id = value('--session-id');
+const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
+const client = require(entry.args[0]).connect(entry.args[1]);
+const names = client.tools.map(t => t.name);
+if (!names.includes('wheelchair_snapshot') || names.some(name => ![
+  'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_context','wheelchair_ack_context'
+].includes(name))) process.exit(2);
+const send = body => console.log(JSON.stringify({ session_id, ...body }));
+const read = async file => JSON.parse((await client.execute('wheelchair_snapshot', { file, page: 0 })).content[0].text);
+require('node:readline').createInterface({input:process.stdin}).on('line', async line => {
+  const row = JSON.parse(line);
+  if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
+  send(row);
+  const resume = ${JSON.stringify(require('node:path').join(bin, 'draft-admitted'))};
+  while (!require('node:fs').existsSync(resume)) await new Promise(resolve => setTimeout(resolve, 50));
+  const root = await read('.');
+  const prefix = root.kind === 'repositories' ? 'main/' : '';
+  const listing = await read(prefix + 'docs/plans/no-origin');
+  const plan = await read(prefix + 'docs/plans/no-origin/PLAN.md');
+  if (!JSON.parse(listing.content).includes('PLAN.md') || !plan.content.includes('status: planning')) process.exit(3);
+  if (prefix && (await read('other/README')).revision !== root.members.other) process.exit(4);
+  await client.execute('wheelchair_planning_result', { outcome: 'done', summary: 'Draft', report: 'Synthetic draft' });
+  send({ type: 'result', subtype: 'success', result: 'done' });
+});`, { mode: 0o755 });
+};

@@ -72,6 +72,9 @@ function available(mode, repos) {
       { attempt: string, input_commit: string, title: string, brief: string }),
     tool('planning_read', 'Read a planning result using the ID from its notice.', { id: string }),
     tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } })];
+  if (mode === 'planning-reader') return [...available('planning'), tool('snapshot',
+    'List a directory or read committed text at the pinned revision. Paths are repository-relative, pages start at 0 and . denotes the root.',
+    { file: string, page: { type: 'integer', minimum: 0 } })];
   if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'),
     tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
       { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
@@ -147,6 +150,7 @@ function request(config, name, args, key) {
         && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
         && (typeof args[field] !== 'string' || args[field].trim()))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
   if (name === 'wheelchair_publish_mockups') {
     if (!validId(args.result_id)) throw Error('invalid designer result');
     return { route: 'gallery', body: { op: 'publish', ...args } };
@@ -311,6 +315,7 @@ function create(config, journal, signal, context) {
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
     const { route, body, read } = request(config, name, args, key);
+    if (route === 'snapshot') return require('./snapshot').read(config, body);
     if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
     const hash = digest(body);
     const previous = calls.get(key);
@@ -345,8 +350,11 @@ function streamProfile(config) {
   const mode = config.agentTools;
   if (config.specialRole) return config.role === 'lead' && !!config.roleFile
     && mode === config.specialRole && special.entries(mode).length > 0;
-  if (['lead-docs', 'designer-docs', 'mapper-docs'].includes(mode))
-    return !!config.documentBinding && mode === config.role + '-docs' && !!config.roleFile;
+  if (mode === 'planning-reader') return config.role === 'sub-lead' && !!config.roleFile
+    && !!config.planningAttempt && /^[a-f0-9]{40}$/.test(config.planningRevision);
+  if (mode === 'planning-lead') return config.role === 'lead' && !!config.roleFile;
+  if (['lead-docs', 'planning-lead-docs', 'designer-docs', 'mapper-docs'].includes(mode))
+    return !!config.documentBinding && (mode === config.role + '-docs' || (mode === 'planning-lead-docs' && config.role === 'lead')) && !!config.roleFile;
   if (['read', 'messaging'].includes(mode) || require('./report').roles.includes(mode)) return true;
   return ['lead', 'worker', 'sub-lead', 'mapper', 'designer'].includes(mode)
     && config.role === mode && !!config.roleFile;

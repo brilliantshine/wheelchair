@@ -36,6 +36,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   const child = options.nativePilotChildren === true && children.includes(role) && parent?.transport === 'native'
     && parent.thread_id === input.thread_id;
   const direct = adapter.native.pilotLead;
+  const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
   if (input.multi_repo) {
     // Opt in to the entire group. A matching primary alone grants no access
     // to a second checkout, and a drafter must inherit the same group.
@@ -43,7 +44,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     const helper = child && ['mapper', 'designer', ...reporters].includes(role) && parent.role === 'lead'
       && session.worktree === parent.worktree && session.branch === parent.branch
       && session.started_by_instance && session.started_by_instance === parent.session_instance;
-    if (!direct || !project || !options.nativePilotPlanning || !options.nativePilotMembers
+    if ((!direct && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
         || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)
@@ -74,12 +75,11 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
       && session.worktree === parent.worktree && !input.comparison_report ? role : null;
   }
   if (planning) {
-    return direct && project && child && role === 'sub-lead' && parent.role === 'lead'
+    return (direct || selected) && project && child && role === 'sub-lead' && parent.role === 'lead'
       && !input.assistant && !input.project_lead && !input.project_lead_helper
       && !parent.assistant && !parent.project_lead && session.created_worktree && input.purpose === 'planning' && !options.nativeReadOnlyTools
       && options.nativePilotPlanning === true ? 'planning' : null;
   }
-  const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
   if (input.assistant || input.project_lead || input.project_lead_helper) {
     if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected) || restartAttempt
         || (!input.assistant && !project)) return null;

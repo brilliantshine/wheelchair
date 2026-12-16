@@ -46,7 +46,7 @@ async function document(service, session, input, run, identity) {
   const lead = role === 'lead' ? session : service.sessions[session.started_by];
   const parent = lead && owners.owners.get(lead.name);
   const active = () => service.options.nativePilotDocuments === slug && slug
-    && (session.cli === 'codex' || service.options.nativePilotProviders?.includes(session.cli))
+    && (require('../../../connectors').machine(session.cli)?.native?.pilotLead || service.options.nativePilotProviders?.includes(session.cli))
     && service.options.nativePilotChildren === true && !service.options.nativeReadOnlyTools
     && service.sessions[session.name] === session && session.status === 'ready' && owners.owners.get(session.name)?.documentBinding === binding(session)
     && !parent?.stopped && !owners.owners.get(session.name)?.stopped

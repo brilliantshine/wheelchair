@@ -1498,3 +1498,31 @@ test('a fresh provider call ID cannot repeat a document commit against the same 
   await save('one', edit, 'new-turn');
   assert.equal(fetch.mock.calls.length, 3);
 });
+
+test('stream planning reads only its pinned Git objects and pages complete Unicode text', async () => {
+  const { read } = require('../lib/native/snapshot');
+  const cwd = makeTempSync('pinned-reader-');
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  const content = 'a'.repeat(16383) + '🧑‍💻\n';
+  fs.writeFileSync(path.join(cwd, 'source'), content);
+  fs.writeFileSync(path.join(cwd, 'binary'), Buffer.from([1, 0, 2]));
+  fs.symlinkSync('private', path.join(cwd, 'link'));
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@localhost', 'commit', '-qm', 'input');
+  const config = { cwd, agentTools: 'planning-reader', role: 'sub-lead', planningRevision: git('rev-parse', 'HEAD'), planningAttempt: '1' };
+  git('checkout', '-q', '--detach');
+  fs.writeFileSync(path.join(cwd, 'source'), 'uncommitted');
+  fs.writeFileSync(path.join(cwd, 'private'), 'do not read');
+  const page = async (file, page = 0) => JSON.parse(await read(config, { file, page }));
+  const root = await page('.');
+  assert.deepEqual(JSON.parse(root.content), ['binary', 'link', 'source']);
+  assert.equal((await page('link')).content, 'private');
+  assert.equal((await page('source')).content + (await page('source', 1)).content, content);
+  assert.ok((await page('source')).content.endsWith('🧑'));
+  for (const file of ['private', '/source', '../source', '.git/config', 'binary', 'HEAD:source', 'link/file'])
+    await assert.rejects(page(file));
+  await assert.rejects(page('source', 2));
+  await assert.rejects(read({ ...config, planningRevision: '1'.repeat(40) }, { file: '.', page: 0 }), /snapshot changed/);
+  await assert.rejects(read({ ...config, role: 'lead' }, { file: '.', page: 0 }), /invalid snapshot/);
+});

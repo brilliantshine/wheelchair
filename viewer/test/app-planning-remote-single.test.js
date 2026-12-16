@@ -12,10 +12,14 @@ const { api, machinePost, thread } = require('./helpers/app.js');
 const slug = 'no-origin';
 const doc = (status, extra = '') => `---\nslug: ${slug}\nstatus: ${status}\n---\n\n# Plan\n${extra}`;
 
-async function fixture(t, native = false, multi = false) {
-  const context = await setupRealMachine({ beforeViewerStart({ instance, project, root }) {
+async function fixture(t, native = false, multi = false, drafter = 'gpt') {
+  const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
+    if (drafter === 'claude') {
+      instance.options.nativePilotProviders = ['claude'];
+      await require('../../test-support/native-planning').stream(path.join(root, 'bin'));
+    }
     Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: slug, nativePilotChildren: true, nativePilotPlanning: true });
   } });
   t.after(async () => {
@@ -38,7 +42,7 @@ async function fixture(t, native = false, multi = false) {
   delete machines.hub;
   await fs.writeFile(registry, JSON.stringify(machines));
   if (native) assert.equal((await api(context, '/settings/preferences', { method: 'PUT',
-    body: { provider_orders: { 'sub-lead': ['gpt'] } } })).status, 200);
+    body: { provider_orders: { 'sub-lead': [drafter] } } })).status, 200);
   let project = context.project;
   if (multi) {
     const other = path.join(context.root, 'other');
@@ -286,7 +290,13 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
   service.options.nativePilotBuildMerges = true;
   if (multi) execFileSync('git', ['-C', child.repos.main.worktree, '-c', 'user.name=Test', '-c',
     'user.email=test@localhost', 'commit', '--allow-empty', '-m', 'later work']);
-  await fs.writeFile(marker('merge-now'), JSON.stringify(merge));
+  // A polling child can see a file between open and write. Publish each
+  // payload only once the entire command is readable.
+  const publish = async (key, payload) => {
+    await fs.writeFile(marker(key + '.tmp'), payload);
+    await fs.rename(marker(key + '.tmp'), marker(key));
+  };
+  await publish('merge-now', JSON.stringify(merge));
   const merged = await receiptFromTool('worker_merge');
   assert.equal(merged.commit, merge.commit);
   assert.deepEqual(revision(session), approvedHead);
@@ -294,7 +304,7 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
     assert.notDeepEqual(revision(child), approvedHead);
     await assert.rejects(service.git(session, { operation: 'cleanup-worker', name: child.name }), /not fully merged/);
   } else {
-    await fs.writeFile(marker('cleanup-now'), child.name);
+    await publish('cleanup-now', child.name);
     assert.equal((await receiptFromTool('worker_cleanup')).ok, true);
   }
   let original;
@@ -463,9 +473,9 @@ test('a missing native verdict requires custody and confirmed exit before a repl
   assert.doesNotMatch(JSON.stringify(chat.body), /Verified pinned fixture|wrong report|still checking|verification_recovery|native_initial|_native_verifier_turn/);
 });
 
-for (const multi of [false, true]) test('a native lead on the remote path requests and retrieves one pinned draft' +
+for (const drafter of ['gpt', 'claude']) for (const multi of [false, true]) test('a native lead on the remote path requests and retrieves one pinned draft via ' + drafter +
   (multi ? ' across repositories' : ''), { timeout: 45000 }, async t => {
-  const f = await fixture(t, true, multi);
+  const f = await fixture(t, true, multi, drafter);
   const { instance, machine } = f.context;
   const session = async body => {
     const response = await fetch('http://127.0.0.1:' + machine.port + '/v1/agent/session', {
@@ -488,6 +498,22 @@ for (const multi of [false, true]) test('a native lead on the remote path reques
   const sent = await api(f.context, route + '/messages', { method: 'POST',
     body: { text: 'plan-fixture ' + input_commit, client_id: 'plan-native' } });
   assert.equal(sent.status, 202);
+  if (drafter === 'claude') {
+    const saved = path.join(f.context.state, 'threads', f.id + '.json');
+    while (true) {
+      const helper = JSON.parse(await fs.readFile(saved, 'utf8')).sessions.find(s => s.purpose === 'planning');
+      if (helper?.launch_confirmed) {
+        assert.equal(helper.transport, 'native');
+        assert.equal(helper.turn_ended, false);
+        assert.equal(helper.active_completion_hold.turn_id, instance.sessions[helper.name].native_initial.turn_id);
+        assert.equal(helper.active_completion_hold.session_instance, helper.session_instance);
+        break;
+      }
+      assert.ok(Date.now() < deadline, 'planning admission');
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    await fs.writeFile(path.join(f.context.root, 'bin', 'draft-admitted'), '');
+  }
   let id;
   do {
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -497,6 +523,7 @@ for (const multi of [false, true]) test('a native lead on the remote path reques
   const { session: draft } = await session(request);
   assert.equal(draft.assignment.result_id, id);
   assert.equal(instance.sessions[draft.name].transport, 'native');
+  assert.equal(instance.sessions[draft.name].cli, drafter === 'gpt' ? 'codex' : 'claude');
   if (multi) {
     const saved = instance.sessions[draft.name];
     assert.equal(saved.input_members.main, input_commit);

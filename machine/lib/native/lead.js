@@ -197,10 +197,15 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     sandbox: ['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only',
     reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'), agentTools,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
-  if (adapter.native.pilotLead && agentTools === 'lead' && service.options.nativePilotChildren === true
+  if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
   if (!adapter.native.pilotLead) {
     config.roleFile = promptPath;
+    if (config.planningAttempt) {
+      config.agentTools = 'planning-reader';
+      config.planningRevision = session.input_commit;
+      if (session.multi_repo) config.planningMembers = session.input_members;
+    }
     if (input.assistant) config.specialRole = 'assistant';
     else if (input.project_lead && !input.project_lead_helper) config.specialRole = 'project-lead';
     config.executable = adapter.resolveCli?.() || cli;
@@ -219,6 +224,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       + ' with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
     if (agentTools === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
   }
+  if (config.agentTools === 'planning-reader') first += '\n\nRead the saved revision with wheelchair_snapshot. Read paths named in the assignment directly, starting on page 0. In a group, prefix paths with the repository alias.';
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   if (documents
       && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {

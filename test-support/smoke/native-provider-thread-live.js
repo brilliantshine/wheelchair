@@ -1,7 +1,7 @@
 'use strict';
 
 // Up to three synthetic turns on one installed CLI. Only scoped handoff and
-// optional loopback messaging or disposable document tools may be approved. Never answer a trust, account, or shell prompt.
+// optional loopback messaging, pinned draft or disposable document tools may be approved. Never answer a trust, account, or shell prompt.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -10,7 +10,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
 const messaging = process.argv[4] === '--message';
 const documents = process.argv[4] === '--documents';
-assert.equal(process.argv.length, messaging || documents ? 5 : 4);
+const drafting = process.argv[4] === '--draft';
+assert.equal(process.argv.length, messaging || documents || drafting ? 5 : 4);
 assert.ok(process.argv[2] === '--live' && ['agy', 'kimi', 'pi'].includes(cli), 'Use --live with agy, kimi or pi');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
@@ -27,6 +28,66 @@ async function until(read, limit = 120000) {
   } while (Date.now() < deadline);
   throw Error('Timed out waiting for native delivery');
 }
+async function draft(ctx, request, provider) {
+  const service = ctx.instance;
+  assert.equal((await request('/settings/preferences', { provider_orders: { 'sub-lead': [provider] } }, 'PUT')).status, 200);
+  const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'peer' });
+  const lead = service.sessions[made.sessions[0].name];
+  assert.equal(lead.transport, 'native');
+  const route = '/threads/' + made.id;
+  await until(async () => (await api(ctx, route + '/chat')).body.thread.sessions[0].turn_ended);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: lead.worktree, encoding: 'utf8' }).trim();
+  const dir = 'docs/plans/example';
+  await fs.mkdir(path.join(lead.worktree, dir), { recursive: true });
+  await fs.writeFile(path.join(lead.worktree, dir, 'IDEA.md'), '---\nslug: example\nstatus: confirmed\n---\n\nIdea.\n');
+  await fs.writeFile(path.join(lead.worktree, dir, 'MAP.md'), marker);
+  await fs.writeFile(path.join(lead.worktree, dir, 'PLAN.md'), '---\nslug: example\nstatus: planning\n---\n\n# Fixture\n');
+  git('add', dir);
+  git('commit', '-m', 'Synthetic planning input');
+  const session = async body => {
+    const res = await require('../../viewer/test/helpers/app').machinePost(ctx, '/machine/session', { calling_session: lead.name, ...body });
+    assert.equal(res.status, 200, res.body?.detail);
+    return res.body;
+  };
+  const assignment = { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: git('rev-parse', 'HEAD'),
+    attempt_id: 'live-draft', title: 'Draft', brief: 'Read the example map and report its marker.' };
+  const started = await session(assignment);
+  const name = started.session.name;
+  const seen = new Set();
+  let id;
+  await until(async () => {
+    const candidate = service.sessions[name];
+    if (!candidate) return false;
+    assert.equal(candidate.cli, cli);
+    assert.equal(candidate.transport, 'native');
+    const review = (await api(ctx, route + '/native-review')).body.review;
+    if (review && !seen.has(review.key)) {
+      assert.equal(review.helper, name);
+      assert.equal(review.kind, 'tool');
+      assert.equal(review.cwd, candidate.worktree);
+      assert.equal(review.command, 'Wheelchair tool ' + ['wheelchair_snapshot', 'wheelchair_planning_result'][seen.size] + '()');
+      const response = await request(route + '/native-review', { helper: name, key: review.key, decision: 'allow' });
+      assert.ok([200, 202].includes(response.status), 'native helper permission refused');
+      seen.add(review.key);
+    }
+    const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
+    id = state.sessions.find(s => s.name === name)?.planning?.result?.id;
+    return !!id;
+  });
+  const saved = await session({ action: 'planning-result', id });
+  assert.ok(saved.report.trim() === marker, 'Private report did not match the pinned marker');
+  await session({ action: 'planning-close', id, as: 'set-aside' });
+  const owner = service.nativeOwners.owners.get(name);
+  await until(async () => (await service.nativeOwners.inspect(owner.launch)).work === 'settled');
+  await until(async () => !(await session({ action: 'stop', name })).pending);
+  await until(async () => {
+    const res = await request(route + '/archive', {});
+    assert.equal(res.status, 200, res.body?.detail || 'archive refused');
+    return !res.body.pending;
+  });
+  console.log(cli, 'pinned planning marker received, private draft closed and thread archived');
+}
+
 async function smoke() {
   if (cli === 'kimi') {
     process.env.KIMI_CODE_HOME ||= path.join(home, '.kimi-code');
@@ -36,7 +97,9 @@ async function smoke() {
   assert.ok(path.isAbsolute(executable));
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
-  connector.native.roleInput = () => documents
+  connector.native.roleInput = () => drafting
+    ? '[wc:role] Synthetic draft. Call wheelchair_snapshot with file docs/plans/example/MAP.md and page 0. Then call wheelchair_planning_result with outcome done, summary Draft and report equal to the exact content string you read. No other tools. End your turn.'
+    : documents
     ? '[wc:role] Synthetic document fixture. Reply READY only. On the next turn read the file using wheelchair_read_document and use the returned base to call wheelchair_document exactly once. No commands or other tools.'
     : messaging
     ? '[wc:role] This is an isolated synthetic messaging test. Reply READY. When asked, use wheelchair_message exactly once. No files, commands or other tools.'
@@ -44,8 +107,9 @@ async function smoke() {
     ' '.repeat(18000) + 'Answer the first turn with READY. For subsequent turns return only the marker requested by the user.';
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     instance.options.nativePilotProject = project;
-    if (messaging) {
-      instance.options.nativeMessagingProvider = cli;
+    if (messaging || drafting) {
+      if (drafting) Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
+      else instance.options.nativeMessagingProvider = cli;
       const peer = require('../../connectors').machine('codex');
       peer.preflightCommand = () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] });
       const bin = path.join(root, 'bin');
@@ -96,7 +160,14 @@ async function smoke() {
     }
     const start = instance.startIn.bind(instance);
     instance.startIn = (input, ...args) => {
-      assert.ok((input.cli === cli || (messaging && input.cli === 'codex')) && input.role === 'lead');
+      if (drafting && input.cli === cli) {
+        assert.equal(input.role, 'sub-lead');
+        assert.equal(input.purpose, 'planning');
+        // Only the fixture-generated system prompt in the temporary machine.
+        const prompt = path.join(instance.stateDir, 'prompts', args[0] + '.md');
+        assert.equal(args[7], prompt);
+        require('node:fs').writeFileSync(prompt, connector.native.roleInput());
+      } else assert.ok(((!drafting && input.cli === cli) || ((messaging || drafting) && input.cli === 'codex')) && input.role === 'lead');
       return start({ ...input, required_native_protocol: 1 }, ...args);
     };
   } });
@@ -114,6 +185,7 @@ async function smoke() {
       { provider, slot: 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (cli === 'agy') assert.equal((await request('/settings/models',
       { provider, slot: 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
+    if (drafting) return await draft(ctx, request, provider);
     assert.equal((await request('/settings/balancing', { lead_order: [provider] }, 'PUT')).status, 200);
     const made = await request('/threads', { project: ctx.project, cli });
     const lead = made.body.sessions?.[0];
