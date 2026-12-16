@@ -124,6 +124,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         content: content.replace(/status: [a-z-]+/, builder ? 'status: implementing' : 'status: approved') });
     }
     if (id === 'document') {
+      if (builder) fs.writeFileSync(marker('implementation'), result.contentItems[0].text);
       if (builder) return call('build_progress', { tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
       fs.writeFileSync(marker('document'), result.contentItems[0].text);
       return end();
@@ -255,7 +256,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
     if (!JSON.stringify(row).includes('wheelchair_build_progress')) return end();
     const file = 'docs/plans/no-origin/PLAN.md';
     const { base, content } = await call('read_document', { file });
-    await call('document', { file, base, message: 'Begin task', content: content.replace('status: approved', 'status: implementing') });
+    const saved = await call('document', { file, base, message: 'Begin task', content: content.replace('status: approved', 'status: implementing') });
+    fs.writeFileSync(marker('implementation'), JSON.stringify(saved));
     await call('build_progress', { tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
     const { session: { name } } = await call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
       title: 'Task', brief: 'Do T1' });

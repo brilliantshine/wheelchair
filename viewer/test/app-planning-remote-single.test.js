@@ -200,6 +200,10 @@ for (const [native, multi, stream] of [[false, false], [true, false], [true, tru
     assert.equal(session.transport, 'native', JSON.stringify([session.role, session.cli, session.started_by, !!session.started_by_instance, session.worktree === f.worktree]));
     const { alive } = require('../../machine/lib/native/build');
     const service = f.context.instance;
+    // The builder advances the primary HEAD as its first action. Compare
+    // both readers against that receipt before allowing the fixture to merge.
+    const implementation = await receiptFromTool('implementation');
+    assert.equal(implementation.commit, f.git('rev-parse', 'HEAD'));
     assert.ok(await alive(service, session));
     assert.deepEqual(await service.comparison.heads({ session: session.name, thread_id: f.id,
       local_run_id: binding.run_id, attempt_id: session.attempt_id }), { revision: revision(session) });
