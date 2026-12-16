@@ -11,11 +11,14 @@ function scope(handle) {
   return { protocol: 1, session_instance: instance, pane_generation: generation, account: handle.account };
 }
 
-function completion(handle, row) {
+function deliveryId(handle, row) {
   const hash = digest([handle.launch, row.seq]);
-  const delivery_id = [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join('-');
+  return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join('-');
+}
+
+function completion(handle, row) {
   return {
-    ...scope(handle), delivery_id, thread_id: handle.thread, session: handle.launch.name,
+    ...scope(handle), delivery_id: deliveryId(handle, row), thread_id: handle.thread, session: handle.launch.name,
     type: row.status === 'failed' ? 'turn-failed' : 'turn-ended',
     ...(row.status === 'failed' ? { error: 'Native turn failed' } : {}),
     ...(row.report && row.status === 'completed' ? { 'last-assistant-message': require('./report').read(handle, row) } : {}),
@@ -200,22 +203,28 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (session.comparison_launch) {
     if (!first || input.idle_start || session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
       throw refuse(409, 'build launch changed');
-    if (agentTools === 'build-worker') {
+    if (agentTools === 'build-worker' || agentTools === 'verifier') {
       const parent = service.sessions[session.started_by];
       if (!parent || parent.session_instance !== session.started_by_instance || !await require('./build').alive(service, parent)
           || service.cancelledStarts.has(name) || service.archiveFenced(thread) || service.sessions[name])
         throw refuse(409, 'build starter unavailable');
-      first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
+      if (agentTools === 'verifier') first += '\n\nReturn the complete verification report as your final answer for this pinned revision. Do not post a card.';
+      else first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
     }
     if (agentTools === 'sub-lead') {
       config.agentTools = 'build-lead';
-      first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start.';
+      first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start. Use wheelchair_verification_open to pin the revision, then wheelchair_verifier_start for each selected slot.';
     }
     config.buildBinding = require('./build').binding(session);
     if (!config.buildBinding) throw refuse(409, 'missing build binding');
     Object.assign(session, { transport: 'native', native_runtime: { version: 1 }, comparison_launch: 'starting' });
+    if (session.recovery_replaces) {
+      config.verifierGate = require('../verifier-launch-gate').gatePath(service.stateDir, session);
+      session.verifier_replacement = { launch: 'prepared', stop: null };
+    }
     service.sessions[name] = session;
     await service.persistSessions();
+    if (config.verifierGate) await service.verifierReplacement().enter(service.verifierLaunchIdentity(session));
   }
   const state = await owners.start(config, session);
   const handle = owners.owner(config);
@@ -254,4 +263,4 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   return session;
 }
 
-module.exports = { start, status, receipt, submit, consultation, pump, interrupt, answer };
+module.exports = { deliveryId, start, status, receipt, submit, consultation, pump, interrupt, answer };

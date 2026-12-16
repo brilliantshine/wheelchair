@@ -1267,8 +1267,11 @@ class MachineService {
       const comparisonSources = Object.values(this.sessions).filter(s => s.comparison_build?.mode === 'comparison' && ['worker', 'verifier'].includes(s.role));
       const releasable = new Map();
       let observedExit = false;
-      if (live) for (const source of comparisonSources) {
-        if (live.has(source.name) || this.startingNames.has(source.name)) continue;
+      const exited = (s, panes) => s.transport === 'native'
+        ? (s.role === 'verifier' ? this.nativeOwners.confirmedVerifierExit(s) : this.nativeOwners.confirmedWorkerExit(s))
+        : panes && !panes.has(s.name);
+      for (const source of comparisonSources) {
+        if (!exited(source, live) || this.startingNames.has(source.name)) continue;
         if (this.archiveFenced(source.thread_id)) continue;
         if (!source.comparison_source_exit_ms && source.role === 'verifier') {
           source.comparison_source_exit_ms = Date.parse(source.stopped_at) || Date.now();
@@ -1294,7 +1297,7 @@ class MachineService {
         if (source.role !== 'verifier' || !source.created_worktree || source.worktree_removed || releasable.get(source.name) !== source.session_instance) continue;
         await this.withThreadLock(source.thread_id, () => this.withSessionLock(source.name, async () => {
           const active = this.liveTmux();
-          if (!active || active.has(source.name) || this.startingNames.has(source.name) || this.sessions[source.name] !== source || await this.comparisonSourceHeld(source)) return;
+          if (!exited(source, active) || this.startingNames.has(source.name) || this.sessions[source.name] !== source || await this.comparisonSourceHeld(source)) return;
           if (await this.removeVerifierCheckout(source)) { source.worktree_removed = true; await this.persistSessions(); }
         }));
       }
@@ -1310,6 +1313,7 @@ class MachineService {
     return session.role === 'verifier' && Date.now() < session.comparison_source_exit_ms + 86_400_000;
   }
   async removeVerifierCheckout(session) {
+    if (session.transport === 'native' && session.comparison_launch && !this.nativeOwners.confirmedVerifierExit(session)) return false;
     if (!session.created_worktree) return true;
     const members = session.repos ? Object.values(session.repos) : [{ path: session.worktree, worktree: session.worktree }];
     for (const member of members) {
@@ -1952,12 +1956,15 @@ class MachineService {
     if (children.some(s => s.comparison_omission?.round_id === current.round_id && s.comparison_omission?.slot === current.slot)) die('comparison verification slot is omitted');
     const slot = children.filter(s => s.comparison_report.slot === current.slot);
     const predecessor = slot.find(s => s.name === current.replaces);
+    if (predecessor?.transport === 'native' && !this.nativeOwners.confirmedVerifierExit(predecessor))
+      die('native verifier exit unconfirmed');
     if (input.recovery_replaces) {
       const binding = input.recovery_replaces.binding;
       const original = this.comparison.recoverySession(input.thread_id, binding);
-      const live = this.liveTmux();
+      const gone = original.transport === 'native' ? this.nativeOwners.confirmedVerifierExit(original)
+        : this.liveTmux()?.has(original.name) === false;
       const custody = this.comparison.recoveryCustodyReceipt(input.thread_id, binding);
-      if (original !== predecessor || !custody || !live || live.has(original.name) || this.startingNames.has(original.name)
+      if (original !== predecessor || !custody || !gone || this.startingNames.has(original.name)
         || original.comparison_launch !== 'started'
         || (custody.stop_required && !this.recoveryStopConfirmed(original, binding))) die('verifier custody or stop confirmation is pending');
     }
@@ -2033,7 +2040,11 @@ class MachineService {
     });
   }
   comparisonLaunchState(record, live) {
-    if (record.transport === 'native') return record.comparison_launch === 'started' ? 'started' : 'starting';
+    if (record.transport === 'native') {
+      if (record.recovery_replaces && readVerifierGate(verifierGatePath(this.stateDir, record)) === 'retired')
+        return record.verifier_replacement?.launch === 'refused' ? 'refused' : 'retired';
+      return record.comparison_launch === 'started' ? 'started' : 'starting';
+    }
     if (live === undefined) live = this.liveTmux();
     if (record.recovery_replaces && record.comparison_instance) {
       const state = readVerifierGate(verifierGatePath(this.stateDir, record));
@@ -2084,7 +2095,9 @@ class MachineService {
 
   recoveryLaunchReceipt(record, state) {
     return { state, thread_id: record.thread_id, role: 'verifier', name: record.name, attempt_id: record.attempt_id,
-      ...(state === 'started' ? { session_instance: record.session_instance, pane_generation: record.pane_generation } : {}) };
+      ...(state === 'started' ? { session_instance: record.session_instance, pane_generation: record.pane_generation } : {}),
+      ...(state === 'started' && record.transport === 'native' ? { transport: 'native', account: record.account,
+        native_runtime: record.native_runtime, native_initial: record.native_initial } : {}) };
   }
 
   async recordRecoveryRefusal(input, error) {
@@ -2180,7 +2193,8 @@ class MachineService {
         }
         const state = await this.verifierReplacement().retire(this.verifierLaunchIdentity(current));
         if (state === 'retired' && this.comparisonPaneMatches(current)) this.tmux(['kill-session', '-t', `=${name}`]);
-        return this.recoveryLaunchReceipt(current, state);
+        // The gate belongs to the runner. It still needs the role receipt.
+        return this.recoveryLaunchReceipt(current, current.transport === 'native' ? this.comparisonLaunchState(current) : state);
       }
       return await this.finishUnadmittedRetirement(name, threadId, attempt, pending, matches);
     } finally { done?.(); }
@@ -5401,6 +5415,7 @@ class MachineService {
   }
 
   recoveryStopConfirmed(session, binding) {
+    if (session.transport === 'native' && !this.nativeOwners.confirmedVerifierExit(session)) return false;
     const saved = session.comparison_recovery_stop;
     return Boolean(saved && saved.instance === session.session_instance && saved.pane === session.comparison_instance
       && saved.pane_generation === session.pane_generation && isDeepStrictEqual(saved.binding, binding));
@@ -5412,15 +5427,25 @@ class MachineService {
       const session = this.comparison.recoverySession(threadId, binding);
       if (!this.comparison.recoveryCustodyReceipt(threadId, binding)) return { state: 'pending', pending: true };
       if (this.recoveryStopConfirmed(session, binding)) return { ok: true, state: 'stopped' };
-      const live = this.liveTmux();
-      if (!live || this.startingNames.has(name) || !session.comparison_instance || session.comparison_launch !== 'started') return { state: 'pending', pending: true };
-      if (live.has(name)) {
-        if (!this.comparisonPaneMatches(session)) return { state: 'pending', pending: true };
-        if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
-        this.tmux(['kill-session', '-t', `=${name}`]);
+      const pending = { state: 'pending', pending: true };
+      if (this.startingNames.has(name) || !session.comparison_instance || session.comparison_launch !== 'started') return pending;
+      if (session.transport === 'native') {
+        const owners = this.nativeOwners;
+        const owner = owners.owners.get(name);
+        if (!owners.matches(owner, session) || !await owners.stop(owner.launch)
+            || !owners.confirmedVerifierExit(session)) return pending;
+      } else {
+        const live = this.liveTmux();
+        if (!live) return pending;
+        if (live.has(name)) {
+          if (!this.comparisonPaneMatches(session)) return pending;
+          if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
+          this.tmux(['kill-session', '-t', `=${name}`]);
+        }
+        const fresh = this.liveTmux();
+        if (!fresh || fresh.has(name)) return pending;
       }
-      const fresh = this.liveTmux();
-      if (!fresh || fresh.has(name) || this.sessions[name] !== session || this.startingNames.has(name)) return { state: 'pending', pending: true };
+      if (this.sessions[name] !== session || this.startingNames.has(name)) return pending;
       await this.finalizeConfirmedStop(session);
       session.comparison_recovery_stop = { binding: structuredClone(binding), instance: session.session_instance,
         pane: session.comparison_instance, pane_generation: session.pane_generation };
@@ -8310,6 +8335,10 @@ class MachineService {
           return send(response, 200, { state: this.recoveryStopConfirmed(session, binding) ? 'stopped' : 'pending' });
         }
         if (input.action !== 'reconcile') die('invalid comparison recovery action');
+        if (session.transport === 'native') {
+          if (this.archiveInputClosed(owner)) return send(response, 200, { state: 'unresolved', reason: 'Original source is in Archive custody.' });
+          return send(response, 200, require('./lib/native/build').verifierReport(this, session));
+        }
         return send(response, 200, await this.verifierReports.reconcile(owner, binding));
       }
       if (request.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/comparisons/verifier-report', '/v1/comparisons/heads', '/v1/comparisons/abandon', '/v1/comparisons/omit'].includes(url.pathname)) {

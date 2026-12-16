@@ -330,6 +330,7 @@ function publicSession(session) {
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
   delete value._native_stop;
+  delete value._native_verifier_turn;
   if (session.transport === 'native') {
     const key = require('./native-control').turnKey(session);
     if (key) value.native_turn = { key, stopping: session._native_stop?.key === key };
@@ -3398,8 +3399,18 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       && !target.restart_hold && !target.switching) return { ok: true, ignored: 'session ended' };
   if (payload.native_outcome && (target.transport !== 'native' || target.session_instance !== payload.session_instance
       || target.pane_generation !== payload.pane_generation || target.account !== payload.account)) {
+    // A replacement can finish before the launch response. Keep its event
+    // in the durable machine spool until we can check the admitted identity.
+    if (!skipRecoveryStage && requiresRecoveryAuthority && target.comparison_report && !target.launch_confirmed
+        && thread.comparison_rounds?.some(r => r.slots.some(slot => slot._recovery?.state === 'pending'
+          && slot._recovery.child.name === target.name && slot._recovery.child.attempt_id === target.attempt_id)))
+      throw appError(503, 'waiting for native verifier launch receipt');
     return { ok: true, ignored: 'stale native launch' };
   }
+  if (target.transport === 'native' && target.role === 'verifier' && target.comparison_report
+      && payload.native_outcome === 'completed'
+      && (!target._native_verifier_turn || payload.receipt_turn_id !== target._native_verifier_turn))
+    return { ok: true, ignored: 'stale native verifier turn' };
   if (!skipRecoveryStage && target.comparison_report) {
     const slot = thread.comparison_rounds?.find(r => r.id === target.comparison_report.round_id)?.slots?.find(s => s.slot === target.comparison_report.slot);
     const entry = [slot?._recovery, ...(slot?._recovery_history || [])].find(r => r?.child.name === target.name && r.child.attempt_id === target.attempt_id);
@@ -4276,6 +4287,11 @@ async function settleRecovery(hub, prepared, receipt) {
   const reservation = slot?._recovery;
   const caller = thread.sessions.find(s => s.name === reservation?.child.started_by);
   if (!reservation || !exactRecoveryReceipt(prepared, receipt)) throw appError(409, 'recovery receipt mismatch');
+  if (receipt.transport === 'native' && (receipt.state !== 'started' || receipt.native_runtime?.version !== 1
+      || !receipt.session_instance || !Number.isSafeInteger(receipt.pane_generation)
+      || receipt.account !== thread.sessions.find(s => s.name === prepared.name)?.account
+      || !receipt.native_initial?.turn_id || receipt.native_initial.submit_id !== 'role-' + receipt.session_instance))
+    throw appError(409, 'native verifier receipt mismatch');
   const wasPending = reservation.state === 'pending';
   const entry = require('./comparison-replacement.js').settle(thread, caller, { binding: prepared.binding, child: reservation.child, receipt });
   const child = thread.sessions.find(s => s.name === prepared.name && s.attempt_id === prepared.attempt_id);
@@ -4285,6 +4301,11 @@ async function settleRecovery(hub, prepared, receipt) {
       if (typeof receipt.session_instance === 'string' && Number.isSafeInteger(receipt.pane_generation)) {
         child.session_instance = receipt.session_instance;
         child.pane_generation = receipt.pane_generation;
+      }
+      if (receipt.transport === 'native') {
+        child.status = 'ready';
+        child.ready = true;
+        leadInput.adoptNativeLaunch(child, receipt);
       }
       child.first_message = child.unanswered_start?.first_message === true;
       if (child.first_message && !child.turn_started_at) { child.turn_started_at = new Date().toISOString(); beginTurn(child, child.turn_started_at); }

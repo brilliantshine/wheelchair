@@ -323,7 +323,7 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 | Mapper and designer | The isolated Codex pilot follows the hub’s role preferences. Both receive a brief and return a single result through the native tool | Artifact production and designer feedback still need verification |
 | Reviewer, verifier and researcher | Simulated Codex helpers launched by the lead. Each final answer reached the lead once through the hub. Progress and unrelated turns were ignored. | Read-only, ordinary assignments only. Real task execution still needs verification |
 | Single-repository planning | Scripted Codex lead and drafter, pinned input, duplicate request, lookup, closure and retirement after restart | The remote route uses one machine registered under a second name. Physical remote machines and multi-repo drafts remain unverified |
-| Comparison assignments | Scripted Codex build, task progress, isolated worker commit and report accepted through real comparison custody | Verifier, replacement, capture grants and multi-repository builds still require the original path |
+| Comparison assignments | Scripted Codex build, task progress, isolated worker commit and report accepted through real comparison custody | Pinned read-only verifier and controlled replacement tested with scripted Codex. Capture grants and multi-repository builds still require the original path |
 | Consultations and asides | Scripted Codex and Claude consultations. Existing one-shot aside commands on four providers | Kimi has no aside support. Antigravity requires full access. Native parent forks need live checks |
 
 ### Drain report
@@ -469,11 +469,13 @@ Times include provider settlement and represent one sample per cell. The probes 
 
 ### Approved build launches
 
-The opt-in single-repository path now tests a real hub and machine with a scripted Codex sub-lead. The approval, launch attempt, checkout and both session identities are bound to the runner. The machine reads the current Git head only with a responding runner. Lost contact and a replaced identity both fail the authority check. The focused tests passed 129 machine and 13 viewer cases. This covers admission and receipts. Verifier replacement and full comparison recovery still need separate checks.
+The opt-in single-repository path now tests a real hub and machine with a scripted Codex sub-lead. The approval, launch attempt, checkout and both session identities are bound to the runner. The machine reads the current Git head only with a responding runner. Lost contact and a replaced identity both fail the authority check. The focused tests passed 129 machine and 13 viewer cases. This covers admission and receipts. The replacement checks below extend this fixture.
 
 The scripted builder publishes progress and starts a sandboxed worker. The worker commits a report in an isolated Git checkout and calls the typed result tool. The test verifies one receipt bound to the reporter, task acceptance, path and Git revision. A reconnected owner can verify the worker and later prove exit. An unconfirmed exit or mismatched session cannot authorize deleting the checkout. These checks passed 129 machine cases and seven viewer cases. Worker checkout setup uses the fixture's local origin after the no-origin approval.
 
-The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison recovery and multi-repository planning, an installed upgrade with historical data, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.
+A scripted verifier checked out the pinned Git revision. A missing final answer triggered source reservation, confirmed exit and a replacement. The test delivers the replacement verdict before the launch response and checks that the machine retains it, then registers it once and keeps report text out of public sent history. Other checks cover a wrong turn, a mismatched report and both orders of retirement and admission. These checks use loopback and scripted CLIs.
+
+The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, capture grants and multi-repository planning, an installed upgrade with historical data, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.
 
 
 ### Linux verification on 16 December

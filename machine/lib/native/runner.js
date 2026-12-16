@@ -71,9 +71,10 @@ function launch(root, config) {
   const directory = path.join(path.resolve(root), digest(launch.name));
   if (fs.existsSync(directory)) throw Object.assign(Error('launch already exists'), { code: 'EEXIST' });
   const workerCheckout = config.role === 'worker' ? fs.realpathSync(config.cwd) : undefined;
+  const verifierCheckout = config.role === 'verifier' && config.buildBinding ? fs.realpathSync(config.cwd) : undefined;
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
   const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
-  const handle = { launch, workerCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
+  const handle = { launch, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
     restartProject: config.restartProject, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
@@ -116,6 +117,17 @@ async function groupGone(pid, wait, probe = process.kill) {
 
 function serve({ handle, config }) {
   const journal = new Journal(handle.directory, handle.launch);
+  // Race retirement in the process that actually starts the CLI. A machine
+  // restart before this point must not allow a retired verifier to run.
+  if (config.verifierGate) {
+    if (config.role !== 'verifier' || !config.buildBinding
+        || !require('../verifier-launch-gate').claimGate(config.verifierGate, 'admitted').claimed) {
+      journal.append('stopped', { reason: 'launch not admitted' });
+      journal.close();
+      fs.rmdirSync(path.dirname(handle.socket));
+      return;
+    }
+  }
   const factory = connectors.machine(config.cli).native;
   delete config.toolFile;
   const toolKey = crypto.randomBytes(32).toString('hex');

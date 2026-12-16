@@ -156,6 +156,10 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     verifierReport: async body => {
       if (!body || (body.history_only !== undefined && body.history_only !== true) || Object.keys(body).filter(k => k !== 'history_only').sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text' && k !== 'history_only')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
       const s = reporter(body); const scope = scopeFor(s); selected(s);
+      if (s.transport === 'native') {
+        const original = require('./native/build').verifierReport(service, s);
+        if (original.state !== 'found' || original.text !== body.report_text) fail();
+      }
       const state = await journal.status();
       if (!body.history_only && state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
       if ((state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
@@ -180,6 +184,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
         const slot2 = sessions().filter(p => p.role === 'verifier' && p.thread_id === body.thread_id && p.started_by === parent.name && p.started_by_instance === parent.session_instance && equal(p.comparison_build, agent.build) && p.comparison_report?.round_id === body.round_id && p.comparison_report?.slot === 2);
         for (const s2 of slot2) {
           if (['prepared', 'starting'].includes(s2.comparison_launch)) fail();
+          if (s2.transport === 'native' && !service.nativeOwners.confirmedVerifierExit(s2)) fail();
           if (s2.status !== 'stopped' || s2.stopped === false || s2.archived_pending || live.has(s2.name)) fail();
         }
         const state = await journal.status();

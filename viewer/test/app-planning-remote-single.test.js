@@ -196,6 +196,171 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
   await assert.rejects(service.authorize({ headers: { 'x-wheelchair-session-token': child.token } }, 'agent'), /session token required/);
   assert.ok(reconnected.confirmedWorkerExit(child));
   assert.equal(reconnected.confirmedWorkerExit({ ...child, session_instance: 'replacement' }), false);
+
+  const marker = name => path.join(f.context.root, 'bin', name);
+  let original;
+  const launch = service.start.bind(service);
+  t.mock.method(service, 'start', input => {
+    if (input.attempt_id === 'approved-verifier') original = structuredClone(input);
+    return launch(input);
+  });
+  await fs.writeFile(marker('verify-now'), '');
+  const end = Date.now() + 15000;
+  const verifier = () => Object.values(service.sessions).find(s => s.attempt_id === 'approved-verifier');
+  while (!await fs.stat(marker('verified')).catch(() => null)) {
+    const refused = await fs.readFile(marker('refused'), 'utf8').catch(() => '');
+    assert.equal(refused, '');
+    assert.ok(Date.now() < end, JSON.stringify([verifier()?.transport, verifier()?.status,
+      (await service.comparison.journal.status()).reports.map(r => r.kind)]));
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const v = verifier();
+  assert.equal(v.transport, 'native');
+  assert.equal(v.comparison_report.revision, f.git('rev-parse', 'HEAD'));
+  assert.equal(execFileSync('git', ['-C', v.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), v.comparison_report.revision);
+  assert.equal(await fs.readFile(marker('verified'), 'utf8'), '1');
+  const readThread = () => hub.thread(f.id);
+  const stale = await require('../app/sessions').event(hub, {
+    type: 'stop', thread_id: f.id, session: v.name, account: v.account,
+    pane_generation: v.pane_generation, session_instance: v.session_instance,
+    native_outcome: 'completed', receipt_turn_id: 'different-turn',
+    delivery_id: 'wrong-turn', 'last-assistant-message': 'wrong report',
+  });
+  assert.equal(stale.ignored, 'stale native verifier turn');
+  const registration = async () => (await readThread()).comparison_rounds[0]._registrations[0];
+  while ((await registration()).state !== 'accepted') {
+    assert.ok(Date.now() < end, 'verifier report was not registered');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const { payload } = await registration();
+  assert.equal(payload.report_text, 'Verified pinned fixture');
+  assert.equal(payload.session, v.name);
+  const report = (await service.comparison.journal.status()).reports.find(r => r.kind === 'verifier');
+  assert.equal(report.result_id, payload.result_id);
+  assert.equal(report.scope.revision, v.comparison_report.revision);
+  assert.equal(report.scope.slot, 1);
+  const saved = await readThread();
+  const bound = require('../app/comparison-results').binding(saved, saved.sessions.find(s => s.name === v.name));
+  const recovery = { thread_id: f.id, binding: bound };
+  assert.equal((await service.comparison.recovery({ action: 'preserve', ...recovery })).state, 'preserved');
+  const owner = service.nativeOwners.owners.get(v.name);
+  const socket = owner.socket;
+  owner.socket += '-unavailable';
+  try {
+    assert.equal((await service.stopForVerifierRecovery(v.name, recovery)).state, 'pending');
+    await service.sweepTmp();
+    assert.equal(v.comparison_source_exit_ms, undefined);
+    assert.ok((await fs.stat(v.worktree)).isDirectory());
+    assert.equal(await service.removeVerifierCheckout(v), false);
+  } finally { owner.socket = socket; }
+  while ((await service.stopForVerifierRecovery(v.name, recovery)).state === 'pending') {
+    assert.ok(Date.now() < end, 'verifier failed to stop');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(service.recoveryStopConfirmed(v, bound));
+  await assert.rejects(service.comparison.verifierReport({ ...payload, report_text: 'wrong report' }));
+  assert.equal((await service.comparison.verifierReport(payload)).result_id, payload.result_id);
+  assert.equal((await service.comparison.journal.status()).reports.filter(r => r.kind === 'verifier').length, 1);
+  // Exercise both orders at the machine boundary using the exact saved scope.
+  const candidate = n => ({ ...original, name: v.name + '-' + n, token: 'replacement-' + n,
+    attempt_id: 'replacement-' + n, dispatch_attempt_id: 'dispatch-' + n,
+    comparison_report: { ...original.comparison_report, replaces: v.name }, recovery_replaces: { binding: bound } });
+  const retire = input => service.retireIfUnadmitted({ name: input.name, thread_id: f.id, attempt_id: input.dispatch_attempt_id,
+    verifier_attempt_id: input.attempt_id, recovery_replaces: input.recovery_replaces });
+  const replacementReceipt = input => service.comparisonReceipt(input.name, f.id, 'verifier', input.dispatch_attempt_id, input.token);
+  const loser = candidate(2);
+  const spawn = service.nativeOwners.start.bind(service.nativeOwners);
+  t.mock.method(service.nativeOwners, 'start', async (config, target) => {
+    if (config.name === loser.name) assert.equal((await retire(loser)).state, 'retired');
+    return spawn(config, target);
+  });
+  await assert.rejects(service.start(loser), /native startup failed/);
+  assert.equal(replacementReceipt(loser).state, 'retired');
+  const rejected = service.nativeOwners.owners.get(loser.name);
+  assert.ok(!service.nativeOwners.saved(rejected).events.some(event => event.type === 'launched'));
+  const winner = candidate(3);
+  const admitted = await service.start(winner);
+  assert.equal(admitted.transport, 'native');
+  assert.equal(replacementReceipt(winner).state, 'started');
+  assert.equal((await retire(winner)).state, 'started');
+  assert.ok(admitted.session_instance);
+  assert.equal((await service.start(winner)).session_instance, admitted.session_instance);
+  await assert.rejects(service.start(candidate(4)), /invalid comparison verification replacement/);
+  await hub.close();
+});
+
+test('a missing native verdict requires custody and confirmed exit before a replacement can report', { timeout: 45000 }, async t => {
+  const f = await fixture(t, true);
+  const service = f.context.instance;
+  service.options.nativePilotBuilds = true;
+  const marker = name => path.join(f.context.root, 'bin', name);
+  await fs.writeFile(marker('recover-verifier'), '');
+  await f.save('approved');
+  assert.equal((await f.press(await f.approval())).status, 202);
+  f.git('remote', 'add', 'origin', f.origin);
+  const started = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
+    role: 'sub-lead', attempt_id: 'recovery-builder', title: 'Build', brief: 'Verify the approved revision' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const find = id => Object.values(service.sessions).find(s => s.attempt_id === id);
+  const wait = async (label, read) => {
+    const until = Date.now() + 12000;
+    while (!await read()) {
+      assert.equal(await fs.readFile(marker('refused'), 'utf8').catch(() => ''), '');
+      if (Date.now() >= until) {
+        const saved = JSON.parse(await fs.readFile(path.join(f.context.state, 'threads', f.id + '.json'), 'utf8'));
+        const slot = saved.comparison_rounds.at(-1).slots[0];
+        assert.fail(JSON.stringify({label, attempts: Object.values(service.sessions).map(s => [s.attempt_id, s.status, s.transport]),
+          sessions: saved.sessions.map(s => [s.attempt_id, s.status, s.live, s.finished, s.queue?.length]),
+          recovery: slot._recovery?.state, prior: slot._recovery_history?.map(r => r.state),
+          reports: (await service.comparison.journal.status()).reports.map(r => r.scope.attempt),
+          stages: await fs.readFile(marker('stages'), 'utf8').catch(() => '') }));
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
+  const evidence = require('../../machine/lib/native/build').verifierReport;
+  const original = () => find('approved-verifier');
+  await wait('missing verdict', () => original() && evidence(service, original()).state === 'unresolved');
+  const first = original();
+  assert.equal((await service.comparison.journal.status()).reports.length, 0);
+  // Hold the start response until the new runner's report has reached the
+  // hub. It must stay in the machine spool until identity can be checked.
+  const start = service.start.bind(service);
+  let retained = false;
+  t.mock.method(service, 'start', async input => {
+    const launched = await start(input);
+    if (input.attempt_id === 'recovered-verifier') {
+      const replacement = find(input.attempt_id);
+      const owner = service.nativeOwners.owners.get(replacement.name);
+      await wait('early report', () => evidence(service, replacement).state === 'found');
+      await require('../../machine/lib/native/lead').pump(service, owner);
+      await service.drainSpool('events');
+      const dir = path.join(service.stateDir, 'spool', 'events');
+      for (const file of await fs.readdir(dir)) {
+        if (!file.endsWith('.json')) continue;
+        const event = JSON.parse(await fs.readFile(path.join(dir, file), 'utf8'));
+        if (event.delivery_id === evidence(service, replacement).event_id) retained = true;
+      }
+    }
+    return launched;
+  });
+  await fs.writeFile(marker('reconcile-now'), '');
+  await wait('replacement verdict', () => fs.stat(marker('verified')).catch(() => null));
+  assert.ok(retained, 'the hub consumed the result before admitting the verifier');
+  const next = find('recovered-verifier');
+  assert.equal(next.transport, 'native');
+  assert.equal(first.status, 'stopped');
+  assert.equal(next.comparison_report.replaces, first.name);
+  assert.ok(service.recoveryStopConfirmed(first, next.recovery_replaces.binding));
+  assert.equal(next.comparison_report.revision, first.comparison_report.revision);
+  assert.equal(next.comparison_report.round_id, first.comparison_report.round_id);
+  assert.equal(evidence(service, next).text, 'Verified pinned fixture');
+  await wait('replacement registration', async () => (await service.comparison.journal.status()).reports.length > 0);
+  const reports = (await service.comparison.journal.status()).reports;
+  assert.deepEqual(reports.map(r => r.scope.reporter), [next.name]);
+  const chat = await api(f.context, '/threads/' + f.id + '/chat');
+  assert.equal(chat.status, 200);
+  assert.doesNotMatch(JSON.stringify(chat.body), /Verified pinned fixture|wrong report|still checking|verification_recovery|native_initial|_native_verifier_turn/);
 });
 
 test('a native lead on the remote path requests and retrieves one pinned draft', { timeout: 45000 }, async t => {

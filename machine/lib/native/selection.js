@@ -9,7 +9,7 @@ const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
 function select(service, input, adapter, session, { guarded, recovery, planning, restartAttempt }) {
   const options = service.options || {};
   const { role, cli } = input;
-  if (!adapter.native || input.multi_repo || recovery) return null;
+  if (!adapter.native || input.multi_repo || (recovery && (!guarded || role !== 'verifier'))) return null;
   const project = options.nativePilotProject && input.project_dir === options.nativePilotProject;
   const parent = service.sessions[input.started_by];
   const child = options.nativePilotChildren === true && children.includes(role) && parent?.transport === 'native'
@@ -19,6 +19,11 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     if (!direct || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
         || input.comparison_capture_grant || planning || !input.comparison_build
         || !session.started_by_instance || session.started_by_instance !== parent.session_instance) return null;
+    if (role === 'verifier' && session.created_worktree && session.worktree !== parent.worktree
+        && parent.role === 'sub-lead' && parent.comparison_launch === 'started'
+        && input.comparison_build.mode === 'comparison' && input.comparison_report?.revision
+        && require('node:util').isDeepStrictEqual(input.comparison_build, parent.comparison_build))
+      return 'verifier';
     if (role === 'worker' && options.nativePilotWorkerWrites === true && session.created_worktree
         && session.codex_mode === 'sandboxed' && session.worktree !== parent.worktree
         && parent.role === 'sub-lead' && parent.comparison_launch === 'started'

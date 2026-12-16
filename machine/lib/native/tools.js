@@ -27,6 +27,9 @@ const specs = [
     { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
 ];
 
+const verifierSlot = { type: 'integer', enum: [1, 2] };
+const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
+const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
 function available(mode) {
   const entries = special.entries(mode);
   if (entries.length) {
@@ -48,6 +51,17 @@ function available(mode) {
     tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
       { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
   if (mode === 'build-lead') return [...available('sub-lead'),
+    tool('verification_open', 'Open a verification round on the current build revision. Reuse the attempt ID for retries.',
+      { attempt: string, pass: { type: 'integer', minimum: 1 }, slots: { type: 'integer', enum: [1, 2] } }),
+    tool('verifier_start', 'Start a verifier in an open round. Reuse the attempt ID for retries.',
+      verifierLaunch),
+    tool('verifier_replace', 'Replace a stopped verifier after reconciling its exact slot. Use a fresh attempt ID.',
+      { ...verifierLaunch, replaces: string }),
+    tool('verification_reconcile', 'Recover a missing verifier report and preserve evidence for its exact slot.', verifierTarget),
+    tool('verification_settle', 'Resolve an uncertain replacement using its original attempt.', verifierTarget),
+    tool('verification_report', 'Read a recovered historical report privately.', { ...verifierTarget, result: string }),
+    tool('verification_omit', 'Request authorized omission of the second slot.', { round: string }),
+    tool('session_stop', 'Stop a helper you started. Reconcile unresolved verification first.', { name: string }),
     tool('build_progress', 'Publish the complete list of tasks for this approved build.', {
       machines: { type: 'array', items: string }, choice_waiting: { type: 'boolean' },
       tasks: { type: 'array', minItems: 1, maxItems: 100, items: {
@@ -87,7 +101,7 @@ function request(mode, name, args, key) {
   const schema = available(mode).find(spec => spec.name === name)?.inputSchema;
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || Object.keys(args).length !== schema.required.length
-      || !schema.required.every(field => Object.hasOwn(args, field) && (Array.isArray(args[field]) ? 'array' : typeof args[field]) === schema.properties[field].type
+      || !schema.required.every(field => Object.hasOwn(args, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
         && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
         && (typeof args[field] !== 'string' || args[field].trim()))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
@@ -140,6 +154,29 @@ function request(mode, name, args, key) {
     const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
     return { route: 'cards', body: { kind: cards[name], ...args, delivery_id } };
   }
+  if (name === 'wheelchair_verification_open') {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || args.pass < 1) throw Error('invalid round');
+    return { route: 'session', body: { action: 'verification-open', ...args } };
+  }
+  if (name === 'wheelchair_session_stop') {
+    if (!validId(args.name)) throw Error('invalid session');
+    return { route: 'session', body: { action: 'stop', name: args.name } };
+  }
+  if (name === 'wheelchair_verification_omit') {
+    if (!validId(args.round)) throw Error('invalid round');
+    return { route: 'session', body: { action: 'verification-omit', verification_round: args.round, verification_slot: 2 } };
+  }
+  if (['wheelchair_verification_reconcile', 'wheelchair_verification_report', 'wheelchair_verification_settle'].includes(name)) {
+    if (!validId(args.round) || !validId(args.attempt) || (args.result && !validId(args.result))) throw Error('invalid verifier');
+    return { route: 'session', body: { action: name.slice('wheelchair_'.length).replace('_', '-'),
+      verification_round: args.round, verification_slot: args.slot, attempt: args.attempt, ...(args.result ? { result: args.result } : {}) } };
+  }
+  if (name === 'wheelchair_verifier_start' || name === 'wheelchair_verifier_replace') {
+    if (args.replaces && !validId(args.replaces)) throw Error('invalid predecessor');
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.round) || !validId(args.provider)) throw Error('invalid verifier');
+    return { route: 'session', body: { action: 'start', role: 'verifier', verification_round: args.round,
+      verification_slot: args.slot, ...(args.replaces ? { verification_replaces: args.replaces } : {}), provider: args.provider, tier: 'top', attempt_id: args.attempt, brief: args.brief, title: args.title } };
+  }
   if (name === 'wheelchair_worker_start') {
     if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.provider)) throw Error('invalid start');
     return { route: 'session', body: { action: 'start', role: 'worker', title: args.title, task: args.task, brief: args.brief,
@@ -182,7 +219,8 @@ function create(config, journal, signal, context) {
     const value = JSON.parse(Buffer.concat(chunks).toString());
     if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
     if (route !== 'session') return JSON.stringify(value);
-    if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo) });
+    if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
+      ...(config.agentTools === 'build-lead' && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
     if (body.action === 'start') return JSON.stringify({ session: sessionInfo(value.session) });
     return JSON.stringify(value);
   }
@@ -223,7 +261,7 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  return ['wheelchair_session_start', 'wheelchair_worker_start'].includes(name) ? 95000 : 15000;
+  return ['wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
 module.exports = { available, create, streamProfile, toolTimeout };

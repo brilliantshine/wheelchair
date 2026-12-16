@@ -12,7 +12,7 @@ agents own neither tmux nor the machine secret.
 | `lib/comparison-report.js`, `lib/comparison-custody.js` | Normalize worker and verifier evidence, retain captures privately, journal ordered checkpoint and independent delivery receipts. |
 | `lib/comparison-authority.js`, `lib/comparison-worker-results.js`, `lib/comparison-service.js` | Trusted session and cohort authority, worker result identity and checkpoint proof, and authenticated intake, preparation, status and checkpoint policy. |
 | `lib/comparison-runtime.js`, `lib/comparison-cleanup.js` | Machine-authenticated comparison HTTP and relay adapters, scoped capture sources, and restart-safe deferred worker retirement. |
-| `lib/verifier-report-lookup.js`, `lib/verifier-recovery-custody.js`, `lib/verifier-replacement.js`, `lib/verifier-launch-gate.js` | Durable original verifier Stop reservation and private lookup, historical source custody, and the exact replacement launch fence. |
+| `lib/verifier-report-lookup.js`, `lib/verifier-recovery-custody.js`, `lib/verifier-replacement.js`, `lib/verifier-launch-gate.js` | Durable original verifier Stop reservation and private lookup, historical source custody, and the replacement launch fence shared by terminal and native runners. |
 | `lib/upload-source.js`, `lib/upload-scope.js` | Shared opened-source and protected-identity checks, and capture scope for ordinary and comparison uploads. `service.js` resolves thread uploads and journals staged, restart-safe handoff copies under the upload and archive locks. |
 | `test/comparison-{authority,custody,exact-entrypoint,fallback,launch,runtime,service,worker-cleanup,worker-results}.test.js`, `test/upload-{scope,source,source-integration}.test.js` | Focused comparison authority, custody, launch, provider fallback, HTTP, cleanup, exact mockup read and upload guard fixtures. |
 | `update-runner.js` | Detached self-update runner and shared Git safety checks; records update results and scrubs tokens from logs. |
@@ -34,8 +34,8 @@ agents own neither tmux nor the machine secret.
 | `lib/native/report.js` | Private final reports for reviewers, verifiers and researchers, verified against the launch and completed turn on replay. |
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |
-| `lib/native/tools.js` | Scoped native agent calls for history, session listings, messages, role-scoped child starts and results, pinned planning requests, draft lookup and closure, build progress and committed worker reports. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
-| `lib/native/build.js` | Binds approved build launches to their runner and verifies live comparison authority. |
+| `lib/native/tools.js` | Scoped native agent calls for history, session listings, messages, role-scoped child starts and results, pinned planning requests, draft lookup and closure, build progress, committed worker reports and verifier recovery. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
+| `lib/native/build.js` | Binds approved build launches to their runner and verifies live comparison authority. Reads the original verifier turn and its settled report for recovery. |
 | `lib/native/selection.js` | Startup option validation, machine-local eligibility and tool permissions for scratch projects, child roles and restart attempts. |
 | `lib/native/lifecycle.js` | Native restart inspection, retirement and idle checks for lead succession. |
 | `lib/native/lead.js` | Scratch lead and child launch, provider role input, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |

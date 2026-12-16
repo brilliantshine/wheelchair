@@ -9,7 +9,7 @@ function binding(session) {
   return digest([session.comparison_instance, session.session_instance, session.pane_generation,
     session.thread_id, session.name, session.role, session.cli, session.account, session.worktree,
     session.attempt_id, session.dispatch_attempt_id, session.started_by, session.started_by_instance,
-    session.comparison_build, session.comparison_report]);
+    session.comparison_build, session.comparison_report, ...(session.recovery_replaces ? [session.recovery_replaces] : [])]);
 }
 
 async function cancelStart(service, session) {
@@ -45,6 +45,32 @@ async function recoverRole(service, session) {
   });
 }
 
+// Report recovery uses only the accepted role turn of this exact launch.
+// A dead socket is not an outcome and later turns cannot fill this slot.
+function verifierReport(service, session) {
+  const pending = { state: 'pending' };
+  const owners = service.nativeOwners;
+  const owner = owners.owners.get(session.name);
+  if (session.role !== 'verifier' || !owner?.buildBinding || !owners.matches(owner, session)
+      || service.sessions[session.name] !== session || session.comparison_launch !== 'started'
+      || session.native_initial?.submit_id !== 'role-' + session.session_instance) return pending;
+  try {
+    const saved = owners.saved(owner);
+    const receipt = saved.receipts.get(session.native_initial.submit_id);
+    if (receipt?.outcome !== 'accepted' || receipt.turn !== session.native_initial.turn_id) return pending;
+    const event = saved.events.find(row => row.type === 'settled' && row.turn === receipt.turn);
+    if (!event && saved.process !== 'stopped') return pending;
+    if (event?.status === 'completed' && event.report) {
+      const text = require('./report').read(owner, event).trim();
+      if (text && Buffer.byteLength(text) <= 128 * 1024)
+        return { state: 'found', text, event_id: require('./lead').deliveryId(owner, event) };
+    }
+    return { state: 'unresolved', reason: 'No usable final report for the original verifier turn.' };
+  } catch {
+    return pending;
+  }
+}
+
 async function alive(service, session) {
   const owners = service.nativeOwners;
   const owner = owners?.owners.get(session.name);
@@ -57,4 +83,4 @@ async function alive(service, session) {
     && !session.archived_pending && !session.stopped_at;
 }
 
-module.exports = { binding, alive, recoverRole, cancelStart };
+module.exports = { binding, alive, recoverRole, cancelStart, verifierReport };

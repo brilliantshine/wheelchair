@@ -14,14 +14,17 @@ if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); proce
 if (process.argv[2] !== 'app-server') process.exit(1);
 const send = value => console.log(JSON.stringify(value));
 const threadId = require('node:crypto').randomUUID();
-let turn, report;
+const path = require('node:path'), fs = require('node:fs');
+const marker = name => path.join(${JSON.stringify(bin)}, name);
+const recovering = fs.existsSync(marker('recover-verifier'));
+let turn, report, readOnly, round, predecessor, stops = 0;
 function invoke(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
     tool: 'wheelchair_planning_' + id, arguments: args } });
 }
 let draft, worker, builder;
 function call(id, args) {
-  send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
+  send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id + (id === 'session_stop' ? ++stops : ''),
     tool: 'wheelchair_' + id, arguments: args } });
 }
 const end = () => send({ method: 'turn/completed', params: { threadId, turn: { ...turn, status: 'completed' } } });
@@ -34,6 +37,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (method === 'hooks/list') reply({ data: [] });
   if (method === 'thread/start') {
     const tools = params.dynamicTools.map(t => t.name);
+    readOnly = params.sandbox === 'read-only' && !process.env.WHEELCHAIR_SESSION_TOKEN &&
+      tools.every(name => name === 'wheelchair_ack_context');
     builder = tools.includes('wheelchair_build_progress');
     if (builder && process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(6);
     worker = tools.includes('wheelchair_build_result');
@@ -52,6 +57,23 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     turn = { id: require('node:crypto').randomUUID() };
     send({ method: 'turn/started', params: { threadId, turn } });
     reply({ turn });
+    if (params.input[0].text.includes('complete verification report as your final answer')) {
+      if (!readOnly) process.exit(7);
+      const message = (turnId, phase, text) => send({ method: 'item/completed', params: {
+        threadId, turnId, item: { id: phase, type: 'agentMessage', phase, text } } });
+      message(turn.id, 'commentary', 'still checking');
+      if (recovering && !fs.existsSync(marker('missing-verdict'))) {
+        end();
+        fs.writeFileSync(marker('missing-verdict'), '');
+        return;
+      }
+      message(turn.id, 'final_answer', 'Verified pinned fixture');
+      message('stale', 'final_answer', 'wrong report');
+      return end();
+    }
+    if (builder && params.input[0].text.includes('Verified pinned fixture')) fs.appendFileSync(marker('verified'), '1');
+    if (builder && recovering && params.input[0].text.includes('wheelchair_build_progress'))
+      return call('verification_open', { attempt: 'missing-report', pass: 1, slots: 1 });
     if (builder && params.input[0].text.includes('wheelchair_build_progress')) return call('build_progress', {
       tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
     if (worker && params.input[0].text.includes('wheelchair_build_result')) {
@@ -70,9 +92,41 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     send({ id: 'draft', method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: 'result',
       tool: 'wheelchair_planning_result', arguments: { outcome: 'done', summary: 'Draft', report: 'Synthetic draft' } } });
   }
+  if (!method && result?.success === false) fs.writeFileSync(marker('refused'), id);
   if (!method && result?.success) {
+    if (recovering) fs.appendFileSync(marker('stages'), id + ' ');
     if (id === 'build_progress') return call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
       title: 'Task', brief: 'Do T1' });
+    if (id === 'worker_start') {
+      const gate = setInterval(() => {
+        if (!fs.existsSync(marker('verify-now'))) return;
+        clearInterval(gate);
+        call('verification_open', { attempt: 'pinned-round', pass: 1, slots: 1 });
+      }, 30);
+      return;
+    }
+    if (id === 'verification_open') return call('verifier_start', { attempt: 'approved-verifier', provider: 'gpt',
+      slot: 1, round: round = JSON.parse(result.contentItems[0].text).round_id, title: 'Verify', brief: 'Check the pinned fixture' });
+    if (recovering && id === 'verifier_start') {
+      predecessor = JSON.parse(result.contentItems[0].text).session.name;
+      const gate = setInterval(() => {
+        if (!fs.existsSync(marker('reconcile-now'))) return;
+        clearInterval(gate);
+        call('verification_reconcile', { round, slot: 1, attempt: 'approved-verifier' });
+      }, 30);
+      return;
+    }
+    if (id === 'verification_reconcile') {
+      const state = JSON.parse(result.contentItems[0].text);
+      if (state.state !== 'unresolved' || state.custody?.state !== 'preserved') return fs.writeFileSync(marker('refused'), 'custody');
+      return call('session_stop', { name: predecessor });
+    }
+    if (id === 'session_stop') {
+      if (JSON.parse(result.contentItems[0].text).pending && stops < 8)
+        return setTimeout(() => call('session_stop', { name: predecessor }), 100);
+      return call('verifier_replace', { attempt: 'recovered-verifier', provider: 'gpt', replaces: predecessor,
+        slot: 1, round, title: 'Recheck', brief: 'Retry the pinned fixture' });
+    }
     if (id === 'git_commit') return call('build_result', { task: 'T1', report: 'task-report.md', summary: 'Task complete',
       commit: require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() });
     if (id === 'build_result') require('node:fs').writeFileSync(${JSON.stringify(require('node:path').join(bin, 'worker-result'))}, result.contentItems[0].text);

@@ -19,6 +19,7 @@ const PRIVATE_THREAD_FIELDS = new Set([
 ]);
 const PRIVATE_SESSION_FIELDS = new Set([
   '_lead_input_enrollment',
+  '_native_verifier_turn',
   'active_completion_hold',
   'legacy_completion_hold',
   'active_turns',
@@ -627,7 +628,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
     ? deliveredStyleVersion
     : (entry._lead_input?.style_version ?? undefined);
 
-  if (!alreadySent && entry.source !== 'consultation') {
+  if (!alreadySent && !entry.private_comparison_report && entry.source !== 'consultation') {
     thread.sent ||= [];
     const payloadText = submitted ?? entry._lead_input?.text ?? entry.text;
     const visibleText = stripStyleTrailer(payloadText);
@@ -1664,6 +1665,9 @@ function adoptNativeLaunch(session, started) {
   const scope = { session: session.name, session_instance, pane_generation };
   session._lead_input_enrollment = { ...scope, state: 'committed', id: session_instance, protocol: 1, account: session.account };
   delete session.native_initial;
+  // This binding outlives the transient completion hold, including after restart.
+  if (session.role === 'verifier' && session.comparison_report)
+    session._native_verifier_turn = started.native_initial?.turn_id || null;
   if (!started.native_initial?.turn_id || session.turn_ended === true) return;
   session.active_completion_hold = { ...scope, ...started.native_initial, initial_role: true, at: session.turn_started_at };
   session.active_turns = { [started.native_initial.turn_id]: session.active_completion_hold };
