@@ -7,12 +7,12 @@ module.exports = function acp(config, cli, versionString) {
   if (config.effort) throw Error('ACP effort not verified');
   const approvals = new Map();
   const calls = new Map();
-  const reads = run.tools;
-  function readTool(tool) {
-    if (cli === 'kimi') return reads.find(name => tool?.title === 'mcp__wheelchair__' + name);
+  const tools = run.tools;
+  function scopedTool(tool) {
+    if (cli === 'kimi') return tools.find(name => tool?.title === 'mcp__wheelchair__' + name);
     const args = tool?.args;
     if (tool?.name !== 'call_mcp_tool' || !args || args.ServerName !== 'wheelchair'
-        || !reads.includes(args.ToolName) || JSON.stringify(args) !== JSON.stringify(tool.rawInput)
+        || !tools.includes(args.ToolName) || JSON.stringify(args) !== JSON.stringify(tool.rawInput)
         || (args.ToolName.startsWith('wheelchair_session_') && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
     return args.ToolName;
   }
@@ -55,7 +55,7 @@ module.exports = function acp(config, cli, versionString) {
       if (method) {
         if (id != null) {
           const tool = params?.toolCall;
-          const name = readTool(tool);
+          const name = scopedTool(tool);
           const option = Array.isArray(params?.options) && params.options.find(o => o.kind === 'allow_once');
           if (method === 'session/request_permission' && run.server && run.turn && params.sessionId === sid
               && name && option?.optionId && calls.get(tool.toolCallId)?.name === name
@@ -74,7 +74,7 @@ module.exports = function acp(config, cli, versionString) {
         if (method !== 'session/update' || !active || params.sessionId !== sid) return;
         const update = params.update;
         if (update.sessionUpdate === 'tool_call' && update.toolCallId && !calls.has(update.toolCallId) && calls.size < 128) {
-          calls.set(update.toolCallId, { name: readTool(update) });
+          calls.set(update.toolCallId, { name: scopedTool(update) });
         }
         if (update.sessionUpdate === 'tool_call_update') {
           const entry = calls.get(update.toolCallId);

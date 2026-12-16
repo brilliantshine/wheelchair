@@ -17,9 +17,9 @@ async function until(read) {
   throw Error('Timed out waiting for native input');
 }
 
-test('read-only Claude lead receives role and tool profile, accepts a correction and settles once', { timeout: 40000 }, async t => {
+for (const messaging of [false, true]) test((messaging ? 'messaging' : 'read-only') + ' Claude lead receives role and tool profile, accepts a correction and settles once', { timeout: 40000 }, async t => {
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    Object.assign(instance.options, { nativePilotProject: project, nativeReadOnlyTools: true, nativeHistoryProvider: 'claude' });
+    Object.assign(instance.options, { nativePilotProject: project, ...(messaging ? { nativeMessagingProvider: 'claude' } : { nativeReadOnlyTools: true, nativeHistoryProvider: 'claude' }) });
     await fs.writeFile(path.join(root, 'bin', 'claude'), `#!${process.execPath}
 const fs = require('node:fs');
 const argv = process.argv;
@@ -30,6 +30,7 @@ if (!argv.includes('--strict-mcp-config') || value('--tools') !== '' || !fs.stat
 const session_id = value('--session-id');
 const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const tool = require(entry.args[0]).connect(entry.args[1]);
+if (process.env.WHEELCHAIR_SESSION_TOKEN || tool.tools.some(t => t.name === 'wheelchair_message') !== ${messaging}) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
 let n = 0;
 require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
@@ -38,6 +39,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   n++;
   fs.appendFileSync(${JSON.stringify(path.join(root, 'inputs'))}, row.uuid + '\\n');
   if (n === 2) await tool.execute('wheelchair_session_history', {});
+  if (n === 4 && row.message.content.startsWith('deliver ')) {
+    const to = row.message.content.split(' ')[1].split('\\n')[0];
+    const message = { to, text: 'synthetic MCP question', asks: true };
+    const dispatch = () => tool.execute('wheelchair_message', message, 'retry');
+    await Promise.all([dispatch(), dispatch()]);
+  }
   send(row);
   if (n !== 2) send({ type: 'result', subtype: 'success', result: 'done' });
 });`, { mode: 0o755 });
@@ -68,4 +75,16 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   assert.equal(events.filter(e => e.type === 'settled').length, 2);
   const correction = events.find(e => e.op === 'steer' && e.outcome === 'accepted');
   assert.equal(correction.turn, events.filter(e => e.type === 'settled').at(-1).turn);
+  if (messaging) {
+    const peer = await thread(ctx, { project: ctx.project, cli: 'claude', message: 'peer' });
+    const peerName = peer.sessions[0].name;
+    const sent = await api(ctx, route + '/messages', { method: 'POST', body: { text: 'deliver ' + peerName, client_id: 'relay' } });
+    assert.equal(sent.status, 202);
+    const cards = async () => (await api(ctx, route + '/chat')).body.thread.cards.filter(c => c.text === 'synthetic MCP question');
+    await until(async () => (await cards()).length);
+    await until(async () => (await current()).turn_ended);
+    assert.equal((await cards()).length, 1);
+    const saved = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+    assert.equal(saved.events.filter(e => e.type === 'tool_confirmed').length, 1);
+  }
 });

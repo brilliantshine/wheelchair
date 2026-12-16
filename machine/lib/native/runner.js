@@ -117,7 +117,7 @@ function serve({ handle, config }) {
   const toolKey = crypto.randomBytes(32).toString('hex');
   let calls = 0;
   const reports = require('./report');
-  if ((config.agentTools === 'read' || reports.roles.includes(config.agentTools)) && !factory.pilotLead) {
+  if ((['messaging', 'read'].includes(config.agentTools) || reports.roles.includes(config.agentTools)) && !factory.pilotLead) {
     const file = path.join(path.dirname(handle.socket), 'tools.json');
     fs.writeFileSync(file, JSON.stringify({ launch: handle.launch, socket: handle.socket,
       mode: config.agentTools, key: toolKey }), { mode: 0o600, flag: 'wx' });
@@ -127,6 +127,7 @@ function serve({ handle, config }) {
   if (reports.roles.includes(config.agentTools)) {
     config.saveReport = (turn, text) => reports.save(handle.directory, handle.launch, turn, text);
   }
+  const permitted = new Set(require('./tools').available(config.agentTools).map(t => t.name));
   let adapter = factory(config);
   const controls = new AbortController();
   const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal, !!config.toolFile) : null;
@@ -166,7 +167,7 @@ function serve({ handle, config }) {
         if (digest(request.launch) !== digest(handle.launch)) throw Error('stale launch');
         if (request.key === toolKey && config.toolFile && !stopping && agentTool) {
           const { op, name, args, id } = request.command;
-          if (op !== 'agent' || !['wheelchair_session_list', 'wheelchair_session_history', 'wheelchair_read_context', 'wheelchair_ack_context'].includes(name)
+          if (op !== 'agent' || !permitted.has(name)
               || calls >= 4 || (!['active', 'starting_turn'].includes(runtime.work)
                 && !(runtime.work === 'blocked' && !runtime.permissions.size))) throw Error('tool unavailable');
           const turn = runtime.turn || runtime.inflight;
@@ -265,8 +266,12 @@ function serve({ handle, config }) {
 
   function start() {
     blocked = false;
+    const env = { ...config.env };
+    // Scoped tool calls authenticate in this process. Never pass the parent
+    // session token to a CLI that only needs the tool descriptor.
+    if (config.toolFile) delete env.WHEELCHAIR_SESSION_TOKEN;
     child = spawn(adapter.argv[0], adapter.argv.slice(1), {
-      cwd: config.cwd, env: config.env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
+      cwd: config.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
     });
     startup = setTimeout(() => { if (runtime.work === 'starting') fail(); }, runtime.conversation ? 100000 : 10000);
     startup.unref();

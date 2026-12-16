@@ -151,12 +151,13 @@ async function start(service, session, input, adapter, promptPath, rolePrompt) {
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
   const reporting = require('./report').roles.includes(input.role);
+  const messaging = !adapter.native.pilotLead && service.options.nativeMessagingProvider === cli && input.role === 'lead';
   const config = { name, thread, cli, model, effort, account, versionString, cwd: worktree, env, sandbox: 'read-only', reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'),
     agentTools: !reporting && service.options.nativeReadOnlyTools ? 'read'
-      : input.assistant ? 'assistant' : input.project_lead ? 'project-lead' : input.role,
+      : input.assistant ? 'assistant' : input.project_lead ? 'project-lead' : messaging ? 'messaging' : input.role,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
   if (!adapter.native.pilotLead) {
-    if (!reporting && config.agentTools !== 'read') throw refuse(409, 'unsupported native tool profile');
+    if (!reporting && !['read', 'messaging'].includes(config.agentTools)) throw refuse(409, 'unsupported native tool profile');
     config.roleFile = promptPath;
     config.executable = adapter.resolveCli?.() || cli;
   }

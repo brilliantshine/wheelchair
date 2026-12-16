@@ -18,6 +18,9 @@ function connect(file) {
 
 function serve(client) {
   const send = (id, data) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...data }) + '\n');
+  // JSON-RPC IDs can repeat when the provider starts a fresh MCP server.
+  // A retry on this connection must reach the runner with the same call ID.
+  const connection = randomUUID();
   let running = 0;
   const receive = async ({ id, method, params }) => {
     if (id == null) return;
@@ -31,7 +34,7 @@ function serve(client) {
     if (method !== 'tools/call') return send(id, { error: { code: -32601, message: 'Unsupported operation' } });
     try {
       if (++running > 4) throw Error('busy');
-      send(id, { result: await client.execute(params.name, params.arguments || {}) });
+      send(id, { result: await client.execute(params.name, params.arguments || {}, require('./journal').digest([connection, id])) });
     } catch {
       send(id, { result: { isError: true, content: [{ type: 'text', text: 'Wheelchair tool unavailable' }] } });
     } finally { running--; }

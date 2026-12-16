@@ -57,18 +57,33 @@ async function exercise(cli) {
   const takeover = cli === 'codex' && process.env.WHEELCHAIR_TEST_TAKEOVER === '1';
   const handoff = process.env.WHEELCHAIR_TEST_HANDOFF === '1';
   const report = process.env.WHEELCHAIR_TEST_REPORT === '1';
-  const tools = handoff || takeover || process.env.WHEELCHAIR_TEST_TOOLS === '1';
+  const message = process.env.WHEELCHAIR_TEST_MESSAGE === '1';
+  const tools = message || handoff || takeover || process.env.WHEELCHAIR_TEST_TOOLS === '1';
   let conversation, server, history = 0;
   if (tools) {
     env.WHEELCHAIR_SESSION_TOKEN = crypto.randomUUID();
     server = require('node:http').createServer(async (req, res) => {
-      if (req.headers['x-wheelchair-session-token'] !== env.WHEELCHAIR_SESSION_TOKEN || req.url !== '/v1/agent/session') {
+      if (req.headers['x-wheelchair-session-token'] !== env.WHEELCHAIR_SESSION_TOKEN || req.url !== (message ? '/v1/agent/cards' : '/v1/agent/session')) {
         res.writeHead(403).end();
         return;
       }
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      if (req.method !== 'POST' || Buffer.concat(chunks).toString() !== JSON.stringify({ action: 'history' })) {
+      const body = Buffer.concat(chunks).toString();
+      if (message) {
+        let card;
+        try { card = JSON.parse(body); } catch {}
+        if (req.method !== 'POST' || card?.kind !== 'message' || card.to !== 'wc-test-peer' || card.text !== marker
+            || card.asks !== false || !/^[a-f0-9-]{36}$/.test(card.delivery_id) || history !== 0) {
+          res.writeHead(400).end();
+          return;
+        }
+        history++;
+        marker = crypto.randomBytes(6).toString('hex');
+        res.end(JSON.stringify({ id: marker }));
+        return;
+      }
+      if (req.method !== 'POST' || body !== JSON.stringify({ action: 'history' })) {
         res.writeHead(400).end();
         return;
       }
@@ -80,14 +95,15 @@ async function exercise(cli) {
     env.WHEELCHAIR_MACHINE_ORIGIN = 'http://127.0.0.1:' + server.address().port;
     server.unref();
   }
-  const prompt = handoff ? 'Synthetic test. The project code is ' + marker + '.\n' + ' '.repeat(200000) +
+  const prompt = message ? 'Synthetic local tool test. Call wheelchair_message exactly once with ' +
+    JSON.stringify({ to: 'wc-test-peer', text: marker, asks: false }) + '. Return only the id from the tool response. Use no other tools.' : handoff ? 'Synthetic test. The project code is ' + marker + '.\n' + ' '.repeat(200000) +
     '\nAfter confirming this handoff, respond only with the project code from the first page.' : tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
   const active = process.env.WHEELCHAIR_TEST_CONTROLS === '1';
   assert.ok(!report || (!tools && !active), 'run the final answer probe separately');
-  for (const generation of active || handoff || report ? [1] : [1, 2]) {
+  for (const generation of active || handoff || report || message ? [1] : [1, 2]) {
     const config = { version: 1, instance: crypto.randomUUID(), thread: 'example', generation,
       name: 'wc-' + cli + '-' + generation, cwd, env, cli, versionString: versions[cli], sandbox: 'read-only',
-      conversation, ...(report && { agentTools: 'researcher' }), ...(tools && generation === 1 && { agentTools: 'read' }), ...({
+      conversation, ...(report && { agentTools: 'researcher' }), ...(tools && generation === 1 && { agentTools: message ? 'messaging' : 'read' }), ...({
         pi: { provider: 'openrouter', model: 'qwen/qwen3.5-9b', sessionDir: cwd, effort: process.env.WHEELCHAIR_TEST_PI_EFFORT },
         agy: { model: 'gemini-4-neon-low' }, codex: { model: 'gpt-6.1-sol' },
       }[cli] || {}) };
@@ -100,7 +116,7 @@ async function exercise(cli) {
         await controls(owners, config, marker);
         continue;
       }
-      for (const id of handoff || report ? ['first'] : generation === 1 ? ['first', 'repeat'] : ['recall']) {
+      for (const id of handoff || report || message ? ['first'] : generation === 1 ? ['first', 'repeat'] : ['recall']) {
         if (takeover && id === 'repeat') {
           await require('./native-takeover')(owners.owner(config), marker);
           console.log('Verified native UI takeover and return');
@@ -116,6 +132,7 @@ async function exercise(cli) {
           const review = await owners.command(config, { op: 'review' });
           if (review.review) {
             if (handoff) assert.match(review.review.command, /^Wheelchair tool wheelchair_(read|ack)_context\(\)$/);
+            else if (message) assert.equal(review.review.command, 'Wheelchair tool wheelchair_message()');
             else assert.equal(review.review.command, 'Wheelchair tool wheelchair_session_history()');
             assert.equal(review.review.cwd, cwd);
             await owners.command(config, { op: 'answer', permission: review.review.permission, turn: review.turn,
@@ -139,7 +156,7 @@ async function exercise(cli) {
         if (handoff) {
           assert.ok(events.some(e => e.type === 'handoff_confirmed' && e.turn === accepted[0].turn));
           assert.ok(!fs.readdirSync(owners.owner(config).directory).some(f => f.endsWith('.handoff')));
-        } else if (tools && generation === 1) assert.equal(history, id === 'first' ? 1 : 2, 'missing history call');
+        } else if (tools && generation === 1) assert.equal(history, id === 'first' ? 1 : 2, 'missing authenticated tool call');
         console.log(cli, id, 'accepted', Date.parse(accepted[0].at) - start, 'settled', Date.now() - start);
       }
     } finally {

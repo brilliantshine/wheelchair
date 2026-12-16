@@ -6,7 +6,7 @@ const { randomUUID, createHash } = require('node:crypto');
 // correlation evidence. Only the connector can recognize a terminal result.
 module.exports = function stream(config, versionString) {
   if (config.versionString !== versionString || !config.cwd || config.sandbox !== 'read-only'
-      || (config.agentTools && config.agentTools !== 'read' && !require('../machine/lib/native/report').roles.includes(config.agentTools)) || config.reviewCommands) throw Error('unsupported native configuration');
+      || (config.agentTools && !['read', 'messaging'].includes(config.agentTools) && !require('../machine/lib/native/report').roles.includes(config.agentTools)) || config.reviewCommands) throw Error('unsupported native configuration');
   let turn = null, finalAnswer;
   const tools = config.toolFile ? require('../machine/lib/native/tools').available(config.agentTools).map(tool => tool.name) : [];
   const conversation = config.conversation || randomUUID();

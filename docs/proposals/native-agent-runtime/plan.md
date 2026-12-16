@@ -376,3 +376,9 @@ The local constructor flag `nativePilotSpecial` enables Codex assistant and proj
 The [isolated test](../../../viewer/test/app-native-special.test.js) starts the assistant, a project lead and an ordinary thread. Duplicate tool calls deliver once. A consultation receives its correlated reply. A project researcher sends a final report. A needs card produces a private update, the machine refuses a write from that turn and normal chat resumes afterward. The CLI is simulated. Related runs passed 78 machine cases and 218 viewer Node cases. The later researcher and follow integration assertions passed in a separate rerun.
 
 A typed Claude authentication failure now holds later input on the affected lead until explicit resume. No authentication change or automatic account switch occurs. A focused run passed 20 Chromium cases including the usage and authentication holds.
+
+### Cross-messaging
+
+The opt-in messaging profile supports the current handoff, history, session list and messages. The runner retains the machine session token. MCP and Pi processes receive a separate tool capability. Retrying a JSON-RPC request on one connection uses the original call identity.
+
+With `WHEELCHAIR_TEST_MESSAGE=1` the installed Codex, Pi, Kimi and Antigravity CLIs each sent a synthetic card to the local test receiver and returned its exact random receipt ID. The receiver accepted no other recipient or content. The Claude fixture used a real isolated machine and hub. Two simultaneous identical tool calls posted one cross-thread question. Live Claude authentication remains unresolved.
