@@ -2450,7 +2450,8 @@ class MachineService {
     try {
       await fsp.appendFile(path.join(this.stateDir, 'session-ledger.jsonl'), `${json({ at: new Date().toISOString(), name, role: input.role, provider: connectors.manifest(input.cli).provider, model: input.model || null, account_dir: dir, cli_session_id: session.cli_session_id, thread_id: input.thread_id })}\n`);
     } catch (error) { console.error('session ledger append failed:', error.message); }
-    await this.checkReady(session, { deferReady: true });
+    // Succession requires its attempt-specific readiness before activation.
+    await this.checkReady(session, { deferReady: !session.restart_attempt && !session.idle_start });
     const fencedAtPublish = this.archiveFenced(input.thread_id);
     if (fencedAtPublish || this.isRetiredStart(name, input.thread_id, guard)) {
       this.tmux(['kill-session', '-t', `=${name}`]);
