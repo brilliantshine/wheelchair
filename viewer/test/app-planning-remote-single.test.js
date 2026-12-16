@@ -673,6 +673,7 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   const service = f.context.instance;
   const commit = await f.save('planning');
   service.options.nativePilotPlanning = false;
+  const create = t.mock.method(service, 'createWorktree');
   const tmux = t.mock.method(service, 'tmux');
   const launch = t.mock.method(service, 'start');
   const result = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
@@ -681,6 +682,13 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   const deadline = Date.now() + 8000;
   while (!launch.mock.calls.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 30));
   await assert.rejects(launch.mock.calls[0].result, { status: 409, message: 'required native launch unavailable' });
+  Object.assign(service.options, { nativePilotBuilds: true, nativePilotProviders: ['claude'] });
+  for (let retry = 0; retry < 2; retry++) {
+    await assert.rejects(service.startNamed({ role: 'verifier', project_dir: f.context.project,
+      cli: 'claude', comparison_build: { mode: 'comparison' } }, 'wc-test-verifier'),
+      { status: 409, message: 'required native launch unavailable' });
+  }
+  assert.equal(create.mock.calls.length, 0);
   assert.ok(!tmux.mock.calls.some(call => call.arguments[0].includes('new-session')));
   assert.ok(!Object.values(service.sessions).some(session => session.role === 'sub-lead'));
 });

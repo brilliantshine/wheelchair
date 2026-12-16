@@ -25,6 +25,14 @@ function checkRestart(service, input) {
   }
 }
 
+// Stream and ACP coordinators only have typed tools. Keep writable
+// checkouts and pinned verification on the sandboxed adapter.
+function canCoordinate(options, input) {
+  return input.role === 'sub-lead' && !input.comparison_capture_grant
+    && input.comparison_build?.mode === 'comparison' && !!options.nativePilotDocuments
+    && options.nativePilotWorkerWrites === true && options.nativePilotBuildMerges === true;
+}
+
 // Only local machine configuration can expand the scratch cohort. A thread
 // cannot request a wider tool profile or override a read-only test.
 function select(service, input, adapter, session, { guarded, recovery, planning, restartAttempt }) {
@@ -37,11 +45,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     && parent.thread_id === input.thread_id;
   const direct = adapter.native.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
-  // Selected stream and ACP coordinators only have typed tools. Keep
-  // writable checkouts and pinned verification on the sandboxed adapter.
-  const coordinator = guarded && selected && role === 'sub-lead' && !input.comparison_capture_grant
-    && input.comparison_build?.mode === 'comparison' && options.nativePilotDocuments
-    && options.nativePilotWorkerWrites === true && options.nativePilotBuildMerges === true;
+  const coordinator = guarded && selected && canCoordinate(options, input);
   if (input.multi_repo) {
     // Opt in to the entire group. A matching primary alone grants no access
     // to a second checkout, and a drafter must inherit the same group.
@@ -118,6 +122,25 @@ function required(service, input) {
     || (parent?.transport === 'native' && parent.thread_id === input.thread_id);
 }
 
+// Reject known capability mismatches before provisioning an account, a
+// branch or a detached checkout. This is only an early refusal. Selection
+// still validates the actual checkout and parent immediately before launch.
+function preflight(service, input, adapter) {
+  const protocol = input.required_native_protocol;
+  if (protocol === undefined && !required(service, input)) return;
+  const options = service.options || {};
+  const build = input.comparison_build;
+  const direct = adapter.native?.pilotLead;
+  const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(input.cli);
+  if ((protocol !== undefined && protocol !== 1) || !adapter.native
+      || (input.purpose === 'planning' && (!options.nativePilotPlanning || !(direct || selected)))
+      || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
+        || (input.role === 'worker' && !options.nativePilotWorkerWrites)
+        || (!direct && !(selected && canCoordinate(options, input)))))) {
+    throw Object.assign(Error('required native launch unavailable'), { status: 409 });
+  }
+}
+
 function discovery(service) {
   const project = service.options?.nativePilotProject;
   if (!project) return {};
@@ -185,4 +208,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { select, required, discovery, startup, workspace, checkRestart };
+module.exports = { select, required, preflight, discovery, startup, workspace, checkRestart };

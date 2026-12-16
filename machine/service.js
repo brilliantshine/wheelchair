@@ -2360,6 +2360,7 @@ class MachineService {
     if (this.nativeOwners?.reserved(name)) die('name belongs to a native session');
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
+    require('./lib/native/selection').preflight(this, input, adapter);
     await this.versionGate(input.cli);
     const account = input.account || { id: defaultAccount(input.cli), dir: null };
     if (!account || typeof account.id !== 'string') die('invalid account');
