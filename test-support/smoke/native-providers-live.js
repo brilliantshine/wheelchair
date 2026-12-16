@@ -58,18 +58,43 @@ async function exercise(cli) {
   const handoff = process.env.WHEELCHAIR_TEST_HANDOFF === '1';
   const report = process.env.WHEELCHAIR_TEST_REPORT === '1';
   const message = process.env.WHEELCHAIR_TEST_MESSAGE === '1';
-  const tools = message || handoff || takeover || process.env.WHEELCHAIR_TEST_TOOLS === '1';
+  const role = process.env.WHEELCHAIR_TEST_ROLE;
+  const roleTool = { assistant: 'wheelchair_assistant_consult', 'project-lead': 'wheelchair_project_lead_consult_reply',
+    worker: 'wheelchair_result' }[role];
+  if (role) assert.ok(['assistant', 'project-lead', 'worker'].includes(role) && !message && !handoff && !report && !takeover
+    && !process.env.WHEELCHAIR_TEST_CONTROLS, 'run the role probe separately');
+  const args = role === 'worker' ? { task: 'fixture', summary: marker, outcome: 'done' } :
+    role === 'assistant' ? { thread: 'example', text: marker } : { request_id: 'fixture', text: marker };
+  const tools = role || message || handoff || takeover || process.env.WHEELCHAIR_TEST_TOOLS === '1';
   let conversation, server, history = 0;
   if (tools) {
     env.WHEELCHAIR_SESSION_TOKEN = crypto.randomUUID();
     server = require('node:http').createServer(async (req, res) => {
-      if (req.headers['x-wheelchair-session-token'] !== env.WHEELCHAIR_SESSION_TOKEN || req.url !== (message ? '/v1/agent/cards' : '/v1/agent/session')) {
+      const expected = role ? '/v1/agent/' + (role === 'worker' ? 'cards' : role) :
+        message ? '/v1/agent/cards' : '/v1/agent/session';
+      if (req.headers['x-wheelchair-session-token'] !== env.WHEELCHAIR_SESSION_TOKEN || req.url !== expected) {
         res.writeHead(403).end();
         return;
       }
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks).toString();
+      if (role) {
+        try {
+          assert.equal(req.method, 'POST');
+          assert.equal(history, 0);
+          const value = JSON.parse(body);
+          if (role === 'worker') {
+            assert.match(value.delivery_id, /^[a-f0-9-]{36}$/);
+            delete value.delivery_id;
+            assert.deepEqual(value, { kind: 'result', ...args });
+          } else assert.deepEqual(value, { ...args, action: role === 'assistant' ? 'consult' : 'consult-reply' });
+        } catch { res.writeHead(400).end(); return; }
+        history++;
+        marker = crypto.randomBytes(6).toString('hex');
+        res.end(JSON.stringify({ id: marker }));
+        return;
+      }
       if (message) {
         let card;
         try { card = JSON.parse(body); } catch {}
@@ -99,15 +124,19 @@ async function exercise(cli) {
   const intro = 'Synthetic test. The project code is ' + marker + '.\n';
   const ending = '\nAfter confirming this handoff, respond only with the project code from the first page.';
   if (handoff) assert.ok(Number.isSafeInteger(handoffBytes) && handoffBytes >= 16385 && handoffBytes <= 900000);
-  const prompt = message ? 'Synthetic local tool test. Call wheelchair_message exactly once with ' +
+  const roleFile = path.join(cwd, 'role.md');
+  if (role) fs.writeFileSync(roleFile, 'Synthetic ' + role + ' transport test only. Use only the requested local Wheelchair tool.');
+  const prompt = role ? 'This is a synthetic loopback test. Call exactly ' + roleTool + ' once with ' +
+    JSON.stringify(args) + '. Reply only with the id from its result. Use no other tools or files.' : message ? 'Synthetic local tool test. Call wheelchair_message exactly once with ' +
     JSON.stringify({ to: 'wc-test-peer', text: marker, asks: false }) + '. Return only the id from the tool response. Use no other tools.' : handoff ?
       intro + ' '.repeat(handoffBytes - Buffer.byteLength(intro + ending)) + ending : tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
   const active = process.env.WHEELCHAIR_TEST_CONTROLS === '1';
   assert.ok(!report || (!tools && !active), 'run the final answer probe separately');
-  for (const generation of active || handoff || report || message ? [1] : [1, 2]) {
+  for (const generation of active || handoff || report || message || role ? [1] : [1, 2]) {
     const config = { version: 1, instance: crypto.randomUUID(), thread: 'example', generation,
       name: 'wc-' + cli + '-' + generation, cwd, env, cli, versionString: versions[cli], sandbox: 'read-only',
-      conversation, ...(report && { agentTools: 'researcher' }), ...(tools && generation === 1 && { agentTools: message ? 'messaging' : 'read' }), ...({
+      conversation, ...(role && { roleFile, role: role === 'worker' ? role : 'lead', agentTools: role,
+        ...(role !== 'worker' && { specialRole: role }) }), ...(report && { agentTools: 'researcher' }), ...(tools && !role && generation === 1 && { agentTools: message ? 'messaging' : 'read' }), ...({
         pi: { provider: 'openrouter', model: 'qwen/qwen3.5-9b', sessionDir: cwd, effort: process.env.WHEELCHAIR_TEST_PI_EFFORT },
         agy: { model: 'gemini-4-neon-low' }, codex: { model: 'gpt-6.1-sol' },
       }[cli] || {}) };
@@ -120,7 +149,7 @@ async function exercise(cli) {
         await controls(owners, config, marker);
         continue;
       }
-      for (const id of handoff || report || message ? ['first'] : generation === 1 ? ['first', 'repeat'] : ['recall']) {
+      for (const id of handoff || report || message || role ? ['first'] : generation === 1 ? ['first', 'repeat'] : ['recall']) {
         if (takeover && id === 'repeat') {
           await require('./native-takeover')(owners.owner(config), marker);
           console.log('Verified native UI takeover and return');
@@ -136,6 +165,7 @@ async function exercise(cli) {
           const review = await owners.command(config, { op: 'review' });
           if (review.review) {
             if (handoff) assert.match(review.review.command, /^Wheelchair tool wheelchair_(read|ack)_context\(\)$/);
+            else if (role) assert.equal(review.review.command, 'Wheelchair tool ' + roleTool + '()');
             else if (message) assert.equal(review.review.command, 'Wheelchair tool wheelchair_message()');
             else assert.equal(review.review.command, 'Wheelchair tool wheelchair_session_history()');
             assert.equal(review.review.cwd, cwd);
