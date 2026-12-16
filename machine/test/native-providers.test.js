@@ -118,3 +118,45 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
     assert.equal(events.at(-1).submit, 'reply');
   });
 }
+
+for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
+  test(cli + ' separates progress before a tool from the final streamed answer', () => {
+    const { adapter, events, packets, receive } = fixture(cli, version);
+    receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    const packet = adapter.encode({ op: 'submit', id: 'one', text: 'fixture' });
+    const update = update => receive({ method: 'session/update', params: { sessionId: 'sid', update } });
+    const chunk = text => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+    chunk('Checking ');
+    chunk('the file.');
+    update({ sessionUpdate: 'tool_call', toolCallId: 'read' });
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'read' });
+    assert.equal(events.filter(e => e.type === 'settled').length, 0);
+    chunk('project');
+    chunk('-code');
+    receive({ id: packet.id, result: { stopReason: 'end_turn' } });
+    const hashes = ['Checking the file.', 'project-code'].map(text => require('node:crypto').createHash('sha256').update(text).digest('hex'));
+    const messages = events.filter(e => e.type === 'message');
+    assert.deepEqual(messages.map(e => !!e.progress), [true, false]);
+    assert.deepEqual(messages.map(e => e.digest), hashes);
+    assert.ok(messages.every(e => e.turn === events.at(-1).turn));
+    assert.equal(events.filter(e => e.type === 'settled').length, 1);
+    assert.doesNotMatch(JSON.stringify(events), /Checking|project-code/);
+  });
+}
+
+test('Pi leaves the default thinking level to the CLI and checks explicit levels at startup and resume', () => {
+  const { adapter } = fixture('pi', '1.10.0');
+  assert.ok(!adapter.argv.includes('--thinking'));
+  for (const conversation of [undefined, 'existing']) {
+    const instance = connectors.machine('pi').native({ versionString: '1.10.0', cwd: '/fixture',
+      sandbox: 'read-only', provider: 'openrouter', model: 'model', effort: 'low', conversation });
+    assert.equal(instance.argv[instance.argv.indexOf('--thinking') + 1], 'low');
+    const respond = thinkingLevel => instance.receive({ type: 'response', id: 'init', success: true,
+      data: { sessionId: instance.argv.at(-1), model: { provider: 'openrouter', id: 'model' }, thinkingLevel } },
+    () => {}, e => assert.equal(e.type, 'ready'));
+    assert.throws(() => respond('off'), /unexpected Pi effort/);
+    assert.throws(() => respond(undefined), /unexpected Pi effort/);
+    respond('low');
+  }
+});

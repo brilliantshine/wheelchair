@@ -88,6 +88,12 @@ module.exports = function acp(config, cli, versionString) {
           run.begin(emit);
           run.receipt(emit, active.submit);
         }
+        // Text before a tool call belongs to the assistant's previous step.
+        // Keep it as separate evidence without treating it as a turn boundary.
+        if (update.sessionUpdate === 'tool_call' && text) {
+          run.message(emit, text, true);
+          text = '';
+        }
         if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
           text += update.content.text;
           if (text.length > 1048576) throw Error('oversized ACP response');

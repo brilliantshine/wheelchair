@@ -23,8 +23,8 @@ module.exports = function stream(config, versionString) {
     receipt(emit, submit, outcome = 'accepted', target = turn) {
       emit({ type: 'receipt', submit, turn: target, outcome });
     },
-    message(emit, text) {
-      if (turn && text) emit({ type: 'message', turn, item: randomUUID(),
+    message(emit, text, progress = false) {
+      if (turn && text) emit({ type: 'message', turn, ...(progress ? { progress } : {}), item: randomUUID(),
         digest: createHash('sha256').update(text.trim()).digest('hex') });
     },
     end(emit, status) {

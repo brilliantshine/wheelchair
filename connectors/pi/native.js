@@ -9,7 +9,7 @@ module.exports = function native(config) {
   return {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: [config.executable || 'pi', '--mode', 'rpc', '--provider', config.provider, '--model', config.model,
-      '--thinking', config.effort || 'off', ...(run.server ? ['--tools', 'wheelchair_session_history,wheelchair_session_list,wheelchair_read_context,wheelchair_ack_context'] : ['--no-tools']),
+      ...(config.effort ? ['--thinking', config.effort] : []), ...(run.server ? ['--tools', 'wheelchair_session_history,wheelchair_session_list,wheelchair_read_context,wheelchair_ack_context'] : ['--no-tools']),
       '--no-extensions', '--no-skills', ...(config.sessionDir ? ['--session-dir', config.sessionDir] : []),
       ...(config.roleFile ? ['--append-system-prompt', config.roleFile] : []),
       '--session-id', run.conversation, ...(run.server ? ['-e', require.resolve('./native-extension.mjs')] : [])],
@@ -26,6 +26,7 @@ module.exports = function native(config) {
         if (id === 'init') {
           if (!event.success || data.sessionId !== run.conversation || data.model?.provider !== config.provider
               || data.model.id !== config.model || data.isStreaming) throw Error('unexpected Pi session');
+          if (config.effort && data.thinkingLevel !== config.effort) throw Error('unexpected Pi effort');
           return run.ready(emit);
         }
         const task = pending.get(id);

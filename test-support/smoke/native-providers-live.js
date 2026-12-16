@@ -60,9 +60,15 @@ async function exercise(cli) {
   let conversation, server, history = 0;
   if (tools) {
     env.WHEELCHAIR_SESSION_TOKEN = crypto.randomUUID();
-    server = require('node:http').createServer((req, res) => {
+    server = require('node:http').createServer(async (req, res) => {
       if (req.headers['x-wheelchair-session-token'] !== env.WHEELCHAIR_SESSION_TOKEN || req.url !== '/v1/agent/session') {
         res.writeHead(403).end();
+        return;
+      }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      if (req.method !== 'POST' || Buffer.concat(chunks).toString() !== JSON.stringify({ action: 'history' })) {
+        res.writeHead(400).end();
         return;
       }
       history++;
@@ -80,7 +86,7 @@ async function exercise(cli) {
     const config = { version: 1, instance: crypto.randomUUID(), thread: 'example', generation,
       name: 'wc-' + cli + '-' + generation, cwd, env, cli, versionString: versions[cli], sandbox: 'read-only',
       conversation, ...(tools && generation === 1 && { agentTools: 'read' }), ...({
-        pi: { provider: 'openrouter', model: 'qwen/qwen3.5-9b', sessionDir: cwd },
+        pi: { provider: 'openrouter', model: 'qwen/qwen3.5-9b', sessionDir: cwd, effort: process.env.WHEELCHAIR_TEST_PI_EFFORT },
         agy: { model: 'gemini-4-neon-low' }, codex: { model: 'gpt-6.1-sol' },
       }[cli] || {}) };
     try {
@@ -121,7 +127,8 @@ async function exercise(cli) {
         assert.equal(accepted.length, 1);
         assert.equal(events.find(e => e.type === 'settled').turn, accepted[0].turn);
         assert.equal(events.find(e => e.type === 'settled').status, 'completed');
-        assert.ok(events.some(e => e.type === 'message' && e.digest === hash(marker)), 'marker mismatch');
+        const answer = events.findLast(e => e.type === 'message' && !e.progress && e.turn === accepted[0].turn);
+        assert.ok(answer && answer.digest === hash(marker), 'final marker mismatch');
         if (handoff) {
           assert.ok(events.some(e => e.type === 'handoff_confirmed' && e.turn === accepted[0].turn));
           assert.ok(!fs.readdirSync(owners.owner(config).directory).some(f => f.endsWith('.handoff')));
