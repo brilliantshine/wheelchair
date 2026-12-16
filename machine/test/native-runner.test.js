@@ -1379,6 +1379,11 @@ test('drain inventory distinguishes pane exit, outstanding legacy receipts and o
   const held = await inventory(root, [], true);
   assert.equal(held.hub.receiptHolds, 1);
   assert.equal(held.inventoryBlocked, true);
+  write(file, { sessions: [old], _peer_outbox: [{ id: 'private-message' }] });
+  const pending = await inventory(root, [], true);
+  assert.equal(pending.hub.pendingPeerMessages, 1);
+  assert.equal(pending.inventoryBlocked, true);
+  assert.doesNotMatch(JSON.stringify(pending), /private-/);
   write(file, { sessions: [old], _deferred_completions: deferred });
   const delayed = await inventory(root, [], true);
   assert.equal(delayed.hub.deferred, 1);

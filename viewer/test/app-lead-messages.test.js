@@ -185,3 +185,106 @@ test('successful submit records received and caps the peer log', async () => {
   await require('../app/sessions.js').deliver(hub, target, target.sessions[0]);
   const saved = await hub.state.thread(b.id); assert.equal(saved.peer_log.length, 200); assert.equal(saved.peer_log[0].text, '1'); assert.equal(saved.peer_log.at(-1).text, 'hello'); assert.equal(saved.peer_log.at(-1).direction, 'received'); assert.ok(saved.peer_log.at(-1).question);
 });
+
+for (const point of ['before queue', 'after queue', 'after consumption']) {
+  test('cross-thread restart recovers exactly once ' + point, async () => {
+    const { hub, a, b, send } = await fixture();
+    const update = hub.updateThread.bind(hub);
+    hub.updateThread = async (id, ...args) => {
+      if (id !== b.id) return update(id, ...args);
+      if (point !== 'before queue') await update(id, ...args);
+      if (point === 'after consumption') await update(id, thread => {
+        assert.equal(thread.sessions[0].queue.length, 1);
+        thread.sessions[0].queue = thread.queues['lead-b'] = [];
+        thread.peer_log = [];
+      });
+      throw Error('simulated hub exit');
+    };
+    const delivery_id = require('node:crypto').randomUUID();
+    await assert.rejects(send(a, 'lead-b', { delivery_id, asks: true }), /simulated hub exit/);
+    const sender = await hub.state.thread(a.id);
+    assert.equal(sender._peer_outbox.length, 1);
+    const leadInput = require('../app/lead-input');
+    assert.match(leadInput.archiveBlockReason(sender), /cross-thread message/);
+    assert.match(leadInput.handoffBlockReason(sender), /cross-thread message/);
+    assert.equal(require('../app/sessions').needsQueueRetry(sender), true);
+    const restarted = new Hub({ stateDir: hub.state.dir });
+    await restarted.state.init();
+    restarted.deliver = async () => {};
+    await restarted.retryQueues();
+    const retry = () => restarted.acceptCard({ thread_id: a.id, session: 'lead-a', kind: 'message',
+      to: 'lead-b', text: 'hello', asks: true, delivery_id });
+    assert.equal((await restarted.state.thread(a.id))._peer_outbox, undefined);
+    assert.equal((await retry()).duplicate, true);
+    const after = await restarted.state.thread(a.id);
+    assert.equal(leadInput.archiveBlockReason(after), null);
+    assert.equal(leadInput.handoffBlockReason(after), null);
+    assert.equal(after.cards.length, 1);
+    assert.equal(after.peer_log.length, 1);
+    const target = await restarted.state.thread(b.id);
+    assert.equal(target._peer_received[a.id], 1);
+    assert.deepEqual(target.sessions[0].queue.map(entry => entry.peer.question),
+      point === 'after consumption' ? [] : [delivery_id]);
+  });
+}
+
+test('a later peer send drains prior pending inputs in order even during a retry', async () => {
+  const { hub, a, b, send } = await fixture();
+  const update = hub.updateThread.bind(hub);
+  hub.updateThread = (id, ...args) => id === b.id ? Promise.reject(Error('disk full')) : update(id, ...args);
+  const delivery_id = require('node:crypto').randomUUID();
+  await assert.rejects(send(a, 'lead-b', { delivery_id }), /disk full/);
+  await assert.rejects(send(a, 'lead-b', { delivery_id, text: 'conflict' }), /conflicting/);
+  hub.updateThread = update;
+  await Promise.all([send(a, 'lead-b', { text: 'second' }), send(a, 'lead-b', { delivery_id })]);
+  const target = await hub.state.thread(b.id);
+  assert.deepEqual(target.sessions[0].queue.map(entry => entry.text.split(' ').at(-1)), ['hello', 'second']);
+  assert.equal((await hub.state.thread(a.id))._peer_outbox, undefined);
+});
+
+test('cross-thread retry rechecks project access and does not replay a refused message after relinking', async () => {
+  const { hub, a, b, send } = await fixture();
+  const update = hub.updateThread.bind(hub);
+  hub.updateThread = (id, ...args) => id === b.id ? Promise.reject(Error('offline')) : update(id, ...args);
+  const delivery_id = require('node:crypto').randomUUID();
+  await assert.rejects(send(a, 'lead-b', { delivery_id }), /offline/);
+  hub.updateThread = update;
+  await update(b.id, target => { target.project = '/other'; });
+  await hub.retryQueues();
+  const after = await hub.state.thread(a.id);
+  assert.equal(after._peer_outbox, undefined);
+  assert.match(after.cards[0].delivery_error, /no longer reachable/);
+  await update(b.id, target => { target.lead_links = [a.id]; });
+  await assert.rejects(send(a, 'lead-b', { delivery_id }), /no longer reachable/);
+  await hub.retryQueues();
+  assert.equal((await hub.state.thread(b.id)).sessions[0].queue.length, 0);
+});
+
+test('a native recipient waiting on its CLI leaves both thread locks free', { timeout: 5000 }, async () => {
+  const { hub, a, b, send } = await fixture();
+  const scope = { session_instance: 'instance', pane_generation: 1, account: 'default-gpt' };
+  Object.assign(b.sessions[0], scope, { ready: true, turn_ended: true, cli: 'codex', transport: 'native',
+    native_runtime: { version: 1 }, _lead_input_enrollment: { ...scope, id: 'instance', protocol: 1 } });
+  await hub.state.save(b);
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  const calls = [];
+  hub.call = async (machine, route, method, body) => {
+    calls.push(route);
+    if (!route.endsWith('/submit')) return { protocol: 1, ...scope, enrolled: true, enrollment_id: 'instance' };
+    started.resolve();
+    await release.promise;
+    return { protocol: 1, ...scope, id: body.id, disposition: 'accepted', turn_state: 'active', turn_id: 'one' };
+  };
+  try {
+    await send(a, 'lead-b');
+    await Promise.race([started.promise, Promise.all([...hub.deliveryJobs || []])]);
+    assert.ok(calls.some(route => route.endsWith('/submit')), JSON.stringify(calls));
+    await Promise.all([a, b].map(({ id }) => hub.withThread(id, () => hub.state.thread(id))));
+    assert.equal((await hub.state.thread(a.id))._peer_outbox, undefined);
+    assert.equal((await hub.state.thread(b.id)).sessions[0].queue.length, 1);
+  } finally {
+    release.resolve();
+    await Promise.all([...hub.deliveryJobs || []]);
+  }
+  assert.equal((await hub.state.thread(b.id)).sessions[0].queue.length, 0);
+});

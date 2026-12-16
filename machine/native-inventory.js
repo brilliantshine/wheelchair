@@ -112,12 +112,14 @@ function audit(sessions, stops) {
 function hubWork(stateDir) {
   const input = require('../viewer/app/lead-input');
   const dir = path.join(stateDir, 'threads');
-  const result = { legacyLive: 0, gatedLeads: 0, receiptHolds: 0, deferred: 0, archivedDeferred: 0 };
+  const result = { legacyLive: 0, gatedLeads: 0, receiptHolds: 0, pendingPeerMessages: 0, deferred: 0, archivedDeferred: 0 };
   for (const file of fs.readdirSync(dir)) {
     if (!file.endsWith('.json')) continue;
     const thread = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
-    if (!Array.isArray(thread?.sessions) || !Array.isArray(thread._deferred_completions ?? []))
+    if (!Array.isArray(thread?.sessions) || !Array.isArray(thread._deferred_completions ?? [])
+        || !Array.isArray(thread._peer_outbox ?? []))
       throw Error('Invalid hub thread inventory');
+    result.pendingPeerMessages += thread._peer_outbox?.length || 0;
     const deferred = thread._deferred_completions?.length || 0;
     // Archived histories are retained for readers. Hub startup deliberately
     // skips them. Still report any live legacy owner regardless of archive.
@@ -198,7 +200,7 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
     legacyReceipts, spool, custody, deliveryBlocked, localDrainBlocked,
     ...(evidence ? { stopEvidence: audit(sessions, stops) } : {}),
     ...(fleet ? { machines, hub, inventoryBlocked: localDrainBlocked || deliveryBlocked
-      || hub.legacyLive > 0 || hub.gatedLeads > 0 || hub.receiptHolds > 0 || hub.deferred > 0
+      || hub.legacyLive > 0 || hub.gatedLeads > 0 || hub.receiptHolds > 0 || hub.pendingPeerMessages > 0 || hub.deferred > 0
       || machines.localMatches !== 1 || machines.unverified !== 0 } : {}) };
 }
 

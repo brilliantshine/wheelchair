@@ -14,6 +14,8 @@ const delegation = process.env.WHEELCHAIR_SMOKE_DELEGATE === '1';
 const multi = process.argv[4] === '--multi-restart';
 const special = ['--assistant', '--project-lead'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
 const messaging = process.argv[4] === '--message';
+const livePeer = process.env.WHEELCHAIR_SMOKE_LIVE_PEER === '1';
+if (livePeer) assert.ok(messaging);
 const documents = process.argv[4] === '--documents';
 const reader = ['--reviewer', '--researcher', '--mapper', '--designer'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
 const author = ['mapper', 'designer'].includes(reader);
@@ -250,7 +252,7 @@ async function smoke() {
     : documents
     ? '[wc:role] Synthetic document fixture. Reply READY only. On the next turn read the file using wheelchair_read_document and use the returned base to call wheelchair_document exactly once. No commands or other tools.'
     : messaging
-    ? '[wc:role] This is an isolated synthetic messaging test. Reply READY. When asked, use wheelchair_message exactly once. No files, commands or other tools.'
+    ? '[wc:role] This is an isolated synthetic messaging test. Reply READY. When asked, use wheelchair_message exactly once. No files, commands or other tools. If a peer replies, end your turn with ACK and no tools.'
     : '[wc:role] You are a synthetic queue fixture. No commands, tools or files after confirming the handoff. ' +
     ' '.repeat(18000) + 'Answer the first turn with READY. For subsequent turns return only the marker requested by the user.';
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
@@ -263,7 +265,16 @@ async function smoke() {
       researcher.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
       researcher.native.roleInput = connector.native.roleInput;
     }
-    if (special || messaging || drafting) {
+    if (livePeer) {
+      Object.assign(instance.options, { nativeRequired: true, nativeMessagingProvider: cli });
+      process.env.CODEX_HOME = codexHome;
+      const peer = require('../../connectors').machine('codex');
+      peer.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
+      peer.native.roleInput = () => '[wc:role] Synthetic local peer. On initialization reply READY. On receiving Check fixture? call wheelchair_message once with to equal to the exact wc- sender from [wc:from ...], asks false and text exactly ' + marker + '. No other tools. End your turn.';
+      const env = instance.launchEnv.bind(instance);
+      instance.launchEnv = (session, ...args) => session.cli === 'codex'
+        ? [...env(session, ...args), ['CODEX_HOME', codexHome]] : env(session, ...args);
+    } else if (special || messaging || drafting) {
       if (special) Object.assign(instance.options, { nativePilotSpecial: true, nativePilotProviders: [cli], nativePilotChildren: true });
       else if (drafting) Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
       else instance.options.nativeMessagingProvider = cli;
@@ -296,9 +307,10 @@ async function smoke() {
     }
     // Pi also loads the role file as a system prompt. Keep both inputs
     // synthetic so the normal lead workflow doesn't conflict with this probe.
-    if (disposition || multi || special || (documents && cli === 'pi')) {
+    if (livePeer || disposition || multi || special || (documents && cli === 'pi')) {
       const launch = instance.startNamed.bind(instance);
       instance.startNamed = (input, ...args) => {
+        if (livePeer && input.cli === 'codex') input.role_prompt = require('../../connectors').machine('codex').native.roleInput();
         if (input.cli === cli || (delegation && input.project_lead_helper)) input.role_prompt = connector.native.roleInput(input);
         return launch(input, ...args);
       };
@@ -491,7 +503,7 @@ async function smoke() {
           assert.ok(answer.status >= 200 && answer.status < 300);
           approvals.add(review.key);
         }
-        return ended().length === 2 && (await chat()).thread.sessions[0].turn_ended;
+        return ended().length === (livePeer ? 3 : 2) && (await chat()).thread.sessions[0].turn_ended;
       });
       assert.equal(evidence().filter(e => e.type === 'tool_confirmed').length, 1);
       if (documents) {
@@ -511,15 +523,30 @@ async function smoke() {
         console.log(cli, 'one confirmed document commit and archive');
         return;
       }
-      await until(() => fs.readFile(checkpoint, 'utf8').catch(() => ''));
+      if (livePeer) {
+        const read = async id => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', id + '.json'), 'utf8'));
+        await until(async () => {
+          const state = await read(peer.id);
+          return state.sessions[0].turn_ended && !state._peer_outbox?.length;
+        }, 30000);
+        const reply = await read(peer.id);
+        const sender = await read(made.body.id);
+        assert.equal(reply.cards.filter(c => c.kind === 'message' && c.text === marker && c.to === lead.name).length, 1);
+        for (const [thread, text] of [[sender, marker], [reply, args.text]]) {
+          assert.equal(thread.peer_log.filter(entry => entry.direction === 'received' && entry.text === text).length, 1);
+          assert.equal(thread._peer_outbox, undefined);
+        }
+        assert.deepEqual(ended().map(e => e.status), ['completed', 'completed', 'completed']);
+      } else await until(() => fs.readFile(checkpoint, 'utf8').catch(() => ''));
       assert.equal((await chat()).thread.cards.filter(c => c.text === args.text).length, 1);
       for (const url of [route, '/threads/' + peer.id]) await until(async () => {
         const res = await request(url + '/archive', {});
-        assert.equal(res.status, 200);
+        if (res.status === 409 && res.body.detail?.includes('still settling')) return false;
+        assert.equal(res.status, 200, res.body.detail || 'archive refused');
         return !res.body.pending;
       });
-      assert.equal(await fs.readFile(checkpoint, 'utf8'), 'question\n');
-      console.log(cli, 'one confirmed question received by scripted peer, both threads archived');
+      if (!livePeer) assert.equal(await fs.readFile(checkpoint, 'utf8'), 'question\n');
+      console.log(cli, livePeer ? 'question and Codex reply delivered once, both threads archived' : 'one confirmed question received by scripted peer, both threads archived');
       return;
     }
     assert.ok(evidence().some(e => e.type === 'handoff_confirmed'), 'Role was not confirmed');

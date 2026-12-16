@@ -8,7 +8,7 @@ const { DEFAULT_STATE, State, appError } = require('./state.js');
 const { ThreadWork } = require('./thread-work.js');
 const { validate } = require('./card.js');
 const { special } = require('./assistant.js');
-const { activeLead, currentLiveLead } = require('./lead-recipient.js');
+const { currentLiveLead } = require('./lead-recipient.js');
 const { MachineClient } = require('./machine-client.js');
 const cards = require('./cards.js');
 const chat = require('./chat.js');
@@ -547,20 +547,7 @@ class Hub {
     }
     if (result.kind === 'done' && !result[cards.REPLAY]) await require('./packages.js').memberEvent(this, payload.thread_id, 'done');
     if (!result.targetThread) return head && result.kind === 'done' && !result[cards.REPLAY] ? { id: result.id, kind: 'done', head: result.head } : result;
-    const delivery = await this.withThread(result.targetThread, async () => {
-      const chosen = await this.updateThread(result.targetThread, (thread) => {
-        const peers = require('./peers.js');
-        if (!peers.reachable(this, thread)) return null;
-        const lead = activeLead(thread) || [...(thread.sessions || [])].reverse().find(s => s.role === 'lead' && !s.succession_candidate && !s.succession_failed);
-        if (!lead) return null;
-        lead.queue ||= [];
-        lead.queue.push({ text: `[wc:from ${result.card.session}] [thread ${payload.thread_id}: ${result.senderTitle}] ${result.card.asks === true ? `[question ${result.card.id}] ` : ''}${result.card.text}`, source: 'session', at: new Date().toISOString(), peer: { thread: payload.thread_id, title: result.senderTitle, session: result.card.session, ...(result.card.asks === true ? { question: result.card.id } : {}) } });
-        thread.queues ||= {}; thread.queues[lead.name] = lead.queue;
-        return { name: lead.name, held: !lead.live };
-      });
-      if (chosen && !chosen.held) await this.deliver(await this.thread(result.targetThread), chosen.name);
-      return chosen;
-    });
+    const delivery = await require('./peer-log.js').forward(this, payload.thread_id, result.targetThread, result.card.id);
     return delivery?.held ? { ...result.card, held: true } : result.card;
   }
   createThread(input) { return threads.createThread(this, input); }

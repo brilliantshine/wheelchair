@@ -35,7 +35,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/succession-policy.js` | Pure succession policy: usage trigger, receipt capability, approval hold and successor choice. |
 | `app/history.js` | Ordered readable thread history (user messages, lead replies, card decisions) with an opaque cursor, served by `wc.js session history`. |
 | `app/private-secrets.js` | Durable private request admission, broker reconciliation, run-local status notices and the archive/handoff gate. |
-| `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
+| `app/peer-log.js` | Peer message limits, durable cross-thread forwarding, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
 | `app/delivery-checks.js` | Hub idle verdicts, stuck-screen cards and prompt holds. |
 | `app/delivery-status.js`, `app/retry-delivery.js` | Private delivery evidence, queue status projection and the authenticated retry handler. |

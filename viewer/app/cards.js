@@ -299,6 +299,16 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     thread.delivered_ids ||= [];
     const comparisonWorker = session.role === 'worker' && session.comparison_build?.mode === 'comparison' && payload.kind === 'result' && payload.outcome === 'done';
     if (!comparisonWorker && payload.delivery_id && (thread.delivered_ids.includes(payload.delivery_id) || thread.cards.some((card) => card.id === payload.delivery_id))) {
+      const failed = thread.cards.find(card => card.id === payload.delivery_id && card.kind === 'message' && card.delivery_error);
+      if (failed) throw appError(422, failed.delivery_error);
+      const pending = thread._peer_outbox?.find(item => item.id === payload.delivery_id);
+      if (pending) {
+        const card = thread.cards.find(item => item.id === pending.id);
+        if (card?.kind === 'message' && card.session === session.name && payload.kind === 'message'
+            && card.to === payload.to && card.text === payload.text && !!card.asks === !!payload.asks)
+          return { card, targetThread: pending.target };
+        throw appError(409, 'conflicting cross-thread delivery');
+      }
       const repeat = (thread.follow_through || []).find(record => record.workflow?.repeat_link?.delivery_id === payload.delivery_id)?.workflow.repeat_link;
       if (repeat) return { replay: { ok: true, id: repeat.card } };
       const original = thread.cards.find(card => card.id === payload.delivery_id && card.kind === 'stub' && card.thread_id && !card.adds_to);
@@ -763,6 +773,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: childReservation?.card_id || comparisonReservation?.entry.id || payload.delivery_id });
     if (planRevision) card._plan_revision = planRevision;
+    if (crossThread) require('./peer-log.js').reserve(thread, card, crossThread);
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
       const snapshot = completions.canonical(thread);

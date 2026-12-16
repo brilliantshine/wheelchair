@@ -16,6 +16,7 @@ const PRIVATE_THREAD_FIELDS = new Set([
   '_archive_input_hold',
   '_gated_restart',
   '_receipt_transcript_records',
+  '_peer_outbox', '_peer_sequence', '_peer_received',
 ]);
 const PRIVATE_SESSION_FIELDS = new Set([
   '_lead_input_enrollment',
@@ -197,6 +198,7 @@ function hasUnresolvedInputForSwitch(thread, session) {
 // Guard helper for Archive (wired by T6).
 function archiveBlockReason(thread) {
   if (!thread) return null;
+  if (thread._peer_outbox?.length) return 'A cross-thread message is still settling. Wait for delivery to settle.';
   if (thread._archive_input_hold) {
     return 'An archive cleanup is already in progress. Wait for it to finish before archiving again.';
   }
@@ -249,6 +251,7 @@ async function clearArchiveInputHold(hub, thread, holdId = null) {
 // Guard helper for Handoff (wired by T6).
 function handoffBlockReason(thread) {
   if (!thread) return null;
+  if (thread._peer_outbox?.length) return 'A cross-thread message is still settling. Wait for delivery to settle.';
   if (thread._archive_input_hold) return 'The lead is busy';
   for (const s of thread.sessions || []) {
     if (s.role !== 'lead') continue;

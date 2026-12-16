@@ -4717,7 +4717,7 @@ function needsQueueRetry(thread) {
   if (!thread || !Array.isArray(thread.sessions)) return false;
   if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
-  if (thread._queued_start) return true;
+  if (thread._queued_start || thread._peer_outbox?.length) return true;
   if (require('./report-lookup.js').needsWork(thread)) return true;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
@@ -5374,6 +5374,7 @@ async function retryQueues(hub) {
       try {
         const snapshot = await readSnapshotForWork(hub, id);
         if (snapshot) await Promise.all([
+          require('./peer-log.js').retry(hub, snapshot),
           require('./report-lookup.js').retry(hub, id, snapshot, settleMatchedReport),
           retryVerifierRegistrations(hub, id, snapshot),
           closeComparisonAttempts(hub, id, snapshot),
