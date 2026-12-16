@@ -172,7 +172,7 @@ function serve({ handle, config }) {
     try {
       journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });
       server.listen(handle.socket);
-      adapter.start(send);
+      adapter.start(send, event => runtime.observe(event));
     } catch { fail(); }
   });
 }

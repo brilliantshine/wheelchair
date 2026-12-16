@@ -337,6 +337,8 @@ function claudeTurnEndedInRows(rows, { includeStopSummary = false } = {}) {
   return ended;
 }
 module.exports = {
+  native: require('./native'),
+  nativeIdentity: conversation => ({ cli_session_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   tmpEnv(dir) { return dir ? { CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') } : {}; },
   stylePreviewArgv: model => ['-p', '--model', model, '--permission-mode', 'dontAsk'],

@@ -475,6 +475,8 @@ const poller = {
   }
 };
 module.exports = {
+  native: require('./native'),
+  nativeIdentity: conversation => ({ kimi_session_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   internalAgentSource,
   shellToolsOnly() { return true; },

@@ -2373,7 +2373,7 @@ class MachineService {
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
     if (recovery) await this.verifierReplacement().prepare(recovery);
     if (this.options.nativePilotProject && input.project_dir === this.options.nativePilotProject
-        && input.role === 'lead' && adapter.native && !input.project_lead && !input.assistant
+        && input.role === 'lead' && session.cli === 'codex' && adapter.native && !input.project_lead && !input.assistant
         && !input.multi_repo && !input.worktree && !input.idle_start && !guarded && !restartAttempt) {
       return await require('./lib/native/lead').start(this, session, input, adapter, promptPath);
     }

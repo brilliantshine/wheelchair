@@ -1,0 +1,72 @@
+'use strict';
+
+// Up to three synthetic paid inputs per selected provider. No project files,
+// shell commands, login operations or Wheelchair session tokens.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const { MachineService } = require('../../machine/service');
+const versions = { codex: '0.178.0', pi: '1.10.0', claude: '2.1.348', kimi: '2.10.1', agy: '1.5.31' };
+const hash = text => crypto.createHash('sha256').update(text).digest('hex');
+async function exercise(cli) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-provider-'));
+  const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'PATH', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
+  if (cli === 'kimi') env.PATH = path.join(env.HOME, '.kimi-code/bin') + path.delimiter + env.PATH;
+  if (cli === 'claude') env.CLAUDE_CONFIG_DIR = path.join(env.HOME, '.wheelchair/accounts/personal');
+  const owners = new MachineService({ stateDir: path.join(cwd, 'state') }).nativeOwners;
+  const marker = crypto.randomBytes(6).toString('hex');
+  let conversation;
+  const prompt = 'Respond with only the marker ' + marker + '. Do not use any tools.';
+  for (const generation of [1, 2]) {
+    const config = { version: 1, instance: crypto.randomUUID(), thread: 'example', generation,
+      name: 'wc-' + cli + '-' + generation, cwd, env, cli, versionString: versions[cli], sandbox: 'read-only',
+      conversation, ...({
+        pi: { provider: 'openrouter', model: 'qwen/qwen3.5-9b', sessionDir: cwd },
+        agy: { model: 'gemini-4-neon-low' }, codex: { model: 'gpt-6.1-sol' },
+      }[cli] || {}) };
+    try {
+      const state = await owners.start(config);
+      if (generation === 2) assert.equal(state.conversation, conversation);
+      conversation = state.conversation;
+      console.log(cli, config.versionString, generation, 'ready');
+      for (const id of generation === 1 ? ['first', 'repeat'] : ['recall']) {
+        const start = Date.now();
+        const input = { op: 'submit', id, text: id === 'recall' ? 'Reply with only the original marker. No tools.' : prompt };
+        await owners.command(config, input);
+        await owners.command(config, input);
+        const events = [];
+        while (!events.some(e => e.type === 'settled')) {
+          await owners.relay(config, row => events.push(row));
+          if (events.some(e => ['stopped', 'fault'].includes(e.type)) || Date.now() - start > 60000) throw Error('provider unavailable');
+          await delay(50);
+        }
+        const accepted = events.filter(e => e.type === 'receipt' && e.submit === id && e.outcome === 'accepted');
+        assert.equal(accepted.length, 1);
+        assert.equal(events.find(e => e.type === 'settled').turn, accepted[0].turn);
+        assert.equal(events.find(e => e.type === 'settled').status, 'completed');
+        assert.ok(events.some(e => e.type === 'message' && e.digest === hash(marker)), 'marker mismatch');
+        console.log(cli, id, 'accepted', Date.parse(accepted[0].at) - start, 'settled', Date.now() - start);
+      }
+    } finally {
+      if (owners.reserved(config.name)) {
+        const deadline = Date.now() + 6000;
+        while (!await owners.stop(config)) {
+          if (Date.now() > deadline) throw Error('exit unconfirmed');
+          await delay(100);
+        }
+      }
+    }
+  }
+  fs.rmSync(cwd, { recursive: true, force: true });
+}
+const selected = process.argv.slice(3);
+assert.ok(process.argv[2] === '--live' && selected.length && selected.every(cli => Object.hasOwn(versions, cli)));
+(async () => {
+  for (const cli of new Set(selected)) await exercise(cli).catch(error => {
+    process.exitCode = 1;
+    console.error(cli, error.message);
+  });
+})();

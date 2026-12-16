@@ -277,6 +277,8 @@ function compactRows(session, baseline) {
   } catch { return { readable: false, rows: [] }; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 module.exports = {
+  native: require('./native'),
+  nativeIdentity: conversation => ({ agy_conversation_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   splitQuotas: { defaultPool: manifest.provider, pools: manifest.usage.pools },
   poolForModel,

@@ -5,9 +5,9 @@
     "tests": ["viewer/test/app-native-pilot.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-send-now.spec.js"]
   },
   {
-    "glob": "{machine/lib/native/**,machine/service.js,machine/lib/archive-confirmed.js,connectors/codex/native.js,connectors/codex/machine.js,connectors/contract.js}",
+    "glob": "{machine/lib/native/**,machine/service.js,machine/lib/archive-confirmed.js,connectors/*/native.js,connectors/native-*.js,connectors/codex/machine.js,connectors/contract.js}",
     "additive": true,
-    "tests": ["machine/test/native-runner.test.js"]
+    "tests": ["machine/test/native-runner.test.js", "machine/test/native-providers.test.js"]
   },
   {
     "glob": "viewer/{pages/message-send.js,app/sessions.js,app/project-lead.js,app/routes.js}",

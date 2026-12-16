@@ -50,6 +50,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     fs.appendFileSync('calls', method + '\\n');
     if (process.env.MODE === 'crash') process.exit(3);
     if (process.env.MODE === 'lost') return;
+    if (process.env.MODE === 'load') turn.id = 'turn-' + id;
     notify('turn/started');
     if (process.env.MODE === 'early') notify('turn/completed', 'completed');
     reply({ turn });
@@ -357,10 +358,11 @@ test('App Server reviews are single-use, bound to one turn and never persist com
   } finally { journal.close(); }
 });
 
-test('ten concurrent native sessions keep making progress while one CLI never answers', { timeout: 30000 }, async t => {
+const soak = process.env.WHEELCHAIR_NATIVE_SOAK === '1';
+test('ten concurrent native sessions keep making progress while one CLI never answers', { timeout: soak ? 2500000 : 30000 }, async t => {
   const { monitorEventLoopDelay } = require('node:perf_hooks');
   const configs = Array.from({ length: 10 }, (_, index) => {
-    const { config } = prepare(index === 0 ? 'lost' : 'normal');
+    const { config } = prepare(index === 0 ? 'lost' : 'load');
     const thread = 'load-' + index;
     return { ...config, name: 'wc-' + thread + '-lead', instance: 'instance-' + index, thread, account: 'fixture' };
   });
@@ -401,6 +403,36 @@ test('ten concurrent native sessions keep making progress while one CLI never an
     assert.doesNotMatch(JSON.stringify(events), /largelarge/);
     assert.equal(fs.readFileSync(path.join(config.cwd, 'calls'), 'utf8'), 'turn/start\nturn/steer\n');
   }));
+  if (soak) {
+    const runners = configs.map(c => JSON.parse(fs.readFileSync(path.join(owners.owner(c).directory, 'events.jsonl'), 'utf8').split('\n')[0]).runner);
+    function sample(minute) {
+      const rss = runners.map(pid => Number(fs.readFileSync('/proc/' + pid + '/status', 'utf8').match(/VmRSS:\s+(\d+)/)[1]));
+      const bytes = configs.reduce((sum, c) => sum + fs.statSync(path.join(owners.owner(c).directory, 'events.jsonl')).size, 0);
+      console.log(JSON.stringify({ minute, runnerKiB: rss, machineKiB: process.memoryUsage.rss() / 1024,
+        journalBytes: bytes, maxDelayMs: loop.max / 1e6 }));
+      loop.reset();
+      return bytes;
+    }
+    const start = Date.now();
+    let last = sample(0);
+    for (let minute = 1; minute <= 40; minute++) {
+      for (let tick = 0; tick < 12; tick++) {
+        if (minute <= 30) await Promise.all(healthy.map(async (c, i) => {
+          const id = minute + '-' + tick;
+          const result = await input(c, i || tick ? 'short' : 'x'.repeat(200000), id);
+          assert.equal(result.disposition, 'accepted');
+          if ((tick + i) % 2) assert.equal((await input(c, 'update', 'update-' + id, result.turn_id)).disposition, 'accepted');
+          await owners.command(c, { op: 'interrupt', id: 'stop-' + id, turn: result.turn_id });
+          await until(async () => (await owners.inspect(c)).work === 'settled');
+        }));
+        await Promise.all(configs.map(c => owners.relay(c, () => {})));
+        await delay(Math.max(0, start + ((minute - 1) * 12 + tick + 1) * 5000 - Date.now()));
+      }
+      const bytes = sample(minute);
+      if (minute > 30) assert.equal(bytes, last);
+      last = bytes;
+    }
+  }
   loop.disable();
   const summary = values => {
     values.sort((a, b) => a - b);

@@ -86,6 +86,8 @@ function readPiUserRows(file, startOffset) {
   return { readable, rows: rows.map(item => item.row) };
 }
 module.exports = {
+  native: require('./native'),
+  nativeIdentity: conversation => ({ cli_session_id: conversation }),
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
   checkVersion: (service, executable) => module.exports.checkPiVersion.call(service, executable),

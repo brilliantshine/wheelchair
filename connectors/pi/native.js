@@ -1,0 +1,47 @@
+'use strict';
+
+module.exports = function native(config) {
+  const run = require('../native-stream')(config, '1.10.0');
+  if (!config.provider || !config.model || !config.sessionDir) throw Error('missing Pi profile');
+  const pending = new Map();
+  let failed = false;
+  return {
+    versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
+    argv: ['pi', '--mode', 'rpc', '--provider', config.provider, '--model', config.model,
+      '--thinking', 'off', '--no-tools', '--no-extensions', '--no-skills', '--session-dir', config.sessionDir,
+      '--session-id', run.conversation],
+    start(send) { send({ type: 'get_state', id: 'init' }); },
+    encode({ op, id, text, turn }) {
+      const key = 'wc-' + id;
+      pending.set(key, { id, op, turn });
+      return op === 'interrupt' ? { type: 'abort', id: key } :
+        { type: 'prompt', id: key, message: text, ...(op === 'steer' ? { streamingBehavior: 'steer' } : {}) };
+    },
+    receive(event, send, emit) {
+      const { type, id, data, message } = event;
+      if (type === 'response') {
+        if (id === 'init') {
+          if (!event.success || data.sessionId !== run.conversation || data.model?.provider !== config.provider
+              || data.model.id !== config.model || data.isStreaming) throw Error('unexpected Pi session');
+          return run.ready(emit);
+        }
+        const task = pending.get(id);
+        if (!task) return;
+        pending.delete(id);
+        if (!event.success) throw Error('Pi operation unconfirmed');
+        if (task.op === 'interrupt') return run.receipt(emit, task.id, 'accepted', task.turn);
+        if (!['started', 'queued', 'handled'].includes(data?.disposition)) throw Error('unknown Pi disposition');
+        if (task.turn && task.turn !== run.turn) throw Error('late Pi response');
+        run.begin(emit);
+        run.receipt(emit, task.id);
+        if (data.disposition === 'handled' && task.op === 'submit') run.end(emit, 'completed');
+      } else if (type === 'message_end' && message.role === 'assistant') {
+        failed ||= message.stopReason === 'error';
+        run.message(emit, message.content.filter(c => c.type === 'text').map(c => c.text).join(''));
+      } else if (type === 'agent_settled') {
+        run.end(emit, event.aborted ? 'interrupted' : failed ? 'failed' : 'completed');
+        failed = false;
+      }
+    },
+  };
+};

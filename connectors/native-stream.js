@@ -1,0 +1,33 @@
+'use strict';
+
+const { randomUUID, createHash } = require('node:crypto');
+
+// One logical run may contain multiple user inputs. Never use their text as
+// correlation evidence. Only the connector can recognize a terminal result.
+module.exports = function stream(config, versionString) {
+  if (config.versionString !== versionString || !config.cwd || config.sandbox !== 'read-only'
+      || config.agentTools || config.reviewCommands || config.effort) throw Error('unsupported native configuration');
+  let turn = null;
+  const conversation = config.conversation || randomUUID();
+  return {
+    versionString, conversation,
+    get turn() { return turn; },
+    ready(emit) { emit({ type: 'ready', conversation }); },
+    begin(emit) {
+      if (turn) return;
+      turn = randomUUID();
+      emit({ type: 'started', turn });
+    },
+    receipt(emit, submit, outcome = 'accepted', target = turn) {
+      emit({ type: 'receipt', submit, turn: target, outcome });
+    },
+    message(emit, text) {
+      if (turn && text) emit({ type: 'message', turn, item: randomUUID(),
+        digest: createHash('sha256').update(text.trim()).digest('hex') });
+    },
+    end(emit, status) {
+      if (turn) emit({ type: 'settled', turn, status });
+      turn = null;
+    },
+  };
+};

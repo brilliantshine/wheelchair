@@ -1,0 +1,87 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const connectors = require('../../connectors');
+
+function fixture(cli, versionString) {
+  const config = { cli, versionString, sandbox: 'read-only', cwd: '/fixture',
+    ...(cli === 'pi' && { model: 'model', provider: 'provider', sessionDir: '/fixture' }) };
+  const factory = connectors.machine(cli).native;
+  assert.throws(() => factory({ ...config, versionString: 'unknown' }));
+  assert.throws(() => factory({ ...config, agentTools: 'lead' }));
+  const adapter = factory(config);
+  const events = [], packets = [];
+  const send = packet => packets.push(packet);
+  const receive = frame => adapter.receive(frame, send, event => events.push(event));
+  adapter.start(send);
+  return { adapter, events, packets, receive };
+}
+
+for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
+  test(cli + ' matches ACP terminal evidence and declines unsupported requests', () => {
+    const { adapter, events, packets, receive } = fixture(cli, version);
+    receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    assert.equal(events.shift().conversation, 'sid');
+    assert.ok(!adapter.capabilities.includes('steer'));
+    const input = () => adapter.encode({ op: 'submit', id: 'one', text: 'body' });
+    if (cli === 'kimi') {
+      receive({ id: input().id, error: { data: { code: 'turn.agent_busy' } } });
+      assert.equal(events.shift().outcome, 'refused');
+    }
+    const packet = input();
+    assert.throws(input, /busy/);
+    receive({ id: 12, method: 'session/request_permission', params: { sessionId: 'sid' } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    const update = sessionId => receive({ method: 'session/update', params: { sessionId,
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } } } });
+    update('foreign');
+    receive({ id: packet.id + 1, result: { stopReason: 'end_turn' } });
+    assert.equal(events.length, 0);
+    update('sid');
+    assert.equal(events.at(-1).submit, 'one');
+    assert.equal(adapter.encode({ op: 'interrupt', id: 'cancel' }).method, 'session/cancel');
+    assert.equal(events.length, 2);
+    receive({ id: packet.id, result: { stopReason: 'cancelled' } });
+    receive({ id: packet.id, result: { stopReason: 'end_turn' } });
+    assert.equal(events.at(-1).status, 'interrupted');
+    assert.equal(events.filter(e => e.type === 'settled').length, 1);
+    assert.doesNotMatch(JSON.stringify(events), /answer/);
+  });
+}
+
+test('Pi preserves streaming corrections and distinguishes handled input from a running turn', () => {
+  const { adapter, events, receive } = fixture('pi', '1.10.0');
+  receive({ type: 'response', id: 'init', success: true, data: { sessionId: adapter.argv.at(-1),
+    model: { id: 'model', provider: 'provider' } } });
+  function prompt(id, disposition, turn) {
+    const packet = adapter.encode({ op: turn ? 'steer' : 'submit', text: 'input', id, turn });
+    if (turn) assert.equal(packet.streamingBehavior, 'steer');
+    receive({ type: 'response', id: packet.id, success: true, data: { disposition } });
+    return events.at(-1).turn;
+  }
+  const turn = prompt('first', 'started');
+  assert.equal(prompt('second', 'queued', turn), turn);
+  assert.equal(events.at(-1).type, 'receipt');
+  receive({ type: 'agent_settled', aborted: true });
+  assert.equal(events.at(-1).status, 'interrupted');
+  prompt('third', 'handled');
+  assert.equal(events.at(-1).type, 'settled');
+});
+
+test('Claude requires matching UUIDs and handles two echoes before one result', () => {
+  const { adapter, events, receive } = fixture('claude', '2.1.348');
+  receive({ type: 'control_response', response: { request_id: 'init', subtype: 'success' } });
+  const session_id = events.shift().conversation;
+  const first = adapter.encode({ op: 'submit', id: 'first', text: 'repeat' });
+  receive({ ...first, uuid: 'foreign' });
+  assert.equal(events.length, 0);
+  receive(first);
+  const second = adapter.encode({ op: 'steer', id: 'second', text: 'repeat', turn: events[0].turn });
+  receive(second);
+  receive(second);
+  receive({ type: 'result', session_id, subtype: 'success', result: 'secret' });
+  assert.deepEqual(events.map(e => e.type), ['started', 'receipt', 'receipt', 'message', 'settled']);
+  assert.doesNotMatch(JSON.stringify(events), /secret/);
+});
