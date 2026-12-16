@@ -139,3 +139,18 @@ test('confirmed archive skips absent slices and still stops live or unverified o
     assert.deepEqual(calls, listing.ok && !listing.stdout ? ['list-units'] : ['list-units', 'kill', 'stop']);
   }
 });
+
+test('child readiness is durable before returning even when the hub cannot take the thread lock', { timeout: 5000 }, async () => {
+  const service = new MachineService({ stateDir: await makeTemp('ready-') });
+  let release, started;
+  const held = new Promise(resolve => { release = resolve; });
+  const draining = new Promise(resolve => { started = resolve; });
+  service.drainSpool = async kind => { started(kind); await held; };
+  const event = { type: 'ready', session: 'wc-t-worker', thread_id: 't' };
+  try {
+    const saved = await service.emitEvent(event, { defer: true });
+    const pending = JSON.parse(await fs.readFile(saved.file, 'utf8'));
+    assert.deepEqual(pending, { ...event, delivery_id: saved.payload.delivery_id });
+    assert.equal(await draining, 'events');
+  } finally { release(); }
+});

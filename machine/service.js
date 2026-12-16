@@ -2450,7 +2450,7 @@ class MachineService {
     try {
       await fsp.appendFile(path.join(this.stateDir, 'session-ledger.jsonl'), `${json({ at: new Date().toISOString(), name, role: input.role, provider: connectors.manifest(input.cli).provider, model: input.model || null, account_dir: dir, cli_session_id: session.cli_session_id, thread_id: input.thread_id })}\n`);
     } catch (error) { console.error('session ledger append failed:', error.message); }
-    await this.checkReady(session);
+    await this.checkReady(session, { deferReady: Boolean(session.started_by) });
     const fencedAtPublish = this.archiveFenced(input.thread_id);
     if (fencedAtPublish || this.isRetiredStart(name, input.thread_id, guard)) {
       this.tmux(['kill-session', '-t', `=${name}`]);
@@ -3007,9 +3007,12 @@ class MachineService {
     return adapters[session.cli]?.readyText(session, pane) || false;
   }
 
-  async emitEvent(event) {
-    const spool = await this.spool('events', event);
-    await this.drainSpool('events');
+  async emitEvent(event, { defer = false } = {}) {
+    const spool = await this.spool('events', event, { durable: defer });
+    // The hub can still hold the thread lock while waiting for a child launch.
+    // Commit readiness locally before replying, then let the spool deliver it.
+    if (defer) setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
+    else await this.drainSpool('events');
     return spool;
   }
   async fatalKimi(session, reason) {
@@ -3205,7 +3208,7 @@ class MachineService {
     try { await reading; } finally { if (this.stepReads.get(session.name) === reading) this.stepReads.delete(session.name); }
     if (!spoolOnly) await this.drainSpool('events');
   }
-  async checkReady(session) {
+  async checkReady(session, { deferReady = false } = {}) {
     if (!this.hasManagedLaunch(session)) return false;
     this.readyChecks ||= new Set();
     if (this.readyChecks.has(session.name)) return false;
@@ -3294,7 +3297,7 @@ class MachineService {
           ...(session.hook_transport ? { hook_transport: session.hook_transport } : {}),
           ...(session.relaunched_at ? { project_tools: session.project_tools, created_at: session.created_at } : {}),
           ...(switchId ? { switch_id: switchId, model: session.model ?? null, effort: session.effort ?? null } : {}),
-        });
+        }, { defer: deferReady && !switchId });
         return true;
       }
     }
