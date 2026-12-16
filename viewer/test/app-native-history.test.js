@@ -100,7 +100,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     await until(async () => (await cards()).length);
     await until(async () => (await current()).turn_ended);
     assert.equal((await cards()).length, 1);
-    const saved = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+    // The card may be visible before the tool response reaches the runner.
+    // Wait for this turn's settlement, since chat can still show the previous one.
+    const saved = await until(() => {
+      const state = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+      return state.events.filter(e => e.type === 'settled').length >= 3 && state;
+    });
     assert.equal(saved.events.filter(e => e.type === 'tool_confirmed').length, 1);
   }
   if (full) {
