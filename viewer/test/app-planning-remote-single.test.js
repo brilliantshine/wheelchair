@@ -301,11 +301,18 @@ for (const [native, multi, stream, isolated] of variants) test('a direct approva
   await assert.rejects(readReport({ page: 1 }), /invalid worker report page/);
   await assert.rejects(readReport({ name: session.name }), /worker checkout unavailable/);
   assert.deepEqual((await readReport({})).revision, approvedHead);
+  if (multi) {
+    const partial = await integrate({ repo: 'other', commit: approvedHead.other });
+    assert.equal(partial.repo, 'other');
+    assert.deepEqual(partial.remaining, { main: approvedHead.main });
+  }
   await publish('merge-now', 'ready');
   const merged = await receiptFromTool('worker_merge');
   assert.equal(merged.commit, merge.commit);
   assert.deepEqual(revision(session), approvedHead);
   if (multi) {
+    assert.equal(merged.repo, 'main');
+    assert.deepEqual(merged.remaining, {});
     assert.notDeepEqual(revision(child), approvedHead);
     await assert.rejects(service.git(session, { operation: 'cleanup-worker', name: child.name }), /not fully merged/);
   } else {

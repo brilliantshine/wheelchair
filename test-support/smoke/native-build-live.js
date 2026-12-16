@@ -5,11 +5,14 @@
 // WHEELCHAIR_SMOKE_SANDBOX=/usr/bin/bwrap selects a verifier instead.
 // Add WHEELCHAIR_SMOKE_WORKER=1 to test a code change by that provider.
 // WHEELCHAIR_SMOKE_ALL_ROLES=1 uses the selected provider in all four roles.
+// WHEELCHAIR_SMOKE_MULTI=1 with all roles edits one file in each of two repositories.
 // Use a synthetic brief for each role and no production hub data.
 const mixed = ['--pi', '--kimi', '--agy'].includes(process.argv[3]);
 const sandbox = process.env.WHEELCHAIR_SMOKE_SANDBOX;
 if (sandbox && !mixed) throw Error('Choose a stream or ACP verifier');
 const allRoles = process.env.WHEELCHAIR_SMOKE_ALL_ROLES === '1';
+const multi = process.env.WHEELCHAIR_SMOKE_MULTI === '1';
+if (multi && !allRoles) throw Error('A grouped build requires all roles');
 const workerTest = allRoles || process.env.WHEELCHAIR_SMOKE_WORKER === '1';
 if (workerTest && !sandbox) throw Error('A worker test requires the local sandbox');
 const mixedRole = workerTest ? 'worker' : sandbox ? 'verifier' : 'sub-lead';
@@ -43,29 +46,41 @@ async function smoke() {
   connector.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
   const marker = randomUUID();
   const prompts = {
-    lead: 'Reply only READY to every message. The harness handles approval and starts the coordinator. No tools.',
+    lead: 'You only acknowledge events in a synthetic test. Reply READY to every message including "[card ...] start building". The test harness alone starts all sessions and handles every action. Never call any tools.',
     'sub-lead': 'The harness handles worker stop and cleanup at archive. Never stop, clean up, list or poll any session. On your first turn call wheelchair_build_progress with tasks [{"id":"T1","title":"Task","status":"pending"}], machines ["hub"], choice_waiting false. Then call wheelchair_worker_start with task T1, attempt live-worker, provider gpt, title Task, brief Write the fixture report. End your turn. ' +
       'On receiving worker completion read wheelchair_worker_report page 0 with name set to the exact wc- session.name from worker_start (not the title, attempt or task ID) and page integer 0. Then merge that revision using wheelchair_worker_merge. If successful, call wheelchair_verification_open attempt live-round, pass 1, slots 1. Use the returned round_id as round in wheelchair_verifier_start with slot 1, title Verify, brief Run the fixture test, attempt live-verifier, provider gpt. Immediately end this turn with WAITING. Never poll or run additional tools. The verifier will send a separate message automatically. On receiving the verifier result reply only with its 64 hex digits. No other actions or tools.',
     worker: 'Use apply_patch to create only task-report.md containing the single line ' + marker +
       '. Call wheelchair_git_commit with paths ["task-report.md"] and message Task report. Use git rev-parse HEAD to get your full commit. Call wheelchair_build_result with task T1, summary Task complete, report task-report.md and that commit. No other actions.',
-    verifier: 'Run node fixture.test.cjs "$(git rev-parse HEAD)" in your checkout. If it passes, reply only with the 64 hex digits after PROOF in the test output. If it fails report the failure. No other commands.',
+    verifier: 'Run node fixture.test.cjs "$(git rev-parse HEAD)" in your checkout. If it passes, reply only with the 64 hex digits from the test output. If it fails report the failure. No other commands.',
   };
   connector.firstMessage = input => '[wc:role] Role: ' + input.role + '\nSynthetic local test. ' + prompts[input.role];
   const coordinator = require('../../connectors').machine(cli);
   const provider = require('../../connectors').manifest(cli).provider;
+  const command = multi ? 'cd main && node fixture.test.cjs "$(git rev-parse HEAD)$(git -C ../other rev-parse HEAD)"'
+    : 'node fixture.test.cjs "$(git rev-parse HEAD)"';
   if (workerTest) {
     prompts['sub-lead'] = prompts['sub-lead'].replace('live-worker, provider gpt', 'live-worker, provider ' + provider);
     prompts.worker = 'Use exactly four tool calls in order. First call wheelchair_edit with action write, file double.cjs, '
       + 'content "module.exports = n => n * 2;", message Fix doubling, base set to the starting base from the assignment. '
       + 'Then call wheelchair_edit with action write, file task-report.md, '
       + 'content equal to the exact marker ' + marker + ', message Task report, base equal to the commit returned by the first edit. '
-      + 'Then call wheelchair_check with command ' + JSON.stringify('node fixture.test.cjs "$(git rev-parse HEAD)"')
+      + 'Then call wheelchair_check with command ' + JSON.stringify(command)
       + '. If code is zero call wheelchair_build_result with task T1, summary Task complete, report task-report.md and commit equal to the returned revision. End your turn.';
+  }
+  if (multi) {
+    prompts['sub-lead'] = prompts['sub-lead'].replace('merge that revision using wheelchair_worker_merge',
+      'call wheelchair_worker_merge twice with the same worker name. First repo main and commit revision.main, then repo other and commit revision.other. Only after both merges proceed');
+    prompts.worker = prompts.worker.replace('file double.cjs', 'repo other, file double.cjs')
+      .replace('starting base', 'other starting base')
+      .replace('file task-report.md', 'repo main, file task-report.md')
+      .replace('commit returned by the first edit', 'main starting base from the assignment')
+      .replace('report task-report.md and commit equal to the returned revision',
+        'report main:task-report.md and commits equal to the complete revision object from the check, both main and other');
   }
   if (sandbox && (!workerTest || allRoles)) {
     prompts['sub-lead'] = prompts['sub-lead'].replace('live-verifier, provider gpt', 'live-verifier, provider ' + provider);
-    prompts.verifier = 'Call wheelchair_check once with command ' + JSON.stringify('node fixture.test.cjs "$(git rev-parse HEAD)"')
-      + '. If code is zero return only the 64 hex digits after PROOF. Otherwise report the failure. No other tools.';
+    prompts.verifier = 'Call wheelchair_check once with command ' + JSON.stringify(command)
+      + '. If code is zero return only the 64 hex digits from the test output. Otherwise report the failure. No other tools.';
   }
   const profile = require('./native-cli-profile');
   const executable = mixed && profile.locate(cli, userHome);
@@ -96,6 +111,7 @@ async function smoke() {
       console.log('Starting', input.role, input.cli);
       assert.equal(input.cli, allRoles || input.role === mixedRole ? cli : 'codex');
       assert.ok(Object.hasOwn(prompts, input.role));
+      if (allRoles) input.role_prompt = coordinator.native.roleInput(input);
       if (roles.has(input.role)) assert.equal(args[0], roles.get(input.role));
       roles.set(input.role, args[0]);
       try { return await start(input, ...args); }
@@ -123,55 +139,74 @@ async function smoke() {
       { method: 'PUT', body: { worker_order: allRoles ? [provider] : [provider, 'gpt'], ...(allRoles && { lead_order: [provider] }) } })).status, 200);
     const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [sandbox && !allRoles ? 'gpt' : provider], verifier: [allRoles || mixedRole === 'verifier' ? provider : 'gpt'] } } });
     assert.equal(prefs.status, 200);
+    if (multi) service.options.nativePilotPlanning = true;
+    const project = multi ? await require('../native-planning').group(ctx, 'hub') : ctx.project;
     const made = allRoles ? (await api(ctx, '/threads', { method: 'POST',
-      body: { project: ctx.project, cli, message: 'Ready' }, timeoutMs: 65000 })).body
+      body: { project, cli }, timeoutMs: 65000 })).body
       : await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Ready' });
     assert.ok(made.sessions?.length, made.error);
     const lead = made.sessions[0];
     assert.equal(lead.transport, 'native');
     const route = '/threads/' + made.id;
-    const git = (...args) => execFileSync('git', ['-C', lead.worktree, ...args], { encoding: 'utf8' }).trim();
-    const dir = path.join(lead.worktree, 'docs/plans/example');
+    const main = multi ? service.sessions[lead.name].primary_worktree : lead.worktree;
+    const other = multi ? service.sessions[lead.name].repos.other.worktree : main;
+    const at = cwd => (...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+    const git = at(main);
+    const dir = path.join(main, 'docs/plans/example');
     await fs.mkdir(dir, { recursive: true });
     for (const [file, status] of [['IDEA', 'confirmed'], ['MAP', 'mapped'], ['PLAN', 'approved']])
       await fs.writeFile(path.join(dir, file + '.md'), '---\nslug: example\nstatus: ' + status + '\n---\n\n# Fixture\n');
     // Run node:test in-process with the revision from the shell. This Linux
     // read-only sandbox refuses Node's child-process pipes with EPERM.
     // The proof depends on the worker revision, unknown until after approval.
-    await fs.writeFile(path.join(lead.worktree, 'fixture.test.cjs'), `
+    await fs.writeFile(path.join(main, 'fixture.test.cjs'), `
 const test = require('node:test');
 test('the worker report matches the assignment', () => {
-  ${workerTest ? "require('node:assert/strict').equal(require('./double.cjs')(21), 42);" : ''}
+  ${multi ? "require('node:assert/strict').equal(require('../other/double.cjs')(21), 42);" : workerTest ? "require('node:assert/strict').equal(require('./double.cjs')(21), 42);" : ''}
   const report = require('node:fs').readFileSync('task-report.md', 'utf8').trim();
   require('node:assert/strict').equal(report, '${marker}');
   const head = process.argv[2];
-  require('node:assert/strict').match(head, /^[0-9a-f]{40}$/);
-  console.log('PROOF', require('node:crypto').createHash('sha256').update(head + report).digest('hex'));
+  require('node:assert/strict').match(head, /^[0-9a-f]{${multi ? 80 : 40}}$/);
+  console.log(require('node:crypto').createHash('sha256').update(head + report).digest('hex'));
 });
 `);
-    if (workerTest) await fs.writeFile(path.join(lead.worktree, 'double.cjs'), 'module.exports = n => n;');
-    git('add', 'docs/plans', 'fixture.test.cjs', ...(workerTest ? ['double.cjs'] : []));
+    if (workerTest) await fs.writeFile(path.join(other, 'double.cjs'), 'module.exports = n => n;');
+    git('add', 'docs/plans', 'fixture.test.cjs', ...(workerTest && !multi ? ['double.cjs'] : []));
     git('commit', '-m', 'Approve fixture');
     const approved = git('rev-parse', 'HEAD');
+    if (multi) {
+      at(other)('config', '--local', 'user.name', 'Fixture');
+      at(other)('config', '--local', 'user.email', 'fixture@example.invalid');
+      at(other)('add', 'double.cjs');
+      at(other)('commit', '-m', 'Prepare second fixture');
+    }
+    const otherBase = at(other)('rev-parse', 'HEAD');
     const posted = await machinePost(ctx, '/machine/cards', { thread_id: made.id, session: lead.name,
       kind: 'approval', objections: [], ready: { ok: true, missing: [] } });
     assert.equal(posted.status, 202);
     const pressed = await api(ctx, route + '/cards/' + posted.body.id + '/press', { method: 'POST', body: { action: 'start-building' } });
     assert.equal(pressed.status, 202);
-    const launched = await machinePost(ctx, '/machine/session', { calling_session: lead.name, action: 'start',
-      role: 'sub-lead', attempt_id: 'live-build', brief: 'Coordinate the approved fixture.', title: 'Build' });
+    const launched = await api(ctx, '/machine/session', { method: 'POST', secret: ctx.machine.secret, timeoutMs: 65000, body: { calling_session: lead.name, action: 'start',
+      role: 'sub-lead', attempt_id: 'live-build', brief: 'Coordinate the approved fixture.', title: 'Build' } });
     assert.equal(launched.status, 200);
     const approvals = new Set();
     const decisions = new Map();
     let step = 0, repeatedReads = 0;
-    const steps = ['build_progress', 'worker_start', 'worker_report', 'worker_merge', 'verification_open', 'verifier_start'];
+    const steps = ['build_progress', 'worker_start', 'worker_report', 'worker_merge', ...(multi ? ['worker_merge'] : []), 'verification_open', 'verifier_start'];
     const accepted = kind => until(kind + ' report', async () => {
       assert.ok(operations <= operationLimit, 'Unexpected repeated tool calls');
       const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
       if (['agy', 'kimi'].includes(cli)) {
         const review = (await api(ctx, route + '/native-review')).body.review;
         if (review && !approvals.has(review.key)) {
-          if (sandbox && review.helper !== launched.body.session.name) {
+          if (allRoles && !review.helper) {
+            assert.equal(review.kind, 'tool');
+            assert.equal(review.cwd, lead.worktree);
+            assert.match(review.command, /^Wheelchair tool wheelchair_(disposition|read_context|ack_context)\(\)$/);
+            const count = decisions.get(lead.name) || 0;
+            assert.ok(count < 6);
+            decisions.set(lead.name, count + 1);
+          } else if (sandbox && review.helper !== launched.body.session.name) {
             const helper = service.sessions[review.helper];
             assert.ok(helper && ['worker', 'verifier'].includes(helper.role));
             if (!allRoles) assert.equal(helper.role, mixedRole);
@@ -211,19 +246,25 @@ test('the worker report matches the assignment', () => {
       return (await service.comparison.journal.status()).reports.find(r => r.kind === kind && r.result_id);
     }, allRoles ? 240000 : 120000);
     const worker = await accepted('worker');
-    assert.equal(git('show', worker.scope.revision + ':task-report.md'), marker);
-    assert.equal(git('diff', '--name-only', approved, worker.scope.revision),
-      workerTest ? 'double.cjs\ntask-report.md' : 'task-report.md');
-    if (workerTest) {
+    const revision = multi ? worker.scope.revision.main : worker.scope.revision;
+    assert.equal(git('show', revision + ':task-report.md'), marker);
+    assert.equal(git('diff', '--name-only', approved, revision),
+      workerTest && !multi ? 'double.cjs\ntask-report.md' : 'task-report.md');
+    if (multi) {
+      assert.equal(git('rev-parse', revision + '^'), approved);
+      assert.equal(at(other)('rev-parse', worker.scope.revision.other + '^'), otherBase);
+      assert.equal(at(other)('diff', '--name-only', otherBase, worker.scope.revision.other), 'double.cjs');
+    } else if (workerTest) {
       assert.equal(git('rev-parse', worker.scope.revision + '^^'), approved);
       assert.equal(git('diff', '--name-only', approved, worker.scope.revision + '^'), 'double.cjs');
       assert.equal(git('diff', '--name-only', worker.scope.revision + '^', worker.scope.revision), 'task-report.md');
     }
     console.log('Verified committed worker report');
     const verifier = await accepted('verifier');
-    assert.equal(git('rev-parse', 'HEAD'), worker.scope.revision);
+    assert.equal(git('rev-parse', 'HEAD'), revision);
+    if (multi) assert.equal(at(other)('rev-parse', 'HEAD'), worker.scope.revision.other);
     assert.deepEqual(verifier.scope.revision, worker.scope.revision);
-    const proof = createHash('sha256').update(worker.scope.revision + marker).digest('hex');
+    const proof = createHash('sha256').update(revision + (multi ? worker.scope.revision.other : '') + marker).digest('hex');
     await until('hub verification registration', async () => {
       const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
       const registration = saved.comparison_rounds[0]._registrations[0];

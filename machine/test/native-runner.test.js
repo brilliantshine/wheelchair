@@ -723,6 +723,42 @@ test('only sub-leads can start workers and child result tools cannot change repo
   assert.equal(journal.seq, 0);
 });
 
+test('a coordinator cannot open verification between member merges, even across turns', async t => {
+  const journal = new Journal(makeTempSync('group-merge-'), identity);
+  t.after(() => journal.close());
+  const run = require('../lib/native/tools').create({ agentTools: 'build-integrator', buildRepos: ['main', 'other'],
+    env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture' } },
+    journal, new AbortController().signal);
+  let opens = 0;
+  const second = 'b'.repeat(40);
+  t.mock.method(global, 'fetch', async (url, options) => {
+    const { action, repo, commit } = JSON.parse(options.body);
+    if (action === 'verification-open') {
+      opens++;
+      return Response.json({ round_id: 'round' });
+    }
+    return Response.json({ ok: true, repo, commit, remaining: repo === 'main' ? { other: second } : {} });
+  });
+  const merge = (repo, commit) => run('build', repo, 'wheelchair_worker_merge', { name: 'worker', repo, commit });
+  const open = () => run('verify', 'start', 'wheelchair_verification_open', { attempt: 'round', pass: 1, slots: 1 });
+  const first = merge('main', 'a'.repeat(40));
+  await assert.rejects(open(), /pending repository merges/);
+  assert.deepEqual(JSON.parse(await first).remaining, { other: second });
+  await assert.rejects(open(), /pending repository merges/);
+  assert.equal(opens, 0);
+  await merge('other', second);
+  await merge('main', 'a'.repeat(40)); // replay cannot reinstate a stale partial result
+  await open();
+  assert.equal(opens, 1);
+  const parallel = ['main', 'other'].map(repo => run('next', repo, 'wheelchair_worker_merge',
+    { name: 'another', repo, commit: repo === 'main' ? 'a'.repeat(40) : second }));
+  const next = () => run('next', 'round', 'wheelchair_verification_open', { attempt: 'next', pass: 2, slots: 1 });
+  await assert.rejects(next(), /pending repository merges/);
+  await Promise.all(parallel);
+  await next();
+  assert.equal(opens, 2);
+});
+
 test('approval requests stay with ordinary leads and cannot carry a decision or a forged receipt', async t => {
   const { create, available } = require('../lib/native/tools');
   for (const profile of ['assistant', 'project-lead', 'worker', 'sub-lead', 'build-lead', 'read', 'messaging', 'planning'])

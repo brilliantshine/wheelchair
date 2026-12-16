@@ -69,12 +69,25 @@ async function integrate(service, caller, input, run, identity) {
     if (cleanup) continue;
     const cwd = target.worktree;
     check(!await git(cwd, 'status', '--porcelain'), 'build checkout has pending changes');
+    // Each merge affects just one member. Surface the other accepted commits
+    // that still need integration before the coordinator requests verification.
+    const remaining = {};
+    if (multi) {
+      for (const [repo, member] of Object.entries(caller.repos)) {
+        if (repo === alias) continue;
+        const commit = revision[repo];
+        check(typeof commit === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)
+          && worker.repos[repo] && await checkout(member) === await checkout(worker.repos[repo]), 'invalid build member');
+        const included = await run('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: member.worktree });
+        if (!included.ok) remaining[repo] = commit;
+      }
+    }
     const { revision: current } = await authorize();
-    check((multi ? current[alias] : current) === sha, 'accepted report changed');
+    check(require('node:util').isDeepStrictEqual(current, revision), 'accepted report changed');
     const result = await run('git', [...identity(cwd), 'merge', '--no-edit', sha], { cwd });
     check(result.ok, 'merge failed, inspect the build checkout before continuing');
     await git(cwd, 'merge-base', '--is-ancestor', sha, 'HEAD');
-    return { ok: true, commit: sha, head: await git(cwd, 'rev-parse', 'HEAD') };
+    return { ok: true, commit: sha, head: await git(cwd, 'rev-parse', 'HEAD'), ...(multi && { repo: alias, remaining }) };
   }
   await authorize();
   return service.removeWorkerWorktree(caller, worker.name, caller.worktree);
