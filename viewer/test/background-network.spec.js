@@ -224,6 +224,8 @@ test('failed late save cannot affect a new section visit', async ({ page }) => {
   await page.locator('#sections a[data-section="models"]').click();
   await page.locator('#sections a[data-section="you"]').click(); await choose(page, 'new-draft.png');
   await expect(page.getByText(/new-draft.png/)).toBeVisible();
+  // The filename updates before the candidate finishes decoding and painting.
+  await expect(page.locator('.background-layer img')).toHaveAttribute('src', /^blob:/);
   await page.evaluate(() => { window.newDraftImage = document.querySelector('.background-layer img'); });
   const response = page.waitForResponse(r => r.url().includes('/background/upload'));
   held.release(); await response;
