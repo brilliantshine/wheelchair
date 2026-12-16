@@ -7152,8 +7152,8 @@ class MachineService {
   async git(session, input) {
     if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
-    if (operation === 'commit-document')
-      return this.withThreadLock(session.thread_id, () => require('./lib/native/documents').commit(
+    if (operation === 'commit-document' || operation === 'read-document')
+      return this.withThreadLock(session.thread_id, () => require('./lib/native/documents').document(
         this, session, input, commandAsync, gitIdentityArgs));
     if (operation === 'merge-worker' || operation === 'cleanup-worker')
       return this.withThreadLock(session.thread_id, () => require('./lib/native/integration').integrate(

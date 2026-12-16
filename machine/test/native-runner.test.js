@@ -497,6 +497,7 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const readOnly = create({ agentTools: 'read', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'fixture' } }, journal, controller.signal);
   await assert.rejects(readOnly('turn', 'call', 'wheelchair_message', message), /unavailable/);
   await assert.rejects(send({ ...message, delivery_id: 'mine' }), /invalid/);
+  for (const to of ['user', 'lead', 'wc-login-codex']) await assert.rejects(send({ ...message, to }), /invalid recipient/);
   await assert.rejects(run('turn', 'id', 'wheelchair_session_history', { url: 'other' }), /invalid/);
   await assert.rejects(run('turn', 'id', 'wheelchair_session_start', { role: 'lead', attempt: 'a', title: 'a', brief: 'b' }), /invalid/);
   assert.equal(calls.length, 0);
@@ -1477,4 +1478,23 @@ test('native retries join a slow role and a recovered launch waits for its own r
   assert.deepEqual(ready.native_initial, { submit_id: 'role-one', turn_id: 'first' });
   assert.equal(ready.comparison_launch, undefined);
   assert.equal(starts, 1);
+});
+
+test('a fresh provider call ID cannot repeat a document commit against the same base in one turn', async t => {
+  const journal = new Journal(makeTempSync('document-dedup-'), identity);
+  t.after(() => journal.close());
+  const run = require('../lib/native/tools').create({ agentTools: 'lead-docs', role: 'lead', documentPlan: 'test', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'test',
+  } }, journal, new AbortController().signal);
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }));
+  const edit = { file: 'docs/plans/test/IDEA.md', base: '1'.repeat(40), content: 'test', message: 'Add idea' };
+  const save = (id, args, turn = 'turn') => run(turn, id, 'wheelchair_document', args);
+  const [first, second] = await Promise.all([save('one', edit), save('two', { message: 'Add idea', ...edit })]);
+  assert.equal(first, second);
+  await assert.rejects(save('two', { ...edit, content: 'changed' }), /conflicting/);
+  await assert.rejects(save('three', { ...edit, content: 'changed' }), /base already used/);
+  assert.equal(fetch.mock.calls.length, 1);
+  await save('four', { ...edit, base: '2'.repeat(40) });
+  await save('one', edit, 'new-turn');
+  assert.equal(fetch.mock.calls.length, 3);
 });

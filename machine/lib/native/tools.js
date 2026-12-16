@@ -19,7 +19,7 @@ const specs = [
   tool('session_list', 'List sessions in this Wheelchair thread.', {}),
   tool('result', 'Report the outcome of this assignment to the agent that started it.',
     { task: string, outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string }),
-  tool('message', 'Send a Wheelchair message to an agent by session name. Set asks for a question.',
+  tool('message', 'Contact another agent only by its exact wc- session name. Set asks for a question. For the user, write plain reply text without this tool.',
     { to: string, text: string, asks: { type: 'boolean' } }),
   tool('worker_start', 'Start a worker for this assignment. Use the same attempt ID for retries.',
     { attempt: string, task: string, title: string, brief: string, provider: string }),
@@ -27,6 +27,7 @@ const specs = [
     { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
 ];
 
+const readDocument = tool('read_document', 'Read a committed plan document or map by repository-relative path. Returns the current base commit, even for a missing document.', { file: string });
 const image = tool('image', 'Post an image card from this workspace or an authorized registered capture. Supply its absolute path and title.',
   { path: string, title: string });
 const file = tool('file', 'Post a file card from this workspace. Supply its absolute path and title.',
@@ -48,13 +49,13 @@ function available(mode, repos) {
       Object.fromEntries(fields.map(field => [field, string])))));
   }
   if (['lead-docs', 'planning-lead-docs', 'build-lead-docs', 'build-integrator-docs'].includes(mode))
-    return [...available(mode.slice(0, -5), repos), tool('document',
+    return [...available(mode.slice(0, -5), repos), readDocument, tool('document',
       'Commit one assigned plan file using a repository-relative path and current full HEAD. '
         + (mode.startsWith('build-') ? 'PLAN.md or COMPLETION.md.' : 'IDEA.md or PLAN.md.'),
       { file: string, content: string, base: string, message: string })];
   if (mode === 'mapper-docs' || mode === 'designer-docs') {
     const designer = mode === 'designer-docs';
-    const tools = [...available(designer ? 'designer' : 'mapper'),
+    const tools = [...available(designer ? 'designer' : 'mapper'), readDocument,
       tool('document', designer ? 'Create and commit a new mockup-*.html in the assigned plan artifacts directory.'
         : 'Commit a docs/maps/<area>.md or the assigned plan MAP.md. Use a repository-relative path.',
       { file: string, content: string, base: string, message: string })];
@@ -137,7 +138,8 @@ function available(mode, repos) {
   return [];
 }
 
-function request(mode, name, args, key, repos) {
+function request(config, name, args, key) {
+  const { agentTools: mode, buildRepos: repos } = config;
   const schema = available(mode, repos).find(spec => spec.name === name)?.inputSchema;
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || Object.keys(args).length !== schema.required.length
@@ -149,7 +151,13 @@ function request(mode, name, args, key, repos) {
     if (!validId(args.result_id)) throw Error('invalid designer result');
     return { route: 'gallery', body: { op: 'publish', ...args } };
   }
-  if (name === 'wheelchair_document') return { route: 'git', body: { operation: 'commit-document', ...args } };
+  if (name === 'wheelchair_read_document') return { route: 'git', read: true, body: { operation: 'read-document', file: args.file } };
+  if (name === 'wheelchair_document') {
+    const { base, file, content, message } = args;
+    if (!/^[a-f0-9]{40}$/.test(base) || !require('./documents').allowed(config.role, config.documentPlan, file))
+      throw Error('invalid document arguments');
+    return { route: 'git', body: { operation: 'commit-document', base, file, content, message } };
+  }
   if (name === 'wheelchair_mockups') {
     args = { task: 'mockups', outcome: 'done', ...args };
     if (!require('../../../viewer/app/card').validate('result', args, 'designer').ok) throw Error('invalid mockup result');
@@ -220,7 +228,7 @@ function request(mode, name, args, key, repos) {
   const cards = { wheelchair_approval: 'approval', wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
   if (Object.hasOwn(cards, name)) {
     if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
-    if (name === 'wheelchair_message' && !validId(args.to)) throw Error('invalid recipient');
+    if (name === 'wheelchair_message' && (!validId(args.to) || !args.to.startsWith('wc-') || args.to.startsWith('wc-login-'))) throw Error('invalid recipient');
     const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
     return { route: 'cards', body: { kind: cards[name], ...args, delivery_id } };
   }
@@ -269,6 +277,7 @@ function create(config, journal, signal, context) {
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
   const calls = new Map();
+  const writes = new Map();
   async function dispatch(route, body) {
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
@@ -301,7 +310,7 @@ function create(config, journal, signal, context) {
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
-    const { route, body, read } = request(config.agentTools, name, args, key, config.buildRepos);
+    const { route, body, read } = request(config, name, args, key);
     if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
     const hash = digest(body);
     const previous = calls.get(key);
@@ -310,12 +319,23 @@ function create(config, journal, signal, context) {
       return previous.result;
     }
     if (journal.failed || journal.pending.length >= 4096 || calls.size >= 4096) throw Error('tool backpressure');
+    // A provider can retry an immutable document edit with a fresh RPC ID.
+    // The same HEAD cannot admit two commits in one turn. Keep the original
+    // outcome even when transport failed before an acknowledgment arrived.
+    const write = name === 'wheelchair_document' && digest([turn, body.base]);
+    const pending = write && writes.get(write);
+    if (pending) {
+      if (pending.hash !== hash) throw Error('document base already used');
+      calls.set(key, pending);
+      return pending.result;
+    }
     journal.append('tool_reserved', { turn, key, hash });
     const result = dispatch(route, body).then(text => {
       if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
       return text;
     });
     calls.set(key, { hash, result });
+    if (write) writes.set(write, calls.get(key));
     return result;
   };
 }

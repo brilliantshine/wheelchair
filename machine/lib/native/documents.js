@@ -38,7 +38,7 @@ function allowed(role, slug, file) {
 
 // A read-only CLI may submit one complete document at a time. Require the
 // exact clean base it read, never replace a previous mockup or follow a link.
-async function commit(service, session, input, run, identity) {
+async function document(service, session, input, run, identity) {
   const { file, content, base, message } = input;
   const { role, native_plan: slug } = session;
   const cwd = session.primary_worktree || session.worktree;
@@ -56,21 +56,36 @@ async function commit(service, session, input, run, identity) {
     && lead.thread_id === session.thread_id && lead.worktree === session.worktree && lead.branch === session.branch
     && workspace(service.options, lead, session)
     && !service.archiveFenced(session.thread_id) && owners.matches(owners.owners.get(session.name), session);
-  check(active() && allowed(role, slug, file), 'document outside assignment');
-  check(typeof content === 'string' && content.trim() && !content.includes('\0') && Buffer.byteLength(content) <= 120 * 1024
-    && typeof message === 'string' && message.trim() && message.length <= 500 && !message.includes('\0')
-    && typeof base === 'string' && /^[a-f0-9]{40}$/.test(base), 'invalid document');
+  const read = input.operation === 'read-document';
+  const readable = read && ['lead', 'sub-lead', 'mapper', 'designer'].some(r => allowed(r, slug, file));
+  check(active() && (readable || allowed(role, slug, file)), 'document outside assignment');
   const git = async (...args) => {
     const result = await run('git', args, { cwd });
     check(result.ok, 'document git operation failed');
     return result.stdout.trim();
   };
-  const clean = async () => {
-    check(await git('rev-parse', '--show-toplevel') === await fs.realpath(cwd)
-      && await git('branch', '--show-current') === session.branch && await git('rev-parse', 'HEAD') === base
-      && !await git('status', '--porcelain', '--ignored', '--', file), 'document base changed');
-  };
   if (role === 'sub-lead') check(service.options.nativePilotBuilds === true && await require('./build').alive(service, session), 'inactive builder');
+  const head = async () => {
+    check(await git('rev-parse', '--show-toplevel') === await fs.realpath(cwd)
+      && await git('branch', '--show-current') === session.branch, 'document checkout changed');
+    return git('rev-parse', 'HEAD');
+  };
+  if (read) {
+    const revision = await head();
+    const entry = await git('ls-tree', revision, '--', file);
+    if (!entry) return { base: revision, file, content: null };
+    check(entry.startsWith('100644 blob ') && Number(await git('cat-file', '-s', revision + ':' + file)) <= 120 * 1024,
+      'unsupported document');
+    const result = await run('git', ['cat-file', 'blob', revision + ':' + file], { cwd });
+    check(result.ok && active(), 'document read unavailable');
+    return { base: revision, file, content: result.stdout };
+  }
+  check(typeof content === 'string' && content.trim() && !content.includes('\0') && Buffer.byteLength(content) <= 120 * 1024
+    && typeof message === 'string' && message.trim() && message.length <= 500 && !message.includes('\0')
+    && typeof base === 'string' && /^[a-f0-9]{40}$/.test(base), 'invalid document');
+  const clean = async () => {
+    check(await head() === base && !await git('status', '--porcelain', '--ignored', '--', file), 'document base changed');
+  };
   await clean();
   let dir = await fs.realpath(cwd);
   const parts = file.split('/');
@@ -100,4 +115,4 @@ async function commit(service, session, input, run, identity) {
   return result;
 }
 
-module.exports = { allowed, binding, commit };
+module.exports = { allowed, binding, document };

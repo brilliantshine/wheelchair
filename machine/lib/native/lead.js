@@ -216,7 +216,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     session.native_plan = service.options.nativePilotDocuments;
     config.agentTools = agentTools + '-docs';
     first += '\n\nThe CLI is read-only. Use wheelchair_document to commit each document for plan ' + session.native_plan
-      + ' with the current full HEAD as base. Refresh HEAD before the next file.';
+      + ' with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
     if (agentTools === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
   }
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
@@ -225,7 +225,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     session.native_plan = service.options.nativePilotDocuments;
     if (agentTools === 'lead') config.agentTools += '-docs';
     first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
-      + '/ with the current full HEAD as base. Refresh HEAD before each write.';
+      + '/ with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
   }
   const owners = service.nativeOwners;
   if (session.comparison_launch) {
@@ -268,6 +268,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (config.verifierGate) await service.verifierReplacement().enter(service.verifierLaunchIdentity(session));
   }
   if (session.native_plan) {
+    config.documentPlan = session.native_plan;
     config.documentBinding = require('./documents').binding(session);
     if (session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
   }

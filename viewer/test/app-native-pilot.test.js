@@ -434,6 +434,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const cwd = current.sessions[child].worktree;
       assert.equal((await run('git', ['show', saved.commit + ':' + saved.file], { cwd })).stdout,
         role === 'mapper' ? '# Map' : '<html><body>Start</body></html>');
+      const read = file => current.git(current.sessions[child], { operation: 'read-document', file });
+      assert.equal((await read(saved.file)).base, saved.commit);
+      assert.equal((await read('docs/plans/test/MAP.md')).content, '# Map');
+      assert.deepEqual(await read('docs/plans/test/IDEA.md'), { file: 'docs/plans/test/IDEA.md', base: saved.commit, content: null });
+      await assert.rejects(read('docs/plans/other/IDEA.md'), /outside assignment/);
+      await assert.rejects(read('.git/config'), /outside assignment/);
       const commit = changes => current.git(current.sessions[child], { operation: 'commit-document',
         file: saved.file, content: 'replacement', message: 'change', base: saved.commit, ...changes });
       await assert.rejects(commit({ file: '../escape' }), /outside assignment/);

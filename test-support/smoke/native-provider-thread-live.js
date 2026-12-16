@@ -37,7 +37,7 @@ async function smoke() {
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
   connector.native.roleInput = () => documents
-    ? '[wc:role] Synthetic document fixture. Reply READY only. On the next turn call wheelchair_document exactly once with the supplied arguments. No commands or other tools.'
+    ? '[wc:role] Synthetic document fixture. Reply READY only. On the next turn read the file using wheelchair_read_document and use the returned base to call wheelchair_document exactly once. No commands or other tools.'
     : messaging
     ? '[wc:role] This is an isolated synthetic messaging test. Reply READY. When asked, use wheelchair_message exactly once. No files, commands or other tools.'
     : '[wc:role] You are a synthetic queue fixture. No commands, tools or files after confirming the handoff. ' +
@@ -85,6 +85,15 @@ async function smoke() {
     await fs.writeFile(bin, '#!/bin/sh\ncase "$1" in acp|models|--mode|--version) ;; *) exit 1 ;; esac\n' +
       'export HOME=' + quote(home) + '\nexec ' + quote(executable) + ' "$@"\n', { mode: 0o700 });
     if (connector.checkVersion) await instance.checkVersion(cli);
+    // Pi also loads the role file as a system prompt. Keep both inputs
+    // synthetic so the normal lead workflow doesn't conflict with this probe.
+    if (documents && cli === 'pi') {
+      const launch = instance.startNamed.bind(instance);
+      instance.startNamed = (input, ...args) => {
+        input.role_prompt = connector.native.roleInput();
+        return launch(input, ...args);
+      };
+    }
     const start = instance.startIn.bind(instance);
     instance.startIn = (input, ...args) => {
       assert.ok((input.cli === cli || (messaging && input.cli === 'codex')) && input.role === 'lead');
@@ -111,6 +120,24 @@ async function smoke() {
     assert.ok(lead?.transport === 'native' && lead.cli === cli, 'Native lead was not admitted');
     const route = '/threads/' + made.body.id;
     const owner = service.nativeOwners.owners.get(lead.name);
+    const unexpected = [];
+    const operations = [];
+    if (documents) {
+      const spool = service.spool.bind(service);
+      service.spool = (kind, payload, ...rest) => {
+        if (kind === 'cards') unexpected.push('card ' + payload.kind);
+        return spool(kind, payload, ...rest);
+      };
+      const git = service.git.bind(service);
+      service.git = (session, input) => {
+        operations.push(input.operation);
+        return git(session, input);
+      };
+      service.server.on('request', request => {
+        if (request.url.startsWith('/v1/agent/') && request.url !== '/v1/agent/git')
+          unexpected.push(request.url.split('?')[0]);
+      });
+    }
     const chat = async () => (await api(ctx, route + '/chat')).body;
     const evidence = () => require('../../machine/lib/native/journal').recover(owner.directory, owner.launch).events;
     const ended = () => {
@@ -139,24 +166,31 @@ async function smoke() {
       const args = documents ? { file: 'docs/plans/example/IDEA.md', base: git('rev-parse', 'HEAD'),
         content: '# Example ' + randomUUID(), message: 'Save test idea' } : { to: peer.sessions[0].name, text: 'Check fixture?', asks: true };
       const sent = await request(route + '/messages', { client_id: randomUUID(),
-        text: 'Call ' + tool + ' exactly once with ' + JSON.stringify(args) + '. Then reply SENT. No other tools.' });
+        text: documents ? 'Call wheelchair_read_document exactly once with ' + JSON.stringify({file: args.file})
+          + '. Then call wheelchair_document exactly once with the returned base and these other fields: '
+          + JSON.stringify({ ...args, base: undefined }) + '. After success, end your turn with the plain text DONE. Never post a card or message. No other tools.'
+          : 'Call ' + tool + ' exactly once with ' + JSON.stringify(args) + '. Then reply SENT. No other tools.' });
       assert.equal(sent.status, 202);
-      let approval;
+      const approvals = new Set();
+      const expected = documents ? ['wheelchair_read_document', tool] : [tool];
       await until(async () => {
         const review = (await api(ctx, route + '/native-review')).body.review;
-        if (review && review.key !== approval) {
-          assert.equal(approval, undefined);
+        if (review && !approvals.has(review.key)) {
+          assert.ok(approvals.size < expected.length, 'Unexpected additional ' + review.command + ' after ' + operations.join(', '));
           assert.equal(review.kind, 'tool');
-          assert.equal(review.command, 'Wheelchair tool ' + tool + '()');
+          assert.equal(review.command, 'Wheelchair tool ' + expected[approvals.size] + '()');
           assert.equal(review.cwd, owner.cwd || lead.worktree);
           const answer = await request(route + '/native-review', { key: review.key, decision: 'allow' });
           assert.ok(answer.status >= 200 && answer.status < 300);
-          approval = review.key;
+          approvals.add(review.key);
         }
         return ended().length === 2 && (await chat()).thread.sessions[0].turn_ended;
       });
       assert.equal(evidence().filter(e => e.type === 'tool_confirmed').length, 1);
       if (documents) {
+        assert.deepEqual(unexpected, []);
+        assert.deepEqual(operations, ['read-document', 'commit-document']);
+        assert.equal(evidence().filter(e => e.type === 'tool_reserved').length, 1);
         assert.equal(git('rev-parse', 'HEAD^'), args.base);
         assert.equal(git('diff', '--name-only', args.base, 'HEAD'), args.file);
         assert.equal(git('show', 'HEAD:' + args.file), args.content);

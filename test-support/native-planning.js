@@ -89,11 +89,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if ((!builder && params.input[0].text.startsWith('document-fixture')) ||
         (builder && fs.existsSync(marker('implement-plan')) && params.input[0].text.includes('wheelchair_build_progress'))) {
       if (process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(11);
-      const cwd = process.env.WHEELCHAIR_PRIMARY_WORKTREE || process.cwd();
-      const file = 'docs/plans/no-origin/PLAN.md';
-      const base = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
-      const content = fs.readFileSync(path.join(cwd, file), 'utf8').replace(/status: [a-z-]+/, builder ? 'status: implementing' : 'status: approved');
-      return call('document', { file, base, content, message: 'Record fixture stage' });
+      return call('read_document', { file: 'docs/plans/no-origin/PLAN.md' });
     }
     if (builder && params.input[0].text.includes('wheelchair_build_progress')) return call('build_progress', {
       tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
@@ -121,6 +117,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (!method && result?.success) {
     if (recovering) fs.appendFileSync(marker('stages'), id + ' ');
     if (id === 'session_start' || id === 'approval') fs.writeFileSync(marker(id), result.contentItems[0].text);
+    if (id === 'read_document') {
+      const { file, base, content } = JSON.parse(result.contentItems[0].text);
+      return call('document', { file, base, message: 'Record fixture stage',
+        content: content.replace(/status: [a-z-]+/, builder ? 'status: implementing' : 'status: approved') });
+    }
     if (id === 'document') {
       if (builder) return call('build_progress', { tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
       fs.writeFileSync(marker('document'), result.contentItems[0].text);
