@@ -34,7 +34,7 @@ function legacyWork(sessions) {
 
 // Report counts only. A queued stop may also have a staged candidate or
 // pending receipt. These are separate checks, never a count of lost turns.
-function outstanding(stateDir, sessions) {
+function outstanding(stateDir, sessions, stops) {
   const spool = { events: 0, turnEnds: 0, cards: 0, stagedClears: 0, structuredHooks: 0 };
   const files = directory => {
     const dir = path.join(stateDir, directory);
@@ -47,7 +47,8 @@ function outstanding(stateDir, sessions) {
     spool[key] = pending.length;
     if (key === 'events') {
       for (const file of pending) {
-        if (JSON.parse(fs.readFileSync(file, 'utf8')).type === 'turn-ended') spool.turnEnds++;
+        const event = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (event.type === 'turn-ended') { spool.turnEnds++; stops?.push(event); }
       }
     }
   }
@@ -75,6 +76,37 @@ function outstanding(stateDir, sessions) {
   return { spool, custody };
 }
 
+// No text, account names, session identifiers, or transcript paths in the
+// report. Even a unique match is evidence for review, never a disposition.
+function audit(sessions, stops) {
+  const counts = { noMatch: 0, ambiguous: 0, complete: 0, shortened: 0, unverified: 0 };
+  for (const s of Object.values(sessions)) {
+    if (!s.lead_input || s.transport === 'native' || s.name?.startsWith('wc-login-')) continue;
+    const receipts = Object.values(s.lead_input.receipts || {}).filter(Boolean);
+    const sameLaunch = row => row?.session_instance === s.session_instance
+      && row.pane_generation === s.pane_generation && row.account === s.account;
+    for (const r of receipts) {
+      if (r.terminal_transferred || !['pending', 'buffered', 'queued', 'unknown'].includes(r.disposition)) continue;
+      const matches = stops.filter(e => {
+        const src = e.source_evidence;
+        return s.name && s.session_instance && s.account && Number.isInteger(s.pane_generation)
+          && sameLaunch(r) && e.session === s.name && e.session_instance === s.session_instance
+          && src?.session === s.name && src.provider === s.cli && sameLaunch(src)
+          && typeof r.text === 'string' && r.text.length && e.last_user_input === r.text;
+      });
+      if (!matches.length) { counts.noMatch++; continue; }
+      if (matches.length !== 1 || receipts.some(other => other !== r && sameLaunch(other) && other.text === r.text)) {
+        counts.ambiguous++;
+        continue;
+      }
+      const adapter = require('../connectors').machine(s.cli);
+      const evidence = adapter?.auditStoppedInput?.(s, r, matches[0]);
+      counts[evidence || 'unverified']++;
+    }
+  }
+  return counts;
+}
+
 function registry(stateDir) {
   const local = JSON.parse(fs.readFileSync(path.join(stateDir, 'machine.json'), 'utf8'));
   const entries = Object.values(JSON.parse(fs.readFileSync(path.join(stateDir, 'machines.json'), 'utf8')));
@@ -85,7 +117,7 @@ function registry(stateDir) {
     unverified: entries.length - Number(matches.length === 1) };
 }
 
-async function inventory(stateDir, live = terminals(), fleet = false) {
+async function inventory(stateDir, live = terminals(), fleet = false, evidence = false) {
   const sessions = JSON.parse(fs.readFileSync(path.join(stateDir, 'sessions.json'), 'utf8'));
   const agents = (live || []).filter(name => name.startsWith('wc-') && !name.startsWith('wc-login-'));
   const tally = {};
@@ -123,7 +155,8 @@ async function inventory(stateDir, live = terminals(), fleet = false) {
     } catch { unknown++; }
   }
   const legacyReceipts = legacyWork(sessions);
-  const { spool, custody } = outstanding(stateDir, sessions);
+  const stops = evidence ? [] : null;
+  const { spool, custody } = outstanding(stateDir, sessions, stops);
   const localDrainBlocked = !live || Boolean(agents.length || unknown || uncertain || unresolvedTools || missingContext);
   const machines = fleet ? registry(stateDir) : undefined;
   const deliveryBlocked = Boolean(legacyReceipts.pending || legacyReceipts.unknown || legacyReceipts.awaitingCompletion
@@ -131,14 +164,15 @@ async function inventory(stateDir, live = terminals(), fleet = false) {
   return { localOnly: true, legacy: live ? agents.length : null, legacyByProviderAndRole: tally,
     native: { running, stopped, unknown, uncertain, unresolvedTools, missingContext },
     legacyReceipts, spool, custody, deliveryBlocked, localDrainBlocked,
+    ...(evidence ? { stopEvidence: audit(sessions, stops) } : {}),
     ...(fleet ? { machines, inventoryBlocked: localDrainBlocked || deliveryBlocked
       || machines.localMatches !== 1 || machines.unverified !== 0 } : {}) };
 }
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const state = args.find(arg => arg !== '--registry') || path.join(require('node:os').homedir(), '.local/state/wheelchair');
-  inventory(state, terminals(), args.includes('--registry')).then(report => {
+  const state = args.find(arg => arg !== '--registry' && arg !== '--evidence') || path.join(require('node:os').homedir(), '.local/state/wheelchair');
+  inventory(state, terminals(), args.includes('--registry'), args.includes('--evidence')).then(report => {
     console.log(JSON.stringify(report, null, 2));
     if (report.localDrainBlocked || report.deliveryBlocked || report.inventoryBlocked) process.exitCode = 2;
   }).catch(() => { console.error('Unable to verify local session inventory'); process.exitCode = 1; });

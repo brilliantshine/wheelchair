@@ -402,6 +402,8 @@ The ordinary native lead can ask a question through the typed card endpoint. The
 
 The offline investigation found a 268,494-byte initialization in a saved lead. The transcript preserved 191,985 matching bytes before a truncation notice. Its last planner response completed. The old exact-text matcher could never correlate the shortened input, so the lead still had both a pending receipt and a staged completion. This explains one observed queue stall. The prefix does not prove which instructions reached the provider. Do not convert this receipt to accepted or retry it based on the prefix.
 
+A separate read-only inspection with `node machine/native-inventory.js --registry --evidence` found a queued Stop with the full 268,494-byte input. It matched the original launch, account, generation, conversation and transcript boundary. The transcript contains one shortened user entry followed by a completed planner response. The second pending input belongs to an archived thread and has no matching queued Stop. This diagnostic does not certify how much context the model consumed. Both receipts remain pending and all events remain in place.
+
 The native fixture exercises this size with multibyte text. An idle successor refuses a changed prompt, then reads nine pages and confirms the final marker on the correct turn. The installed Antigravity 1.5.32 CLI accepted an equally large synthetic handoff in 3.6 seconds and settled in 45 seconds. It read all nine pages, returned the first-page code and confirmed the last marker. The temporary file was removed. To repeat with synthetic data and one paid turn, run the following from this checkout.
 
 ```sh

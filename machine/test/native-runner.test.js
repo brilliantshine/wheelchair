@@ -1319,3 +1319,53 @@ test('an interrupted build launch keeps cancellation across a lost stop response
   await assert.rejects(pump(service, owner), /cancellation pending/);
   assert.equal(saved.length, 1);
 });
+
+test('offline evidence distinguishes a full Stop echo from a shortened transcript without resolving input', async () => {
+  const { inventory } = require('../native-inventory');
+  const root = makeTempSync('native-stop-audit-');
+  const file = path.join(root, 'private.jsonl');
+  const write = (name, data) => fs.writeFileSync(path.join(root, name + '.json'), JSON.stringify(data));
+  fs.mkdirSync(path.join(root, 'spool/events'), { recursive: true });
+  const text = 'private input ü' + 'x'.repeat(200000);
+  const input = '<USER_REQUEST>\n' + text.slice(0, 100000) + '\n<truncated 100015 bytes>\n\nNOTE: The output was truncated';
+  const transcript = content => fs.writeFileSync(file, [
+    { type: 'USER_INPUT', content }, { type: 'PLANNER_RESPONSE', status: 'DONE' },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n');
+  transcript(input);
+  const { dev, ino, size } = fs.statSync(file);
+  const launch = { session_instance: 'private-instance', account: 'private-account', pane_generation: 3 };
+  const row = { ...launch, disposition: 'pending', text, boundary: { file, dev, ino, offset: 0, conversation_id: 'c' } };
+  const session = { ...launch, name: 'private-agent', cli: 'agy', agy_conversation_id: 'c',
+    source_transcript: file, lead_input: { receipts: { a: row } } };
+  const stop = { type: 'turn-ended', session: session.name, session_instance: launch.session_instance,
+    conversation_id: 'c', last_user_input: text,
+    source_evidence: { ...launch, session: session.name, provider: 'agy', provider_ids: { conversation_id: 'c' },
+      transcript: { path: file, dev, ino, last_user_offset: 0, complete_offset: size } },
+    payload: { lastUserInput: text, conversationId: 'c', fullyIdle: true, continuationActive: false } };
+  const inspect = async (expected, count = 1) => {
+    write('sessions', { agent: session });
+    write('spool/events/stop', stop);
+    const report = await inventory(root, [], false, true);
+    assert.equal(report.deliveryBlocked, true);
+    assert.equal(report.stopEvidence[expected], count);
+    assert.doesNotMatch(JSON.stringify(report), /private/);
+    assert.equal(fs.readFileSync(path.join(root, 'sessions.json'), 'utf8'), JSON.stringify({ agent: session }));
+    assert.equal(fs.readFileSync(path.join(root, 'spool/events/stop.json'), 'utf8'), JSON.stringify(stop));
+  };
+  await inspect('shortened');
+  session.lead_input.receipts.b = { ...row };
+  await inspect('ambiguous', 2);
+  delete session.lead_input.receipts.b;
+  stop.source_evidence.pane_generation++;
+  await inspect('noMatch');
+  stop.source_evidence.pane_generation--;
+  stop.last_user_input += '!';
+  await inspect('noMatch');
+  stop.last_user_input = text;
+  stop.source_evidence.transcript.ino++;
+  await inspect('unverified');
+  stop.source_evidence.transcript.ino--;
+  transcript(text);
+  stop.source_evidence.transcript.complete_offset = fs.statSync(file).size;
+  await inspect('complete');
+});

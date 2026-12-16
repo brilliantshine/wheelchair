@@ -589,6 +589,32 @@ module.exports = {
       account: session.account || null,
     };
   },
+  // Offline diagnostics only. A hook can echo a complete input even when
+  // the transcript omits its tail. Neither observation settles a receipt.
+  auditStoppedInput(session, receipt, event) {
+    const b = receipt.boundary, src = event.source_evidence, t = src?.transcript;
+    const conv = session.agy_conversation_id;
+    if (!conv || event.conversation_id !== conv || src?.provider_ids?.conversation_id !== conv
+        || b?.conversation_id !== conv || event.payload?.conversationId !== conv
+        || event.payload?.continuationActive !== false || event.payload?.fullyIdle !== true
+        || event.payload?.error || event.payload?.lastUserInput !== receipt.text
+        || !b.file || b.file !== session.source_transcript || t?.path !== b.file
+        || t.dev !== b.dev || t.ino !== b.ino || !Number.isSafeInteger(b.offset) || b.offset < 0
+        || !Number.isSafeInteger(t.last_user_offset) || t.last_user_offset < b.offset
+        || !Number.isSafeInteger(t.complete_offset)) return false;
+    const data = readJsonlComplete(b.file, b.offset);
+    if (!data.ok || data.dev !== b.dev || data.ino !== b.ino || data.completeOffset < t.complete_offset) return false;
+    const rows = data.rows.filter(item => item.endOffset <= t.complete_offset);
+    const users = rows.filter(item => item.row?.type === 'USER_INPUT');
+    if (users.length !== 1 || users[0].offset !== t.last_user_offset
+        || rows.at(-1)?.endOffset !== t.complete_offset || !isTerminalAgyPlannerAtEnd(rows.slice(rows.indexOf(users[0]) + 1))) return false;
+    const content = users[0].row.content;
+    if (typeof content !== 'string') return false;
+    if (userInputText(content)?.trim() === receipt.text.trim()) return 'complete';
+    const marker = /\n<truncated \d+ bytes>\n\nNOTE: The output was truncated/.exec(content);
+    const prefix = marker && content.slice(0, marker.index).replace(/^<USER_REQUEST>\n?/, '');
+    return prefix && prefix.length < receipt.text.length && receipt.text.startsWith(prefix) ? 'shortened' : false;
+  },
   leadInputEvidence(session, receipt, pane) {
     const boundary = receipt?.boundary;
     if (boundary?.unbound && session?.source_transcript && session.agy_conversation_id && boundary.pane_generation === (session.pane_generation ?? null)) {
