@@ -123,8 +123,7 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
       }
       if (route.startsWith('/v1/lead-input/') && route.endsWith('/submit')) {
         f.submits.push({ name, ...structuredClone(body) });
-        const info = machine.leadInputs.get(name);
-        info.status.turn_id = `turn-${body.id}`;
+        // The machine publishes its turn and receipt in the same handler.
       }
       if (route.endsWith('/switch')) f.switches++;
       if (route === '/v1/archive') {
@@ -158,7 +157,8 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
       restart_attempt: op.launch_id, pane_generation: 1, session_instance: op.name });
     await until(async () => {
       await f.tick();
-      return f.submits.find(input => input.name === op.name && input.kind === 'initialize');
+      return f.submits.find(input => input.name === op.name && input.kind === 'initialize'
+        && machine.leadInputs.get(op.name)?.receipts.has(input.id));
     });
   };
   f.complete = async (name, extra = {}, { deliver = true } = {}) => {

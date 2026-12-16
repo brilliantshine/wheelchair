@@ -164,7 +164,6 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
         if (action === 'submit') {
           if (body.id === f.unreachableSubmitId) throw new Error('submit acknowledgement unavailable');
           f.inputs.push({ name, ...structuredClone(body) });
-          if (name !== leadName && !info.receipts.has(body.id)) info.status.turn_id = `turn-${body.id}`;
           const result = await call(host, route, method, body, timeout);
           if (body.kind === 'initialize' && f.loseInitReply) {
             f.loseInitReply = false;
