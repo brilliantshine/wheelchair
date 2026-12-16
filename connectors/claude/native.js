@@ -43,7 +43,7 @@ module.exports = function native(config) {
       if (type === 'stream_event' && pending.size && event.event?.type === 'message_start') run.begin(emit);
       if (type === 'user' && pending.has(event.uuid)) {
         run.begin(emit);
-        run.receipt(emit, pending.get(event.uuid));
+        run.receipt(emit, pending.get(event.uuid), 'accepted', run.turn, event.uuid);
         pending.delete(event.uuid);
         accepted = true;
       }

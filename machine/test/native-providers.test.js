@@ -83,6 +83,8 @@ test('Claude requires matching UUIDs and handles two echoes before one result', 
   receive(second);
   receive({ type: 'result', session_id, subtype: 'success', result: 'secret' });
   assert.deepEqual(events.map(e => e.type), ['started', 'receipt', 'receipt', 'message', 'settled']);
+  assert.deepEqual(events.filter(e => e.type === 'receipt').map(e => e.transcript_record),
+    [first, second].map(({ uuid }) => ({ uuid, conversation_id: session_id })));
   assert.doesNotMatch(JSON.stringify(events), /secret/);
 });
 

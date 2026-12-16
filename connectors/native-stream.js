@@ -21,8 +21,9 @@ module.exports = function stream(config, versionString) {
       turn = randomUUID();
       emit({ type: 'started', turn });
     },
-    receipt(emit, submit, outcome = 'accepted', target = turn) {
-      emit({ type: 'receipt', submit, turn: target, outcome });
+    receipt(emit, submit, outcome = 'accepted', target = turn, uuid) {
+      emit({ type: 'receipt', submit, turn: target, outcome,
+        ...(uuid ? { transcript_record: { uuid, conversation_id: conversation } } : {}) });
     },
     message(emit, text, progress = false) {
       if (config.saveReport && turn) finalAnswer = progress ? undefined : text?.trim();

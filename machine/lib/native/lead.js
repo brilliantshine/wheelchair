@@ -54,7 +54,8 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
       if (record.follow && ['started', 'settled'].includes(state?.type)) {
         base.follow_update = { state: 'consumed', turn_ended: state.type === 'settled' };
       }
-      const accepted = { ...base, disposition: 'accepted', turn_id: record.turn };
+      const accepted = { ...base, disposition: 'accepted', turn_id: record.turn,
+        ...(record.transcript_record ? { transcript_record: record.transcript_record } : {}) };
       if (state?.type === 'settled') return { ...accepted, turn_state: 'ended', completion: completion(handle, state) };
       if (state?.type === 'started') return { ...accepted, turn_state: 'active' };
     }

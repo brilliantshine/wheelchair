@@ -43,6 +43,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   const row = JSON.parse(line);
   if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
   send(row);
+  fs.appendFileSync(root + '/' + mode + '.echo', JSON.stringify({ uuid: row.uuid, session_id, text: row.message.content }) + '\\n');
   const text = row.message.content;
   if (mode === 'ordinary') log('got ' + text.split('\\n')[0]);
   else if (text.startsWith('file-fixture')) {
@@ -223,6 +224,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     await send('correction');
     await until(async () => (await log()).includes('steered correction'), mode + ' correction');
     await until(async () => (await lead()).turn_ended, mode + ' settled');
+    if (cli === 'claude') {
+      const echoes = (await fs.readFile(path.join(ctx.root, mode + '.echo'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+      const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.body.thread + '.json'), 'utf8'));
+      const ids = [];
+      for (const prefix of ['list-fixture', 'correction']) {
+        const echo = echoes.find(e => e.text.startsWith(prefix));
+        const sent = saved.sent.find(e => e.text.startsWith(prefix));
+        assert.deepEqual(sent.transcript_record, { uuid: echo.uuid, conversation_id: echo.session_id });
+        ids.push(echo.uuid);
+      }
+      assert.notEqual(...ids);
+    }
     await send('relay-fixture');
     await until(async () => (await log()).split('\n').filter(row => row === 'sent').length === 2, mode + ' duplicate confirmation');
     const marker = '[wc:' + mode.replace('_', '-') + '] test from ' + mode;
