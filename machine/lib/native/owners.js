@@ -100,6 +100,14 @@ class NativeOwners {
     return null;
   }
 
+  confirmedWorkerExit(session) {
+    const owner = this.owners.get(session.name);
+    if (session.role !== 'worker' || session.status !== 'stopped' || !this.matches(owner, session)
+        || !owner.workerCheckout || this.service.checkoutKey(session.worktree) !== this.service.checkoutKey(owner.workerCheckout)) return false;
+    try { return this.saved(owner).process === 'stopped'; }
+    catch { return false; }
+  }
+
   running(session) {
     const owner = this.owners.get(session.name);
     if (!this.matches(owner, session)) return {};

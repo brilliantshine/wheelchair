@@ -47,6 +47,21 @@ function available(mode) {
   if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'),
     tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
       { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
+  if (mode === 'build-lead') return [...available('sub-lead'),
+    tool('build_progress', 'Publish the complete list of tasks for this approved build.', {
+      machines: { type: 'array', items: string }, choice_waiting: { type: 'boolean' },
+      tasks: { type: 'array', minItems: 1, maxItems: 100, items: {
+        type: 'object', properties: { id: string, title: string,
+          status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'blocked'] } },
+        required: ['id', 'title', 'status'], additionalProperties: false,
+      } },
+    })];
+  if (mode === 'build-worker') return [
+    ...available('worker-write').filter(spec => spec.name !== 'wheelchair_result'),
+    tool('result', 'Report a blocked build task.', { task: string, outcome: { type: 'string', enum: ['blocked'] }, summary: string }),
+    tool('build_result', 'Report a completed build task using its committed report file.',
+      { task: string, commit: string, report: string, summary: string }),
+  ];
   if (mode === 'worker-write') return [...available('worker'),
     tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
       { paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
@@ -103,6 +118,10 @@ function request(mode, name, args, key) {
     if (!validId(args.id)) throw Error('invalid planning id');
     return { route: 'session', body: { action: name === 'wheelchair_planning_read' ? 'planning-result' : 'planning-close', ...args } };
   }
+  if (name === 'wheelchair_build_result') {
+    // The comparison journal assigns the receipt after checking Git evidence.
+    return { route: 'cards', body: { kind: 'result', outcome: 'done', ...args } };
+  }
   if (name === 'wheelchair_planning_result') {
     const { SUMMARY_MAX, REPORT_MAX } = require('../../../viewer/app/planning-contract');
     if (/[\r\n]/.test(args.summary) || args.summary.length > SUMMARY_MAX || Buffer.byteLength(args.report) > REPORT_MAX)
@@ -110,7 +129,11 @@ function request(mode, name, args, key) {
     name = 'wheelchair_result';
     args = { ...args, task: 'planning' };
   }
-  const cards = { wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
+  if (name === 'wheelchair_build_progress') {
+    if (args.tasks.some(task => !task || typeof task !== 'object')) throw Error('invalid task');
+    args = { ...args, total: args.tasks.length, done: args.tasks.filter(task => task.status === 'done').length };
+  }
+  const cards = { wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
   if (Object.hasOwn(cards, name)) {
     if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
     if (name === 'wheelchair_message' && !validId(args.to)) throw Error('invalid recipient');

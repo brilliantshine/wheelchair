@@ -5,9 +5,11 @@
 module.exports = function native(config) {
   const { model, effort, cwd, conversation, versionString } = config;
   if (versionString !== '0.178.0') throw Error('unsupported App Server version');
-  const writable = config.sandbox === 'workspace-write' && config.agentTools === 'worker-write'
+  const worker = config.agentTools === 'worker-write' || (config.agentTools === 'build-worker'
+    && config.role === 'worker' && !!config.buildBinding);
+  const writable = config.sandbox === 'workspace-write' && worker
     && !config.reviewCommands && !conversation;
-  const readOnly = config.sandbox === 'read-only' && config.agentTools !== 'worker-write';
+  const readOnly = config.sandbox === 'read-only' && !['worker-write', 'build-worker'].includes(config.agentTools);
   if (!model || !cwd || (!writable && !readOnly)) throw Error('unsupported launch configuration');
   const requests = new Map();
   const approvals = new Map();

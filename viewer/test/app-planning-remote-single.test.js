@@ -43,6 +43,7 @@ async function fixture(t, native = false) {
   if (native) assert.equal(made.sessions[0].transport, 'native');
   const f = { context, id: made.id, lead: made.sessions[0].name, worktree: made.sessions[0].worktree };
   // The lead's checkout exists; now the project has no origin at all.
+  f.origin = execFileSync('git', ['-C', context.project, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim();
   execFileSync('git', ['-C', context.project, 'remote', 'remove', 'origin']);
   const git = (...args) => execFileSync('git', ['-C', f.worktree, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   f.git = git;
@@ -111,6 +112,11 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
   const pressed = await f.press(card);
   assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
   assert.equal(pressed.body.queued, true);
+  if (native) {
+    // Worker checkout creation fetches from the fixture's local bare repository.
+    f.git('remote', 'add', 'origin', f.origin);
+    f.context.instance.options.nativePilotWorkerWrites = true;
+  }
   const started = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
     role: 'sub-lead', attempt_id: 'direct-build', brief: 'Build the approved plan.', title: 'Build directly' });
   assert.equal(started.status, 200, JSON.stringify(started.body));
@@ -146,6 +152,40 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
   assert.equal(receipt.status, 200);
   assert.deepEqual(receipt.body.comparison_build, binding);
   assert.equal(receipt.body.session.status, 'ready');
+  if (!native) return;
+  const deadline = Date.now() + 15000;
+  const result = path.join(f.context.root, 'bin', 'worker-result');
+  while (!await fs.stat(result).catch(() => null)) {
+    assert.ok(Date.now() < deadline, 'no accepted worker result');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const children = Object.values(f.context.instance.sessions).filter(s => s.attempt_id === 'approved-worker');
+  assert.equal(children.length, 1);
+  const [child] = children;
+  assert.equal(child.transport, 'native');
+  assert.notEqual(child.worktree, session.worktree);
+  await assert.rejects(f.context.instance.removeWorkerWorktree(session, child.name, session.worktree), /exit unconfirmed/);
+  const accepted = JSON.parse(await fs.readFile(result, 'utf8'));
+  const { reports } = await f.context.instance.comparison.journal.status();
+  assert.equal(reports.length, 1);
+  assert.ok(accepted.id);
+  assert.equal(reports[0].delivery_id, accepted.id);
+  assert.equal(reports[0].scope.acceptance_id, child.comparison_report.acceptance_id);
+  assert.equal(reports[0].scope.reporter_instance, child.session_instance);
+  assert.equal(reports[0].scope.report_path, 'task-report.md');
+  assert.equal(reports[0].scope.revision, execFileSync('git', ['-C', child.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
+  const service = f.context.instance;
+  const { NativeOwners } = require('../../machine/lib/native/owners');
+  const reconnected = new NativeOwners(service);
+  reconnected.load();
+  assert.ok(await require('../../machine/lib/native/build').alive({ sessions: service.sessions, nativeOwners: reconnected }, child));
+  const until = Date.now() + 5000;
+  while ((await service.stop(child.name))?.pending) {
+    assert.ok(Date.now() < until);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(reconnected.confirmedWorkerExit(child));
+  assert.equal(reconnected.confirmedWorkerExit({ ...child, session_instance: 'replacement' }), false);
 });
 
 test('a native lead on the remote path requests and retrieves one pinned draft', { timeout: 45000 }, async t => {

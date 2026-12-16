@@ -7060,9 +7060,13 @@ class MachineService {
     const worker = this.sessions[workerName];
     if (!worker || worker.role !== 'worker' || worker.thread_id !== caller.thread_id) die('args[0] must name a worker session of this thread');
     if (!worker.created_worktree || worker.worktree_removed) die('worker has no removable worktree');
-    const live = worker.status === 'stopped' ? new Set() : this.liveTmux();
-    if (!live) die('tmux could not be checked; try again');
-    if (live.has(worker.name)) die('worker is still running');
+    if (worker.transport === 'native') {
+      if (!this.nativeOwners.confirmedWorkerExit(worker)) die('native worker exit unconfirmed');
+    } else if (worker.status !== 'stopped') {
+      const live = this.liveTmux();
+      if (!live) die('tmux could not be checked; try again');
+      if (live.has(worker.name)) die('worker is still running');
+    }
     if (caller.repos || worker.repos) {
       if (!caller.repos || !worker.repos) die('incompatible worker workspace');
       for (const [alias, member] of Object.entries(worker.repos)) {
@@ -8334,7 +8338,10 @@ class MachineService {
           const prepared = await this.withSessionLock(agent.name, async () => {
             const current = this.sessions[agent.name];
             if (!this.comparison?.journal || !current || current.session_instance !== agent.session_instance) throw Object.assign(new Error('comparison result intake unavailable'), { status: 503 });
-            return prepareWorkerResult(this.comparison.journal, current, input, { isLive: session => this.liveTmux()?.has(session.name) === true && this.comparisonPaneMatches(session) });
+            return prepareWorkerResult(this.comparison.journal, current, input, {
+              isLive: session => session.transport === 'native' ? require('./lib/native/build').alive(this, session)
+                : this.liveTmux()?.has(session.name) === true && this.comparisonPaneMatches(session),
+            });
           });
           relay.delivery_id = prepared.receipt.delivery_id;
           const result = await this.relayComparisonWorkerResult(prepared.relay);

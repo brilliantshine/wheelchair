@@ -624,6 +624,14 @@ test('only sub-leads can start workers and child result tools cannot change repo
   await assert.rejects(worker('t', 'i', 'wheelchair_result', { ...args, session: 'someone-else' }), /invalid/);
   await assert.rejects(worker('t', 'i', 'wheelchair_result', { ...args, outcome: 'approved' }), /invalid/);
   await assert.rejects(worker('t', 'i', 'wheelchair_worker_start', {}), /unavailable/);
+  const buildWorker = create({ agentTools: 'build-worker', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost',
+    WHEELCHAIR_SESSION_TOKEN: 'test' } }, journal, new AbortController().signal);
+  await assert.rejects(buildWorker('t', 'i', 'wheelchair_result', { ...args, outcome: 'done' }), /invalid/);
+  await assert.rejects(buildWorker('t', 'i', 'wheelchair_build_result', {
+    task: 'T1', commit: 'a'.repeat(40), report: 'report.md', summary: 'Done', delivery_id: 'forged',
+  }), /invalid/);
+  await assert.rejects(worker('t', 'i', 'wheelchair_build_result', {}), /unavailable/);
+  await assert.rejects(buildWorker('t', 'i', 'wheelchair_build_progress', {}), /unavailable/);
   assert.equal(journal.seq, 0);
 });
 

@@ -19,6 +19,12 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     if (!direct || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
         || input.comparison_capture_grant || planning || !input.comparison_build
         || !session.started_by_instance || session.started_by_instance !== parent.session_instance) return null;
+    if (role === 'worker' && options.nativePilotWorkerWrites === true && session.created_worktree
+        && session.codex_mode === 'sandboxed' && session.worktree !== parent.worktree
+        && parent.role === 'sub-lead' && parent.comparison_launch === 'started'
+        && input.comparison_build.mode === 'comparison' && input.comparison_report?.task
+        && input.comparison_report.acceptance_id
+        && require('node:util').isDeepStrictEqual(input.comparison_build, parent.comparison_build)) return 'build-worker';
     return role === 'sub-lead' && parent.role === 'lead' && !parent.assistant && !parent.project_lead
       && session.worktree === parent.worktree && !input.comparison_report ? role : null;
   }

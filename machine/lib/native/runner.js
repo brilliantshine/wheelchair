@@ -288,7 +288,7 @@ function serve({ handle, config }) {
     const env = { ...config.env };
     // Scoped tool calls authenticate in this process. Never pass the parent
     // session token to a CLI that only needs the tool descriptor.
-    if (config.toolFile || config.agentTools === 'worker-write' || config.planningAttempt) delete env.WHEELCHAIR_SESSION_TOKEN;
+    if (config.toolFile || config.buildBinding || config.agentTools === 'worker-write' || config.planningAttempt) delete env.WHEELCHAIR_SESSION_TOKEN;
     child = spawn(adapter.argv[0], adapter.argv.slice(1), {
       cwd: config.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
     });

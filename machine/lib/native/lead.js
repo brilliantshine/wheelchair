@@ -167,7 +167,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     restartProject: agentTools === 'lead' ? input.project_dir : undefined,
     roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
     idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
-    sandbox: agentTools === 'worker-write' ? 'workspace-write' : 'read-only',
+    sandbox: ['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only',
     reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'), agentTools,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
   if (adapter.native.pilotLead && agentTools === 'lead' && service.options.nativePilotChildren === true
@@ -186,6 +186,17 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (session.comparison_launch) {
     if (session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
       throw refuse(409, 'build launch changed');
+    if (agentTools === 'build-worker') {
+      const parent = service.sessions[session.started_by];
+      if (!parent || parent.session_instance !== session.started_by_instance || !await require('./build').alive(service, parent)
+          || service.cancelledStarts.has(name) || service.archiveFenced(thread) || service.sessions[name])
+        throw refuse(409, 'build starter unavailable');
+      first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
+    }
+    if (agentTools === 'sub-lead') {
+      config.agentTools = 'build-lead';
+      first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start.';
+    }
     config.buildBinding = require('./build').binding(session);
     if (!config.buildBinding) throw refuse(409, 'missing build binding');
     Object.assign(session, { transport: 'native', native_runtime: { version: 1 }, comparison_launch: 'starting' });

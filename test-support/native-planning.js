@@ -19,7 +19,11 @@ function invoke(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
     tool: 'wheelchair_planning_' + id, arguments: args } });
 }
-let draft;
+let draft, worker, builder;
+function call(id, args) {
+  send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
+    tool: 'wheelchair_' + id, arguments: args } });
+}
 const end = () => send({ method: 'turn/completed', params: { threadId, turn: { ...turn, status: 'completed' } } });
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const { method, id, params, result } = JSON.parse(line);
@@ -30,6 +34,15 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (method === 'hooks/list') reply({ data: [] });
   if (method === 'thread/start') {
     const tools = params.dynamicTools.map(t => t.name);
+    builder = tools.includes('wheelchair_build_progress');
+    if (builder && process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(6);
+    worker = tools.includes('wheelchair_build_result');
+    if (worker) {
+      if (params.sandbox !== 'workspace-write' || process.env.WHEELCHAIR_SESSION_TOKEN
+          || !tools.includes('wheelchair_git_commit')) process.exit(5);
+      return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
+        sandbox: { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true } });
+    }
     draft = tools.includes('wheelchair_planning_result');
     if (draft && (params.sandbox !== 'read-only' || process.env.WHEELCHAIR_SESSION_TOKEN ||
         tools.some(name => !['wheelchair_ack_context','wheelchair_session_list','wheelchair_planning_result'].includes(name)))) process.exit(2);
@@ -39,6 +52,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     turn = { id: require('node:crypto').randomUUID() };
     send({ method: 'turn/started', params: { threadId, turn } });
     reply({ turn });
+    if (builder && params.input[0].text.includes('wheelchair_build_progress')) return call('build_progress', {
+      tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
+    if (worker && params.input[0].text.includes('wheelchair_build_result')) {
+      require('node:fs').writeFileSync('task-report.md', '# Synthetic report');
+      return call('git_commit', { paths: ['task-report.md'], message: 'Task report' });
+    }
     if (!draft) {
       const text = params.input[0].text;
       if (text.startsWith('plan-fixture ')) return invoke('start', { attempt: 'native-draft',
@@ -52,6 +71,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       tool: 'wheelchair_planning_result', arguments: { outcome: 'done', summary: 'Draft', report: 'Synthetic draft' } } });
   }
   if (!method && result?.success) {
+    if (id === 'build_progress') return call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
+      title: 'Task', brief: 'Do T1' });
+    if (id === 'git_commit') return call('build_result', { task: 'T1', report: 'task-report.md', summary: 'Task complete',
+      commit: require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() });
+    if (id === 'build_result') require('node:fs').writeFileSync(${JSON.stringify(require('node:path').join(bin, 'worker-result'))}, result.contentItems[0].text);
     if (id === 'read') {
       if (JSON.parse(result.contentItems[0].text).report !== 'Synthetic draft') process.exit(4);
       return invoke('close', { id: report, as: 'set-aside' });
