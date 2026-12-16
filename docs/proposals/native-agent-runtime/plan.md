@@ -431,4 +431,10 @@ An initial scripted child launch reproduced a race. The sub-lead requested its w
 
 The full run at `26d21216a` passed the browser tests (3,541 passed and 57 skipped), test support, sensitivity, Codex, installer and both protected helper suites. Its machine and viewer Node runs failed. After fixes the complete machine rerun had 1,893 passes and two skips. The complete viewer Node rerun had 3,337 passes. The latest focused checks included 66 machine tests, 28 viewer integration cases, two immediate-launch tests and 22 picker cases. These runs cover successive revisions. There is no single green full run on the final commit.
 
+### Delayed live correction and restart
+
+The live Codex check with `--live --delay-steer --handoff --roundtrip` saved a correction in 8 ms. Dispatch reached the machine runner boundary in 14 ms. After the test held it for 1,000 ms the provider accepted it in 3 ms. The earlier simulated Send now p95 was 5.3 ms. This live result is one sample. Both saves completed independently of the barrier. The worker receipt, question, card answer, earlier chat history after restart and archive checks passed together. Adding `--takeover` reached the disposable checkout's trust prompt. It was left unanswered. Manual takeover remains separately verified.
+
+A machine restart between saving the event cursor and acknowledging it could strand a paused runner with no new events. The machine now synchronizes the cursor directory and acknowledges a recovered cursor even on an empty batch. A regression test reproduced the missing acknowledgment before the fix and verified no duplicate delivery or repeated idle acknowledgment afterward. The focused native machine suite passed 58 cases.
+
 The largest outstanding checks are live child and special-role parity, a Claude account that can complete a native turn, controlled comparison and planning recovery, a historical upgrade, remote ownership, macOS and the Windows bridge. Keep the installed services off during this work as requested. This branch has not been installed or pushed. Keep login terminals and the old receipt readers intact.

@@ -3,6 +3,7 @@
 // Opt-in only. One role turn, one shell command turn and one steering input.
 // --roundtrip adds two live turns and deterministic local peers.
 // --question adds two turns, a machine reconnect and archive.
+// --delay-steer holds dispatch for a second and measures save and acceptance.
 // --takeover adds one turn to check the restored tools and history.
 // The temporary hub and machine use their own state and a disposable Git repo.
 // Only the installed native CLI reads its normal account.
@@ -107,10 +108,25 @@ async function smoke() {
     const send = () => api(ctx, route + '/messages', { method: 'POST', body: {
       text: 'Correction. Respond only with this exact string ' + marker + ' when the command ends.', client_id: marker,
     } });
+    const delayed = process.argv.includes('--delay-steer');
+    let dispatchAt, releasedAt;
+    const command = service.nativeOwners.command.bind(service.nativeOwners);
+    if (delayed) service.nativeOwners.command = async (launch, input) => {
+      if (input.op === 'steer' && launch.name === lead.name) {
+        assert.equal(dispatchAt, undefined, 'duplicate steer');
+        dispatchAt = Date.now();
+        await delay(1000);
+        releasedAt = Date.now();
+      }
+      return command(launch, input);
+    };
+    const sentAt = Date.now();
     const response = await send();
+    const savedAt = Date.now();
     assert.equal(response.status, 202);
     assert.deepEqual((await send()).body, response.body);
     await until(async () => (await service.nativeOwners.inspect(owner.launch)).work === 'settled');
+    if (delayed) service.nativeOwners.command = command;
     const { events } = recover(owner.directory, owner.launch);
     if (handoff) {
       const confirmed = events.find(e => e.type === 'handoff_confirmed');
@@ -124,6 +140,11 @@ async function smoke() {
     const finish = events.find(e => e.type === 'command_finished' && e.turn === turn && e.item === start?.item);
     const steer = events.find(e => e.op === 'steer' && e.outcome === 'accepted' && e.turn === turn);
     assert.ok(start && steer && finish && start.seq < steer.seq && steer.seq < finish.seq);
+    if (delayed) {
+      assert.ok(savedAt < releasedAt, 'save waited for dispatch');
+      console.log('Delayed correction (ms)', { save: savedAt - sentAt, dispatch: dispatchAt - sentAt,
+        held: releasedAt - dispatchAt, acceptanceAfterRelease: Date.parse(steer.at) - releasedAt });
+    }
     assert.equal(events.filter(e => e.outcome === 'accepted' && e.turn === turn).length, 2);
     await until(async () => (await chat()).items?.some(item => item.type === 'assistant' && item.text?.trim() === marker), 10000);
     assert.deepEqual(history, [200], 'Expected one authenticated agent request');
@@ -200,6 +221,8 @@ async function smoke() {
         const state = await chat();
         return state.thread.sessions[0].turn_ended && state.items?.some(item => item.type === 'assistant' && item.text?.trim() === reply);
       });
+      assert.ok((await chat()).items.some(item => item.type === 'assistant' && item.text?.trim() === marker),
+        'earlier correction missing after machine restart');
       const saved = recover(owner.directory, owner.launch);
       assert.equal(saved.events.filter(row => row.type === 'tool_confirmed').length, roundtrip ? 3 : 1);
       const archived = await until(async () => {
