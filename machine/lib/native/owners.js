@@ -202,7 +202,16 @@ class NativeOwners {
       fs.writeFileSync(cursor + '.tmp', String(seq), { mode: 0o600, flush: true });
       fs.renameSync(cursor + '.tmp', cursor);
     }
-    if (live && events.length) await runner.call(handle, { op: 'ack', seq });
+    // A crash or disconnect after rename can leave the runner paused at
+    // its high-water mark. It cannot produce a new event to trigger an ack.
+    // On reconnect confirm the durable cursor once, even for an empty batch.
+    if (live && seq > 0 && handle.confirmedCursor !== seq) {
+      const directory = fs.openSync(handle.directory, 'r');
+      try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
+      const reply = await runner.call(handle, { op: 'ack', seq });
+      if (reply?.ack !== seq) throw Error('unconfirmed native cursor');
+      handle.confirmedCursor = seq;
+    }
     if (handle.stopped && !live && events.length < 64) handle.drained = true;
     return seq;
   }

@@ -208,6 +208,30 @@ test('a replacement machine recovers open pipes, retries failed persistence, and
   assert.equal([...durable.values()].at(-1).type, 'stopped');
 });
 
+test('saved cursor retries a lost runner acknowledgment even when no more events arrive', async t => {
+  const { root, config } = prepare('normal');
+  const owners = new MachineService({ stateDir: root }).nativeOwners;
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  await owners.start(config);
+  const runner = require('../lib/native/runner');
+  let acks = 0;
+  t.mock.method(runner, 'call', async (handle, command, timeout) => {
+    if (command.op === 'ack' && ++acks === 1) throw Error('lost ack');
+    return call(handle, command, timeout);
+  });
+  const persisted = [];
+  await assert.rejects(owners.relay(config, row => persisted.push(row)), /lost ack/);
+  assert.ok(persisted.length);
+  const resumed = new MachineService({ stateDir: root }).nativeOwners;
+  resumed.load();
+  const noDuplicate = () => assert.fail('already persisted');
+  assert.equal(await resumed.relay(config, noDuplicate), persisted.length);
+  assert.equal(acks, 2);
+  await assert.rejects(call(resumed.owner(config), { op: 'replay', after: 0 }), /invalid cursor/);
+  await resumed.relay(config, noDuplicate);
+  assert.equal(acks, 2, 'idle polls must not keep sending acknowledgments');
+});
+
 test('archive admission waits out a racing launch and never treats missing ownership evidence as stopped', async t => {
   const { root, config } = prepare('normal');
   const service = new MachineService({ stateDir: root });
