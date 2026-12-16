@@ -85,3 +85,36 @@ test('Claude requires matching UUIDs and handles two echoes before one result', 
   assert.deepEqual(events.map(e => e.type), ['started', 'receipt', 'receipt', 'message', 'settled']);
   assert.doesNotMatch(JSON.stringify(events), /secret/);
 });
+
+for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.31']]) {
+  test(cli + ' ACP binds one permission to a read-only Wheelchair call and one active session', () => {
+    const adapter = connectors.machine(cli).native({ cli, versionString, sandbox: 'read-only', cwd: '/fixture',
+      agentTools: 'read', toolFile: '/private/tools.json' });
+    const packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const receive = frame => adapter.receive(frame, send, event => events.push(event));
+    adapter.start(send);
+    receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    assert.equal(packets.at(-1).params.mcpServers[0].name, 'wheelchair');
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    adapter.encode({ op: 'submit', id: 'ask', text: 'fixture' });
+    const args = { Arguments: {}, ServerName: 'wheelchair', ToolName: 'wheelchair_session_history' };
+    const tool = { toolCallId: 'call', ...(cli === 'kimi' ? { title: 'mcp__wheelchair__wheelchair_session_history' } :
+      { name: 'call_mcp_tool', args, rawInput: args }) };
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool, sessionUpdate: 'tool_call' } } });
+    const ask = (id, sessionId, toolCall) => receive({ id, method: 'session/request_permission',
+      params: { sessionId, toolCall, options: [{ kind: 'allow_always', optionId: 'always' }, { kind: 'allow_once', optionId: 'once' }] } });
+    ask(4, 'wrong', tool);
+    ask(5, 'sid', { ...tool, toolCallId: 'unknown' });
+    assert.deepEqual(packets.slice(-2).map(r => r.result.outcome.outcome), ['cancelled', 'cancelled']);
+    ask(6, 'sid', tool);
+    const { turn, permission } = events.at(-1);
+    assert.equal(adapter.review(permission).command, 'Wheelchair tool wheelchair_session_history()');
+    const input = { op: 'answer', id: 'reply', permission, turn, decision: 'allow' };
+    assert.throws(() => adapter.encode({ ...input, turn: 'wrong' }));
+    assert.deepEqual(adapter.encode(input), { jsonrpc: '2.0', id: 6, result: { outcome: { outcome: 'selected', optionId: 'once' } } });
+    assert.throws(() => adapter.encode(input));
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { toolCallId: 'call', sessionUpdate: 'tool_call_update' } } });
+    assert.equal(events.at(-1).submit, 'reply');
+  });
+}

@@ -10,6 +10,8 @@ module.exports = function native(config) {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
       '--replay-user-messages', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
+      ...(run.server ? ['--mcp-config', JSON.stringify({ mcpServers: { wheelchair: run.server } }),
+        '--allowedTools', 'mcp__wheelchair__wheelchair_session_history,mcp__wheelchair__wheelchair_session_list'] : []),
       ...(config.model ? ['--model', config.model] : []), config.conversation ? '--resume' : '--session-id', run.conversation],
     start(send) { send({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize' } }); },
     encode({ op, id, text, turn }) {

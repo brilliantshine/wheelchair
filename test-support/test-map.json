@@ -5,7 +5,7 @@
     "tests": ["viewer/test/app-native-pilot.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-send-now.spec.js"]
   },
   {
-    "glob": "{machine/lib/native/**,machine/native-*.js,test-support/smoke/native-takeover.js,machine/service.js,machine/lib/archive-confirmed.js,connectors/*/native.js,connectors/native-*.js,connectors/codex/machine.js,connectors/contract.js}",
+    "glob": "{machine/lib/native/**,machine/native-*.js,test-support/smoke/native-takeover.js,machine/service.js,machine/lib/archive-confirmed.js,connectors/*/native.js,connectors/native-*.js,connectors/pi/native-extension.mjs,connectors/codex/machine.js,connectors/contract.js}",
     "additive": true,
     "tests": ["machine/test/native-runner.test.js", "machine/test/native-providers.test.js"]
   },

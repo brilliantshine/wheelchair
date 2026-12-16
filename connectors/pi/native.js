@@ -8,8 +8,9 @@ module.exports = function native(config) {
   return {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: ['pi', '--mode', 'rpc', '--provider', config.provider, '--model', config.model,
-      '--thinking', 'off', '--no-tools', '--no-extensions', '--no-skills', '--session-dir', config.sessionDir,
-      '--session-id', run.conversation],
+      '--thinking', 'off', ...(run.server ? ['--tools', 'wheelchair_session_history,wheelchair_session_list'] : ['--no-tools']),
+      '--no-extensions', '--no-skills', '--session-dir', config.sessionDir,
+      '--session-id', run.conversation, ...(run.server ? ['-e', require.resolve('./native-extension.mjs')] : [])],
     start(send) { send({ type: 'get_state', id: 'init' }); },
     encode({ op, id, text, turn }) {
       const key = 'wc-' + id;

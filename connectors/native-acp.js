@@ -4,6 +4,17 @@
 // treat a chunk, a tool request, or a cancellation write as completion.
 module.exports = function acp(config, cli, versionString) {
   const run = require('./native-stream')(config, versionString);
+  const approvals = new Map();
+  const calls = new Map();
+  const reads = ['wheelchair_session_list', 'wheelchair_session_history'];
+  function readTool(tool) {
+    if (cli === 'kimi') return reads.find(name => tool?.title === 'mcp__wheelchair__' + name);
+    const args = tool?.args;
+    if (tool?.name !== 'call_mcp_tool' || !args || args.ServerName !== 'wheelchair'
+        || !reads.includes(args.ToolName) || JSON.stringify(args) !== JSON.stringify(tool.rawInput)
+        || !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments))) return;
+    return args.ToolName;
+  }
   let next = 0, request, sid, active, cancellation, text = '';
   const rpc = (method, params) => ({ jsonrpc: '2.0', method, params, id: ++next });
   function init(send, method, params) {
@@ -12,11 +23,23 @@ module.exports = function acp(config, cli, versionString) {
   }
   function ready(emit) { emit({ type: 'ready', conversation: sid }); }
   return {
-    versionString, capabilities: ['submit', 'interrupt'], argv: [cli, 'acp'],
+    versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [cli, 'acp'],
     start(send) {
       init(send, 'initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'wheelchair', version: '1' } });
     },
-    encode({ op, id, text }) {
+    review(permission) {
+      const entry = approvals.get(permission);
+      return entry && { command: 'Wheelchair tool ' + entry.name + '()', cwd: config.cwd };
+    },
+    encode({ op, id, text, permission, decision, turn }) {
+      if (op === 'answer') {
+        const entry = approvals.get(permission);
+        if (!entry || !turn || turn !== run.turn) throw Error('stale permission');
+        approvals.delete(permission);
+        const outcome = decision === 'allow' ? { outcome: 'selected', optionId: entry.optionId } : { outcome: 'cancelled' };
+        entry.submit = id;
+        return { jsonrpc: '2.0', id: entry.id, result: { outcome } };
+      }
       if (op === 'interrupt') {
         cancellation = id;
         return { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: sid } };
@@ -30,12 +53,35 @@ module.exports = function acp(config, cli, versionString) {
       const { id, method, params, result, error } = event;
       if (method) {
         if (id != null) {
+          const tool = params?.toolCall;
+          const name = readTool(tool);
+          const option = Array.isArray(params?.options) && params.options.find(o => o.kind === 'allow_once');
+          if (method === 'session/request_permission' && run.server && run.turn && params.sessionId === sid
+              && name && option?.optionId && calls.get(tool.toolCallId)?.name === name
+              && !calls.get(tool.toolCallId).asked && approvals.size < 8) {
+            const permission = require('node:crypto').randomUUID();
+            const entry = calls.get(tool.toolCallId);
+            Object.assign(entry, { id, optionId: option.optionId, asked: true });
+            approvals.set(permission, entry);
+            emit({ type: 'permission', turn: run.turn, permission });
+            return;
+          }
           send({ jsonrpc: '2.0', id, ...(method === 'session/request_permission'
             ? { result: { outcome: { outcome: 'cancelled' } } }
             : { error: { code: -32601, message: 'Unsupported client request' } }) });
         }
         if (method !== 'session/update' || !active || params.sessionId !== sid) return;
         const update = params.update;
+        if (update.sessionUpdate === 'tool_call' && update.toolCallId && !calls.has(update.toolCallId) && calls.size < 128) {
+          calls.set(update.toolCallId, { name: readTool(update) });
+        }
+        if (update.sessionUpdate === 'tool_call_update') {
+          const entry = calls.get(update.toolCallId);
+          if (entry?.submit) {
+            run.receipt(emit, entry.submit);
+            delete entry.submit;
+          }
+        }
         if (!['agent_message_chunk', 'agent_thought_chunk', 'tool_call'].includes(update.sessionUpdate)) return;
         if (!run.turn) {
           run.begin(emit);
@@ -55,7 +101,7 @@ module.exports = function acp(config, cli, versionString) {
           if (result.protocolVersion !== 1) throw Error('unsupported ACP version');
           const resume = config.conversation;
           return init(send, resume ? 'session/load' : 'session/new', {
-            cwd: config.cwd, mcpServers: [], ...(resume ? { sessionId: resume } : {}),
+            cwd: config.cwd, mcpServers: run.server ? [{ name: 'wheelchair', ...run.server, env: [] }] : [], ...(resume ? { sessionId: resume } : {}),
           });
         }
         if (stage === 'session/set_model') return ready(emit);
@@ -70,6 +116,9 @@ module.exports = function acp(config, cli, versionString) {
       if (!active || id !== active.id) return;
       const { submit } = active;
       active = null;
+      for (const entry of calls.values()) if (entry.submit) run.receipt(emit, entry.submit);
+      approvals.clear();
+      calls.clear();
       if (error && !run.turn) {
         if (cli === 'kimi' && error.data?.code === 'turn.agent_busy') return run.receipt(emit, submit, 'refused');
         throw Error('unconfirmed ACP operation');

@@ -86,10 +86,21 @@ function reconnect(root, expected) {
 
 function serve({ handle, config }) {
   const journal = new Journal(handle.directory, handle.launch);
-  let adapter = connectors.machine(config.cli).native(config);
+  const factory = connectors.machine(config.cli).native;
+  delete config.toolFile;
+  const toolKey = crypto.randomBytes(32).toString('hex');
+  let calls = 0;
+  if (config.agentTools === 'read' && !factory.pilotLead) {
+    const file = path.join(path.dirname(handle.socket), 'tools.json');
+    fs.writeFileSync(file, JSON.stringify({ launch: handle.launch, socket: handle.socket,
+      mode: config.agentTools, key: toolKey }), { mode: 0o600, flag: 'wx' });
+    config.toolFile = file;
+    config.env.WHEELCHAIR_TOOL_FILE = file;
+  }
+  let adapter = factory(config);
   const controls = new AbortController();
-  const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal) : null;
-  const agentTool = context ? require('./tools').create(config, journal, controls.signal, context) : null;
+  const context = config.agentTools && factory.pilotLead ? new (require('./context').Context)(handle.directory, journal) : null;
+  const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context) : null;
   let child, startup, timer, terminal, manual = false, stopping = false, blocked = false;
   const send = packet => {
     if (blocked || stopping) throw Error('CLI unavailable');
@@ -121,7 +132,19 @@ function serve({ handle, config }) {
       if (used) return;
       used = true;
       try {
-        if (request.key !== handle.key || digest(request.launch) !== digest(handle.launch)) throw Error('stale launch');
+        if (digest(request.launch) !== digest(handle.launch)) throw Error('stale launch');
+        if (request.key === toolKey && config.toolFile && !stopping && agentTool) {
+          const { op, name, args, id } = request.command;
+          if (op !== 'agent' || !['wheelchair_session_list', 'wheelchair_session_history'].includes(name)
+              || calls >= 4 || !['active', 'starting_turn'].includes(runtime.work)) throw Error('tool unavailable');
+          const turn = runtime.turn || runtime.inflight;
+          calls++;
+          socket.setTimeout(15000);
+          agentTool(turn, id, name, args).then(value => socket.end(JSON.stringify({ value }) + '\n'),
+            () => socket.end('{"error":"tool unavailable"}\n')).finally(() => { calls--; });
+          return;
+        }
+        if (request.key !== handle.key) throw Error('stale launch');
         const cmd = request.command;
         let value;
         if (cmd.op === 'stop') { stop(); value = { stopping: true }; }
@@ -172,6 +195,7 @@ function serve({ handle, config }) {
       journal.append(gone ? 'stopped' : 'exit_unconfirmed', { code, signal: signalName });
     } finally {
       journal.close();
+      if (config.toolFile) fs.rmSync(config.toolFile, { force: true });
       try { fs.rmdirSync(path.dirname(handle.socket)); } catch {}
     }
   }
@@ -237,4 +261,4 @@ function serve({ handle, config }) {
 }
 
 if (require.main === module) process.once('message', serve);
-module.exports = { launch, reconnect, call };
+module.exports = { launch, reconnect, call, lines };

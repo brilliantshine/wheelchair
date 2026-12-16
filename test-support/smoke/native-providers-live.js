@@ -17,10 +17,11 @@ async function exercise(cli) {
   if (cli === 'kimi') env.PATH = path.join(env.HOME, '.kimi-code/bin') + path.delimiter + env.PATH;
   if (cli === 'claude') env.CLAUDE_CONFIG_DIR = path.join(env.HOME, '.wheelchair/accounts/personal');
   const owners = new MachineService({ stateDir: path.join(cwd, 'state') }).nativeOwners;
-  const marker = crypto.randomBytes(6).toString('hex');
+  let marker = crypto.randomBytes(6).toString('hex');
   const takeover = cli === 'codex' && process.env.WHEELCHAIR_TEST_TAKEOVER === '1';
+  const tools = takeover || process.env.WHEELCHAIR_TEST_TOOLS === '1';
   let conversation, server, history = 0;
-  if (takeover) {
+  if (tools) {
     env.WHEELCHAIR_SESSION_TOKEN = crypto.randomUUID();
     server = require('node:http').createServer((req, res) => {
       if (req.headers['x-wheelchair-session-token'] !== env.WHEELCHAIR_SESSION_TOKEN || req.url !== '/v1/agent/session') {
@@ -28,19 +29,20 @@ async function exercise(cli) {
         return;
       }
       history++;
-      res.end('{"items":[]}');
+      marker = crypto.randomBytes(6).toString('hex');
+      res.end(JSON.stringify({ items: [{ text: 'Current marker ' + marker }] }));
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     env.WHEELCHAIR_MACHINE_ORIGIN = 'http://127.0.0.1:' + server.address().port;
     server.unref();
   }
-  const prompt = takeover ? 'First use wheelchair_session_history exactly once. Then reply only ' + marker : 'Respond with only the marker ' + marker + '. Do not use any tools.';
+  const prompt = tools ? 'Fetch a fresh current marker by calling the Wheelchair session history tool (wheelchair_session_history) exactly once now, even if you called it before. Reply with the new marker alone. Do not use any other tools.' : 'Respond with only the marker ' + marker + '. Do not use any tools.';
   for (const generation of [1, 2]) {
     const config = { version: 1, instance: crypto.randomUUID(), thread: 'example', generation,
       name: 'wc-' + cli + '-' + generation, cwd, env, cli, versionString: versions[cli], sandbox: 'read-only',
-      conversation, ...({
+      conversation, ...(tools && generation === 1 && { agentTools: 'read' }), ...({
         pi: { provider: 'openrouter', model: 'qwen/qwen3.5-9b', sessionDir: cwd },
-        agy: { model: 'gemini-4-neon-low' }, codex: { model: 'gpt-6.1-sol', ...(takeover && generation === 1 && { agentTools: 'read' }) },
+        agy: { model: 'gemini-4-neon-low' }, codex: { model: 'gpt-6.1-sol' },
       }[cli] || {}) };
     try {
       const state = await owners.start(config);
@@ -53,12 +55,19 @@ async function exercise(cli) {
           console.log('Verified native UI takeover and return');
         }
         const start = Date.now();
-        const input = { op: 'submit', id, text: id === 'recall' ? 'Reply with only the original marker. No tools.' : prompt };
+        const input = { op: 'submit', id, text: id === 'recall' ? 'Repeat your last reply verbatim, marker only. No tools.' : tools && id === 'repeat' ? 'The previous marker has expired. ' + prompt : prompt };
         await owners.command(config, input);
         await owners.command(config, input);
         const events = [];
         while (!events.some(e => e.type === 'settled')) {
           await owners.relay(config, row => events.push(row));
+          const review = await owners.command(config, { op: 'review' });
+          if (review.review) {
+            assert.equal(review.review.command, 'Wheelchair tool wheelchair_session_history()');
+            assert.equal(review.review.cwd, cwd);
+            await owners.command(config, { op: 'answer', permission: review.review.permission, turn: review.turn,
+              decision: 'allow', id: 'approval-' + review.review.permission });
+          }
           if (events.some(e => ['stopped', 'fault'].includes(e.type)) || Date.now() - start > 60000) throw Error('provider unavailable');
           await delay(50);
         }
@@ -67,7 +76,7 @@ async function exercise(cli) {
         assert.equal(events.find(e => e.type === 'settled').turn, accepted[0].turn);
         assert.equal(events.find(e => e.type === 'settled').status, 'completed');
         assert.ok(events.some(e => e.type === 'message' && e.digest === hash(marker)), 'marker mismatch');
-        if (takeover && generation === 1) assert.equal(history, id === 'first' ? 1 : 2, 'missing history call');
+        if (tools && generation === 1) assert.equal(history, id === 'first' ? 1 : 2, 'missing history call');
         console.log(cli, id, 'accepted', Date.parse(accepted[0].at) - start, 'settled', Date.now() - start);
       }
     } finally {
