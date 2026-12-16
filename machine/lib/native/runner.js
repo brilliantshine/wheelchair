@@ -98,6 +98,18 @@ function reconnect(root, expected) {
   return handle;
 }
 
+// Some native tool hosts outlive their CLI by a few scheduling ticks.
+// Preserve the existing kill deadline while waiting for positive group exit.
+async function groupGone(pid, wait, probe = process.kill) {
+  if (!pid) return true;
+  const deadline = Date.now() + wait;
+  while (true) {
+    try { probe(-pid, 0); } catch (error) { return error.code === 'ESRCH'; }
+    if (Date.now() >= deadline) return false;
+    await require('node:timers/promises').setTimeout(50);
+  }
+}
+
 function serve({ handle, config }) {
   const journal = new Journal(handle.directory, handle.launch);
   const factory = connectors.machine(config.cli).native;
@@ -217,12 +229,9 @@ function serve({ handle, config }) {
     }
   }
 
-  function closed(code, signalName) {
+  async function closed(code, signalName) {
     clearTimeout(startup);
-    let gone = !child.pid;
-    if (!gone) {
-      try { process.kill(-child.pid, 0); } catch (error) { gone = error.code === 'ESRCH'; }
-    }
+    const gone = await groupGone(child.pid, stopping ? 4000 : 0);
     if (gone) clearTimeout(timer);
     if (stopping || !gone) return finish(gone, code, signalName);
     child = null;
@@ -278,4 +287,4 @@ function serve({ handle, config }) {
 }
 
 if (require.main === module) process.once('message', serve);
-module.exports = { launch, reconnect, call, lines };
+module.exports = { launch, reconnect, call, lines, groupGone };

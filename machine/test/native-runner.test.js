@@ -694,3 +694,16 @@ test('unchanged disconnected evidence is read once and a replacement file invali
   fs.unlinkSync(journal.file);
   assert.throws(() => owners.saved(handle), /ENOENT/);
 });
+
+test('one late tool host delays process-group confirmation without treating probe failures as exit', async () => {
+  const { groupGone } = require('../lib/native/runner');
+  let probes = 0;
+  assert.equal(await groupGone(123, 1000, (group, signal) => {
+    assert.equal(group, -123);
+    assert.equal(signal, 0);
+    if (++probes === 3) throw Object.assign(Error('gone'), { code: 'ESRCH' });
+  }), true);
+  assert.equal(probes, 3);
+  assert.equal(await groupGone(123, 0, () => {}), false);
+  assert.equal(await groupGone(123, 1000, () => { throw Object.assign(Error('unknown'), { code: 'EPERM' }); }), false);
+});
