@@ -4,11 +4,13 @@
 // sessions. --pi, --kimi or --agy selects a coordinator on its own profile.
 // WHEELCHAIR_SMOKE_SANDBOX=/usr/bin/bwrap selects a verifier instead.
 // Add WHEELCHAIR_SMOKE_WORKER=1 to test a code change by that provider.
+// WHEELCHAIR_SMOKE_ALL_ROLES=1 uses the selected provider in all four roles.
 // Use a synthetic brief for each role and no production hub data.
 const mixed = ['--pi', '--kimi', '--agy'].includes(process.argv[3]);
 const sandbox = process.env.WHEELCHAIR_SMOKE_SANDBOX;
 if (sandbox && !mixed) throw Error('Choose a stream or ACP verifier');
-const workerTest = process.env.WHEELCHAIR_SMOKE_WORKER === '1';
+const allRoles = process.env.WHEELCHAIR_SMOKE_ALL_ROLES === '1';
+const workerTest = allRoles || process.env.WHEELCHAIR_SMOKE_WORKER === '1';
 if (workerTest && !sandbox) throw Error('A worker test requires the local sandbox');
 const mixedRole = workerTest ? 'worker' : sandbox ? 'verifier' : 'sub-lead';
 const cli = mixed ? process.argv[3].slice(2) : 'codex';
@@ -59,7 +61,8 @@ async function smoke() {
       + 'content equal to the exact marker ' + marker + ', message Task report, base equal to the commit returned by the first edit. '
       + 'Then call wheelchair_check with command ' + JSON.stringify('node fixture.test.cjs "$(git rev-parse HEAD)"')
       + '. If code is zero call wheelchair_build_result with task T1, summary Task complete, report task-report.md and commit equal to the returned revision. End your turn.';
-  } else if (sandbox) {
+  }
+  if (sandbox && (!workerTest || allRoles)) {
     prompts['sub-lead'] = prompts['sub-lead'].replace('live-verifier, provider gpt', 'live-verifier, provider ' + provider);
     prompts.verifier = 'Call wheelchair_check once with command ' + JSON.stringify('node fixture.test.cjs "$(git rev-parse HEAD)"')
       + '. If code is zero return only the 64 hex digits after PROOF. Otherwise report the failure. No other tools.';
@@ -70,14 +73,14 @@ async function smoke() {
     if (mixed) {
       Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotDocuments: 'example' });
       if (sandbox) instance.options.nativePilotSandbox = sandbox;
-      coordinator.native.roleInput = () => '[wc:role] Synthetic build. ' + prompts[mixedRole];
+      coordinator.native.roleInput = input => '[wc:role] Synthetic build. ' + prompts[input.role];
       await profile.install({ instance, root, cli, connector: coordinator, executable, home: userHome });
       const launch = instance.startIn.bind(instance);
       instance.startIn = (input, ...args) => {
         if (input.cli === cli) {
           const prompt = path.join(instance.stateDir, 'prompts', args[0] + '.md');
           assert.equal(args[7], prompt);
-          require('node:fs').writeFileSync(prompt, coordinator.native.roleInput());
+          require('node:fs').writeFileSync(prompt, coordinator.native.roleInput(input));
         }
         return launch(input, ...args);
       };
@@ -91,7 +94,7 @@ async function smoke() {
     const roles = new Map();
     instance.startNamed = async (input, ...args) => {
       console.log('Starting', input.role, input.cli);
-      assert.equal(input.cli, input.role === mixedRole ? cli : 'codex');
+      assert.equal(input.cli, allRoles || input.role === mixedRole ? cli : 'codex');
       assert.ok(Object.hasOwn(prompts, input.role));
       if (roles.has(input.role)) assert.equal(args[0], roles.get(input.role));
       roles.set(input.role, args[0]);
@@ -102,6 +105,7 @@ async function smoke() {
   const service = ctx.instance;
   service.config.hub_url = ctx.server.url;
   let operations = 0;
+  const operationLimit = allRoles ? 24 : 16;
   service.server.on('request', (req, res) => {
     if (!req.url.startsWith('/v1/agent/')) return;
     operations++;
@@ -116,10 +120,13 @@ async function smoke() {
       assert.equal(response.status, 200, response.body?.detail);
     }
     if (workerTest) assert.equal((await api(ctx, '/settings/balancing',
-      { method: 'PUT', body: { worker_order: [provider, 'gpt'] } })).status, 200);
-    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [sandbox ? 'gpt' : provider], verifier: [mixedRole === 'verifier' ? provider : 'gpt'] } } });
+      { method: 'PUT', body: { worker_order: allRoles ? [provider] : [provider, 'gpt'], ...(allRoles && { lead_order: [provider] }) } })).status, 200);
+    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [sandbox && !allRoles ? 'gpt' : provider], verifier: [allRoles || mixedRole === 'verifier' ? provider : 'gpt'] } } });
     assert.equal(prefs.status, 200);
-    const made = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Ready' });
+    const made = allRoles ? (await api(ctx, '/threads', { method: 'POST',
+      body: { project: ctx.project, cli, message: 'Ready' }, timeoutMs: 65000 })).body
+      : await thread(ctx, { project: ctx.project, cli: 'codex', message: 'Ready' });
+    assert.ok(made.sessions?.length, made.error);
     const lead = made.sessions[0];
     assert.equal(lead.transport, 'native');
     const route = '/threads/' + made.id;
@@ -155,25 +162,30 @@ test('the worker report matches the assignment', () => {
       role: 'sub-lead', attempt_id: 'live-build', brief: 'Coordinate the approved fixture.', title: 'Build' });
     assert.equal(launched.status, 200);
     const approvals = new Set();
+    const decisions = new Map();
     let step = 0, repeatedReads = 0;
     const steps = ['build_progress', 'worker_start', 'worker_report', 'worker_merge', 'verification_open', 'verifier_start'];
     const accepted = kind => until(kind + ' report', async () => {
-      assert.ok(operations <= 16, 'Unexpected repeated tool calls');
+      assert.ok(operations <= operationLimit, 'Unexpected repeated tool calls');
       const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
       if (['agy', 'kimi'].includes(cli)) {
         const review = (await api(ctx, route + '/native-review')).body.review;
         if (review && !approvals.has(review.key)) {
-          if (sandbox) {
+          if (sandbox && review.helper !== launched.body.session.name) {
             const helper = service.sessions[review.helper];
-            assert.equal(helper?.role, mixedRole);
+            assert.ok(helper && ['worker', 'verifier'].includes(helper.role));
+            if (!allRoles) assert.equal(helper.role, mixedRole);
             assert.equal(helper.cli, cli);
             assert.equal(helper.started_by, launched.body.session.name);
             assert.equal(review.kind, 'tool');
             assert.equal(review.cwd, helper.worktree);
-            const expected = workerTest ? ['edit', 'edit', 'check', 'build_result'] : ['check'];
-            assert.ok(approvals.size < expected.length, review.command);
-            assert.equal(review.command, 'Wheelchair tool wheelchair_' + expected[approvals.size] + '()');
+            const expected = helper.role === 'worker' ? ['edit', 'edit', 'check', 'build_result'] : ['check'];
+            const index = decisions.get(helper.name) || 0;
+            assert.ok(index < expected.length, review.command);
+            decisions.set(helper.name, index + 1);
+            assert.equal(review.command, 'Wheelchair tool wheelchair_' + expected[index] + '()');
           } else {
+            assert.ok(!sandbox || allRoles);
             assert.equal(review.helper, launched.body.session.name);
             assert.equal(review.kind, 'tool');
             assert.equal(review.cwd, lead.worktree);
@@ -197,7 +209,7 @@ test('the worker report matches the assignment', () => {
       if (waiting) throw Error(waiting.role + ' launch waiting until ' + waiting.waiting_until + ' (' + waiting.waiting_reason + ')');
       assert.ok(!state.sessions.some(s => s.status === 'failed'), 'Failed native session');
       return (await service.comparison.journal.status()).reports.find(r => r.kind === kind && r.result_id);
-    });
+    }, allRoles ? 240000 : 120000);
     const worker = await accepted('worker');
     assert.equal(git('show', worker.scope.revision + ':task-report.md'), marker);
     assert.equal(git('diff', '--name-only', approved, worker.scope.revision),
@@ -231,7 +243,7 @@ test('the worker report matches the assignment', () => {
       const log = require('../../machine/lib/native/journal').recover(writer.directory, writer.launch);
       assert.equal(log.events.filter(e => e.type === 'tool_confirmed').length, 4);
     }
-    if (sandbox && !workerTest) {
+    if (sandbox && (!workerTest || allRoles)) {
       const call = events.filter(e => e.type === 'tool_reserved');
       assert.equal(call.length, 1);
       assert.ok(events.some(e => e.type === 'tool_confirmed' && e.key === call[0].key));
@@ -240,7 +252,7 @@ test('the worker report matches the assignment', () => {
     const builder = service.nativeOwners.owners.get(launched.body.session.name);
     const digest = createHash('sha256').update(proof).digest('hex');
     await until('coordinator receipt of the verification result', () => {
-      assert.ok(operations <= 16, 'Unexpected repeated tool calls');
+      assert.ok(operations <= operationLimit, 'Unexpected repeated tool calls');
       const { events } = require('../../machine/lib/native/journal').recover(builder.directory, builder.launch);
       const received = events.find(e => e.type === 'message' && e.digest === digest);
       return received && events.some(e => e.type === 'settled' && e.turn === received.turn && e.status === 'completed');
