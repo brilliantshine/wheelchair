@@ -123,8 +123,13 @@ test('a PLAN change after the approval card on a remote no-origin checkout refus
   assert.match(JSON.stringify(pressed.body), /changed after this approval/);
 });
 
-for (const native of [false, true]) test('a direct approval starts a guarded ' + (native ? 'native' : 'terminal') + ' build on the remote machine', async t => {
-  const f = await fixture(t, native);
+for (const [native, multi] of [[false, false], [true, false], [true, true]]) test('a direct approval starts a guarded ' +
+  (native ? 'native' : 'terminal') + ' build on the remote machine' + (multi ? ' across repositories' : ''), { timeout: 60000 }, async t => {
+  const f = await fixture(t, native, multi);
+  const revision = session => {
+    const head = cwd => execFileSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    return multi ? Object.fromEntries(['main', 'other'].map(alias => [alias, head(path.join(session.worktree, alias))])) : head(session.worktree);
+  };
   if (native) f.context.instance.options.nativePilotBuilds = true;
   await f.save('approved');
   const card = await f.approval();
@@ -133,7 +138,7 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
   assert.equal(pressed.body.queued, true);
   if (native) {
     // Worker checkout creation fetches from the fixture's local bare repository.
-    f.git('remote', 'add', 'origin', f.origin);
+    if (!multi) f.git('remote', 'add', 'origin', f.origin);
     f.context.instance.options.nativePilotWorkerWrites = true;
   }
   const started = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
@@ -148,7 +153,7 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
     const service = f.context.instance;
     assert.ok(await alive(service, session));
     assert.deepEqual(await service.comparison.heads({ session: session.name, thread_id: f.id,
-      local_run_id: binding.run_id, attempt_id: session.attempt_id }), { revision: f.git('rev-parse', 'HEAD') });
+      local_run_id: binding.run_id, attempt_id: session.attempt_id }), { revision: revision(session) });
     const owner = service.nativeOwners.owners.get(session.name);
     const socket = owner.socket;
     owner.socket += '-disconnected';
@@ -192,7 +197,17 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
   assert.equal(reports[0].scope.acceptance_id, child.comparison_report.acceptance_id);
   assert.equal(reports[0].scope.reporter_instance, child.session_instance);
   assert.equal(reports[0].scope.report_path, 'task-report.md');
-  assert.equal(reports[0].scope.revision, execFileSync('git', ['-C', child.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
+  assert.deepEqual(reports[0].scope.revision, revision(child));
+  if (multi) {
+    const { binding } = require('../../machine/lib/native/build');
+    const changed = structuredClone(child);
+    changed.repos.other.worktree = session.repos.other.worktree;
+    assert.notEqual(binding(changed), binding(child));
+    assert.equal(f.context.instance.nativeOwners.matches(f.context.instance.nativeOwners.owners.get(child.name), changed), false);
+    assert.equal(reports[0].scope.report_alias, 'main');
+    assert.notEqual(revision(child).main, revision(session).main);
+    assert.equal(revision(child).other, revision(session).other);
+  }
   const service = f.context.instance;
   const { NativeOwners } = require('../../machine/lib/native/owners');
   const reconnected = new NativeOwners(service);
@@ -235,8 +250,8 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
   }
   const v = verifier();
   assert.equal(v.transport, 'native');
-  assert.equal(v.comparison_report.revision, f.git('rev-parse', 'HEAD'));
-  assert.equal(execFileSync('git', ['-C', v.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), v.comparison_report.revision);
+  assert.deepEqual(v.comparison_report.revision, revision(session));
+  assert.deepEqual(revision(v), v.comparison_report.revision);
   assert.equal(await fs.readFile(marker('verified'), 'utf8'), '1');
   const readThread = () => hub.thread(f.id);
   const stale = await require('../app/sessions').event(hub, {
@@ -256,7 +271,7 @@ for (const native of [false, true]) test('a direct approval starts a guarded ' +
   assert.equal(payload.session, v.name);
   const report = (await service.comparison.journal.status()).reports.find(r => r.kind === 'verifier');
   assert.equal(report.result_id, payload.result_id);
-  assert.equal(report.scope.revision, v.comparison_report.revision);
+  assert.deepEqual(report.scope.revision, v.comparison_report.revision);
   assert.equal(report.scope.slot, 1);
   const saved = await readThread();
   const bound = require('../app/comparison-results').binding(saved, saved.sessions.find(s => s.name === v.name));

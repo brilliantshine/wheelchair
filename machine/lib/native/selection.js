@@ -41,10 +41,14 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     // to a second checkout, and a drafter must inherit the same group.
     const { primary, repos } = input.multi_repo;
     if (!direct || !project || !options.nativePilotPlanning || !options.nativePilotMembers
-        || guarded || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
+        || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
         || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
         || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)
-        || (planning ? !require('node:util').isDeepStrictEqual(parent?.multi_repo, input.multi_repo) : role !== 'lead')) return null;
+        || (planning || guarded ? !require('node:util').isDeepStrictEqual(parent?.multi_repo, input.multi_repo) : role !== 'lead')) return null;
+    if (guarded && (!session.repos || !parent.repos || Object.keys(session.repos).length !== repos.length
+        || repos.some(({ alias, path: source }) => session.repos[alias]?.path !== source || parent.repos[alias]?.path !== source
+          || session.repos[alias].worktree !== path.join(session.worktree, alias)
+          || parent.repos[alias].worktree !== path.join(parent.worktree, alias)))) return null;
   } else if (parent?.multi_repo) return null;
   if (guarded) {
     if (!direct || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools

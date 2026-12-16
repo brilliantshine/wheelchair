@@ -22,7 +22,7 @@ function invoke(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id,
     tool: 'wheelchair_planning_' + id, arguments: args } });
 }
-let draft, worker, builder;
+let draft, worker, builder, aliases;
 function call(id, args) {
   send({ id, method: 'item/tool/call', params: { threadId, turnId: turn.id, callId: id + (id === 'session_stop' ? ++stops : ''),
     tool: 'wheelchair_' + id, arguments: args } });
@@ -43,6 +43,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (builder && process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(6);
     worker = tools.includes('wheelchair_build_result');
     if (worker) {
+      aliases = params.dynamicTools.find(t => t.name === 'wheelchair_git_commit')?.inputSchema.properties.repo?.enum;
       if (params.sandbox !== 'workspace-write' || process.env.WHEELCHAIR_SESSION_TOKEN
           || !tools.includes('wheelchair_git_commit')) process.exit(5);
       return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
@@ -77,8 +78,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     if (builder && params.input[0].text.includes('wheelchair_build_progress')) return call('build_progress', {
       tasks: [{ id: 'T1', title: 'Task', status: 'pending' }], machines: ['far'], choice_waiting: false });
     if (worker && params.input[0].text.includes('wheelchair_build_result')) {
-      require('node:fs').writeFileSync('task-report.md', '# Synthetic report');
-      return call('git_commit', { paths: ['task-report.md'], message: 'Task report' });
+      fs.writeFileSync(aliases ? 'main/task-report.md' : 'task-report.md', '# Synthetic report');
+      return call('git_commit', { ...(aliases && { repo: 'main' }), paths: ['task-report.md'], message: 'Task report' });
     }
     if (!draft) {
       const text = params.input[0].text;
@@ -127,8 +128,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       return call('verifier_replace', { attempt: 'recovered-verifier', provider: 'gpt', replaces: predecessor,
         slot: 1, round, title: 'Recheck', brief: 'Retry the pinned fixture' });
     }
-    if (id === 'git_commit') return call('build_result', { task: 'T1', report: 'task-report.md', summary: 'Task complete',
-      commit: require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() });
+    if (id === 'git_commit') {
+      const head = cwd => require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+      return call('build_result', { task: 'T1', summary: 'Task complete', ...(aliases
+        ? { commits: Object.fromEntries(aliases.map(a => [a, head(a)])), report: 'main:task-report.md' }
+        : { commit: head('.'), report: 'task-report.md' }) });
+    }
     if (id === 'build_result') require('node:fs').writeFileSync(${JSON.stringify(require('node:path').join(bin, 'worker-result'))}, result.contentItems[0].text);
     if (id === 'read') {
       if (JSON.parse(result.contentItems[0].text).report !== 'Synthetic draft') process.exit(4);

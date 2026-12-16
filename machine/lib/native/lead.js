@@ -219,7 +219,12 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
           || service.cancelledStarts.has(name) || service.archiveFenced(thread) || service.sessions[name])
         throw refuse(409, 'build starter unavailable');
       if (agentTools === 'verifier') first += '\n\nReturn the complete verification report as your final answer for this pinned revision. Do not post a card.';
-      else first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
+      else if (session.repos) {
+        config.buildRepos = Object.keys(session.repos);
+        first += '\n\nUse wheelchair_git_commit with a repository alias and paths relative to that checkout. ' +
+          'Submit wheelchair_build_result with every member HEAD in commits and the committed report as alias:path. ' +
+          'Use wheelchair_result only if blocked.';
+      } else first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
     }
     if (agentTools === 'sub-lead') {
       config.agentTools = 'build-lead';

@@ -650,6 +650,32 @@ test('only sub-leads can start workers and child result tools cannot change repo
   assert.equal(journal.seq, 0);
 });
 
+test('approved native workers can only address their group and report a complete revision map', async t => {
+  const { create, available } = require('../lib/native/tools');
+  const journal = new Journal(makeTempSync('group-tools-'), identity);
+  t.after(() => journal.close());
+  const buildRepos = ['main', 'other'];
+  const config = { agentTools: 'build-worker', buildRepos, env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost',
+    WHEELCHAIR_SESSION_TOKEN: 'fixture' } };
+  const tools = available(config.agentTools, buildRepos);
+  const schema = name => tools.find(t => t.name === 'wheelchair_' + name).inputSchema;
+  assert.deepEqual(schema('git_commit').properties.repo.enum, buildRepos);
+  assert.deepEqual(schema('build_result').properties.commits.required, buildRepos);
+  const worker = create(config, journal, new AbortController().signal);
+  for (const repo of ['elsewhere', '../main', undefined]) {
+    await assert.rejects(worker('t', 'c', 'wheelchair_git_commit',
+      { repo, paths: ['file'], message: 'fixture' }), /invalid/);
+  }
+  const commits = { main: 'a'.repeat(40), other: 'b'.repeat(40) };
+  const result = { task: 'job', commits, report: 'main:report.md', summary: 'Done' };
+  for (const change of [{ commits: { main: commits.main } }, { commits: { ...commits, other: 'HEAD' } },
+    { commits: { ...commits, third: commits.main } }, { commits: null }, { report: 'unknown:report.md' },
+    { report: 'report.md' }, { commit: commits.main }]) {
+    await assert.rejects(worker('t', 'r', 'wheelchair_build_result', { ...result, ...change }), /invalid/);
+  }
+  assert.equal(journal.seq, 0);
+});
+
 test('paged handoffs reject other attempts, skip no Unicode characters and detect modification', () => {
   const { Context } = require('../lib/native/context');
   const root = makeTempSync('native-pages-');

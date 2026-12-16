@@ -30,7 +30,7 @@ const specs = [
 const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
-function available(mode) {
+function available(mode, repos) {
   const entries = special.entries(mode);
   if (entries.length) {
     const allowed = specs.filter(t => t.name.endsWith('_context'));
@@ -71,14 +71,17 @@ function available(mode) {
       } },
     })];
   if (mode === 'build-worker') return [
-    ...available('worker-write').filter(spec => spec.name !== 'wheelchair_result'),
+    ...available('worker-write', repos).filter(spec => spec.name !== 'wheelchair_result'),
     tool('result', 'Report a blocked build task.', { task: string, outcome: { type: 'string', enum: ['blocked'] }, summary: string }),
     tool('build_result', 'Report a completed build task using its committed report file.',
-      { task: string, commit: string, report: string, summary: string }),
+      { task: string, ...(repos ? { commits: { type: 'object', required: repos,
+        properties: Object.fromEntries(repos.map(alias => [alias, string])), additionalProperties: false } } : { commit: string }),
+        report: string, summary: string }),
   ];
   if (mode === 'worker-write') return [...available('worker'),
     tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
-      { paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
+      { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
+        paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
   if (mode === 'lead') return [
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('question', 'Ask the user a question with two to four options. Set leaning to the preferred option ID.', {
@@ -97,8 +100,8 @@ function available(mode) {
   return [];
 }
 
-function request(mode, name, args, key) {
-  const schema = available(mode).find(spec => spec.name === name)?.inputSchema;
+function request(mode, name, args, key, repos) {
+  const schema = available(mode, repos).find(spec => spec.name === name)?.inputSchema;
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || Object.keys(args).length !== schema.required.length
       || !schema.required.every(field => Object.hasOwn(args, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
@@ -109,7 +112,7 @@ function request(mode, name, args, key) {
     if (args.paths.length < 1 || args.paths.length > 256 || args.paths.some(file =>
       typeof file !== 'string' || !file || file.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(file)
       || file.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw Error('invalid commit paths');
-    return { route: 'git', body: { operation: 'commit', paths: args.paths, message: args.message, args: [] } };
+    return { route: 'git', body: { operation: 'commit', ...(repos ? { repo: args.repo } : {}), paths: args.paths, message: args.message, args: [] } };
   }
   const scoped = special.request(mode, name, args, key);
   if (scoped) return scoped;
@@ -133,6 +136,10 @@ function request(mode, name, args, key) {
     return { route: 'session', body: { action: name === 'wheelchair_planning_read' ? 'planning-result' : 'planning-close', ...args } };
   }
   if (name === 'wheelchair_build_result') {
+    if (repos && (!args.commits || Object.keys(args.commits).length !== repos.length
+        || !repos.every(alias => Object.hasOwn(args.commits, alias) && typeof args.commits[alias] === 'string'
+          && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commits[alias]))
+        || !repos.some(alias => args.report.startsWith(alias + ':')))) throw Error('invalid repository revisions');
     // The comparison journal assigns the receipt after checking Git evidence.
     return { route: 'cards', body: { kind: 'result', outcome: 'done', ...args } };
   }
@@ -231,7 +238,7 @@ function create(config, journal, signal, context) {
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
-    const { route, body, read } = request(config.agentTools, name, args, key);
+    const { route, body, read } = request(config.agentTools, name, args, key, config.buildRepos);
     if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
     const hash = digest(body);
     const previous = calls.get(key);
