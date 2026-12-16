@@ -1418,7 +1418,7 @@ test('native retries join a slow role and a recovered launch waits for its own r
   assert.equal(starts, 1);
   await native.pump(machine, owner);
   assert.equal(relays, 0);
-  await assert.rejects(machine.start(input), { status: 503 });
+  await assert.rejects(machine.start(input), { status: 503, code: 'native_role_pending' });
   await assert.rejects(native.status(owners, owner), { status: 503 });
   await assert.rejects(native.submit(owners, owner, { account: session.account, session_instance: launch.instance,
     pane_generation: launch.generation, id: 'role-one', kind: 'initialize', intent: 'ordinary', text: 'duplicate' }), { status: 503 });

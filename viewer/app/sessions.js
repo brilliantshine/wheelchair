@@ -633,6 +633,10 @@ async function projectLeadStart(hub, thread, start) {
   });
 }
 
+// A native runner may have accepted its initial prompt before the machine
+// could confirm the turn. Preserve the request, including its original token.
+const pendingNativeRole = error => error.status === 503 && error.code === 'native_role_pending';
+
 async function resumeUnanswered(hub, thread, session) {
   const pending = session.unanswered_start;
   if (splitStart(pending.body) && pending.input) return resumeSplitStart(hub, thread, session);
@@ -697,7 +701,7 @@ async function resumeUnanswered(hub, thread, session) {
     } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, pending.body));
   } catch (error) {
     session.error = error.message;
-    if (error.status && !build && !session._launch_binding) delete session.unanswered_start;
+    if (error.status && !pendingNativeRole(error) && !build && !session._launch_binding) delete session.unanswered_start;
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
   }
@@ -723,7 +727,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
     launch_confirmed: true,
     ready: started.status === 'ready',
     live: true,
-    first_message: pending.first_message,
+    first_message: (started.transport === 'native' && !!started.native_initial?.turn_id) || pending.first_message,
   });
   if (thread.project_lead) applyProjectLeadCapabilities(session, started);
   delete session.project_tools;
@@ -739,6 +743,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   refreshProjectTools(thread);
   if (session.live && quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
+  leadInput.adoptNativeLaunch(session, started);
   await hub.save(thread);
   if (session.role === 'lead' && thread.slug && primaryRepo(thread).worktree && hub.registerPlan) {
     try { await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug)); }
@@ -1239,7 +1244,7 @@ async function finishStart(hub, thread, session, context, { started, error }) {
     // Leave no session claiming to be "starting" forever: record why it never started.
     Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     refreshProjectTools(thread);
-    if (!error.status || (session._launch_binding && error.status >= 500)) {
+    if (!error.status || pendingNativeRole(error) || (session._launch_binding && error.status >= 500)) {
       session.unanswered_start ||= { body: startBody, build_press: input.build_press, first_message: firstMessage };
       await hub.save(thread);
       throw appError(503, UNANSWERED);
@@ -1263,9 +1268,9 @@ async function finishStart(hub, thread, session, context, { started, error }) {
     launch_confirmed: true,
     ready: started.status === 'ready',
     live: true,
-    // The service types a first message itself (Codex's [wc:role] line, or a brief) once the
-    // session is ready; without one, a ready session is idle and may take the queue at once.
-    first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief),
+    // A native role turn can be active even when the terminal provider
+    // would have started idle with the role supplied on the command line.
+    first_message: (started.transport === 'native' && !!started.native_initial?.turn_id) || firstMessage,
   });
   if (thread.project_lead) applyProjectLeadCapabilities(session, started);
   delete session.project_tools;
@@ -3405,6 +3410,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         && thread.comparison_rounds?.some(r => r.slots.some(slot => slot._recovery?.state === 'pending'
           && slot._recovery.child.name === target.name && slot._recovery.child.attempt_id === target.attempt_id)))
       throw appError(503, 'waiting for native verifier launch receipt');
+    // A role can finish while the caller still has only a start reservation.
+    // Retry delivery after admission, when the exact instance can be checked.
+    if (!target.launch_confirmed && !target.session_instance && payload.account === target.account
+        && (target.status === 'starting' || target.unanswered_start?.body?.name === target.name))
+      throw appError(503, 'waiting for native launch receipt');
     return { ok: true, ignored: 'stale native launch' };
   }
   if (target.transport === 'native' && target.role === 'verifier' && target.comparison_report

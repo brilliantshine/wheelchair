@@ -410,6 +410,12 @@ Hub-authenticated `/v1/sessions/:name/message-start/v1/` routes expose `GET capa
 
 Responses identify the exact instance and chain. Status can report `absent`, `watching`, `started`, `unstarted`, `blocked`, `unavailable`, `unverified`, `stopped`, or `retired`, with durable verdicts where present. Transport receipt of a verdict does not acknowledge the watch; explicit ACK retires its identities, which remain fenced from legacy submit. Status without a scan is read-only and remains available for a known stopped instance. Submissions require the current instance and exact pane generation; a successor cannot receive keys for an old watch.
 
+### Native role admission
+
+For an ordinary native launch with initial input, `POST /v1/sessions` joins an in-flight request for the same launch. The session list reports `starting` until the runner confirms the role turn. A `503` with `code: "native_role_pending"` leaves the original attempt open. Keep its name, token, account and request. Use the existing authenticated start receipt where available. A retry with the original request checks that same launch. Never resubmit the role as a user message.
+
+On recovery the machine reads the receipt for `role-<session_instance>` and verifies the turn against the current owner before reporting `native_initial`. The hub binds that turn even if the provider normally starts idle. While admission is pending, completion delivery can return 503 to keep the event in the machine spool for a later identity check. The inventory reports unconfirmed roles in `native.pendingRoles`. Idle succession candidates use their separate activation and initialization protocol.
+
 ### Native handoff files
 
 For native initialization or an internal restart marked `restart_context: true`, the runner moves rendered text above 16 KiB to a private file. User messages remain inline. The file includes a random final marker. Codex receives the path, byte count, SHA-256 and handoff ID. Stream and ACP providers read numbered pages through the scoped tool instead. Every page must be read before confirmation. The `wheelchair_ack_context` tool requires that ID and marker on the same active turn. Missing confirmation turns even a successful provider result into a `turn-failed` event with `native_context_failed`. The file stays available for recovery and the hub holds subsequent messages. Confirmed files are removed on settlement.

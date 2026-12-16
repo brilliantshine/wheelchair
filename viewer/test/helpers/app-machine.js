@@ -63,7 +63,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   let stopOk = true;
   // Start the next sessions but hang up before answering, as a start slower than the hub waits.
   // A number drops that many starts in a row; true drops one.
-  let dropNextStart = 0;
+  let dropNextStart = 0, pendingRole = false;
   let submitOk = true;
   let archiveKept = [];
   let uploadsRemoved = true;
@@ -197,6 +197,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         || (started_by_instance && session.started_by_instance !== started_by_instance)) {
         return send(response, 409, { error: 'start receipt identity mismatch or incompatible legacy receipt' });
       }
+      if (pendingRole) return send(response, 200, { state: 'starting', name, thread_id, role, attempt_id,
+        started_by: session.started_by, started_by_instance: session.started_by_instance });
       const publicSession = startProjection(session);
       delete publicSession.token;
       return send(response, 200, { state: 'started', name, thread_id, role, attempt_id,
@@ -223,6 +225,10 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       }
 
       if (!startOk) return send(response, 503, { error: 'start refused' });
+      if (pendingRole) {
+        startSession(null, sessions, input);
+        return send(response, 503, { code: 'native_role_pending', error: 'waiting for role' });
+      }
       if (dropNextStart > 0) {
         dropNextStart -= 1;
         startSession(null, sessions, input);
@@ -346,6 +352,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set keptUploads(value) { keptUploads = value; },
     projectToolsReplies, sharedKeysReplies, projectSetupReplies, leadInputs,
     status,
+    set pendingRole(value) { pendingRole = value; },
     get dropNextStart() { return dropNextStart; },
     set dropNextStart(value) { dropNextStart = value === true ? 1 : Number(value) || 0; },
     get stopOk() { return stopOk; },
@@ -378,7 +385,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       Object.assign(status, structuredClone(initialStatus));
       keptUploads = undefined; usageReply = { status: 200, delay: 0, reading: null };
       refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; startOk = true;
-      stopOk = true; dropNextStart = 0; submitOk = true; archiveKept = [];
+      stopOk = true; pendingRole = false; dropNextStart = 0; submitOk = true; archiveKept = [];
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
       projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true;
       preview = { ok: true, text: 'Previewed message.' };

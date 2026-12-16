@@ -669,6 +669,44 @@ test('a start the machine never answered is asked again by name, and a retry ret
   });
 });
 
+test('pending native role retries preserve the original launch and adopt its turn once', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const body = { calling_session: made.sessions[0].name, action: 'start', role: 'reviewer', cli: 'codex', attempt_id: 'review-pending' };
+    const retry = () => machinePost(context, '/machine/session', body);
+    context.machine.pendingRole = true;
+    assert.equal((await retry()).status, 503);
+    assert.equal((await retry()).status, 503);
+    const child = [...context.machine.sessions.values()].find(s => s.role === 'reviewer');
+    Object.assign(child, { account: child.account.id, transport: 'native', native_runtime: { version: 1 }, session_instance: 'one',
+      pane_generation: 1, native_initial: { submit_id: 'role-one', turn_id: 'first' } });
+    const complete = () => event(context, made.id, child.name, 'turn-ended', {
+      delivery_id: '29703f6f-2a73-4b38-9564-92d25c6edb3a', native_outcome: 'completed',
+      receipt_turn_id: 'first', session_instance: 'one', pane_generation: 1, account: child.account,
+    });
+    assert.equal((await complete()).status, 503);
+    context.machine.pendingRole = false;
+    for (let i = 0; i < 2; i++) {
+      const reply = await retry();
+      assert.equal(reply.status, 200);
+      assert.equal(reply.body.session.name, child.name);
+      assert.equal(reply.body.session.native_initial, undefined);
+    }
+    const requests = context.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions' && c.body.role === 'reviewer');
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].body.name, child.name);
+    const saved = JSON.parse(await fs.readFile(path.join(context.state, 'threads', made.id + '.json'), 'utf8'));
+    const recovered = saved.sessions.find(s => s.name === child.name);
+    assert.equal(recovered.unanswered_start, undefined);
+    assert.equal(recovered._lead_input_enrollment.id, 'one');
+    assert.equal(recovered.active_completion_hold.turn_id, 'first');
+    assert.equal((await complete()).status, 202);
+    assert.equal((await complete()).body.duplicate, true);
+    const settled = JSON.parse(await fs.readFile(path.join(context.state, 'threads', made.id + '.json'), 'utf8'));
+    assert.equal(settled.sessions.find(s => s.name === child.name).turn_ended, true);
+  });
+});
+
 test('a start unanswered twice answers 503, and the retry finds the same session', async () => {
   await withContext(async (context) => {
     const made = await thread(context);

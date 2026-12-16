@@ -2303,7 +2303,7 @@ class MachineService {
         && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       }
-      if (existing.native_initial_pending) throw Object.assign(new Error('native role input unconfirmed'), { status: 503 });
+      if (existing.native_initial_pending) throw Object.assign(new Error('native role input unconfirmed'), { status: 503, code: 'native_role_pending' });
       if (existing.comparison_launch === 'cancelled') throw Object.assign(new Error('session start was cancelled'), { status: 409 });
       if (!['prepared', 'starting'].includes(existing.comparison_launch)) return publicSession(existing);
       const state = this.comparisonLaunchState(existing);
@@ -2538,6 +2538,10 @@ class MachineService {
           session.stopped_at = new Date().toISOString();
           await this.persistSessions();
         }
+      }
+      if (session.native_initial_pending && this.sessions[name] === session && session.status === 'ready'
+          && (!error.status || error.status >= 500)) {
+        throw Object.assign(new Error('native role input unconfirmed'), { status: 503, code: 'native_role_pending' });
       }
       if (session.comparison_launch !== 'starting') {
         try { await this.win?.removeReady(name); } catch (cleanupError) { this.log(cleanupError); }
@@ -8647,7 +8651,7 @@ class MachineService {
           ...(error.reason ? { reason: error.reason } : {}),
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
-          ...(['typing_paused', 'typing_draft'].includes(error.code) ? { code: error.code } : {}),
+          ...(['typing_paused', 'typing_draft', 'native_role_pending'].includes(error.code) ? { code: error.code } : {}),
           error: error.message || String(error),
         });
       }
