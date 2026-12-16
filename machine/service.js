@@ -492,9 +492,10 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i];
     if (!key.startsWith('--')) die(`unknown argument ${key}`);
+    if (key.startsWith('--native') && Object.hasOwn(out, key.slice(2))) die('duplicate option ' + key);
     out[key.slice(2)] = argv[++i];
   }
-  return out;
+  return require('./lib/native/selection').startup(out);
 }
 function bodyOf(request) {
   return new Promise((resolve, reject) => {

@@ -1,6 +1,7 @@
 'use strict';
 
 const { roles: reporters } = require('./report');
+const path = require('node:path');
 const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
 
 // Only local machine configuration can expand the scratch cohort. A thread
@@ -11,11 +12,12 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   if (!adapter.native || input.multi_repo || guarded || recovery || planning) return null;
   const project = options.nativePilotProject && input.project_dir === options.nativePilotProject;
   const parent = service.sessions[input.started_by];
-  const child = options.nativePilotChildren && children.includes(role) && parent?.transport === 'native'
+  const child = options.nativePilotChildren === true && children.includes(role) && parent?.transport === 'native'
     && parent.thread_id === input.thread_id;
   const direct = adapter.native.pilotLead;
+  const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
   if (input.assistant || input.project_lead || input.project_lead_helper) {
-    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !direct || restartAttempt
+    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected) || restartAttempt
         || (!input.assistant && !project)) return null;
     if (input.project_lead_helper) return child && role === 'researcher' ? role : null;
     if (role !== 'lead') return null;
@@ -29,7 +31,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   }
   if (!direct) {
     if (options.nativeMessagingProvider === cli && role === 'lead') return 'messaging';
-    if (!Array.isArray(options.nativePilotProviders) || !options.nativePilotProviders.includes(cli)) return null;
+    if (!selected) return null;
   }
   if (direct && options.nativePilotWorkerWrites === true && role === 'worker'
       && session.created_worktree && session.codex_mode === 'sandboxed') return 'worker-write';
@@ -53,4 +55,35 @@ function discovery(service) {
   return { native_runtime_protocol: 1, native_restart_protocol: 1, native_restart_sessions: restartable };
 }
 
-module.exports = { select, discovery };
+// Parse only local startup options. Never coerce strings with Boolean(),
+// which would enable a role or write permission for the value "false".
+function startup(options) {
+  const flags = ['nativePilotChildren', 'nativePilotSpecial', 'nativePilotWorkerWrites', 'nativeReadOnlyTools'];
+  for (const [key, value] of Object.entries(options)) {
+    if (!key.startsWith('native')) continue;
+    if (flags.includes(key) && ['true', 'false'].includes(value)) {
+      options[key] = value === 'true';
+      continue;
+    }
+    if (key === 'nativePilotProject' && value && path.isAbsolute(value)) {
+      options[key] = path.resolve(value);
+      continue;
+    }
+    if (['nativePilotProviders', 'nativeHistoryProvider', 'nativeMessagingProvider'].includes(key) && value) {
+      const names = key === 'nativePilotProviders' ? value.split(',') : [value];
+      const connectors = require('../../../connectors');
+      if (names.every(cli => connectors.manifest(cli) && connectors.machine(cli).native)) {
+        if (key === 'nativePilotProviders') options[key] = [...new Set(names)];
+        continue;
+      }
+    }
+    throw Error('Invalid machine option --' + key);
+  }
+  if (!options.nativePilotProject && Object.keys(options).some(key => key.startsWith('native') && options[key]))
+    throw Error('Native pilot requires --nativePilotProject');
+  if (options.nativePilotWorkerWrites && (!options.nativePilotChildren || options.nativeReadOnlyTools))
+    throw Error('Writable workers require native children and unrestricted tool profiles');
+  return options;
+}
+
+module.exports = { select, discovery, startup };

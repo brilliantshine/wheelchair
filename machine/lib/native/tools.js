@@ -164,10 +164,11 @@ function create(config, journal, signal, context) {
   };
 }
 
-// Stream and ACP providers have no writable workspace or special-role
-// capability. Full tool sets must match a machine-issued role and prompt.
+// Stream and ACP providers have no writable workspace. Full tool sets must match a machine-issued role and prompt.
 function streamProfile(config) {
   const mode = config.agentTools;
+  if (config.specialRole) return config.role === 'lead' && !!config.roleFile
+    && mode === config.specialRole && special.entries(mode).length > 0;
   if (['read', 'messaging'].includes(mode) || require('./report').roles.includes(mode)) return true;
   return ['lead', 'worker', 'sub-lead', 'mapper', 'designer'].includes(mode)
     && config.role === mode && !!config.roleFile;

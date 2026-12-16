@@ -154,7 +154,7 @@ async function interrupt(owners, handle, input) {
   return { id: row.submit, outcome: row.outcome };
 }
 
-// The pilot is enabled only by the local service constructor for one scratch
+// The pilot is enabled only in local machine configuration for one scratch
 // checkout. HTTP clients never select the transport, executable or environment.
 async function start(service, session, input, adapter, promptPath, rolePrompt, agentTools) {
   const { name, thread_id: thread, cli, model, effort, account, worktree } = session;
@@ -171,6 +171,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
   if (!adapter.native.pilotLead) {
     config.roleFile = promptPath;
+    if (input.assistant) config.specialRole = 'assistant';
+    else if (input.project_lead && !input.project_lead_helper) config.specialRole = 'project-lead';
     config.executable = adapter.resolveCli?.() || cli;
   }
   const first = adapter.native.roleInput

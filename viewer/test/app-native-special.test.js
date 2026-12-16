@@ -17,14 +17,65 @@ async function until(read, description) {
   assert.fail(description);
 }
 
-test('native assistant and project lead use separate authenticated tools and accept direct corrections', { timeout: 60000 }, async t => {
-  const connector = require('../../connectors').machine('codex');
-  t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+function claudeFixture(root) {
+  return `#!${process.execPath}
+const fs = require('node:fs');
+const argv = process.argv;
+if (argv[2] === '--version') { console.log('2.1.348 (Claude Code)'); process.exit(0); }
+if (argv[2] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0); }
+const value = flag => argv[argv.indexOf(flag) + 1];
+if (process.env.WHEELCHAIR_SESSION_TOKEN || value('--tools') !== '' || !fs.statSync(value('--append-system-prompt-file')).size) process.exit(1);
+const session_id = value('--session-id');
+const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
+const tool = require(entry.args[0]).connect(entry.args[1]);
+const root = ${JSON.stringify(root)};
+const names = tool.tools.map(t => t.name);
+const mode = names.includes('wheelchair_assistant_threads') ? 'assistant' : names.includes('wheelchair_project_lead_threads') ? 'project_lead' : names.includes('wheelchair_session_history') ? 'ordinary' : 'helper';
+const log = text => fs.appendFileSync(root + '/' + mode + '.log', text + '\\n');
+log(JSON.stringify(names));
+const send = body => console.log(JSON.stringify({ session_id, ...body }));
+const target = () => fs.readFileSync(root + '/target', 'utf8');
+async function call(name, args, id) {
+  const result = await tool.execute('wheelchair_' + mode + '_' + name, args, id);
+  return result.content[0].text;
+}
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const row = JSON.parse(line);
+  if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
+  send(row);
+  const text = row.message.content;
+  if (mode === 'ordinary') log('got ' + text.split('\\n')[0]);
+  else if (text.startsWith('list-fixture')) return log('listed ' + await call('threads', {}));
+  else if (text.startsWith('correction')) log('steered correction');
+  else if (text.startsWith('relay-fixture')) {
+    const relay = () => call('message', { thread: target(), text: 'test from ' + mode }, 'retry').then(() => log('sent'));
+    await Promise.all([relay(), relay()]);
+  } else if (text.startsWith('consult-fixture')) log('consult ' + await call('consult', { thread: target(), text: 'fixture question' }));
+  else if (text.includes('[wc:consultation ')) await call('consult_reply', { request_id: text.split('[wc:consultation ')[1].split(']')[0], text: 'fixture answer' });
+  else if (text.startsWith('helper-fixture')) await tool.execute('wheelchair_session_start', { role: 'researcher', title: 'Fixture', attempt: 'fixture-helper', brief: 'Read-only task' });
+  else if (text.includes('Research fixture complete')) log('helper report');
+  else if (text.startsWith('follow-fixture')) log('follow ' + await call('follow', { thread: target() }));
+  else if (text.startsWith('[wc:follow-update ')) {
+    try { await call('message', { thread: target(), text: 'must be rejected' }); }
+    catch { log('fenced rejected'); }
+  }
+  send({ type: 'result', subtype: 'success', result: mode === 'helper' ? 'Research fixture complete' : 'done' });
+});`;
+}
+
+for (const cli of ['codex', 'claude']) test(cli + ' native assistant and project lead use separate authenticated tools and accept direct corrections', { timeout: 60000 }, async t => {
+  const provider = require('../../connectors').manifest(cli).provider;
+  const connector = require('../../connectors').machine(cli);
+  if (cli === 'codex') t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
   const priorHome = process.env.CODEX_HOME;
   delete process.env.CODEX_HOME;
   t.after(() => { if (priorHome !== undefined) process.env.CODEX_HOME = priorHome; });
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     Object.assign(instance.options, { nativePilotProject: project, nativePilotSpecial: true, nativePilotChildren: true });
+    if (cli === 'claude') {
+      instance.options.nativePilotProviders = [cli];
+      return fs.writeFile(path.join(root, 'bin', cli), claudeFixture(root), { mode: 0o755 });
+    }
     await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
 const fs = require('node:fs');
 if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
@@ -118,12 +169,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     } finally { await ctx.close(); }
   });
   instance.config.hub_url = ctx.server.url;
-  const ordinary = await thread(ctx, { project: ctx.project, cli: 'codex' });
+  const ordinary = await thread(ctx, { project: ctx.project, cli });
   assert.equal(ordinary.sessions[0].transport, 'native');
   await fs.writeFile(path.join(ctx.root, 'target'), ordinary.id);
   const preferences = body => api(ctx, '/settings/preferences', { method: 'PUT', body });
   assert.equal((await preferences({ project_leads: 'on', provider_orders: {
-    assistant: ['gpt'], 'project-lead': ['gpt'], researcher: ['gpt'],
+    assistant: [provider], 'project-lead': [provider], researcher: [provider],
   } })).status, 200);
   let ask, projectSend, projectSession;
   for (const mode of ['assistant', 'project_lead']) {
@@ -141,6 +192,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     }
     else ask = send;
     const session = await until(async () => { const s = await lead(); return s?.ready && s; }, mode + ' startup');
+    assert.equal(session.cli, cli);
     assert.equal(session.transport, 'native', mode + ' ' + session.cli + ' ' + session.status);
     assert.equal(instance.nativeOwners.reserved(session.name), true);
     const log = () => fs.readFile(path.join(ctx.root, mode + '.log'), 'utf8');

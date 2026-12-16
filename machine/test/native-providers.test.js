@@ -200,5 +200,35 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
     }
     assert.throws(() => adapter.native({ ...config, role: 'worker', agentTools: 'lead' }));
     assert.throws(() => adapter.native({ ...config, role: 'lead', agentTools: 'assistant' }));
+    options.nativePilotSpecial = true;
+    for (const mode of ['assistant', 'project-lead']) {
+      const input = { cli, role: 'lead', [mode.replace('-', '_')]: true, project_dir: '/scratch' };
+      assert.equal(select(service, input, adapter, {}, {}), mode);
+      assert.equal(select({ ...service, options: { ...options, nativePilotProviders: [] } }, input, adapter, {}, {}), null);
+      const launch = { ...config, role: 'lead', agentTools: mode, specialRole: mode };
+      assert.ok(adapter.native(launch));
+      for (const change of [{ role: 'worker' }, { roleFile: null }, { agentTools: 'lead' }, { sandbox: 'workspace-write' }])
+        assert.throws(() => adapter.native({ ...launch, ...change }));
+    }
   });
 }
+
+test('machine native pilot parses local options and refuses ambiguous scopes', () => {
+  const { startup } = require('../lib/native/selection');
+  const project = { nativePilotProject: __dirname };
+  assert.deepEqual(startup({ host: 'localhost' }), { host: 'localhost' });
+  assert.deepEqual(startup({ ...project, nativePilotProviders: 'claude,pi,pi', nativePilotChildren: 'false',
+    nativePilotWorkerWrites: 'false', nativePilotSpecial: 'false', nativeReadOnlyTools: 'true' }),
+  { ...project, nativePilotProviders: ['claude', 'pi'], nativePilotChildren: false, nativePilotWorkerWrites: false,
+    nativePilotSpecial: false, nativeReadOnlyTools: true });
+  assert.throws(() => startup({ nativePilotSpecial: 'true' }));
+  for (const change of [{ nativePilotProject: '../project' }, { nativePilotProviders: 'claude,unknown' },
+    { nativePilotChildren: '1' }, { nativePilotSpecial: undefined }, { nativePilotWorkerWrites: 'true' },
+    { nativeHistoryProvider: 'pi,agy' }, { nativeMessagingProvider: ' ' }, { nativePilotSpecials: 'true' }])
+    assert.throws(() => startup({ ...project, ...change }));
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync(process.execPath, [require.resolve('../service'), '--nativePilotSpecial', 'true',
+    '--nativePilotSpecial', 'false'], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /duplicate option --nativePilotSpecial/);
+});
