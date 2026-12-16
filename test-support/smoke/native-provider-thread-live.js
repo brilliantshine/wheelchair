@@ -1,17 +1,19 @@
 'use strict';
 
-// Up to three synthetic turns on one installed CLI. Only the scoped handoff
-// tools may be approved. Never answer a trust, account, or shell prompt.
+// Up to three synthetic turns on one installed CLI. Only scoped handoff and
+// optional loopback messaging tools may be approved. Never answer a trust, account, or shell prompt.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
+const messaging = process.argv[4] === '--message';
+assert.equal(process.argv.length, messaging ? 5 : 4);
 assert.ok(process.argv[2] === '--live' && ['agy', 'kimi', 'pi'].includes(cli), 'Use --live with agy, kimi or pi');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
-const { api } = require('../../viewer/test/helpers/app');
+const { api, thread } = require('../../viewer/test/helpers/app');
 const connector = require('../../connectors').machine(cli);
 const home = process.env.HOME;
 const originalPath = process.env.PATH;
@@ -32,10 +34,28 @@ async function smoke() {
   const executable = require('node:child_process').execFileSync('sh', ['-c', 'command -v "$1"', 'sh', cli], { encoding: 'utf8' }).trim();
   assert.ok(path.isAbsolute(executable));
   // Use a synthetic role, never the user's project or thread history.
-  connector.native.roleInput = () => '[wc:role] You are a synthetic queue fixture. No commands, tools or files after confirming the handoff. ' +
+  let checkpoint;
+  connector.native.roleInput = () => messaging
+    ? '[wc:role] This is an isolated synthetic messaging test. Reply READY. When asked, use wheelchair_message exactly once. No files, commands or other tools.'
+    : '[wc:role] You are a synthetic queue fixture. No commands, tools or files after confirming the handoff. ' +
     ' '.repeat(18000) + 'Answer the first turn with READY. For subsequent turns return only the marker requested by the user.';
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-    Object.assign(instance.options, { nativePilotProject: project, nativeReadOnlyTools: true, nativeHistoryProvider: cli });
+    instance.options.nativePilotProject = project;
+    if (messaging) {
+      instance.options.nativeMessagingProvider = cli;
+      const peer = require('../../connectors').machine('codex');
+      peer.preflightCommand = () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] });
+      const bin = path.join(root, 'bin');
+      await fs.rm(path.join(bin, 'codex'), { force: true });
+      checkpoint = path.join(root, 'observed');
+      await fs.writeFile(path.join(bin, 'codex'), '#!' + process.execPath + '\n' +
+        "if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }\n" +
+        "if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }\n" +
+        await fs.readFile(require.resolve('./native-scripted-peer'), 'utf8'), { mode: 0o700 });
+      const env = instance.launchEnv.bind(instance);
+      instance.launchEnv = (session, ...args) => session.cli === cli ? env(session, ...args)
+        : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint]];
+    } else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
     if (cli === 'agy') {
       const find = connector.findTranscript;
       connector.findTranscript = session => {
@@ -62,7 +82,7 @@ async function smoke() {
     if (connector.checkVersion) await instance.checkVersion(cli);
     const start = instance.startIn.bind(instance);
     instance.startIn = (input, ...args) => {
-      assert.ok(input.cli === cli && input.role === 'lead');
+      assert.ok((input.cli === cli || (messaging && input.cli === 'codex')) && input.role === 'lead');
       return start({ ...input, required_native_protocol: 1 }, ...args);
     };
   } });
@@ -71,6 +91,11 @@ async function smoke() {
   const provider = require('../../connectors').manifest(cli).provider;
   const request = (url, body, method = 'POST') => api(ctx, url, { method, body, timeoutMs: 65000 });
   try {
+    const peer = messaging && await thread(ctx, { project: ctx.project, cli: 'codex', message: 'peer' });
+    if (messaging) {
+      assert.equal(peer.sessions?.[0]?.transport, 'native', peer.error);
+      assert.equal(peer.sessions[0].cli, 'codex');
+    }
     if (cli === 'pi') assert.equal((await request('/settings/models',
       { provider, slot: 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (cli === 'agy') assert.equal((await request('/settings/models',
@@ -102,6 +127,37 @@ async function smoke() {
       }
       return ended().length && (await chat()).thread.sessions[0].turn_ended;
     });
+    if (messaging) {
+      const args = { to: peer.sessions[0].name, text: 'Check fixture?', asks: true };
+      const sent = await request(route + '/messages', { client_id: randomUUID(),
+        text: 'Call wheelchair_message exactly once with ' + JSON.stringify(args) + '. Then reply SENT. No other tools.' });
+      assert.equal(sent.status, 202);
+      let approval;
+      await until(async () => {
+        const review = (await api(ctx, route + '/native-review')).body.review;
+        if (review && review.key !== approval) {
+          assert.equal(approval, undefined);
+          assert.equal(review.kind, 'tool');
+          assert.equal(review.command, 'Wheelchair tool wheelchair_message()');
+          assert.equal(review.cwd, owner.cwd || lead.worktree);
+          const answer = await request(route + '/native-review', { key: review.key, decision: 'allow' });
+          assert.ok(answer.status >= 200 && answer.status < 300);
+          approval = review.key;
+        }
+        return ended().length === 2 && (await chat()).thread.sessions[0].turn_ended;
+      });
+      assert.equal(evidence().filter(e => e.type === 'tool_confirmed').length, 1);
+      await until(() => fs.readFile(checkpoint, 'utf8').catch(() => ''));
+      assert.equal((await chat()).thread.cards.filter(c => c.text === args.text).length, 1);
+      for (const url of [route, '/threads/' + peer.id]) await until(async () => {
+        const res = await request(url + '/archive', {});
+        assert.equal(res.status, 200);
+        return !res.body.pending;
+      });
+      assert.equal(await fs.readFile(checkpoint, 'utf8'), 'question\n');
+      console.log(cli, 'one confirmed question received by scripted peer, both threads archived');
+      return;
+    }
     assert.ok(evidence().some(e => e.type === 'handoff_confirmed'), 'Role was not confirmed');
     console.log(cli, 'handoff confirmed', lead.native_runtime.versionString);
     const post = client_id => request(route + '/messages', { text: 'Reply only with ' + marker + '. No tools.', client_id, ...(cli === 'pi' && { intent: 'next' }) });

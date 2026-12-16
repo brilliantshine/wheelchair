@@ -23,6 +23,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     return;
   }
   if (method === 'initialize') return reply({});
+  if (method === 'account/rateLimits/read') return reply({ rateLimits: { limitId: 'codex',
+    primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 300 } } });
   if (method === 'configRequirements/read') return reply({ requirements: null });
   if (method === 'config/read') return reply({ config: { features: { hooks: false } } });
   if (method === 'hooks/list') return reply({ data: [] });
