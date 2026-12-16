@@ -183,9 +183,10 @@ test('unanswered Check accepts cosmetic Done but rejects a changed PR URL', asyn
   assert.equal((await f.P(cosmetic)).status,202);
   assert.equal((await f.press('broken-check','fix')).status,202);
   const receipt=await f.deliver('[card broken-check] fix what the check found');
-  const state=structuredClone(await f.hub.thread(f.id));
-  state.cards.push({...state.cards.find(c=>c.id==='prior-done'),id:'different-pr',pr_url:PR2});
-  await f.hub.save(state);
+  // Serialize the replacement with background delivery through the serving hub.
+  await f.setView(OLD,'OPEN','two');
+  const replacement=await f.P({...cosmetic,pr_url:PR2});
+  assert.equal(replacement.status,202,JSON.stringify(replacement.body));
   assert.equal((await f.P({kind:'disposition',...receipt,outcome:'working',action:'fix'})).status,422);
  } finally {await f.done();}
 });

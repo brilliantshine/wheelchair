@@ -964,6 +964,13 @@ test('case 2: stale generation, missing enrollment, newer terminal turn hold que
     });
     await waitFor(() => pastedPayloads(h, 'Queued during an unenrolled turn').length === 1, { label: 'genuine end releases legacy queue' });
 
+    // A paste can be observed before the legacy submit response reaches the
+    // hub. Finish that dispatch before switching the proxy to the next case.
+    await waitFor(async () => {
+      const detail = await h.api(`/threads/${threadId}/chat`);
+      const lead = detail.body.thread.sessions.find(s => s.name === leadName);
+      return lead.queue.length === 0 && lead.turn_ended === false;
+    }, { label: 'legacy submit recorded by hub' });
     mode = 'ambiguous';
     const legacyCallsBefore = proxy.calls.filter((c) => c.path.includes('/v1/sessions/') && c.path.endsWith('/submit')).length;
     appendRollout(rollout, [
