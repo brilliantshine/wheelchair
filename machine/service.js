@@ -4622,19 +4622,20 @@ class MachineService {
     let physical, baseline, intent, prep, managedGeneration, guardedResume;
     let takeoverStamp, needsEmptyComposer = false, claimed = false;
     const stamp = () => session.typing_takeover?.stamp;
-    const assertLive = () => {
+    const assertLive = (admitting = false) => {
       if (this.sessions[name] !== session || !sameSubmitBinding(session, binding)) throw Object.assign(new Error('session is not ready'), { status: 409 });
+      // A fenced sender must not retry on a transient readiness change.
+      if (admitting && !allowStarting) this.assertSuccessionInput(session);
       if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
       if (this.protectedReadiness?.has(session) || session.active_switch || session.archived_pending ||
           !(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
         throw Object.assign(new Error('session is not ready'), { status: 409 });
     };
     const assertAdmitted = () => {
-      assertLive();
+      assertLive(true);
       this.assertSuccessionOpen(session.thread_id);
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
       if (!allowStarting) {
-        this.assertSuccessionInput(session);
         if (session.lead_input?.enrolled) throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
         if (leadInput.isFollowUpdateFenced(session, followUpdate && submitId ? { excludeId: submitId } : undefined)) throw Object.assign(new Error('session is fenced by follow update'), { status: 409 });
       }

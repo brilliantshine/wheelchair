@@ -3393,6 +3393,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  // Startup notifications can outlive a confirmed stop in the machine spool.
+  if (payload.type === 'ready' && target.live === false && ['ended', 'stopped'].includes(target.status)
+      && !target.restart_hold && !target.switching) return { ok: true, ignored: 'session ended' };
   if (payload.native_outcome && (target.transport !== 'native' || target.session_instance !== payload.session_instance
       || target.pane_generation !== payload.pane_generation || target.account !== payload.account)) {
     return { ok: true, ignored: 'stale native launch' };

@@ -317,14 +317,14 @@ test('repeat completion requires the current receipt and stays private to the ex
   const r3 = await f.deliver(`[card ${other.body.id}] picked:`);
   ok(await f.disposition(r3, { outcome: 'working', action: 'follow-up' }));
   const payload = { thread_id: f.id, session: f.lead, ...stubOf(), decision: { record: r2.id, proof: r2.proof }, delivery_id: '67ed821e-70ab-49ed-94b8-1805c5c0fbf0' };
-  assert.equal((await f.hub.acceptCard(payload)).id, original.body.id);
+  assert.equal((await f.post(payload)).body.id, original.body.id);
   refused(await f.disposition(r3, { outcome: 'done', card: original.body.id }));
   const fresh = 'rotated-current-receipt';
   await f.edit(parent => { follow.find(parent, r2.id).proof = fresh; });
   refused(await f.disposition(r2, { outcome: 'done', card: original.body.id }));
-  assert.equal((await f.hub.acceptCard(payload)).id, original.body.id);
+  assert.equal((await f.post(payload)).body.id, original.body.id);
   const renewed = { ...payload, delivery_id: '57ed821e-70ab-49ed-94b8-1805c5c0fbf0', decision: { record: r2.id, proof: fresh } };
-  assert.equal((await f.hub.acceptCard(renewed)).id, original.body.id);
+  assert.equal((await f.post(renewed)).body.id, original.body.id);
   ok(await f.disposition({ ...r2, proof: fresh }, { outcome: 'done', card: original.body.id }));
   assert.equal((await f.children()).length, 1);
   assert.equal((await f.read()).cards.filter(x => x.kind === 'stub').length, 1);
