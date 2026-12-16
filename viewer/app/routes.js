@@ -1460,7 +1460,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const lead = require('./lead-recipient.js').currentLiveLead(thread);
       if (!lead?.live || lead.transport !== 'native' || !body.key || body.key !== lead.native_limit?.key
           || thread.archived || thread._archive_input_hold || lead.restart_hold || lead.recovery || lead.switching) {
-        throw appError(409, 'This usage hold is no longer available');
+        throw appError(409, 'This queue hold is no longer available');
       }
       delete lead.native_limit;
       await hub.save(thread);

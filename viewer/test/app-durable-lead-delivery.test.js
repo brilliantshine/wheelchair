@@ -3942,7 +3942,7 @@ test('a native lead steers direct messages in order while explicit next-turn inp
   assert.equal(new Set(h.machineState.terminalWrites.map(w => w.id)).size, 3);
 });
 
-for (const context of [false, true]) test('a late native ' + (context ? 'handoff' : 'usage') + ' failure pauses only its own launch and holds the next queued message', async t => {
+for (const reason of ['handoff', 'usage', 'authentication']) test('a late native ' + reason + ' failure pauses only its own launch and holds the next queued message', async t => {
   const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
   t.after(() => h.close());
   await h.hub.withThread(h.threadId, async () => {
@@ -3955,14 +3955,15 @@ for (const context of [false, true]) test('a late native ' + (context ? 'handoff
   const hold = await waitFor(async () => (await lead()).active_completion_hold);
   const queued = await postMessage(h.hub, h.threadId, 'next', { client_id: 'next', intent: 'next' });
   const failed = { thread_id: h.threadId, session: h.leadName, type: 'turn-failed', native_outcome: 'failed',
-    ...(context ? { native_context_failed: true } : { native_limit: true }), session_instance: hold.session_instance, pane_generation: hold.pane_generation,
+    ...(reason === 'handoff' ? { native_context_failed: true } : reason === 'authentication' ? { native_auth_failed: true } : { native_limit: true }), session_instance: hold.session_instance, pane_generation: hold.pane_generation,
     receipt_turn_id: hold.turn_id, account: (await lead()).account, delivery_id: 'native-limit' };
   await h.hub.event({ ...failed, delivery_id: 'old-instance', session_instance: 'stale' });
   await h.hub.event({ ...failed, delivery_id: 'old-turn', receipt_turn_id: 'stale' });
   assert.ok(!(await lead()).native_limit);
   await h.hub.event(failed);
   const held = await lead();
-  if (context) {
+  assert.equal(!!held.native_limit?.authentication, reason === 'authentication');
+  if (reason === 'handoff') {
     assert.ok(held.native_limit?.context);
     assert.equal(held.native_limit.key, undefined);
   } else assert.ok(held.native_limit?.key);

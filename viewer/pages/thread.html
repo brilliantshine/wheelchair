@@ -97,8 +97,8 @@
           The lead didn’t confirm the handoff. Messages are held. Check the lead’s context before restarting.
         </div>
         <div id="native-limit" hidden role="status">
-          The provider stopped this turn at a usage limit. New messages will stay queued.
-          Resume when capacity returns. The failed turn won’t be sent again.
+          <span id="native-limit-reason">The provider stopped this turn at a usage limit. Resume when capacity returns.</span>
+          New messages will stay queued. The failed turn won’t be sent again.
           <button type="button" class="small" id="native-resume">Resume queue</button>
         </div>
         <section id="native-status" hidden aria-label="Native session">

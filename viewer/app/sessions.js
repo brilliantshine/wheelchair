@@ -3782,13 +3782,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-    if ((payload.native_limit || payload.native_context_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
+    if (target.role === 'lead' && (payload.native_limit || payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
       // A failed turn consumed its submission. Preserve subsequent input and
       // wait for the owner. No inferred reset time, account switch or resubmit.
       if (!effectiveStaleTurnEnd && !stalePaneEvent && payload.receipt_turn_id
           && (payload.receipt_turn_id === target.active_completion_hold?.turn_id || (receiptResult && skipFollowBoundary))) {
         target.native_limit = payload.native_context_failed ? { context: true, at: receivedAt }
-          : { key: crypto.randomUUID(), at: receivedAt };
+          : { key: crypto.randomUUID(), at: receivedAt, ...(payload.native_auth_failed ? { authentication: true } : {}) };
       }
     } else if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {

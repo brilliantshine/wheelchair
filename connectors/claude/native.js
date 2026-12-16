@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 module.exports = function native(config) {
   const run = require('../native-stream')(config, '2.1.348');
   const pending = new Map();
-  let interrupt, accepted = false;
+  let interrupt, failure, accepted = false;
   return {
     versionString: run.versionString, capabilities: ['submit', 'steer', 'interrupt'],
     argv: ['claude', '-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
@@ -47,10 +47,15 @@ module.exports = function native(config) {
         pending.delete(event.uuid);
         accepted = true;
       }
+      if (type === 'assistant' && (pending.size || run.turn)) {
+        if (event.error === 'authentication_failed') failure = { authenticationFailed: true };
+        if (event.error === 'rate_limit') failure = { limited: true };
+      }
       if (type === 'result' && run.turn && accepted) {
         run.message(emit, event.result);
         run.end(emit, interrupt?.confirmed && event.is_error ? 'interrupted' :
-          event.is_error || event.subtype !== 'success' ? 'failed' : 'completed');
+          event.is_error || event.subtype !== 'success' ? 'failed' : 'completed', failure);
+        failure = undefined;
         accepted = false;
         interrupt = null;
       }

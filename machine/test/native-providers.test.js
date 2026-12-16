@@ -160,3 +160,17 @@ test('Pi leaves the default thinking level to the CLI and checks explicit levels
     respond('low');
   }
 });
+
+test('Claude binds typed authentication failures to one failed turn and ignores error prose', () => {
+  const { adapter, events, receive } = fixture('claude', '2.1.348');
+  receive({ type: 'control_response', response: { request_id: 'init', subtype: 'success' } });
+  const session_id = events.shift().conversation;
+  for (const id of ['denied', 'next']) {
+    receive(adapter.encode({ op: 'submit', id, text: 'fixture' }));
+    if (id === 'denied') receive({ type: 'assistant', session_id, error: 'authentication_failed' });
+    receive({ type: 'result', session_id, is_error: true, subtype: 'success', result: 'authentication_failed' });
+    assert.equal(events.at(-1).status, 'failed');
+    assert.equal(!!events.at(-1).authenticationFailed, id === 'denied');
+  }
+  assert.doesNotMatch(JSON.stringify(events), /authentication_failed/);
+});

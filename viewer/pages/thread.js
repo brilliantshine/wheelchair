@@ -6330,6 +6330,9 @@
     $('next-turn').disabled = msgEl.disabled;
     const limit = leads().find(s => s.live && s.transport === 'native' && s.native_limit)?.native_limit;
     $('native-limit').hidden = !limit || !!limit.context;
+    if (limit && !limit.context) $('native-limit-reason').textContent = limit.authentication
+      ? 'The provider rejected this sign-in. Check the account before resuming.'
+      : 'The provider stopped this turn at a usage limit. Resume when capacity returns.';
     $('native-handoff').hidden = !limit?.context;
     $('native-resume').dataset.key = limit?.key || '';
     const active = leads().find(s => s.live && s.native_turn)?.native_turn;

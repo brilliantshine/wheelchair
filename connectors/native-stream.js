@@ -29,13 +29,13 @@ module.exports = function stream(config, versionString) {
       if (turn && text) emit({ type: 'message', turn, ...(progress ? { progress } : {}), item: randomUUID(),
         digest: createHash('sha256').update(text.trim()).digest('hex') });
     },
-    end(emit, status) {
+    end(emit, status, failure) {
       if (!turn) return;
       if (status === 'completed' && config.saveReport) {
         const report = config.saveReport(turn, finalAnswer);
         emit(report ? { type: 'settled', turn, status, report }
           : { type: 'settled', turn, status: 'failed', missingReport: true });
-      } else emit({ type: 'settled', turn, status });
+      } else emit({ type: 'settled', turn, status, ...(status === 'failed' ? failure : {}) });
       finalAnswer = undefined;
       turn = null;
     },

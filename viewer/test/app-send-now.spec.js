@@ -602,14 +602,14 @@ test('native command review shows literal text and sends only a one-request deci
   await expect(page.locator('#native-work')).toContainText('Working');
 });
 
-test('a native usage hold keeps Send now unavailable until explicit resume', async ({ page }) => {
+for (const authentication of [false, true]) test('a native ' + (authentication ? 'authentication' : 'usage') + ' hold keeps Send now unavailable until explicit resume', async ({ page }) => {
   const { made } = await open(page, 'retained');
   await ctx.patch(made.id, thread => Object.assign(thread.sessions[0], {
     transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] },
-    turn_ended: true, native_limit: { key: 'held' },
+    turn_ended: true, native_limit: { key: 'held', authentication },
   }));
   await page.reload();
-  await expect(page.locator('#native-limit')).toContainText('usage limit');
+  await expect(page.locator('#native-limit')).toContainText(authentication ? 'rejected this sign-in' : 'usage limit');
   await expect(page.locator('.send-now')).toHaveCount(0);
   const resumed = page.waitForResponse(r => r.url().endsWith('/resume-native-queue'));
   await page.getByRole('button', { name: 'Resume queue' }).click();

@@ -21,6 +21,7 @@ function completion(handle, row) {
     ...(row.report && row.status === 'completed' ? { 'last-assistant-message': require('./report').read(handle, row) } : {}),
     ...(row.missingReport ? { error: 'No verified final answer for this assignment' } : {}),
     ...(row.missingContext ? { native_context_failed: true, error: 'The lead did not confirm the handoff' } : {}),
+    ...(row.authenticationFailed ? { native_auth_failed: true, error: 'Provider authentication failed' } : {}),
     ...(row.limited ? { native_limit: true, error: 'The provider reported a usage limit' } : {}),
     ...(row.status === 'interrupted' ? { interrupted: true } : {}),
     native_outcome: row.status, receipt_turn_id: row.turn, observed_at: row.at,
