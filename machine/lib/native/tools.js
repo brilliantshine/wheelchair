@@ -42,7 +42,16 @@ function available(mode) {
   if (mode === 'worker-write') return [...available('worker'),
     tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
       { paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
-  if (mode === 'lead') return specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name));
+  if (mode === 'lead') return [
+    ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
+    tool('question', 'Ask the user a question with two to four options. Set leaning to the preferred option ID.', {
+      fits: string, question: string, leaning: string, why: string,
+      options: { type: 'array', minItems: 2, maxItems: 4, items: {
+        type: 'object', properties: { id: string, label: string, consequence: string },
+        required: ['id', 'label', 'consequence'], additionalProperties: false,
+      } },
+    }),
+  ];
   if (mode === 'sub-lead') return specs.filter(tool => tool.name !== 'wheelchair_session_start');
   if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start'));
   if (require('./report').roles.includes(mode)) return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name));
@@ -67,11 +76,21 @@ function request(mode, name, args, key) {
   }
   const scoped = special.request(mode, name, args, key);
   if (scoped) return scoped;
-  if (name === 'wheelchair_message' || name === 'wheelchair_result') {
+  if (name === 'wheelchair_question') {
+    const { options, leaning } = args;
+    if (options.length < 2 || options.length > 4
+        || options.some(option => !option || Object.keys(option).length !== 3
+          || !schema.properties.options.items.required.every(field =>
+            Object.hasOwn(option, field) && typeof option[field] === 'string' && option[field].trim()))
+        || new Set(options.map(o => o.id)).size !== options.length
+        || !options.some(o => o.id === leaning)) throw Error('invalid question');
+  }
+  const cards = { wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
+  if (Object.hasOwn(cards, name)) {
     if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
     if (name === 'wheelchair_message' && !validId(args.to)) throw Error('invalid recipient');
     const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
-    return { route: 'cards', body: { kind: name === 'wheelchair_result' ? 'result' : 'message', ...args, delivery_id } };
+    return { route: 'cards', body: { kind: cards[name], ...args, delivery_id } };
   }
   if (name === 'wheelchair_worker_start') {
     if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.provider)) throw Error('invalid start');

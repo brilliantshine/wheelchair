@@ -491,6 +491,18 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   const started = await run('turn', 'start', 'wheelchair_session_start', { role: 'sub-lead', attempt: 'one', title: 'build', brief: 'private brief' });
   assert.deepEqual(JSON.parse(started), { session: { name: 'builder' } });
   assert.equal(calls.at(-1).body.attempt_id, 'one');
+  const ask = args => run('turn', 'ask', 'wheelchair_question', args);
+  const question = { fits: 'fixture', question: 'Pick one', why: 'private', leaning: 'a',
+    options: ['a', 'b'].map(id => ({ id, label: id, consequence: id })) };
+  await assert.rejects(ask({ ...question, leaning: 'c' }), /invalid question/);
+  await assert.rejects(ask({ ...question, options: [...question.options, { ...question.options[0], proof: 'extra' }] }), /invalid question/);
+  const before = calls.length;
+  assert.equal(await ask(question), await ask(question));
+  assert.equal(calls.length, before + 1);
+  assert.equal(calls.at(-1).body.kind, 'question');
+  for (const role of ['worker', 'messaging', 'sub-lead', 'reviewer', 'assistant']) {
+    assert.ok(!require('../lib/native/tools').available(role).some(t => t.name === 'wheelchair_question'));
+  }
   assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /private|synthetic-token|lost response/);
   controller.abort();
   await assert.rejects(run('turn', 'list', 'wheelchair_session_list', {}), /unavailable/);

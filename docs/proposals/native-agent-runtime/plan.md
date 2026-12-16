@@ -392,3 +392,7 @@ The current Codex App Server confirmed the requested scratch checkout, workspace
 The ordinary Codex scratch cohort supports restart in the existing checkout. The [isolated hub test](../../../viewer/test/app-native-pilot.test.js) starts an idle replacement, aborts it and releases the original lead. It then uses the user restart endpoint, waits for the new lead to receive restart context, sends another message exactly once and archives the thread. This test uses simulated provider processes.
 
 The runner fences manual takeover and input together. An idle successor needs activation and a role-bearing initialization. Retirement requires matching launch evidence and a confirmed exit. [Machine tests](../../../machine/test/native-runner.test.js) disconnect the socket and lose the session registry after spawn. A running or unverified process cannot become a confirmed stop because its pane is absent.
+
+### User questions
+
+The ordinary native lead can ask a question through the typed card endpoint. The isolated Codex thread posts the card from a provider tool call, accepts a free-text answer and interrupts the resulting turn. Invalid option lists and another role requesting this tool are rejected. Duplicate calls with the same identity produce one card. This covers ordinary questions only. Cards granting consent or approval still use their existing validation paths.

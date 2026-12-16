@@ -59,7 +59,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     } });
     return;
   }
-  if (!method && ['build', 'peer', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
+  if (!method && ['build', 'peer', 'ask-user', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
     fs.writeFileSync(log + '-' + id, result?.success ? result.contentItems[0].text : 'error');
     send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } });
     return;
@@ -173,6 +173,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         return;
       }
       if (text.includes('Worker checked fixture')) return report('builder-result', 'build', 'blocked', 'Builder received fixture report');
+      if (text.startsWith('ask-user-fixture')) {
+        return send({ id: 'ask-user', method: 'item/tool/call', params: {
+          threadId, turnId: turn.id, callId: 'ask-user', tool: 'wheelchair_question',
+          arguments: { fits: 'Fixture', question: 'Which direction?', leaning: 'left', why: 'Fixture route',
+            options: ['left', 'right'].map(id => ({ id, label: id, consequence: 'Go ' + id })) },
+        } });
+      }
       if (text.startsWith('build-fixture')) {
         send({ id: 'build', method: 'item/tool/call', params: {
           threadId, turnId: turn.id, callId: 'build-attempt', tool: 'wheelchair_session_start',
@@ -403,10 +410,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     assert.ok(!(await calls()).some(row => /stale report|not the report/.test(row[1])));
     assert.ok(!pasted.some(row => row.name === child));
   }
-  const question = await card(lead.name, 'question', {
-    fits: 'Fixture', question: 'Which direction?', leaning: 'left', why: 'Fixture route',
-    options: ['left', 'right'].map(id => ({ id, label: id, consequence: 'Go ' + id })),
-  });
+  await send('ask-user-fixture');
+  const question = JSON.parse(await until(() => fs.readFile(path.join(ctx.root, 'native-calls-ask-user'), 'utf8').catch(() => ''), 'native question'));
+  assert.ok(question.id);
+  await until(async () => (await chat()).sessions[0].turn_ended, 'question settled');
   const answer = await api(ctx, '/threads/' + made.id + '/cards/' + question.id + '/press', {
     method: 'POST', body: { action: 'answered', value: 'Go north' },
   });
