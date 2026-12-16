@@ -70,9 +70,11 @@ function launch(root, config) {
   factory(config); // reject incompatible configurations before claiming the launch
   const directory = path.join(path.resolve(root), digest(launch.name));
   if (fs.existsSync(directory)) throw Object.assign(Error('launch already exists'), { code: 'EEXIST' });
+  const workerCheckout = config.role === 'worker' ? fs.realpathSync(config.cwd) : undefined;
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
   const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
-  const handle = { launch, restartProject: config.restartProject, role: config.role, roleDigest: config.roleDigest,
+  const handle = { launch, workerCheckout,
+    restartProject: config.restartProject, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {

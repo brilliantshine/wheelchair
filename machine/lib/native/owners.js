@@ -72,6 +72,29 @@ class NativeOwners {
     } finally { leave(); }
   }
 
+  // Replacement workers must also see a runner created just before a
+  // machine crash, when sessions.json may not contain its identity yet.
+  workerConflict(worktree) {
+    if (this.invalid.size) return 'unverified native ownership';
+    const registry = this.service.sessions;
+    for (const session of Object.values(registry)) {
+      if (session.role !== 'worker' || session.transport !== 'native' || !session.worktree
+          || this.service.checkoutKey(session.worktree) !== worktree) continue;
+      if (!this.matches(this.owners.get(session.name), session)) return session.name;
+    }
+    for (const owner of this.owners.values()) {
+      if (owner.role !== 'worker' || owner.stopped) continue;
+      const session = registry[owner.launch.name];
+      const checkout = owner.workerCheckout || (this.matches(owner, session) && session.worktree);
+      if (checkout && this.service.checkoutKey(checkout) !== worktree) continue;
+      try {
+        if (this.saved(owner).process === 'stopped') { owner.stopped = true; continue; }
+      } catch { /* No confirmed exit. */ }
+      return owner.launch.name;
+    }
+    return null;
+  }
+
   running(session) {
     const owner = this.owners.get(session.name);
     if (!this.matches(owner, session)) return {};

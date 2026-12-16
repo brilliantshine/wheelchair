@@ -1547,15 +1547,17 @@ class MachineService {
     while (this.sessions[candidate]) candidate = `${base}-${++n}`;
     return candidate;
   }
+  checkoutKey(directory) {
+    try { return fs.realpathSync(directory); } catch { return path.resolve(directory); }
+  }
   // A replacement worker reuses a dead worker's worktree. It must be alone there: the hub's record
   // of who is dead can be wrong or missing (a queued start, a lost response), so this service, which
-  // sees every session, has the final say. A worker still in tmux, or tmux unknown, refuses.
+  // sees every session, has the final say. Each transport must prove the prior worker exited.
   refuseSharedWorktree(worktree, sessionName) {
-    // A worker recorded as stopped still counts: a failed kill-session records stopped too, so only
-    // tmux can say it is gone.
+    // A failed terminal kill may also record the session as stopped.
     const others = Object.values(this.sessions).filter(other => other.role === 'worker' && other.name !== sessionName
-      && other.worktree && path.resolve(other.worktree) === worktree);
-    const conflict = (this.startingWorktrees.has(worktree) && 'another start') || (() => {
+      && other.transport !== 'native' && other.worktree && this.checkoutKey(other.worktree) === worktree);
+    const conflict = (this.startingWorktrees.has(worktree) && 'another start') || this.nativeOwners?.workerConflict(worktree) || (() => {
       if (!others.length) return null;
       const live = this.liveTmux();
       if (!live) return 'tmux could not be checked';
@@ -2311,7 +2313,7 @@ class MachineService {
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
     const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
     const workerWorktree = prepared?.worktree || input.worktree;
-    const reserved = input.role === 'worker' && workerWorktree ? path.resolve(workerWorktree) : null;
+    const reserved = input.role === 'worker' && workerWorktree ? this.checkoutKey(workerWorktree) : null;
     if (reserved) this.refuseSharedWorktree(reserved, name);
     let created = null;
     try {

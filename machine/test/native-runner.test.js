@@ -1220,3 +1220,29 @@ test('rollback preserves mixed ownership and does not dispatch a previously acce
   await until(() => reverted.nativeOwners.stopThread(config.thread));
   assert.equal(pid(), original);
 });
+
+test('worker checkout stays reserved across machine restart, registry loss and runner disconnect', async t => {
+  const { root, config } = prepare('normal');
+  config.role = 'worker';
+  config.account = 'fixture';
+  const machine = new MachineService({ stateDir: root });
+  const owners = machine.nativeOwners;
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  await owners.start(config);
+  const resumed = new MachineService({ stateDir: root });
+  resumed.nativeOwners.load();
+  resumed.liveTmux = () => assert.fail('terminal liveness cannot prove a native worker exited');
+  const alias = root + '/alias';
+  fs.symlinkSync(root, alias);
+  const key = resumed.checkoutKey(alias);
+  assert.throws(() => resumed.refuseSharedWorktree(key, 'replacement'), /in use/);
+  const owner = resumed.nativeOwners.owner(config);
+  owner.socket += '-missing';
+  resumed.sessions[config.name] = { role: 'worker', transport: 'native', name: config.name, thread_id: config.thread,
+    session_instance: config.instance, pane_generation: config.generation, account: config.account, worktree: root, status: 'stopped' };
+  assert.throws(() => resumed.refuseSharedWorktree(key, 'replacement'), /in use/);
+  assert.equal(resumed.startingWorktrees.size, 0);
+  await until(() => owners.stopThread(config.thread));
+  resumed.refuseSharedWorktree(key, 'replacement');
+  assert.equal(resumed.startingWorktrees.size, 1);
+});
