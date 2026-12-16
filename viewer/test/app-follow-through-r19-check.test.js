@@ -29,7 +29,11 @@ async function env(state = 'MERGED', multi = false) {
   saved.cards.push({id:'broken-check',kind:'check',head:doneHead,update:'Try it',steps:[{where:'app',do:'Open totals',see:'Correct sum',agent:'broken',note:'off by one'}],created_at:'2026-01-02T00:00:00Z'});
   await hub.save(saved);
   const submits = () => context.machine.sessions.get(lead)?.raw_submits || context.machine.sessions.get(lead)?.submits || [];
-  const deliver = async m => { for (let i=0;i<4 && !submits().some(x=>x.includes(m));i++) { assert.equal((await event(context,id,lead,'turn-ended')).status,202); await delay(50); } const t=await until(()=>submits().find(x=>x.includes(m))); return {id:/\nid: (\S+)/.exec(t)[1],proof:/\nproof: (\S+)/.exec(t)[1]}; };
+  const deliver = async m => { for (let i=0;i<4 && !submits().some(x=>x.includes(m));i++) { assert.equal((await event(context,id,lead,'turn-ended')).status,202); await delay(50); } const t=await until(()=>submits().find(x=>x.includes(m)));
+    // The fake machine observes the request before the hub saves its receipt.
+    // Wait for that save before taking a snapshot to seed historical cards.
+    if (multi) await until(async () => (await hub.thread(id)).sessions.find(s=>s.name===lead).queue.length===0);
+    return {id:/\nid: (\S+)/.exec(t)[1],proof:/\nproof: (\S+)/.exec(t)[1]}; };
   const P = v => postCard(context,id,lead,v);
   const press = (card, action, value) => api(context,`/threads/${id}/cards/${card}/press`,{method:'POST',body:{action,value}});
   const check = async () => { assert.equal((await press('broken-check','fix')).status,202); return deliver('[card broken-check] fix what the check found'); };
