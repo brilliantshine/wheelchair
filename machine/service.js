@@ -2279,6 +2279,18 @@ class MachineService {
     if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
     if (this.archiveFenced(input.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     if (drafting && (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id))) throw Object.assign(new Error('thread is archiving'), { status: 409 });
+    // A retried request may find a finished launch or join an in-flight
+    // start before preflight runs. Neither path may satisfy a native pin
+    // with a terminal process, even when the session name matches.
+    const admitted = item => {
+      if (input.required_native_protocol !== undefined && (input.required_native_protocol !== 1
+          || item.transport !== 'native' || item.native_runtime?.version !== 1
+          || item.thread_id !== input.thread_id || item.role !== input.role || item.cli !== input.cli
+          || item.token !== input.token)) {
+        throw Object.assign(new Error('required native launch identity mismatch'), { status: 409 });
+      }
+      return publicSession(item);
+    };
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
       if (!item || (!guard && !item.attempt_id && !item.restart_attempt)) return true;
@@ -2314,12 +2326,12 @@ class MachineService {
       }
       if (existing.native_initial_pending) throw Object.assign(new Error('native role input unconfirmed'), { status: 503, code: 'native_role_pending' });
       if (existing.comparison_launch === 'cancelled') throw Object.assign(new Error('session start was cancelled'), { status: 409 });
-      if (!['prepared', 'starting'].includes(existing.comparison_launch)) return publicSession(existing);
+      if (!['prepared', 'starting'].includes(existing.comparison_launch)) return admitted(existing);
       const state = this.comparisonLaunchState(existing);
       if (state === 'started') {
         this.confirmComparisonLaunch(existing);
         await this.persistSessions();
-        return publicSession(existing);
+        return admitted(existing);
       }
       if (state !== 'absent') throw Object.assign(new Error('comparison launch outcome is uncertain'), { status: 409 });
       prepared = existing;
@@ -2336,7 +2348,7 @@ class MachineService {
       }
       const started = await this.startingNames.get(name);
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
-      return publicSession(started);
+      return admitted(started);
     }
     if (comparison) {
       if (typeof input.expected_version !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(input.expected_version)) die('invalid expected_version');
@@ -2358,7 +2370,7 @@ class MachineService {
     try {
       const started = await starting;
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
-      return publicSession(started);
+      return admitted(started);
     } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
   async startNamed(input, name, restartAttempt = null, prepared = null) {

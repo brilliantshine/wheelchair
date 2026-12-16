@@ -328,6 +328,10 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 | Comparison assignments | Scripted Codex build, task progress, isolated worker commit and report accepted through real comparison custody | Scripted Codex verified pinned snapshots, replacement, inherited image grants, single and multi-repository builds and merge refusal for an unaccepted commit. Live parity remains open |
 | Consultations and asides | Scripted Codex and Claude consultations. Existing one-shot aside commands on four providers | Kimi has no aside support. Antigravity requires full access. Native parent forks need live checks |
 
+### Native admission after restart
+
+A native-only lead retains its requirement across machine restarts. Its builder and worker inherit the requirement even after enrollment is disabled. Mixed projects still support the earlier pilot behavior. A retry that specifies the native protocol must match the existing launch identity, including during a concurrent start. The focused Linux run passed 106 machine and 138 viewer tests. Live Codex, Pi, Kimi and Antigravity restart checks each retained both dirty worktrees, answered a new message and archived.
+
 ### Drain report
 
 `node machine/native-inventory.js` reported six local legacy agent sessions while the installed services were down. Three Antigravity leads, one Codex lead, one Claude sub-lead and one Antigravity verifier remained. After the owner authorized shutdown, a private recovery snapshot preserved the six agents, four thread histories, checkouts, transcripts and pending state. All 24,907 files passed checksum verification. The previously unbound verifier transcript contained its verdict. Session IDs, PIDs, pane contents and transcripts matched immediately before shutdown. All six processes exited and a second inventory returned zero legacy agents and no local blockers. There were no installed native launches. Login sessions are excluded. The report is local only. A failed listing, unreadable ownership, an unconfirmed tool effect or an unresolved native input blocks clearance.

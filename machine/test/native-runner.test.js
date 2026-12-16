@@ -1318,6 +1318,27 @@ test('a replacement survives loss of the machine between runner spawn and sessio
   assert.deepEqual(await restart('inspect'), { state: 'retired' });
 });
 
+test('native-only retries cannot adopt an old terminal or join a mismatched start', async () => {
+  const service = new MachineService({ stateDir: makeTempSync('native-only-retry-') });
+  const launch = { name: 'wc-example-lead', role: 'lead', thread_id: 'example', cli: 'codex', token: 'token' };
+  const retry = { ...launch, required_native_protocol: 1 };
+  const native = { ...launch, transport: 'native', native_runtime: { version: 1 } };
+  service.sessions[launch.name] = launch;
+  assert.equal((await service.start(launch)).name, launch.name);
+  await assert.rejects(service.start(retry), { status: 409 });
+  delete service.sessions[launch.name];
+  service.startingNames.set(launch.name, Promise.resolve(launch));
+  await assert.rejects(service.start(retry), { status: 409 });
+  service.startingNames.set(launch.name, Promise.resolve(native));
+  assert.equal((await service.start(retry)).transport, 'native');
+  service.startingNames.clear();
+  service.sessions[launch.name] = native;
+  for (const mismatch of [{ token: 'wrong' }, { cli: 'claude' }, { thread_id: 'other' },
+    { role: 'worker' }, { required_native_protocol: 2 }])
+    await assert.rejects(service.start({ ...retry, ...mismatch }), { status: 409 });
+  assert.equal((await service.start(retry)).transport, 'native');
+});
+
 test('drain inventory distinguishes pane exit, outstanding legacy receipts and offline machines', async () => {
   const { inventory } = require('../native-inventory');
   const root = makeTempSync('native-registry-');

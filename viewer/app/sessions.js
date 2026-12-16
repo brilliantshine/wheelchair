@@ -863,6 +863,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
 
 function buildStartBody(thread, session, placement, settings, input = {}) {
   const role = placement.role || session.role;
+  const parent = session.started_by && thread.sessions?.find(s => s.name === session.started_by);
   const isHelper = Boolean(thread.project_lead && role === 'researcher');
   const provider = placement.selection?.provider || placement.provider;
   const accountId = placement.selection?.account?.id || placement.account;
@@ -883,6 +884,7 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
     attempt_id: session.dispatch_attempt_id || session.attempt_id,
     ...(session.restart_attempt ? { restart_attempt: session.restart_attempt } : {}),
     started_by: session.started_by,
+    ...(parent?.transport === 'native' && parent.native_runtime?.required === true ? { required_native_protocol: 1 } : {}),
     ...sessionProject(thread, { helper: isHelper }),
     ...(isHelper
       ? { project_lead_helper: true, project_machine: thread.machine }

@@ -487,6 +487,14 @@ test('strict enrollment follows native parents and keeps other projects outside 
   assert.equal(required(service, { assistant: true }), true);
   service.options.nativeRequired = false;
   assert.equal(required(service, { project_dir: '/scratch' }), false);
+  Object.assign(service.sessions.parent, { role: 'lead', native_runtime: { version: 1, required: true } });
+  service.options = {};
+  const child = { role: 'researcher', started_by: 'parent', thread_id: 'one', cli: 'codex' };
+  assert.equal(required(service, child), true);
+  assert.equal(required(service, { ...child, thread_id: 'other' }), false);
+  assert.equal(required(service, { role: 'lead', thread_id: 'one', restart_attempt: 'replacement' }), true);
+  assert.equal(required(service, { role: 'lead', thread_id: 'two', restart_attempt: 'replacement' }), false);
+  assert.throws(() => require('../lib/native/selection').preflight(service, child, connectors.machine('codex')), { status: 409 });
 });
 
 test('the document pilot grants only role-specific paths and a single local plan', () => {

@@ -141,8 +141,15 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
 // a role. Keep native descendants covered even if a request loses its path.
 function required(service, input) {
   const options = service.options || {};
-  if (options.nativeRequired !== true || !options.nativePilotProject) return false;
   const parent = service.sessions[input.started_by];
+  // Keep a native-only family pinned even after the operator has stopped
+  // enrolling new projects. A pin cannot grant any launch permissions.
+  if (parent?.transport === 'native' && parent.thread_id === input.thread_id
+      && parent.native_runtime?.required === true) return true;
+  if (input.restart_attempt && input.role === 'lead' && Object.values(service.sessions).some(s =>
+    s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native'
+    && s.native_runtime?.required === true)) return true;
+  if (options.nativeRequired !== true || !options.nativePilotProject) return false;
   return input.project_dir === options.nativePilotProject
     || (input.assistant === true && options.nativePilotSpecial === true)
     || (parent?.transport === 'native' && parent.thread_id === input.thread_id);
@@ -159,6 +166,7 @@ function preflight(service, input, adapter) {
   const direct = adapter.native?.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(input.cli);
   if ((protocol !== undefined && protocol !== 1) || !adapter.native
+      || (input.started_by && input.role !== 'lead' && options.nativePilotChildren !== true)
       || (input.purpose === 'planning' && (!options.nativePilotPlanning || !(direct || selected)))
       || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
         || (input.role === 'worker' && !options.nativePilotWorkerWrites)

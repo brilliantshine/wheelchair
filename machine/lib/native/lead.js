@@ -184,6 +184,7 @@ async function interrupt(owners, handle, input) {
 // checkout. HTTP clients never select the transport, executable or environment.
 async function start(service, session, input, adapter, promptPath, rolePrompt, agentTools) {
   const { name, thread_id: thread, cli, model, effort, account, worktree } = session;
+  const policy = require('./selection').required(service, input) ? { required: true } : {};
   const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const tmp = service.tmpCleanup.ensureSessionDir(name);
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
@@ -294,7 +295,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       session.native_merge_branch = session.branch;
     config.buildBinding = require('./build').binding(session);
     if (!config.buildBinding) throw refuse(409, 'missing build binding');
-    Object.assign(session, { transport: 'native', native_runtime: { version: 1 }, comparison_launch: 'starting' });
+    Object.assign(session, { transport: 'native', native_runtime: { version: 1, ...policy }, comparison_launch: 'starting' });
     if (session.recovery_replaces) {
       config.verifierGate = require('../verifier-launch-gate').gatePath(service.stateDir, session);
       session.verifier_replacement = { launch: 'prepared', stop: null };
@@ -318,7 +319,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     throw refuse(409, 'launch cancelled');
   }
   Object.assign(session, { status: 'ready', transport: 'native', native_runtime: {
-    version: state.version, capabilities: state.capabilities, versionString,
+    version: state.version, capabilities: state.capabilities, versionString, ...policy,
   }, ...adapter.nativeIdentity(state.conversation) });
   if (input.project_lead && config.agentTools === 'project-lead') {
     session.project_lead_consultation = true;

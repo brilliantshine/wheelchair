@@ -26,6 +26,7 @@ for (const children of [false, true]) test('scratch thread creates a native lead
   t.after(() => { if (priorHome !== undefined) process.env.CODEX_HOME = priorHome; });
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     instance.options.nativePilotProject = project;
+    instance.options.nativeRequired = children;
     const script = `#!${process.execPath}
 if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
 if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
@@ -286,6 +287,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   await replacementMachine.listen();
   current = replacementMachine;
   assert.equal(replacementMachine.sessions[lead.name].transport, 'native');
+  assert.equal(replacementMachine.sessions[lead.name].native_runtime.required === true, children);
+  assert.equal(replacementMachine.options.nativeRequired, undefined);
   await until(async () => {
     const { items } = (await api(ctx, '/threads/' + made.id + '/chat')).body;
     return items?.some(item => item.text === 'pilot response');
@@ -331,6 +334,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   let peerInput;
   const originalStart = current.startIn.bind(current);
   current.startIn = async (input, name, ...args) => {
+    if (input.started_by && input.thread_id === made.id)
+      assert.equal(input.required_native_protocol, children ? 1 : undefined);
     if (input.role === 'lead') peerInput = structuredClone(input);
     if (!children && ['worker', 'sub-lead'].includes(input.role)) panes.add(name);
     if (panes.has(name) && input.cli === 'codex') codexPanes.add(name);
@@ -388,6 +393,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   await until(() => current.sessions[builder]?.status === 'ready', 'builder ready');
   const worker = await start(builder, 'worker');
   assert.equal(current.sessions[worker].started_by, builder);
+  for (const name of [worker, builder]) assert.equal(current.sessions[name].native_runtime?.required === true, children);
   assert.equal(current.nativeOwners.reserved(worker), children);
   assert.equal(current.nativeOwners.reserved(builder), children);
   const builderSession = current.sessions[builder];
