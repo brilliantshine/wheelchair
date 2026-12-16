@@ -673,3 +673,24 @@ test('slow initial evidence backs off without resubmitting the role or declaring
   assert.equal(sends, 1);
   assert.ok(queries <= 20);
 });
+
+test('unchanged disconnected evidence is read once and a replacement file invalidates cached exit', () => {
+  const directory = makeTempSync('native-recovery-cache-');
+  const owners = new MachineService({ stateDir: directory }).nativeOwners;
+  const journal = new Journal(directory, identity);
+  journal.append('stopped');
+  journal.close();
+  const handle = { directory, launch: identity };
+  const original = owners.saved(handle);
+  assert.equal(original.process, 'stopped');
+  assert.equal(owners.saved(handle), original);
+  fs.renameSync(journal.file, journal.file + '.old');
+  const other = new Journal(directory, identity);
+  other.append('running');
+  assert.equal(owners.saved(handle).process, 'unknown');
+  other.append('stopped');
+  other.close();
+  assert.equal(owners.saved(handle).process, 'stopped');
+  fs.unlinkSync(journal.file);
+  assert.throws(() => owners.saved(handle), /ENOENT/);
+});

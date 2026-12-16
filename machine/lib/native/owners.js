@@ -13,6 +13,7 @@ class NativeOwners {
     this.owners = new Map();
     this.invalid = new Set();
     this.replaying = new Map();
+    this.recovered = new Map();
   }
 
   load() {
@@ -78,6 +79,34 @@ class NativeOwners {
     return Date.now() - owner.seen < 3000 ? { running: true } : {};
   }
 
+  // A disconnected runner can leave a large immutable journal. Reuse it
+  // only while the same file and contents are present. Bound retained rows
+  // across launches so archived sessions cannot accumulate in the service.
+  saved(handle) {
+    const file = path.join(handle.directory, 'events.jsonl');
+    const stamp = () => {
+      const s = fs.statSync(file, { bigint: true });
+      return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':');
+    };
+    const before = stamp();
+    const cached = this.recovered.get(handle);
+    if (cached?.stamp === before) return cached.value;
+    this.recovered.delete(handle);
+    const value = recover(handle.directory, handle.launch);
+    if (stamp() !== before) throw Error('native journal changed during recovery');
+    if (value.events.length <= 16384) {
+      let rows = value.events.length;
+      for (const entry of this.recovered.values()) rows += entry.value.events.length;
+      while (this.recovered.size >= 8 || rows > 16384) {
+        const oldest = this.recovered.keys().next().value;
+        rows -= this.recovered.get(oldest).value.events.length;
+        this.recovered.delete(oldest);
+      }
+      this.recovered.set(handle, { stamp: before, value });
+    }
+    return value;
+  }
+
   async inspect(launch) {
     const handle = this.owner(launch);
     try {
@@ -87,7 +116,7 @@ class NativeOwners {
     }
     catch {
       // An inaccessible socket, missing file or dead runner alone proves nothing.
-      try { return { ...handle.launch, process: recover(handle.directory, handle.launch).process }; }
+      try { return { ...handle.launch, process: this.saved(handle).process }; }
       catch { return { ...handle.launch, process: 'unknown' }; }
     }
   }
@@ -98,13 +127,17 @@ class NativeOwners {
     if (command.op === 'turn') {
       try { return await runner.call(handle, command); }
       catch {
-        return recover(handle.directory, launch).events.findLast(event => event.turn === command.turn
-          && (event.type === 'started' || event.type === 'settled')) || null;
+        const evidence = this.saved(handle).events.findLast(event => event.turn === command.turn
+          && (event.type === 'started' || event.type === 'settled'));
+        return evidence ? { ...evidence } : null;
       }
     }
     if (command.op === 'receipt') {
       try { return await runner.call(handle, command); }
-      catch { return recover(handle.directory, launch).receipts.get(command.id) || null; }
+      catch {
+        const receipt = this.saved(handle).receipts.get(command.id);
+        return receipt ? { ...receipt } : null;
+      }
     }
     if (!['submit', 'steer', 'interrupt', 'answer'].includes(command.op)) throw Error('unsupported control');
     if (handle.stopped) throw Error('session stopped');
@@ -135,7 +168,7 @@ class NativeOwners {
       handle.seen = Date.now();
     }
     catch {
-      const saved = recover(handle.directory, handle.launch);
+      const saved = this.saved(handle);
       if (saved.events.length < seq) throw Error('native event gap');
       events = saved.events.slice(seq, seq + 64);
       if (saved.process === 'stopped') handle.stopped = true;
@@ -143,7 +176,7 @@ class NativeOwners {
     }
     for (const event of events) {
       if (event.seq !== seq + 1 || digest(identity(event)) !== digest(handle.launch) || event.version !== version) throw Error('native event gap');
-      await persist(event);
+      await persist({ ...event });
       seq++;
     }
     if (events.length) {
