@@ -72,7 +72,7 @@ function available(mode, repos) {
       { attempt: string, input_commit: string, title: string, brief: string }),
     tool('planning_read', 'Read a planning result using the ID from its notice.', { id: string }),
     tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } })];
-  if (mode === 'planning-reader' || require('./snapshot').readers.some(role => mode === role + '-reader'))
+  if (mode === 'planning-reader' || [...require('./snapshot').modes.values()].includes(mode))
     return [...available(mode.slice(0, -7)), tool('snapshot',
     'List a directory or read committed text at the pinned revision. Paths are repository-relative, pages start at 0 and . denotes the root.',
     { file: string, page: { type: 'integer', minimum: 0 } })];

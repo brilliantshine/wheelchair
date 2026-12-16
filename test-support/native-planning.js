@@ -210,7 +210,9 @@ const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const client = require(entry.args[0]).connect(entry.args[1]);
 const names = client.tools.map(t => t.name);
 const coordinator = names.includes('wheelchair_worker_report');
+const author = !coordinator && names.includes('wheelchair_document');
 if (!coordinator && (!names.includes('wheelchair_snapshot') || names.some(name => ![
+  ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result'] : []),
   'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_context','wheelchair_ack_context'
 ].includes(name)))) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
@@ -220,13 +222,26 @@ require('node:readline').createInterface({input:process.stdin}).on('line', async
   if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
   send(row);
   if (!coordinator && !names.includes('wheelchair_planning_result')) {
-    if (names.includes('wheelchair_session_list')) process.exit(12);
+    if (!author && names.includes('wheelchair_session_list')) process.exit(12);
     const root = await read('.');
     const prefix = root.kind === 'repositories' ? 'main/' : '';
     const plan = await read(prefix + 'docs/plans/no-origin/PLAN.md');
     if (prefix && (await read('other/README')).revision !== root.members.other) process.exit(13);
     const result = plan.content.split('\\n').find(line => line.startsWith('pinned-source-report'));
     if (!result) process.exit(14);
+    if (author) {
+      const call = async (tool, args) => JSON.parse((await client.execute('wheelchair_' + tool, args)).content[0].text);
+      const designer = names.includes('wheelchair_mockups');
+      const file = 'docs/plans/no-origin/' + (designer ? 'artifacts/mockup-start.html' : 'MAP.md');
+      const { base } = await call('read_document', { file });
+      if (base !== plan.revision) process.exit(15);
+      const content = designer ? '<p>' + result + '</p>' : result;
+      if (!(await call('document', { file, base, content, message: 'Save fixture' })).ok) process.exit(16);
+      if (designer) await call('mockups', { summary: result,
+        manifest: [{ artifact: 'mockup-start', title: 'Start', width: 400, height: 600 }] });
+      else await call('result', { summary: result, task: 'mapper', outcome: 'done' });
+      return send({ type: 'result', subtype: 'success', result: 'Done' });
+    }
     send({ type: 'assistant', message: { content: [{ type: 'text', text: result }] } });
     return send({ type: 'result', subtype: 'success', result });
   }

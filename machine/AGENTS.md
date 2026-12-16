@@ -35,7 +35,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |
 | `lib/native/tools.js` | Scoped native agent calls for history, session listings, messages, workspace file and image cards, role-scoped child starts and results, pinned planning requests, draft lookup and closure, build progress, committed worker reports and verifier recovery. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
-| `lib/native/snapshot.js` | Pins and reads committed files for drafters, reviewers and researchers without shell access. Checks the selected repository, checkout, revision and alias. |
+| `lib/native/snapshot.js` | Pins and reads committed files for drafters, reviewers, researchers, mappers and designers without shell access. Checks the selected repository, checkout, revision and alias. |
 | `lib/native/documents.js` | Checks mapper and designer file scope, checkout and revision before writing one document. |
 | `lib/native/integration.js` | Checks accepted worker revisions and build checkout identity before native report reads, merge or cleanup. |
 | `lib/native/build.js` | Recovers role receipts for ordinary and approved launches. Binds approved builds to their runner and verifies live comparison authority. Reads the original verifier turn and its settled report for recovery. |

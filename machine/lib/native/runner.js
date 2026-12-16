@@ -140,7 +140,7 @@ function serve({ handle, config }) {
     config.toolFile = file;
     config.env.WHEELCHAIR_TOOL_FILE = file;
   }
-  if (reports.roles.includes(config.agentTools) || require('./snapshot').assigned(config)) {
+  if (reports.roles.includes(config.agentTools) || (reports.roles.includes(config.role) && require('./snapshot').assigned(config))) {
     config.saveReport = (turn, text) => reports.save(handle.directory, handle.launch, turn, text);
   }
   const permitted = new Set(require('./tools').available(config.agentTools).map(t => t.name));
@@ -303,7 +303,7 @@ function serve({ handle, config }) {
     const env = { ...config.env };
     // Scoped tool calls authenticate in this process. Never pass the parent
     // session token to a CLI that only needs the tool descriptor.
-    if (config.toolFile || config.buildBinding || config.agentTools === 'worker-write' || config.agentTools?.endsWith('-docs') || config.planningAttempt) delete env.WHEELCHAIR_SESSION_TOKEN;
+    if (config.toolFile || config.buildBinding || config.agentTools === 'worker-write' || config.documentBinding || config.planningAttempt) delete env.WHEELCHAIR_SESSION_TOKEN;
     child = spawn(adapter.argv[0], adapter.argv.slice(1), {
       cwd: config.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'],
     });

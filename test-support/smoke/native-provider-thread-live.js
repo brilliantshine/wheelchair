@@ -10,7 +10,10 @@ const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
 const messaging = process.argv[4] === '--message';
 const documents = process.argv[4] === '--documents';
-const reader = ['--reviewer', '--researcher'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
+const reader = ['--reviewer', '--researcher', '--mapper', '--designer'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
+const author = ['mapper', 'designer'].includes(reader);
+const target = 'docs/plans/example/' + (reader === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html');
+const resultTool = reader === 'mapper' ? 'wheelchair_result' : 'wheelchair_mockups';
 const drafting = process.argv[4] === '--draft' || !!reader;
 assert.equal(process.argv.length, messaging || documents || drafting ? 5 : 4);
 assert.ok(process.argv[2] === '--live' && ['agy', 'kimi', 'pi'].includes(cli), 'Use --live with agy, kimi or pi');
@@ -40,18 +43,20 @@ async function assignmentTest(ctx, request, provider, checkpoint) {
   const dir = 'docs/plans/example';
   await fs.mkdir(path.join(lead.worktree, dir), { recursive: true });
   await fs.writeFile(path.join(lead.worktree, dir, 'IDEA.md'), '---\nslug: example\nstatus: confirmed\n---\n\nIdea.\n');
-  await fs.writeFile(path.join(lead.worktree, dir, 'MAP.md'), marker);
+  await fs.writeFile(path.join(lead.worktree, dir, 'MAP.md'), author ? 'Old map' : marker);
+  if (author) await fs.writeFile(path.join(lead.worktree, 'source.txt'), marker);
   await fs.writeFile(path.join(lead.worktree, dir, 'PLAN.md'), '---\nslug: example\nstatus: planning\n---\n\n# Fixture\n');
-  git('add', dir);
+  git('add', dir, ...(author ? ['source.txt'] : []));
   git('commit', '-m', 'Synthetic planning input');
+  const base = git('rev-parse', 'HEAD');
   const session = async body => {
     const res = await require('../../viewer/test/helpers/app').machinePost(ctx, '/machine/session', { calling_session: lead.name, ...body });
     assert.equal(res.status, 200, res.body?.detail);
     return res.body;
   };
-  if (reader) await fs.writeFile(path.join(lead.worktree, dir, 'MAP.md'), 'uncommitted decoy');
+  if (reader) await fs.writeFile(path.join(lead.worktree, author ? 'source.txt' : dir + '/MAP.md'), 'uncommitted decoy');
   const assignment = reader ? { action: 'start', role: reader, attempt_id: 'live-reader', title: 'Read',
-    brief: 'Read the committed example map and return its marker.' } : { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: git('rev-parse', 'HEAD'),
+    brief: author ? 'Follow the synthetic document assignment.' : 'Read the committed example map and return its marker.' } : { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: git('rev-parse', 'HEAD'),
     attempt_id: 'live-draft', title: 'Draft', brief: 'Read the example map and report its marker.' };
   const started = await session(assignment);
   const name = started.session.name;
@@ -67,8 +72,10 @@ async function assignmentTest(ctx, request, provider, checkpoint) {
       assert.equal(review.helper, name);
       assert.equal(review.kind, 'tool');
       assert.equal(review.cwd, candidate.worktree);
-      if (reader) assert.equal(seen.size, 0);
-      assert.equal(review.command, 'Wheelchair tool ' + ['wheelchair_snapshot', 'wheelchair_planning_result'][seen.size] + '()');
+      const expected = author ? ['wheelchair_snapshot', 'wheelchair_read_document', 'wheelchair_document', resultTool]
+        : reader ? ['wheelchair_snapshot'] : ['wheelchair_snapshot', 'wheelchair_planning_result'];
+      assert.ok(seen.size < expected.length, review.command);
+      assert.equal(review.command, 'Wheelchair tool ' + expected[seen.size] + '()');
       const response = await request(route + '/native-review', { helper: name, key: review.key, decision: 'allow' });
       assert.ok([200, 202].includes(response.status), 'native helper permission refused');
       seen.add(review.key);
@@ -84,7 +91,12 @@ async function assignmentTest(ctx, request, provider, checkpoint) {
   });
   if (reader) {
     assert.equal((await fs.readFile(checkpoint, 'utf8')).split(marker).length, 2);
-    assert.equal(await fs.readFile(path.join(lead.worktree, dir, 'MAP.md'), 'utf8'), 'uncommitted decoy');
+    assert.equal(await fs.readFile(path.join(lead.worktree, author ? 'source.txt' : dir + '/MAP.md'), 'utf8'), 'uncommitted decoy');
+    if (author) {
+      assert.equal(git('rev-parse', 'HEAD^'), base);
+      assert.equal(git('diff', '--name-only', base, 'HEAD'), target);
+      assert.ok(git('show', 'HEAD:' + target).includes(marker));
+    }
   } else {
     const saved = await session({ action: 'planning-result', id });
     assert.ok(saved.report.trim() === marker, 'Private report did not match the pinned marker');
@@ -105,7 +117,15 @@ async function smoke() {
   const executable = require('./native-cli-profile').locate(cli, home);
   // Use a synthetic role, never the user's project or thread history.
   let checkpoint;
-  connector.native.roleInput = () => reader
+  connector.native.roleInput = () => author
+    ? '[wc:role] Synthetic document assignment. Use exactly these four tools in order, once each. '
+      + 'Call wheelchair_snapshot with file source.txt and page 0. The content is a marker. '
+      + 'Call wheelchair_read_document with file ' + target + '. Then call wheelchair_document for the same file with its returned base, message Save fixture, and content '
+      + (reader === 'designer' ? 'a single HTML paragraph containing the marker. ' : 'the marker alone. ')
+      + 'Finally call ' + resultTool + ' with summary equal to the marker alone and '
+      + (reader === 'designer' ? 'manifest [{"artifact":"mockup-start","title":"Start","width":400,"height":600}].' : 'task mapper and outcome done.')
+      + ' End the turn.'
+    : reader
     ? '[wc:role] Synthetic read-only assignment. Call wheelchair_snapshot once with file docs/plans/example/MAP.md and page 0. Reply with its exact content value alone. Do not use other tools.'
     : drafting
     ? '[wc:role] Synthetic draft. Call wheelchair_snapshot with file docs/plans/example/MAP.md and page 0. Then call wheelchair_planning_result with outcome done, summary Draft and report equal to the exact content string you read. No other tools. End your turn.'
@@ -117,6 +137,7 @@ async function smoke() {
     ' '.repeat(18000) + 'Answer the first turn with READY. For subsequent turns return only the marker requested by the user.';
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     instance.options.nativePilotProject = project;
+    if (author) instance.options.nativePilotDocuments = 'example';
     if (messaging || drafting) {
       if (drafting) Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
       else instance.options.nativeMessagingProvider = cli;
@@ -172,9 +193,9 @@ async function smoke() {
       assert.equal(peer.sessions[0].cli, 'codex');
     }
     if (cli === 'pi') assert.equal((await request('/settings/models',
-      { provider, slot: 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
+      { provider, slot: author ? 'standard' : 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (cli === 'agy' && process.env.WHEELCHAIR_SMOKE_DEFAULT_MODEL !== '1') assert.equal((await request('/settings/models',
-      { provider, slot: reader === 'researcher' ? 'light' : 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
+      { provider, slot: author ? 'standard' : reader === 'researcher' ? 'light' : 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
     if (drafting) return await assignmentTest(ctx, request, provider, checkpoint);
     assert.equal((await request('/settings/balancing', { lead_order: [provider] }, 'PUT')).status, 200);
     const made = await request('/threads', { project: ctx.project, cli });

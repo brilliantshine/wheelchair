@@ -7,7 +7,10 @@ const exec = promisify(require('node:child_process').execFile);
 const path = require('node:path');
 const { realpath } = require('node:fs/promises');
 
-const readers = ['reviewer', 'researcher'];
+const modes = new Map([
+  ['reviewer', 'reviewer-reader'], ['researcher', 'researcher-reader'],
+  ['mapper', 'mapper-docs-reader'], ['designer', 'designer-docs-reader'],
+]);
 const valid = revision => typeof revision === 'string' && /^[a-f0-9]{40}$/.test(revision);
 const git = async (cwd, ...args) => (await exec('git', ['--no-replace-objects', ...args], {
   cwd, timeout: 5000, maxBuffer: 2 * 1024 * 1024, encoding: 'buffer',
@@ -40,7 +43,8 @@ async function pin(session, project) {
 }
 
 function assigned(config) {
-  return readers.includes(config.role) && config.agentTools === config.role + '-reader'
+  return modes.has(config.role) && config.agentTools === modes.get(config.role)
+    && (!config.agentTools.endsWith('-docs-reader') || !!config.documentBinding && !!config.documentPlan)
     && !!config.roleFile && config.sandbox === 'read-only' && !config.buildBinding
     && !!config.sourceSnapshot?.root && valid(config.sourceSnapshot.revision);
 }
@@ -84,4 +88,4 @@ async function read(config, { file, page }) {
   return JSON.stringify({ revision, kind: type, page, pages, content: content.slice(offsets[page], offsets[page + 1]) });
 }
 
-module.exports = { read, pin, readers, assigned };
+module.exports = { read, pin, modes, assigned };

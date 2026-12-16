@@ -289,10 +289,16 @@ test('multi-repository planning requires the complete local group and matching n
     assert.equal(helper({ worktree: '/other' }), null);
   }
   service.options.nativePilotProviders = ['pi'];
-  for (const role of ['researcher', 'reviewer']) {
+  for (const role of ['researcher', 'reviewer', 'mapper', 'designer']) {
     const helper = (changed, over = {}) => select(service, { ...lead, cli: 'pi', role, started_by: 'parent', ...over },
       connectors.machine('pi'), { ...shared, started_by_instance: 'parent-launch', ...changed }, {});
-    assert.equal(helper({}), role + '-reader');
+    const author = ['mapper', 'designer'].includes(role);
+    if (author) {
+      delete service.options.nativePilotDocuments;
+      assert.equal(helper({}), null);
+      service.options.nativePilotDocuments = 'example';
+    }
+    assert.equal(helper({}), role + (author ? '-docs-reader' : '-reader'));
     assert.equal(helper({ started_by_instance: 'old-launch' }), null);
     assert.equal(helper({ branch: 'other' }), null);
     assert.equal(helper({ repos: { ...shared.repos, other: shared.repos.primary } }), null);

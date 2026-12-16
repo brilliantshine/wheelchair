@@ -1530,7 +1530,7 @@ test('stream planning reads only its pinned Git objects and pages complete Unico
   await assert.rejects(read({ ...config, role: 'lead' }, { file: '.', page: 0 }), /invalid snapshot/);
 });
 
-test('native report readers see committed sources only in the enrolled lead repositories', async () => {
+test('native helpers see committed sources only in the enrolled lead repositories', async () => {
   const { assigned, pin, read } = require('../lib/native/snapshot');
   const { available } = require('../lib/native/tools');
   const root = makeTempSync('native-report-reader-');
@@ -1563,6 +1563,22 @@ test('native report readers see committed sources only in the enrolled lead repo
       assert.equal(response.content, alias);
       assert.equal(response.revision, sourceSnapshot.members[alias]);
     }
+  }
+  for (const role of ['mapper', 'designer']) {
+    const { create, streamProfile } = require('../lib/native/tools');
+    const agentTools = role + '-docs-reader';
+    const helper = { ...config, role, agentTools, documentPlan: 'example', documentBinding: 'bound',
+      env: { WHEELCHAIR_SESSION_TOKEN: 'test', WHEELCHAIR_MACHINE_ORIGIN: 'http://fixture.invalid' } };
+    assert.ok(streamProfile(helper));
+    assert.equal(streamProfile({ ...helper, documentBinding: null }), false);
+    assert.equal(streamProfile({ ...helper, role: 'worker' }), false);
+    assert.deepEqual(available(agentTools).map(t => t.name), [
+      ...available(role + '-docs').map(t => t.name), 'wheelchair_snapshot']);
+    const call = create(helper, { identity: 'fixture' }, new AbortController().signal);
+    await assert.rejects(call('turn', 'write', 'wheelchair_document', { file: 'docs/plans/other/'
+      + (role === 'mapper' ? 'MAP.md' : 'artifacts/mockup-test.html'), base: 'a'.repeat(40),
+      content: 'test', message: 'test' }), /invalid document arguments/);
+    await assert.rejects(call('turn', 'start', 'wheelchair_session_start', {}), /tool unavailable/);
   }
   for (const override of [{ role: 'verifier' }, { roleFile: null }, { sandbox: 'workspace-write' },
     { buildBinding: 'unexpected' }, { sourceSnapshot: null }]) assert.equal(assigned({ ...config, ...override }), false);

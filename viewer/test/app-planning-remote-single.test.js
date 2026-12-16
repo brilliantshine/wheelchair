@@ -693,18 +693,19 @@ test('strict native pilot refuses an ineligible drafter without opening a termin
   assert.ok(!Object.values(service.sessions).some(session => session.role === 'sub-lead'));
 });
 
-for (const multi of [false, true]) test('a stream reviewer reports committed evidence to the lead' +
+for (const role of ['reviewer', 'mapper', 'designer']) for (const multi of [false, true])
+test('a stream ' + role + ' reports committed evidence to the lead' +
   (multi ? ' across repositories' : ''), async t => {
   const f = await fixture(t, true, multi, 'claude');
   const ctx = f.context;
   assert.equal((await api(ctx, '/settings/preferences', { method: 'PUT',
-    body: { provider_orders: { reviewer: ['claude'] } } })).status, 200);
+    body: { provider_orders: { [role]: ['claude'] } } })).status, 200);
   const report = 'pinned-source-report ' + require('node:crypto').randomUUID();
-  await f.save('ready-for-review', report);
+  const base = await f.save('ready-for-review', report);
   const file = path.join(f.worktree, 'docs/plans/no-origin/PLAN.md');
   await fs.writeFile(file, 'uncommitted decoy');
   const started = await machinePost(ctx, '/machine/session', { calling_session: f.lead, action: 'start',
-    role: 'reviewer', attempt_id: 'read-committed', title: 'Review', brief: 'Read the assigned plan.' });
+    role, attempt_id: 'read-committed', title: 'Review', brief: 'Read the assigned plan.' });
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const name = started.body.session.name;
   const deadline = Date.now() + 15000;
@@ -713,10 +714,16 @@ for (const multi of [false, true]) test('a stream reviewer reports committed evi
     assert.ok(Date.now() < deadline, 'missing native review report');
     await new Promise(resolve => setTimeout(resolve, 60));
   }
-  const reviewer = ctx.instance.sessions[name];
-  assert.equal(reviewer.cli, 'claude');
-  assert.equal(reviewer.transport, 'native');
-  assert.equal(reviewer.started_by, f.lead);
+  const helper = ctx.instance.sessions[name];
+  assert.equal(helper.cli, 'claude');
+  assert.equal(helper.transport, 'native');
+  assert.equal(helper.started_by, f.lead);
   assert.equal((await received()).split(report).length, 2);
+  if (role !== 'reviewer') {
+    const target = 'docs/plans/no-origin/' + (role === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html');
+    assert.equal(f.git('rev-parse', 'HEAD^'), base);
+    assert.equal(f.git('diff', '--name-only', base, 'HEAD'), target);
+    assert.ok(f.git('show', 'HEAD:' + target).includes(report));
+  }
   assert.equal(await fs.readFile(file, 'utf8'), 'uncommitted decoy');
 });

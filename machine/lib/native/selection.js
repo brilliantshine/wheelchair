@@ -46,8 +46,10 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   const direct = adapter.native.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
   const coordinator = guarded && selected && canCoordinate(options, input);
+  const readerMode = require('./snapshot').modes.get(role);
   const reader = !direct && selected && project && child && !guarded && !planning && !options.nativeReadOnlyTools
-    && options.nativePilotPlanning === true && require('./snapshot').readers.includes(role)
+    && options.nativePilotPlanning === true && readerMode
+    && (!readerMode.endsWith('-docs-reader') || options.nativePilotDocuments)
     && parent.role === 'lead' && !parent.project_lead && !parent.assistant && !input.project_lead_helper
     && !input.assistant && !input.project_lead && session.worktree && session.worktree === parent.worktree
     && session.branch && session.branch === parent.branch && session.started_by_instance
@@ -69,7 +71,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
           || session.repos[alias].worktree !== path.join(session.worktree, alias)
           || parent.repos[alias].worktree !== path.join(parent.worktree, alias)))) return null;
   } else if (parent?.multi_repo) return null;
-  if (reader) return role + '-reader';
+  if (reader) return readerMode;
   if (guarded) {
     if ((!direct && !coordinator) || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
         || planning || !input.comparison_build

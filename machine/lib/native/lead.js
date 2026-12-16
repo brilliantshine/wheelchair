@@ -221,16 +221,19 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     : adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
   const documents = service.options.nativePilotDocuments && (adapter.native.pilotLead
     || service.options.nativePilotProviders?.includes(cli));
-  if (documents && ['mapper', 'designer'].includes(agentTools)
+  if (documents && ['mapper', 'designer'].includes(input.role)
+      && (agentTools === input.role || agentTools === input.role + '-docs-reader')
       && service.sessions[session.started_by]?.role === 'lead'
       && service.sessions[session.started_by].worktree === session.worktree) {
     session.native_plan = service.options.nativePilotDocuments;
-    config.agentTools = agentTools + '-docs';
+    if (!config.sourceSnapshot) config.agentTools = input.role + '-docs';
     first += '\n\nThe CLI is read-only. Use wheelchair_document to commit each document for plan ' + session.native_plan
       + ' with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
-    if (agentTools === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
+    if (input.role === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
   }
-  if (config.sourceSnapshot) first += '\n\nUse wheelchair_snapshot to inspect committed files at the assigned revision. Start with page 0. Prefix paths with the repository alias in a group. Report unavailable evidence explicitly. Return your report as your last answer.';
+  if (config.sourceSnapshot) first += '\n\nUse wheelchair_snapshot to inspect committed files at the assigned revision. Start with page 0. Prefix paths with the repository alias in a group. Report unavailable evidence explicitly.'
+    + (session.native_plan ? ' Read sources before committing. After committing, use wheelchair_read_document for updated documents.'
+      + (input.role === 'mapper' ? ' Report through wheelchair_result.' : '') : ' Return your report as your last answer.');
   if (config.agentTools === 'planning-reader') first += '\n\nRead the saved revision with wheelchair_snapshot. Read paths named in the assignment directly, starting on page 0. In a group, prefix paths with the repository alias.';
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   if (documents
