@@ -446,3 +446,5 @@ For an isolated machine service, pass `--nativePilotProject /absolute/scratch/ch
 - `--nativePilotWorkerWrites true` requires native children and conflicts with read-only tools. Only isolated sandboxed Codex worker launches can qualify.
 
 To stop selecting new native launches, remove the pilot options on the next machine restart. Existing owners retain their transport. Inspect outstanding receipts before retiring sessions. Account login is independent of these options.
+
+`node machine/native-inventory.js --registry` reads the local registry, process evidence, retained attempts and queue files. Exit 2 means the inventory is incomplete or work remains. An empty terminal list alone cannot clear delivery. The counts can overlap because a pending receipt may have its completion waiting in the event queue. This check never publishes, removes or retries an event.
