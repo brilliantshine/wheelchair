@@ -2,7 +2,7 @@
 
 **Implementation plan · 15 December 2026 · Baseline `f78ec313b`**
 
-**Implementation update · Linux**  The [Codex end-to-end check](#codex-end-to-end-check) passed with a live lead and scripted peers. See the [latest Linux verification](#linux-verification-on-16-december). [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) now shows zero local legacy agents after a verified backup and shutdown. Two unresolved historical receipts still block delivery clearance. Production cutover remains blocked by incomplete role and platform parity and provider failures. The installed services have not been upgraded.
+**Implementation update · Linux**  The [Codex end-to-end check](#codex-end-to-end-check) passed with a live lead and scripted peers. See the [latest Linux verification](#linux-regression-checks). [Phase 5 tests](#provider-and-role-matrix) cover all five native CLIs. The [phase 6 inventory](#drain-report) now shows zero local legacy agents after a verified backup and shutdown. Two unresolved historical receipts still block delivery clearance. Production cutover remains blocked by incomplete role and platform parity and provider failures. The installed services have not been upgraded.
 
 This is a standalone engineering plan. It has no Wheelchair thread, stage status or implied review approval. The checklist below tracks work on the redesign. Nothing in this document authorizes changes to a running installation.
 
@@ -209,7 +209,7 @@ Use the repository's [verification instructions](../../../AGENTS.md#verification
 | 1 · Baseline and stabilization | `5c7230760`, `87c6e8561`, `00c17b841`, `a687f7faf` | [Initial measurements](#initial-measurements) · local exit reproduced, measurement coverage partial |
 | 2 · Responsive send | `3288282f3`, `19fc69119` | [Save latency](#save-latency) and browser recovery checks |
 | 3 · Runner and recovery | `6c952071e`, `19fc69119`, `249c18505` | [Runner evidence](#runner-evidence) on Linux |
-| 4 · Codex thread | `1ee4b9be2`, `001205362`, `a5ae40426`, `01a296a98` | [Scratch thread](#scratch-thread) and [live Codex test](#live-codex-test), [takeover](#manual-control) and [handoff](#large-handoff-on-linux). Linux scratch exit met across separate checks. See [limits](#linux-verification-on-16-december). |
+| 4 · Codex thread | `1ee4b9be2`, `001205362`, `a5ae40426`, `01a296a98` | [Scratch thread](#scratch-thread) and [live Codex test](#live-codex-test), [takeover](#manual-control) and [handoff](#large-handoff-on-linux). Linux scratch exit met across separate checks. See [limits](#linux-regression-checks). |
 | 5 · Provider and role coverage | `b520979b0`, `c5044bbe9`, `76e62632b`, `53a818052`, `4808d4ee6` | [Provider and role matrix](#provider-and-role-matrix) · partial |
 | 6 · Cutover and removal | `a5ae40426` | [Drain report](#drain-report) · blocked |
 
@@ -319,7 +319,7 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 
 | Scope | Verified path | Rollout constraint |
 |---|---|---|
-| Ordinary lead | Codex scratch thread, history, steering, queue, single command decisions, cancellation, limits, machine restart, archive and cross-thread question. Simulated Claude lead uses the hub and machine with a read-only tool profile | Full real-project tools, approval cases, account switching and succession still require evidence |
+| Ordinary lead | Codex scratch thread, history, steering, queue, single command decisions, cancellation, limits, machine restart, archive and cross-thread question. The installed Kimi, Antigravity and Pi CLIs each delivered a question to a scripted peer through the real hub. A simulated Claude lead exercised the same hub and machine | Full real-project tools, approval cases, account switching and succession still require evidence |
 | Sub-lead and worker | [Isolated hub and machine](../../../viewer/test/app-native-pilot.test.js) with simulated Codex processes. The lead launches its sub-lead. The sub-lead starts its worker. Both reports use authenticated native cards with scoped identity. The mixed-transport case remains covered | The isolated write test committed a named file. Full build, merge and multi-repo parity remain open |
 | Assistant, project lead and project helpers | Isolated Codex and Claude runs cover each tool profile, cross-thread messages, mid-turn correction, consultation, a researcher report and read-only follow delivery | Live provider tools, attachment and delegation workflows still need verification |
 | Mapper and designer | The isolated Codex pilot follows the hub’s role preferences. Both receive a brief and return a single result through the native tool | Artifact production and designer feedback still need verification |
@@ -494,10 +494,27 @@ The final read-only inventory still showed zero legacy processes, two unresolved
 
 ### Live provider threads on 16 December
 
-The installed Kimi 2.10.1 and Antigravity 1.5.32 CLIs each completed a disposable thread through the isolated viewer and machine. A private handoff required one-time approval for its read and acknowledgment. Two identical prompts with different IDs reached separate turns. Both replies appeared in chat and archive confirmed process exit. These tests used synthetic roles, read-only tools and temporary hub settings. Repeat with `node test-support/smoke/native-acp-thread-live.js --live kimi` or `--live agy`. Each run uses up to three paid inputs.
+The installed Kimi 2.10.1 and Antigravity 1.5.32 CLIs each completed a disposable thread through the isolated viewer and machine. A private handoff required one-time approval for its read and acknowledgment. Two identical prompts with different IDs reached separate turns. Both replies appeared in chat and archive confirmed process exit. These tests used synthetic roles, read-only tools and temporary hub settings. Repeat with `node test-support/smoke/native-provider-thread-live.js --live kimi` or `--live agy`. Each run uses up to three paid inputs.
 
 The live Pi 1.10.0 test used the existing OpenRouter profile, Qwen 3.5 9B at low effort and the explicit next-turn option. In the first attempt Pi repeatedly requested the expired handoff. The disposable runner was stopped. The Pi extension now removes the two handoff tools on ordinary turns. The rerun completed both identical messages, displayed both replies and confirmed archive. The model still called the history tool repeatedly on one turn, which increased latency. All 20 focused provider tests passed.
 
 Kimi returns a model selector in ACP configuration options. The connector now checks the selected value before launch. Both providers completed turns without binding chat in earlier attempts. Antigravity now finds the transcript through its conversation UUID. Kimi binds its wire log by ACP session ID even when the initial role is paged. Native Kimi sessions skip the legacy turn poller. The scripted tests check two identical inputs queued during a held request, a duplicate completion, hidden role content and chat after archive. The focused machine suite passed 140 cases.
 
 The Linux run at `655d69642` passed seven suites. It found a Chromium gallery timeout and an intermittent handoff fixture race. The second hub in the test could overwrite the server’s delivery updates. Commit `8544ee787` moved delivery to the server and waited for both durable queue changes. The case passed 48 concurrent repetitions in groups of four. This fixture is separate from the earlier succession ID issue.
+
+
+### Late role receipts and delivery to another thread
+
+A slow initial role could leave a runner registered before its receipt arrived. A repeated start could then report success too early. If the role finished before admission, the hub could discard the completion as stale. Commits `961bffc94` and `35ddf2a14` keep the original start open, bind the admitted role turn and hold the early completion for identity checks. A native provider can have an active role turn even when its terminal counterpart would start idle. The [machine contract](../../../machine/API.md#native-role-admission) describes the retry response.
+
+The [machine test](../../../machine/test/native-runner.test.js) joins two starts, delays evidence and recovers the original receipt. The [hub test](../../../viewer/test/app-hub.test.js) holds a completion through two pending answers. It verifies one launch request, a single applied turn end and a duplicate acknowledgment. Commit `b6652b742` adds a separate count of pending roles to the inventory, including the crash window before a journal entry exists.
+
+Run `node test-support/smoke/native-provider-thread-live.js --live kimi --message` for the optional cross-thread check in `b839acb7e`. Substitute `agy` or `pi` for the other CLIs. Each run sends two synthetic inputs to one installed CLI and uses a scripted local recipient. The real hub, machine, runner, tool connection and card delivery are involved. The sender has no project write access. Each of the three live providers produced one confirmed tool effect, one question card and one delivery at the recipient. Both threads archived in each run. This does not exercise a remote machine, two live models or a real project assignment.
+
+The installed services remain stopped. The local read-only inventory found one registered machine, no running agent terminals, no installed native owners, two pending historical receipts and 27 queued events. Two are turn ends. One pending input has shortened transcript evidence and the other lacks a matching stop. Neither was replayed or marked delivered. These records still block cutover. The login terminal remains separate.
+
+### Linux regression checks
+
+All nine suites passed on `3a06fd8ad`. The viewer passed 3,346 Node tests and 3,542 browser cases with 57 skips. The machine passed 1,908 cases with two skips. Test support, sensitivity, Codex, install and both protected helper suites passed. This run preceded the final Pi and launch receipt changes.
+
+During the later changes, 68 native machine checks, 257 hub and integration checks and 73 delivery and planning checks passed. The focused runs overlap. The early-completion test also passed separately after extending it to cover replay. The scripted Codex process now answers the usage probe so that an unrelated 30-second timeout does not hold open the test process.
