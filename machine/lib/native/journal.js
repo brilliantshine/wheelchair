@@ -40,6 +40,8 @@ class Journal {
       throw error;
     }
     this.seq++;
+    // Keep a redacted summary even after the machine acknowledges this event.
+    this.lastEvent = { type: event.type, at: event.at };
     this.pending.push(event);
     if (event.submit && event.outcome) this.receipts.set(event.submit, event);
     return event;

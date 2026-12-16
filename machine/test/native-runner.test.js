@@ -586,6 +586,34 @@ test('large handoff requires the private tail marker from the current instance a
 });
 
 
+test('local inspection shows a stalled input after acknowledgement without leaking the input or receipt', async t => {
+  const { root, config } = prepare('lost');
+  const dir = path.join(root, 'native');
+  fs.mkdirSync(dir);
+  const handle = launch(dir, config);
+  t.after(async () => {
+    await call(handle, { op: 'stop' }).catch(() => {});
+    await until(() => recover(handle.directory, config).process === 'stopped');
+  });
+  await ready(handle);
+  await call(handle, { op: 'submit', id: 'private-id', text: 'private-input' });
+  const state = await call(handle, { op: 'inspect' });
+  assert.equal(state.activity, undefined);
+  await call(handle, { op: 'ack', seq: state.latest });
+  const out = require('node:child_process').execFileSync(process.execPath,
+    [require.resolve('../native-control'), 'inspect', config.name, '-', root], { encoding: 'utf8', timeout: 5000 });
+  assert.doesNotMatch(out, /private-input|private-id|thread-1|test-model/);
+  const { cli, version, activity } = JSON.parse(out);
+  assert.equal(cli, 'codex');
+  assert.equal(version, config.versionString);
+  assert.equal(activity.inputPending, true);
+  assert.equal(activity.unacknowledgedEvents, 0);
+  assert.equal(activity.lastEvent.type, 'reserved');
+  assert.ok(Number.isFinite(Date.parse(activity.lastEvent.at)));
+  assert.deepEqual(activity.waits, ['provider receipt']);
+  assert.equal(activity.takeoverSupported, process.platform === 'linux');
+});
+
 test('manual control waits for exclusive ownership and returns to the same conversation', {
   skip: process.platform !== 'linux', timeout: 20000,
 }, async t => {

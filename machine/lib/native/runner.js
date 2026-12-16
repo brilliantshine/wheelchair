@@ -242,6 +242,22 @@ function serve({ handle, config }) {
           if (input && fences.size) throw Error('succession fence');
           if (input && awaitingRole && (cmd.op !== 'submit' || !cmd.initialize)) throw Error('initialization required');
           value = runtime.command(cmd);
+          if (cmd.op === 'inspect' && cmd.detail === true) {
+            const waits = [];
+            if (journal.failed) waits.push('journal unavailable');
+            if (journal.pending.length >= 3072) waits.push('machine acknowledgement');
+            if (blocked) waits.push('CLI input drain');
+            if (awaitingRole) waits.push('initial role');
+            if (fences.size) waits.push('lead replacement');
+            if (context?.pending) waits.push('context acknowledgement');
+            if (runtime.inflight) waits.push('provider receipt');
+            if (runtime.permissions.size) waits.push('approval');
+            if (calls) waits.push('tool response');
+            if (['manual', 'manual_ended', 'pausing'].includes(runtime.work)) waits.push('manual control');
+            value.activity = { lastEvent: journal.lastEvent || null, unacknowledgedEvents: journal.pending.length,
+              inputPending: !!runtime.inflight, waits, takeoverSupported: process.platform === 'linux'
+                && !config.buildBinding && !!adapter.manualArgv };
+          }
           if (cmd.op === 'inspect' && config.buildBinding) value.buildBinding = config.buildBinding;
           if (input && awaitingRole) awaitingRole = false;
           if (cmd.op === 'ack' && journal.pending.length <= 2048) setImmediate(resumeOutput);

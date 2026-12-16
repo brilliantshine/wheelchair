@@ -18,9 +18,9 @@ async function main([op, name, seq, stateDir = path.join(os.homedir(), '.local/s
   const handle = reconnect(root, launch);
   const inspect = () => call(handle, { op: 'inspect' });
   if (op === 'inspect') {
-    const state = await inspect();
+    const state = await call(handle, { op: 'inspect', detail: true });
     console.log(JSON.stringify({ cli: handle.cli, version: state.versionString, work: state.work,
-      event: state.latest, commands: state.commands, approvals: state.permissions.length }));
+      event: state.latest, commands: state.commands, approvals: state.permissions.length, activity: state.activity || null }));
     return;
   }
   if (op === 'return') {

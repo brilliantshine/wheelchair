@@ -243,10 +243,17 @@ Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:5475`
 
 ### Can I take control of a native agent?
 
-The Linux scratch pilot supports a local Codex terminal. Wait until the agent is idle, then run these commands on its machine from the Wheelchair checkout. Replace SESSION with the agent session name.
+You can inspect a running native agent even when the viewer is down. Run this on the agent machine from the Wheelchair checkout. Replace SESSION with the agent session name.
 
 ```sh
 node machine/native-control.js inspect SESSION
+```
+
+Look at `activity.lastEvent` for the last event type and time. `activity.waits` lists current holds. A pending provider receipt means the CLI has yet to confirm an input. Sending another copy can duplicate it. Unacknowledged events are waiting for the machine to collect them. This count excludes messages still queued in the hub. Older runners can return `activity: null`.
+
+The Linux pilot supports a local Codex terminal on eligible sessions. If `activity.takeoverSupported` is true, wait for idle or settled work with no pending input, then run the following command.
+
+```sh
 node machine/native-control.js takeover SESSION
 ```
 
