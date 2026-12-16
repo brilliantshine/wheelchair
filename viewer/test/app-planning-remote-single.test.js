@@ -296,7 +296,12 @@ for (const [native, multi] of [[false, false], [true, false], [true, true]]) tes
     await fs.writeFile(marker(key + '.tmp'), payload);
     await fs.rename(marker(key + '.tmp'), marker(key));
   };
-  await publish('merge-now', JSON.stringify(merge));
+  const readReport = extra => service.git(session, { operation: 'read-worker-report', name: child.name, page: 0, ...extra });
+  await assert.rejects(readReport({ file: 'PLAN.md' }), /invalid worker report/);
+  await assert.rejects(readReport({ page: 1 }), /invalid worker report page/);
+  await assert.rejects(readReport({ name: session.name }), /worker checkout unavailable/);
+  assert.deepEqual((await readReport({})).revision, approvedHead);
+  await publish('merge-now', 'ready');
   const merged = await receiptFromTool('worker_merge');
   assert.equal(merged.commit, merge.commit);
   assert.deepEqual(revision(session), approvedHead);

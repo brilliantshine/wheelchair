@@ -23,11 +23,18 @@ async function integrate(service, caller, input, run, identity) {
       && !!worker.repos === !!caller.repos, 'worker checkout unavailable');
     const report = acceptedReport(worker, caller, (await service.comparison.journal.status()).reports);
     check(report, 'accepted worker report required');
-    return report.scope.revision;
+    return report.scope;
   };
-  const revision = await authorize();
+  const scope = await authorize();
+  const { revision } = scope;
   const multi = !!caller.repos;
-  check(multi && !cleanup ? typeof input.repo === 'string' && Object.hasOwn(caller.repos, input.repo)
+  const read = input.operation === 'read-worker-report';
+  if (read) {
+    check(Object.keys(input).every(key => ['operation', 'name', 'page'].includes(key))
+      && Number.isSafeInteger(input.page) && input.page >= 0, 'invalid worker report request');
+    check(multi ? Object.hasOwn(caller.repos, scope.report_alias) && Object.hasOwn(worker.repos, scope.report_alias)
+      : scope.report_alias === undefined, 'invalid report repository');
+  } else check(multi && !cleanup ? typeof input.repo === 'string' && Object.hasOwn(caller.repos, input.repo)
     && Object.hasOwn(worker.repos, input.repo) : input.repo === undefined, 'invalid repository');
   const git = async (cwd, ...args) => {
     const result = await run('git', args, { cwd });
@@ -40,19 +47,29 @@ async function integrate(service, caller, input, run, identity) {
       && member.branch && await git(cwd, 'branch', '--show-current') === member.branch, 'changed build checkout');
     return realpath(await git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
   }
-  for (const alias of cleanup && multi ? Object.keys(worker.repos) : [input.repo]) {
+  for (const alias of cleanup && multi ? Object.keys(worker.repos) : [read ? scope.report_alias : input.repo]) {
     const target = multi ? caller.repos[alias] : caller;
     const source = multi ? worker.repos[alias] : worker;
     if (cleanup && source.worktree_removed) continue;
     check(target && target.branch !== source.branch && await checkout(target) === await checkout(source), 'incompatible build checkout');
     const sha = multi ? revision[alias] : revision;
     check(typeof sha === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha)
-      && (cleanup || input.commit === sha), 'expected accepted worker commit');
+      && (read || cleanup || input.commit === sha), 'expected accepted worker commit');
     await git(source.worktree, 'merge-base', '--is-ancestor', sha, 'HEAD');
+    if (read) {
+      const { committedReport } = require('../comparison-worker-results');
+      const text = await committedReport(source.worktree, sha, scope.report_path);
+      const chars = Array.from(text);
+      const size = 8192, pages = Math.max(1, Math.ceil(chars.length / size));
+      check(input.page < pages, 'invalid worker report page');
+      check(require('node:util').isDeepStrictEqual(scope, await authorize()), 'accepted report changed');
+      return { name: worker.name, task: scope.task, revision, file: scope.report_path, ...(multi ? { repo: alias } : {}),
+        page: input.page, pages, content: chars.slice(input.page * size, (input.page + 1) * size).join('') };
+    }
     if (cleanup) continue;
     const cwd = target.worktree;
     check(!await git(cwd, 'status', '--porcelain'), 'build checkout has pending changes');
-    const current = await authorize();
+    const { revision: current } = await authorize();
     check((multi ? current[alias] : current) === sha, 'accepted report changed');
     const result = await run('git', [...identity(cwd), 'merge', '--no-edit', sha], { cwd });
     check(result.ok, 'merge failed, inspect the build checkout before continuing');

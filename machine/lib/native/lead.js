@@ -255,7 +255,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       if (service.options.nativePilotBuildMerges === true && session.comparison_build.mode === 'comparison') {
         config.agentTools = 'build-integrator';
         if (session.repos) config.buildRepos = Object.keys(session.repos);
-        first += '\n\nReview the accepted report. Use wheelchair_worker_merge with its exact commit for each repository. After stopping the worker use wheelchair_worker_cleanup.';
+        first += '\n\nRead the accepted report with wheelchair_worker_report starting at page 0. Review all pages before merging. Use wheelchair_worker_merge with its exact commit for each repository. After stopping the worker use wheelchair_worker_cleanup.';
       }
       if (session.native_plan) config.agentTools += '-docs';
       first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start. Use wheelchair_verification_open to pin the revision, then wheelchair_verifier_start for each selected slot.';

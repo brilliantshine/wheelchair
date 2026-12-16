@@ -103,4 +103,4 @@ async function checkpointProof(journal, request) {
   if (object(report.scope.build)) scope.build = Object.fromEntries(['run_id', 'approval_id', 'mode'].filter(k => Object.hasOwn(report.scope.build, k)).map(k => [k, report.scope.build[k]]));
   return { thread_id: request.thread_id, local_run_id: request.local_run_id, checkpoint_id: request.checkpoint_id, result_id: request.result_id, sharing_session: cp.scope.sharing_session, cohort_id: cp.scope.cohort_id, report_ids: clone(cp.report_ids), scope, sealed: report.sealed };
 }
-module.exports = { prepareWorkerResult, bindWorkerResult, workerRelay, checkpointProof };
+module.exports = { committedReport, prepareWorkerResult, bindWorkerResult, workerRelay, checkpointProof };

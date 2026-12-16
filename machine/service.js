@@ -7155,7 +7155,7 @@ class MachineService {
     if (operation === 'commit-document' || operation === 'read-document')
       return this.withThreadLock(session.thread_id, () => require('./lib/native/documents').document(
         this, session, input, commandAsync, gitIdentityArgs));
-    if (operation === 'merge-worker' || operation === 'cleanup-worker')
+    if (['read-worker-report', 'merge-worker', 'cleanup-worker'].includes(operation))
       return this.withThreadLock(session.thread_id, () => require('./lib/native/integration').integrate(
         this, session, input, commandAsync, gitIdentityArgs));
     const allowed = new Set(['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove']);

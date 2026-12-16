@@ -129,12 +129,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     }
     if (id === 'build_progress') return call('worker_start', { task: 'T1', attempt: 'approved-worker', provider: 'gpt',
       title: 'Task', brief: 'Do T1' });
+    if (id === 'worker_report') {
+      const { name, content, revision, repo } = JSON.parse(result.contentItems[0].text);
+      if (content !== '# Synthetic report') process.exit(8);
+      return call('worker_merge', { name, ...(repo ? { repo, commit: revision[repo] } : { commit: revision }) });
+    }
     if (id === 'worker_start' || id === 'worker_merge' || id === 'worker_cleanup') {
       if (id !== 'worker_start') fs.writeFileSync(marker(id), result.contentItems[0].text);
       const gate = setInterval(() => {
         if (id === 'worker_start' && fs.existsSync(marker('merge-now'))) {
           clearInterval(gate);
-          return call('worker_merge', JSON.parse(fs.readFileSync(marker('merge-now'))));
+          const { session } = JSON.parse(result.contentItems[0].text);
+          return call('worker_report', { name: session.name, page: 0 });
         }
         if (id === 'worker_merge' && fs.existsSync(marker('cleanup-now'))) {
           clearInterval(gate);

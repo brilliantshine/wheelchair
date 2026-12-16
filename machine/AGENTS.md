@@ -37,7 +37,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/tools.js` | Scoped native agent calls for history, session listings, messages, workspace file and image cards, role-scoped child starts and results, pinned planning requests, draft lookup and closure, build progress, committed worker reports and verifier recovery. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
 | `lib/native/snapshot.js` | Lists and reads paged Git objects at a planning assignment’s pinned revision for drafters without shell access. |
 | `lib/native/documents.js` | Checks mapper and designer file scope, checkout and revision before writing one document. |
-| `lib/native/integration.js` | Checks accepted worker revisions and build checkout identity before native merge or cleanup. |
+| `lib/native/integration.js` | Checks accepted worker revisions and build checkout identity before native report reads, merge or cleanup. |
 | `lib/native/build.js` | Recovers role receipts for ordinary and approved launches. Binds approved builds to their runner and verifies live comparison authority. Reads the original verifier turn and its settled report for recovery. |
 | `lib/native/selection.js` | Startup option validation, machine-local eligibility and tool permissions for scratch projects, multi-repository planning groups, child roles and workspace identity on restart. |
 | `lib/native/lifecycle.js` | Native restart inspection, retirement and idle checks for lead succession. |
