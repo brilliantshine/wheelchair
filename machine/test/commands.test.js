@@ -309,7 +309,15 @@ test('cancel kills the process group once and retains truncated partial output',
     assert.equal(r.state, 'cancelled'); assert.equal(r.output.length, 65536); assert.equal(r.truncated, true); assert.equal('cancelling' in r, false);
     assert.equal(await fs.readFile(path.join(x.dir, 'signals'), 'utf8'), 'T');
     const pid = Number(await fs.readFile(path.join(x.dir, 'child'), 'utf8'));
-    const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => ''); assert.ok(!stat || /\) Z /.test(stat));
+    // The shell's exit and delivery of SIGKILL to its surviving child
+    // can precede the kernel exposing the child's final state in /proc.
+    await until(async () => {
+      const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return '';
+      });
+      return !stat || /\) Z /.test(stat);
+    });
   } finally { const pid = x.runner.entries['cancel-group']?.pgid; if (pid) try { process.kill(-pid, 'SIGKILL'); } catch {} }
 });
 
