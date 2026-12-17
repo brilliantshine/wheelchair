@@ -52,7 +52,7 @@ async function run() {
   const hub = http.createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    if (req.url === '/api/machine/events') seen.push(JSON.parse(body).delivery_id);
+    if (req.url === '/api/machine/events') seen.push(JSON.parse(body));
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end('{}');
   });
@@ -101,7 +101,7 @@ async function run() {
         assert.equal(service.nativeOwners.reserved(worker), false);
         assert.equal(service.sessions[login], undefined);
         assert.deepEqual([pane(worker), pane(login)], before);
-        assert.equal(seen.filter(id => id === previous.payload.delivery_id).length, 1);
+        assert.equal(seen.filter(event => event.delivery_id === previous.payload.delivery_id).length, 1);
         assert.equal(fs.existsSync(previous.file), false);
         if (i === 1) {
           const client = new MachineClient({ machine: async () => ({
@@ -123,6 +123,14 @@ async function run() {
           assert.equal((await scan()).running, 0);
           execFileSync('tmux', ['kill-session', '-t', '=' + worker]);
           assert.equal((await scan()).legacy, 0);
+          // Exit can precede the machine collecting the final native event.
+          // Require actual hub delivery as well as a cleared fleet report.
+          const deadline = Date.now() + 10000;
+          const completions = () => seen.filter(event => event.session === name && event.type === 'turn-ended');
+          while (Date.now() < deadline && (!completions().length || (await fleetInventory(stateDir)).inventoryBlocked))
+            await new Promise(resolve => setTimeout(resolve, 50));
+          assert.equal(completions().length, 1);
+          assert.equal(completions()[0].session_instance, service.sessions[name].session_instance);
           assert.equal((await fleetInventory(stateDir)).inventoryBlocked, false);
           assert.equal(pane(login), before[1]);
         }

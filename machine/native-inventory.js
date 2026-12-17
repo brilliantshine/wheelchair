@@ -149,6 +149,9 @@ function registry(stateDir, machines = JSON.parse(fs.readFileSync(path.join(stat
 
 async function inventory(stateDir, live = terminals(), fleet = false, evidence = false) {
   const sessions = JSON.parse(fs.readFileSync(path.join(stateDir, 'sessions.json'), 'utf8'));
+  if (!sessions || typeof sessions !== 'object' || Array.isArray(sessions)
+      || Object.values(sessions).some(s => !s || typeof s !== 'object' || Array.isArray(s)))
+    throw Error('Invalid machine session inventory');
   const agents = (live || []).filter(name => name.startsWith('wc-') && !name.startsWith('wc-login-'));
   const tally = {};
   for (const name of agents) {
@@ -158,6 +161,7 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
   }
   const owners = new NativeOwners({ stateDir, sessions, log() {} });
   owners.load();
+  let unrelayedCompletions = 0;
   let pendingRoles = 0, uncertain = 0, unresolvedTools = 0, unknown = owners.invalid.size, running = 0, stopped = 0, missingContext = 0;
   for (const session of Object.values(sessions)) {
     if (session.transport !== 'native') continue;
@@ -176,8 +180,14 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
         if (!owners.matches(handle, sessions[handle.launch.name])) unknown++;
       }
       uncertain += [...receipts.values()].filter(row => row.outcome === 'uncertain').length;
+      // A completion can exist only in the runner journal until the
+      // machine persists the event and advances its replay cursor.
+      const cursor = path.join(handle.directory, 'cursor');
+      const seq = fs.existsSync(cursor) ? Number(fs.readFileSync(cursor, 'utf8')) : 0;
+      if (!Number.isSafeInteger(seq) || seq < 0 || seq > events.length) unknown++;
       const tools = new Set(), contexts = new Set();
       for (const event of events) {
+        if (event.type === 'settled' && event.seq > seq) unrelayedCompletions++;
         if (event.type === 'tool_reserved') tools.add(event.key);
         if (event.type === 'tool_confirmed') tools.delete(event.key);
         if (event.type === 'handoff') contexts.add(event.id);
@@ -193,10 +203,10 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
   const localDrainBlocked = !live || Boolean(agents.length || unknown || pendingRoles || uncertain || unresolvedTools || missingContext);
   const hub = fleet ? hubWork(stateDir) : undefined;
   const machines = fleet ? registry(stateDir) : undefined;
-  const deliveryBlocked = Boolean(legacyReceipts.pending || legacyReceipts.unknown || legacyReceipts.awaitingCompletion
+  const deliveryBlocked = Boolean(unrelayedCompletions || legacyReceipts.pending || legacyReceipts.unknown || legacyReceipts.awaitingCompletion
     || legacyReceipts.candidateSessions || Object.values(spool).some(Boolean) || Object.values(custody).some(Boolean));
   return { localOnly: true, legacy: live ? agents.length : null, legacyByProviderAndRole: tally,
-    native: { running, stopped, unknown, pendingRoles, uncertain, unresolvedTools, missingContext },
+    native: { running, stopped, unknown, pendingRoles, uncertain, unresolvedTools, missingContext, unrelayedCompletions },
     legacyReceipts, spool, custody, deliveryBlocked, localDrainBlocked,
     ...(evidence ? { stopEvidence: audit(sessions, stops) } : {}),
     ...(fleet ? { machines, hub, inventoryBlocked: localDrainBlocked || deliveryBlocked
@@ -224,7 +234,7 @@ async function machineReport(service) {
 // Only these counts cross the machine boundary. Never forward a remote
 // error body or an arbitrary object into the operator report.
 const groups = {
-  native: ['running', 'unknown', 'pendingRoles', 'uncertain', 'unresolvedTools', 'missingContext'],
+  native: ['running', 'unknown', 'pendingRoles', 'uncertain', 'unresolvedTools', 'missingContext', 'unrelayedCompletions'],
   legacyReceipts: ['pending', 'unknown', 'awaitingCompletion', 'candidateSessions'],
   custody: ['submissions', 'follows', 'retainedSubmissions', 'retainedFollows'],
   spool: ['events', 'turnEnds', 'cards', 'stagedClears', 'structuredHooks'],
@@ -232,7 +242,11 @@ const groups = {
 function counts(report) {
   const values = { legacy: report.legacy };
   for (const [group, fields] of Object.entries(groups))
-    for (const field of fields) values[field] = report[group]?.[field];
+    for (const field of fields) {
+      const key = group === 'legacyReceipts' && field === 'unknown' ? 'unknownReceipts' : field;
+      if (Object.hasOwn(values, key)) throw Error('duplicate inventory count');
+      values[key] = report[group]?.[field];
+    }
   return values;
 }
 const countKeys = Object.keys(counts({}));

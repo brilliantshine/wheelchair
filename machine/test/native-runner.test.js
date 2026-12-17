@@ -733,6 +733,49 @@ test('local inventory excludes login and refuses unknown liveness or unresolved 
   assert.equal(native.localDrainBlocked, true);
 });
 
+test('machine drain counts keep native ownership separate from unknown legacy receipts', async () => {
+  const { machineReport } = require('../native-inventory');
+  const stateDir = makeTempSync('inventory-counts-');
+  const machine = new MachineService({ stateDir });
+  const save = sessions => fs.writeFileSync(machine.sessionsPath, JSON.stringify(sessions));
+  const native = { name: 'wc-orphan', transport: 'native' };
+  save({ 'wc-orphan': native });
+  const owner = await machineReport(machine);
+  assert.equal(owner.unknown, 1);
+  assert.equal(owner.unknownReceipts, 0);
+  save({ old: { lead_input: { receipts: { first: { disposition: 'unknown' } } } } });
+  const receipt = await machineReport(machine);
+  assert.equal(receipt.unknown, 0);
+  assert.equal(receipt.unknownReceipts, 1);
+  save([]);
+  await assert.rejects(machineReport(machine));
+});
+
+test('inventory holds a settled turn until the machine durably relays it', async t => {
+  const { inventory } = require('../native-inventory');
+  const { root, config } = prepare('early');
+  const machine = new MachineService({ stateDir: root });
+  const owners = machine.nativeOwners;
+  await owners.start(config);
+  t.after(() => until(() => owners.stop(config)));
+  const handle = owners.owner(config);
+  fs.writeFileSync(machine.sessionsPath, JSON.stringify({ [config.name]: {
+    name: config.name, session_instance: config.instance, pane_generation: config.generation,
+    transport: 'native', thread_id: config.thread, account: handle.account,
+  } }));
+  await owners.command(config, { op: 'submit', id: 'early', text: 'private' });
+  await until(() => recover(handle.directory, handle.launch).events.some(row => row.type === 'settled'));
+  const held = await inventory(root, []);
+  assert.equal(held.native.unrelayedCompletions, 1);
+  assert.equal(held.deliveryBlocked, true);
+  const relayed = [];
+  await owners.relay(config, async row => relayed.push(row.type));
+  assert.ok(relayed.includes('settled'));
+  assert.equal((await inventory(root, [])).deliveryBlocked, false);
+  fs.writeFileSync(path.join(handle.directory, 'cursor'), '9999');
+  assert.equal((await inventory(root, [])).localDrainBlocked, true);
+});
+
 test('only sub-leads can start workers and child result tools cannot change reporter identity', async t => {
   const { create, available } = require('../lib/native/tools');
   const names = role => available(role).map(spec => spec.name);
@@ -2037,7 +2080,7 @@ test('fleet drain checks live compatibility and does not trust missing counts or
   const write = (name, body) => fs.writeFileSync(path.join(root, name + '.json'), JSON.stringify(body));
   fs.mkdirSync(path.join(root, 'threads'));
   const clear = { protocol: 1, enrolled: true, starting: false, legacy: 0, running: 2, unknown: 0,
-    pendingRoles: 0, uncertain: 0, unresolvedTools: 0, missingContext: 0, pending: 0, unknownReceipts: 0,
+    pendingRoles: 0, uncertain: 0, unresolvedTools: 0, missingContext: 0, unrelayedCompletions: 0, pending: 0, unknownReceipts: 0,
     awaitingCompletion: 0, candidateSessions: 0, submissions: 0, follows: 0, retainedSubmissions: 0,
     retainedFollows: 0, events: 0, turnEnds: 0, cards: 0, stagedClears: 0, structuredHooks: 0 };
   let change = {};
@@ -2060,7 +2103,8 @@ test('fleet drain checks live compatibility and does not trust missing counts or
   assert.doesNotMatch(JSON.stringify(ready), /private-/);
   for (const [fields, expected] of [[{ protocol: 0 }, 'incompatible'], [{ legacy: 1 }, 'blocked'],
     [{ pending: 1 }, 'blocked'], [{ unknown: 1 }, 'blocked'], [{ enrolled: false }, 'blocked'],
-    [{ starting: true }, 'blocked'], [{ events: undefined }, 'unverified'], [{ cards: -1 }, 'unverified']]) {
+    [{ unknownReceipts: 1 }, 'blocked'], [{ unknownReceipts: undefined }, 'unverified'],
+    [{ unrelayedCompletions: 1 }, 'blocked'], [{ starting: true }, 'blocked'], [{ events: undefined }, 'unverified'], [{ cards: -1 }, 'unverified']]) {
     change = fields;
     const result = await fleetInventory(root);
     assert.equal(result.inventoryBlocked, true);

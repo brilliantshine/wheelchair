@@ -847,3 +847,9 @@ The lead replied ANCHOR without repeating a random code. The side conversation r
 A Linux fixture reproduced an early Windows edit reaching a checkout when a worker's owner file survived under another thread but the session registry lost its row. The bridge now checks the worker or verifier checkout in the owner file before synchronization and deletion. Unreadable owner files hold cleanup until ownership can be verified. The same test holds an edit across an attempted merge cleanup and applies it after confirmed exit.
 
 The focused Windows bridge, native runner and provider run with Bubblewrap passed 238 tests. Only the live Windows relay skipped because this host runs Linux outside WSL.
+
+### Completion collection during cutover
+
+The fleet report previously flattened both native ownership and legacy receipt uncertainty into one field. A Linux test showed that zero unknown legacy receipts hid an orphaned native session. Three regression cases now require separate counts, reject incomplete reports and keep a settled turn pending until the machine advances its durable cursor. A cursor beyond the end of the journal blocks clearance.
+
+Both historical upgrades passed after requiring the hub to receive the native completion for the exact session instance before declaring success. The fixture previously checked clearance immediately after process exit, while the completion could still be waiting in the journal. All 65 native runner tests passed with Bubblewrap enabled.
