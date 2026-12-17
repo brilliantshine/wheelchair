@@ -74,6 +74,11 @@ function accountLabels(session, accounts) {
   return { account_name: session.account ? name(session.account) : null, moved_from: last && last.from ? name(last.from) : null };
 }
 
+function showActivity(hub, thread, node) {
+  const current = require('./native-activity').current(hub, thread, node);
+  if (current && node.activity) node.activity.current = current;
+}
+
 function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
   const byId = new Map(threads.map(t => [t.id, t]));
   return threads.filter((thread) => !thread.archived || thread.package).sort((a, b) => String(b.user_at || b.created_at || '').localeCompare(String(a.user_at || a.created_at || ''))).flatMap((thread) => {
@@ -84,6 +89,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       row.stage = stages[thread.id] ?? null;
       row.restart_eligible = Boolean(facts.restartLead?.eligible && !(facts.handoff_op && !hub?.runningHandoffOps?.has(thread.id)));
       const update = node => {
+        showActivity(hub, thread, node);
         const ids = facts.accounts[node.name] || {};
         const label = id => accounts.find(a => a.id === id)?.name || REMOVED_ACCOUNT;
         node.account_name = ids.account ? label(ids.account) : null;
@@ -123,6 +129,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     const question_paths = cards.filter(c => c.kind === 'question' && c.passes_on && !c.answered && !c.retracted_at).map(c => questionChain(c, cards).map(h => h.session));
     for (const s of visible) {
       const node = nodes.get(s.name);
+      showActivity(hub, thread, node);
       node.question = questionFor(s, cards, sessions);
       delete node.switches; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
     }
@@ -229,10 +236,10 @@ async function agents(hub) {
 }
 
 // The thread page's helper strip: the managed, non-lead sessions that are busy or stuck. Read-only.
-function helpers(thread, now = Date.now()) {
+function helpers(thread, now = Date.now(), hub) {
   // Checked on the record itself: buildAgents keeps archived package coordinators.
   if (!thread || thread.archived) return { helpers: [] };
-  const row = buildAgents([thread], {}, [], {})[0];
+  const row = buildAgents([thread], {}, [], { hub })[0];
   if (!row) return { helpers: [] };
   const nodes = [], seen = new Set();
   const walk = (node) => {
@@ -268,7 +275,8 @@ function helpers(thread, now = Date.now()) {
     });
   }
   out.sort((a, b) => String(a.since || '').localeCompare(String(b.since || '')) || a.name.localeCompare(b.name));
-  return { helpers: out };
+  const lead = require('./native-activity').current(hub, thread, row.session, now);
+  return { helpers: out, ...(lead ? { lead_step: { name: row.session.name, label: lead.label } } : {}) };
 }
 
 module.exports = { activity, buildAgents, agents, displayTitle, helpers };

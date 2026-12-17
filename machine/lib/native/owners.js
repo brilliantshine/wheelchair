@@ -129,7 +129,9 @@ class NativeOwners {
     const owner = this.owners.get(session.name);
     if (!this.matches(owner, session)) return {};
     if (owner.stopped) return { running: false };
-    return Date.now() - owner.seen < 3000 ? { running: true } : {};
+    if (!(Date.now() - owner.seen < 3000)) return {};
+    const activity = owner.job || owner.tool;
+    return { running: true, ...(activity ? { native_activity: activity } : {}) };
   }
 
   // A disconnected runner can leave a large immutable journal. Reuse it
@@ -239,6 +241,7 @@ class NativeOwners {
       const batch = await runner.call(handle, { op: 'replay', after: seq });
       events = batch.events;
       handle.reviewPending = batch.reviewPending;
+      handle.job = batch.job;
       handle.seen = Date.now();
     }
     catch {
@@ -250,6 +253,14 @@ class NativeOwners {
     }
     for (const event of events) {
       if (event.seq !== seq + 1 || digest(identity(event)) !== digest(handle.launch) || event.version !== version) throw Error('native event gap');
+      // Older detached runners still report tool boundaries. These are observations,
+      // never proof of a successful command, delivery, or a completed turn.
+      if (['started', 'settled', 'stopped'].includes(event.type)) handle.tool = null;
+      if (['tool_reserved', 'tool_confirmed', 'command_started', 'command_finished'].includes(event.type)) {
+        const at = Date.parse(event.at);
+        const kind = event.type === 'command_started' ? 'command' : event.type === 'tool_reserved' ? 'tool' : 'response';
+        handle.tool = { kind, started: at, updated: at };
+      }
       await persist({ ...event });
       seq++;
     }

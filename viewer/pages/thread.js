@@ -1384,6 +1384,13 @@
   }
 
   // ---- head ----
+  let leadStep = null;
+  function workingLabel(t) {
+    const lead = leadSession();
+    const name = (t.project_lead ? t.title : t.lead_name) || 'The lead';
+    return leadStep && leadStep.name === lead?.name && !lead.turn_ended && leadStep.turn === lead.turn_started_at
+      ? name + ' · ' + leadStep.label : name + ' is working';
+  }
   function leadSession() {
     const all = leads();
     return all.find((x) => x.live) || all[all.length - 1] || null;
@@ -6434,7 +6441,7 @@
     const workingEl = $('working');
     const deliveryState = leadSession()?.delivery?.state;
     const working = !t.archived && (deliveryState ? deliveryState === 'working' : leadWorking());
-    const workingText = ((t.project_lead ? t.title : t.lead_name) || 'The lead') + ' is working';
+    const workingText = workingLabel(t);
     if ($('working-label').textContent !== workingText) { $('working-label').textContent = workingText; workingEl.setAttribute('aria-label', workingText); }
     if (workingEl.hidden === working) { workingEl.hidden = !working; if (working && nearBottom) changed = true; }
     placeIds();
@@ -7203,13 +7210,23 @@
   });
   async function pollHelpers() {
     if (!data || !data.thread) return;
-    if (!helpersEligible()) { dropHelpers(); return; }
+    const lead = leadSession();
+    const activeLead = lead?.live && lead.transport === 'native' && lead.turn_ended === false && !thread().archived;
+    if (!helpersEligible() && !activeLead) { leadStep = null; dropHelpers(); return; }
     if (helpersFetching) return;
     helpersFetching = true; const seq = ++helpersSeq;
     try {
       const res = await fetch(T + '/helpers');
       if (!res.ok) return;
       const out = await res.json();
+      if (activeLead && leadSession()?.name === lead.name && leadSession().turn_started_at === lead.turn_started_at) {
+        leadStep = out?.lead_step ? { ...out.lead_step, turn: lead.turn_started_at } : null;
+        const label = workingLabel(thread());
+        if ($('working-label').textContent !== label) {
+          $('working-label').textContent = label;
+          $('working').setAttribute('aria-label', label);
+        }
+      }
       if (seq !== helpersSeq || !out || !Array.isArray(out.helpers)) return;
       // The chat may have changed while this was in flight: read what it says now, not what it said at the start.
       if (!helpersEligible()) { dropHelpers(); return; }

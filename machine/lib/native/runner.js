@@ -248,6 +248,9 @@ function serve({ handle, config }) {
           if (input && fences.size) throw Error('succession fence');
           if (input && awaitingRole && (cmd.op !== 'submit' || !cmd.initialize)) throw Error('initialization required');
           value = runtime.command(cmd);
+          if (cmd.op === 'replay') {
+            value.job = agentTool?.activity?.(runtime.turn) || null;
+          }
           if (cmd.op === 'inspect' && cmd.detail === true) {
             const waits = [];
             if (journal.failed) waits.push('journal unavailable');

@@ -13,6 +13,10 @@ Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.j
 
 On a trusted project enrolled for [coordinator shell access](../../machine/API.md), a thread lead or approved build coordinator in **Bypass** can use `wheelchair_shell` to run tests, Git and GitHub commands without asking for approval. Bash has your full local user permissions, including access outside the worktree. Helpers keep their existing restrictions. If the lead was already running when you enabled access, use **Restart lead** once to load the new tools.
 
+### How can I tell if an agent is still working?
+
+Check the working indicator or expand the agent list in the thread. The Agents page shows the same activity when you select the agent. A Wheelchair shell command shows elapsed time and when it last produced output. A quiet command can still be running. Projects that [report progress](../../machine/API.md) also show counts, such as **3/9 suites**. These counts track completion, including suites that failed.
+
 ### Where do built screen comparisons appear?
 
 They appear in the thread's chat as grouped Built and Mockup screens. Select a screen to inspect the pair; see [how to compare a built screen with its mockup](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup) for availability and older builds.

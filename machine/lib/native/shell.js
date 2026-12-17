@@ -34,7 +34,7 @@ async function authorize(service, session) {
 
 function create(config, signal, turnSignal) {
   const jobs = new Map();
-  const env = { ...config.env };
+  const env = { ...config.env, WHEELCHAIR_PROGRESS: '1' };
   delete env.WHEELCHAIR_TOOL_FILE;
   const stop = job => {
     if (job.finished || !job.child.pid) return;
@@ -51,7 +51,7 @@ function create(config, signal, turnSignal) {
     const output = job.output.toString().replaceAll(config.env.WHEELCHAIR_SESSION_TOKEN, '[redacted]');
     return JSON.stringify({ job: job.id, running: !job.finished, exit: job.exit, signal: job.signal, output, truncated: job.truncated });
   }
-  return async (turn, args) => {
+  const run = async (turn, args) => {
     const abort = AbortSignal.any([signal, turnSignal(turn)]);
     if (abort.aborted) throw Error('inactive shell');
     if (args.job) {
@@ -62,17 +62,32 @@ function create(config, signal, turnSignal) {
     if ([...jobs.values()].filter(j => !j.finished).length >= 4) return JSON.stringify({ error: 'Wait for a running command first.' });
     if (jobs.size >= 16) jobs.delete([...jobs.values()].find(j => j.finished).id);
     const child = spawn('/bin/bash', ['-c', args.command], { cwd: config.cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    const job = { id: randomUUID(), child, turn, output: Buffer.alloc(0), truncated: false };
+    const started = Date.now();
+    const job = { id: randomUUID(), child, turn, started, updated: started, bytes: 0, output: Buffer.alloc(0), truncated: false };
     jobs.set(job.id, job);
     const cancel = () => stop(job);
     abort.addEventListener('abort', cancel, { once: true });
     const collect = data => {
+      job.updated = Date.now();
+      job.bytes += data.length;
       const bytes = Buffer.concat([job.output, data]);
       if (bytes.length > 32768) job.truncated = true;
       job.output = bytes.subarray(-32768);
     };
     child.stdout.on('data', collect);
-    child.stderr.on('data', collect);
+    // Optional numeric progress on stderr. Never forward command text, arguments,
+    // paths, test names or output to the hub. Retain at most one partial line.
+    let partial = '';
+    child.stderr.on('data', data => {
+      collect(data);
+      const lines = (partial + data.toString()).split(/\r?\n/);
+      partial = lines.pop().slice(-100);
+      for (const line of lines) {
+        const match = /^::wheelchair-progress::(tests|suites|items|steps) (\d{1,9}) (\d{1,9})$/.exec(line);
+        if (match && +match[3] && +match[2] <= +match[3])
+          job.progress = { unit: match[1], done: +match[2], total: +match[3] };
+      }
+    });
     job.done = new Promise(resolve => {
       child.once('error', () => collect(Buffer.from('Command could not start')));
       child.once('close', (exit, sig) => {
@@ -86,6 +101,15 @@ function create(config, signal, turnSignal) {
     });
     return poll(job);
   };
+  run.activity = turn => {
+    const active = [...jobs.values()].filter(j => !j.finished && j.turn === turn);
+    if (!active.length) return null;
+    const progress = active.find(j => j.progress)?.progress;
+    return { kind: 'shell', started: active[0].started, updated: Math.max(...active.map(j => j.updated)),
+      bytes: active.reduce((sum, j) => sum + j.bytes, 0), count: active.length,
+      ...(progress ? { progress } : {}) };
+  };
+  return run;
 }
 
 module.exports = { eligible, authorize, create };

@@ -458,3 +458,34 @@ for (const [state, helpers, size, file] of [
     await page.screenshot({ path: path.join(SHOTS, `built-${file}.png`) });
   });
 }
+
+test('live progress changes in the collapsed strip without moving focus out of the composer', async ({ page }) => {
+  const made = await seed();
+  const state = { helpers: [helper('w-1', 'Build', '3/9 suites · 1m 20s · last output 4s ago')] };
+  await mockHelpers(page, made.id, state);
+  await open(page, made.id);
+  await expect(toggle(page)).toContainText('3/9 suites');
+  const composer = page.locator('#composer textarea:visible').first();
+  await composer.focus();
+  state.helpers[0].step = '4/9 suites · 2m 03s · last output 2s ago';
+  await expect(toggle(page)).toContainText('4/9 suites');
+  await expect(composer).toBeFocused();
+  expect(await noHScroll(page)).toBe(true);
+});
+
+test('an active native lead shows command status without a live helper and clears it at settlement', async ({ page }) => {
+  const made = await seed([]);
+  let name;
+  await ctx.patch(made.id, t => {
+    const lead = t.sessions[0];
+    name = lead.name;
+    Object.assign(lead, { transport: 'native', ready: true, live: true, turn_ended: false, turn_started_at: ago(1) });
+  });
+  await page.route(url => url.pathname.endsWith('/' + made.id + '/helpers'), route =>
+    route.fulfill({ json: { helpers: [], lead_step: { name, label: 'Running command · 45s · no output yet' } } }));
+  await open(page, made.id);
+  await expect(page.locator('#working-label')).toContainText('Running command');
+  await expect(strip(page)).toBeHidden();
+  await ctx.patch(made.id, t => { t.sessions[0].turn_ended = true; });
+  await expect(page.locator('#working')).toBeHidden({ timeout: 10000 });
+});

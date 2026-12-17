@@ -1392,7 +1392,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (request.method === 'GET' && bits[2] === 'helpers' && bits.length === 3) {
-    return send(response, 200, require('./agents.js').helpers(await hub.threadSnapshot(id)));
+    return send(response, 200, require('./agents.js').helpers(await hub.threadSnapshot(id), Date.now(), hub));
   }
   if (request.method === 'GET' && bits[2] === 'chat') {
     const params = url.searchParams;

@@ -358,3 +358,27 @@ test('a notice for an ended session dismissed by project-lead stays dismissed fo
   assert.equal(stalledCards(thread).length, 1);
   assert.equal(sessions.needsQueueRetry(thread), false);
 });
+
+test('native output resolves a busy warning, while polling a silent job does not reset its timer', () => {
+  const now = Date.now();
+  const { hub, thread, target } = makeState(now);
+  const activity = require('../app/native-activity');
+  const started = now - 35 * 60000;
+  Object.assign(target, { transport: 'native', session_instance: 'instance', pane_generation: 1,
+    turn_started_at: new Date(started).toISOString(), turn_ended: false });
+  const remote = { ...target, running: true, thread_id: thread.id, native_activity: { kind: 'shell', started, updated: started } };
+  activity.remember(hub, thread, target, remote, now);
+  checks.checkQueueWatchdog(hub, thread, target, { now });
+  const notice = stalledCards(thread)[0];
+  assert.match(notice.body, /quiet command/);
+  const later = now + 20000;
+  activity.remember(hub, thread, target, remote, later);
+  checks.checkQueueWatchdog(hub, thread, target, { now: later });
+  assert.equal(notice.answered, false);
+  remote.native_activity.updated = later;
+  activity.remember(hub, thread, target, remote, later);
+  assert.ok(checks.checkQueueWatchdog(hub, thread, target, { now: later }));
+  assert.equal(notice.answered, true);
+  assert.equal(target.queue.length, 1);
+  assert.equal(target.turn_ended, false);
+});

@@ -58,6 +58,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     if (process.env.MODE === 'lost') return;
     if (process.env.MODE === 'load') turn.id = 'turn-' + id;
     notify('turn/started');
+    if (process.env.MODE === 'progress') setTimeout(() => send({ id: 88, method: 'item/tool/call',
+      params: { threadId: 'thread-1', turnId: turn.id, tool: 'wheelchair_shell', callId: 'shell-job',
+        arguments: { command: 'echo "::wheelchair-progress::items 4 10" >&2; /bin/sleep 20' } } }), 50);
     if (process.env.MODE === 'early') notify('turn/completed', 'completed');
     reply({ turn });
     reply({ turn });
@@ -2296,4 +2299,53 @@ test('dead package coordinator can reuse its own stopped lead checkout without l
   assert.equal(await launch(), 'lead');
   git('-C', worktree, 'checkout', '-qb', 'other');
   assert.equal(await launch(), null);
+});
+
+test('coordinator activity exposes only timestamps and numeric progress until the command exits', async () => {
+  const stop = new AbortController();
+  const run = require('../lib/native/shell').create({ cwd: makeTempSync('native-progress-'),
+    env: { PATH: '/bin:/usr/bin', WHEELCHAIR_SESSION_TOKEN: 'secret' } }, stop.signal, () => stop.signal);
+  const pending = run('turn', { command: 'echo private-data; echo "::wheelchair-progress::tests 3 12" >&2; sleep 60' });
+  try {
+    await until(() => run.activity('turn')?.progress);
+    const row = run.activity('turn');
+    assert.equal(row.kind, 'shell');
+    assert.equal(row.count, 1);
+    assert.ok(row.updated >= row.started && row.bytes > 0);
+    assert.deepEqual(row.progress, { unit: 'tests', done: 3, total: 12 });
+    assert.ok(!JSON.stringify(row).includes('private-data'));
+    assert.equal(run.activity('other'), null);
+  } finally { stop.abort(); await pending; }
+  assert.equal(run.activity('turn'), null);
+});
+
+test('a live command reaches the machine roster without a new transcript step', async t => {
+  const { root, config } = prepare('progress');
+  const service = new MachineService({ stateDir: root });
+  service.liveTmux = () => new Set();
+  const server = require('node:http').createServer((req, res) => {
+    req.resume();
+    res.end(JSON.stringify({ instance: config.instance, cwd: root }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  Object.assign(config, { role: 'lead', account: 'default-gpt', agentTools: 'lead',
+    permissionMode: 'bypass', coordinatorShell: true });
+  Object.assign(config.env, { WHEELCHAIR_SESSION_TOKEN: 'fake',
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://127.0.0.1:' + server.address().port });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  service.sessions[config.name] = { name: config.name, role: 'lead', thread_id: config.thread,
+    transport: 'native', status: 'ready', account: config.account,
+    session_instance: config.instance, pane_generation: config.generation };
+  await owners.command(config, { op: 'submit', id: 'begin', text: 'begin' });
+  await until(async () => {
+    await owners.relay(config, async () => {});
+    return service.sessionList()[0].native_activity?.progress?.done === 4;
+  });
+  const row = service.sessionList()[0];
+  assert.equal(row.native_activity.progress.unit, 'items');
+  assert.equal(row.running, true);
+  assert.ok(!JSON.stringify(row.native_activity).includes('/bin/sleep'));
 });

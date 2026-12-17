@@ -37,6 +37,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/private-secrets.js` | Durable private request admission, broker reconciliation, run-local status notices and the archive/handoff gate. |
 | `app/peer-log.js` | Peer message limits, durable cross-thread forwarding, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
+| `app/native-activity.js` | Short-lived runner activity from the existing machine roster for agent status and queue warnings. |
 | `app/delivery-checks.js` | Hub idle verdicts, stuck-screen cards and prompt holds. |
 | `app/delivery-status.js`, `app/retry-delivery.js` | Private delivery evidence, queue status projection and the authenticated retry handler. |
 | `app/quota-pending.js` | Durable pending quota evidence, exact launch holds and background attribution. |

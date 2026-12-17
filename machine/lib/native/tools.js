@@ -439,7 +439,7 @@ function create(config, journal, signal, context, checkSignal) {
     return JSON.stringify(value);
   }
 
-  return async (turn, callId, name, args) => {
+  const execute = async (turn, callId, name, args) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
     if (!available(config.agentTools, config.buildRepos, config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
     if (name === 'wheelchair_read_context') return context.read(turn, args);
@@ -489,6 +489,8 @@ function create(config, journal, signal, context, checkSignal) {
     if (write) writes.set(write, calls.get(key));
     return result;
   };
+  if (shell) execute.activity = shell.activity;
+  return execute;
 }
 
 // Stream and ACP providers have no writable workspace. Full tool sets must match a machine-issued role and prompt.

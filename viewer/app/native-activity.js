@@ -1,0 +1,57 @@
+'use strict';
+
+// Reuse the roster poll. Activity is volatile and never changes delivery state.
+// A snapshot describes one turn, and expires if contact with the runner is lost.
+const snapshots = new WeakMap();
+const ttl = 45000;
+const key = (thread, s) => JSON.stringify([thread.machine, thread.id, s.name, s.created_at, s.turn_started_at]);
+
+function remember(hub, thread, session, remote, now = Date.now()) {
+  if (session.transport !== 'native') return;
+  let cache = snapshots.get(hub);
+  if (!cache) snapshots.set(hub, cache = new Map());
+  const id = key(thread, session);
+  cache.delete(id);
+  const a = remote?.native_activity;
+  if (!a || !session.live || session.turn_ended || !remote.running || remote.transport !== 'native'
+      || !session.session_instance || remote.session_instance !== session.session_instance
+      || remote.pane_generation !== session.pane_generation || remote.thread_id !== thread.id
+      || remote.name !== session.name || !['shell', 'command', 'tool', 'response'].includes(a.kind)
+      || !Number.isSafeInteger(a.started) || !Number.isSafeInteger(a.updated)
+      || a.started <= 0 || a.updated < a.started || a.updated > now + 30000
+      || a.updated < Date.parse(session.turn_started_at) - 1000) return;
+  const item = { kind: a.kind, started: a.started, updated: Math.min(now, a.updated), seen: now };
+  if (a.kind === 'shell') {
+    item.output = Number.isSafeInteger(a.bytes) && a.bytes > 0;
+    item.count = Number.isInteger(a.count) && a.count > 0 && a.count <= 4 ? a.count : 1;
+    const p = a.progress;
+    if (p && ['tests', 'suites', 'steps', 'items'].includes(p.unit) && Number.isSafeInteger(p.total)
+        && Number.isSafeInteger(p.done) && p.total > 0 && p.done >= 0 && p.done <= p.total)
+      item.progress = p.done + '/' + p.total + ' ' + p.unit;
+  }
+  while (cache.size >= 2048) cache.delete(cache.keys().next().value);
+  cache.set(id, item);
+}
+
+function get(hub, thread, s, now = Date.now()) {
+  const a = snapshots.get(hub)?.get(key(thread, s));
+  if (!a || !s.live || s.turn_ended || s.finished || now - a.seen >= ttl) return null;
+  return a;
+}
+
+function current(hub, thread, s, now = Date.now()) {
+  const a = get(hub, thread, s, now);
+  if (!a || (a.kind === 'response' && now - a.updated > 30000)) return null;
+  const age = since => {
+    const seconds = Math.max(0, Math.floor((now - since) / 1000));
+    return seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + String(seconds % 60).padStart(2, '0') + 's';
+  };
+  const label = a.kind === 'shell' ? [
+    a.progress || (a.count > 1 ? a.count + ' commands running' : 'Running command'), age(a.started),
+    a.output ? 'last output ' + age(a.updated) + ' ago' : 'no output yet',
+  ].join(' · ') : a.kind === 'command' ? 'Running command · ' + age(a.started)
+    : a.kind === 'tool' ? 'Waiting for tool · ' + age(a.started) : 'Tool replied ' + age(a.updated) + ' ago';
+  return { label, native: true, kind: ['command', 'shell'].includes(a.kind) ? 'shell' : 'thinking', since: new Date(a.started).toISOString() };
+}
+
+module.exports = { remember, current, get };
