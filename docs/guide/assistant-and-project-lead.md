@@ -114,7 +114,7 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:220-235`, `protocol/app/project-lead.md:102`, `protocol/app/project-lead.md:149`, `viewer/app/project-lead-actions.js:260-270`, `viewer/app/project-lead-actions.js:588`, `viewer/app/assistant-actions.js:193-196`
+Source: `protocol/app/project-lead.md:220-235`, `protocol/app/project-lead.md:102`, `protocol/app/project-lead.md:149`, `viewer/app/project-lead-actions.js:260-270`, `viewer/app/project-lead-actions.js:589`, `viewer/app/assistant-actions.js:193-196`
 
 ### Can a project lead start its own research helpers?
 
