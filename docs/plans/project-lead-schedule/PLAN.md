@@ -639,3 +639,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Choice: R3, project-schedule.js: a run's "sent" line carries `settled`, and the page and pop-up reload the list when it turns true. Line ids are unchanged, so unread dots are unaffected.
 - 2026-12-17 — Choice: R3, pages/project-schedule.js: while the Change form is open the panel header shows only its close button, as in the agreed mockup. The form names the zone.
 - 2026-12-17 — R3 accepted (self-made, no worker diff): 243 server tests and 288 browser tests pass. Without the fixes, both new tests fail.
+- 2026-12-17 — Full run on db3d0d445: passed under the full-run rule. Four tests failed, each confirmed on main with the same error.
