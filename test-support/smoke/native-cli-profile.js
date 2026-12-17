@@ -50,6 +50,27 @@ async function install({ instance, root, cli, connector, executable, home, aside
     if (connector.checkVersion) await instance.checkVersion(cli);
     return;
   }
+  if (aside && cli === 'agy') {
+    // Print mode requires full access. Keep its profile writes in a private
+    // overlay shared only by the two aside turns. Never fall back to the host.
+    const sandbox = process.env.WHEELCHAIR_SMOKE_SANDBOX;
+    assert.ok(sandbox && path.isAbsolute(sandbox), 'Set WHEELCHAIR_SMOKE_SANDBOX to Bubblewrap');
+    const profile = path.join(home, '.gemini');
+    const upper = path.join(root, 'aside-upper'), work = path.join(root, 'aside-work');
+    for (const dir of [upper, work]) await fs.mkdir(dir, { mode: 0o700 });
+    await fs.writeFile(bin, [
+      '#!/bin/sh', 'export HOME=' + quote(home), 'case "$1" in',
+      'acp|models|--version) exec ' + quote(executable) + ' "$@" ;;',
+      '-p=*) [ "$2 $3" = "--output-format json" ] && [ -n "$WHEELCHAIR_ASIDE_TURN" ] || exit 1 ;;',
+      '*) exit 1 ;; esac',
+      quote(sandbox) + ' --die-with-parent --unshare-pid --ro-bind / / --dev /dev --proc /proc ' +
+        '--overlay-src ' + quote(profile) + ' --overlay ' + [upper, work, profile].map(quote).join(' ') +
+        ' --tmpfs /tmp --ro-bind "$PWD" "$PWD" --chdir "$PWD" -- ' + quote(executable) + ' "$@"',
+      'status=$?', 'chmod 700 ' + quote(path.join(work, 'work')), 'exit "$status"',
+    ].join('\n') + '\n', { mode: 0o700 });
+    if (connector.checkVersion) await instance.checkVersion(cli);
+    return;
+  }
   const print = aside && cli === 'pi'
     ? '--provider) [ "$2" = openrouter ] && [ "$5 $6 $7" = "--mode json -p" ] && [ -n "$WHEELCHAIR_ASIDE_TURN" ] || exit 1 ;; '
     : '';

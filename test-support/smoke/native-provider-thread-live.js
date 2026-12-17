@@ -12,7 +12,7 @@ const cli = process.argv[3];
 const steering = process.argv[4] === '--steer';
 if (steering) assert.equal(cli, 'claude');
 const aside = process.argv[4] === '--aside';
-if (aside) assert.ok(['pi', 'codex', 'claude'].includes(cli));
+if (aside) assert.ok(['pi', 'codex', 'claude', 'agy'].includes(cli));
 const disposition = process.argv[4] === '--disposition';
 const delegation = process.env.WHEELCHAIR_SMOKE_DELEGATE === '1';
 const multi = process.argv[4] === '--multi-restart';
@@ -528,8 +528,16 @@ async function smoke() {
         return anchor && state.thread.sessions[0].turn_ended;
       });
       const start = anchor.text.indexOf('ANCHOR');
-      const madeAside = await request(route + '/asides', { action: 'ask', message_id: anchor.id,
-        quote: 'ANCHOR', start, end: start + 6 });
+      const question = { action: 'ask', message_id: anchor.id, quote: 'ANCHOR', start, end: start + 6 };
+      if (cli === 'agy') {
+        const refused = await request(route + '/asides', question);
+        assert.equal(refused.status, 400);
+        assert.match(JSON.stringify(refused.body), /require Full access/);
+        assert.equal((await request('/settings/models',
+          { provider, slot: 'standard', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
+        assert.equal((await request('/settings/preferences', { aside_access: 'full' }, 'PUT')).status, 200);
+      }
+      const madeAside = await request(route + '/asides', question);
       assert.equal(madeAside.status, 201, madeAside.body?.detail);
       const path = route + '/asides/' + madeAside.body.id;
       const ask = async (text, n) => {
@@ -548,7 +556,7 @@ async function smoke() {
       const parent = service.sessions[lead.name][require('../../connectors').manifest(cli).asideParentField];
       assert.ok(parent && first.cli_id && first.cli_id !== parent);
       assert.equal(first.fork_parent, parent);
-      console.log(cli, 'read-only aside recalled its native parent');
+      console.log(cli, cli === 'agy' ? 'sandboxed aside recalled its seeded context' : 'read-only aside recalled its native parent');
       const second = await ask('Repeat that exact experiment code.', 2);
       assert.equal(second.cli_id, first.cli_id);
       assert.equal((await request(path + '/close', { outcome: 'done' })).status, 200);
