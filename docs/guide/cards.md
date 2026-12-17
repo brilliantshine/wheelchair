@@ -2,6 +2,12 @@
 
 A card is a panel in a thread, the conversation and work for one request. It shows a decision, information or progress from the lead (the agent guiding your work) or the app.
 
+### What happens when spoken replies reach a card?
+
+With Spoken replies on, a new question card is read aloud with its choices, followed by **Tap a choice on screen.** Approval, Needs you, reach, permit, private credential and failed-check cards, and sudo and command cards still waiting for you, are announced as **A card needs you on screen**. Cards already waiting when the page loads, or cards that are answered, retracted or replaced, are not read. You still answer every card on screen.
+
+Source: `viewer/pages/voice.js:588-608`, `viewer/pages/voice.js:1439-1447`, `viewer/pages/thread.js:3153-3168`, `viewer/pages/assistant-popup.js:953-970`
+
 ### What kinds of cards will I see?
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for a follow-up or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.

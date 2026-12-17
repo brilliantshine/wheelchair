@@ -2,6 +2,12 @@
 
 Settings controls how wheelchair chooses agents and how the app looks and communicates. An agent is an AI session; the lead is the agent that talks with you and guides a thread, the conversation for one request.
 
+### What do the Voice settings do?
+
+These settings apply to this browser only. **Spoken replies** turns reading aloud on or off (off by default). **Review before sending** keeps dictated words in the box for you to check (on by default); turn it off to send when you stop. **Push-to-talk shortcut** changes the computer shortcut. A shortcut must include **Ctrl**, **Alt** or **Meta** and one other key; combinations without one of those modifiers are refused. Choose the **Voice** and set **Speed** from 0.75× to 1.5×.
+
+Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:225-228`, `viewer/pages/voice.js:118-125`, `viewer/pages/settings.js:1074-1091`, `viewer/pages/settings.js:1096-1112`, `viewer/pages/settings.js:1120-1126`
+
 ### How long does a Run a command card wait before expiring?
 
 By default, a waiting card expires after 1 hour. Under **Settings → Threads**, choose another interval or **Never**; changes also apply to cards already waiting.
