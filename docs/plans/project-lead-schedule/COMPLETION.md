@@ -202,7 +202,7 @@ Browser: 3,587 passed, 1 failed, 61 skipped. Viewer Node: 3,434 of 3,435 passed.
 
 ## Known gaps / residual risks
 
-- The five rows under Accepted Risks in PLAN.md.
+- The six rows under Accepted Risks in PLAN.md.
 - A hidden Board-placement turn that hits a usage limit after an earlier interrupted run could show its "Continue." reply. It needs two unlikely things together.
 - T8's check that test fixtures match what the real machine sends covers the main values, not every one.
 
@@ -264,9 +264,15 @@ With the fixes removed, R3 1 fails with two rows still listed where one is expec
 
 ### Remediation 4
 
-Verification attempt 5 (gpt-6.2-sol, on 1bf91aee0) agreed with the evidence for the third full run and failed the build with three gaps. Two were faults in the Change form, now fixed. The third, the pop-up header against the phone mockups, went to the lead. Details are in `REMEDIATION-4.md`.
+Verification attempt 5 (gpt-6.2-sol, on 1bf91aee0) agreed with the evidence for the third full run and failed the build with three gaps. Two were faults in the Change form, now fixed. The third was the pop-up header against the phone mockups. The lead decided to keep the existing header and record it in Accepted Risks. Details are in `REMEDIATION-4.md`.
 
 - "Save over it" could undo a change made elsewhere to a field Collin had not touched. Those fields now take the newer value when the conflict appears.
 - For a schedule in another zone, the form named the zone twice. It now names it once.
 
 On the old code, R4 1 fails with the time still 09:00 where 10:00 is expected, R4 2 fails with the old wording, and the mixed-zones test finds the zone name twice.
+
+```text
+$ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js test/app-thread-header-menu.spec.js
+  4 skipped
+  488 passed (10.1m)
+```
