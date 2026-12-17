@@ -70,9 +70,35 @@ function canCoordinate(options, input) {
     && options.nativePilotWorkerWrites === true && options.nativePilotBuildMerges === true;
 }
 
+async function matchesCheckout(project, cwd, expectedBranch) {
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  const { realpath } = require('node:fs/promises');
+  const git = async (cwd, ...args) => (await exec('git', args, { cwd, timeout: 3000 })).stdout.trim();
+  const common = async dir => realpath(await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
+  const [root, branch, repo, source] = await Promise.all([git(cwd, 'rev-parse', '--show-toplevel'),
+    git(cwd, 'branch', '--show-current'), common(cwd), common(project)]);
+  return branch === expectedBranch && repo === source && root === await realpath(cwd);
+}
+
+// A dead lead restarts through the ordinary session API. There is no live
+// runner to fence and no succession attempt. Require the saved checkout.
+async function stoppedLeadRestart(service, input, session) {
+  if (input.role !== 'lead' || !input.worktree || input.restart_attempt || input.started_by
+      || input.multi_repo || input.assistant || input.project_lead || input.project_lead_helper
+      || !enrolled(service.options, input.project_dir) || session.branch !== 'wc/' + input.thread_id
+      || session.worktree !== input.worktree || session.branch !== input.branch) return false;
+  const matches = () => {
+    const leads = Object.values(service.sessions).filter(s => s.role === 'lead' && s.thread_id === input.thread_id);
+    return leads.length > 0 && leads.every(s => s.status === 'stopped' && !s.multi_repo && !s.assistant && !s.project_lead
+      && (s.transport !== 'native' || sessionProject(service, s) === input.project_dir))
+      && leads.some(s => s.worktree === session.worktree && s.branch === session.branch);
+  };
+  return matches() && await matchesCheckout(input.project_dir, session.worktree, session.branch).catch(() => false) && matches();
+}
+
 // Only local machine configuration can expand the scratch cohort. A thread
 // cannot request a wider tool profile or override a read-only test.
-function select(service, input, adapter, session, { guarded, recovery, planning, restartAttempt }) {
+function select(service, input, adapter, session, { guarded, recovery, planning, restartAttempt, stoppedRestart }) {
   const options = service.options || {};
   const { role, cli } = input;
   if (!adapter.native || (recovery && (!guarded || role !== 'verifier'))) return null;
@@ -149,7 +175,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     if (role !== 'lead') return null;
     return input.assistant ? 'assistant' : 'project-lead';
   }
-  if (!project || !(child || (role === 'lead' && (!input.worktree || restartAttempt)))) return null;
+  if (!project || !(child || (role === 'lead' && (!input.worktree || restartAttempt || stoppedRestart)))) return null;
   if (restartAttempt && (options.nativeReadOnlyTools || (!direct && options.nativeMessagingProvider === cli))) return null;
   if (options.nativeReadOnlyTools) {
     if (!direct && (options.nativeHistoryProvider !== cli || !(role === 'lead' || reporters.includes(role)))) return null;
@@ -319,4 +345,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { configured, enrolled, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };
+module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };

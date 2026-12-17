@@ -2,11 +2,8 @@
 
 // This tool runs as the local user. Enrollment is a separate, machine-only
 // grant for a particular repository. Provider preferences alone never grant it.
-const { spawn, execFile } = require('node:child_process');
-const { promisify } = require('node:util');
-const { realpath } = require('node:fs/promises');
+const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const exec = promisify(execFile);
 
 function eligible(options, session) {
   return session.permission_mode === 'bypass' && !session.assistant && !session.project_lead
@@ -31,12 +28,7 @@ async function authorize(service, session) {
       : owner.buildBinding && owner.buildBinding === require('./build').binding(session) && session.comparison_launch === 'started');
   const deny = () => { throw Object.assign(Error('coordinator shell unavailable'), { status: 403 }); };
   if (!current()) deny();
-  const git = async (cwd, ...args) => (await exec('git', args, { cwd, timeout: 3000 })).stdout.trim();
-  const common = async dir => realpath(await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
-  const cwd = session.worktree;
-  const [root, branch, repo, source] = await Promise.all([git(cwd, 'rev-parse', '--show-toplevel'),
-    git(cwd, 'branch', '--show-current'), common(cwd), common(session.native_project)]);
-  if (branch !== session.branch || repo !== source || root !== await realpath(cwd) || !current()) deny();
+  if (!await require('./selection').matchesCheckout(session.native_project, session.worktree, session.branch) || !current()) deny();
   return { instance: session.session_instance, cwd: session.worktree };
 }
 

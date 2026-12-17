@@ -2266,3 +2266,34 @@ test('trusted shell runs once in the assigned checkout, bounds output, waits and
   assert.equal(aborted.running, false);
   assert.equal(aborted.signal, 'SIGTERM');
 });
+
+test('dead package coordinator can reuse its own stopped lead checkout without live succession', async () => {
+  const root = makeTempSync('stopped-coordinator-');
+  const project = path.join(root, 'project'), worktree = path.join(root, 'thread');
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
+  git('init', '-q', '-b', 'main', project);
+  git('-C', project, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
+  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/example', worktree);
+  const { select, stoppedLeadRestart } = require('../lib/native/selection');
+  const adapter = require('../../connectors').machine('codex');
+  const input = { thread_id: 'example', role: 'lead', cli: 'codex', package_coordinator: true,
+    worktree, branch: 'wc/example', project_dir: project, required_native_protocol: 1 };
+  const old = { role: 'lead', thread_id: 'example', worktree, branch: input.branch, status: 'stopped' };
+  const service = { options: { nativePilotProject: [project, root] }, sessions: { old } };
+  const launch = async change => {
+    const body = { ...input, ...change };
+    return select(service, body, adapter, body, { stoppedRestart: await stoppedLeadRestart(service, body, body) });
+  };
+  assert.equal(await launch(), 'lead');
+  assert.equal(await launch({ package_coordinator: false }), 'lead');
+  assert.equal(await launch({ thread_id: 'other' }), null);
+  assert.equal(await launch({ worktree: project }), null);
+  assert.equal(await launch({ project_dir: root }), null);
+  service.sessions.live = { ...old, status: 'ready' };
+  assert.equal(await launch(), null);
+  delete service.sessions.live;
+  Object.assign(old, { transport: 'native', native_project: project });
+  assert.equal(await launch(), 'lead');
+  git('-C', worktree, 'checkout', '-qb', 'other');
+  assert.equal(await launch(), null);
+});

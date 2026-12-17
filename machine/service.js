@@ -2490,6 +2490,7 @@ class MachineService {
     const selection = require('./lib/native/selection');
     const profile = !prepared && selection.select(this, input, adapter, session, {
       guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
+      stoppedRestart: await selection.stoppedLeadRestart(this, input, session),
     });
     if ((input.required_native_protocol !== undefined && input.required_native_protocol !== 1)
         || (!profile && (input.required_native_protocol === 1 || selection.required(this, input)))) {
