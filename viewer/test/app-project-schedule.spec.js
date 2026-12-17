@@ -63,7 +63,7 @@ test('cancel reconfirms when another handoff appears',async({page})=>{
 });
 test('schedule rows show waiting, running, stopped thread and long text without overflow',async({page})=>{
   await ctx.patch(source.id,t=>{t.title='T'.repeat(80);});
-  await ctx.patch(lead,t=>{const original=t._project_schedules.s1; original.title='Long '.repeat(16); original.threads=[{thread_id:source.id,target_finish:'pr_built',target_finish_label:'Built PR',boundary_note:'Ask before pushing',stopped_at:'2026-01-01T00:00:00Z'}]; original.next_at='2020-01-01T09:00:00Z'; t._project_schedules.s2={...original,schedule_id:'s2',title:'Running item',threads:[]}; t._project_schedule_runs={r:{schedule_id:'s2',state:'running'}};});
+  await ctx.patch(lead,t=>{const original=t._project_schedules.s1; original.title='Long '.repeat(16); original.threads=[{thread_id:source.id,target_finish:'pr_built',target_finish_label:'Built PR',boundary_note:'Ask before pushing'}]; t._project_stopped_threads={[source.id]:'2026-01-01T00:00:00Z'}; original.next_at='2020-01-01T09:00:00Z'; t._project_schedules.s2={...original,schedule_id:'s2',title:'Running item',threads:[]}; t._project_schedule_runs={r:{schedule_id:'s2',state:'running'}};});
   await page.setViewportSize({width:390,height:844}); await openThread(page); await page.locator('#head .schedule-toggle').click();
   await expect(page.locator('#head .schedule-panel')).toContainText('Waiting for the project lead to start.'); await expect(page.locator('#head .schedule-panel')).toContainText('Running'); await expect(page.locator('#head .schedule-panel')).toContainText('Stopped until you agree again');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -388,6 +388,46 @@ for (const [device, note] of [['America/Los_Angeles', ''], ['Asia/Tokyo', ' · P
       await expect(detail('#chat')).toHaveText(`Today at ${clock}, nothing new${note}`);
       await openPopup(page);
       await expect(detail('.wc-asst-panel')).toHaveText(`Today at ${clock}, nothing new${note}`);
+    } finally {
+      await producer.close();
+    }
+  });
+});
+
+test('R11 2. choosing another repeat and then the custom days again saves those days', async ({ page }) => {
+  await ctx.patch(lead, t => { t._project_schedules.s1.days = [2, 4]; });
+  await openThread(page); await edit(page);
+  const repeats = page.getByLabel('Repeats');
+  await expect(repeats).toHaveValue('custom');
+  await repeats.selectOption('daily'); await repeats.selectOption('custom');
+  await page.getByLabel('What should the project lead do?').fill('Keep the days');
+  const req = requestBody(page); await page.getByRole('button', { name: 'Save changes' }).click();
+  const sent = (await req).postDataJSON();
+  if ('days' in sent) expect(sent.days).toEqual([2, 4]);
+  await expect(page.locator('#head .schedule-row')).toContainText('Tuesday, Thursday');
+  expect((await api(ctx, endpoint())).body.schedules[0].days).toEqual([2, 4]);
+});
+
+test.describe('R11 3. two names for one time zone', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('R11 3. a zone named US/Pacific counts as the device and hub zone America/Los_Angeles', async ({ page }) => {
+    const producer = await runProducer();
+    try {
+      const at = new Date(Math.floor(Date.now() / 60000) * 60000).toISOString();
+      const clock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at)).replace(/\u202f/g, ' ');
+      await producer.start({ scheduleId: 'zoned', title: 'Zoned run', dueAt: at, sentAt: at, zone: 'US/Pacific' });
+      await producer.settle(true);
+      await producer.publish(transcriptText([]));
+      await ctx.patch(lead, t => { t._project_schedules.s1.zone = 'US/Pacific'; });
+      // The list compares each schedule with the hub's zone, which is the host's; answer as a hub in Los Angeles.
+      await page.route('**/project-lead-schedules', async route => { const response = await route.fetch(); const json = await response.json(); await route.fulfill({ response, json: { ...json, zone: 'America/Los_Angeles' } }); });
+      await openThread(page);
+      await expect(page.locator('#chat .scheduled-run-detail')).toHaveText(`Today at ${clock}, nothing new`);
+      await page.locator('#head .schedule-toggle').click();
+      await expect(page.locator('#head .schedule-meta')).toContainText('Local time');
+      await expect(page.locator('#head .schedule-row').first()).not.toContainText('Pacific');
+      await page.locator('#head .schedule-row').first().getByRole('button', { name: 'Change' }).click();
+      await expect(page.locator('#head .schedule-edit')).toContainText('Times are in your local time.');
     } finally {
       await producer.close();
     }
