@@ -3204,29 +3204,7 @@
     }
     const card = candidate.card;
     const anchor = voiceAnchor(entry.key, candidate);
-    if (card.kind === 'question' && isOpenVoiceQuestion(card)) {
-      window.WCVoice.readQuestion(card, anchor);
-    } else if (needsVoiceAnnouncement(card)) {
-      window.WCVoice.announceCard(card, anchor);
-    }
-  }
-
-  function isOpenVoiceQuestion(card) {
-    return !card.answered && !card.retracted_at && !card.replaced;
-  }
-
-  function needsVoiceAnnouncement(card) {
-    if (card.answered || card.retracted_at || card.replaced) return false;
-    if (card.kind === 'needs') return card.system !== true;
-    if (['approval', 'permit', 'reach', 'private_secret'].includes(card.kind)) return true;
-    if (card.kind === 'sudo') return card.state === 'waiting';
-    if (card.kind === 'command') return ['waiting', 'starting'].includes(card.state);
-    return card.kind === 'check' &&
-      (card.steps || []).some(isBrokenCheckStep);
-  }
-
-  function isBrokenCheckStep(step) {
-    return step && step.agent === 'broken';
+    window.WCVoice.speakCard(card, anchor);
   }
 
   function voiceAnchor(key, candidate) {

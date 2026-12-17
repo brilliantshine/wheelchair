@@ -703,3 +703,6 @@ button.danger { color: var(--bad-text); }
 }
 .pt-tools-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .pt-tools-head h1, .pt-tools-head h2, .pt-tools-head .hint { margin: 0; }
+.voice-shortcut-control { display: flex; align-items: center; gap: 8px; }
+.voice-shortcut-control code { white-space: nowrap; }
+.voice-shortcut-control button { min-height: 36px; }

@@ -121,7 +121,7 @@
   function readRate(raw) {
     if (typeof raw !== 'string' || raw.trim() === '') return DEFAULTS['voice-rate'];
     const value = Number(raw);
-    if (!Number.isFinite(value) || value < 0.75 || value > 1.5) {
+    if (![0.75, 1, 1.25, 1.5].includes(value)) {
       return DEFAULTS['voice-rate'];
     }
     return value;
@@ -151,7 +151,7 @@
       stored = value ? '1' : '0';
     } else if (key === 'voice-rate') {
       const rate = Number(value);
-      if (!Number.isFinite(rate) || rate < 0.75 || rate > 1.5) return false;
+      if (![0.75, 1, 1.25, 1.5].includes(rate)) return false;
       stored = String(rate);
     } else if (key === 'voice-shortcut') {
       if (!validShortcut(value)) return false;
@@ -281,6 +281,7 @@
     parseShortcut,
     shortcutFromEvent,
     validShortcut,
+    cardSpeechKind,
   };
 
   if (typeof module === 'object' && module.exports) module.exports = helpers;
@@ -458,6 +459,7 @@
       interactionPrimed: false,
       keySession: null,
       isInstalled: false,
+      speechObserver: null,
     };
   }
 
@@ -475,11 +477,21 @@
     globalScope.document.addEventListener('keyup', handleKeyUp, true);
     globalScope.document.addEventListener('visibilitychange', handleVisibilityChange);
     globalScope.addEventListener('blur', handleWindowBlur);
+    if (typeof globalScope.MutationObserver === 'function') {
+      state.speechObserver = new globalScope.MutationObserver(refreshMissingSpeechAnchor);
+      state.speechObserver.observe(globalScope.document.body, { childList: true, subtree: true });
+    }
 
     function primeOnInteraction() {
       if (state.interactionPrimed) return;
       state.interactionPrimed = true;
       primeSpeech(state);
+    }
+
+    function refreshMissingSpeechAnchor() {
+      const item = state.speech && state.speech.item;
+      if (!item || !state.speech.started || resolveSpeechAnchor(item)) return;
+      if (!state.speechRow || !state.speechRow.isConnected) updateSpeechUI(state);
     }
   }
 
@@ -553,6 +565,7 @@
       textarea: options.textarea,
       controlsHost: options.controlsHost,
       conversationRoot: options.conversationRoot,
+      micBefore: options.micBefore || null,
       submit: options.submit,
       showSwitch: Boolean(options.showSwitch),
       isOpen: options.isOpen || alwaysOpen,
@@ -630,6 +643,7 @@
     };
     item.root = anchor && anchor.closest ? anchor.closest('.col-main') : null;
     item.registration = state.composers.find(ownsAnchor) || null;
+    if (!item.root && item.registration) item.root = item.registration.conversationRoot;
     state.queue.push(item);
     pumpSpeech(state);
 
@@ -1027,7 +1041,7 @@
   }
 
   function handleWindowBlur() {
-    if (!controller || !controller.listening) return;
+    if (!controller || !controller.keySession) return;
     stopListening('normal');
   }
 
@@ -1084,7 +1098,16 @@
     if (!state.speech || !state.speech.started) return;
     const item = state.speech.item;
     const anchor = resolveSpeechAnchor(item);
-    if (!anchor) return;
+    if (!anchor) {
+      const owner = item.registration && !item.registration.detached
+        ? item.registration
+        : state.composers.find((entry) => !entry.detached && entry.isOpen()) ||
+          state.composers.find((entry) => !entry.detached);
+      if (!owner || !owner.nodes) return;
+      owner.nodes.above.appendChild(makeSpeechRow(item.kind));
+      state.speechRow = owner.nodes.above.lastElementChild;
+      return;
+    }
     const row = makeSpeechRow(item.kind);
     anchor.appendChild(row);
     state.speechRow = row;
@@ -1102,7 +1125,10 @@
     if (item.cardId) {
       return item.root.querySelector('[data-card="' + escapeAttribute(item.cardId) + '"]');
     }
-    return item.root.querySelector('.bubble.assistant');
+    if (item.messageId) {
+      return item.root.querySelector('[data-message-id="' + escapeAttribute(item.messageId) + '"]');
+    }
+    return null;
   }
 
   function escapeAttribute(value) {
@@ -1158,7 +1184,11 @@
     aboveHost.insertBefore(above, box);
     const mic = makeMicButton(registration);
     const unlock = makeUnlockButton(registration);
-    sendRow.insertBefore(mic, textarea.nextSibling);
+    if (registration.micBefore && registration.micBefore.parentElement === sendRow) {
+      sendRow.insertBefore(mic, registration.micBefore);
+    } else {
+      sendRow.insertBefore(mic, textarea.nextSibling);
+    }
     sendRow.insertBefore(unlock, mic.nextSibling);
     registration.nodes = {
       above,
@@ -1237,6 +1267,10 @@
     const button = globalScope.document.createElement('button');
     button.type = 'button';
     button.className = 'voice-mic';
+    button.style.touchAction = 'manipulation';
+    button.style.userSelect = 'none';
+    button.style.webkitUserSelect = 'none';
+    button.style.webkitTouchCallout = 'none';
     button.setAttribute('aria-label', 'Start voice input');
     const icon = globalScope.document.createElement('span');
     icon.className = 'voice-mic-icon';
@@ -1393,6 +1427,8 @@
     parseShortcut,
     shortcutFromEvent,
     validShortcut,
+    cardSpeechKind,
+    speakCard,
     engines: { browser: browserEngines },
     supported,
     useEngines,
@@ -1405,6 +1441,23 @@
     refresh: updateComposerControlsPublic,
     isVisible: alwaysVisible,
   };
+
+  function cardSpeechKind(card) {
+    if (!card || card.answered || card.retracted_at || card.replaced) return '';
+    if (card.kind === 'question') return 'question';
+    if (card.kind === 'needs') return card.system === true ? '' : 'card';
+    if (['approval', 'permit', 'reach', 'private_secret'].includes(card.kind)) return 'card';
+    if (card.kind === 'sudo') return card.state === 'waiting' ? 'card' : '';
+    if (card.kind === 'command') return ['waiting', 'starting'].includes(card.state) ? 'card' : '';
+    if (card.kind === 'check' && (card.steps || []).some((step) => step && step.agent === 'broken')) return 'card';
+    return '';
+  }
+
+  function speakCard(card, anchor) {
+    const kind = cardSpeechKind(card);
+    if (kind === 'question') readQuestion(card, anchor);
+    else if (kind === 'card') announceCard(card, anchor);
+  }
 
   globalScope.WCVoice = api;
 })(typeof window === 'object' ? window : null);

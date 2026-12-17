@@ -77,7 +77,7 @@ test('invalid stored booleans use their defaults', () => {
 });
 
 test('invalid stored rates use the default', () => {
-  for (const value of ['NaN', '0.7', '1.6', '']) {
+  for (const value of ['NaN', '0.7', '1.1', '1.6', '']) {
     assert.equal(voice.readSetting('voice-rate', makeStorage({ 'voice-rate': value })), 1);
   }
 });
@@ -114,6 +114,18 @@ test('shortcut validity requires a system modifier and one key', () => {
   assert.equal(voice.validShortcut('Shift+Space'), false);
   assert.equal(voice.validShortcut('Ctrl+KeyV+KeyB'), false);
   assert.equal(voice.validShortcut('Ctrl+Ctrl+Space'), false);
+});
+
+test('card speech classification shares question and announcement rules', () => {
+  assert.equal(voice.cardSpeechKind({ kind: 'question' }), 'question');
+  assert.equal(voice.cardSpeechKind({ kind: 'needs', system: true }), '');
+  assert.equal(voice.cardSpeechKind({ kind: 'needs' }), 'card');
+  assert.equal(voice.cardSpeechKind({ kind: 'sudo', state: 'waiting' }), 'card');
+  assert.equal(voice.cardSpeechKind({ kind: 'sudo', state: 'done' }), '');
+  assert.equal(voice.cardSpeechKind({ kind: 'command', state: 'starting' }), 'card');
+  assert.equal(voice.cardSpeechKind({ kind: 'check', steps: [{ agent: 'broken' }] }), 'card');
+  assert.equal(voice.cardSpeechKind({ kind: 'approval', answered: true }), '');
+  assert.equal(voice.cardSpeechKind({ kind: 'permit', replaced: true }), '');
 });
 
 function makeStorage(values) {

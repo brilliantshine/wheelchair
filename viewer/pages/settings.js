@@ -8,7 +8,9 @@
   const API = '/wheelchair/api';
   // key (the address), title, the phone list's line, the line under the title, and the blocks it holds in order.
   const CATEGORIES = [
-    { key: 'you', title: 'You', line: 'Your name, writing style, diagrams and background', lede: 'Your name and preferences for how the app looks and communicates.', note: true, blocks: ['name', 'writing', 'diagrams', 'enter', 'theme', 'background'] },
+    { key: 'you', title: 'You', line: 'Your name, writing style, diagrams and background',
+      lede: 'Your name and preferences for how the app looks and communicates.', note: true,
+      blocks: ['name', 'writing', 'diagrams', 'enter', 'voice', 'theme', 'background'] },
     { key: 'providers', title: 'AI providers', line: 'Harnesses and accounts', lede: 'The agent programs wheelchair runs and the logins they use.', blocks: ['harnesses', 'accounts'] },
     { key: 'usage', title: 'Usage and balancing', line: 'Usage and reserves', lede: 'What is left this week, and how agents share it.', blocks: ['usage', 'balancing', 'compaction'] },
     { key: 'models', title: 'Models', line: 'Agents, provider ladders, tiers and escalation', lede: 'Who runs what.', note: true, blocks: ['agents', 'ladders', 'tiers', 'escalation', 'assistants'] },
@@ -22,6 +24,7 @@
   const ALIASES = { harnesses: 'providers', accounts: 'providers', writing: 'you', background: 'you', templates: 'behavior' };
   const categoryOf = (key) => CATEGORIES.find((c) => c.key === key);
   const phone = window.matchMedia('(max-width: 899px)');
+  let voiceRefreshBound = false;
   const TIERS = [
     ['light', 'Light', 'Spelled-out changes, few files'],
     ['standard', 'Standard', 'Most building'],
@@ -1035,6 +1038,81 @@
   const renderName = () => group('models', 'name-heading', 'Your name', rows(nameRow()));
   const renderDiagrams = () => group('models', 'diagrams', 'Diagrams', h('div', { class: 'box', id: 'diagram-choices' }));
   const renderEnter = () => group('models', 'enter-heading', 'Enter to send', rows(enterRow()));
+  const renderVoice = () => group('models', 'voice-heading', 'Voice', rows(voiceRows()));
+
+  function voiceRows() {
+    const voice = window.WCVoice;
+    if (!voice) return h('p', { class: 'hint', text: 'Voice settings are unavailable.' });
+    const row = (title, control, hint) => h('div', { class: 'row-line' },
+      h('div', { class: 'what' }, h('span', { text: title }),
+        h('span', { class: 'hint', text: hint + ' Applies to this browser only.' })), control);
+    const switchRow = (title, key) => {
+      const on = voice.readSetting(key);
+      const group = h('div', { class: 'seg-radio', role: 'radiogroup', 'aria-label': title },
+        [[true, 'On'], [false, 'Off']].map(([value, label]) => h('button', {
+          type: 'button', role: 'radio', text: label, 'aria-checked': String(on === value),
+          onclick: () => {
+            if (voice.writeSetting(key, value)) {
+              repaint('voice');
+              setNote('Saved for this browser', false);
+            } else setNote('This browser would not save it', true);
+          },
+        })));
+      if (key === 'voice-spoken' && !voice.supported().speech) {
+        group.setAttribute('aria-disabled', 'true');
+        group.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+      }
+      return row(title, group, key === 'voice-spoken' && !voice.supported().speech
+        ? 'Unavailable because this browser does not support speech.' : '');
+    };
+    const shortcut = voice.readSetting('voice-shortcut');
+    const shortcutControl = h('div', { class: 'voice-shortcut-control' },
+      h('code', { text: shortcut }), h('button', { type: 'button', text: 'Change', onclick: (event) => {
+        const button = event.currentTarget;
+        button.textContent = 'Press shortcut';
+        const done = (ev) => {
+          if (ev.key === 'Escape') { cleanup(); repaint('voice'); return; }
+          ev.preventDefault();
+          const value = voice.shortcutFromEvent(ev);
+          if (!value || !voice.validShortcut(value)) {
+            setNote('Use Ctrl, Alt or Meta with one other key', true);
+            return;
+          }
+          cleanup();
+          if (voice.writeSetting('voice-shortcut', value)) setNote('Saved for this browser', false);
+          else setNote('This browser would not save it', true);
+          repaint('voice');
+        };
+        const cleanup = () => document.removeEventListener('keydown', done, true);
+        document.addEventListener('keydown', done, true);
+      } }));
+    const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    const voiceSelect = h('select', { 'aria-label': 'Voice' }, h('option', { value: '', text: 'Browser default' }),
+      [...voices].sort((a, b) => Number(!/^en/i.test(a.lang)) -
+        Number(!/^en/i.test(b.lang)) || a.name.localeCompare(b.name))
+        .map((v) => h('option', { value: v.voiceURI, text: v.name })));
+    const savedVoice = voice.readSetting('voice-voice');
+    voiceSelect.value = voices.some((candidate) => candidate.voiceURI === savedVoice) ? savedVoice : '';
+    voiceSelect.addEventListener('change', () => setVoice('voice-voice', voiceSelect.value));
+    const rate = h('select', { 'aria-label': 'Speed' },
+      [[0.75, '0.75×'], [1, '1×'], [1.25, '1.25×'], [1.5, '1.5×']]
+        .map(([value, label]) => h('option', { value: String(value), text: label })));
+    rate.value = String(voice.readSetting('voice-rate'));
+    rate.addEventListener('change', () => setVoice('voice-rate', Number(rate.value)));
+    if (!voiceRefreshBound && window.speechSynthesis?.addEventListener) {
+      voiceRefreshBound = true;
+      window.speechSynthesis.addEventListener('voiceschanged', () => {
+        if (section === 'you') repaint('voice');
+      });
+    }
+    return [switchRow('Spoken replies', 'voice-spoken'), switchRow('Review before sending', 'voice-review'),
+      row('Push-to-talk shortcut', shortcutControl, ''), row('Voice', voiceSelect, ''), row('Speed', rate, '')];
+
+    function setVoice(key, value) {
+      if (voice.writeSetting(key, value)) { setNote('Saved for this browser', false); repaint('voice'); }
+      else setNote('This browser would not save it', true);
+    }
+  }
 
   // ---------------------------------------------------------------- Models
 
@@ -3859,7 +3937,7 @@
   }
 
   const BLOCKS = {
-    name: renderName, writing: renderWriting, diagrams: renderDiagrams, enter: renderEnter,
+    name: renderName, writing: renderWriting, diagrams: renderDiagrams, enter: renderEnter, voice: renderVoice,
     theme: () => window.wcThemeEditor.render(),
     background: () => (bg ? renderBackground() : null),
     harnesses: renderHarnesses, accounts: renderAccounts,

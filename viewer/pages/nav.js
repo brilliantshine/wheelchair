@@ -354,6 +354,7 @@
       }
       const load = (src) => new Promise((resolve) => { const s = el('script'); s.src = src; s.onload = resolve; s.onerror = resolve; document.head.appendChild(s); });
       if (!window.WCMarkdown) await load('/wheelchair/assets/pages/md.js');
+      if (!window.WCVoice) await load('/wheelchair/assets/pages/voice.js');
       if (!window.wcCredentialGuard) await load('/wheelchair/assets/pages/credential-guard.js');
       if (!window.WCProjectLeadDraft) await load('/wheelchair/assets/pages/project-lead-draft.js');
       await load('/wheelchair/assets/pages/assistant-popup.js');

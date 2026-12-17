@@ -111,6 +111,15 @@
   box.append(input, attachBtn, send); form.append(attachInput, attachmentsEl, attachErrorEl, box);
   panel.append(head, switcher, followBar, followList, stopped, chat, errorEl, waitEl, noteEl, form);
   document.body.append(shade, panel);
+  if (window.WCVoice) window.WCVoice.attachComposer({
+    textarea: input,
+    controlsHost: form,
+    conversationRoot: convo,
+    submit: () => form.requestSubmit(),
+    showSwitch: false,
+    micBefore: send,
+    isOpen: () => isOpen,
+  });
   const mobile = window.matchMedia('(width < 900px)');
   function mountButton() {
     const parent = mobile.matches ? document.getElementById('app-nav') : document.body;
@@ -756,6 +765,7 @@
     }
     if (cur && cur !== c) cur.followsOpen = false;
     cur = c;
+    c.voiceSeen = null;
     if (c.kind === 'lead') {
       c.draft = c.plSnap ? (c.plSnap.text || '') : '';
       input.value = c.draft;
@@ -869,6 +879,7 @@
       } else if (e.item && e.item.type === 'assistant') {
         const by = el('div', 'wc-asst-by'); by.append(el('span', 'wc-asst-avatar', c.kind === 'lead' ? 'L' : 'A'), document.createTextNode(' ' + nameOf(c)));
         const ans = el('div', 'wc-asst-answer'); md(e.item.text, ans);
+        if (e.item.id) ans.dataset.messageId = e.item.id;
         convo.append(by, ans);
       } else if (e.item && c.kind === 'assistant' && window.WCNotices.isSourceNotice(e.item)) {
         convo.append(window.WCNotices.row(e.item, 'wc-asst-context'));
@@ -918,6 +929,36 @@
       const w = el('div', 'wc-asst-work'); w.append(el('span', 'wc-asst-spin'), document.createTextNode(' ' + nameOf(c) + ' is thinking…'));
       w.setAttribute('role', 'status');
       convo.append(w);
+    }
+    processPopupVoice(c, entries);
+  }
+
+  function processPopupVoice(c, entries) {
+    if (!window.WCVoice || !isOpen || c !== cur) return;
+    const current = new Map();
+    for (const entry of entries) {
+      const item = entry.item;
+      const card = entry.card;
+      const key = item ? 'message:' + (item.id || item.at || item.text) : 'card:' + card.id;
+      current.set(key, time(entry.at));
+      if (!c.voiceSeen) continue;
+      if (c.voiceSeen.has(key) || current.get(key) < c.voiceHighWater) continue;
+      const anchor = card
+        ? convo.querySelector('[data-card="' + CSS.escape(card.id) + '"]')
+        : item && item.type === 'assistant'
+          ? convo.querySelector('[data-message-id="' + CSS.escape(item.id || '') + '"]')
+          : null;
+      if (anchor && item && item.type === 'assistant') window.WCVoice.speakReply(item.text || '', anchor);
+      if (anchor && card) window.WCVoice.speakCard(card, anchor);
+    }
+    if (!c.voiceSeen) {
+      c.voiceSeen = new Set(current.keys());
+      c.voiceHighWater = Math.max(0, ...current.values());
+      return;
+    }
+    for (const [key, at] of current) {
+      c.voiceSeen.add(key);
+      c.voiceHighWater = Math.max(c.voiceHighWater || 0, at);
     }
   }
   const followUpOpen = {};
