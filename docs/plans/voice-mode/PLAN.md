@@ -338,6 +338,19 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 | intent | minor | End condition never fires with spoken replies off | upheld | removed by D21 (no card-answer mode) |
 | both | minor | Read-back would count as "a later item read aloud" | upheld | removed by D21 |
 
+### Round 4 — 2026-12-17
+
+**Lanes:** intent: claude; mechanics: other family; cross-family: yes (recorded at start).
+
+**Input:** `eb8c1d4f9`. **State:** reserved.
+
+**Changed since Round 3** (diff `7a0d050e0..eb8c1d4f9`, IDEA.md and PLAN.md):
+- Split (D22): answering cards by voice moved to its own thread. S3 now says cards are read, never answered, by voice; per-card buttons, matching, read-back and their tests removed; S1 helper list, S4, S5, S8 (closing sentence, unlocking), S11, Validation, C3 and the Mockups note updated.
+- IDEA.md: What, What good looks like and Not doing updated for the split; PC bullet reworded to match holding words for review (D23).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
