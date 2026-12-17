@@ -144,18 +144,18 @@ async function tick(hub) {
   }
   await delivery.whenIdle(hub);
 }
-// A Stop is also kept on a run in progress, so removing the thread from the schedule cannot lift it.
-const stopRows = (dest, threadId) => [...Object.values(dest?._project_schedules || {}).filter(s => s.status === 'active'), ...Object.values(dest?._project_schedule_runs || {}).filter(r => r.state !== 'settled')].flatMap(x => x.threads || []).filter(t => t.thread_id === threadId);
+// Collin's Stop is kept once per thread on the project lead, apart from any schedule, so every
+// schedule naming the thread, now or later, waits for his agreement (D17).
+const stoppedAt = (dest, threadId) => dest?._project_stopped_threads?.[threadId] || null;
 function markStoppedInPlace(dest, threadId, nowIso) {
-  let changed = false;
-  for (const t of stopRows(dest, threadId)) if (!t.stopped_at) { t.stopped_at = nowIso; changed = true; }
-  return changed;
+  if (!dest || !threadId || stoppedAt(dest, threadId)) return false;
+  (dest._project_stopped_threads ||= {})[threadId] = nowIso;
+  return true;
 }
 function clearStoppedInPlace(dest, threadId) {
-  let changed = false;
-  for (const t of stopRows(dest, threadId)) if (t.stopped_at) { t.stopped_at = null; changed = true; }
-  for (const s of Object.values(dest?._project_schedules || {})) if (s.removed_stops?.[threadId]) { delete s.removed_stops[threadId]; changed = true; }
-  return changed;
+  if (!stoppedAt(dest, threadId)) return false;
+  delete dest._project_stopped_threads[threadId];
+  return true;
 }
 function cancelAllInPlace(dest, reason, nowIso) {
   let changed = false;
@@ -202,7 +202,7 @@ async function row(hub, dest, s) {
   const out = {};
   for (const k of ['schedule_id', 'revision', 'status', 'title', 'instruction', 'days', 'date', 'time', 'zone', 'next_at', 'created_at', 'updated_at']) out[k] = s[k];
   out.next_local = localLabel(s.next_at, s.zone);
-  out.threads = await Promise.all((s.threads || []).map(async t => ({ ...t, title: (await hub.threadSnapshot(t.thread_id).catch(() => null))?.title || 'Untitled thread' })));
+  out.threads = await Promise.all((s.threads || []).map(async t => ({ ...t, stopped_at: stoppedAt(dest, t.thread_id), title: (await hub.threadSnapshot(t.thread_id).catch(() => null))?.title || 'Untitled thread' })));
   out.handoffs = await handoffs(hub, dest, s.schedule_id);
   return Object.assign(out, await rowState(hub, dest, s));
 }
@@ -229,7 +229,7 @@ async function validate(hub, dest, values, old, checkThreads = true) {
     seen.add(t.thread_id);
     const source = await hub.thread(t.thread_id).catch(() => null);
     if (!source || special(source) || source.archived || source.handed_off || !key || await projectLead.identity(hub, registry, source.machine, source.project) !== key) throw appError(400, 'invalid thread');
-    return { thread_id: t.thread_id, ...delegation.normalizeTarget(t), stopped_at: old?.threads?.find(x => x.thread_id === t.thread_id)?.stopped_at || old?.removed_stops?.[t.thread_id] || null };
+    return { thread_id: t.thread_id, ...delegation.normalizeTarget(t) };
   }));
 }
 function checkKeys(input, allowed) { if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !allowed.has(k))) throw appError(400, 'unknown input field'); }
@@ -263,8 +263,6 @@ async function change(hub, destId, id, input, { authorize } = {}) {
     if (!Array.isArray(values.threads)) throw appError(400, 'invalid threads');
     if (input.threads === undefined) values.threads = values.threads.map(t => ({ ...t }));
     await validate(hub, dest, values, s, input.threads !== undefined);
-    const run = unsettledRun(dest);
-    for (const t of [...values.threads, ...(run?.schedule_id === id ? run.threads || [] : [])]) if (input.resume?.includes(t.thread_id)) t.stopped_at = null;
     const timeChanged = ['days', 'date', 'time', 'zone'].some(k => JSON.stringify(values[k]) !== JSON.stringify(k === 'days' && s[k] ? [...s[k]].sort((a, b) => a - b) : s[k]));
     const now = hub.now(), next = timeChanged ? nextAt(values, now) : s.next_at;
     if (timeChanged && !next) throw appError(400, 'time must be in the future');
@@ -274,11 +272,9 @@ async function change(hub, destId, id, input, { authorize } = {}) {
       const t = values.threads.find(x => x.thread_id === h.thread_id);
       return !t || ['target_finish', 'target_finish_label', 'boundary_note'].some(k => (d[k] ?? null) !== (t[k] ?? null));
     });
-    // A stopped thread taken out keeps its Stop here, in case it is put back without Collin's agreement.
-    const removed = { ...s.removed_stops };
-    for (const t of s.threads || []) if (t.stopped_at) removed[t.thread_id] = t.stopped_at;
-    for (const key of [...values.threads.map(t => t.thread_id), ...(input.resume || [])]) delete removed[key];
-    Object.assign(s, values, { removed_stops: removed, next_at: next, revision: randomUUID(), updated_at: new Date(now).toISOString() });
+    // `resume` is Collin agreeing again; it lifts that thread's Stop for every schedule.
+    for (const threadId of input.resume || []) clearStoppedInPlace(dest, threadId);
+    Object.assign(s, values, { next_at: next, revision: randomUUID(), updated_at: new Date(now).toISOString() });
     follow.authorizeFollowWrite(dest); await hub.save(dest); result = { ok: true, schedule: await row(hub, dest, s), handoffs: changedHandoffs };
   }); return result;
 }
@@ -297,4 +293,4 @@ async function cancel(hub, destId, id, { handoffs: ids = [], authorize } = {}) {
     follow.authorizeFollowWrite(dest); await hub.save(dest); result = { ok: true, already_cancelled: false, stopped_handoffs: active };
   }); return result;
 }
-module.exports = { hubZone, nextAt, localLabel, create, change, cancel, list, rowState, markStoppedInPlace, clearStoppedInPlace, cancelAllInPlace, pruneInPlace, getSchedule, getRun, unsettledRun, dueSchedules, hasDueWork, reserveInPlace, acceptedInPlace, unsentInPlace, settleInPlace, runLines, tick };
+module.exports = { hubZone, nextAt, localLabel, create, change, cancel, list, rowState, stoppedAt, markStoppedInPlace, clearStoppedInPlace, cancelAllInPlace, pruneInPlace, getSchedule, getRun, unsettledRun, dueSchedules, hasDueWork, reserveInPlace, acceptedInPlace, unsentInPlace, settleInPlace, runLines, tick };
