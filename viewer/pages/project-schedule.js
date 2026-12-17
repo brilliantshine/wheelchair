@@ -364,7 +364,7 @@
         time.addEventListener('input', () => (e.time = time.value));
         split.append(field('Next date', date), field('Time', time));
         form.append(split);
-        for (const t of e.row.threads || [])
+        for (const t of e.base.threads || [])
           form.append(
             el(
               'div',
@@ -375,12 +375,12 @@
                 (t.boundary_note ? ' · ' + t.boundary_note : ''),
             ),
           );
-        if ((e.row.threads || []).length) form.append(el('p', '', 'Ask the project lead to change this'));
+        if ((e.base.threads || []).length) form.append(el('p', '', 'Ask the project lead to change this'));
         if (e.error) form.append(el('div', 'schedule-error', e.error));
         const actions = el('div', 'schedule-edit-actions');
         actions.append(
           action('Cancel schedule', 'schedule-danger', () => {
-            cancel = { row: e.row, handoffs: e.row.handoffs || [] };
+            cancel = { row: e.base, handoffs: e.base.handoffs || [] };
             edit = null;
             render();
           }),
