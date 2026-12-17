@@ -243,6 +243,8 @@ Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:5475`
 
 ### Can I take control of a native agent?
 
+Native sessions use the provider’s CLI directly and have no tmux pane to attach to. Account login terminals still work as usual. The hub saves follow-ups while the agent is busy. A saved message can still be waiting for the provider. Codex can accept a correction during a turn. Claude can apply it on the next turn. Kimi and Antigravity queue it until the current request ends.
+
 You can inspect a running native agent even when the viewer is down. Run this on the agent machine from the Wheelchair checkout. Replace SESSION with the agent session name.
 
 ```sh

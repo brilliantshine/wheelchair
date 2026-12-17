@@ -236,8 +236,10 @@ dragging boxes, works on a phone.
 
 A serving machine is also the hub for the app at `/wheelchair/app/`: threads with a lead
 agent, from idea through planning, review, building and checking, driven from a browser or
-phone. Each thread's agents run in tmux sessions, started by the machine service (`machine/`).
-The Projects and Agents pages, and a browser terminal, open into any session.
+phone. The machine service starts agents in tmux by default. The Linux
+[native runtime pilot](machine/API.md#installed-native-enrollment) runs enrolled agents
+through their own CLI protocols. Use the browser terminal for tmux sessions. For native sessions,
+see [local inspection and Codex takeover](docs/guide/threads.md#can-i-take-control-of-a-native-agent).
 
 `protocol/artifacts.md` has the full format.
 
@@ -247,7 +249,7 @@ The Projects and Agents pages, and a browser terminal, open into any session.
 |---|---|
 | `protocol/` | The rules every stage follows. The single source of truth |
 | `viewer/` | The graph viewer and the app's hub: server, pages, tests |
-| `machine/` | The machine service that runs agent sessions in tmux for the app |
+| `machine/` | The machine service that runs agents and manages login terminals |
 | `sensitivity/`, `install/`, `codex/` | The dial writer, the installer's checks, the GPT model pins, and their test suites |
 | `docs/plans/` | One directory per feature: its map, idea, plan and reports. The app's own state lives in `~/.local/state/wheelchair/` |
 
@@ -258,7 +260,7 @@ next. Start at the root one. `CONTRIBUTING.md` has the conventions and validatio
 
 - Claude Code, Codex, Antigravity, Kimi Code and Pi (OpenRouter) are optional harnesses,
   installable from Settings → AI providers. Multiple harnesses let reviews and checks use another family.
-- `tmux`, which runs every agent session.
+- `tmux`, required for account login terminals and legacy agent sessions.
 - `git` and the GitHub CLI `gh`, signed in, so threads can push branches and open pull
   requests.
 - Tailscale, to reach the app from other devices.
