@@ -1459,6 +1459,16 @@ test('a discovery-only selection and its tool draft survive disconnect and recon
 test('discovery refresh rejects superseded results and retries failures', async ({ page }) => {
   await page.addInitScript(() => {
     const original = window.setInterval;
+    // Observe the response in the page. Counting routed requests alone
+    // can advance the clock before discover() schedules its retry.
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await fetch(...args);
+      if (response.status === 500 && response.url.includes('/api/new-thread')) {
+        setTimeout(() => { window.__failureHandled = true; }, 0);
+      }
+      return response;
+    };
     window.__ticks = [];
     window.setInterval = (fn, ms, ...args) => { if (ms === 5000) window.__ticks.push(fn); return original(fn, ms, ...args); };
     const now = Date.now.bind(Date); window.__advance = 0; Date.now = () => now() + window.__advance;
@@ -1486,7 +1496,8 @@ test('discovery refresh rejects superseded results and retries failures', async 
     await page.waitForTimeout(200);
     await expect(page.locator('#side-projects')).not.toContainText('stale');
     await page.evaluate(() => { window.__advance += 61000; window.__ticks.forEach(fn => fn()); });
-    await expect.poll(() => calls).toBe(3);
+    await page.waitForFunction(() => window.__failureHandled);
+    expect(calls).toBe(3);
     await page.evaluate(() => { window.__advance += 31000; window.__ticks.forEach(fn => fn()); });
     await expect(page.locator('#side-projects')).toContainText('retry');
   } finally { release(); }
