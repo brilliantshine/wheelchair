@@ -10,8 +10,8 @@ created: 2026-12-17
 ## What we're building
 
 A way to talk to a thread's lead instead of typing, and to hear its replies and cards read
-aloud, from the browser on a PC or phone. You can answer a card by voice: the app reads
-your choice back before it counts. It lives inside the app you already use.
+aloud, from the browser on a PC or phone. It lives inside the app you already use.
+Answering a card by voice comes in a follow-up thread.
 
 ## Why — the problem
 
@@ -23,19 +23,23 @@ answer a card without tapping through it.
 ## What good looks like
 
 - On a PC, you hold a shortcut, speak and let go. Your words show up in the message box as
-  you speak, and the message is sent.
+  you speak, ready for you to check and send (or sent straight away, if you choose that
+  setting).
 - On a phone, you tap a mic button, speak and tap again, with the same result.
 - With spoken replies turned on, the lead's reply is spoken in short form. Code, diffs and
   logs are never read aloud. The full reply stays in the chat.
-- A question card is read aloud with its options. You say which one you want, the app
-  reads it back, you confirm, and it is recorded on the card exactly as if you had pressed
-  the button.
+- With spoken replies on, a new question card is read aloud with its options, and other
+  cards that need you are announced.
 - Talking or tapping the mic stops speech at once. It never stops the agents' work.
 - The mic is never on without a visible sign on screen.
 - If the mic is refused or speech fails, typing and tapping still work as today.
 - Works in desktop Chrome, Android Chrome and iPhone Safari.
 
 ## Not doing
+
+- Answering a card by voice (saying your choice, hearing it read back, confirming). Split
+  into its own follow-up thread "Answer question cards by voice" (split question
+  5c3f9636), which builds on this one.
 
 - A new voice service on the server, or any change to how leads and other agents work.
 - Letting a casual "yeah, go ahead" in chat approve anything; approvals still go through
