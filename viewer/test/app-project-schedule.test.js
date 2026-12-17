@@ -81,14 +81,14 @@ test('9. stale saves preserve cancelled, new and run records and private project
   follow.deriveSourceFacts(current, stale, Date.parse('2026-12-15'));
   assert.deepEqual(stale._project_schedules, current._project_schedules);
   assert.deepEqual(stale._project_schedule_runs, current._project_schedule_runs);
-  for (const key of ['_project_schedules', '_project_schedule_runs']) { assert.ok(follow.PRIVATE_KEYS.includes(key)); assert.ok(publication.PRIVATE_KEYS.includes(key)); }
+  for (const key of ['_project_schedules', '_project_schedule_runs', '_project_stopped_threads']) { assert.ok(follow.PRIVATE_KEYS.includes(key)); assert.ok(publication.PRIVATE_KEYS.includes(key)); }
 });
 test('10. stop marks survive edits and resume or clear', async () => {
   const { hub, records } = fixture(); let row = (await s.create(hub, 'lead', { ...base, threads: [target('a')] })).schedule;
   assert.equal(s.markStoppedInPlace(records.lead, 'a', '2026-12-15T12:00:00Z'), true);
   row = (await s.change(hub, 'lead', row.schedule_id, { revision: row.revision, threads: [target('a'), target('b')] })).schedule; assert.ok(row.threads[0].stopped_at);
   row = (await s.change(hub, 'lead', row.schedule_id, { revision: row.revision, resume: ['a'] })).schedule; assert.equal(row.threads[0].stopped_at, null);
-  s.markStoppedInPlace(records.lead, 'a', 'now'); assert.equal(s.clearStoppedInPlace(records.lead, 'a'), true); assert.equal(records.lead._project_schedules[row.schedule_id].threads[0].stopped_at, null);
+  s.markStoppedInPlace(records.lead, 'a', 'now'); assert.equal(s.clearStoppedInPlace(records.lead, 'a'), true); assert.equal(s.stoppedAt(records.lead, 'a'), null); assert.equal(s.clearStoppedInPlace(records.lead, 'a'), false);
 });
 test('15. cancel requires all handoffs and stops only its own in one save', async () => {
   const { hub, records } = fixture(); const row = (await s.create(hub, 'lead', { ...base, threads: [target('a')] })).schedule;
@@ -98,7 +98,7 @@ test('15. cancel requires all handoffs and stops only its own in one save', asyn
   let saves = 0; const save = hub.save; hub.save = async d => { saves++; await save(d); };
   assert.equal((await s.cancel(hub, 'lead', row.schedule_id, { handoffs: ['d1'] })).stopped_handoffs.length, 1); assert.equal(saves, 1);
   assert.equal(records.lead._project_schedule_runs.r.cancelled_at, '2026-12-15T12:00:00.000Z');
-  assert.equal(records.lead._project_delegations.a.end_reason, 'schedule_cancelled'); assert.equal(records.lead._project_delegations.b.status, 'active'); assert.equal(records.lead._project_schedules[row.schedule_id].threads[0].stopped_at, null);
+  assert.equal(records.lead._project_delegations.a.end_reason, 'schedule_cancelled'); assert.equal(records.lead._project_delegations.b.status, 'active'); assert.equal(s.stoppedAt(records.lead, 'a'), null);
   assert.equal((await s.cancel(hub, 'lead', row.schedule_id)).already_cancelled, true);
 });
 test('13. pruning keeps the last hundred settled runs and unsettled runs', () => {
@@ -167,7 +167,7 @@ test('run message gives the active agreement terms and says when Collin stopped 
     { thread_id: 'a', target_finish: 'pr_built', boundary_note: 'schedule boundary' },
     { thread_id: 'b', target_finish: 'pr_built', boundary_note: 'old boundary' },
   ] };
-  const dest = { _project_schedules: { sched: { threads: [{ thread_id: 'a' }, { thread_id: 'b', stopped_at: 'now' }] } }, _project_delegations: { a: { delegation_id: 'd', thread_id: 'a', status: 'active', target_finish: 'plan_ready', target_finish_label: 'Plan ready', boundary_note: 'chat boundary' } } };
+  const dest = { _project_stopped_threads: { b: 'now' }, _project_schedules: { sched: { threads: [{ thread_id: 'a' }, { thread_id: 'b' }] } }, _project_delegations: { a: { delegation_id: 'd', thread_id: 'a', status: 'active', target_finish: 'plan_ready', target_finish_label: 'Plan ready', boundary_note: 'chat boundary' } } };
   const text = formatScheduleText(run, dest);
   assert.match(text, /Thread a: finish Plan ready; boundary chat boundary; existing handoff d/);
   assert.match(text, /Thread b: stopped; needs Collin's agreement again/);
