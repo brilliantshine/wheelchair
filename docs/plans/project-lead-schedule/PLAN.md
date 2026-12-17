@@ -664,3 +664,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Verification attempt 7 (gpt-6.2-sol, on ff23a7c58): FAIL, four gaps. It agreed with the full-run evidence, R6 and both disputed judgments. Two are fixed in R7, one is a rare path, and one went to the lead. REMEDIATION-7.md has the reasons.
 - 2026-12-17 — The lead decided to keep the browser's own date and time pickers in the Change form. The mockup's text stood in for those inputs. Recorded in Accepted Risks.
 - 2026-12-17 — R7 accepted (self-made, no worker diff): 281 server tests and 296 browser tests pass. On the old code both new tests fail.
+- 2026-12-17 — Seventh full run, on bc1e0340f: passed under the full-run rule. All viewer tests passed. Its three failures, all in the machine suite, are also on main.
