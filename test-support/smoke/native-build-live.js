@@ -1,13 +1,13 @@
 'use strict';
 
 // Paid opt-in. A disposable local comparison build with four native Codex
-// sessions. --pi, --kimi or --agy selects a coordinator on its own profile.
+// sessions. --pi, --kimi, --claude or --agy selects a coordinator on its own profile.
 // WHEELCHAIR_SMOKE_SANDBOX=/usr/bin/bwrap selects a verifier instead.
 // Add WHEELCHAIR_SMOKE_WORKER=1 to test a code change by that provider.
 // WHEELCHAIR_SMOKE_ALL_ROLES=1 uses the selected provider in all four roles.
 // WHEELCHAIR_SMOKE_MULTI=1 with all roles edits one file in each of two repositories.
 // Use a synthetic brief for each role and no production hub data.
-const mixed = ['--pi', '--kimi', '--agy'].includes(process.argv[3]);
+const mixed = ['--pi', '--kimi', '--claude', '--agy'].includes(process.argv[3]);
 const sandbox = process.env.WHEELCHAIR_SMOKE_SANDBOX;
 if (sandbox && !mixed) throw Error('Choose a stream or ACP verifier');
 const allRoles = process.env.WHEELCHAIR_SMOKE_ALL_ROLES === '1';

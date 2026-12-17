@@ -676,3 +676,21 @@ test('an old clipped receipt can be redacted from its registered original but ca
   assert.equal(pub.transcriptEvidence('agy', write('agy', turns), { thread, ref: proof }).seen, false);
   assert.match(shown('agy', turns, { ...thread, follow_publication: {} })[0], /truncated/);
 });
+
+test('a native Claude answer needs the right session and published receipt for follow-through', () => {
+  const ref = pub.newToken();
+  const prompt = 'Status?\n\n[wc:follow-through]\nid: 1b4e28ba-2fa1-11d2-883f-0016d3cca427\nproof: ' + ref + '\nThis block is from the app.';
+  const thread = { sessions: [{ name: 'lead', cli: 'claude', transport: 'native', cli_session_id: 'c' }] };
+  const rows = WRITERS.claude([[prompt, [{ tool: 'mcp__wheelchair__wheelchair_disposition', input: { proof: ref } }, 'Ready']]]);
+  delete rows[0].origin;
+  Object.assign(rows[0], { entrypoint: 'sdk-cli', turnOrigin: 'sdk', rowSource: 'local',
+    promptSource: 'sdk', uuid: 'input', sessionId: 'c' });
+  const raw = lines(rows);
+  const evidence = sessionName => pub.transcriptEvidence('claude', raw, { ref, thread, sessionName });
+  assert.equal(evidence('lead').seen, false);
+  pub.recordTrailer(thread, prompt, 'chat');
+  assert.equal(evidence('other').seen, false);
+  assert.equal(evidence('lead').public, true);
+  assert.deepEqual(evidence('lead').replies.map(r => r.text), ['Ready']);
+  assert.deepEqual(transcriptItems('claude', raw, thread, 'lead').map(i => i.text), ['Status?', 'Ready']);
+});

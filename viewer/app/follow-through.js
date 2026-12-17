@@ -409,7 +409,7 @@ const transcript = (hub, thread, session) => require('./chat.js').sessionTranscr
 
 // The transcript turn carrying this record's own secret receipt, never a text comparison.
 const evidenceFor = (raw, thread, session, receipt) => require('./follow-through-publication.js')
-  .transcriptEvidence(session.cli, raw, { ref: receipt, thread });
+  .transcriptEvidence(session.cli, raw, { ref: receipt, thread, sessionName: session.name });
 
 // Judge one record against the transcript of the session its input or answer belongs to.
 // `raw` is null when that could not be read.

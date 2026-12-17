@@ -65,7 +65,8 @@ function attachSession(row, name) {
 }
 
 function parsedKeyOf(session, thread) {
-  return session.cli + JSON.stringify([thread.parent, thread.parent_title]);
+  const conversation = session.transport === 'native' ? session.cli_session_id : null;
+  return session.cli + JSON.stringify([thread.parent, thread.parent_title, conversation]);
 }
 
 // An appended input may add visibility without changing any cached turn. Only a change

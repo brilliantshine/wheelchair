@@ -9,8 +9,10 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
+const steering = process.argv[4] === '--steer';
+if (steering) assert.equal(cli, 'claude');
 const aside = process.argv[4] === '--aside';
-if (aside) assert.ok(['pi', 'codex'].includes(cli));
+if (aside) assert.ok(['pi', 'codex', 'claude'].includes(cli));
 const disposition = process.argv[4] === '--disposition';
 const delegation = process.env.WHEELCHAIR_SMOKE_DELEGATE === '1';
 const multi = process.argv[4] === '--multi-restart';
@@ -29,8 +31,8 @@ const target = 'docs/plans/example/' + (reader === 'mapper' ? 'MAP.md' : 'artifa
 const resultTool = reader === 'mapper' ? 'wheelchair_result' : 'wheelchair_mockups';
 const drafting = process.argv[4] === '--draft' || !!reader;
 if (delegation) assert.equal(special, 'project-lead');
-assert.equal(process.argv.length, aside || disposition || multi || special || messaging || documents || drafting ? 5 : 4);
-assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || ((aside || special || disposition || multi || threadPlan) && cli === 'codex')), 'Use --live with agy, kimi, pi or Codex (aside, special, restart, thread plan or disposition)');
+assert.equal(process.argv.length, steering || aside || disposition || multi || special || messaging || documents || drafting ? 5 : 4);
+assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi', 'claude'].includes(cli) || ((aside || special || disposition || multi || threadPlan) && cli === 'codex')), 'Use --live with agy, kimi, pi, claude or Codex (aside, special, restart, thread plan or disposition)');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
 const { api, thread } = require('../../viewer/test/helpers/app');
@@ -281,6 +283,8 @@ async function smoke() {
   let checkpoint;
   connector.native.roleInput = input => delegation && input?.project_lead_helper
     ? '[wc:role] Synthetic researcher. Reply only with this public fixture ID ' + marker + '. No tools.'
+    : steering
+    ? '[wc:role] Synthetic steering test. Reply READY on initialization. Follow the latest user instruction. No tools.'
     : aside
     ? '[wc:role] Synthetic side conversation test. Reply READY only. When given an experiment code, remember it and reply ANCHOR only. No tools.'
     : disposition
@@ -371,7 +375,7 @@ async function smoke() {
     }
     // Pi also loads the role file as a system prompt. Keep both inputs
     // synthetic so the normal lead workflow doesn't conflict with this probe.
-    if (aside || livePeer || disposition || multi || special || (documents && cli === 'pi')) {
+    if (cli === 'claude' || aside || livePeer || disposition || multi || special || (documents && cli === 'pi')) {
       const launch = instance.startNamed.bind(instance);
       instance.startNamed = (input, ...args) => {
         if (livePeer && input.cli === 'codex') input.role_prompt = require('../../connectors').machine('codex').native.roleInput();
@@ -465,6 +469,55 @@ async function smoke() {
       }
       return ended().length && (await chat()).thread.sessions[0].turn_ended;
     });
+    if (steering) {
+      const first = 'List numbers 1 through 300, one on each line. No tools.';
+      const correction = 'Stop counting. Reply only with ' + marker + '. No tools.';
+      const post = (text, client_id) => request(route + '/messages', { text, client_id });
+      assert.equal((await post(first, randomUUID())).status, 202);
+      await until(async () => (await chat()).thread.sessions[0].native_turn?.key);
+      const sentAt = Date.now();
+      const saved = await post(correction, marker);
+      const savedMs = Date.now() - sentAt;
+      assert.equal(saved.status, 202);
+      assert.deepEqual((await post(correction, marker)).body, saved.body);
+      await until(async () => {
+        const state = await chat();
+        return ended().length > 1 && state.thread.sessions[0].turn_ended
+          && state.items.some(i => i.type === 'assistant' && i.text?.trim() === marker);
+      }, 30000);
+      // Claude can echo the UUID on the following turn. Check when the
+      // runner wrote the correction separately from when Claude accepted it.
+      const writes = evidence().filter(e => e.type === 'reserved' && e.op === 'steer');
+      assert.equal(writes.length, 1);
+      const active = ended()[1];
+      assert.equal(writes[0].turn, active.turn);
+      assert.ok(writes[0].seq < active.seq);
+      const accepted = evidence().filter(e => e.op === 'steer' && e.outcome === 'accepted');
+      assert.equal(accepted.length, 1, 'expected one steer, got ' + evidence().filter(e => e.type === 'receipt').map(e => e.op + '/' + e.outcome));
+      assert.equal(accepted[0].submit, writes[0].submit);
+      const settled = ended();
+      assert.ok([2, 3].includes(settled.length));
+      assert.equal(settled.at(-1).turn, accepted[0].turn);
+      assert.equal(settled.at(-1).status, 'completed');
+      assert.ok(accepted[0].seq < settled.at(-1).seq);
+      let state;
+      await until(async () => {
+        state = await chat();
+        return !state.thread.sessions[0].queue.length && state.thread.sessions[0].turn_ended;
+      }, 20000);
+      const items = state.items;
+      for (const text of [first, correction])
+        assert.equal(items.filter(i => i.type === 'human' && i.text === text).length, 1, text === first ? 'first prompt' : 'correction prompt');
+      assert.equal(items.filter(i => i.type === 'assistant' && i.text?.trim() === marker).length, 1, 'final steering reply');
+      await until(async () => {
+        const res = await request(route + '/archive', {});
+        assert.equal(res.status, 200, res.body.detail);
+        return !res.body.pending;
+      });
+      console.log(cli, 'steered once with retry and visible answer', { savedMs, dispatchMs: Date.parse(writes[0].at) - sentAt,
+        acceptedMs: Date.parse(accepted[0].at) - sentAt, sameTurn: active.turn === accepted[0].turn });
+      return;
+    }
     if (aside) {
       const post = text => request(route + '/messages', { client_id: randomUUID(), text, intent: 'next' });
       assert.equal((await post('Your experiment code is ' + marker + '. Reply ANCHOR only.')).status, 202);

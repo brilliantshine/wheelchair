@@ -74,9 +74,12 @@ function inputShow({ midTurn, turnEnded, turnVisibility }) {
 // Pass the thread so its recorded visibility applies. `replies` are the assistant
 // messages between that input and the next one; `followed` says another input came after it, so
 // a later reply cannot be attributed to this one.
-function transcriptEvidence(cli, raw, { ref, thread } = {}) {
+function transcriptEvidence(cli, raw, { ref, thread, sessionName } = {}) {
   const turns = [];
-  if (connectors.manifest(cli)) connectors.hub(cli).parseChat(raw, { follow_publication: thread?.follow_publication, collectTurn: (turn) => turns.push(turn) });
+  if (connectors.manifest(cli)) connectors.hub(cli).parseChat(raw, {
+    sessions: thread?.sessions, follow_publication: thread?.follow_publication,
+    collectTurn: turn => turns.push(turn),
+  }, sessionName);
   const lines = [`ref: ${ref}`, `id: ${ref}`, `proof: ${ref}`];
   const index = turns.findLastIndex((turn) => {
     const { trailer } = splitFollowTrailer(turn.human);
