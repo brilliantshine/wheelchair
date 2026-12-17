@@ -250,6 +250,17 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 ## Review Rounds
 
+### Round 1 — 2026-12-17
+
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: pending start.
+
+**Input:** `81d18d4c1` (Spec as committed there). **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
