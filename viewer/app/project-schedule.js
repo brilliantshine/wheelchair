@@ -126,7 +126,7 @@ function runLines(dest, nowMs) {
       if (run.missed > 0) detail += `, ${run.missed} ${run.missed === 1 ? 'repeat' : 'repeats'} missed`;
       if (run.state === 'settled' && run.outcome === 'cancelled') detail += ', cancelled';
       else if (run.state === 'settled' && run.quiet) detail += ', nothing new';
-      lines.push({ ...base, id: `${run.run_id}:sent`, at: run.sent_at, detail, settled: run.state === 'settled' });
+      lines.push({ ...base, id: `${run.run_id}:sent`, at: run.sent_at, detail, zone, settled: run.state === 'settled' });
     }
     if (run.outcome === 'interrupted') lines.push({ ...base, id: `${run.run_id}:stopped`, at: run.settled_at, detail: 'stopped before it finished', alert: true });
   }
@@ -154,6 +154,7 @@ function markStoppedInPlace(dest, threadId, nowIso) {
 function clearStoppedInPlace(dest, threadId) {
   let changed = false;
   for (const t of stopRows(dest, threadId)) if (t.stopped_at) { t.stopped_at = null; changed = true; }
+  for (const s of Object.values(dest?._project_schedules || {})) if (s.removed_stops?.[threadId]) { delete s.removed_stops[threadId]; changed = true; }
   return changed;
 }
 function cancelAllInPlace(dest, reason, nowIso) {
@@ -228,7 +229,7 @@ async function validate(hub, dest, values, old, checkThreads = true) {
     seen.add(t.thread_id);
     const source = await hub.thread(t.thread_id).catch(() => null);
     if (!source || special(source) || source.archived || source.handed_off || !key || await projectLead.identity(hub, registry, source.machine, source.project) !== key) throw appError(400, 'invalid thread');
-    return { thread_id: t.thread_id, ...delegation.normalizeTarget(t), stopped_at: old?.threads?.find(x => x.thread_id === t.thread_id)?.stopped_at || null };
+    return { thread_id: t.thread_id, ...delegation.normalizeTarget(t), stopped_at: old?.threads?.find(x => x.thread_id === t.thread_id)?.stopped_at || old?.removed_stops?.[t.thread_id] || null };
   }));
 }
 function checkKeys(input, allowed) { if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !allowed.has(k))) throw appError(400, 'unknown input field'); }
@@ -273,7 +274,11 @@ async function change(hub, destId, id, input, { authorize } = {}) {
       const t = values.threads.find(x => x.thread_id === h.thread_id);
       return !t || ['target_finish', 'target_finish_label', 'boundary_note'].some(k => (d[k] ?? null) !== (t[k] ?? null));
     });
-    Object.assign(s, values, { next_at: next, revision: randomUUID(), updated_at: new Date(now).toISOString() });
+    // A stopped thread taken out keeps its Stop here, in case it is put back without Collin's agreement.
+    const removed = { ...s.removed_stops };
+    for (const t of s.threads || []) if (t.stopped_at) removed[t.thread_id] = t.stopped_at;
+    for (const key of [...values.threads.map(t => t.thread_id), ...(input.resume || [])]) delete removed[key];
+    Object.assign(s, values, { removed_stops: removed, next_at: next, revision: randomUUID(), updated_at: new Date(now).toISOString() });
     follow.authorizeFollowWrite(dest); await hub.save(dest); result = { ok: true, schedule: await row(hub, dest, s), handoffs: changedHandoffs };
   }); return result;
 }
