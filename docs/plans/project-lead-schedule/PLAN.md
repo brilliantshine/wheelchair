@@ -302,6 +302,8 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | If a usage limit lands after a run has gone quiet but before its turn ends, "stopped before it finished" shows but the reply after "Continue." stays hidden | Rare path: going quiet is the run's last action, so the limit must land in the moments after it. The run had already said it had no news | verification-3 |
 | The phone mockups show a simpler pop-up header than the built screens: Assistant first in the switch, no "Open thread" link, a one-line subtitle | Not a rare path: the lead decided the existing header from main stays unchanged. The Spec covers only the scheduled-work parts (the Scheduled button, the list, the Change form and the chat run lines), and the mockups bind only those | verification-5 |
 | If a schedule changes elsewhere to exactly the value Collin has typed in the Change form, and then changes again while that form is open, the form takes the newer value and their edit is lost | Rare path: needs two changes elsewhere during one edit, the first matching what they typed. The form shows the new value before they save | verification-6 |
+| If a repeat runs while its Change form is open, and Collin then switches it to Once without changing the date, they get "time must be in the future" instead of the conflict choices | Rare path: needs a run to land during one edit, and that one change. Nothing typed is lost, and a new date saves | verification-7 |
+| The Change form's date and time boxes are the browser's own pickers, so they show a numeric date and small icons where the phone mockup draws plain text | Not a rare path: the lead decided the pickers stay. They work better on a phone, and the mockup's text stood in for those inputs | verification-7 |
 
 ## Check Once Built
 
@@ -562,6 +564,7 @@ Filled by Stage 3. One row per worker brief.
 | R4 | Remediation 4: saving over an edit conflict keeps changes made elsewhere, and the form names the zone once (S8) | pages/project-schedule.js, project-schedule.css, app-project-schedule.spec.js, the guide's conflict sentence | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | `npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js` | done |
 | R5 | Remediation 5: skip the startup schedule check when nothing is scheduled (S2) | app/hub.js, app-project-schedule-delivery.test.js, the guide's hub.js line references | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | `npm --prefix viewer test -- test/app-project-schedule-delivery.test.js` and the graph test in `browser.spec.js` | done |
 | R6 | Remediation 6: after an edit conflict, the form shows the current threads and handoffs (S8) | pages/project-schedule.js, app-project-schedule.spec.js | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | `npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js` | done |
+| R7 | Remediation 7: the list is current after leaving the form, and saving a schedule uses the shared thread check (S4, S8) | pages/project-schedule.js, app/project-lead-actions.js, their tests, viewer/AGENTS.md, the guide's line reference | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 7 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -658,3 +661,6 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Choice: R6, pages/project-schedule.js: the form's "Cancel schedule" prompt also starts from the newest record.
 - 2026-12-17 — R6 accepted (self-made, no worker diff): 294 browser tests pass across the schedule, project lead and pop-up files. On the old code the new test fails.
 - 2026-12-17 — Sixth full run, on e43922bc3: passed under the full-run rule. All browser tests passed. Its three failures are also on main.
+- 2026-12-17 — Verification attempt 7 (gpt-6.2-sol, on ff23a7c58): FAIL, four gaps. It agreed with the full-run evidence, R6 and both disputed judgments. Two are fixed in R7, one is a rare path, and one went to the lead. REMEDIATION-7.md has the reasons.
+- 2026-12-17 — The lead decided to keep the browser's own date and time pickers in the Change form. The mockup's text stood in for those inputs. Recorded in Accepted Risks.
+- 2026-12-17 — R7 accepted (self-made, no worker diff): 281 server tests and 296 browser tests pass. On the old code both new tests fail.
