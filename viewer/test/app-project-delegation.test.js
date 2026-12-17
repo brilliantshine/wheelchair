@@ -2129,6 +2129,24 @@ test('R8 2. agreeing to drive a stopped thread again checks that thread, even wh
   assert.equal((await saved()).threads[0].stopped_at, null);
 });
 
+test('R9 1. a Stop during a run holds after the thread leaves the schedule, until Collin agrees again', async t => {
+  const { hub, pl, src, call } = await scheduleRunFixture(t, { active: true });
+  const schedule = require('../app/project-schedule.js');
+  await hub.updateThread(pl, d => { Object.assign(d._project_schedules.sched, { revision: 'rev', title: 'T', instruction: 'I', days: [1], date: '2026-12-15', time: '13:00', zone: 'UTC', next_at: '2026-12-21T13:00:00Z' }); projectFollow.authorizeFollowWrite(d); });
+  const stopped = e => e.status === 409 && /Collin stopped this handoff/.test(e.message);
+  const terms = [{ thread_id: src.id, target_finish: 'pr_built' }];
+  const change = async input => schedule.change(hub, pl, 'sched', { revision: (await hub.thread(pl))._project_schedules.sched.revision, ...input });
+  await projectDelegation.stopFromUi(hub, pl, src.id);
+  for (const threads of [[], terms]) {
+    await change({ threads });
+    for (const [action, extras] of [['delegate', {}], ['open-stub', {}], ['message', { text: 'x' }]]) await assert.rejects(call(action, { thread: src.id, ...extras }), stopped, `${action} with ${threads.length} named`);
+  }
+  assert.equal((await hub.thread(pl))._project_delegations[src.id].status, 'stopped');
+  await change({ resume: [src.id] });
+  const result = await call('delegate', { thread: src.id });
+  assert.equal(result.ok, true); assert.equal((await hub.thread(pl))._project_delegations[src.id].status, 'active');
+});
+
 test('16. Board placement after a run matches an ended follow update and no run', async t => {
   const { hub, pl, src, other } = await scheduleRunFixture(t);
   const boards = require('../app/boards.js');
