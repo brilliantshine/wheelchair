@@ -136,6 +136,11 @@ async function tick(hub) {
   const delivery = require('./project-follow-delivery.js');
   for (const thread of await require('./thread-work.js').snapshotsFor(hub, 'project_schedule')) {
     if (hasDueWork(thread, hub.now()) || unsettledRun(thread)) delivery.schedule(hub, thread.id);
+    // Ended schedules go after 30 days even when nothing else in the project writes this record.
+    if (Object.values(thread._project_schedules || {}).some(s => expired(s, hub.now()))) await hub.withThread(thread.id, async () => {
+      const dest = await hub.thread(thread.id);
+      if (pruneInPlace(dest, hub.now())) { follow.authorizeFollowWrite(dest); await hub.save(dest); }
+    }).catch(error => console.error('project-schedule:', error.message));
   }
   await delivery.whenIdle(hub);
 }
@@ -154,12 +159,13 @@ function cancelAllInPlace(dest, reason, nowIso) {
   for (const s of Object.values(dest?._project_schedules || {})) if (s.status === 'active') { s.status = 'cancelled'; s.end_reason = reason; s.next_at = null; s.updated_at = nowIso; s.revision = randomUUID(); changed = true; }
   return changed;
 }
+const expired = (s, nowMs) => s.status !== 'active' && Date.parse(s.updated_at) < nowMs - 30 * DAY;
 function pruneInPlace(dest, nowMs) {
   let changed = false;
   const runs = dest._project_schedule_runs || {};
   const settled = Object.values(runs).filter(r => r.state === 'settled').sort((a, b) => String(b.settled_at || '').localeCompare(String(a.settled_at || '')));
   for (const r of settled.slice(100)) { delete runs[r.run_id]; changed = true; }
-  for (const [id, s] of Object.entries(dest._project_schedules || {})) if (s.status !== 'active' && Date.parse(s.updated_at) < nowMs - 30 * DAY) { delete dest._project_schedules[id]; changed = true; }
+  for (const [id, s] of Object.entries(dest._project_schedules || {})) if (expired(s, nowMs)) { delete dest._project_schedules[id]; changed = true; }
   return changed;
 }
 async function handoffs(hub, dest, id) {
