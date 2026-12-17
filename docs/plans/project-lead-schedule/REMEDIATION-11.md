@@ -18,4 +18,22 @@ Checked commit: 8340609658b238de0515d0a4bb064dbb36379c64. Verifier: wc-f26576802
 | Reselecting a custom repeat saves "Every day" | Must fix. The form shows one thing and saves another |
 | Two names for the same time zone are treated as different | Fix. The outcome is small: an unneeded zone name |
 
-Nothing is fixed yet. All three wait for the lead's answer on the first.
+The lead brought the first gap to Collin, who chose A, Track Stop per thread across schedules (card d538a9ea-6106-4152-9be2-297ccd2c33ef). It is D22, and S1, S4 and S5 now say so.
+
+## Task
+
+### R11: one Stop per thread, the custom repeat kept, and zone names compared by zone
+
+1. Collin's Stop lives in `_project_stopped_threads` on the project lead, a map from thread to the time he stopped it. Stop, chat `stop-delegation` and `unfollow` add to it. `delegate` in chat and `resume` on any schedule remove it. The run's scope, the run message and the schedule list read only this map. Schedule rows and runs no longer hold `stopped_at`, and R10's `removed_stops` is gone. The map is private, like the other project-lead fields.
+2. The Change form keeps the days of a custom repeat, so choosing another repeat and then the custom one again saves those days.
+3. The page compares time zones by the id the browser resolves them to, so `US/Pacific` and `America/Los_Angeles` count as one.
+
+Tests, each seen to fail on the old code:
+
+1. `R11 1. a Stop is kept once per thread, so any schedule naming it, now or later, waits until Collin agrees again`, in `viewer/test/app-project-delegation.test.js`. It follows the verifier's order of steps through the real Stop route, and covers a schedule made after the Stop.
+2. `R11 2. choosing another repeat and then the custom days again saves those days`, in `viewer/test/app-project-schedule.spec.js`
+3. `R11 3. a zone named US/Pacific counts as the device and hub zone America/Los_Angeles`, in the same file
+
+Earlier tests that read `stopped_at` from a schedule row now read the map: test 10, R8 2 and the run message test.
+
+Task id: R11.
