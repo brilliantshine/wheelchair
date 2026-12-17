@@ -657,3 +657,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Verification attempt 6 (gpt-6.2-sol, on 71cc5b2c1): FAIL, three gaps, all in the Change form after an edit conflict. It agreed with the full-run evidence and R5. One is fixed in R6, one is a rare path now in Accepted Risks, and one is not a gap: the conflict box names the zone because it quotes the changed record. REMEDIATION-6.md has the reasons.
 - 2026-12-17 — Choice: R6, pages/project-schedule.js: the form's "Cancel schedule" prompt also starts from the newest record.
 - 2026-12-17 — R6 accepted (self-made, no worker diff): 294 browser tests pass across the schedule, project lead and pop-up files. On the old code the new test fails.
+- 2026-12-17 — Sixth full run, on e43922bc3: passed under the full-run rule. All browser tests passed. Its three failures are also on main.
