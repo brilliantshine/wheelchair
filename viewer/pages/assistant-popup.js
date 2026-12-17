@@ -1488,7 +1488,7 @@
   close.addEventListener('click', shut);
   shade.addEventListener('click', shut);
   function onKeydown(ev) {
-    if (ev.key !== 'Escape' || !isOpen) return;
+    if (ev.key !== 'Escape' || !isOpen || ev.defaultPrevented) return;
     if (cur && cur.followsOpen) { ev.preventDefault(); closeFollows(cur, true); return; }
     shut();
   }

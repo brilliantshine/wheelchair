@@ -779,6 +779,21 @@ test('popup mic keeps dictated words in its own composer with review on', async 
   expect(await countRequests(page, '/messages')).toBe(0);
 });
 
+test('Esc while listening in the popup discards the words and keeps the popup open', async ({ page }) => {
+  await openAssistantPopup(page);
+  const input = page.getByRole('textbox', { name: 'Message the assistant' });
+  await page.locator('.wc-asst-panel .voice-mic').click();
+  await emitPartial(page, 'discard me');
+  await expect(input).toHaveValue('discard me');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(page.locator('.wc-asst-panel')).toBeVisible();
+  await expect(page.locator('.wc-asst-panel .voice-listening')).toBeHidden();
+  expect(await countRequests(page, '/messages')).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.wc-asst-panel')).toBeHidden();
+});
+
 test('popup dictation with review off sends one assistant message', async ({ page }) => {
   await openAssistantPopup(page);
   await setStorage(page, 'voice-review', '0');
