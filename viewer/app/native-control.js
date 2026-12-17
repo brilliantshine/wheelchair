@@ -63,15 +63,32 @@ function reviewable(session) {
     && session.active_completion_hold.pane_generation === session.pane_generation;
 }
 
+// Initialization owns its own turn. The delivery fence must hold messages,
+// but waiting for it to open before reading the handoff is a deadlock.
+function initializing(thread, lead) {
+  const gate = lead.init_gate, hold = lead.active_completion_hold;
+  const op = thread._gated_restart;
+  return thread.active_lead === lead.name && gate?.state === 'pending' && !gate.stop_decision
+    && Date.parse(gate.deadline_at) > Date.now() && gate.dispatched_at
+    && (gate.activated_at || (thread._succession?.state === 'promoted'
+      && thread._succession.candidate === lead.name && thread._succession.activated_at))
+    && gate.turn_id === hold.turn_id && gate.submit_id && gate.submit_id === hold.submit_id
+    && !hold.ended_awaiting_completion && !lead.retain_queue && !Number.isInteger(lead.awaiting_turn_end_seq)
+    && !require('./live-restart').isPending(thread) && !require('./succession').pending(thread)
+    && (!require('./succession').gatedPending(thread)
+      || (op.name === lead.name && op.phase === 'initializing' && !op.cancel_for))
+    && !require('./lead-input').hasUnresolvedOtherLead(thread, lead.name);
+}
+
 function reviewTarget(hub, thread, helper) {
   const lead = currentLiveLead(thread);
   const session = helper ? thread.sessions.find(s => s.name === helper && s.role !== 'lead') : lead;
   require('./handoff').refuseFrozen(hub, thread);
-  if (!lead || !reviewable(session) || thread.archived || thread._archive_input_hold
-      || require('./live-restart').isSendNowBlocked(thread, lead)) {
+  if (!lead || !reviewable(session) || thread.archived || thread._archive_input_hold)
     throw appError(409, 'No active native turn to review');
-  }
-  return { machine: thread.machine, name: session.name, account: session.account, turn: session.active_completion_hold.turn_id,
+  const blocked = require('./live-restart').isSendNowBlocked(thread, lead);
+  if (blocked && (helper || !initializing(thread, lead))) throw appError(409, 'No active native turn to review');
+  return { initialization: blocked ? lead.init_gate.submit_id : null, machine: thread.machine, name: session.name, account: session.account, turn: session.active_completion_hold.turn_id,
     session_instance: session.session_instance, pane_generation: session.pane_generation };
 }
 
@@ -106,6 +123,9 @@ async function review(hub, id, input = null) {
     throw appError(409, 'The native turn changed');
   }
   const request = state.review;
+  if (target.initialization && request && (request.kind !== 'tool'
+      || !/^Wheelchair tool wheelchair_(read|ack)_context\(\)$/.test(request.command)))
+    throw appError(409, 'Only handoff access can be reviewed during initialization');
   const key = request && createHash('sha256').update(JSON.stringify([target, request])).digest('hex');
   if (!input) {
     return { work: state.work, commands: state.commands, latest: state.latest, review: request
@@ -117,7 +137,7 @@ async function review(hub, id, input = null) {
     const current = reviewTarget(hub, await hub.thread(id), helper);
     if (Object.keys(target).some(k => current[k] !== target[k])) throw appError(409, 'The native turn changed');
   });
-  const { machine, name, ...scope } = target;
+  const { machine, name, initialization, ...scope } = target;
   return hub.call(machine, path + '/answer', 'POST', { ...scope, permission: request.permission, decision: input.decision }, 3000);
 }
 

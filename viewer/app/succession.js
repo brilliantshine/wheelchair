@@ -17,6 +17,15 @@ const { selectionKeyForPool } = connectors.antigravitySelection;
 
 const PREPARATION_MS = 60_000;
 const INITIALIZATION_MS = 120_000;
+// ACP handoffs use sequential 32 KiB pages and can need a separate
+// one-time decision for each. Keep the normal two-minute deadline,
+// and allow bounded extra time for large native handoffs.
+function initializationDeadline(now, lead, text) {
+  const pages = lead.transport === 'native' && ['agy', 'kimi'].includes(lead.cli)
+    ? Math.ceil(text.length / 32768) : 0;
+  const extra = Math.min(13 * 60000, Math.max(0, pages - 1) * 30000);
+  return new Date(now + INITIALIZATION_MS + extra).toISOString();
+}
 const CALL_MS = 5_000;
 // Between launches of a restart whose model the machine refused: the hub's catalog and the
 // machine disagree until a fresh catalog settles it, so at most one attempt per interval.
@@ -511,6 +520,7 @@ async function promote(hub, threadId, attemptId) {
         thread._succession_history = [...(thread._succession_history || []), { ...op }].slice(-20);
         context.predecessor.account = edge.from_account.name;
         initialization.text = '[wc:init]\n[wc:context succession]\n' + JSON.stringify(context);
+        successor.init_gate.deadline_at = initializationDeadline(now, successor, initialization.text);
         successor.brief = initialization.text;
       },
     });
@@ -1279,9 +1289,9 @@ async function gatedReady(hub, thread, op, lead, info) {
       }
       leadInput.adoptNativeLaunch(lead, info);
       const gate = lead.init_gate;
-      gate.deadline_at = new Date(now + INITIALIZATION_MS).toISOString();
       const entry = { id: gate.submit_id, source: 'initialize', at: new Date(now).toISOString(),
         text: '[wc:init]\n[wc:context restart]\n' + JSON.stringify(context) };
+      gate.deadline_at = initializationDeadline(now, lead, entry.text);
       lead.brief = entry.text;
       lead.queue.unshift(entry);
       thread.queues[lead.name] = lead.queue;

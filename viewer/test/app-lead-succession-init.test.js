@@ -654,3 +654,46 @@ test('project removal fences initialization after preparation and before submiss
   assert.equal(f.submits.length, 0);
   assert.equal(active(await f.saved()).queue.some(entry => entry.source === 'initialize'), true);
 });
+
+test('native startup permits only handoff review for its exact turn while follow-ups stay held', async () => {
+  const control = require('../app/native-control');
+  const gate = { state: 'pending', activated_at: past, dispatched_at: past, turn_id: 't', submit_id: 's',
+    deadline_at: new Date(Date.now() + 120000).toISOString() };
+  const lead = { name: successor, role: 'lead', live: true, transport: 'native', turn_ended: false,
+    native_runtime: { version: 1, capabilities: ['answer'] }, account: 'a', session_instance: 'i', pane_generation: 1,
+    init_gate: gate, active_completion_hold: { session_instance: 'i', pane_generation: 1, turn_id: 't', submit_id: 's' } };
+  const thread = { id: threadId, active_lead: successor, sessions: [lead],
+    _gated_restart: { name: successor, phase: 'initializing' } };
+  const request = { kind: 'tool', command: 'Wheelchair tool wheelchair_read_context()', permission: 'p' };
+  const answers = [];
+  const hub = { thread: async () => thread, withThread: async (_, run) => run(),
+    call: async (_, route, method, body) => {
+      if (route.endsWith('/review')) return { turn: 't', session_instance: 'i', pane_generation: 1, account: 'a', review: request };
+      assert.ok(route.endsWith('/answer'));
+      answers.push(body);
+      return { outcome: 'accepted' };
+    } };
+  const review = input => control.review(hub, threadId, input);
+  const { key } = (await review()).review;
+  const allow = { key, decision: 'allow' };
+  for (const fields of [{ state: 'recovering' }, { stop_decision: true }, { turn_id: 'stale' },
+    { submit_id: 'other' }, { deadline_at: past }]) {
+    const before = { ...gate };
+    Object.assign(gate, fields);
+    await assert.rejects(review(allow), { status: 409 });
+    delete gate.stop_decision;
+    Object.assign(gate, before);
+  }
+  request.kind = 'command';
+  await assert.rejects(review(), { status: 409 });
+  request.kind = 'tool';
+  request.command = 'Wheelchair tool wheelchair_message()';
+  await assert.rejects(review(), { status: 409 });
+  request.command = 'Wheelchair tool wheelchair_ack_context()';
+  await assert.rejects(review(allow), { status: 409 });
+  await review({ key: (await review()).review.key, decision: 'allow' });
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].turn, 't');
+  assert.equal(gate.state, 'pending');
+  assert.equal(require('../app/live-restart').isSendNowBlocked(thread, lead), true);
+});
