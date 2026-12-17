@@ -566,6 +566,7 @@ Filled by Stage 3. One row per worker brief.
 | R6 | Remediation 6: after an edit conflict, the form shows the current threads and handoffs (S8) | pages/project-schedule.js, app-project-schedule.spec.js | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | `npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js` | done |
 | R7 | Remediation 7: the list is current after leaving the form, and saving a schedule uses the shared thread check (S4, S8) | pages/project-schedule.js, app/project-lead-actions.js, their tests, viewer/AGENTS.md, the guide's line reference | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 7 | done |
 | R8 | Remediation 8: ended schedules go after 30 days by themselves, and `resume` uses the shared thread check (S1, S4) | app/project-schedule.js, app/thread-work.js, app/project-lead-actions.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 8 | done |
+| R9 | Remediation 9: a Stop holds for the whole run, run lines keep their time zone, and change refuses what create refuses (S4, S6, S7) | app/project-schedule.js, app/project-follow-delivery.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 9 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -670,3 +671,6 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Choice: R8, thread-work.js: a project lead stays in the timer's bucket while it has any ended schedule, so the check runs for up to 30 days after the last one ends.
 - 2026-12-17 — R8 accepted (self-made, no worker diff): 460 server tests and 60 browser tests pass. On the old code both new tests fail.
 - 2026-12-17 — Eighth full run, on 0b2c7a8c6: passed under the full-run rule. All browser tests passed. Its five failures are also on main.
+- 2026-12-17 — Verification attempt 9 (gpt-6.2-sol, on 2cf2b43e4): FAIL, three gaps. It agreed with the full-run evidence, R8 and the mockups. All three are fixed in R9. REMEDIATION-9.md has the reasons.
+- 2026-12-17 — Choice: R9, project-schedule.js: a Stop during a run is marked on the run too, and the run record saves its schedule's zone. The Spec names neither.
+- 2026-12-17 — R9 accepted (self-made, no worker diff): 607 server tests and 60 browser tests pass. On the old code all three new tests fail.
