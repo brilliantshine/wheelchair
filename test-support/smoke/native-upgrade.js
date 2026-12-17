@@ -58,6 +58,10 @@ async function run() {
   });
   await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
   try {
+    const codex = path.join(folder, 'bin/codex');
+    fs.writeFileSync(codex, '#!' + process.execPath + '\n' +
+      "if (process.argv.includes('--version')) { console.log('codex-cli 0.178.0'); process.exit(0); }\n" +
+      "process.env.ROLE = 'lead';\n" + fs.readFileSync(require.resolve('./native-scripted-peer'), 'utf8'));
     const policy = { protocol: 1, projects: [folder], additional_clis: ['claude', 'pi', 'agy', 'kimi'], children: true };
     fs.mkdirSync(path.join(stateDir, 'threads'), { recursive: true });
     const config = path.join(stateDir, 'machine.json');
@@ -100,6 +104,23 @@ async function run() {
         assert.equal(seen.filter(id => id === previous.payload.delivery_id).length, 1);
         assert.equal(fs.existsSync(previous.file), false);
         if (i === 1) {
+          const client = new MachineClient({ machine: async () => ({
+            address: '127.0.0.1', port, secret_file: secretFile, required_native_protocol: 1,
+          }) });
+          const name = 'wc-upgrade-lead';
+          const launch = { name, role: 'lead', cli: 'codex', thread_id: 'upgrade', token: 'upgrade-token',
+            project_dir: folder, model: 'fixture' };
+          try {
+            const lead = await client.call('local', '/v1/sessions', 'POST', launch, 15000);
+            assert.equal(lead.transport, 'native');
+            assert.equal((await scan()).running, 1);
+            assert.deepEqual([pane(worker), pane(login)], before);
+            assert.deepEqual(execFileSync('tmux', ['list-sessions', '-F', '#{session_name}'],
+              { encoding: 'utf8' }).trim().split('\n').sort(), [worker, login].sort());
+          } finally {
+            if (service.sessions[name]) await client.call('local', '/v1/sessions/' + name, 'DELETE', {}, 15000);
+          }
+          assert.equal((await scan()).running, 0);
           execFileSync('tmux', ['kill-session', '-t', '=' + worker]);
           assert.equal((await scan()).legacy, 0);
           assert.equal((await fleetInventory(stateDir)).inventoryBlocked, false);

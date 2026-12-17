@@ -25,6 +25,11 @@ for version in v0.4.0 v0.5.0; do
     trap 'tmux kill-server 2>/dev/null || true' EXIT
     tmux new-session -d -s wc-upgrade-worker-1 -c "$folder" 'exec cat'
     tmux new-session -d -s wc-login-synthetic -c "$folder" 'exec cat'
+    git -C "$folder" init -q -b main
+    git -C "$folder" -c user.name=fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m fixture
+    git -C "$folder" remote add origin "$folder"
+    git -C "$folder" fetch -q origin
+    git -C "$folder" remote set-head origin main
     node test-support/smoke/native-upgrade.js "$folder"
   )
 done

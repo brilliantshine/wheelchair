@@ -757,6 +757,19 @@ run_case machine_state_idempotent
 assert 'a rerun leaves the machine secret unchanged' bash -c '[[ $1 == "$2" ]]' _ "$first_secret" "$(hash_file "$(machine_secret_path machine_state_idempotent)")"
 assert 'a rerun writes byte-identical machine state files' bash -c '[[ $1 == "$2" ]]' _ "$first_machine_state" "$(tree_state "$(machine_state_path machine_state_idempotent)")"
 
+python3 - "$(machine_config_path machine_state_idempotent)" "$(machines_path machine_state_idempotent)" <<'PY'
+import json, pathlib, sys
+config, registry = map(pathlib.Path, sys.argv[1:])
+machine, fleet = json.loads(config.read_text()), json.loads(registry.read_text())
+machine['native_runtime'] = {'protocol': 1, 'projects': [str(config.parent)], 'additional_clis': ['claude']}
+fleet[0]['required_native_protocol'] = 1
+config.write_text(json.dumps(machine))
+registry.write_text(json.dumps(fleet))
+PY
+enrolled_state=$(tree_state "$(machine_state_path machine_state_idempotent)")
+run_case machine_state_idempotent
+assert 'reinstall preserves native enrollment and hub protocol pin' bash -c '[[ $1 == "$2" ]]' _ "$enrolled_state" "$(tree_state "$(machine_state_path machine_state_idempotent)")"
+
 assert 'real CLAUDE.md is byte-identical after suite' bash -c '[[ $1 == "$2" ]]' _ "$real_claude_before" "$(file_state "$HOME/.claude/CLAUDE.md")"
 assert 'real AGENTS.md is byte-identical after suite' bash -c '[[ $1 == "$2" ]]' _ "$real_codex_before" "$(file_state "$HOME/.codex/AGENTS.md")"
 assert 'real Claude settings are byte-identical after suite' bash -c '[[ $1 == "$2" ]]' _ "$real_seen_settings_before" "$(file_state "$HOME/.claude/settings.json")"
