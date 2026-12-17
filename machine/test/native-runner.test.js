@@ -532,6 +532,21 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
     assert.deepEqual(result.session, { name: 'builder', ...wait });
     assert.match(result.delivery, /End your turn/);
   }
+  await run('turn', 'peers', 'wheelchair_leads', {});
+  assert.deepEqual(calls.at(-1).body, { action: 'leads', all_projects: false });
+  await run('turn', 'peers', 'wheelchair_leads', { all_projects: true });
+  assert.deepEqual(calls.at(-1).body, { action: 'leads', all_projects: true });
+  const reach = args => run('turn', 'reach', 'wheelchair_reach', args);
+  const link = { thread: 'aaaaaaaaaaaa', why: 'private context' };
+  await assert.rejects(reach({ ...link, why: 'one\ntwo' }), /invalid reach/);
+  await assert.rejects(reach({ ...link, allow: true }), /invalid tool arguments/);
+  const initial = calls.length;
+  assert.equal(await reach(link), await reach(link));
+  assert.equal(calls.length, initial + 1);
+  assert.equal(calls.at(-1).body.kind, 'reach');
+  assert.equal(calls.at(-1).body.thread, link.thread);
+  for (const role of ['assistant', 'project-lead', 'worker', 'sub-lead', 'build-lead', 'read', 'messaging', 'planning'])
+    assert.ok(!require('../lib/native/tools').available(role).some(t => ['wheelchair_leads', 'wheelchair_reach'].includes(t.name)));
   const ask = args => run('turn', 'ask', 'wheelchair_question', args);
   const question = { fits: 'fixture', question: 'Pick one', why: 'private', leaning: 'a',
     options: ['a', 'b'].map(id => ({ id, label: id, consequence: id })) };

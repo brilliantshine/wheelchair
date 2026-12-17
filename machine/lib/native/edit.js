@@ -39,7 +39,8 @@ async function edit(service, worker, input, run, identity) {
     requireEdit(options.nativePilotBuilds === true && options.nativePilotWorkerWrites === true
       && options.nativePilotChildren === true && !options.nativeReadOnlyTools
       && require('./check').enabled(options.nativePilotSandbox)
-      && options.nativePilotProviders?.includes(worker.cli) && options.nativePilotProject === worker.native_edit_project
+      && options.nativePilotProviders?.includes(worker.cli) && require('./selection').enrolled(options, worker.native_edit_project)
+      && (!worker.native_project || worker.native_project === worker.native_edit_project)
       && worker.native_edit_base && worker.role === 'worker' && worker.codex_mode === 'sandboxed'
       && worker.created_worktree && !worker.worktree_removed
       && worker.comparison_build?.mode === 'comparison' && worker.comparison_report?.acceptance_id

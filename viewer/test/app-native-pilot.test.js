@@ -74,7 +74,16 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     } });
     return;
   }
-  if (!method && ['publish', 'build', 'peer', 'ask-user', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
+  if (!method && id === 'leads') {
+    const recipient = JSON.parse(fs.readFileSync(log + '-question', 'utf8')).to;
+    const target = JSON.parse(result.contentItems[0].text).leads.find(row => row.lead === recipient);
+    if (!target || target.linked || target.idea || target.branch) throw Error('invalid unlinked lead');
+    return send({ id: 'reach', method: 'item/tool/call', params: {
+      threadId, turnId: 'turn-' + n, callId: 'ask-reach', tool: 'wheelchair_reach',
+      arguments: { thread: target.thread, why: 'Coordinate fixture review' },
+    } });
+  }
+  if (!method && ['reach', 'publish', 'build', 'peer', 'ask-user', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'mapper-result', 'designer-result', 'worker-result', 'builder-result', 'worker-start'].includes(id)) {
     fs.writeFileSync(log + '-' + id, result?.success ? result.contentItems[0].text : 'error');
     send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } });
     return;
@@ -225,8 +234,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         turn.status = 'completed';
         notify('turn/completed');
       }
-      if (n === 1) {
+      if (n === 1 || text.includes('] picked: allow')) {
         if (require('node:fs').existsSync(log + '-question')) {
+          if (n === 1 && ${children}) return send({ id: 'leads', method: 'item/tool/call', params: {
+            threadId, turnId: turn.id, callId: 'other-leads', tool: 'wheelchair_leads', arguments: { all_projects: true },
+          } });
           return send({ id: 'peer', method: 'item/tool/call', params: {
             threadId, turnId: turn.id, callId: 'send-peer', tool: 'wheelchair_message',
             arguments: JSON.parse(fs.readFileSync(log + '-question', 'utf8')),
@@ -299,9 +311,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     await assert.rejects(read('docs/plans/other/IDEA.md'), /outside assignment/);
   }
   await shutdown(current);
+  const otherProject = path.join(ctx.root, 'second project', 'checkout');
+  if (children) require('node:child_process').execFileSync('git', ['clone', '--quiet', path.join(ctx.root, 'origin.git'), otherProject]);
   const replacementMachine = new (require('../../machine/service').MachineService)({
     stateDir: ctx.machineState, host: '127.0.0.1', port: ctx.machine.port,
-    hubUrl: ctx.server.url, nativePilotProject: ctx.project, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10,
+    hubUrl: ctx.server.url, nativePilotProject: children ? [otherProject, ctx.project] : ctx.project, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10,
   });
   await replacementMachine.listen();
   current = replacementMachine;
@@ -534,8 +548,21 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     assert.equal((await calls()).filter(row => row[1] === text).length, 1);
   }
   await fs.writeFile(path.join(ctx.root, 'native-calls-question'), JSON.stringify({ to: lead.name, text: 'Can you check?', asks: true }));
-  const peer = await thread(ctx, { project: ctx.project, cli: 'codex', message: 'different thread' });
+  const peerProject = children ? otherProject : ctx.project;
+  const peer = await thread(ctx, { project: peerProject, cli: 'codex', message: 'different thread' });
   assert.ok(peer.id, JSON.stringify(peer));
+  assert.equal(current.sessions[peer.sessions[0].name].native_project, peerProject);
+  assert.equal(current.sessions[lead.name].native_project, ctx.project);
+  if (children) {
+    const reach = await until(async () => {
+      const { thread } = (await api(ctx, '/threads/' + peer.id + '/chat')).body;
+      return thread.cards.find(card => card.kind === 'reach' && card.thread === made.id);
+    }, 'cross-project consent request');
+    assert.equal((await calls()).some(row => row[1].includes('Can you check?')), false);
+    const pressed = await api(ctx, '/threads/' + peer.id + '/cards/' + reach.id + '/press',
+      { method: 'POST', body: { action: 'picked', value: 'allow' } });
+    assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
+  }
   const accepted = await until(() => fs.readFile(path.join(ctx.root, 'native-calls-peer'), 'utf8').catch(() => ''), 'message card receipt');
   assert.ok(JSON.parse(accepted).id);
   const peerMessage = await until(async () => (await calls()).find(call => call[1].includes('Can you check?')), 'cross-thread delivery');

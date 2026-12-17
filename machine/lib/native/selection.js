@@ -4,6 +4,32 @@ const { roles: reporters } = require('./report');
 const path = require('node:path');
 const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
 
+// Each launch belongs to one exact project. A list of separate projects
+// never grants permission to combine them into a multi-repository workspace.
+function enrolled(options, project) {
+  const scope = options?.nativePilotProject;
+  return typeof project === 'string' && !!project && (Array.isArray(scope) ? scope.includes(project) : scope === project);
+}
+
+function sessionProject(service, parent) {
+  if (parent.native_project) return parent.native_project;
+  // Earlier leads persisted their scope on the owner. Never guess which
+  // project an older unbound helper belongs to from a list.
+  const owner = service.nativeOwners?.owners.get(parent.name);
+  if (owner?.restartProject && service.nativeOwners.matches(owner, parent)) return owner.restartProject;
+  const scope = service.options?.nativePilotProject;
+  return typeof scope === 'string' ? scope : null;
+}
+
+function changedProject(service, input) {
+  const parent = service.sessions?.[input.started_by];
+  if (parent?.transport === 'native' && parent.thread_id === input.thread_id
+      && sessionProject(service, parent) !== input.project_dir) return true;
+  return input.restart_attempt && Object.values(service.sessions || {}).some(s =>
+    s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native'
+    && sessionProject(service, s) !== input.project_dir);
+}
+
 // A multi-repository restart reuses the exact lead workspace. Bind the
 // ordered group and branch at launch, independently of later hub settings.
 function workspace(input) {
@@ -50,10 +76,11 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
   const options = service.options || {};
   const { role, cli } = input;
   if (!adapter.native || (recovery && (!guarded || role !== 'verifier'))) return null;
-  const project = options.nativePilotProject && input.project_dir === options.nativePilotProject;
+  const project = enrolled(options, input.project_dir);
   const parent = service.sessions[input.started_by];
   const child = options.nativePilotChildren === true && children.includes(role) && parent?.transport === 'native'
     && parent.thread_id === input.thread_id;
+  if (changedProject(service, input)) return null;
   const direct = adapter.native.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
   const isolated = guarded && selected && canCheck(options, input);
@@ -150,7 +177,7 @@ function required(service, input) {
     s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native'
     && s.native_runtime?.required === true)) return true;
   if (options.nativeRequired !== true || !options.nativePilotProject) return false;
-  return input.project_dir === options.nativePilotProject
+  return enrolled(options, input.project_dir)
     || (input.assistant === true && options.nativePilotSpecial === true)
     || (parent?.transport === 'native' && parent.thread_id === input.thread_id);
 }
@@ -159,6 +186,7 @@ function required(service, input) {
 // branch or a detached checkout. This is only an early refusal. Selection
 // still validates the actual checkout and parent immediately before launch.
 function preflight(service, input, adapter) {
+  if (changedProject(service, input)) throw Object.assign(Error('native project changed'), { status: 409 });
   const protocol = input.required_native_protocol;
   if (protocol === undefined && !required(service, input)) return;
   const options = service.options || {};
@@ -176,17 +204,18 @@ function preflight(service, input, adapter) {
 }
 
 function discovery(service) {
-  const project = service.options?.nativePilotProject;
-  if (!project) return {};
+  if (!service.options?.nativePilotProject) return {};
   if (service.options.nativeReadOnlyTools) return { native_runtime_protocol: 1 };
   const restartable = [];
   for (const owner of service.nativeOwners.owners.values()) {
+    const project = owner.restartProject;
+    if (!enrolled(service.options, project)) continue;
     const session = service.sessions[owner.launch.name];
-    if (session?.native_initial_pending || !service.nativeOwners.matches(owner, session) || owner.restartProject !== project
+    if (session?.native_initial_pending || !service.nativeOwners.matches(owner, session) || (session.native_project && session.native_project !== project)
         || owner.stopped || session.status !== 'ready') continue;
     if ((session.multi_repo || owner.restartWorkspace)
         && (!owner.restartWorkspace || owner.restartWorkspace !== workspace(session))) continue;
-    const profile = select(service, { project_dir: project, role: session.role, cli: session.cli,
+    const profile = select(service, { project_dir: project, thread_id: session.thread_id, role: session.role, cli: session.cli,
       multi_repo: session.multi_repo, worktree: session.worktree, branch: session.branch, required_native_protocol: 1 },
       require('../../../connectors').machine(session.cli), session, { restartAttempt: true });
     if (profile !== 'lead') continue;
@@ -215,6 +244,16 @@ function startup(options) {
         options[key] = members.map(m => ({ alias: m.alias, path: path.resolve(m.path) }));
         continue;
       }
+    }
+    if (key === 'nativePilotProject' && typeof value === 'string' && value.startsWith('[')) {
+      let projects;
+      try { projects = JSON.parse(value); } catch { /* invalid option below */ }
+      if (!Array.isArray(projects) || !projects.length || !projects.every(item =>
+        typeof item === 'string' && path.isAbsolute(item) && !item.includes('\0'))) throw Error('Invalid machine option --' + key);
+      const paths = projects.map(item => path.resolve(item));
+      if (new Set(paths).size !== paths.length) throw Error('Duplicate native project');
+      options[key] = paths;
+      continue;
     }
     if (key === 'nativePilotProject' && value && path.isAbsolute(value)) {
       options[key] = path.resolve(value);
@@ -245,4 +284,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { select, required, preflight, discovery, startup, workspace, checkRestart };
+module.exports = { enrolled, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };

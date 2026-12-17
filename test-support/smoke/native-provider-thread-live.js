@@ -18,6 +18,8 @@ const special = ['--assistant', '--project-lead'].includes(process.argv[4]) ? pr
 const messaging = process.argv[4] === '--message';
 const livePeer = process.env.WHEELCHAIR_SMOKE_LIVE_PEER === '1';
 if (livePeer) assert.ok(messaging);
+const crossProject = process.env.WHEELCHAIR_SMOKE_CROSS_PROJECT === '1';
+if (crossProject) assert.ok(livePeer);
 const documents = process.argv[4] === '--documents';
 const threadPlan = documents && process.env.WHEELCHAIR_SMOKE_THREAD_PLAN === '1';
 const reader = ['--reviewer', '--researcher', '--mapper', '--designer'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
@@ -258,6 +260,8 @@ async function smoke() {
     ? '[wc:role] Synthetic document fixture. Reply READY only. On the next user turn read the requested document, commit it, record the requested disposition, and send the requested answer. Use each tool only once.'
     : documents
     ? '[wc:role] Synthetic document fixture. Reply READY only. On the next turn read the file using wheelchair_read_document and use the returned base to call wheelchair_document exactly once. No commands or other tools.'
+    : crossProject
+    ? '[wc:role] Synthetic permission check. Reply READY now. On request, list leads then ask permission with wheelchair_reach, record the waiting disposition, then end your turn. Only after a card answer picked: allow, call wheelchair_message exactly once as instructed. When the other lead replies, say ACK. No other tools.'
     : messaging
     ? '[wc:role] This is an isolated synthetic messaging test. Reply READY. When asked, use wheelchair_message exactly once. No files, commands or other tools. If a peer replies, end your turn with ACK and no tools.'
     : '[wc:role] You are a synthetic queue fixture. No commands, tools or files after confirming the handoff. ' +
@@ -273,7 +277,11 @@ async function smoke() {
       researcher.native.roleInput = connector.native.roleInput;
     }
     if (livePeer) {
-      Object.assign(instance.options, { nativeRequired: true, nativeMessagingProvider: cli });
+      if (crossProject) {
+        const other = path.join(root, 'peer-project');
+        require('node:child_process').execFileSync('git', ['clone', '--quiet', path.join(root, 'origin.git'), other]);
+        Object.assign(instance.options, { nativeRequired: true, nativePilotProject: [project, other], nativePilotProviders: [cli] });
+      } else Object.assign(instance.options, { nativeRequired: true, nativeMessagingProvider: cli });
       process.env.CODEX_HOME = codexHome;
       const peer = require('../../connectors').machine('codex');
       peer.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
@@ -350,7 +358,7 @@ async function smoke() {
     if (process.env.WHEELCHAIR_SMOKE_ZERO_RESERVE === '1') {
       assert.equal((await request('/settings/balancing', { leave: 0 }, 'PUT')).status, 200);
     }
-    const peer = messaging && await thread(ctx, { project: ctx.project, cli: 'codex', message: 'peer' });
+    const peer = messaging && await thread(ctx, { project: crossProject ? path.join(ctx.root, 'peer-project') : ctx.project, cli: 'codex', message: 'peer' });
     if (messaging) {
       assert.equal(peer.sessions?.[0]?.transport, 'native', peer.error);
       assert.equal(peer.sessions[0].cli, 'codex');
@@ -548,14 +556,19 @@ async function smoke() {
           + JSON.stringify({ ...args, base: undefined }) + (threadPlan
             ? '. After success call wheelchair_disposition once with the receipt id and proof below, outcome answered and reply "The idea is saved." Then answer exactly: The idea is saved. No other tools.'
             : '. After success, end your turn with the plain text DONE. Never post a card or message. No other tools.')
+          : crossProject ? 'Call wheelchair_leads once with all_projects true. Find the only lead of peer-project. Use its thread ID to call wheelchair_reach once with why equal to Coordinate fixture review. Then call wheelchair_disposition once with the receipt id and proof from this request, outcome waiting and card equal to the returned reach card ID. End this turn with WAITING. Only after the user picks allow, call wheelchair_message once with to set to that lead session name, asks true and text exactly "Check fixture?". Then reply SENT. When the lead replies, reply ACK. No other tools.'
           : 'Call ' + tool + ' exactly once with ' + JSON.stringify(args) + '. Then reply SENT. No other tools.' });
       assert.equal(sent.status, 202);
       const approvals = new Set();
-      const expected = documents ? ['wheelchair_read_document', tool] : [tool];
+      const expected = documents ? ['wheelchair_read_document', tool] : crossProject ? ['wheelchair_leads', 'wheelchair_reach', tool] : [tool];
+      let allowed = false;
+      if (crossProject) expected.splice(2, 0, 'wheelchair_disposition');
       if (threadPlan) expected.push('wheelchair_disposition');
       await until(async () => {
         const review = (await api(ctx, route + '/native-review')).body.review;
         if (review && !approvals.has(review.key)) {
+          if (crossProject) console.log(cli, review.command, 'approved link', allowed, 'settled turns', ended().length,
+            'confirmed writes', evidence().filter(e => e.type === 'tool_confirmed').length);
           assert.ok(approvals.size < expected.length, 'Unexpected additional ' + review.command + ' after ' + operations.join(', '));
           assert.equal(review.kind, 'tool');
           assert.equal(review.command, 'Wheelchair tool ' + expected[approvals.size] + '()');
@@ -564,9 +577,24 @@ async function smoke() {
           assert.ok(answer.status >= 200 && answer.status < 300);
           approvals.add(review.key);
         }
-        return ended().length === (livePeer ? 3 : 2) && (await chat()).thread.sessions[0].turn_ended;
+        if (crossProject && !allowed) {
+          const state = (await chat()).thread;
+          assert.ok(!state.cards.some(card => card.kind === 'message'));
+          const reach = state.cards.find(card => card.kind === 'reach');
+          if (reach && state.sessions[0].turn_ended && ended().length === 2) {
+            assert.equal(reach.thread, peer.id);
+            assert.equal(reach.why, 'Coordinate fixture review');
+            assert.ok(!reach.answered);
+            const response = await request(route + '/cards/' + reach.id + '/press', { action: 'picked', value: 'allow' });
+            assert.equal(response.status, 202);
+            assert.equal(response.body.text, 'picked: allow');
+            allowed = true;
+          }
+          return false;
+        }
+        return ended().length === (crossProject ? 4 : livePeer ? 3 : 2) && (await chat()).thread.sessions[0].turn_ended;
       });
-      assert.equal(evidence().filter(e => e.type === 'tool_confirmed').length, threadPlan ? 2 : 1);
+      assert.equal(evidence().filter(e => e.type === 'tool_confirmed').length, crossProject ? 3 : threadPlan ? 2 : 1, 'confirmed tool count');
       if (documents) {
         if (threadPlan) {
           let record;
@@ -609,14 +637,20 @@ async function smoke() {
         }, 30000);
         const reply = await read(peer.id);
         const sender = await read(made.body.id);
-        assert.equal(reply.cards.filter(c => c.kind === 'message' && c.text === marker && c.to === lead.name).length, 1);
+        if (crossProject) console.log(cli, 'sources', sender.sent.map(item => item.source),
+          'received', sender.peer_log?.filter(row => row.direction === 'received').length, 'queued', sender.sessions[0].queue?.length);
+        assert.equal(reply.cards.filter(c => c.kind === 'message' && c.text === marker && c.to === lead.name).length, 1, 'Codex reply card');
         for (const [thread, text] of [[sender, marker], [reply, args.text]]) {
-          assert.equal(thread.peer_log.filter(entry => entry.direction === 'received' && entry.text === text).length, 1);
+          assert.equal(thread.peer_log.filter(entry => entry.direction === 'received' && entry.text === text).length, 1, thread === sender ? 'reply receipt' : 'question receipt');
           assert.equal(thread._peer_outbox, undefined);
         }
-        assert.deepEqual(ended().map(e => e.status), ['completed', 'completed', 'completed']);
+        if (crossProject) {
+          assert.equal(sender.cards.filter(c => c.kind === 'reach' && c.answered_value === 'allow').length, 1, 'reach decision');
+          assert.deepEqual(sender.lead_links, [peer.id]);
+        }
+        assert.deepEqual(ended().map(e => e.status), Array(crossProject ? 4 : 3).fill('completed'));
       } else await until(() => fs.readFile(checkpoint, 'utf8').catch(() => ''));
-      assert.equal((await chat()).thread.cards.filter(c => c.text === args.text).length, 1);
+      assert.equal((await chat()).thread.cards.filter(c => c.text === args.text).length, 1, 'visible question card');
       for (const url of [route, '/threads/' + peer.id]) await until(async () => {
         const res = await request(url + '/archive', {});
         if (res.status === 409 && res.body.detail?.includes('still settling')) return false;

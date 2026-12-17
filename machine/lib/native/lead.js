@@ -181,10 +181,11 @@ async function interrupt(owners, handle, input) {
   return { id: row.submit, outcome: row.outcome };
 }
 
-// The pilot is enabled only in local machine configuration for one scratch
-// checkout. HTTP clients never select the transport, executable or environment.
+// The pilot is enabled only in local machine configuration for enrolled
+// projects. HTTP clients never select the transport, executable or environment.
 async function start(service, session, input, adapter, promptPath, rolePrompt, agentTools) {
   const { name, thread_id: thread, cli, model, effort, account, worktree } = session;
+  if (!input.assistant) session.native_project = input.project_dir;
   const policy = require('./selection').required(service, input) ? { required: true } : {};
   const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
   const tmp = service.tmpCleanup.ensureSessionDir(name);
@@ -205,7 +206,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     config.roleFile = promptPath;
     if (agentTools.endsWith('-reader')) {
       const parent = service.sessions[session.started_by];
-      config.sourceSnapshot = await require('./snapshot').pin(session, service.options.nativePilotProject);
+      config.sourceSnapshot = await require('./snapshot').pin(session, session.native_project);
       if (service.sessions[session.started_by] !== parent || parent.session_instance !== session.started_by_instance
           || parent.worktree !== session.worktree || parent.branch !== session.branch) throw refuse(409, 'reader parent changed');
     }
@@ -253,7 +254,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     if (['build-worker', 'verifier'].includes(agentTools) && !adapter.native.pilotLead) {
       config.agentTools = 'sandbox-' + session.role;
       config.sandbox = 'read-only';
-      config.check = await require('./check').prepare(session, service.options.nativePilotProject,
+      config.check = await require('./check').prepare(session, session.native_project,
         service.options.nativePilotSandbox);
       if (session.repos) {
         config.buildRepos = Object.keys(session.repos);
@@ -261,7 +262,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       }
       if (agentTools === 'build-worker') {
         session.native_edit_base = structuredClone(config.check.revision);
-        session.native_edit_project = service.options.nativePilotProject;
+        session.native_edit_project = session.native_project;
         first += '\n\nUse wheelchair_edit to commit one text file at a time. Supply the full content and the current base. '
           + 'Your starting base is ' + JSON.stringify(config.check.revision) + '. Each successful edit returns the new commit. '
           + 'Only these edits persist. Use the latest commit for your next edit or report.';

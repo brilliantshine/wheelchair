@@ -133,6 +133,10 @@ function available(mode, repos) {
       { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
         paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
   if (mode === 'lead') return [file, image,
+    tool('leads', 'List reachable thread leads on this machine. Set all_projects to include unlinked projects with limited details.',
+      { all_projects: { type: 'boolean' } }, []),
+    tool('reach', 'Ask the user to allow messages with a lead in another project. Use its thread ID. Wait for the allow decision before messaging.',
+      { thread: string, why: string }),
     tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and then send it verbatim in chat. For waiting, name a card or agent.',
       { id: string, proof: string, outcome: { ...string, enum: ['answered', 'done', 'waiting', 'working', 'stopped'] },
         reply: string, card: string, agent: string, head: string,
@@ -271,7 +275,10 @@ function request(config, name, args, key) {
   }
   if (name === 'wheelchair_disposition' && !require('../../../viewer/app/card').validate('disposition', args, 'lead').ok)
     throw Error('invalid disposition');
-  const cards = { wheelchair_disposition: 'disposition', wheelchair_approval: 'approval', wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
+  if (name === 'wheelchair_leads') return { route: 'session', read: true, body: { action: 'leads', all_projects: args.all_projects === true } };
+  if (name === 'wheelchair_reach' && (!validId(args.thread) || !require('../../../viewer/app/card').validate('reach', args, 'lead').ok))
+    throw Error('invalid reach request');
+  const cards = { wheelchair_reach: 'reach', wheelchair_disposition: 'disposition', wheelchair_approval: 'approval', wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
   if (Object.hasOwn(cards, name)) {
     if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
     if (name === 'wheelchair_message' && (!validId(args.to) || !args.to.startsWith('wc-') || args.to.startsWith('wc-login-'))) throw Error('invalid recipient');

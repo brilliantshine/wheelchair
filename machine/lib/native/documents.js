@@ -20,7 +20,8 @@ function workspace(options, lead, session) {
   return options.nativePilotPlanning === true && Array.isArray(repos) && same(options.nativePilotMembers, repos)
     && same(lead.multi_repo, session.multi_repo) && lead.primary_worktree === session.primary_worktree
     && session.primary_worktree === path.join(session.worktree, primary)
-    && session.repos?.[primary]?.path === options.nativePilotProject
+    && require('./selection').enrolled(options, session.repos?.[primary]?.path)
+    && (!session.native_project || session.native_project === session.repos[primary].path)
     && repos.every(({ alias, path: source }) => session.repos[alias]?.path === source
       && session.repos[alias].worktree === path.join(session.worktree, alias)
       && session.repos[alias].branch === session.branch && lead.repos?.[alias]?.worktree === session.repos[alias].worktree);
@@ -30,7 +31,9 @@ function workspace(options, lead, session) {
 // Replacements must keep the exact project and workspace. The only initial
 // write is a new IDEA.md, never an edit to a plan already on the branch.
 function assignmentFile(service, session) {
-  const key = require('./journal').digest([service.options.nativePilotProject, session.thread_id]);
+  const project = require('./selection').sessionProject(service, session);
+  check(require('./selection').enrolled(service.options, project), 'project outside assignment');
+  const key = require('./journal').digest([project, session.thread_id]);
   return path.join(service.stateDir, 'native-plans', key + '.json');
 }
 
@@ -107,7 +110,9 @@ async function document(service, session, input, run, identity) {
     && service.options.nativePilotChildren === true && !service.options.nativeReadOnlyTools
     && service.sessions[session.name] === session && session.status === 'ready' && owners.owners.get(session.name)?.documentBinding === binding(session)
     && !parent?.stopped && !owners.owners.get(session.name)?.stopped
-    && lead?.status === 'ready' && lead.role === 'lead' && parent?.restartProject === service.options.nativePilotProject
+    && lead?.status === 'ready' && lead.role === 'lead' && require('./selection').enrolled(service.options, parent?.restartProject)
+    && (!session.native_project || session.native_project === parent.restartProject)
+    && (!lead.native_project || lead.native_project === parent.restartProject)
     && !lead.assistant && !lead.project_lead && owners.matches(parent, lead)
     && (role === 'lead' || lead.session_instance === session.started_by_instance)
     && lead.thread_id === session.thread_id && lead.worktree === session.worktree && lead.branch === session.branch

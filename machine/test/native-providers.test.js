@@ -521,3 +521,31 @@ test('the document pilot grants only role-specific paths and a single local plan
     assert.equal(available(role).some(tool => tool.name === 'wheelchair_publish_mockups'), role === 'lead');
   }
 });
+
+test('enrolled projects stay separate across native starts, descendants and restart discovery', () => {
+  const { startup, select, required, preflight, discovery } = require('../lib/native/selection');
+  for (const value of ['[', '[]', '["/one",42]', '["/one","../two"]', '["/one","/one/."]'])
+    assert.throws(() => startup({ nativePilotProject: value }));
+  const options = startup({ nativePilotProject: '["/one","/two projects"]', nativeRequired: 'true', nativePilotChildren: 'true' });
+  const adapter = connectors.machine('codex');
+  const input = { cli: 'codex', role: 'lead', thread_id: 't', project_dir: '/one' };
+  const parent = { ...input, name: 'p', native_project: '/one', transport: 'native', status: 'ready', session_instance: 'i' };
+  const owner = { launch: { name: 'p' }, restartProject: '/one' };
+  const service = { options, sessions: { p: parent }, nativeOwners: { owners: new Map([['p', owner]]), matches: () => true } };
+  for (const project_dir of ['/one', '/two projects', '/other', '/one/other']) {
+    const start = { ...input, project_dir };
+    const allowed = options.nativePilotProject.includes(project_dir);
+    assert.equal(required(service, start), allowed);
+    assert.equal(select(service, start, adapter, {}, {}), allowed ? 'lead' : null);
+    const child = { ...start, role: 'mapper', started_by: 'p' };
+    assert.equal(select(service, child, adapter, {}, {}), project_dir === '/one' ? 'mapper' : null);
+    if (project_dir !== '/one') assert.throws(() => preflight(service, child, adapter), /project changed/);
+    const restart = { ...start, restart_attempt: 'resume', worktree: '/work' };
+    assert.equal(select(service, restart, adapter, {}, { restartAttempt: true }), project_dir === '/one' ? 'lead' : null);
+    if (project_dir !== '/one') assert.throws(() => preflight(service, restart, adapter), /project changed/);
+  }
+  assert.deepEqual(discovery(service).native_restart_sessions, [{ name: 'p', instance: 'i' }]);
+  options.nativePilotProject = ['/two projects'];
+  assert.deepEqual(discovery(service).native_restart_sessions, []);
+  assert.equal(required(service, { ...input, started_by: 'p', role: 'mapper' }), true);
+});
