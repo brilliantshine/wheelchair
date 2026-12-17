@@ -48,6 +48,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | The assistant / project-lead pop-up composer gets the same mic as the thread page | It shares the `/messages` and card routes (MAP.md); the designer drew it; the mockup agreement can still drop it | defaulted |
 | 12 | After you stop talking, the words stay in the message box for you to check and send; a per-browser "Review before sending" setting (on by default) can be turned off to send straight away | User picked "Hold it for me to check" (card cd9b62e8) | user |
 | 13 | Leaving the page (tab hidden, phone locked) stops listening and keeps the words so far in the box; it also stops speaking | Browsers cut audio for hidden pages anyway; keeping the text loses nothing | defaulted |
+| 14 | Mockups agreed: all nine files of version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (question `a351c32a-2970-4441-9be3-1ff8246436ac`, group `ga-740e3bfa-73c6-40f4-b917-fcae84e23bda`), in order: mockup-composer-ready-phone (390x844), mockup-composer-ready-desktop (1280x800), mockup-listening-phone, mockup-speaking-phone, mockup-question-reading-phone, mockup-question-confirm-phone, mockup-mic-unavailable-phone, mockup-voice-settings-phone, mockup-popup-composer-phone (each 390x844), all under docs/plans/voice-mode/artifacts/ | User picked "Approve all nine"; first version kept | user |
 
 ## Spec
 
