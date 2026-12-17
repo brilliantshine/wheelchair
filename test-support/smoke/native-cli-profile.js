@@ -16,7 +16,7 @@ function locate(cli, home) {
   return executable;
 }
 
-async function install({ instance, root, cli, connector, executable, home }) {
+async function install({ instance, root, cli, connector, executable, home, aside = false }) {
   if (cli === 'agy') {
     const find = connector.findTranscript;
     connector.findTranscript = session => {
@@ -38,7 +38,10 @@ async function install({ instance, root, cli, connector, executable, home }) {
   await fs.rm(bin, { force: true });
   // Only the CLI gets its usual home. Wheelchair keeps its own temporary home.
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-  await fs.writeFile(bin, '#!/bin/sh\ncase "$1" in acp|models|--mode|--version) ;; *) exit 1 ;; esac\n' +
+  const print = aside && cli === 'pi'
+    ? '--provider) [ "$2" = openrouter ] && [ "$5 $6 $7" = "--mode json -p" ] && [ -n "$WHEELCHAIR_ASIDE_TURN" ] || exit 1 ;; '
+    : '';
+  await fs.writeFile(bin, '#!/bin/sh\ncase "$1" in acp|models|--mode|--version) ;; ' + print + '*) exit 1 ;; esac\n' +
     'export HOME=' + quote(home) + '\nexec ' + quote(executable) + ' "$@"\n', { mode: 0o700 });
   if (connector.checkVersion) await instance.checkVersion(cli);
 }

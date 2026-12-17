@@ -326,7 +326,7 @@ The paged fixture uses a project code near the start and 200,000 padding bytes. 
 | Reviewer, verifier and researcher | Simulated Codex helpers launched by the lead. Each final answer reached the lead once through the hub. Progress and unrelated turns were ignored. | Read-only, ordinary assignments only. Real task execution still needs verification |
 | Planning | Scripted Codex lead with Codex and Claude drafters, pinned input, duplicate request, lookup, closure and retirement after restart. Pi, Kimi and Antigravity read a pinned marker and returned it privately. Two-repository draft checked both detached commits and private retrieval. | The remote route uses one machine registered under a second name. Restart retained both dirty checkouts. Physical remote machines remain unverified |
 | Comparison assignments | Scripted Codex build, task progress, isolated worker commit and report accepted through real comparison custody | Scripted Codex verified pinned snapshots, replacement, inherited image grants, single and multi-repository builds and merge refusal for an unaccepted commit. Live parity remains open |
-| Consultations and asides | Scripted Codex and Claude consultations. Existing one-shot aside commands on four providers | Kimi has no aside support. Antigravity requires full access. Native parent forks need live checks |
+| Consultations and asides | Scripted Codex and Claude consultations. Existing one-shot aside commands on four providers | Native Codex and Pi passed [live aside fork and resume](#live-aside-fork-and-resume). Kimi has no aside support. Antigravity requires full access. Claude and Antigravity still need live checks |
 
 ### Native admission after restart
 
@@ -667,6 +667,10 @@ Previously a crash after saving the sender's card could leave the recipient queu
 [Fault tests](../../../viewer/test/app-lead-messages.test.js) restart before queueing, after queueing and after consumption. They cover concurrent retries, revoked project access, ordered delivery and both thread locks while a native submit is stalled. The Linux runs passed 61 machine tests, 283 hub and viewer tests and 295 archive, handoff and queue tests with overlap. The offline drain rehearsal again recovered two receipts and 27 events with three queued inputs preserved.
 
 Set `WHEELCHAIR_SMOKE_LIVE_PEER=1` for `node test-support/smoke/native-provider-thread-live.js --live pi --message`, substituting `kimi` or `agy` as needed. Each installed lead asked a live Codex lead a question and received a single answer with a unique marker. Both threads archived in all three runs. The first Pi probe reached archive while the reply was settling. The test now waits for the answering turn and retries the specific settling refusal. This covers a same-machine exchange with synthetic instructions.
+
+### Live aside fork and resume
+
+Run `node test-support/smoke/native-provider-thread-live.js --live codex --aside` or substitute `pi`. Both read-only Linux runs opened an aside from an answer on a native parent. The highlighted answer contained only ANCHOR. In a distinct CLI conversation the aside recalled a random code from an earlier user turn, resumed under the same new conversation ID and repeated the code. Closing the aside left the parent at two turns, with no aside answer in main chat. Both threads archived. The first Pi run failed in the smoke wrapper, which only recognized RPC invocation. The wrapper now admits the OpenRouter JSON print command for this aside test. No login or access settings changed.
 
 ### Local diagnosis during a stall
 

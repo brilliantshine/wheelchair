@@ -9,6 +9,8 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const cli = process.argv[3];
+const aside = process.argv[4] === '--aside';
+if (aside) assert.ok(['pi', 'codex'].includes(cli));
 const disposition = process.argv[4] === '--disposition';
 const delegation = process.env.WHEELCHAIR_SMOKE_DELEGATE === '1';
 const multi = process.argv[4] === '--multi-restart';
@@ -23,8 +25,8 @@ const target = 'docs/plans/example/' + (reader === 'mapper' ? 'MAP.md' : 'artifa
 const resultTool = reader === 'mapper' ? 'wheelchair_result' : 'wheelchair_mockups';
 const drafting = process.argv[4] === '--draft' || !!reader;
 if (delegation) assert.equal(special, 'project-lead');
-assert.equal(process.argv.length, disposition || multi || special || messaging || documents || drafting ? 5 : 4);
-assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || ((special || disposition || multi) && cli === 'codex')), 'Use --live with agy, kimi, pi or Codex (special, restart or disposition)');
+assert.equal(process.argv.length, aside || disposition || multi || special || messaging || documents || drafting ? 5 : 4);
+assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || ((aside || special || disposition || multi) && cli === 'codex')), 'Use --live with agy, kimi, pi or Codex (aside, special, restart or disposition)');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
 const { api, thread } = require('../../viewer/test/helpers/app');
@@ -231,6 +233,8 @@ async function smoke() {
   let checkpoint;
   connector.native.roleInput = input => delegation && input?.project_lead_helper
     ? '[wc:role] Synthetic researcher. Reply only with this public fixture ID ' + marker + '. No tools.'
+    : aside
+    ? '[wc:role] Synthetic side conversation test. Reply READY only. When given an experiment code, remember it and reply ANCHOR only. No tools.'
     : disposition
     ? '[wc:role] Synthetic test. First reply READY only. On the next user message use wheelchair_disposition exactly once with the supplied id and proof, then send the requested text. No other tools.'
     : multi
@@ -294,20 +298,21 @@ async function smoke() {
         : session.cli === cli && (!codex || session.assistant || session.project_lead)
         ? (codex ? [...env(session, ...args), ['CODEX_HOME', codexHome]] : env(session, ...args))
         : [...env(session, ...args), ['PATH', bin], ['ROLE', 'lead'], ['CHECKPOINT', checkpoint], ['RECORD_REPORT', special || reader ? '1' : '0']];
-    } else if (multi) Object.assign(instance.options, { nativeRequired: true, nativePilotChildren: true,
+    } else if (aside) Object.assign(instance.options, { nativeRequired: true, nativePilotProviders: [cli] });
+    else if (multi) Object.assign(instance.options, { nativeRequired: true, nativePilotChildren: true,
       nativePilotProviders: [cli], nativePilotPlanning: true, nativePilotDocuments: 'example' });
     else if (disposition) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true, nativePilotProviders: [cli] });
     else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
       nativePilotProviders: [cli], nativePilotDocuments: 'example' });
     else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
-    if (!codex) await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home });
+    if (!codex) await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home, aside });
     else if (!special) {
       const env = instance.launchEnv.bind(instance);
       instance.launchEnv = (...args) => [...env(...args), ['CODEX_HOME', codexHome]];
     }
     // Pi also loads the role file as a system prompt. Keep both inputs
     // synthetic so the normal lead workflow doesn't conflict with this probe.
-    if (livePeer || disposition || multi || special || (documents && cli === 'pi')) {
+    if (aside || livePeer || disposition || multi || special || (documents && cli === 'pi')) {
       const launch = instance.startNamed.bind(instance);
       instance.startNamed = (input, ...args) => {
         if (livePeer && input.cli === 'codex') input.role_prompt = require('../../connectors').machine('codex').native.roleInput();
@@ -348,6 +353,8 @@ async function smoke() {
       { provider, slot: author ? 'standard' : 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (cli === 'agy' && process.env.WHEELCHAIR_SMOKE_DEFAULT_MODEL !== '1') assert.equal((await request('/settings/models',
       { provider, slot: author ? 'standard' : reader === 'researcher' ? 'light' : 'heavy', model: 'gemini-4-neon', effort: 'low' }, 'PUT')).status, 200);
+    if (aside && cli === 'pi') assert.equal((await request('/settings/models',
+      { provider, slot: 'standard', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (special) return await specialTest(ctx, request, provider, checkpoint);
     if (drafting) return await assignmentTest(ctx, request, provider, checkpoint);
     assert.equal((await request('/settings/balancing', { lead_order: [provider] }, 'PUT')).status, 200);
@@ -396,6 +403,51 @@ async function smoke() {
       }
       return ended().length && (await chat()).thread.sessions[0].turn_ended;
     });
+    if (aside) {
+      const post = text => request(route + '/messages', { client_id: randomUUID(), text, intent: 'next' });
+      assert.equal((await post('Your experiment code is ' + marker + '. Reply ANCHOR only.')).status, 202);
+      let anchor;
+      await until(async () => {
+        const state = await chat();
+        anchor = state.items.find(item => item.type === 'assistant' && item.text?.includes('ANCHOR'));
+        return anchor && state.thread.sessions[0].turn_ended;
+      });
+      const start = anchor.text.indexOf('ANCHOR');
+      const madeAside = await request(route + '/asides', { action: 'ask', message_id: anchor.id,
+        quote: 'ANCHOR', start, end: start + 6 });
+      assert.equal(madeAside.status, 201, madeAside.body?.detail);
+      const path = route + '/asides/' + madeAside.body.id;
+      const ask = async (text, n) => {
+        const sent = await request(path + '/messages', { text });
+        assert.equal(sent.status, 202, sent.body?.detail);
+        let state;
+        await until(async () => {
+          state = (await api(ctx, path)).body;
+          assert.ok(!state.failed, String(state.failed).slice(0, 150));
+          return state.history.length === n;
+        });
+        assert.ok(state.history.at(-1).reply.includes(marker), 'aside lost the parent experiment code');
+        return state;
+      };
+      const first = await ask('What is the experiment code in the main thread? Return only the exact UUID.', 1);
+      const parent = service.sessions[lead.name][require('../../connectors').manifest(cli).asideParentField];
+      assert.ok(parent && first.cli_id && first.cli_id !== parent);
+      assert.equal(first.fork_parent, parent);
+      console.log(cli, 'read-only aside recalled its native parent');
+      const second = await ask('Repeat that exact experiment code.', 2);
+      assert.equal(second.cli_id, first.cli_id);
+      assert.equal((await request(path + '/close', { outcome: 'done' })).status, 200);
+      assert.equal(ended().length, 2);
+      assert.ok(!(await chat()).items.some(item => item.type === 'assistant' && item.text?.includes(marker)));
+      await until(async () => {
+        const res = await request(route + '/archive', {});
+        if (res.status === 409 && res.body.detail?.includes('still settling')) return false;
+        assert.equal(res.status, 200, res.body.detail);
+        return !res.body.pending;
+      });
+      console.log(cli, 'resumed same aside, parent unchanged, archive confirmed');
+      return;
+    }
     if (disposition) {
       assert.equal(ended()[0].status, 'completed');
       const reply = 'The test marker is ' + marker + '.';
