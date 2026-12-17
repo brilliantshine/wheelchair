@@ -1892,7 +1892,7 @@ test('native child start distinguishes a confirmed refusal from unanswered deliv
   } }, journal, new AbortController().signal);
   const start = key => run('turn', key, 'wheelchair_session_start',
     { role: 'reviewer', attempt: key, brief: 'Review', title: 'Review' });
-  const responses = [[422, true], [422, false], [503, true]];
+  const responses = [[422, true], [422, false], [503, true], [409, true], [409, false]];
   t.mock.method(global, 'fetch', async () => {
     const [status, refused] = responses.shift();
     return Response.json({ error: 'private diagnostic', refused }, { status });
@@ -1905,8 +1905,10 @@ test('native child start distinguishes a confirmed refusal from unanswered deliv
   assert.deepEqual(JSON.parse(await start('refused')), refusal);
   await assert.rejects(start('ambiguous'), /unconfirmed/);
   await assert.rejects(start('unavailable'), /unconfirmed/);
-  assert.equal(journal.pending.filter(e => e.type === 'tool_reserved').length, 3);
-  assert.equal(journal.pending.filter(e => e.type === 'tool_confirmed').length, 1);
+  assert.deepEqual(JSON.parse(await start('conflict')), refusal);
+  await assert.rejects(start('unconfirmed'), /unconfirmed/);
+  assert.equal(journal.pending.filter(e => e.type === 'tool_reserved').length, 5);
+  assert.equal(journal.pending.filter(e => e.type === 'tool_confirmed').length, 2);
 });
 
 test('isolated verification requires a pinned detached checkout and a locally enrolled sandbox', async t => {
@@ -2149,4 +2151,118 @@ test('fleet drain checks live compatibility and does not trust missing counts or
   assert.equal((await fleetInventory(root)).inventoryBlocked, true);
   write('machines', { hub, remote: { ...remote, secret: 'wrong', last_seen: new Date().toISOString() } });
   assert.equal((await fleetInventory(root)).machines[1].state, 'unverified');
+});
+
+test('a migrated lead and replacement builder recover only their own committed legacy plan', async () => {
+  const stateDir = makeTempSync('native-migrated-plan-');
+  const cwd = path.join(stateDir, 'project');
+  fs.mkdirSync(cwd);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' });
+  git('init', '-q', '-b', 'wc/example');
+  const plan = path.join(cwd, 'docs/plans/schedule');
+  fs.mkdirSync(plan, { recursive: true });
+  fs.writeFileSync(path.join(plan, 'IDEA.md'), 'Original idea');
+  fs.writeFileSync(path.join(plan, 'PLAN.md'), '---\nslug: schedule\nstatus: verifying\n---\n');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'Existing plan');
+  const lead = { name: 'lead', role: 'lead', thread_id: 'example', worktree: cwd, branch: 'wc/example',
+    native_project: cwd, transport: 'native', session_instance: 'one', native_plan: '@thread' };
+  const child = { ...lead, name: 'child', role: 'sub-lead', session_instance: 'two',
+    started_by: 'lead', started_by_instance: 'one' };
+  const service = { stateDir, sessions: { lead }, options: { nativePilotDocuments: '@thread', nativePilotProject: cwd } };
+  const { launchPlan } = require('../lib/native/documents');
+  assert.equal(await launchPlan(service, lead, 'schedule'), '@thread');
+  service.sessions.old = { ...lead, status: 'stopped', name: 'old', transport: undefined };
+  assert.equal(await launchPlan(service, lead, '../schedule'), '@thread');
+  await assert.rejects(launchPlan(service, { ...child, started_by_instance: 'wrong' }, 'schedule'), /starter changed/);
+  await assert.rejects(launchPlan(service, child), /create the plan/);
+  git('checkout', '-qb', 'other');
+  await assert.rejects(launchPlan(service, child, 'schedule'), /checkout changed/);
+  git('checkout', '-q', 'wc/example');
+  assert.equal(await launchPlan(service, child, 'schedule'), 'schedule');
+  assert.equal(await launchPlan(service, lead, 'other'), 'schedule');
+  assert.equal(await launchPlan(service, child), 'schedule');
+  assert.equal(git('status', '--porcelain'), '');
+});
+
+test('legacy unconfirmed launches need matching instance and durable refusal evidence', async () => {
+  const dir = makeTempSync('native-launch-refusal-');
+  const owner = { thread: 'example', launch: identity };
+  const input = { action: 'start', role: 'sub-lead', title: 'Build', brief: 'Resume', tier: 'top', attempt_id: 'attempt' };
+  const child = { ...input, name: 'child', started_by: identity.name, status: 'failed', live: false,
+    _launch_binding: { caller_instance: identity.instance },
+    _launch_failure: { status: 409, message: 'lead must create the plan first' } };
+  fs.mkdirSync(path.join(dir, 'threads'));
+  const saved = async (override, sessions = {}) => {
+    fs.writeFileSync(path.join(dir, 'threads/example.json'), JSON.stringify({ id: 'example', sessions: [{ ...child, ...override }] }));
+    return (await require('../native-inventory').refusedStarts(dir, owner, sessions)).has(require('../lib/native/journal').digest(input));
+  };
+  assert.ok(await saved({}));
+  for (const change of [{ brief: 'Different' }, { _launch_binding: { caller_instance: 'old' } },
+    { _launch_failure: { status: 503 } }, { unanswered_start: {} }, { launch_confirmed: true }]) assert.equal(await saved(change), false);
+  assert.equal(await saved({}, { child: {} }), false);
+});
+
+test('coordinator shells require local enrollment, Bypass, correct role, owner and checkout', async () => {
+  const cwd = makeTempSync('trusted-shell-');
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd });
+  git('init', '-q', '-b', 'wc/example');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
+  const shell = require('../lib/native/shell');
+  const { configured } = require('../lib/native/selection');
+  const policy = { protocol: 1, projects: [cwd], coordinator_shell_projects: [cwd], children: true, builds: true };
+  const options = configured(policy, {});
+  assert.throws(() => configured({ ...policy, coordinator_shell_projects: ['/other'] }, {}));
+  const lead = { name: identity.name, thread_id: 'example', transport: 'native', role: 'lead', status: 'ready',
+    cli: 'agy', worktree: cwd, native_project: cwd, branch: 'wc/example', permission_mode: 'bypass', session_instance: identity.instance };
+  const owner = { restartProject: cwd, launch: identity };
+  const service = { sessions: { [lead.name]: lead }, options, archiveFenced: () => false,
+    nativeOwners: { owners: new Map([[lead.name, owner]]), matches: (s, t) => s === owner && t === lead } };
+  assert.deepEqual(await shell.authorize(service, lead), { instance: identity.instance, cwd });
+  for (const override of [{ assistant: true }, { project_lead: true }, { role: 'worker' }, { role: 'verifier' },
+    { role: 'sub-lead' }, { cli: 'codex', codex_mode: 'sandboxed' }, { permission_mode: 'auto' }, { multi_repo: {} }])
+    assert.equal(shell.eligible(options, { ...lead, ...override }), false);
+  assert.equal(shell.eligible({ ...options, nativeShellProjects: [] }, lead), false);
+  assert.equal(shell.eligible(options, { ...lead, role: 'sub-lead', comparison_instance: 'two',
+    comparison_build: { mode: 'comparison' }, native_plan: 'test' }), true);
+  owner.stopped = true;
+  await assert.rejects(shell.authorize(service, lead), /unavailable/);
+  owner.stopped = false;
+  git('checkout', '-qb', 'unrelated');
+  await assert.rejects(shell.authorize(service, lead), /unavailable/);
+});
+
+test('trusted shell runs once in the assigned checkout, bounds output, waits and cancels', async t => {
+  const { create, available } = require('../lib/native/tools');
+  for (const mode of ['worker', 'assistant', 'project-lead', 'planning', 'sub-lead', 'sandbox-verifier', 'researcher', 'designer'])
+    assert.ok(!available(mode, undefined, true).some(s => s.name.startsWith('wheelchair_shell')));
+  const cwd = makeTempSync('shell-command-');
+  const journal = new Journal(cwd, identity);
+  t.after(() => journal.close());
+  const stop = new AbortController();
+  const config = { instance: identity.instance, cwd, role: 'lead', agentTools: 'planning-lead-docs', coordinatorShell: true,
+    permissionMode: 'bypass', env: { PATH: '/usr/bin:/bin', WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost',
+      WHEELCHAIR_TOOL_FILE: '/private', WHEELCHAIR_SESSION_TOKEN: 'fake-session-token' } };
+  const run = create(config, journal, stop.signal, null, () => stop.signal);
+  t.mock.method(global, 'fetch', async (_, req) => {
+    assert.equal(JSON.parse(req.body).operation, 'authorize-coordinator-shell');
+    return Response.json({ cwd, instance: identity.instance });
+  });
+  const call = (id, command) => run('turn', id, 'wheelchair_shell', { command }).then(JSON.parse);
+  const cmd = 'echo once >> file; printf "%s/%s" "$WHEELCHAIR_TOOL_FILE" "$WHEELCHAIR_SESSION_TOKEN"; exit 9';
+  const result = await call('first', cmd);
+  assert.equal(result.output, '/[redacted]');
+  assert.equal(result.exit, 9);
+  assert.deepEqual(await call('first', cmd), result);
+  assert.equal(fs.readFileSync(path.join(cwd, 'file'), 'utf8'), 'once\n');
+  assert.deepEqual(JSON.parse(await run('turn', 'wait', 'wheelchair_shell_wait', { job: result.job })), result);
+  const big = await call('long', 'printf "%040000d" 1');
+  assert.equal(big.truncated, true);
+  assert.equal(big.output.length, 32768);
+  const slow = call('stop', 'touch started; sleep 120');
+  await until(() => fs.existsSync(path.join(cwd, 'started')));
+  stop.abort();
+  const aborted = await slow;
+  assert.equal(aborted.running, false);
+  assert.equal(aborted.signal, 'SIGTERM');
 });

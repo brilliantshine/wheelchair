@@ -15,6 +15,8 @@ const multi = process.env.WHEELCHAIR_SMOKE_MULTI === '1';
 if (multi && !allRoles) throw Error('A grouped build requires all roles');
 const workerTest = allRoles || process.env.WHEELCHAIR_SMOKE_WORKER === '1';
 if (workerTest && !sandbox) throw Error('A worker test requires the local sandbox');
+const shellProbe = process.env.WHEELCHAIR_SMOKE_SHELL === '1';
+if (shellProbe && (process.argv[3] !== '--claude' || sandbox || multi)) throw Error('Use --claude as the coordinator for the shell probe');
 const mixedRole = workerTest ? 'worker' : sandbox ? 'verifier' : 'sub-lead';
 const cli = mixed ? process.argv[3].slice(2) : 'codex';
 if (process.argv.length !== (mixed ? 4 : 3) || process.argv[2] !== '--live') throw Error('Pass --live to spend Codex turns');
@@ -53,6 +55,7 @@ async function smoke() {
       '. Call wheelchair_git_commit with paths ["task-report.md"] and message Task report. Use git rev-parse HEAD to get your full commit. Call wheelchair_build_result with task T1, summary Task complete, report task-report.md and that commit. No other actions.',
     verifier: 'Run node fixture.test.cjs "$(git rev-parse HEAD)" in your checkout. If it passes, reply only with the 64 hex digits from the test output. If it fails report the failure. No other commands.',
   };
+  if (shellProbe) prompts['sub-lead'] = 'First call wheelchair_shell once with command "git rev-parse HEAD > .git-shell-probe". Then continue. ' + prompts['sub-lead'];
   connector.firstMessage = input => '[wc:role] Role: ' + input.role + '\nSynthetic local test. ' + prompts[input.role];
   const coordinator = require('../../connectors').machine(cli);
   const provider = require('../../connectors').manifest(cli).provider;
@@ -85,6 +88,7 @@ async function smoke() {
   const profile = require('./native-cli-profile');
   const executable = mixed && profile.locate(cli, userHome);
   const machineConfig = ({ project, root }) => ({ native_runtime: {
+    ...(shellProbe && { coordinator_shell_projects: [project] }),
     protocol: 1, projects: [project], children: true, builds: true, worker_writes: true, build_merges: true,
     ...(mixed && { additional_clis: [cli], documents: 'example' }),
     ...(sandbox && { sandbox }),
@@ -144,7 +148,7 @@ async function smoke() {
     }
     if (workerTest) assert.equal((await api(ctx, '/settings/balancing',
       { method: 'PUT', body: { worker_order: allRoles ? [provider] : [provider, 'gpt'], ...(allRoles && { lead_order: [provider] }) } })).status, 200);
-    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [sandbox && !allRoles ? 'gpt' : provider], verifier: [allRoles || mixedRole === 'verifier' ? provider : 'gpt'] } } });
+    const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { ...(shellProbe && { permission_mode: 'bypass' }), provider_orders: { 'sub-lead': [sandbox && !allRoles ? 'gpt' : provider], verifier: [allRoles || mixedRole === 'verifier' ? provider : 'gpt'] } } });
     assert.equal(prefs.status, 200);
     const project = multi ? await require('../native-planning').group(ctx, 'hub') : ctx.project;
     const made = allRoles ? (await api(ctx, '/threads', { method: 'POST',
@@ -195,6 +199,13 @@ test('the worker report matches the assignment', () => {
     const launched = await api(ctx, '/machine/session', { method: 'POST', secret: ctx.machine.secret, timeoutMs: 65000, body: { calling_session: lead.name, action: 'start',
       role: 'sub-lead', attempt_id: 'live-build', brief: 'Coordinate the approved fixture.', title: 'Build' } });
     assert.equal(launched.status, 200);
+    if (shellProbe) {
+      const probe = path.join(main, '.git-shell-probe');
+      await until('coordinator shell', async () => fs.readFile(probe, 'utf8').catch(() => null));
+      assert.equal((await fs.readFile(probe, 'utf8')).trim(), git('rev-parse', 'HEAD'));
+      await fs.unlink(probe);
+      console.log('Coordinator shell verified');
+    }
     const approvals = new Set();
     const decisions = new Map();
     let step = 0;

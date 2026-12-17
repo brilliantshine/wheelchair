@@ -1,7 +1,7 @@
 'use strict';
 
 // Use the same agent endpoints as wc.js and card.js. The runner supplies the
-// origin, identity and delivery IDs. No caller-selected URL, shell or file.
+// origin, identity and delivery IDs. Only locally enrolled coordinators have a shell.
 const { digest, validId } = require('./journal');
 const special = require('./special');
 const string = { type: 'string' };
@@ -41,7 +41,12 @@ const file = tool('file', 'Post a file card from this workspace. Supply its abso
 const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
 const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
-function available(mode, repos) {
+function available(mode, repos, shell = false) {
+  if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
+    return [...available(mode, repos),
+      tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
+      tool('shell_wait', 'Wait up to 20 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
+  }
   if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
     ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
     tool('edit', 'Commit a single text file against the current full worker HEAD. Use a relative path. For delete send empty content.',
@@ -176,7 +181,7 @@ function available(mode, repos) {
 
 function request(config, name, args, key) {
   const { agentTools: mode, buildRepos: repos } = config;
-  const schema = available(mode, repos).find(spec => spec.name === name)?.inputSchema;
+  const schema = available(mode, repos, config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || !schema.required.every(field => Object.hasOwn(args, field))
       || !Object.keys(args).every(field => Object.hasOwn(schema.properties, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
@@ -186,6 +191,10 @@ function request(config, name, args, key) {
   if (name === 'wheelchair_edit') {
     require('./edit').validate(args);
     return { route: 'git', body: { operation: 'worker-edit', ...args } };
+  }
+  if (name === 'wheelchair_shell' || name === 'wheelchair_shell_wait') {
+    if (config.permissionMode !== 'bypass' || args.command?.includes('\0')) throw Error('invalid shell request');
+    return { route: 'shell', body: args };
   }
   if (name === 'wheelchair_check') return { route: 'check', body: args };
   if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
@@ -355,7 +364,16 @@ function create(config, journal, signal, context, checkSignal) {
   const partial = new Set();
   const merging = new Map();
   let checking = false;
+  const shell = config.coordinatorShell && require('./shell').create(config, signal, checkSignal);
   async function dispatch(route, body, turn) {
+    if (route === 'shell') {
+      if (!body.job) {
+        const auth = await dispatch('git', { operation: 'authorize-coordinator-shell' }).then(JSON.parse).catch(() => null);
+        if (!config.instance || auth?.instance !== config.instance || auth.cwd !== config.cwd)
+          return JSON.stringify({ error: 'Shell authorization unavailable. Command did not start.' });
+      }
+      return shell(turn, body);
+    }
     if (route === 'check') {
       if (checking) throw Error('verification in progress');
       checking = true;
@@ -368,9 +386,9 @@ function create(config, journal, signal, context, checkSignal) {
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
     });
-    const refused = route === 'session' && body.action === 'start' && response.status === 422;
+    const refused = route === 'session' && body.action === 'start' && [400, 403, 404, 409, 422].includes(response.status);
     if (!response.ok && !refused) {
       await response.body?.cancel();
       throw Error('unconfirmed tool request');
@@ -387,7 +405,9 @@ function create(config, journal, signal, context, checkSignal) {
     // raw CLI diagnostics, and never turn a timeout into a refusal.
     if (refused) {
       if (value?.refused !== true) throw Error('unconfirmed tool request');
-      return JSON.stringify({ ok: false, status: 'refused', reason: 'The hub refused this launch. Check the role, model and session details before starting a new attempt.' });
+      const reason = ['lead must create the plan first', 'existing plan checkout changed', 'plan assignment changed', 'plan starter changed'].includes(value.error)
+        ? value.error : 'The hub refused this launch. Check the role, model and session details before starting a new attempt.';
+      return JSON.stringify({ ok: false, status: 'refused', reason });
     }
     if (route === 'cards' && body.kind === 'disposition') {
       if (value.ok !== true || value.spooled) throw Error('unconfirmed disposition');
@@ -421,7 +441,7 @@ function create(config, journal, signal, context, checkSignal) {
 
   return async (turn, callId, name, args) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
-    if (!available(config.agentTools).some(spec => spec.name === name)) throw Error('tool unavailable');
+    if (!available(config.agentTools, config.buildRepos, config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
@@ -493,6 +513,7 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
+  if (name === 'wheelchair_shell' || name === 'wheelchair_shell_wait') return 45000;
   return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 

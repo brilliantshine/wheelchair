@@ -17,7 +17,7 @@ module.exports = function native(config) {
   let finalAnswer;
   let next = 0, thread, active, inFlight = 0;
   const tools = config.agentTools
-    ? require('../../machine/lib/native/tools').available(config.agentTools, config.buildRepos).filter(t => t.name !== 'wheelchair_read_context').map(spec => ({ ...spec, type: 'function' })) : [];
+    ? require('../../machine/lib/native/tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).filter(t => t.name !== 'wheelchair_read_context').map(spec => ({ ...spec, type: 'function' })) : [];
   let resumeAttempts = 0;
   function openThread() {
     return rpc(conversation ? 'thread/resume' : 'thread/start', {

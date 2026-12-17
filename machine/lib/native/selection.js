@@ -243,6 +243,10 @@ function configured(policy, options) {
   for (const [key, value] of Object.entries(policy)) {
     if (key === 'protocol' || key === 'projects') continue;
     if (Object.hasOwn(flags, key) && typeof value === 'boolean') values['nativePilot' + flags[key]] = String(value);
+    else if (key === 'coordinator_shell_projects' && Array.isArray(value)
+        && value.every(project => typeof project === 'string' && path.isAbsolute(project) && policy.projects.includes(project))) {
+      values.nativeShellProjects = [...value];
+    }
     else if (key === 'additional_clis' && Array.isArray(value) && value.every(cli =>
       typeof cli === 'string' && cli && !cli.includes(','))) {
       if (value.length) values.nativePilotProviders = value.join(',');
@@ -264,6 +268,7 @@ function startup(options) {
       options[key] = value === 'true';
       continue;
     }
+    if (key === 'nativeShellProjects' && Array.isArray(value)) continue;
     if (key === 'nativePilotSandbox' && require('./check').enabled(value)) continue;
     if (key === 'nativePilotDocuments' && typeof value === 'string' && (value === '@thread' || /^[a-z0-9][a-z0-9-]*$/.test(value))) continue;
     if (key === 'nativePilotMembers') {

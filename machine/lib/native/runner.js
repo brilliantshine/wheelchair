@@ -81,7 +81,7 @@ function launch(root, config) {
   try { socketDir = fs.mkdtempSync(path.join(base, 'wc-')); }
   catch (error) { fs.rmdirSync(staging); throw error; }
   const handle = { launch, documentBinding: config.documentBinding, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
-    restartProject: config.restartProject, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
+    coordinatorShell: config.coordinatorShell, restartProject: config.restartProject, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {
@@ -142,7 +142,7 @@ function serve({ handle, config }) {
   if (require('./tools').streamProfile(config) && !factory.pilotLead) {
     const file = path.join(path.dirname(handle.socket), 'tools.json');
     fs.writeFileSync(file, JSON.stringify({ launch: handle.launch, socket: handle.socket,
-      mode: config.agentTools, buildRepos: config.buildRepos, key: toolKey }), { mode: 0o600, flag: 'wx' });
+      mode: config.agentTools, buildRepos: config.buildRepos, coordinatorShell: config.coordinatorShell, key: toolKey }), { mode: 0o600, flag: 'wx' });
     config.toolFile = file;
     config.env.WHEELCHAIR_TOOL_FILE = file;
   }
@@ -150,7 +150,7 @@ function serve({ handle, config }) {
       && (require('./snapshot').assigned(config) || require('./check').assigned(config)))) {
     config.saveReport = (turn, text) => reports.save(handle.directory, handle.launch, turn, text);
   }
-  const permitted = new Set(require('./tools').available(config.agentTools).map(t => t.name));
+  const permitted = new Set(require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(t => t.name));
   let adapter = factory(config);
   const controls = new AbortController();
   const context = config.agentTools ? new (require('./context').Context)(handle.directory, journal, !!config.toolFile) : null;

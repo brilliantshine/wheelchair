@@ -1,5 +1,9 @@
 'use strict';
 
+const shellInstructions = '\n\nOn this trusted checkout use wheelchair_shell for shell commands, including Git, gh and full tests. '
+  + 'Use the existing wc.js and card.js commands for role operations without a dedicated tool. '
+  + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting.';
+
 // The existing authenticated lead-input API carries native launch identity in
 // session_instance and pane_generation. Terminal evidence never participates.
 const { setTimeout: delay } = require('node:timers/promises');
@@ -97,6 +101,7 @@ async function submit(owners, handle, input, timeout, initial = false) {
       const initial = { role: project.role, brief: text };
       text = adapter.native.roleInput ? adapter.native.roleInput(initial, launch.name, role)
         : adapter.firstMessage(initial, prompt, launch.name);
+      if (handle.coordinatorShell) text += shellInstructions;
     }
     await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text, initialize,
       ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
@@ -250,7 +255,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       && (agentTools === input.role || agentTools === input.role + '-docs-reader')
       && service.sessions[session.started_by]?.role === 'lead'
       && service.sessions[session.started_by].worktree === session.worktree) {
-    session.native_plan = await require('./documents').launchPlan(service, session);
+    session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
     if (!config.sourceSnapshot) config.agentTools = input.role + '-docs';
     first += '\n\nThe CLI is read-only. Use wheelchair_document to commit each document for plan ' + session.native_plan
       + ' with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
@@ -263,7 +268,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   if (documents
       && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
-    session.native_plan = await require('./documents').launchPlan(service, session);
+    session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
     if (agentTools === 'lead') config.agentTools += '-docs';
     if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread. Read each document for its current base before writing.';
     else first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
@@ -333,6 +338,12 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     config.documentPlan = session.native_plan;
     config.documentBinding = require('./documents').binding(session);
     if (session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
+  }
+  if (require('./shell').eligible(service.options, session)
+      && (agentTools === 'lead' || (agentTools === 'sub-lead' && config.buildBinding))) {
+    config.coordinatorShell = true;
+    config.reviewCommands = false;
+    if (first) first += shellInstructions;
   }
   const state = await owners.start(config, session);
   const handle = owners.owner(config);

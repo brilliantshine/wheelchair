@@ -9,6 +9,10 @@ A thread has its own worktree, a separate checkout of the project, and branch, a
 Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1656`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
+### Can my lead run the full test suite or open a pull request?
+
+On a trusted project enrolled for [coordinator shell access](../../machine/API.md), a thread lead or approved build coordinator in **Bypass** can use `wheelchair_shell` to run tests, Git and GitHub commands without asking for approval. Bash has your full local user permissions, including access outside the worktree. Helpers keep their existing restrictions. If the lead was already running when you enabled access, use **Restart lead** once to load the new tools.
+
 ### Where do built screen comparisons appear?
 
 They appear in the thread's chat as grouped Built and Mockup screens. Select a screen to inspect the pair; see [how to compare a built screen with its mockup](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup) for availability and older builds.

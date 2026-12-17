@@ -14,6 +14,7 @@ if (steering) assert.equal(cli, 'claude');
 const aside = process.argv[4] === '--aside';
 if (aside) assert.ok(['pi', 'codex', 'claude', 'agy'].includes(cli));
 const disposition = process.argv[4] === '--disposition';
+const shellProbe = disposition && process.env.WHEELCHAIR_SMOKE_SHELL === '1';
 const delegation = process.env.WHEELCHAIR_SMOKE_DELEGATE === '1';
 const multi = process.argv[4] === '--multi-restart';
 const special = ['--assistant', '--project-lead'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
@@ -287,6 +288,8 @@ async function smoke() {
     ? '[wc:role] Synthetic steering test. Reply READY on initialization. Follow the latest user instruction. No tools.'
     : aside
     ? '[wc:role] Synthetic side conversation test. Reply READY only. When given an experiment code, remember it and reply ANCHOR only. No tools.'
+    : shellProbe
+    ? '[wc:role] Synthetic test. First reply READY only. On the next user message run the requested wheelchair_shell command once, then wheelchair_disposition with the supplied id and proof and send the requested text.'
     : disposition
     ? '[wc:role] Synthetic test. First reply READY only. On the next user message use wheelchair_disposition exactly once with the supplied id and proof, then send the requested text. No other tools.'
     : multi
@@ -317,6 +320,7 @@ async function smoke() {
     ' '.repeat(18000) + 'Answer the first turn with READY. For subsequent turns return only the marker requested by the user.';
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     instance.options.nativePilotProject = project;
+    if (shellProbe) Object.assign(instance.options, { nativePilotBuilds: true, nativeShellProjects: [project] });
     if (author) instance.options.nativePilotDocuments = 'example';
     if (delegation) {
       instance.options.nativeRequired = true;
@@ -415,7 +419,7 @@ async function smoke() {
       assert.equal(peer.sessions?.[0]?.transport, 'native', peer.error);
       assert.equal(peer.sessions[0].cli, 'codex');
     }
-    const bypass = messaging && process.env.WHEELCHAIR_SMOKE_BYPASS === '1';
+    const bypass = shellProbe || messaging && process.env.WHEELCHAIR_SMOKE_BYPASS === '1';
     if (bypass) assert.equal((await request('/settings/preferences', { permission_mode: 'bypass' }, 'PUT')).status, 200);
     if (cli === 'pi') assert.equal((await request('/settings/models',
       { provider, slot: author ? 'standard' : 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
@@ -567,7 +571,7 @@ async function smoke() {
       assert.equal(ended()[0].status, 'completed');
       const reply = 'The test marker is ' + marker + '.';
       const sent = await request(route + '/messages', { client_id: randomUUID(), ...(cli === 'pi' && { intent: 'next' }),
-        text: 'Call wheelchair_disposition using the private id and proof below, outcome answered, reply exactly "' + reply
+        text: (shellProbe ? 'First call wheelchair_shell once with command "git rev-parse HEAD > .shell-test". ' : '') + 'Call wheelchair_disposition using the private id and proof below, outcome answered, reply exactly "' + reply
           + '". Then send only this sentence in chat: ' + reply });
       assert.equal(sent.status, 202);
       const read = async () => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.body.id + '.json'), 'utf8'));
@@ -579,6 +583,12 @@ async function smoke() {
       });
       const state = await chat();
       assert.equal(state.items.filter(item => item.type === 'assistant' && item.text?.trim() === reply).length, 1);
+      if (shellProbe) {
+        const head = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd: lead.worktree });
+        assert.deepEqual(await fs.readFile(path.join(lead.worktree, '.shell-test')), head);
+        await fs.unlink(path.join(lead.worktree, '.shell-test'));
+        console.log(cli, 'lead shell ran in its own worktree');
+      }
       const record = (await read()).follow_through.at(-1);
       assert.ok(record.proof && !JSON.stringify(state).includes(record.proof));
       assert.ok(!JSON.stringify(evidence()).includes(record.proof));

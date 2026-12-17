@@ -626,3 +626,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   }
   assert.equal(replacementMachine.nativeOwners.owners.get(peer.sessions[0].name).stopped, true);
 });
+
+test('native resumption carries the saved legacy plan rather than an agent-supplied slug', () => {
+  const { buildStartBody } = require('../app/sessions');
+  const worktree = '/project/checkouts/example', branch = 'wc/example';
+  const old = { role: 'lead', live: false, worktree, branch };
+  const thread = { id: 'example', project: '/project', slug: 'schedule', worktree, branch, sessions: [old] };
+  const body = () => buildStartBody(thread, { role: 'sub-lead' }, { provider: 'claude', cli: 'claude' },
+    {}, { worktree, branch, resume_plan: 'untrusted' });
+  assert.equal(body().resume_plan, 'schedule');
+  old.transport = 'native';
+  assert.equal(body().resume_plan, undefined);
+  delete old.transport;
+  old.branch = 'wc/other';
+  assert.equal(body().resume_plan, undefined);
+});

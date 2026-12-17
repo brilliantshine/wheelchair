@@ -877,6 +877,12 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
   return {
     role,
     ...(role === 'lead' && thread.package ? { package_coordinator: true } : {}),
+    // Never take an existing document assignment from agent-supplied launch arguments.
+    ...(thread.slug && !thread.multi_repo && !thread.assistant && !thread.project_lead
+      && ['lead', 'sub-lead', 'mapper', 'designer'].includes(role)
+      && thread.sessions?.some(old => old.role === 'lead' && !old.live && old.transport !== 'native'
+        && old.worktree === thread.worktree && old.branch === thread.branch)
+      ? { resume_plan: thread.slug } : {}),
     cli,
     ...(connectors.byProvider(provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[provider] ?? null } : {}),
     account: { id: accountId, dir: accountId === `default-${provider}` ? null : `~/.wheelchair/accounts/${accountId}` },

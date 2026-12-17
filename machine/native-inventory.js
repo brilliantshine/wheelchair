@@ -147,6 +147,30 @@ function registry(stateDir, machines = JSON.parse(fs.readFileSync(path.join(stat
     unverified: entries.length - Number(matches.length === 1) };
 }
 
+// Older native runners did not journal a confirmed 409 launch refusal.
+// On a co-located hub we can prove it from the durable attempt and exact
+// request hash. Never infer a disposition from elapsed time or an absent child.
+async function refusedStarts(stateDir, owner, sessions) {
+  const hashes = new Set();
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(owner.thread)) return hashes;
+  let thread;
+  try { thread = JSON.parse(await fs.promises.readFile(path.join(stateDir, 'threads', owner.thread + '.json'), 'utf8')); }
+  catch { return hashes; }
+  if (thread.id !== owner.thread || !Array.isArray(thread.sessions)) return hashes;
+  for (const child of thread.sessions) {
+    if (child?.status !== 'failed' || child.live || child.launch_confirmed || child.unanswered_start
+        || child.role !== 'sub-lead' || !child.attempt_id || sessions[child.name]
+        || child.started_by !== owner.launch.name || child._launch_binding?.caller_instance !== owner.launch.instance
+        || child._launch_failure?.status !== 409 || child._launch_failure.message !== 'lead must create the plan first') continue;
+    const brief = child.brief ?? (child.brief_ref && await require('../viewer/app/session-briefs')
+      .readBrief(stateDir, thread.id, child.brief_ref).catch(() => null));
+    if (typeof brief !== 'string') continue;
+    hashes.add(require('./lib/native/journal').digest({ action: 'start', role: child.role, title: child.title,
+      brief, tier: 'top', attempt_id: child.attempt_id }));
+  }
+  return hashes;
+}
+
 async function inventory(stateDir, live = terminals(), fleet = false, evidence = false) {
   const sessions = JSON.parse(fs.readFileSync(path.join(stateDir, 'sessions.json'), 'utf8'));
   if (!sessions || typeof sessions !== 'object' || Array.isArray(sessions)
@@ -188,13 +212,17 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
       const cursor = path.join(handle.directory, 'cursor');
       const seq = fs.existsSync(cursor) ? Number(fs.readFileSync(cursor, 'utf8')) : 0;
       if (!Number.isSafeInteger(seq) || seq < 0 || seq > events.length) unknown++;
-      const tools = new Set(), contexts = new Set();
+      const tools = new Map(), contexts = new Set();
       for (const event of events) {
         if (event.type === 'settled' && event.seq > seq) unrelayedCompletions++;
-        if (event.type === 'tool_reserved') tools.add(event.key);
+        if (event.type === 'tool_reserved') tools.set(event.key, event.hash);
         if (event.type === 'tool_confirmed') tools.delete(event.key);
         if (event.type === 'handoff') contexts.add(event.id);
         if (event.type === 'handoff_confirmed') contexts.delete(event.id);
+      }
+      if (tools.size) {
+        const refused = await refusedStarts(stateDir, handle, sessions);
+        for (const [key, hash] of tools) if (refused.has(hash)) tools.delete(key);
       }
       unresolvedTools += tools.size;
       // Recovery deliberately stops an incomplete initialization. Retain
@@ -311,4 +339,4 @@ if (require.main === module) {
     if (report.localDrainBlocked || report.deliveryBlocked || report.inventoryBlocked) process.exitCode = 2;
   }).catch(() => { console.error('Unable to verify local session inventory'); process.exitCode = 1; });
 }
-module.exports = { inventory, machineReport, fleetInventory };
+module.exports = { inventory, machineReport, fleetInventory, refusedStarts };
