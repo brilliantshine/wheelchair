@@ -1,7 +1,7 @@
 ---
 slug: project-lead-schedule
 date: 2026-12-15
-implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 by the sub-lead (claude)
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes, R2 and R3 by the sub-lead (claude)
 verified-by: []
 ---
 
@@ -48,6 +48,7 @@ Every item was built in this run. Nothing was pre-existing.
 | S7 status wording | this run | `project-follow-delivery.js:431,440,449` | delivery 10; screen |
 | S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
 | S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-513`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
+| S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:252`, `:499-508`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
 | S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:45-57` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
 | S9 documents | this run | `protocol/app/project-lead.md:199`; `protocol/app/cards.md:263`; `docs/guide/assistant-and-project-lead.md:91`; `viewer/app/API.md:48-50`; `machine/API.md`; `test-support/test-map.json:3` | `pick-tests.test.js`; guide references remapped by script |
@@ -174,9 +175,33 @@ Every test left open by the first full run passed in this one, as did the four c
 
 At Collin's choice, this run came before the verifier's pass, and the verifier reviews its logs instead of running the tests.
 
+**Third full run: passed**, on db3d0d4450d2df61f40f8aac4207ea8a5cebb164, after Remediation 3. Four tests failed, and each fails on main f78ec313b at the same line with the same error.
+
+```text
+commit db3d0d4450d2df61f40f8aac4207ea8a5cebb164
+suite viewer-browser exit 1 seconds 1480
+suite viewer-node exit 1 seconds 554
+suite machine exit 1 seconds 820
+suite test-support exit 0 seconds 80
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 89
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,587 passed, 1 failed, 61 skipped. Viewer Node: 3,434 of 3,435 passed. Machine: 1,826 of 1,830 passed, 2 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time, same two lines of `settings.js` |
+| `machine/test/service.test.js:5092`, this time at `:5117` | 31 of 192 repeated runs got "session is not ready" for "succession fence": 30 at `:5113` and 1 at `:5117` |
+| `app-private-secret-card.test.js:629`, at `:727` | 15 of 144 repeated runs: 8 got 500 and 7 got 409, expected 200. This run got 500 |
+| `app-mockups.spec.js:2537`, at `:2564`, Chromium | 4 of 120 repeated runs, same timeout waiting for the new tab |
+
 ## Known gaps / residual risks
 
-- The four rows under Accepted Risks in PLAN.md.
+- The five rows under Accepted Risks in PLAN.md.
 - A hidden Board-placement turn that hits a usage limit after an earlier interrupted run could show its "Continue." reply. It needs two unlikely things together.
 - T8's check that test fixtures match what the real machine sends covers the main values, not every one.
 
@@ -216,3 +241,22 @@ $ npm --prefix viewer run test:browser -- test/app-thread-header-menu.spec.js te
 With the new CSS removed, R2 1 fails with the title hidden at 320, R2 2 with the followed list ending at 348 on a 320 screen, and R2 4 with a 57px header. R2 3, the wide header, passes either way, as it should.
 
 Verification attempt 3 (gpt-6.2-sol, on d7814ad4c) was blocked: its sandbox has no local network, so most tests could not start. It measured the phone header in Firefox with made-up data and found the fix holds. It raised one rare path, now under Accepted Risks.
+
+### Remediation 3
+
+Verification attempt 4 (gpt-6.2-sol, on 6339fd7ac) agreed with the full-run evidence and failed the build with five gaps. Two were fixed; three are not gaps in this build. `REMEDIATION-3.md` has each gap as reported and the reason for each judgment.
+
+- When a one-off finished, the Scheduled count, list and chat link stayed out of date until the page was refreshed or refocused. A run's line now says when it has settled, and the page and the pop-up reload the list then.
+- The Change form named the time zone in its header and again in the form. Now only the form names it, as in the agreed mockup.
+
+```text
+$ npm --prefix viewer test -- test/app-project-schedule.test.js test/app-project-schedule-delivery.test.js test/app-project-schedule-routes.test.js test/app-project-schedule-e2e.test.js test/app-chat.test.js test/app-follow-through-publication.test.js
+# pass 243
+# fail 0
+
+$ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js
+  4 skipped
+  288 passed (5.7m)
+```
+
+With the fixes removed, R3 1 fails with two rows still listed where one is expected, and R3 2 fails with "Local time×" where "×" is expected.
