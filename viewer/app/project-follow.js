@@ -15,6 +15,7 @@ const PRIVATE_KEYS = Object.freeze([
   '_project_delegations',
   '_project_schedules',
   '_project_schedule_runs',
+  '_project_stopped_threads',
   '_project_lead_notices',
 ]);
 const ALLOW_FOLLOW_WRITE = Symbol('wheelchair.projectFollowWrite');
@@ -233,7 +234,7 @@ function ensureFollowActiveInPlace(dest, source, now = Date.now()) {
 function protectDestinationState(previous, thread) {
   if (!previous || !thread) return;
   if (!thread[ALLOW_FOLLOW_WRITE]) {
-    for (const key of ['_project_follows', '_project_follow_pending', '_project_follow_ops', '_project_delegations', '_project_lead_notices', '_project_schedules', '_project_schedule_runs']) {
+    for (const key of ['_project_follows', '_project_follow_pending', '_project_follow_ops', '_project_delegations', '_project_lead_notices', '_project_schedules', '_project_schedule_runs', '_project_stopped_threads']) {
       if (Object.hasOwn(previous, key)) {
         thread[key] = structuredClone(previous[key]);
       } else {
