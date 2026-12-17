@@ -810,6 +810,24 @@ test('Esc while listening in the popup discards the words and keeps the popup op
   await expect(page.locator('.wc-asst-panel')).toBeHidden();
 });
 
+test('closing the popup while listening stops the mic and keeps the words', async ({ page }) => {
+  await openAssistantPopup(page);
+  await setStorage(page, 'voice-review', '0');
+  const input = page.getByRole('textbox', { name: 'Message the assistant' });
+  await page.locator('.wc-asst-panel .voice-mic').click();
+  await emitPartial(page, 'keep these');
+  await page.locator('.wc-asst-panel').getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.wc-asst-panel')).toBeHidden();
+  expect(await page.evaluate(() => {
+    const recognition = window.__voiceFake.recognitions.at(-1);
+    return recognition.stops || recognition.aborts;
+  })).toBeTruthy();
+  expect(await countRequests(page, '/messages')).toBe(0);
+  await page.locator('.wc-asst-float').click();
+  await expect(input).toHaveValue('keep these');
+  await expect(page.locator('.wc-asst-panel .voice-listening')).toBeHidden();
+});
+
 test('popup dictation with review off sends one assistant message', async ({ page }) => {
   await openAssistantPopup(page);
   await setStorage(page, 'voice-review', '0');

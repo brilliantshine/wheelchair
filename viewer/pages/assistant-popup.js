@@ -1482,7 +1482,7 @@
       renderFollows(cur);
     }
     isOpen = false; panel.hidden = true; shade.hidden = true; button.hidden = false;
-    startPolling(); button.focus();
+    startPolling(); button.focus(); if (window.WCVoice) window.WCVoice.refresh();
   }
   button.addEventListener('click', open);
   close.addEventListener('click', shut);
