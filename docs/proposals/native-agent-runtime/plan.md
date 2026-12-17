@@ -763,3 +763,9 @@ An additional live Antigravity launch waited for a machine reported as unreachab
 The machine now shares an in-flight status poll, runs CLI status and version probes asynchronously and rejects a poll if its account inventory or sign-in evidence changes. Split quota usage and admission also await read-only probes. The existing login terminal, login commands and parsers are unchanged. The held-listing test took 217 ms on its first passing run and answered the sessions request before release. A separate process that ignored SIGTERM returned an unknown observation in 10,019 ms. No user account, reserve or installed service setting changed.
 
 The focused machine run passed 111 tests. Antigravity passed the live document test again and exited after archive with `WHEELCHAIR_SMOKE_ZERO_RESERVE=1 WHEELCHAIR_SMOKE_THREAD_PLAN=1`. The isolated restart fixture now supplies a machine status response for its fake lead. The repeat approval fixture rotates its test proof while its writing server is stopped. All 67 delivery and repeat checks passed. Those two cases and the held model listing passed together six times.
+
+### December 16 regression after the status polling fix
+
+All nine Linux suites passed at `daad9d599`. The viewer passed 3,384 Node tests and 3,542 browser cases with 57 skips. The machine passed 1,931 tests. It skipped the missing-Openbox case because Openbox was installed and the live Windows relay because this host is outside WSL. Test support, sensitivity, Codex, installation and both helper suites passed.
+
+The read-only snapshot rehearsal at the same revision again handled the six hub records, two outstanding receipts and 27 events. It retried one dropped acknowledgment and retained three queued messages. The installed state was left untouched. This verifies recovery in the copy only. A live Claude run, platform coverage and the installed rollout remain open.
