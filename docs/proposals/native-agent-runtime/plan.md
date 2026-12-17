@@ -809,3 +809,9 @@ Run `WHEELCHAIR_SMOKE_ZERO_RESERVE=1 node test-support/smoke/native-provider-thr
 Other live checks passed for two identical rapid inputs, recall in a fresh process, cancellation, history tools, a 200 KB handoff, a worker result, a private report, project restart with two dirty checkouts, two-way cross-project messaging with Codex, assistant messaging, assistant and project lead file cards, project lead delegation to Codex, and a read-only aside fork and resume. Claude also passed mapping, private drafting, review, research and the designer exchange with a live Codex lead through gallery approval.
 
 The four-role Claude build used `WHEELCHAIR_SMOKE_SANDBOX` pointing at Bubblewrap with `WHEELCHAIR_SMOKE_ALL_ROLES=1 WHEELCHAIR_SMOKE_MULTI=1 WHEELCHAIR_SMOKE_ZERO_RESERVE=1 node test-support/smoke/native-build-live.js --live --claude`. The committed worker report, both merges, separate verifier proof and archive passed. All paid runs used disposable projects.
+
+### Linux verification after gallery and Windows copy changes
+
+All nine suites passed at `e3936f5fd` and again at `eb0267d9d`. The latter run passed 3,385 viewer Node cases, 3,542 browser cases with 57 skips, and 1,934 machine cases with two skips. Test support, sensitivity, Codex, installation and both helper suites passed. The live Claude findings landed separately at `58466321d`. That revision passed 382 focused viewer checks covering chat, native sessions, durable delivery, follow-through and transcript coordinates.
+
+The snapshot rehearsal at `58466321d` handled the six stale hub records, two receipts and 27 events in isolation. It retried one dropped acknowledgment and retained three queued messages. The installed services remain stopped. Installed reconciliation, platform checks and fleet cutover still gate legacy removal.
