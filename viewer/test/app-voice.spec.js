@@ -229,6 +229,9 @@ test('spoken replies skip items seen while off and shorten only later replies', 
   await expect(page.locator('#chat')).toContainText('New reply.', { timeout: 15000 });
   await expect.poll(() => spokenTexts(page)).toContain('New reply. More on screen.');
   expect((await spokenTexts(page)).join(' ')).not.toContain('secret');
+  expect(await page.evaluate(() => window.__voiceFake.speeches
+    .filter((entry) => entry.text)
+    .every((entry) => entry.utterance.lang === 'en-US'))).toBe(true);
 });
 
 test('Stop speaking cancels the current reply and clears queued replies', async ({ page }) => {

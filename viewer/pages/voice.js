@@ -383,6 +383,7 @@
     }
     utterance.rate = options.rate || DEFAULTS['voice-rate'];
     utterance.volume = options.volume == null ? 1 : options.volume;
+    utterance.lang = 'en-US';
     if (options.voice) utterance.voice = findVoice(options.voice);
     utterance.onstart = function handleSpeechStart() {
       if (options.onStart) options.onStart();
