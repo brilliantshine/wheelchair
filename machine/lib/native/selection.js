@@ -193,7 +193,11 @@ function preflight(service, input, adapter) {
   const build = input.comparison_build;
   const direct = adapter.native?.pilotLead;
   const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(input.cli);
+  const special = input.assistant || input.project_lead || input.project_lead_helper;
   if ((protocol !== undefined && protocol !== 1) || !adapter.native
+      || (special && !options.nativePilotSpecial)
+      || (!input.assistant && !enrolled(options, input.project_dir))
+      || (!direct && !selected && options.nativeHistoryProvider !== input.cli && options.nativeMessagingProvider !== input.cli)
       || (input.started_by && input.role !== 'lead' && options.nativePilotChildren !== true)
       || (input.purpose === 'planning' && (!options.nativePilotPlanning || !(direct || selected)))
       || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools

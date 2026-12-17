@@ -205,7 +205,9 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
         ...(started_by ? { started_by: session.started_by, started_by_instance: session.started_by_instance } : {}),
         comparison_build: session.comparison_build, session: publicSession });
     }
-    if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+    if (request.method === 'POST' && ['/v1/sessions', '/v1/native/sessions'].includes(url.pathname)) {
+      if (url.pathname === '/v1/native/sessions' && input.required_native_protocol !== 1)
+        return send(response, 409, { error: 'required native protocol missing' });
       const guarded = ['expected_version', 'comparison_build', 'comparison_report'].some(key => Object.hasOwn(input, key));
       const prior = sessions.get(input.name);
       if (guarded && status.comparison_launch !== 1) return send(response, 422, { error: 'guarded launch unsupported' });
@@ -433,7 +435,10 @@ function startSession(response, sessions, input) {
     default_branch: input.default_branch || 'main',
   };
   sessions.set(input.name, session);
-  if (response) send(response, 201, startProjection(session));
+  // Succession fixtures supply the later ready event independently. A
+  // valid launch receipt cannot substitute for that event's identity.
+  if (response) send(response, 201, { ...startProjection(session),
+    ...(input.required_native_protocol === 1 && { transport: 'native', native_runtime: { version: 1 } }) });
 }
 
 const APP_TRAILER = /\n\n\[wc:follow-through\]\nref: [\w-]+(?:\nid: wcft-[0-9a-f]{32}\nproof: wcft-[0-9a-f]{32}\n[\s\S]*)?$/;

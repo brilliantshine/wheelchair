@@ -5,6 +5,8 @@ token during sign-in), and require the viewer origin on writes. Responses are JS
 machine callback routes use `X-Wheelchair-Machine-Secret` instead, and do not accept a
 browser cookie or an Origin requirement. This is the contract for the page tasks.
 
+For a machine that has completed enrollment, set `required_native_protocol` to the number `1` on its record in the hub's `machines.json`. This applies to **every** new agent launch on that machine. Enroll all needed projects and roles on the [machine](../../machine/API.md#installed-native-enrollment) first. The hub sends these starts and individually pinned replacements to `POST /v1/native/sessions`. An older service cannot start a terminal agent from that path. The hub treats a mismatched success as an unanswered launch. Existing session reads, stops and login requests keep their own routes. Removing the registry setting leaves explicit per-launch requirements in force.
+
 | Route | Request | Response |
 |---|---|---|
 | `GET /boards?machine=&project=` | Project and optional machine (defaults to hub) | `200 {machine,project,lanes,visible_lanes,groups,items}`; items contain board placement including boolean `group_explicit`, and thread status, excluding archived and special threads |

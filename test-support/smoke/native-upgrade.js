@@ -30,6 +30,24 @@ async function run() {
   assert.equal(pending.spool.turnEnds, 1);
   const secretFile = path.join(folder, 'secret');
   fs.writeFileSync(secretFile, 'fixture-secret', { mode: 0o600 });
+  // Exercise the historical HTTP handler. Even if the old endpoint ignores
+  // the new protocol field it must never get a chance to dispatch a launch.
+  const { MachineClient } = require('../../viewer/app/machine-client');
+  const historical = http.createServer(old.handle.bind(old));
+  await new Promise(resolve => historical.listen(0, '127.0.0.1', resolve));
+  try {
+    let starts = 0;
+    old.start = async () => { starts++; throw Error('unexpected terminal launch'); };
+    old.config.secret_file = secretFile;
+    const client = new MachineClient({ machine: async () => ({
+      address: '127.0.0.1', port: historical.address().port, secret_file: secretFile, required_native_protocol: 1,
+    }) });
+    await assert.rejects(client.call('hub', '/v1/sessions', 'POST',
+      { name: 'wc-upgrade-lead', role: 'lead', cli: 'codex', thread_id: 'upgrade', project_dir: folder }),
+    { status: 409, message: 'machine does not support required native sessions' });
+    assert.equal(starts, 0);
+    assert.deepEqual([pane(worker), pane(login)], before);
+  } finally { await closeHttpServer(historical); }
   const seen = [];
   const hub = http.createServer(async (req, res) => {
     let body = '';

@@ -90,7 +90,11 @@ async function smoke() {
     ...(sandbox && { sandbox }),
     ...(multi && { planning: true, members: [{ alias: 'main', path: project }, { alias: 'other', path: path.join(root, 'other') }] }),
   } });
-  const ctx = await setupRealMachine({ machineConfig, beforeViewerStart: async ({ instance, root }) => {
+  const ctx = await setupRealMachine({ machineConfig, beforeViewerStart: async ({ instance, root, state }) => {
+    const registry = path.join(state, 'machines.json');
+    const machines = JSON.parse(await fs.readFile(registry, 'utf8'));
+    machines.hub.required_native_protocol = 1;
+    await fs.writeFile(registry, JSON.stringify(machines));
     if (mixed) {
       coordinator.native.roleInput = input => '[wc:role] Synthetic build. ' + prompts[input.role];
       await profile.install({ instance, root, cli, connector: coordinator, executable, home: userHome });
@@ -111,6 +115,7 @@ async function smoke() {
     const roles = new Map();
     instance.startNamed = async (input, ...args) => {
       console.log('Starting', input.role, input.cli);
+      assert.equal(input.required_native_protocol, 1);
       assert.equal(input.cli, allRoles || input.role === mixedRole ? cli : 'codex');
       assert.ok(Object.hasOwn(prompts, input.role));
       if (allRoles) input.role_prompt = coordinator.native.roleInput(input);

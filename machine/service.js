@@ -8186,12 +8186,14 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request), { requestUrl: url })); }
-      if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+      if (request.method === 'POST' && ['/v1/sessions', '/v1/native/sessions'].includes(url.pathname)) {
         await this.authorize(request, 'hub');
         const started = Date.now();
         let input;
         try {
           input = await bodyOf(request);
+          if (url.pathname === '/v1/native/sessions' && input?.required_native_protocol !== 1)
+            throw Object.assign(Error('required native protocol missing or unsupported'), { status: 409 });
           this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
           const result = await this.start(input);
           this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
