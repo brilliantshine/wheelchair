@@ -269,6 +269,31 @@ Browser: 3,594 passed, 61 skipped. Viewer Node: 3,434 of 3,436 passed. Machine: 
 
 Both were also repeated 384 times on each tree under the same load. The follow-up test failed 16 times on main and 14 on this commit, with other errors than the 422. The app-hub error appeared on neither.
 
+**Seventh full run: passed**, on bc1e0340f58ca487539f3b798db1b75a4614dbf3, after Remediation 7. Three tests failed, and each fails on main f78ec313b at the same line with the same error.
+
+```text
+commit bc1e0340f58ca487539f3b798db1b75a4614dbf3
+suite viewer-browser exit 0 seconds 1535
+suite viewer-node exit 0 seconds 547
+suite machine exit 1 seconds 816
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 87
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,596 passed, 61 skipped. Viewer Node: all 3,437 passed. Machine: 1,825 of 1,830 passed, 3 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time |
+| `machine/test/service.test.js:5092`, at `:5113`: "session is not ready", expected "succession fence" | Fails in main's own full run and in repeated runs |
+| `machine/test/commands.test.js:301`, at `:312`: the killed process is still listed | 11 of 960 repeated runs with the CPU kept busy; 0 of 320 without the extra load |
+
+This build changes neither `machine/lib/commands.js` nor `commands.test.js`.
+
 ## Known gaps / residual risks
 
 - The nine rows under Accepted Risks in PLAN.md.
