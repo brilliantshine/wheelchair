@@ -156,6 +156,7 @@
       const date = localDate(row.next_at, row.zone) || row.date;
       edit = {
         row,
+        base: row,
         instruction: row.instruction,
         date,
         time: row.time,
@@ -167,12 +168,23 @@
       cancel = null;
       render();
     }
+    // Fields the user did not touch follow the newer record, so saving over it cannot undo a change made elsewhere.
+    function followConflict(e, row) {
+      const sorted = (days) => JSON.stringify(days && [...days].sort((a, b) => a - b));
+      const date = localDate(row.next_at, row.zone) || row.date;
+      if (e.instruction === e.base.instruction) e.instruction = row.instruction;
+      if (sorted(e.days) === sorted(e.base.days)) e.days = row.days;
+      if (e.date === e.initialDate) e.date = date;
+      if (e.time === e.base.time) e.time = row.time;
+      e.initialDate = date;
+      e.base = e.conflict = row;
+    }
     async function save() {
       const e = edit,
         target = thread;
       if (!e) return;
-      const row = e.row;
-      const body = { revision: row.revision };
+      const row = e.base;
+      const body = { revision: e.row.revision };
       if (e.instruction !== row.instruction) body.instruction = e.instruction;
       if (
         JSON.stringify(e.days && [...e.days].sort((a, b) => a - b)) !==
@@ -190,7 +202,7 @@
         const out = await res.json().catch(() => ({}));
         if (thread !== target || edit !== e) return;
         if (res.status === 409 && out.schedule) {
-          e.conflict = out.schedule;
+          followConflict(e, out.schedule);
           e.error = '';
           render();
           return;
@@ -269,9 +281,9 @@
           el(
             'p',
             '',
-            zoneName(e.row.zone) === 'Local time'
+            zoneName(e.base.zone) === 'Local time'
               ? 'Times are in your local time.'
-              : 'Times are in ' + readableZone(e.row.zone) + '.',
+              : 'Times are in ' + readableZone(e.base.zone) + '.',
           ),
         );
         if (e.conflict) {
@@ -350,10 +362,7 @@
         time.value = e.time;
         time.dataset.focus = 'time';
         time.addEventListener('input', () => (e.time = time.value));
-        const timeField = field('Time', time);
-        if (e.row.zone && e.row.zone !== zone)
-          timeField.append(el('span', 'schedule-field-zone', readableZone(e.row.zone)));
-        split.append(field('Next date', date), timeField);
+        split.append(field('Next date', date), field('Time', time));
         form.append(split);
         for (const t of e.row.threads || [])
           form.append(
