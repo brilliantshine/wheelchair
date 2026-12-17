@@ -158,7 +158,8 @@ test('mixed zones label the other schedule and its form without overflow on phon
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(await page.locator('#head .schedule-panel').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await rows.nth(1).getByRole('button',{name:'Change'}).click();
-  await expect(page.locator('#head .schedule-field-zone')).toHaveText(otherName);
+  await expect(page.locator('#head .schedule-edit')).toContainText('Times are in '+otherName+'.');
+  expect((await page.locator('#head .schedule-panel').innerText()).split(otherName)).toHaveLength(2);
   await expect(page.getByLabel('Time')).toHaveValue('09:00');
   expect(await page.locator('#head .schedule-panel').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
 });
@@ -547,4 +548,45 @@ test('R3 2. the change form names the time zone once', async ({ page }) => {
   await expect(page.locator('#head .schedule-meta')).toHaveText('×');
   await page.locator('#head .schedule-panel').getByRole('button', { name: 'Keep as is' }).click();
   await expect(page.locator('#head .schedule-meta')).not.toHaveText('×');
+});
+
+test('R4 1. saving over a conflict keeps the other change to every field left alone', async ({ page }) => {
+  const other = body => api(ctx, `${endpoint()}/s1`, { method: 'PATCH', body });
+  await openThread(page);
+  await edit(page);
+  await page.getByLabel('What should the project lead do?').fill('My wording');
+  const first = await other({ revision: 'r1', time: '10:00', days: [2], date: '2099-01-06' });
+  expect(first.status).toBe(200);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('This changed since you opened it')).toBeVisible();
+  // The form now shows what would be saved.
+  await expect(page.getByLabel('What should the project lead do?')).toHaveValue('My wording');
+  await expect(page.getByLabel('Time')).toHaveValue('10:00');
+  await expect(page.getByLabel('Next date')).toHaveValue('2099-01-06');
+  await expect(page.getByLabel('Repeats')).toHaveValue('weekly');
+  // The same button does not save over the conflict, even after a second change elsewhere.
+  const second = await other({ revision: first.body.schedule.revision, time: '11:00' });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByLabel('Time')).toHaveValue('11:00');
+  await expect(page.getByText('This changed since you opened it')).toBeVisible();
+  const req = requestBody(page);
+  await page.getByRole('button', { name: 'Save over it' }).click();
+  expect((await req).postDataJSON()).toEqual({ revision: second.body.schedule.revision, instruction: 'My wording' });
+  await expect(page.locator('#head .schedule-row')).toContainText('11:00 AM');
+  await expect(page.locator('#head .schedule-row')).toContainText('Every week on Tuesday');
+});
+
+test('R4 2. saving over a conflict sends a field changed on both sides', async ({ page }) => {
+  await openThread(page);
+  await edit(page);
+  await page.getByLabel('Time').fill('08:30');
+  const other = await api(ctx, `${endpoint()}/s1`, { method: 'PATCH', body: { revision: 'r1', time: '10:00', instruction: 'Their wording' } });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('.schedule-conflict')).toContainText('10:00 AM');
+  await expect(page.getByLabel('Time')).toHaveValue('08:30');
+  await expect(page.getByLabel('What should the project lead do?')).toHaveValue('Their wording');
+  const req = requestBody(page);
+  await page.getByRole('button', { name: 'Save over it' }).click();
+  expect((await req).postDataJSON()).toEqual({ revision: other.body.schedule.revision, time: '08:30' });
+  await expect(page.locator('#head .schedule-row')).toContainText('8:30 AM');
 });
