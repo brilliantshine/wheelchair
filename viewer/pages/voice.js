@@ -11,7 +11,7 @@
   });
 
   function hasFileExtension(token) {
-    return /\.[A-Za-z0-9]{1,10}$/.test(token);
+    return /\.[A-Za-z][A-Za-z0-9]{0,9}$/.test(token);
   }
 
   function stripProse(markdown) {
@@ -39,7 +39,13 @@
         dropped = true;
         continue;
       }
-      kept.push(line);
+      const heading = line.match(/^\s{0,3}#{1,6}\s+(.*)$/);
+      if (heading) {
+        const headingText = heading[1];
+        kept.push(/[.!?:]$/.test(headingText) ? headingText : headingText + '.');
+      } else {
+        kept.push(line);
+      }
     }
     text = kept.join(' ');
     const withoutInline = text.replace(/`[^`]*`/g, ' ');
@@ -51,20 +57,19 @@
     const withoutUrls = text.replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ');
     if (withoutUrls !== text) dropped = true;
     text = withoutUrls;
-    const withoutPaths = text.replace(/(?:^|\s)\S*(?:\/\S*|\.[A-Za-z0-9]{1,10})(?=\s|$)/g, ' ');
+    const withoutPaths = text.replace(/(?:^|\s)\S*(?:\/\S*|\.[A-Za-z][A-Za-z0-9]{0,9})(?=[.,;:!?)]*(?:\s|$))/g, ' ');
     if (withoutPaths !== text) dropped = true;
     text = withoutPaths;
-    text = text.replace(/^\s{0,3}#{1,6}\s+/gm, ' ');
     text = text.replace(/<[^>]+>/g, ' ');
     text = text.replace(/[>*_~]+/g, ' ');
     text = text.replace(/\[[^\]]+\]/g, ' ');
     text = text.replace(/\s+/g, ' ').trim();
+    text = text.replace(/\s+([.,;:!?])/g, '$1');
     return { text, dropped };
   }
 
   function sentenceList(text) {
-    const matches = text.match(/[^.!?]+(?:[.!?]+|$)/g) || [];
-    return matches.map(trimSentence).filter(Boolean);
+    return text.replace(/([.!?]+)\s+/g, '$1\n').split('\n').map(trimSentence).filter(Boolean);
   }
 
   function trimSentence(sentence) {
