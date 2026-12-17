@@ -436,8 +436,8 @@ module.exports = {
     const match = (r?.stdout || '').trim().match(/^(.*) \(Claude Code\)$/);
     return match && c.strictSemver(match[1]) ? 'ready' : null;
   },
-  loginStatus(dir) {
-    return c.status('claude', ['auth', 'status'], loginEnv(dir), (out, r) => {
+  loginStatus(dir, probe = c.status) {
+    return probe('claude', ['auth', 'status'], loginEnv(dir), (out, r) => {
       const data = JSON.parse(out);
       if (typeof data?.loggedIn !== 'boolean') return { logged_in: false };
       if (r.status === 0 && data.loggedIn) return { logged_in: true, login_observation: 'signed_in' };

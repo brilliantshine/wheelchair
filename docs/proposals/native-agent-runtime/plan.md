@@ -755,3 +755,11 @@ Codex, Pi, Kimi and Antigravity then passed the stricter live check concurrently
 A follow-through check could hold the thread lock through the machine's three-second transcript timeout. It now releases the lock for transcript I/O and discards the result if the thread changed. An overlapping timer joins no work. The native recovery queue uses the ordinary delivery wake after the lock is released.
 
 In the held-read fixture, a second input reached the scripted machine before release. A concurrent check issued no additional read and the stale answer could not settle the first claim. All 256 follow-through, delivery and thread work tests passed. The first run timed out in the enrolled-stop fixture while contacting the host user service manager. That fixture creates no screens and now stubs screen control. The real hub and machine restart and archive checks still run.
+
+### Slow machine status checks
+
+An additional live Antigravity launch waited for a machine reported as unreachable. Setting the disposable hub reserve to zero reproduced the wait. The installed model listing took 5.3 seconds in a separate read-only measurement. The machine called that command synchronously while answering status requests. A controlled HTTP test blocked the sessions endpoint for 6.5 seconds across two overlapping polls.
+
+The machine now shares an in-flight status poll, runs CLI status and version probes asynchronously and rejects a poll if its account inventory or sign-in evidence changes. Split quota usage and admission also await read-only probes. The existing login terminal, login commands and parsers are unchanged. The held-listing test took 217 ms on its first passing run and answered the sessions request before release. A separate process that ignored SIGTERM returned an unknown observation in 10,019 ms. No user account, reserve or installed service setting changed.
+
+The focused machine run passed 111 tests. Antigravity passed the live document test again and exited after archive with `WHEELCHAIR_SMOKE_ZERO_RESERVE=1 WHEELCHAIR_SMOKE_THREAD_PLAN=1`. The isolated restart fixture now supplies a machine status response for its fake lead. The repeat approval fixture rotates its test proof while its writing server is stopped. All 67 delivery and repeat checks passed. Those two cases and the held model listing passed together six times.

@@ -1062,8 +1062,8 @@ module.exports = {
     const match = (r?.stdout || '').trim().match(/^(?:Antigravity )?(.*)$/);
     return match && c.strictSemver(match[1]) ? 'ready' : null;
   },
-  loginStatus() {
-    return c.status('agy', ['models'], {}, (out, r) => {
+  loginStatus(dir, probe = c.status) {
+    return probe('agy', ['models'], {}, (out, r) => {
       const stdout = out || '', stderr = r.stderr || '';
       const logged_in = r.status === 0 && !/Please sign in/i.test(stdout);
       if (r.status === 1) {

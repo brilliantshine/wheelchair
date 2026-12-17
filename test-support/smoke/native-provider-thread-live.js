@@ -347,6 +347,9 @@ async function smoke() {
   const provider = require('../../connectors').manifest(cli).provider;
   const request = (url, body, method = 'POST') => api(ctx, url, { method, body, timeoutMs: 65000 });
   try {
+    if (process.env.WHEELCHAIR_SMOKE_ZERO_RESERVE === '1') {
+      assert.equal((await request('/settings/balancing', { leave: 0 }, 'PUT')).status, 200);
+    }
     const peer = messaging && await thread(ctx, { project: ctx.project, cli: 'codex', message: 'peer' });
     if (messaging) {
       assert.equal(peer.sessions?.[0]?.transport, 'native', peer.error);
@@ -364,7 +367,7 @@ async function smoke() {
     const project = multi ? await require('../native-planning').group(ctx, 'hub') : ctx.project;
     const made = await request('/threads', { project, cli });
     const lead = made.body.sessions?.[0];
-    assert.ok(lead?.transport === 'native' && lead.cli === cli, 'Native lead was not admitted');
+    assert.ok(lead?.transport === 'native' && lead.cli === cli, 'Native lead was not admitted (HTTP ' + made.status + ', ' + (made.body.status || 'no status') + ')');
     const route = '/threads/' + made.body.id;
     const owner = service.nativeOwners.owners.get(lead.name);
     const unexpected = [];

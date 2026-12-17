@@ -68,7 +68,7 @@ any of these is missing or not a function. `command` and `seed` are the ones peo
 | `seed` | `seed(dir, accountId)` | Creating or reusing an account folder; links the tool's instruction file and writes `wheelchair-account.json`. |
 | `loginCommand` | `loginCommand(dir)` returns the argv for the sign-in command; `dir` is the account directory | Starting a login in tmux. May throw "… is not installed". |
 | `parseLogin` | `parseLogin(pane)` returns `{ url, code, wantsCode }` or `null` | Each poll of a login pane, to find the sign-in link or code. |
-| `loginStatus` | `loginStatus(dir)` returns `{ logged_in, login_observation? }` | Status checks of an account and after a login finishes. `login_observation` is `"signed_in"` or `"signed_out"`, omitted when unknown. |
+| `loginStatus` | `loginStatus(dir)` returns `{ logged_in, login_observation? }` | Status checks of an account and after a login finishes. Adapters running CLI probes take an optional second argument, the status command runner. HTTP polling supplies `asyncStatus` and awaits the same parser result. Interactive login retains the synchronous default. `login_observation` is `"signed_in"` or `"signed_out"`, omitted when unknown. |
 
 Plus exactly one turn-end member: `hookEvent` or `turnPoller` (see "How a turn ends").
 

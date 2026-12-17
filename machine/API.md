@@ -344,6 +344,12 @@ NODE
 
 The lookup validates the requested and matched IDs (Codex thread UUID and turn UUID or decimal string), streams the JSONL file with bounded candidate state, conservatively rejects invalid JSON lines, invalid or conflicting `session_meta`, ambiguous duplicate `task_complete` matches, missing files or non-matches, and calendar-invalid timestamps (including dates `Date.parse` would otherwise normalize such as February 30), exits `1` silently with empty output on failure, and prints only `{ thread_id, turn_id, timestamp }` on `stdout` without exposing transcript content or file paths.
 
+Overlapping `GET /v1/status` requests share a pending poll. Completed polls are never reused.
+CLI status commands run asynchronously, with a ten-second limit per read-only account probe.
+A timed-out check supplies no sign-in observation. If the sign-in generation, challenge
+or configured account list changes during the poll, the machine returns HTTP 503 so
+the caller can request fresh status. The interactive login terminal is unchanged.
+
 Antigravity split support is advertised in authenticated `GET /v1/status` as
 `split_quotas: 1` and an opaque `sign_in_generation`. A `POST /v1/usage` request
 with `{account, cli, dir, split_quotas: 1}` returns `{split_quotas: 1,

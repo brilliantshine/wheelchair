@@ -16,6 +16,24 @@ exports.seed = (dir, usual, instruction, cli, id) => {
 };
 exports.status = (cli, args, env, parse) => {
   const r = spawnSync(cli, args, { encoding: 'utf8', timeout: 15000, env: { ...process.env, ...env } });
+  return statusResult(r, parse);
+};
+
+// HTTP status polling must not stop the machine's event loop. Run the same
+// read-only command and parser, preserving nonzero exits for signed-out checks.
+exports.asyncStatus = (cli, args, env, parse) => new Promise(resolve => {
+  const child = require('node:child_process').execFile(cli, args, {
+    // Some model listings ignore SIGTERM. Bound this read-only child
+    // within the caller's 15-second status deadline.
+    encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL', env: { ...process.env, ...env },
+  }, (error, stdout, stderr) => {
+    const failed = error && (error.killed || error.signal || typeof error.code !== 'number');
+    resolve(statusResult({ stdout, stderr, status: error?.code ?? 0, error: failed }, parse));
+  });
+  child.stdin?.end();
+});
+
+function statusResult(r, parse) {
   if (r.error || r.signal) return { logged_in: false };
   try {
     if (!parse) return { logged_in: r.status === 0, ...(r.status === 0 ? { login_observation: 'signed_in' } : {}) };
@@ -27,7 +45,7 @@ exports.status = (cli, args, env, parse) => {
     const logged_in = r.status === 0 && !!result;
     return { logged_in, ...(logged_in ? { login_observation: 'signed_in' } : {}) };
   } catch { return { logged_in: false }; }
-};
+}
 exports.home = (env, fallback) => process.env[env] || path.join(os.homedir(), fallback);
 
 exports.loadedTools = (names, mcp, mount, replaceEntries = {}) => names.map(name => {

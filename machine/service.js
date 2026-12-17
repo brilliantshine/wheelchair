@@ -59,7 +59,7 @@ const COMPARISON_TMUX_INSTANCE = 'WHEELCHAIR_COMPARISON_INSTANCE';
 const COMPARISON_SCOPE_ENTERED = 'wheelchair entered tmux launch';
 const { planState } = require('./lib/plan-revision.js');
 const defaultAccount = cli => `default-${connectors.manifest(cli).provider}`;
-const { scrubOutput } = require('../connectors/common');
+const { scrubOutput, asyncStatus } = require('../connectors/common');
 const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1);
 const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connectors.machine(m.cli)]));
 function machineKeyedTools(session) { const adapter = adapters[session.cli]; return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper && adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session)); }
@@ -2153,20 +2153,19 @@ class MachineService {
     if (pool != null && !spec.pools.includes(pool)) die('invalid quota pool');
     const catalog = await this.modelCatalog(cli, dir);
     const row = catalog.models.find(item => item?.value === input.model || item?.id === input.model);
-    const signInRefusal = () => {
-      const login = adapters[cli].loginStatus(dir);
-      this.signInGeneration.observe(login.login_observation);
+    const signInRefusal = async () => {
+      const login = await this.observeSplitStatus(adapters[cli], dir);
       if (login.login_observation !== 'signed_in' || typeof input.sign_in_generation !== 'string' || input.sign_in_generation !== this.signInGeneration.generation) throw Object.assign(new Error('sign-in generation changed or is unknown'), { status: 409 });
     };
     // A confirmed omission from a fresh catalog is reported as such before family classification can hide it.
     if (pool && input.restart_attempt && catalog.state === 'known' && !row) {
-      if (pool !== spec.defaultPool) signInRefusal();
+      if (pool !== spec.defaultPool) await signInRefusal();
       throw Object.assign(new Error('model is unavailable on this machine'), { status: 409 });
     }
     const family = adapters[cli].poolForModel(input.model, row);
     if (!family || (pool && family !== pool) || (!pool && family !== spec.defaultPool)) throw Object.assign(new Error('model pool unavailable; upgrade or choose a supported model'), { status: 409 });
     if (pool && pool !== spec.defaultPool) {
-      signInRefusal();
+      await signInRefusal();
       if (catalog.state !== 'known' || !row || (input.effort && Array.isArray(row.efforts) && row.efforts.length && !row.efforts.includes(input.effort))) throw Object.assign(new Error('model availability is unknown or unavailable'), { status: 409 });
     }
   }
@@ -7371,12 +7370,55 @@ class MachineService {
     return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
       && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(s.transport === 'native' ? this.nativeOwners.running(s) : live ? { running: live.has(s.name) } : {}) })), ...others];
   }
-  status() {
-    const defaults = Object.fromEntries(Object.entries(adapters).map(([cli, adapter]) => [cli, adapter.loginStatus(null)]));
-    const splitProvider = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas);
-    if (splitProvider) this.signInGeneration.observe(defaults[splitProvider.cli]?.login_observation);
-    const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
-    const accounts = Object.entries(adapters).map(([cli, adapter]) => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
+  async observeSplitStatus(adapter, dir) {
+    const before = JSON.stringify(this.signInGeneration.data);
+    const login = await adapter.loginStatus(dir, asyncStatus);
+    if (before !== JSON.stringify(this.signInGeneration.data)) {
+      throw Object.assign(new Error('sign-in changed during probe'), { status: 409 });
+    }
+    this.signInGeneration.observe(login.login_observation);
+    return login;
+  }
+  async pollStatus() {
+    // Coalesce overlapping polls only. Never reuse a completed observation
+    // or apply one across a change in the sign-in generation or challenge.
+    const key = JSON.stringify(this.signInGeneration.data);
+    if (this.statusPoll?.key === key) return this.statusPoll.result;
+    const result = this.readStatus(key);
+    this.statusPoll = { key, result };
+    try { return await result; }
+    finally { if (this.statusPoll?.result === result) delete this.statusPoll; }
+  }
+  async readStatus(key) {
+    const inventory = this.statusInventory();
+    const defaults = {};
+    const named = [];
+    const probes = inventory.entries.slice();
+    const readNamed = async () => {
+      while (probes.length) {
+        const { id, cli, dir } = probes.shift();
+        try { named.push({ id, cli, ...await adapters[cli].loginStatus(dir, asyncStatus) }); }
+        catch { /* skip unreadable accounts as in status() */ }
+      }
+    };
+    await Promise.all([
+      ...Object.entries(adapters).map(async ([cli, adapter]) => { defaults[cli] = await adapter.loginStatus(null, asyncStatus); }),
+      readNamed(), readNamed(),
+    ]);
+    const statuses = Object.fromEntries(await Promise.all(connectors.list().map(async ({ cli, capabilities }) => {
+      if (capabilities.versionCheck) return [cli, this.cliStatus(cli, defaults[cli])];
+      const version = await commandAsync('sh', ['-c', `command -v ${cli}`], { timeout: 3000 });
+      const check = version.ok && await commandAsync(cli, ['--version'], { timeout: 5000 });
+      return [cli, this.cliStatus(cli, defaults[cli], version, check)];
+    })));
+    if (JSON.stringify(this.signInGeneration.data) !== key || !isDeepStrictEqual(inventory, this.statusInventory())) {
+      throw Object.assign(new Error('status changed during probe'), { status: 503 });
+    }
+    const order = new Map(inventory.entries.map(({ id }, index) => [id, index]));
+    named.sort((a, b) => order.get(a.id) - order.get(b.id));
+    return this.status(defaults, inventory, named, statuses);
+  }
+  statusInventory() {
     const root = path.join(os.homedir(), '.wheelchair', 'accounts');
     let folders = [];
     let inventoryComplete = false;
@@ -7391,8 +7433,26 @@ class MachineService {
     } catch (error) {
       if (error?.code === 'ENOENT') inventoryComplete = true;
     }
+    const entries = [];
     for (const folder of folders.filter(e => e.isDirectory())) {
-      try { const record = JSON.parse(fs.readFileSync(path.join(root, folder.name, 'wheelchair-account.json'), 'utf8')); if (record.id !== folder.name || !adapters[record.cli] || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(record.id)) continue; accounts.push({ id: record.id, cli: record.cli, ...adapters[record.cli].loginStatus(path.join(root, folder.name)) }); } catch {}
+      try {
+        const dir = path.join(root, folder.name);
+        const { id, cli } = JSON.parse(fs.readFileSync(path.join(dir, 'wheelchair-account.json'), 'utf8'));
+        if (id === folder.name && adapters[cli] && /^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) entries.push({ id, cli, dir });
+      } catch { /* not a configured account */ }
+    }
+    return { entries, inventoryComplete, slots };
+  }
+  status(defaults, inventory = this.statusInventory(), named, statuses) {
+    defaults ||= Object.fromEntries(Object.entries(adapters).map(([cli, adapter]) => [cli, adapter.loginStatus(null)]));
+    const splitProvider = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas);
+    if (splitProvider) this.signInGeneration.observe(defaults[splitProvider.cli]?.login_observation);
+    statuses ||= Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
+    const accounts = Object.keys(adapters).map(cli => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
+    const { entries, inventoryComplete, slots } = inventory;
+    if (named) accounts.push(...named);
+    else for (const { id, cli, dir } of entries) {
+      try { accounts.push({ id, cli, ...adapters[cli].loginStatus(dir) }); } catch { /* unreadable account */ }
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
@@ -7419,14 +7479,14 @@ class MachineService {
     if (status.problem) die(status.problem);
     return status;
   }
-  cliStatus(cli, login = adapters[cli].loginStatus(null)) {
+  cliStatus(cli, login = adapters[cli].loginStatus(null), version, check) {
     if (connectors.manifest(cli).capabilities.versionCheck) return adapters[cli].versionStatus(this, login);
-    const version = command('sh', ['-c', `command -v ${cli}`], {}, true);
+    version ||= command('sh', ['-c', `command -v ${cli}`], {}, true);
     if (!version.ok) {
       const missing = (version.status === 1 || version.status === 127) && !version.error && !version.signal;
       return { installed: false, logged_in: false, ...(missing ? { tool_observation: 'missing' } : {}) };
     }
-    const check = command(cli, ['--version'], {}, true);
+    check ||= command(cli, ['--version'], {}, true);
     const out = check.stdout.trim() || check.stderr.trim();
     const tool_observation = check.ok && !check.error && !check.signal ? adapters[cli].versionObservation?.(check) : undefined;
     return { installed: true, logged_in: login.logged_in, version: out, ...(tool_observation ? { tool_observation } : {}) };
@@ -7961,7 +8021,7 @@ class MachineService {
         if (!harnessInstall.start(provider)) return send(response, 409, { error: 'already installing' });
         return send(response, 202, { state: 'running' });
       }
-      if (request.method === 'GET' && url.pathname === '/v1/status') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.status()); }
+      if (request.method === 'GET' && url.pathname === '/v1/status') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, await this.pollStatus()); }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/unity-prep') {
         await this.authorize(request, 'hub');
         const input = await bodyOf(request);
@@ -8067,7 +8127,7 @@ class MachineService {
         const adapter = adapters[cli], dir = accountDir(input.dir, account);
         if ((!dir && account !== defaultAccount(cli)) || (dir && Object.keys(adapters).some(cli => account === defaultAccount(cli)))) die('invalid default account');
         if (input.split_quotas !== undefined && (input.split_quotas !== 1 || !adapters[cli]?.splitQuotas)) die('invalid split quotas request');
-        if (input.split_quotas === 1) this.signInGeneration.observe(adapter.loginStatus(dir).login_observation);
+        if (input.split_quotas === 1) await this.observeSplitStatus(adapter, dir);
         const generation = this.signInGeneration.generation;
         try {
           const parsed = await adapter.usageProbe(dir, { ...(input.split_quotas === 1 ? { split_quotas: 1 } : {}), cwd: this.stateDir, timeout: this.options.usageProbeTimeout ?? 30000, ...(this.options[`${cli}UsageUrl`] ? { url: this.options[`${cli}UsageUrl`] } : {}) });

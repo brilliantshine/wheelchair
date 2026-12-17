@@ -3103,6 +3103,12 @@ test('R6-B: real Hub and MachineService restarts clear completion hold on confir
     // of the host's user systemd bus while exercising the real service.
     service.screens.ctl = async () => ({ ok: true, stdout: '', stderr: '' });
     service.screens.immediate = () => {};
+    // No installed CLI or account is part of the simulated lead.
+    service.pollStatus = async () => ({
+      version: service.version, lead_input_protocol: 1, archive_confirmed_protocol: 1,
+      claude: { installed: true, logged_in: true }, sessions: service.sessionList(),
+      accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }],
+    });
     if (seedSessions) {
       service.sessions = seedSessions;
       await service.persistSessions();

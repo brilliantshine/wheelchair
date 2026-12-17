@@ -320,7 +320,12 @@ test('repeat completion requires the current receipt and stays private to the ex
   assert.equal((await f.post(payload)).body.id, original.body.id);
   refused(await f.disposition(r3, { outcome: 'done', card: original.body.id }));
   const fresh = 'rotated-current-receipt';
+  // Rotate the proof offline. A queue retry in the running server can
+  // otherwise write its older copy over this out-of-band fixture edit.
+  await f.c.server.stop();
   await f.edit(parent => { follow.find(parent, r2.id).proof = fresh; });
+  f.c.server = await startServer({ stateDir: f.c.state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: f.c.models, WHEELCHAIR_MODELS_CACHE: f.c.modelsCache } });
+  assert.equal(follow.find(await f.read(), r2.id).proof, fresh);
   refused(await f.disposition(r2, { outcome: 'done', card: original.body.id }));
   assert.equal((await f.post(payload)).body.id, original.body.id);
   const renewed = { ...payload, delivery_id: '57ed821e-70ab-49ed-94b8-1805c5c0fbf0', decision: { record: r2.id, proof: fresh } };
