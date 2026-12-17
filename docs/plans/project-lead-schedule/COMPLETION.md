@@ -1,7 +1,7 @@
 ---
 slug: project-lead-schedule
 date: 2026-12-15
-implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes by the sub-lead (claude)
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 by the sub-lead (claude)
 verified-by: []
 ---
 
@@ -48,6 +48,7 @@ Every item was built in this run. Nothing was pre-existing.
 | S7 status wording | this run | `project-follow-delivery.js:431,440,449` | delivery 10; screen |
 | S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
 | S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-513`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
+| S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:44-56` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
 | S9 documents | this run | `protocol/app/project-lead.md:199`; `protocol/app/cards.md:263`; `docs/guide/assistant-and-project-lead.md:91`; `viewer/app/API.md:48-50`; `machine/API.md`; `test-support/test-map.json:3` | `pick-tests.test.js`; guide references remapped by script |
 | S10 tests | this run | the files named above | below |
@@ -119,7 +120,32 @@ Tests seen failing with the code broken: the receipt reason (delivery and e2e 5)
 
 ### Full run and later checks
 
-Not run yet. It runs on the verified commit once the verifier passes.
+**First full run: failed**, on aba1b685558b9dcaa8709e557c597c22ab787112, after verification attempt 2 passed.
+
+```text
+commit aba1b685558b9dcaa8709e557c597c22ab787112
+suite viewer-browser exit 1 seconds 1697
+suite viewer-node exit 1 seconds 555
+suite machine exit 1 seconds 998
+suite test-support exit 0 seconds 83
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 91
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+| Failing test | Finding |
+|---|---|
+| `app-thread-header-menu.spec.js:272`, project_lead, both browsers | **Ours.** Passes on f78ec313b. Fixed in Remediation 2 |
+| `app-accounts.spec.js:749`, `:757`, `:764`, `:772`, both browsers | Also on main. They expect a refill time 2 or 3 hours ahead to start with a digit, so late in the evening they get "Thu 02:33 AM". Same four failures and the same text on f78ec313b at 23:38 (checked in Chromium) |
+| `machine/test/name-guard.test.js:143` | Also on main, same two lines of `settings.js` |
+| `app-hub.test.js:1177` | Also on main, same error: 1 of 576 repeated runs on f78ec313b. The test reads the lead's inbox without waiting |
+| `app-lead-succession-init.test.js:379` (stopped) | Also on main, same line and error: 2 of 1,816 repeated runs on f78ec313b. Its setup returns before the message is saved as accepted |
+| `folder-tools-launch.test.js:892`, `server-lines.test.js:93` and `:127`, `pi-turns.test.js:140`, `service.test.js:1293` (machine) | Not shown on main. Three missed time limits, one message seen twice, one port already in use. They happened while the sub-lead's own repeated test runs pushed the load average near 96. The next full run decides them |
+| `app-thread-header-menu.spec.js:1137`, Firefox | Not shown on main. `read ECONNRESET` inside the test's own request relay. It passed in the later run of that file. The next full run decides it |
+
+The next full run is on the commit that passes verification attempt 3.
 
 ## Known gaps / residual risks
 
@@ -145,3 +171,19 @@ $ npm --prefix viewer test -- test/app-project-schedule-e2e.test.js     (three t
 # pass 8
 # fail 0
 ```
+
+### Remediation 2
+
+Verification attempt 2 (gemini-4-neon, on aba1b6855) passed with no gaps. The full run on that commit then failed: on a phone, the Scheduled button squeezed the project lead page's title to nothing and sat mostly off the screen. Details and measurements are in `REMEDIATION-2.md`.
+
+The fix is CSS only (`viewer/pages/project-schedule.css:44-56`). Below 900px, Followed threads and Scheduled take a second header row on that page, and both lists hang from the header. From 900px up nothing changes.
+
+The hub refused a worker for this, because the Codex setting is "unrestricted" and a build worker here needs "sandboxed". The sub-lead made the fix.
+
+```text
+$ npm --prefix viewer run test:browser -- test/app-thread-header-menu.spec.js test/app-project-schedule.spec.js test/app-project-lead.spec.js
+  4 skipped
+  370 passed (7.9m)
+```
+
+With the new CSS removed, R2 1 fails with the title hidden at 320, R2 2 with the followed list ending at 348 on a 320 screen, and R2 4 with a 57px header. R2 3, the wide header, passes either way, as it should.
