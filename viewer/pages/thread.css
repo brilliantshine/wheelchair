@@ -1490,3 +1490,11 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
   .head-actions.menu-open > .head-search-action { display: flex; gap: 10px; align-items: center; background: var(--panel-3); border-radius: 6px; }
   .head-search-direct { width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
 }
+
+/* Keep the assistant's single-row composer geometry with the voice control present. */
+body.assistant-thread #composer .send-row,
+body.personal-assistant-thread #composer .send-row {
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas: 'ta voice unlock attach btn';
+}
+body.personal-assistant-thread #composer .composer-box { padding-top: 4px; padding-bottom: 4px; }

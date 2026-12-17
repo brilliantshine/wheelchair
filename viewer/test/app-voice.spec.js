@@ -396,19 +396,136 @@ test('the Spoken replies switch stores its browser-local setting', async ({ page
   expect(await page.evaluate(() => localStorage.getItem('voice-spoken'))).toBe('1');
 });
 
-test('loading older history does not speak its newly drawn replies', async ({ page }) => {
-  clockBase = Date.now() - 300_000;
-  const lines = Array.from({ length: 130 }, makeHistoryReply);
-  await setStorage(page, 'voice-spoken', '1');
-  await openThread(page, lines);
-  await expect(page.getByRole('button', { name: 'Load older messages' })).toBeVisible();
-  await page.getByRole('button', { name: 'Load older messages' }).click();
-  await expect(page.locator('#chat')).toContainText('History reply 0', { timeout: 15000 });
-  expect(await spokenTexts(page)).toEqual([]);
+async function openLongThread(page) {
+  const made = await ctx.make({ cli: 'claude' });
+  const start = Date.now() - 1_000_000;
+  await ctx.timedTranscript(made.id, [['assistant', 'Older compact reply.',
+    new Date(start + 70_500).toISOString()]]);
+  await ctx.patch(made.id, (thread) => {
+    for (let index = 0; index < 130; index++) {
+      const at = new Date(start + index * 1000).toISOString();
+      thread.cards.push({ id: 'history-' + index, kind: 'needs', title: 'History ' + index,
+        body: 'History', at, created_at: at, answered: true, resolved_by: 'user' });
+    }
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#card-history-129')).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  return made;
+}
 
-  function makeHistoryReply(_value, index) {
-    return timed('assistant', 'History reply ' + index, index * 1000);
-  }
+test('loading older history does not speak its newly drawn replies', async ({ page }) => {
+  await setStorage(page, 'voice-spoken', '1');
+  await openLongThread(page);
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(page.locator('#card-history-79')).toHaveCount(1);
+  await expect(page.locator('#chat')).toContainText('Older compact reply.');
+  expect(await spokenTexts(page)).toEqual([]);
+});
+
+test('a new reply on a long compact thread is spoken once', async ({ page }) => {
+  const made = await openLongThread(page);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  clockBase = Date.now() + 60_000;
+  await ctx.timedTranscript(made.id, [timed('assistant', 'A new compact reply.', 0)]);
+  await expect.poll(() => spokenTexts(page), { timeout: 15000 }).toEqual(['A new compact reply.']);
+  await page.evaluate(finishFakeSpeech);
+  await page.waitForTimeout(1500);
+  expect(await spokenTexts(page)).toEqual(['A new compact reply.']);
+});
+
+test('a new card on a long compact thread is announced once', async ({ page }) => {
+  const made = await openLongThread(page);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  const at = new Date(Date.now() + 60_000).toISOString();
+  await ctx.patch(made.id, (thread) => {
+    thread.cards.push({ id: 'new-compact', kind: 'needs', title: 'Compact attention',
+      body: 'Please look', at, created_at: at });
+  });
+  await expect.poll(() => spokenTexts(page), { timeout: 15000 }).toEqual(
+    ['A card needs you on screen: Compact attention']);
+  await page.evaluate(finishFakeSpeech);
+  await page.waitForTimeout(1500);
+  expect(await spokenTexts(page)).toEqual(['A card needs you on screen: Compact attention']);
+});
+
+test('a mockup approval question is read without option letters', async ({ page }) => {
+  const made = await openThread(page, [timed('human', 'Start', 0)]);
+  const cards = await injectCards(page, made.id);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  cards.push({ ...questionCard('mockup-voice', Date.now() + 1000), mockup_approval: true });
+  await expect.poll(() => spokenTexts(page), { timeout: 15000 }).toContain(
+    'Where should the reply go? Choices: In the browser In the hub Tap a choice on screen.');
+});
+
+test('a missing option label never speaks undefined', async ({ page }) => {
+  const made = await openThread(page, [timed('human', 'Start', 0)]);
+  const cards = await injectCards(page, made.id);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  const card = questionCard('missing-label', Date.now() + 1000);
+  card.options = [{ id: 'one' }];
+  cards.push(card);
+  await expect.poll(() => spokenTexts(page), { timeout: 15000 }).toContain(
+    'Where should the reply go? Choices: A, Option 1 Tap a choice on screen.');
+});
+
+for (const scenario of [
+  { name: 'lead-posted needs', kind: 'needs', extra: { system: false }, spoken: true },
+  { name: 'app-posted needs', kind: 'needs', extra: { system: true }, spoken: false },
+  { name: 'sudo', kind: 'sudo', extra: { state: 'waiting' }, spoken: true },
+  { name: 'command', kind: 'command', extra: { state: 'waiting' }, spoken: true },
+  { name: 'permit', kind: 'permit', extra: {}, spoken: true },
+  { name: 'reach', kind: 'reach', extra: {}, spoken: true },
+  { name: 'private_secret', kind: 'private_secret', extra: {}, spoken: true },
+  { name: 'check with a broken step', kind: 'check', extra: { steps: [{ agent: 'broken' }] }, spoken: true },
+  { name: 'check without a broken step', kind: 'check', extra: { steps: [] }, spoken: false },
+]) {
+  test('announcement for ' + scenario.name, async ({ page }) => {
+    const made = await openThread(page, [timed('human', 'Start', 0)]);
+    const cards = await injectCards(page, made.id);
+    await page.getByRole('switch', { name: 'Spoken replies' }).click();
+    const at = new Date(Date.now() + 1000).toISOString();
+    cards.push({ id: 'scenario', kind: scenario.kind, title: 'Attention', at, created_at: at,
+      ...scenario.extra });
+    await expect(page.locator('#card-scenario')).toBeVisible({ timeout: 15000 });
+    if (scenario.spoken) {
+      await expect.poll(() => spokenTexts(page)).toEqual(['A card needs you on screen: Attention']);
+    } else {
+      expect(await spokenTexts(page)).toEqual([]);
+    }
+  });
+}
+
+test('hidden page cancels speech and clears its queue', async ({ page }) => {
+  clockBase = Date.now() + 60_000;
+  const lines = [timed('human', 'Start', 0)];
+  const made = await openThread(page, lines);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await ctx.timedTranscript(made.id, [...lines, timed('assistant', 'First.', 1000),
+    timed('assistant', 'Second.', 2000)]);
+  await expect.poll(() => spokenTexts(page), { timeout: 15000 }).toEqual(['First.']);
+  const before = await speechCancelCount(page);
+  await hideDocument(page);
+  expect(await speechCancelCount(page)).toBeGreaterThan(before);
+  await page.evaluate(finishFakeSpeech);
+  expect(await spokenTexts(page)).toEqual(['First.']);
+});
+
+test('detaching a listening composer stops recognition', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  const stopped = await page.evaluate(() => {
+    const textarea = document.createElement('textarea');
+    const host = document.createElement('div');
+    host.append(textarea);
+    document.body.append(host);
+    const registration = window.WCVoice.attachComposer({ textarea, controlsHost: host,
+      conversationRoot: host, submit() {}, showSwitch: false, isOpen: () => true });
+    host.querySelector('.voice-mic').click();
+    const recognition = window.__voiceFake.recognitions.at(-1);
+    registration.detach();
+    return recognition.stops;
+  });
+  expect(stopped).toBeTruthy();
 });
 
 test('captures the ready, listening, speaking, question and unavailable thread states', async ({

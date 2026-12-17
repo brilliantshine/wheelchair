@@ -3158,8 +3158,8 @@
       return;
     }
     for (const entry of entries) {
-      const time = times.get(entry.key);
       if (voiceDrawnKeys.has(entry.key)) continue;
+      const time = timeForEntry(entry.key, times);
       voiceDrawnKeys.add(entry.key);
       if (!Number.isFinite(time)) continue;
       if (time >= voiceHighWater) speakVoiceCandidate(candidates.get(entry.key), entry);
