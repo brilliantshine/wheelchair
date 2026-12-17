@@ -696,4 +696,22 @@ test('native startup permits only handoff review for its exact turn while follow
   assert.equal(answers[0].turn, 't');
   assert.equal(gate.state, 'pending');
   assert.equal(require('../app/live-restart').isSendNowBlocked(thread, lead), true);
+
+  delete thread._gated_restart;
+  delete lead.init_gate;
+  lead.queue = [{ restart_context: true }];
+  const hold = lead.active_completion_hold;
+  hold.initial_role = true;
+  await assert.rejects(review(), { status: 409 });
+  hold.submit_id = 'role-i';
+  const first = await review();
+  assert.ok(first.review.key);
+  delete hold.initial_role;
+  hold.submit_id = 'context';
+  hold.is_restart_context = true;
+  lead.queue = [];
+  await assert.rejects(review({ ...allow, key: first.review.key }), { status: 409 });
+  assert.ok((await review()).review.key);
+  thread._live_restart = { state: 'pending' };
+  await assert.rejects(review(), { status: 409 });
 });

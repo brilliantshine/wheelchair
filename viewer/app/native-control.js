@@ -68,16 +68,25 @@ function reviewable(session) {
 function initializing(thread, lead) {
   const gate = lead.init_gate, hold = lead.active_completion_hold;
   const op = thread._gated_restart;
-  return thread.active_lead === lead.name && gate?.state === 'pending' && !gate.stop_decision
+  const succession = require('./succession');
+  if (thread.active_lead !== lead.name || !hold.submit_id || hold.ended_awaiting_completion
+      || lead.retain_queue || Number.isInteger(lead.awaiting_turn_end_seq)
+      || require('./live-restart').isPending(thread) || succession.pending(thread)
+      || require('./lead-input').hasUnresolvedOtherLead(thread, lead.name)) return false;
+  if (!succession.gateClosed(lead)) {
+    // A stopped lead first consumes its role, then the queued restart
+    // context. Both can require paging before ordinary delivery resumes.
+    if (succession.gatedPending(thread)) return false;
+    return hold.is_restart_context === true || (hold.initial_role === true
+      && hold.submit_id === 'role-' + lead.session_instance && lead.queue?.some(entry => entry.restart_context));
+  }
+  return gate.state === 'pending' && !gate.stop_decision
     && Date.parse(gate.deadline_at) > Date.now() && gate.dispatched_at
     && (gate.activated_at || (thread._succession?.state === 'promoted'
       && thread._succession.candidate === lead.name && thread._succession.activated_at))
-    && gate.turn_id === hold.turn_id && gate.submit_id && gate.submit_id === hold.submit_id
-    && !hold.ended_awaiting_completion && !lead.retain_queue && !Number.isInteger(lead.awaiting_turn_end_seq)
-    && !require('./live-restart').isPending(thread) && !require('./succession').pending(thread)
-    && (!require('./succession').gatedPending(thread)
-      || (op.name === lead.name && op.phase === 'initializing' && !op.cancel_for))
-    && !require('./lead-input').hasUnresolvedOtherLead(thread, lead.name);
+    && gate.turn_id === hold.turn_id && gate.submit_id === hold.submit_id
+    && (!succession.gatedPending(thread)
+      || (op.name === lead.name && op.phase === 'initializing' && !op.cancel_for));
 }
 
 function reviewTarget(hub, thread, helper) {
@@ -88,7 +97,7 @@ function reviewTarget(hub, thread, helper) {
     throw appError(409, 'No active native turn to review');
   const blocked = require('./live-restart').isSendNowBlocked(thread, lead);
   if (blocked && (helper || !initializing(thread, lead))) throw appError(409, 'No active native turn to review');
-  return { initialization: blocked ? lead.init_gate.submit_id : null, machine: thread.machine, name: session.name, account: session.account, turn: session.active_completion_hold.turn_id,
+  return { initialization: blocked ? session.active_completion_hold.submit_id : null, machine: thread.machine, name: session.name, account: session.account, turn: session.active_completion_hold.turn_id,
     session_instance: session.session_instance, pane_generation: session.pane_generation };
 }
 
