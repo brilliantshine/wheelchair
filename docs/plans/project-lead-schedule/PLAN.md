@@ -304,6 +304,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | If a schedule changes elsewhere to exactly the value Collin has typed in the Change form, and then changes again while that form is open, the form takes the newer value and their edit is lost | Rare path: needs two changes elsewhere during one edit, the first matching what they typed. The form shows the new value before they save | verification-6 |
 | If a repeat runs while its Change form is open, and Collin then switches it to Once without changing the date, they get "time must be in the future" instead of the conflict choices | Rare path: needs a run to land during one edit, and that one change. Nothing typed is lost, and a new date saves | verification-7 |
 | The Change form's date and time boxes are the browser's own pickers, so they show a numeric date and small icons where the phone mockup draws plain text | Not a rare path: the lead decided the pickers stay. They work better on a phone, and the mockup's text stood in for those inputs | verification-7 |
+| If a scheduled run is cut off by a usage limit, and Collin then saves an idea whose hidden Board-placement turn is also cut off, that turn's "Continue." reply can show in chat | Rare path: needs two usage limits, the second in a placement turn before Collin writes again. The extra reply is harmless | verification-10 |
 
 ## Check Once Built
 
@@ -567,6 +568,7 @@ Filled by Stage 3. One row per worker brief.
 | R7 | Remediation 7: the list is current after leaving the form, and saving a schedule uses the shared thread check (S4, S8) | pages/project-schedule.js, app/project-lead-actions.js, their tests, viewer/AGENTS.md, the guide's line reference | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 7 | done |
 | R8 | Remediation 8: ended schedules go after 30 days by themselves, and `resume` uses the shared thread check (S1, S4) | app/project-schedule.js, app/thread-work.js, app/project-lead-actions.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 8 | done |
 | R9 | Remediation 9: a Stop holds for the whole run, run lines keep their time zone, and change refuses what create refuses (S4, S6, S7) | app/project-schedule.js, app/project-follow-delivery.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 9 | done |
+| R10 | Remediation 10: a Stop outlives the thread's row in the schedule, and run lines name their time zone (S4, S5, S7) | app/project-schedule.js, pages/nav.js, pages/project-schedule.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 10 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -675,3 +677,7 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Choice: R9, project-schedule.js: a Stop during a run is marked on the run too, and the run record saves its schedule's zone. The Spec names neither.
 - 2026-12-17 — R9 accepted (self-made, no worker diff): 607 server tests and 60 browser tests pass. On the old code all three new tests fail.
 - 2026-12-17 — Ninth full run, on a5e02109f: passed under the full-run rule. All viewer tests passed. Its three failures, all in the machine suite, are also on main.
+- 2026-12-17 — Verification attempt 10 (gpt-6.2-sol, on f48135fb5): FAIL, three gaps. It agreed with the full-run evidence, R9's main points and the mockups. Two are fixed in R10 and one is a rare path. REMEDIATION-10.md has the reasons.
+- 2026-12-17 — Choice: R10, project-schedule.js: the Stop of a thread taken out of a schedule is kept in a new field, `removed_stops`. The Spec does not name it.
+- 2026-12-17 — Choice: R10, nav.js: a run line puts the zone's name at its end, as in "· Pacific Time". The Spec asks for the name but not where it goes.
+- 2026-12-17 — R10 accepted (self-made, no worker diff): 618 server tests and 302 browser tests pass. On the old code both new tests fail.
