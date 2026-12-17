@@ -750,7 +750,7 @@ test.describe('lead waiting line', () => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => { Object.assign(t.sessions[0], { status: 'waiting', provider: 'gpt', waiting_until: iso(3 * HOUR) }); });
     await openThread(page, made.id);
-    await expect(page.locator('#lead-wait')).toHaveText(/^Waiting for GPT to refill, about \d/);
+    await expect(page.locator('#lead-wait')).toHaveText(/^Waiting for GPT to refill, about (?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?\d{1,2}:\d{2}/);
     await noSideScroll(page);
   });
 
@@ -758,7 +758,7 @@ test.describe('lead waiting line', () => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => { delete t.provider; delete t.sessions[0].provider; Object.assign(t.sessions[0], { status: 'waiting', waiting_provider: 'gpt', waiting_until: iso(3 * HOUR) }); });
     await openThread(page, made.id);
-    await expect(page.locator('#lead-wait')).toHaveText(/^Waiting for GPT to refill, about \d/);
+    await expect(page.locator('#lead-wait')).toHaveText(/^Waiting for GPT to refill, about (?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?\d{1,2}:\d{2}/);
   });
 
   test('a waiting lead with no provider anywhere says it is waiting for room', async ({ page }) => {
@@ -766,14 +766,14 @@ test.describe('lead waiting line', () => {
     // The hub derives thread.provider from thread.cli on read, so both must go for "no provider anywhere".
     await ctx.patch(made.id, (t) => { delete t.cli; delete t.provider; delete t.sessions[0].cli; delete t.sessions[0].provider; Object.assign(t.sessions[0], { status: 'waiting', waiting_until: iso(3 * HOUR) }); });
     await openThread(page, made.id);
-    await expect(page.locator('#lead-wait')).toHaveText(/^Waiting for room, about \d/);
+    await expect(page.locator('#lead-wait')).toHaveText(/^Waiting for room, about (?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?\d{1,2}:\d{2}/);
   });
 
   test('a limited running lead names the account', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => { Object.assign(t.sessions[0], { account: 'default-claude', provider: 'claude', limited_until: iso(2 * HOUR) }); });
     await openThread(page, made.id);
-    await expect(page.locator('#lead-wait')).toHaveText(/^Waiting for default to refill, about \d/);
+    await expect(page.locator('#lead-wait')).toHaveText(/^Waiting for default to refill, about (?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?\d{1,2}:\d{2}/);
   });
 
   test('hidden when the lead is fine or the limit has passed', async ({ page }) => {
