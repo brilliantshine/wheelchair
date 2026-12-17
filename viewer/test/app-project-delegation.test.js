@@ -2110,6 +2110,25 @@ test('R7 1. saving a schedule refuses a thread in another project, as using one 
   assert.deepEqual((await hub.thread(pl))._project_schedules[row.schedule_id].threads.map(x => x.thread_id), [src.id]);
 });
 
+test('R8 2. agreeing to drive a stopped thread again checks that thread, even when nothing else is sent', async t => {
+  const { hub, pl, src } = await scheduleRunFixture(t);
+  await hub.updateThread(pl, doc => { delete doc.sessions.at(-1)._follow_update_turn; });
+  const chat = (action, extra) => require('../app/project-lead-actions.js').dispatch(hub, { action, calling_session: 'wc-scheduled', ...extra }, 'hub');
+  const { schedule: row } = await chat('schedule-create', { schedule: { title: 'Chat', instruction: 'Check', date: '2099-12-16', time: '12:00', zone: 'UTC', threads: [{ thread_id: src.id, target_finish: 'pr_built' }] } });
+  await chat('stop-delegation', { thread: src.id });
+  const saved = async () => (await hub.thread(pl))._project_schedules[row.schedule_id];
+  const stopped = await saved();
+  assert.ok(stopped.threads[0].stopped_at);
+  const resume = () => chat('schedule-change', { schedule_id: row.schedule_id, schedule: { revision: stopped.revision, resume: [src.id] } });
+  const project = src.project;
+  await hub.updateThread(src.id, doc => { doc.project = '/tmp/another-project'; });
+  await assert.rejects(resume(), e => e.status === 403 && /another project/.test(e.message));
+  assert.deepEqual(await saved(), stopped);
+  await hub.updateThread(src.id, doc => { doc.project = project; });
+  assert.equal((await resume()).ok, true);
+  assert.equal((await saved()).threads[0].stopped_at, null);
+});
+
 test('16. Board placement after a run matches an ended follow update and no run', async t => {
   const { hub, pl, src, other } = await scheduleRunFixture(t);
   const boards = require('../app/boards.js');
