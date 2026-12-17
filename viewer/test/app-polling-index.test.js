@@ -1050,3 +1050,22 @@ test('delivery status: a managed completion must carry the saved generation, and
   assert.equal(fx.project(), undefined);
   assert.equal(deliveryStatus.resolveRetry(fx.hub, fx.thread, shown.retry_token).reason, 'resolved');
 });
+
+test('large navigation polls negotiate gzip and preserve the public JSON', async () => {
+  const hub = { sessions: async () => [{ machine: 'hub', sessions: [], label: 'repeat'.repeat(2000) }] };
+  const fetchPoll = async encoding => {
+    let headers, body;
+    await handle(hub, { method: 'GET', headers: { 'accept-encoding': encoding } }, {
+      writeHead(status, h) { assert.equal(status, 200); headers = h; },
+      end(data) { body = data; },
+    }, new URL('http://localhost/wheelchair/api/sessions'), false);
+    assert.equal(headers.vary, 'Accept-Encoding');
+    return { headers, body };
+  };
+  const plain = await fetchPoll('gzip;q=0, *');
+  assert.equal(plain.headers['content-encoding'], undefined);
+  const zipped = await fetchPoll('br, gzip');
+  assert.equal(zipped.headers['content-encoding'], 'gzip');
+  assert.ok(zipped.body.length < plain.body.length);
+  assert.equal(require('node:zlib').gunzipSync(zipped.body).toString(), plain.body);
+});

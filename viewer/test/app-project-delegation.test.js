@@ -732,6 +732,7 @@ test('20. publicForTarget / cacheKeyForTarget change on activate, target edit, s
   const { hub } = await makeHubFromSetup(c);
   t.after(() => hub.close());
 
+  hub.allThreads = () => assert.fail('chat delegation checks must not read full thread history');
   assert.equal(await projectDelegation.publicForTarget(hub, src.id), null);
   assert.equal(await projectDelegation.cacheKeyForTarget(hub, src.id), '');
 

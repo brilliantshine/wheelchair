@@ -62,6 +62,20 @@ function send(response, status, body) {
   response.end(serializeChatJson(body));
 }
 
+const gzipPoll = require('node:util').promisify(require('node:zlib').gzip);
+async function sendPoll(request, response, body) {
+  const json = serializeChatJson(body);
+  const compress = json.length >= 4096 && chatEncoding.encoding(request.headers?.['accept-encoding']) === 'gzip';
+  const bytes = compress ? await gzipPoll(json, { level: 1 }) : json;
+  response.writeHead(200, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    vary: chatEncoding.vary(response.getHeader?.('Vary')),
+    ...(compress ? { 'content-encoding': 'gzip' } : {}),
+  });
+  response.end(bytes);
+}
+
 function sendConditionalChat(response, chatResponse) {
   const headers = {
     etag: chatResponse.etag,
@@ -296,7 +310,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     if (bits[1] === 'seen' && request.method === 'POST') return send(response, 200, await usage.seen(hub));
   }
   if (bits[0] === 'accounts') return handleAccounts(hub, request, response, bits, body);
-  if (bits[0] === 'agents' && bits.length === 1 && request.method === 'GET') return send(response, 200, await require('./agents.js').agents(hub));
+  if (bits[0] === 'agents' && bits.length === 1 && request.method === 'GET') return sendPoll(request, response, await require('./agents.js').agents(hub));
   if (bits[0] === 'sessions') return handleSessions(hub, request, response, bits, body);
   throw appError(404, 'route not found');
 }
@@ -635,6 +649,10 @@ async function handleSettings(hub, request, response, url, bits, body) {
     if (request.method === 'POST') { const result = await diagramSensitivity.write(hub, body); return send(response, result.status, result.body); }
   }
   if (bits[1] === 'revision' && bits.length === 2 && request.method === 'GET') return send(response, 200, hub.settingsRevisions());
+  if (bits[1] === 'account-names' && bits.length === 2 && request.method === 'GET') {
+    const { accounts } = settings.normalize(await hub.state.settings(null));
+    return send(response, 200, { accounts: accounts.map(a => ({ id: a.id, display_name: settings.accountDisplayName(accounts, a) })) });
+  }
   if (bits[1] === 'projects' && bits.length === 2 && request.method === 'GET') {
     const settings_revision = hub.settingsRevisions().settings;
     const value = settings.normalize(await hub.state.settings(null));
@@ -1230,6 +1248,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'GET') {
     const threads = await listThreads(hub, url.searchParams.get('view') === 'list');
     const revoke_notices = (await require('./handoff-ops.js').revokes(hub)).filter((entry) => entry.last_result === 'failed').map((entry) => ({ thread_id: entry.thread_id, sha: entry.sha, text: `Couldn't take back a cancelled pick-up on ${entry.repository || entry.project} ${entry.branch}: ${entry.error}` }));
+    if (url.searchParams.get('view') === 'list') return sendPoll(request, response, { threads, revoke_notices });
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
@@ -1745,7 +1764,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
 async function handleSessions(hub, request, response, bits, body) {
   if (bits.length === 1 && request.method === 'GET') {
     const groups = await hub.sessions();
-    return send(response, 200, groups.map((group) => ({ ...group, sessions: group.sessions.map(publicSession) })));
+    return sendPoll(request, response, groups.map((group) => ({ ...group, sessions: group.sessions.map(publicSession) })));
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const encoded = encodeURIComponent(bits[1]);

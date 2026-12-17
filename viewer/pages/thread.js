@@ -6210,7 +6210,7 @@
   }
   async function loadAccountNames() {
     try {
-      const res = await fetch(API + '/settings');
+      const res = await fetch(API + '/settings/account-names');
       if (!res.ok) return;
       const out = await res.json();
       accountNames = Object.fromEntries((out.accounts || []).map((a) => [a.id, a.display_name || a.name]));

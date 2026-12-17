@@ -775,6 +775,18 @@ test('Projects gets its saved settings without building the full settings respon
   assert.deepEqual(result.body, { settings_revision: 'boot:1', ...stored });
 });
 
+test('chat account labels require only the saved settings', async () => {
+  const { invokeSettings } = require('../app/routes.js');
+  const hub = { state: { settings: async () => null } };
+  const result = await invokeSettings(hub, 'GET', '/account-names');
+  assert.equal(result.status, 200);
+  assert.ok(result.body.accounts.length);
+  for (const account of result.body.accounts) {
+    assert.deepEqual(Object.keys(account).sort(), ['display_name', 'id']);
+    assert.ok(account.display_name);
+  }
+});
+
 test('settings snapshot keeps the revision from before describe starts', async () => {
   const { Hub } = require('../app/hub.js');
   const { invokeSettings } = require('../app/routes.js');

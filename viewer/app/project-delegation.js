@@ -476,12 +476,22 @@ async function publicForTarget(hub, targetId) {
   if (!hub || !targetId) return null;
   const target = await hub.threadSnapshot(targetId).catch(() => null);
   if (!target || target.archived || target.handed_off || target.project_lead || target.assistant) return null;
-  const threads = await hub.allThreads();
+  // Chat rechecks this key several times per poll. Keep list ordering and
+  // external-write detection without loading every archived transcript.
+  const { POLLING_FACTS } = require('./polling.js');
+  const threads = hub.pollingThreads ? await hub.pollingThreads() : await hub.allThreads();
   const registry = await hub.machines().catch(() => null);
   const targetKey = registry ? await projectLead.identity(hub, registry, target.machine, target.project) : null;
 
-  for (const t of threads) {
-    if (!t.project_lead || t.archived || t.handed_off) continue;
+  for (const row of threads) {
+    if (!row.project_lead || row.archived || row.handed_off) continue;
+    const facts = row[POLLING_FACTS];
+    if (facts && !facts.projectLeadHandoffs?.drivingIds.includes(targetId)) continue;
+    const t = hub.pollingThreads ? await hub.threadSnapshot(row.id).catch(error => {
+      if (error.status !== 404) throw error;
+      return null;
+    }) : row;
+    if (!t?.project_lead || t.archived || t.handed_off) continue;
     const d = activeDelegation(t, targetId);
     if (!d) continue;
     if (targetKey) {
