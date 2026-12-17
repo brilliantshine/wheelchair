@@ -644,6 +644,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
       ...(target.codex_thread_id ? { codex_thread_id: target.codex_thread_id } : {}),
       ...(target.agy_conversation_id ? { agy_conversation_id: target.agy_conversation_id } : {}),
     };
+    require('./peer-log.js').received(thread, entry, at);
     thread.sent.push({
       to: target.name,
       text: payloadText,

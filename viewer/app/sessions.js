@@ -1985,14 +1985,6 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       transcriptRecord: res.transcript_record || null,
       isRestartContext: Boolean(next.restart_context),
     });
-    if (next.peer) {
-      require('./peer-log.js').append(thread, {
-        at: new Date().toISOString(),
-        ...next.peer,
-        direction: 'received',
-        text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length),
-      });
-    }
     if (res.turn_state !== 'ended' && quiet.watched(target)) target.owes_reply = true;
     delete target.awaiting_answer;
     delete target.quiet_check_at;
@@ -3018,7 +3010,7 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
 }
 
 function applyFirstDeliveryEffects(thread, target, next, ended, deliveredStyleVersion) {
-  if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
+  require('./peer-log.js').received(thread, next);
   if (!ended && quiet.watched(target)) target.owes_reply = true;
   if (target.role === 'designer' && target.finished && next.source === 'session') {
     const reopen = Object.hasOwn(next, DESIGNER_FEEDBACK_MARKER)

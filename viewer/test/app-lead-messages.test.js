@@ -288,3 +288,35 @@ test('a native recipient waiting on its CLI leaves both thread locks free', { ti
   }
   assert.equal((await hub.state.thread(b.id)).sessions[0].queue.length, 0);
 });
+
+test('a peer reply recovered by receipt lookup appears in the recipient log exactly once', async () => {
+  const { hub, a, b, send } = await fixture();
+  const scope = { session_instance: 'instance', pane_generation: 1, account: 'default-gpt' };
+  const input = require('../app/lead-input.js');
+  Object.assign(b.sessions[0], scope, { ready: true, turn_ended: true, cli: 'codex', transport: 'native',
+    native_runtime: { version: 1 }, _lead_input_enrollment: { ...scope, id: 'instance', protocol: 1 } });
+  await hub.state.save(b);
+  let receipt, lookups = 0, submits = 0;
+  hub.call = async (machine, route, method, body) => {
+    if (route.endsWith('/submit')) {
+      submits++;
+      receipt = { protocol: 1, ...scope, id: body.id, disposition: 'accepted', turn_state: 'active', turn_id: 'one' };
+      throw Object.assign(Error('lost response'), { status: 503 });
+    }
+    if (route.includes('/receipts/')) { lookups++; return receipt; }
+    return { protocol: 1, ...scope, enrolled: true, enrollment_id: 'instance' };
+  };
+  await send(a, 'lead-b', { text: 'Reply once' });
+  await Promise.all([...hub.deliveryJobs || []]);
+  for (let i = 0; i < 2; i++) {
+    const thread = await hub.thread(b.id);
+    await input.reconcileSessionReceipts(hub, thread, thread.sessions[0]);
+    await hub.save(thread);
+  }
+  const target = await hub.thread(b.id);
+  assert.equal(submits, 1);
+  assert.ok(lookups >= 1);
+  assert.equal(target.sessions[0].queue.length, 0);
+  assert.equal(target.sent.filter(item => item.submit_id === receipt.id).length, 1);
+  assert.deepEqual((target.peer_log || []).map(row => [row.direction, row.text]), [['received', 'Reply once']]);
+});

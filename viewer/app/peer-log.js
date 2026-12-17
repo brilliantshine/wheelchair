@@ -2,6 +2,14 @@
 const PAIR_LIMIT = 20;
 const PAIR_WINDOW_MS = 3600000;
 function append(thread, entry) { thread.peer_log = [...(thread.peer_log || []), entry].slice(-200); }
+// Record the public payload only when the recipient accepts the input.
+// Both an immediate acknowledgment and a later receipt lookup reach here.
+function received(thread, entry, at = new Date().toISOString()) {
+  const peer = entry.peer;
+  if (!peer) return;
+  const prefix = `[wc:from ${peer.session}] [thread ${peer.thread}: ${peer.title}] ${peer.question ? `[question ${peer.question}] ` : ''}`;
+  append(thread, { at, ...peer, direction: 'received', text: entry.text.slice(prefix.length) });
+}
 function heldEntry(session, entry) { return !session.live && session.status !== 'pending' && Boolean(entry.peer); }
 function dropHeld(thread) {
   for (const session of thread.sessions || []) {
@@ -89,4 +97,4 @@ async function retry(hub, snapshot) {
   await Promise.allSettled([...targets].map(target => forward(hub, snapshot.id, target)));
 }
 
-module.exports = { PAIR_LIMIT, PAIR_WINDOW_MS, append, heldEntry, dropHeld, reserve, forward, retry };
+module.exports = { PAIR_LIMIT, PAIR_WINDOW_MS, append, received, heldEntry, dropHeld, reserve, forward, retry };
