@@ -1,0 +1,826 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { test, expect } = require('@playwright/test');
+const {
+  fetchUnconditionalChat,
+  fulfillChatJson,
+  isChatPoll,
+  startWorld,
+  signIn,
+} = require('./helpers/app-threads-world');
+
+let ctx;
+let clockBase;
+
+test.beforeAll(async () => {
+  ctx = await startWorld({ allowReset: true });
+});
+
+test.afterAll(async () => {
+  await ctx?.close();
+});
+
+test.beforeEach(async ({ page }) => {
+  await ctx.reset();
+  clockBase = Date.now() - 120_000;
+  await installVoiceFakes(page);
+  await signIn(page, ctx);
+});
+
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('thread mic meets the 48 pixel phone target', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const made = await openThread(page, [timed('human', 'Ready to dictate', 0)]);
+  const mic = page.getByRole('button', { name: 'Start voice input' });
+  await expect(mic).toBeVisible();
+  const size = await mic.evaluate(readSize);
+  expect(size.width).toBeGreaterThanOrEqual(48);
+  expect(size.height).toBeGreaterThanOrEqual(48);
+  expect(made.id).toBeTruthy();
+});
+
+test('Enter and Space activate the mic button from the keyboard', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  const mic = page.getByRole('button', { name: 'Start voice input' });
+  await mic.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.voice-listening')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(page.locator('.voice-listening')).toBeHidden();
+  await page.keyboard.press('Space');
+  await expect(page.locator('.voice-listening')).toBeVisible();
+  expect(await recognitionCount(page)).toBe(2);
+  await page.keyboard.press('Escape');
+});
+
+test('a mic tap keeps listening and a hold stops on release', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  const mic = page.locator('.voice-mic');
+  await mic.click();
+  await expect(page.locator('.voice-listening')).toBeVisible();
+  await mic.click();
+  await expect(page.locator('.voice-listening')).toBeHidden();
+  await page.mouse.move(0, 0);
+  await mic.hover();
+  await page.mouse.down();
+  await expect(page.locator('.voice-listening')).toBeVisible();
+  await page.waitForTimeout(420);
+  await page.mouse.up();
+  await expect(page.locator('.voice-listening')).toBeHidden();
+  expect(await recognitionCount(page)).toBe(2);
+});
+
+test('push to talk shows live words and keeps them with review on', async ({ page }) => {
+  const made = await openThread(page, [timed('human', 'Existing draft', 0)]);
+  const message = page.locator('#msg');
+  await message.fill('Existing draft');
+  await pressShortcut(page);
+  await emitPartial(page, 'spoken words');
+  await expect(message).toHaveValue('Existing draft spoken words');
+  await emitFinal(page, 'spoken words');
+  await page.waitForTimeout(240);
+  await releaseShortcut(page);
+  await expect(message).toHaveValue('Existing draft spoken words');
+  expect(await countRequests(page, '/messages')).toBe(0);
+  expect(made.id).toBeTruthy();
+});
+
+test('review off sends dictated words through the normal messages route', async ({ page }) => {
+  const made = await openThread(page, [timed('human', 'Ready', 0)]);
+  await setStorage(page, 'voice-review', '0');
+  const requests = [];
+  await page.route('**/messages', collectMessageRequest);
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitFinal(page, 'send these words');
+  const request = page.waitForRequest(requestIsMessage);
+  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  requests.push(await request);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].postData()).toContain('send these words');
+  expect(requests[0].url()).toMatch(/\/messages(?:\?|$)/);
+  expect(made.id).toBeTruthy();
+
+  async function collectMessageRequest(route) {
+    const response = await route.fetch();
+    await route.fulfill({ response });
+  }
+});
+
+test('a shortcut released before two hundred milliseconds changes nothing', async ({ page }) => {
+  await openThread(page, [timed('human', 'Keep this draft', 0)]);
+  const message = page.locator('#msg');
+  await message.fill('Keep this draft');
+  await pressShortcut(page);
+  await releaseShortcut(page);
+  await expect(message).toHaveValue('Keep this draft');
+  expect(await recognitionCount(page)).toBe(1);
+  expect(await recognitionAborts(page)).toBe(1);
+  expect(await page.locator('.voice-note').textContent()).toBe('');
+  expect(await countRequests(page, '/messages')).toBe(0);
+});
+
+test('Escape discards only the text from the active listening session', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  const message = page.locator('#msg');
+  await message.fill('Keep this');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitFinal(page, 'discard this');
+  await expect(message).toHaveValue('Keep this discard this');
+  await page.keyboard.press('Escape');
+  await expect(message).toHaveValue('Keep this');
+  expect(await countRequests(page, '/messages')).toBe(0);
+});
+
+test('dictation preserves an existing draft and chosen attachment', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await page.locator('#msg').fill('Draft before voice');
+  await page.locator('#attachment-input').setInputFiles({
+    name: 'voice-note.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('attachment stays selected'),
+  });
+  await expect(page.locator('.attachment-chip')).toContainText('voice-note.txt');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitFinal(page, 'added words');
+  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await expect(page.locator('#msg')).toHaveValue('Draft before voice added words');
+  await expect(page.locator('.attachment-chip')).toContainText('voice-note.txt');
+  expect(await countRequests(page, '/messages')).toBe(0);
+});
+
+test('a hidden page stops listening and keeps text without sending when review is off', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await setStorage(page, 'voice-review', '0');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'keep this phrase');
+  await emitFinal(page, 'keep this phrase');
+  await hideDocument(page);
+  await expect(page.locator('#msg')).toHaveValue('keep this phrase');
+  await expect(page.locator('.voice-listening')).toBeHidden();
+  expect(await countRequests(page, '/messages')).toBe(0);
+});
+
+test('a refused microphone shows all three availability note lines', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitError(page, 'not-allowed');
+  await expect(page.locator('.voice-note')).toContainText("Voice input isn't available.");
+  await expect(page.locator('.voice-note')).toContainText('Your browser blocked microphone access.');
+  await expect(page.locator('.voice-note')).toContainText('You can keep typing below.');
+  await expect(page.locator('.voice-note br')).toHaveCount(2);
+});
+
+test('an unsupported browser shows the unsupported voice input note', async ({ page }) => {
+  await installVoiceFakes(page, { recognition: false });
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await expect(page.locator('.voice-note')).toContainText("Voice input isn't available.");
+  await expect(page.locator('.voice-note')).toContainText(
+    "This browser doesn't support voice input.",
+  );
+  await expect(page.locator('.voice-note')).toContainText('You can keep typing below.');
+  expect(await recognitionCount(page)).toBe(0);
+});
+
+test('stopping without final words restores the draft and shows the catch note', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  const message = page.locator('#msg');
+  await message.fill('Draft stays');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'not final');
+  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await expect(message).toHaveValue('Draft stays');
+  await expect(page.locator('.voice-note')).toHaveText("I didn't catch that");
+  expect(await countRequests(page, '/messages')).toBe(0);
+});
+
+test('other recognition errors keep dictated text and show a short reason', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await setStorage(page, 'voice-review', '0');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'words to keep');
+  await emitError(page, 'network');
+  await expect(page.locator('#msg')).toHaveValue('words to keep');
+  await expect(page.locator('.voice-note')).toHaveText('Voice input stopped: network');
+  expect(await countRequests(page, '/messages')).toBe(0);
+});
+
+test('spoken replies skip items seen while off and shorten only later replies', async ({ page }) => {
+  clockBase = Date.now() + 60_000;
+  const lines = [timed('human', 'Start', 0), timed('assistant', 'Old reply.', 1000)];
+  const made = await openThread(page, lines);
+  await ctx.timedTranscript(made.id, [...lines, timed('assistant', 'Arrived while off.', 2000)]);
+  await expect(page.locator('#chat')).toContainText('Arrived while off.', { timeout: 15000 });
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await expect(page.getByRole('switch', { name: 'Spoken replies' })).toHaveAttribute(
+    'aria-checked', 'true',
+  );
+  await expect.poll(() => spokenTexts(page)).toEqual([]);
+  await ctx.timedTranscript(made.id, [
+    ...lines,
+    timed('assistant', 'Arrived while off.', 2000),
+    timed('assistant', 'New reply.\n```js\nsecret();\n```', 3000),
+  ]);
+  await expect(page.locator('#chat')).toContainText('New reply.', { timeout: 15000 });
+  await expect.poll(() => spokenTexts(page)).toContain('New reply. More on screen.');
+  expect((await spokenTexts(page)).join(' ')).not.toContain('secret');
+});
+
+test('Stop speaking cancels the current reply and clears queued replies', async ({ page }) => {
+  clockBase = Date.now() + 60_000;
+  const lines = [timed('human', 'Start', 0)];
+  const made = await openThread(page, lines);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await ctx.timedTranscript(made.id, [
+    ...lines,
+    timed('assistant', 'First new reply.', 2000),
+    timed('assistant', 'Second queued reply.', 3000),
+  ]);
+  await expect(page.locator('#chat')).toContainText('Second queued reply.', { timeout: 15000 });
+  await expect(page.locator('.voice-speech-row')).toContainText('Reading short reply');
+  await page.locator('.voice-speech-row').getByRole('button', { name: 'Stop speaking' }).click();
+  await expect(page.locator('.voice-speech-row')).toHaveCount(0);
+  expect(await speechCancelCount(page)).toBeGreaterThan(0);
+  await page.waitForTimeout(50);
+  expect(await spokenTexts(page)).toEqual(['First new reply.']);
+});
+
+test('a new open question is read with lettered choices and on-screen directions', async ({ page }) => {
+  const made = await openThread(page, [timed('human', 'Start', 0)]);
+  const cards = await injectCards(page, made.id);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  cards.push(questionCard('question-voice', Date.now() + 1000));
+  await expect(page.locator('#card-question-voice')).toBeVisible({ timeout: 15000 });
+  await expect.poll(() => spokenTexts(page)).toContain(
+    'Where should the reply go? Choices: A, In the browser B, In the hub Tap a choice on screen.',
+  );
+  await expect(page.locator('#card-question-voice')).toContainText('In the browser');
+  await expect(page.locator('#card-question-voice')).toContainText('In the hub');
+});
+
+test('a new approval card is announced without pressing it', async ({ page }) => {
+  const made = await openThread(page, [timed('human', 'Start', 0)]);
+  const cards = await injectCards(page, made.id);
+  const presses = [];
+  await page.route(`**/api/threads/${made.id}/cards/*/press`, collectPress);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  cards.push({
+    id: 'approval-voice',
+    kind: 'approval',
+    title: 'A plan needs review',
+    at: new Date(Date.now() + 1000).toISOString(),
+    created_at: new Date(Date.now() + 1000).toISOString(),
+    objections: [],
+    ready: { ok: false, missing: ['one check'] },
+    answered: false,
+    system: false,
+  });
+  await expect(page.locator('#card-approval-voice')).toBeVisible({ timeout: 15000 });
+  await expect.poll(() => spokenTexts(page)).toContain(
+    'A card needs you on screen: A plan needs review',
+  );
+  expect(presses).toEqual([]);
+
+  async function collectPress(route) {
+    presses.push(route.request().url());
+    await route.fulfill({ status: 202, contentType: 'application/json', body: '{}' });
+  }
+});
+
+test('mic and shortcut leave question answers untouched and fill only the thread composer', async ({ page }) => {
+  const made = await openThread(page, [timed('human', 'Start', 0)]);
+  const cards = await injectCards(page, made.id);
+  const presses = [];
+  await page.route(`**/api/threads/${made.id}/cards/*/press`, collectPress);
+  cards.push(questionCard('question-target', Date.now() + 1000));
+  const ownWords = page.locator('#card-question-target .own-words textarea');
+  await expect(ownWords).toBeVisible({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitFinal(page, 'mic composer text');
+  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await expect(page.locator('#msg')).toHaveValue('mic composer text');
+  await expect(ownWords).toHaveValue('');
+
+  await page.locator('#msg').fill('');
+  await ownWords.focus();
+  await pressShortcut(page);
+  await emitFinal(page, 'shortcut composer text');
+  await page.waitForTimeout(240);
+  await releaseShortcut(page);
+  await expect(page.locator('#msg')).toHaveValue('shortcut composer text');
+  await expect(ownWords).toHaveValue('');
+  expect(presses).toEqual([]);
+
+  async function collectPress(route) {
+    presses.push(route.request().url());
+    await route.fulfill({ status: 202, contentType: 'application/json', body: '{}' });
+  }
+});
+
+test('a refused first speech offers tap to unlock and retries the queued item', async ({ page }) => {
+  clockBase = Date.now() + 60_000;
+  const lines = [timed('human', 'Start', 0)];
+  const made = await openThread(page, lines);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await page.evaluate(() => {
+    window.__voiceFake.refuseNextSpeech('not-allowed');
+  });
+  await ctx.timedTranscript(made.id, [...lines, timed('assistant', 'Waiting reply.', 2000)]);
+  await expect(page.locator('#chat')).toContainText('Waiting reply.', { timeout: 15000 });
+  const unlock = page.getByRole('button', { name: 'Tap to turn on spoken replies' });
+  await expect(unlock).toBeVisible();
+  await unlock.click();
+  await expect(page.locator('.voice-speech-row')).toContainText('Reading short reply');
+  expect((await spokenTexts(page)).filter((text) => text === 'Waiting reply.')).toHaveLength(2);
+});
+
+test('an unstarted speech keeps the queue single and cancels a late start', async ({ page }) => {
+  clockBase = Date.now() + 60_000;
+  const lines = [timed('human', 'Start', 0)];
+  const made = await openThread(page, lines);
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await page.evaluate(() => {
+    window.__voiceFake.neverStart = true;
+  });
+  await ctx.timedTranscript(made.id, [
+    ...lines,
+    timed('assistant', 'First waiting reply.', 2000),
+    timed('assistant', 'Second waiting reply.', 3000),
+  ]);
+  await expect(page.locator('#chat')).toContainText('Second waiting reply.', {
+    timeout: 15000,
+  });
+  await expect.poll(() => spokenTexts(page)).toEqual([
+    'First waiting reply.',
+  ]);
+  await page.waitForTimeout(2100);
+  const unlock = page.getByRole('button', { name: 'Tap to turn on spoken replies' });
+  await expect(unlock).toBeVisible();
+  await page.evaluate(triggerLateStart);
+  await expect(page.locator('.voice-speech-row')).toHaveCount(0);
+  await expect(unlock).toBeVisible();
+  expect(await speechCancelCount(page)).toBeGreaterThan(0);
+
+  function triggerLateStart() {
+    const entry = window.__voiceFake.speeches.find((speech) =>
+      speech.text === 'First waiting reply.');
+    entry.utterance.onstart();
+  }
+});
+
+test('voice recognition never calls getUserMedia', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'safe capture');
+  expect(await getUserMediaCount(page)).toBe(0);
+});
+
+test('one push to talk press starts exactly one recognition instance', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await pressShortcut(page);
+  await page.waitForTimeout(240);
+  await releaseShortcut(page);
+  expect(await recognitionCount(page)).toBe(1);
+});
+
+test('the Spoken replies switch stores its browser-local setting', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  const toggle = page.getByRole('switch', { name: 'Spoken replies' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  expect(await page.evaluate(() => localStorage.getItem('voice-spoken'))).toBe('1');
+});
+
+test('loading older history does not speak its newly drawn replies', async ({ page }) => {
+  clockBase = Date.now() - 300_000;
+  const lines = Array.from({ length: 130 }, makeHistoryReply);
+  await setStorage(page, 'voice-spoken', '1');
+  await openThread(page, lines);
+  await expect(page.getByRole('button', { name: 'Load older messages' })).toBeVisible();
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(page.locator('#chat')).toContainText('History reply 0', { timeout: 15000 });
+  expect(await spokenTexts(page)).toEqual([]);
+
+  function makeHistoryReply(_value, index) {
+    return timed('assistant', 'History reply ' + index, index * 1000);
+  }
+});
+
+test('captures the ready, listening, speaking, question and unavailable thread states', async ({
+  page,
+}, testInfo) => {
+  test.skip(!process.env.VOICE_SHOTS_DIR, 'Set VOICE_SHOTS_DIR to capture comparison PNGs.');
+  test.skip(testInfo.project.name !== 'chromium', 'Capture the comparison set in Chromium.');
+  const shots = path.resolve(process.env.VOICE_SHOTS_DIR);
+  await fs.mkdir(shots, { recursive: true });
+  clockBase = Date.now() + 60_000;
+  const lines = [timed('human', 'Could you outline the next step?', 0)];
+  const made = await openThread(page, lines);
+  const cards = await injectCards(page, made.id);
+  const captures = [];
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  captures.push(await capture(page, shots, 'thread-composer-ready-phone.png'));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  captures.push(await capture(page, shots, 'thread-composer-ready-desktop.png'));
+  const desktopDelta = await composerDelta(page, 'desktop');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phoneDelta = await composerDelta(page, 'phone');
+
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'I would start by checking the existing plan.');
+  captures.push(await capture(page, shots, 'thread-listening-phone.png'));
+  await emitFinal(page, 'I would start by checking the existing plan.');
+  await page.getByRole('button', { name: 'Cancel listening' }).click();
+
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await ctx.timedTranscript(made.id, [
+    ...lines,
+    timed('assistant', 'The next step is to confirm the plan and run the focused checks.', 2000),
+  ]);
+  await expect(page.locator('#chat')).toContainText('The next step is to confirm', {
+    timeout: 15000,
+  });
+  await expect(page.locator('.voice-speech-row')).toContainText('Reading short reply');
+  captures.push(await capture(page, shots, 'thread-speaking-phone.png'));
+  await page.evaluate(finishFakeSpeech);
+
+  cards.push(questionCard('question-capture', Date.now() + 1000));
+  await expect(page.locator('#card-question-capture')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.voice-speech-row')).toContainText('Reading question and choices');
+  captures.push(await capture(page, shots, 'thread-question-reading-phone.png'));
+  await page.getByRole('button', { name: 'Stop speaking' }).click();
+
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitError(page, 'not-allowed');
+  await expect(page.locator('.voice-note')).toContainText('Your browser blocked microphone access.');
+  captures.push(await capture(page, shots, 'thread-mic-unavailable-phone.png'));
+  console.log(JSON.stringify({ captures, desktopDelta, phoneDelta }));
+});
+
+async function installVoiceFakes(page, options = {}) {
+  await page.addInitScript(installFakesInPage, {
+    recognition: options.recognition !== false,
+    speech: options.speech !== false,
+  });
+}
+
+function installFakesInPage(options) {
+  const fake = {
+    recognitions: [],
+    speeches: [],
+    getUserMediaCalls: 0,
+    cancelCalls: 0,
+    speaking: false,
+    neverStart: false,
+    nextSpeechError: '',
+    refuseNextSpeech: function refuseNextSpeech(error) {
+      this.nextSpeechError = error || 'not-allowed';
+    },
+    finishSpeech: function finishSpeech() {
+      const active = this.speeches.filter((entry) =>
+        entry.started && !entry.ended && !entry.cancelled);
+      this.speaking = false;
+      active.forEach(finishUtterance);
+    },
+  };
+  window.__voiceFake = fake;
+  window.__messagesSent = 0;
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = trackFetch;
+
+  function trackFetch(input, init) {
+    const url = typeof input === 'string' ? input : input.url;
+    if (/\/messages(?:\?|$)/.test(url)) window.__messagesSent += 1;
+    return originalFetch(input, init);
+  }
+
+  class FakeRecognition {
+    constructor() {
+      this.starts = 0;
+      this.stops = 0;
+      this.aborts = 0;
+      this.ended = false;
+      fake.recognitions.push(this);
+    }
+
+    start() {
+      this.starts += 1;
+    }
+
+    stop() {
+      this.stops += 1;
+      window.setTimeout(endRecognition, 0, this);
+    }
+
+    abort() {
+      this.aborts += 1;
+      window.setTimeout(endRecognition, 0, this);
+    }
+
+    emitPartial(text) {
+      sendResult(this, text, false);
+    }
+
+    emitFinal(text) {
+      sendResult(this, text, true);
+    }
+
+    emitError(error) {
+      if (this.onerror) this.onerror({ error });
+    }
+
+    emitEnd() {
+      endRecognition(this);
+    }
+  }
+
+  function sendResult(recognition, text, isFinal) {
+    if (!recognition.onresult) return;
+    const alternative = { transcript: text };
+    const result = [alternative];
+    result.isFinal = isFinal;
+    recognition.onresult({ resultIndex: 0, results: [result] });
+  }
+
+  function endRecognition(recognition) {
+    if (recognition.ended) return;
+    recognition.ended = true;
+    if (recognition.onend) recognition.onend();
+  }
+
+  class FakeUtterance {
+    constructor(text) {
+      this.text = text;
+      this.rate = 1;
+      this.volume = 1;
+      this.voice = null;
+    }
+  }
+
+  function finishUtterance(entry) {
+    entry.ended = true;
+    if (entry.utterance.onend) entry.utterance.onend();
+  }
+
+  const synthesis = {
+    speak: recordSpeech,
+    cancel: cancelSpeech,
+    getVoices: getVoices,
+  };
+
+  function recordSpeech(utterance) {
+    const entry = {
+      utterance,
+      text: utterance.text,
+      started: false,
+      ended: false,
+      cancelled: false,
+    };
+    fake.speeches.push(entry);
+    const error = fake.nextSpeechError;
+    fake.nextSpeechError = '';
+    if (error) {
+      window.setTimeout(refuseSpeech, 0, entry, error);
+    } else if (!fake.neverStart) {
+      window.setTimeout(startSpeech, 0, entry);
+    }
+  }
+
+  function refuseSpeech(entry, error) {
+    if (!entry.cancelled && entry.utterance.onerror) entry.utterance.onerror({ error });
+  }
+
+  function startSpeech(entry) {
+    if (entry.cancelled || entry.ended) return;
+    entry.started = true;
+    fake.speaking = true;
+    if (entry.utterance.onstart) entry.utterance.onstart();
+  }
+
+  function cancelSpeech() {
+    fake.cancelCalls += 1;
+    fake.speeches.forEach(markCancelled);
+    fake.speaking = false;
+  }
+
+  function markCancelled(entry) {
+    if (!entry.ended) entry.cancelled = true;
+  }
+
+  function getVoices() {
+    return [];
+  }
+
+  if (options.recognition) {
+    Object.defineProperty(window, 'SpeechRecognition', {
+      configurable: true,
+      value: FakeRecognition,
+    });
+    Object.defineProperty(window, 'webkitSpeechRecognition', {
+      configurable: true,
+      value: undefined,
+    });
+  } else {
+    delete window.SpeechRecognition;
+    delete window.webkitSpeechRecognition;
+  }
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+    configurable: true,
+    value: FakeUtterance,
+  });
+  if (options.speech) {
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      value: synthesis,
+    });
+  } else {
+    delete window.speechSynthesis;
+  }
+  Object.defineProperty(synthesis, 'speaking', {
+    configurable: true,
+    get: function readSpeaking() {
+      return fake.speaking;
+    },
+  });
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: {
+      getUserMedia: countGetUserMedia,
+    },
+  });
+
+  function countGetUserMedia() {
+    fake.getUserMediaCalls += 1;
+    return Promise.resolve({});
+  }
+}
+
+async function openThread(page, lines) {
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.timedTranscript(made.id, lines);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#msg')).toBeEnabled({ timeout: 15000 });
+  return made;
+}
+
+function timed(type, text, offset) {
+  const base = clockBase || Date.now() - 120_000;
+  return [type, text, new Date(base + offset).toISOString()];
+}
+
+async function pressShortcut(page) {
+  await page.keyboard.down('Control');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('Space');
+}
+
+async function releaseShortcut(page) {
+  await page.keyboard.up('Space');
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Control');
+}
+
+async function emitPartial(page, text) {
+  await page.evaluate(sendPartial, text);
+}
+
+function sendPartial(text) {
+  window.__voiceFake.recognitions.at(-1).emitPartial(text);
+}
+
+async function emitFinal(page, text) {
+  await page.evaluate(sendFinal, text);
+}
+
+function sendFinal(text) {
+  window.__voiceFake.recognitions.at(-1).emitFinal(text);
+}
+
+async function emitError(page, error) {
+  await page.evaluate(sendError, error);
+}
+
+function sendError(error) {
+  window.__voiceFake.recognitions.at(-1).emitError(error);
+}
+
+async function recognitionCount(page) {
+  return page.evaluate(() => window.__voiceFake.recognitions.length);
+}
+
+async function recognitionAborts(page) {
+  return page.evaluate(() => window.__voiceFake.recognitions.at(-1).aborts);
+}
+
+async function setStorage(page, key, value) {
+  await page.evaluate(setLocalStorage, { key, value });
+}
+
+function setLocalStorage(input) {
+  localStorage.setItem(input.key, input.value);
+}
+
+async function countRequests(page, suffix) {
+  return page.evaluate(() => window.__messagesSent || 0);
+}
+
+function requestIsMessage(request) {
+  return request.url().endsWith('/messages');
+}
+
+function readSize(element) {
+  const rect = element.getBoundingClientRect();
+  return { width: rect.width, height: rect.height };
+}
+
+async function spokenTexts(page) {
+  return page.evaluate(() => window.__voiceFake.speeches
+    .map((entry) => entry.text)
+    .filter((text) => Boolean(text)));
+}
+
+async function speechCancelCount(page) {
+  return page.evaluate(() => window.__voiceFake.cancelCalls);
+}
+
+function finishFakeSpeech() {
+  window.__voiceFake.finishSpeech();
+}
+
+async function getUserMediaCount(page) {
+  return page.evaluate(() => window.__voiceFake.getUserMediaCalls);
+}
+
+async function hideDocument(page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+async function injectCards(page, id) {
+  const cards = [];
+  await page.route((url) => isChatPoll(url, id), decorateChat);
+  return cards;
+
+  async function decorateChat(route) {
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.cards = [...(json.cards || []), ...cards];
+    await fulfillChatJson(route, response, json);
+  }
+}
+
+function questionCard(id, time) {
+  const at = new Date(time).toISOString();
+  return {
+    id,
+    kind: 'question',
+    question: 'Where should the reply go?',
+    at,
+    created_at: at,
+    options: [
+      { id: 'browser', label: 'In the browser' },
+      { id: 'hub', label: 'In the hub' },
+    ],
+    answered: false,
+    system: false,
+  };
+}
+
+async function composerDelta(page, size) {
+  return page.evaluate(measureComposerDelta, size);
+}
+
+function measureComposerDelta(size) {
+  const style = document.createElement('style');
+  style.textContent = `
+    #composer .voice-above, #composer .voice-mic, #composer .voice-unlock { display: none !important; }
+    #composer .send-row { grid-template-columns: 1fr auto auto !important;
+      grid-template-areas: 'ta ta ta' 'hint attach btn' !important; }
+    @media (max-width: 899px) {
+      #composer { padding-top: 10px !important; }
+      #composer .send-row { grid-template-areas: 'ta attach btn' !important; }
+    }
+  `;
+  const composer = document.getElementById('composer');
+  const current = composer.getBoundingClientRect().height;
+  document.head.appendChild(style);
+  const baseline = composer.getBoundingClientRect().height;
+  style.remove();
+  return { size, baseline, current, delta: current - baseline };
+}
+
+async function capture(page, directory, name) {
+  const target = path.join(directory, name);
+  await page.screenshot({ path: target, fullPage: false });
+  return target;
+}

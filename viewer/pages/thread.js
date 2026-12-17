@@ -2903,6 +2903,8 @@
     return sig;
   }
   let chatRenderSeq = 0;
+  let voiceDrawnKeys = null;
+  let voiceHighWater = -Infinity;
   function renderChat() {
     chatRenderSeq += 1;
     const items = data.items.filter((i) => !comparisonOf(i) && sinceImport(i.at));
@@ -2918,6 +2920,7 @@
     const cards = (data._timelineCards || fallbackTimeline(data)).filter((c) => c.kind === 'gallery' || sinceImport(c.created_at || c.at)); // the gallery holds every version, also ones from before an import
     const pinned = pinnedIds();
     const entries = [];
+    const voiceCandidates = new Map();
     const used = new Map();
     const uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
     const rowKey = new Map((data._rows || []).filter((r) => r.item).map((r) => [r.item, r.key]));
@@ -2966,6 +2969,7 @@
         };
         if (!lastAssistant) leadBy('card:' + card.id);
         add('card:' + card.id, cardSig(card, pinned), make);
+        voiceCandidates.set('card:' + card.id, { card });
       }
     };
     const exposedHumans = [];
@@ -3097,6 +3101,7 @@
           window.WCMarkdown.render(it.text, lead);
           return lead;
         });
+        voiceCandidates.set(key, { item: it });
         lastAssistant = true;
       } else if (it.type === 'tool') {
         add(uniq(base), itemSig(it), () => {
@@ -3139,7 +3144,101 @@
     }
     cardsBefore();
     for (const e of buildPendingEntries(uniq)) add(e.key, e.sig, e.make);
-    return reconcile(entries);
+    const changed = reconcile(entries);
+    processVoiceEntries(entries, voiceCandidates, items, cards, itemKey);
+    return changed;
+  }
+
+  function processVoiceEntries(entries, candidates, items, cards, itemKey) {
+    if (!window.WCVoice) return;
+    const times = timelineEntryTimes(items, cards, itemKey);
+    if (!voiceDrawnKeys) {
+      voiceDrawnKeys = new Set(entries.map((entry) => entry.key));
+      voiceHighWater = newestEntryTime(entries, times);
+      return;
+    }
+    for (const entry of entries) {
+      const time = times.get(entry.key);
+      if (voiceDrawnKeys.has(entry.key)) continue;
+      voiceDrawnKeys.add(entry.key);
+      if (!Number.isFinite(time)) continue;
+      if (time >= voiceHighWater) speakVoiceCandidate(candidates.get(entry.key), entry);
+      if (time > voiceHighWater) voiceHighWater = time;
+    }
+  }
+
+  function timelineEntryTimes(items, cards, itemKey) {
+    const times = new Map();
+    for (const item of items) {
+      const base = itemKey(item);
+      times.set(base, Date.parse(item.at));
+    }
+    for (const card of cards) {
+      times.set('card:' + card.id, Date.parse(card.created_at || card.at));
+    }
+    return times;
+  }
+
+  function newestEntryTime(entries, times) {
+    let newest = -Infinity;
+    for (const entry of entries) {
+      const time = timeForEntry(entry.key, times);
+      if (Number.isFinite(time)) newest = Math.max(newest, time);
+    }
+    return newest;
+  }
+
+  function timeForEntry(key, times) {
+    if (times.has(key)) return times.get(key);
+    for (const [base, time] of times) {
+      if (key.startsWith(base + '#')) return time;
+    }
+    return NaN;
+  }
+
+  function speakVoiceCandidate(candidate, entry) {
+    if (!candidate) return;
+    if (candidate.item) {
+      window.WCVoice.speakReply(candidate.item.text || '', voiceAnchor(entry.key, candidate));
+      return;
+    }
+    const card = candidate.card;
+    const anchor = voiceAnchor(entry.key, candidate);
+    if (card.kind === 'question' && isOpenVoiceQuestion(card)) {
+      window.WCVoice.readQuestion(card, anchor);
+    } else if (needsVoiceAnnouncement(card)) {
+      window.WCVoice.announceCard(card, anchor);
+    }
+  }
+
+  function isOpenVoiceQuestion(card) {
+    return !card.answered && !card.retracted_at && !card.replaced;
+  }
+
+  function needsVoiceAnnouncement(card) {
+    if (card.answered || card.retracted_at || card.replaced) return false;
+    if (card.kind === 'needs') return card.system !== true;
+    if (['approval', 'permit', 'reach', 'private_secret'].includes(card.kind)) return true;
+    if (card.kind === 'sudo') return card.state === 'waiting';
+    if (card.kind === 'command') return ['waiting', 'starting'].includes(card.state);
+    return card.kind === 'check' &&
+      (card.steps || []).some(isBrokenCheckStep);
+  }
+
+  function isBrokenCheckStep(step) {
+    return step && step.agent === 'broken';
+  }
+
+  function voiceAnchor(key, candidate) {
+    if (candidate.card) {
+      return chatEl.querySelector('[data-card="' + CSS.escape(candidate.card.id) + '"]');
+    }
+    if (candidate.item.id) {
+      const byId = chatEl.querySelector('[data-message-id="' +
+        CSS.escape(candidate.item.id) + '"]');
+      if (byId) return byId;
+    }
+    return chatEl.querySelector('[data-key="' + CSS.escape(key) + '"]');
   }
 
   // Build pending/queued bubble entries for both full renderChat() and targeted 304 refreshes.
@@ -6856,6 +6955,23 @@
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }
   });
+
+  window.WCVoice.attachComposer({
+    textarea: msgEl,
+    controlsHost: composerEl,
+    conversationRoot: document.querySelector('.col-main'),
+    submit: submitVoiceMessage,
+    showSwitch: true,
+    isOpen: threadPageOpen,
+  });
+
+  function submitVoiceMessage() {
+    document.getElementById('composer').requestSubmit();
+  }
+
+  function threadPageOpen() {
+    return true;
+  }
 
   let decisionId;
   const decisionJump = $('jump-decision');
