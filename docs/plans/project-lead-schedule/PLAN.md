@@ -59,6 +59,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D19 | A run's reply appears when the run ends, not while it is being written. | Until the end, the run may still turn out to have nothing new (D5). | review-round-2 |
 | D20 | Continue plan review after the Round 3 check-in. | Collin pressed Keep going (card 57ce10a6-d41d-4238-8aaf-ec3221506b81, Round 3). | user |
 | D21 | Schedules that open new threads move to their own follow-up thread. Here a run reports and drives only the threads its schedule names. Replaces the new-thread part of D2, and D12, for this plan. | Collin chose Split it off (card e9f41994-70a9-4e68-8f42-50931fe9c6b1, Round 6). The idea does not promise it, so IDEA.md is unchanged. | user |
+| D22 | Supersedes the storage in S5 Stop. Collin's Stop is kept once per thread on the project lead, apart from any schedule, in `_project_stopped_threads`. Every schedule naming that thread waits, including one made after the Stop, until he agrees again through `delegate` in chat or `resume` on any schedule. That lifts it for all of them. | Collin chose A, Track Stop per thread across schedules (card d538a9ea-6106-4152-9be2-297ccd2c33ef). Keeping it on each schedule's row lost it whenever the row was missing, which survived two fixes (R9, R10, REMEDIATION-11.md). | user |
 
 ## Spec
 
@@ -87,9 +88,11 @@ On the project-lead thread, `_project_schedules[schedule_id]`:
   days: null | [0..6],                // null = once; 0 = Sunday
   date, time, zone,                   // 'YYYY-MM-DD' (repeat: first eligible day), 'HH:MM', IANA name
   next_at,                            // UTC ISO, or null
-  threads: [{ thread_id, target_finish, target_finish_label, boundary_note, stopped_at }],  // <= 5
+  threads: [{ thread_id, target_finish, target_finish_label, boundary_note }],  // <= 5
   created_at, updated_at }
 ```
+
+`_project_stopped_threads[thread_id]`: when Collin stopped that thread (D22). The schedule list shows each row's `stopped_at` from it.
 
 `_project_schedule_runs[run_id]`:
 
@@ -148,10 +151,10 @@ A 15-second hub timer (`scheduleTimer`, beside `archiveTimer`) reads a `project_
 
 `followTurnScope` keeps its rules, with one branch for an exact delegated submit that has a `schedule_run_id`. It comes before the check that `delegated_targets` is non-empty, which a run does not have. It returns `mode: 'delegated'`, `run`, and two sets, both worked out afresh at each action:
 
-- `allowedTargets`: the run's named threads that have **any** active handoff, leaving out one whose row in this schedule has `stopped_at` now. The existing delegated actions use this, with their current checks, including the `plan_ready` Start building refusal and the Collin-only cards.
-- `namedTargets`: the run's named threads, with the same `stopped_at` exclusion. Only `open-stub` and `delegate` use this, at admission and in the recheck under the lock (`project-lead-actions.js:295-309,480-486`).
+- `allowedTargets`: the run's named threads that have **any** active handoff, leaving out one in `_project_stopped_threads` now (S5 Stop). The existing delegated actions use this, with their current checks, including the `plan_ready` Start building refusal and the Collin-only cards.
+- `namedTargets`: the run's named threads, with the same Stop exclusion. Only `open-stub` and `delegate` use this, at admission and in the recheck under the lock (`project-lead-actions.js:295-309,480-486`).
 
-Any action on a thread left out because of `stopped_at` returns the S5 409, not the general refusal, so the lead can say why.
+Any action on a thread left out because of a Stop returns the S5 409, not the general refusal, so the lead can say why.
 
 A settled or cancelled run, or any mismatch, is read-only. `runAction` adds, for a run only:
 
@@ -170,13 +173,13 @@ A settled or cancelled run, or any mismatch, is read-only. `runAction` adds, for
 
 | Case | Rule |
 |---|---|
-| This schedule's row has `stopped_at`, whether or not a handoff is active | 409 "Collin stopped this handoff"; this schedule needs his agreement again |
+| The thread is in `_project_stopped_threads`, whether or not a handoff is active | 409 "Collin stopped this handoff"; it needs his agreement again |
 | A handoff is already active, from chat or any schedule | Return it with `already_active: true` and save nothing. The run acts within **that** agreement's finish, boundary and message limit. Origin, `schedule_id` and limits are untouched |
 | None active, finish already met | `already_satisfied: true`; save nothing. Remove the `finish_already_met` pending fact (`project-delegation.js:370-391`) |
 | None active, message-limit pause newer than his last message | 409; leave `peer_pauses` alone |
 | None active otherwise | Create it with the schedule's finish and boundary, `origin: 'schedule'` and `schedule_id` |
 
-- **Stop.** When Collin presses Stop, or tells the lead in chat to stop driving (`stop-delegation`) or unfollow (`unfollow`) a thread, whether or not a handoff is active, set `stopped_at` on that thread's row in every active schedule that names it. `finish_reached` does not set it. The run reads `stopped_at` from the current schedule under the handoff lock, never from its own copy. It clears when he hands that thread over again in chat (`delegate`), or when `schedule-change` lists it in `resume`. Other edits to `threads` keep it. The row says the thread is stopped until he agrees again.
+- **Stop.** When Collin presses Stop, or tells the lead in chat to stop driving (`stop-delegation`) or unfollow (`unfollow`) a thread, whether or not a handoff is active, record it once in `_project_stopped_threads` on the project lead (D22). It holds for every schedule naming the thread, now or later, and whether or not the thread is in a schedule when he stops it. `finish_reached` does not set it. The run reads it under the handoff lock, never from its own copy. It clears when he hands that thread over again in chat (`delegate`), or when `schedule-change` on any schedule lists it in `resume`, and then for every schedule. Edits to `threads` neither set nor clear it. A row naming the thread says it is stopped until he agrees again.
 - A changed finish applies to the next handoff. The change receipt lists handoffs still active under the old one, so the lead can say so.
 - A chat `delegate` on the thread takes over and clears `schedule_id`, as today.
 
@@ -569,6 +572,7 @@ Filled by Stage 3. One row per worker brief.
 | R8 | Remediation 8: ended schedules go after 30 days by themselves, and `resume` uses the shared thread check (S1, S4) | app/project-schedule.js, app/thread-work.js, app/project-lead-actions.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 8 | done |
 | R9 | Remediation 9: a Stop holds for the whole run, run lines keep their time zone, and change refuses what create refuses (S4, S6, S7) | app/project-schedule.js, app/project-follow-delivery.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 9 | done |
 | R10 | Remediation 10: a Stop outlives the thread's row in the schedule, and run lines name their time zone (S4, S5, S7) | app/project-schedule.js, pages/nav.js, pages/project-schedule.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 10 | done |
+| R11 | Remediation 11: one Stop per thread on the project lead (D22), the custom repeat kept, and zone names compared by zone (S1, S4, S5, S8) | app/project-schedule.js, app/project-follow-delivery.js, app/project-follow.js, app/follow-through-publication.js, pages/project-schedule.js, their tests, the guide | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 11 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -683,3 +687,7 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — R10 accepted (self-made, no worker diff): 618 server tests and 302 browser tests pass. On the old code both new tests fail.
 - 2026-12-17 — Tenth full run, on 4b259cac2: passed under the full-run rule. Its five failures are also on main.
 - 2026-12-17 — Verification attempt 11 (on 834060965): FAIL, three gaps. It agreed with the full-run evidence, the mockups and the orders R10 tests. The Stop gap has now survived R9 and R10 in a new order of steps, so it is a plan defect and went to the lead. Nothing is fixed until the answer. REMEDIATION-11.md has the gaps.
+- 2026-12-17 — Collin chose A for the Stop gap: track Stop per thread across schedules (card d538a9ea-6106-4152-9be2-297ccd2c33ef). Recorded as D22. S1, S4 and S5 updated.
+- 2026-12-17 — Choice: R11, project-schedule.js: `resume` on any schedule lifts the thread's Stop, not only on one that names it. The thread is still checked as R8 made it.
+- 2026-12-17 — Choice: R11, pages/project-schedule.js: two zones count as one when the browser resolves both to the same id. Zones that merely share offsets, such as Paris and Berlin, still count as different.
+- 2026-12-17 — R11 accepted (self-made, no worker diff): the schedule and delegation tests and 304 browser tests pass, and the viewer Node suite had no failure before its time limit. On the old code all three new tests fail. The full run covers the rest.
