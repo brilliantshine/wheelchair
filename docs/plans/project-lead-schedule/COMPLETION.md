@@ -1,7 +1,7 @@
 ---
 slug: project-lead-schedule
 date: 2026-12-15
-implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R5 by the sub-lead (claude)
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R6 by the sub-lead (claude)
 verified-by: []
 ---
 
@@ -50,6 +50,7 @@ Every item was built in this run. Nothing was pre-existing.
 | S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-522`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
 | S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:264`, `:508-517`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
 | S8 an edit conflict keeps the other change | this run, R4 | `viewer/pages/project-schedule.js:171-182` | screen R4 1-2 |
+| S8 after a conflict, the form shows the current threads and handoffs | this run, R6 | `viewer/pages/project-schedule.js:367-386` | screen R6 1 |
 | S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:43-55` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
 | S9 documents | this run | `protocol/app/project-lead.md:199`; `protocol/app/cards.md:263`; `docs/guide/assistant-and-project-lead.md:91`; `viewer/app/API.md:48-50`; `machine/API.md`; `test-support/test-map.json:3` | `pick-tests.test.js`; guide references remapped by script |
@@ -243,7 +244,7 @@ Browser: 3,592 passed, 61 skipped. Viewer Node: all 3,436 passed. Machine: 1,827
 
 ## Known gaps / residual risks
 
-- The six rows under Accepted Risks in PLAN.md.
+- The seven rows under Accepted Risks in PLAN.md.
 - A hidden Board-placement turn that hits a usage limit after an earlier interrupted run could show its "Continue." reply. It needs two unlikely things together.
 - T8's check that test fixtures match what the real machine sends covers the main values, not every one.
 
@@ -330,3 +331,17 @@ $ npm --prefix viewer test -- test/app-project-schedule-delivery.test.js test/ap
 ```
 
 The browser test, run alone three times in this worktree, passed in 1.3, 1.2 and 1.2 minutes. Before the fix it took 2.0, 1.9 and 1.8.
+
+### Remediation 6
+
+Verification attempt 6 (gpt-6.2-sol, on 71cc5b2c1) agreed with the evidence for the fifth full run and with Remediation 5, and failed the build with three gaps in the Change form. `REMEDIATION-6.md` has each gap and the reason for each judgment.
+
+- After a change made elsewhere, the form kept listing the old threads and finishes. It now lists the current ones, and so does its cancel prompt.
+- Losing an edit after two changes elsewhere, the first matching what Collin typed, is a rare path, now in Accepted Risks.
+- The zone named in the conflict box is not a gap.
+
+```text
+$ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js
+  4 skipped
+  294 passed (5.6m)
+```
