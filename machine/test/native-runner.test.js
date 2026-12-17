@@ -733,6 +733,40 @@ test('local inventory excludes login and refuses unknown liveness or unresolved 
   assert.equal(native.localDrainBlocked, true);
 });
 
+test('only exact durable retirement separates an abandoned handoff from outstanding context', async () => {
+  const { inventory } = require('../native-inventory');
+  const root = makeTempSync('retired-context-');
+  const directory = path.join(root, 'native', require('../lib/native/journal').digest(identity.name));
+  fs.mkdirSync(directory, { recursive: true });
+  const owner = { launch: identity, directory, thread: 'example', role: 'lead', restartAttempt: 'replacement',
+    socket: path.join(root, 'missing') };
+  const write = (file, data) => fs.writeFileSync(path.join(root, file), JSON.stringify(data));
+  write(path.relative(root, path.join(directory, 'owner.json')), owner);
+  const session = { name: identity.name, session_instance: identity.instance, pane_generation: identity.generation,
+    transport: 'native', thread_id: owner.thread, role: owner.role, restart_attempt: owner.restartAttempt,
+    retired: true, status: 'stopped' };
+  write('sessions.json', { [session.name]: session });
+  const journal = new Journal(directory, identity);
+  journal.append('handoff', { id: 'handoff' });
+  const entry = { name: session.name, thread_id: owner.thread, restart_attempt: owner.restartAttempt,
+    retired_at: new Date().toISOString() };
+  write('retired-restarts.json', [entry]);
+  assert.equal((await inventory(root, [])).native.missingContext, 1);
+  journal.append('stopped');
+  journal.close();
+  for (const change of [{ thread_id: 'other' }, { name: 'another' }, { restart_attempt: 'earlier' }, { retired_at: null }]) {
+    write('retired-restarts.json', [{ ...entry, ...change }]);
+    assert.equal((await inventory(root, [])).native.missingContext, 1);
+  }
+  write('retired-restarts.json', [entry]);
+  const result = await inventory(root, []);
+  assert.equal(result.native.retiredContexts, 1);
+  assert.equal(result.native.missingContext, 0);
+  assert.equal(result.localDrainBlocked, false);
+  write('sessions.json', { [session.name]: { ...session, retired: false } });
+  assert.equal((await inventory(root, [])).native.missingContext, 1);
+});
+
 test('machine drain counts keep native ownership separate from unknown legacy receipts', async () => {
   const { machineReport } = require('../native-inventory');
   const stateDir = makeTempSync('inventory-counts-');

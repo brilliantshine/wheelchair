@@ -161,7 +161,10 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
   }
   const owners = new NativeOwners({ stateDir, sessions, log() {} });
   owners.load();
-  let unrelayedCompletions = 0;
+  const retirementFile = path.join(stateDir, 'retired-restarts.json');
+  const retirements = fs.existsSync(retirementFile) ? JSON.parse(fs.readFileSync(retirementFile, 'utf8')) : [];
+  if (!Array.isArray(retirements)) throw Error('Invalid restart retirement inventory');
+  let unrelayedCompletions = 0, retiredContexts = 0;
   let pendingRoles = 0, uncertain = 0, unresolvedTools = 0, unknown = owners.invalid.size, running = 0, stopped = 0, missingContext = 0;
   for (const session of Object.values(sessions)) {
     if (session.transport !== 'native') continue;
@@ -194,7 +197,18 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
         if (event.type === 'handoff_confirmed') contexts.delete(event.id);
       }
       unresolvedTools += tools.size;
-      missingContext += contexts.size;
+      // Recovery deliberately stops an incomplete initialization. Retain
+      // the evidence separately only for an exact, durably retired owner.
+      // A stopped process, a new lead or a missing socket alone is insufficient.
+      const session = sessions[handle.launch.name];
+      if (contexts.size && state.process === 'stopped' && !truncated && events.at(-1)?.type === 'stopped'
+          && handle.role === 'lead' && handle.restartAttempt && owners.matches(handle, session)
+          && session.role === 'lead' && session.retired === true && session.status === 'stopped'
+          && session.restart_attempt === handle.restartAttempt
+          && retirements.some(r => r.name === session.name && r.thread_id === session.thread_id
+            && r.restart_attempt === handle.restartAttempt && Number.isFinite(Date.parse(r.retired_at)))) {
+        retiredContexts += contexts.size;
+      } else missingContext += contexts.size;
     } catch { unknown++; }
   }
   const legacyReceipts = legacyWork(sessions);
@@ -206,7 +220,7 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
   const deliveryBlocked = Boolean(unrelayedCompletions || legacyReceipts.pending || legacyReceipts.unknown || legacyReceipts.awaitingCompletion
     || legacyReceipts.candidateSessions || Object.values(spool).some(Boolean) || Object.values(custody).some(Boolean));
   return { localOnly: true, legacy: live ? agents.length : null, legacyByProviderAndRole: tally,
-    native: { running, stopped, unknown, pendingRoles, uncertain, unresolvedTools, missingContext, unrelayedCompletions },
+    native: { running, stopped, unknown, pendingRoles, uncertain, unresolvedTools, missingContext, retiredContexts, unrelayedCompletions },
     legacyReceipts, spool, custody, deliveryBlocked, localDrainBlocked,
     ...(evidence ? { stopEvidence: audit(sessions, stops) } : {}),
     ...(fleet ? { machines, hub, inventoryBlocked: localDrainBlocked || deliveryBlocked
