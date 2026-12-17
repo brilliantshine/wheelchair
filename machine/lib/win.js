@@ -265,13 +265,19 @@ class WinBridge {
   // Neither a missing pane nor a stale registry row proves a runner exited.
   nativeSharing(ctx) {
     const { nativeOwners, sessions } = this.service;
+    if (nativeOwners?.invalid.size) return true;
     for (const session of Object.values(sessions)) {
       if (session.transport !== 'native' || !session.worktree || worktreeKey(session.worktree) !== ctx.key) continue;
       if (nativeOwners?.running(session).running !== false) return true;
     }
     // A crash can publish the owner before the worktree is registered.
     if (nativeOwners) for (const owner of nativeOwners.owners.values()) {
-      if (!owner.stopped && owner.thread === ctx.threadId && !nativeOwners.matches(owner, sessions[owner.launch.name])) return true;
+      if (owner.stopped) continue;
+      // A replacement can reuse a checkout across threads. Its owner file
+      // records the path even if sessions.json never received the new row.
+      const checkout = owner.workerCheckout || owner.verifierCheckout;
+      if (checkout && worktreeKey(checkout) === ctx.key) return true;
+      if (owner.thread === ctx.threadId && !nativeOwners.matches(owner, sessions[owner.launch.name])) return true;
     }
     return false;
   }
@@ -284,6 +290,10 @@ class WinBridge {
   }
 
   async remove(ctx, saveUnresolved) {
+    if (this.nativeSharing(ctx)) {
+      this.service.log('keeping Windows copy while native ownership is unresolved');
+      return;
+    }
     const state = readState(this.stateDir, ctx.key);
     const worktree = fs.existsSync(ctx.worktree) ? ctx.worktree : state.git_dir;
     if (!worktree || !fs.existsSync(worktree)) {

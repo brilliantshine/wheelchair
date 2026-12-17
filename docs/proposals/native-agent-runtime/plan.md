@@ -841,3 +841,9 @@ The remaining release checks include actual macOS and Windows bridge execution, 
 Run `WHEELCHAIR_SMOKE_SANDBOX=/absolute/path/to/bwrap WHEELCHAIR_SMOKE_ZERO_RESERVE=1 node test-support/smoke/native-provider-thread-live.js --live agy --aside` on Linux with Bubblewrap overlay support. Antigravity 1.5.32 rejected the first request through the hub's default read-only policy. The temporary hub then enabled Full access for side conversations. The print commands ran with a read-only host filesystem, temporary profile overlay and private temporary directory.
 
 The lead replied ANCHOR without repeating a random code. The side conversation recovered that code from the text excerpt and repeated it after resume with the same ID. The parent still had two turns, the code stayed out of its answers and archive succeeded. This checks the seeded excerpt and separate conversation. Antigravity has no full parent fork in this path. The installed hub's access settings were unchanged.
+
+### Windows copy recovery after a registry loss
+
+A Linux fixture reproduced an early Windows edit reaching a checkout when a worker's owner file survived under another thread but the session registry lost its row. The bridge now checks the worker or verifier checkout in the owner file before synchronization and deletion. Unreadable owner files hold cleanup until ownership can be verified. The same test holds an edit across an attempted merge cleanup and applies it after confirmed exit.
+
+The focused Windows bridge, native runner and provider run with Bubblewrap passed 238 tests. Only the live Windows relay skipped because this host runs Linux outside WSL.
