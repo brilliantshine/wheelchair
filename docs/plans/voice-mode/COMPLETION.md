@@ -2,7 +2,16 @@
 slug: voice-mode
 date: 2026-12-17
 implemented-by: "T1: standard gpt-6-luna → standard xhigh → heavy gpt-6.1-terra → heavy xhigh (accepted); T2: standard gpt-6-luna → standard xhigh (accepted); T3: standard gpt-6-luna → light gpt-6-luna exact-text (accepted); T4: light gpt-6-luna; sub-lead: claude-opus-5-5"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: top tier, gemini-3.8-flash-high
+    checks: gpt-6-luna / gpt-6.1-terra (T1–T4)
+  - round: 2
+    lane: top tier, gemini-3.8-flash-high
+    checks: gpt-6-luna (T5–T7)
+  - round: 3
+    lane: top tier, gemini-3.8-flash-high
+    checks: gpt-6-luna (T8–T9)
 ---
 
 # Completion Report — Voice mode
@@ -10,7 +19,16 @@ verified-by: []
 Written for a hostile reviewer: every claim checkable, no claim without evidence.
 
 ```yaml
-verified-by: []
+verified-by:
+  - round: 1
+    lane: top tier, gemini-3.8-flash-high
+    checks: gpt-6-luna / gpt-6.1-terra (T1–T4)
+  - round: 2
+    lane: top tier, gemini-3.8-flash-high
+    checks: gpt-6-luna (T5–T7)
+  - round: 3
+    lane: top tier, gemini-3.8-flash-high
+    checks: gpt-6-luna (T8–T9)
 ```
 
 ## Spec coverage
@@ -108,7 +126,64 @@ Screenshots at 390×844 / 1280×800, compared with the agreed mockups and publis
 
 ### Full run and later checks
 
-Not yet run: the full run starts after the verifiers pass (`Full run: by the starter`).
+- Full run 1 on the verified commit, `summary.txt` unedited:
+
+```text
+commit 0f1f2388f685a007e31f0e4f677d56eafc6284dc
+suite viewer-browser exit 1 seconds 2727
+suite viewer-node exit 124 seconds 907
+suite machine exit 124 seconds 1212
+suite test-support exit 1 seconds 307
+suite sensitivity exit 0 seconds 17
+suite codex exit 0 seconds 64
+suite install exit 0 seconds 212
+suite sudo-helper exit 0 seconds 11
+suite secret-helper exit 0 seconds 37
+```
+
+- Full run 2 on the same commit (re-run after run 1 to rule out a one-off), `summary.txt` unedited:
+
+```text
+commit 0f1f2388f685a007e31f0e4f677d56eafc6284dc
+suite viewer-browser exit 1 seconds 2703
+suite viewer-node exit 124 seconds 902
+suite machine exit 124 seconds 1213
+suite test-support exit 1 seconds 312
+suite sensitivity exit 0 seconds 13
+suite codex exit 0 seconds 54
+suite install exit 0 seconds 211
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 36
+```
+
+- Same runner on the comparison commit (`main` merge-base), in a scratch clone, `summary.txt` unedited:
+
+```text
+commit f78ec313b802359f77d90e5558bb699858016c63
+suite viewer-browser exit 1 seconds 2660
+suite viewer-node exit 124 seconds 902
+suite machine exit 124 seconds 1212
+suite test-support exit 1 seconds 305
+suite sensitivity exit 0 seconds 21
+suite codex exit 0 seconds 63
+suite install exit 0 seconds 132
+suite sudo-helper exit 0 seconds 11
+suite secret-helper exit 0 seconds 36
+```
+
+The same four suites fail on the comparison commit with the same exits: `viewer-node` and `machine` hit their supervisor timeouts (900 s and 1200 s), `test-support` fails the same four `full-run.test.js` "summary and exit" cases, and `viewer-browser` fails timing-sensitive tests. The load average was about 22 on 12 cores during each run, and the runs themselves cause it.
+
+Run 1's 34 failing tests, compared one by one with the comparison-commit run (same test file and name):
+
+- 26 also fail on the comparison commit. Among them: `browser.spec.js:2158` (both browsers, 120 s timeout), `app-mockups.spec.js:1276` (Firefox, both sizes), `app-chat-stability.spec.js:1030`, `app-project-board.spec.js:416`, `char-hook.test.js:146` (same error `bridge_started_at must precede delayed payload end`), `folder-tools-launch.test.js`, `name-guard.test.js:143` (same gemini lookup lines in `settings.js`, as attempts 2 and 3 confirmed), `server-lines.test.js:127`, `service.test.js:262/424/4722`, `app-follow-through-consent.test.js:687`, `app-follow-up-repeat.test.js:305`, `app-follow-up-scope.test.js:164`, the four `full-run.test.js` cases, and both suite timeouts.
+- 8 fail only on the branch run:
+  - `background-network.spec.js:219` (Chromium): confirmed on the comparison commit with the same assertion (`background-network.spec.js:233`, `Expected: true, Received: false`) by repeating the test 40× with 12 workers in the scratch clone (2 of 40 failed). The branch shows the same 1-in-40 rate.
+  - `app-project-board.spec.js:405` (Firefox): passes 200 of 200 on both the branch and the comparison commit under the same stress. It fails only inside a full run. The comparison-commit full run failed two other tests in the same "lane visibility" / board group (`:416`, `:289`). Not confirmed on main by the same test.
+  - `pi-turns.test.js:140`, `screen.test.js:181`, `service.test.js:4722` (one variant), `service.test.js:5571`, `app-codex-missed-turn-end.test.js:846`, `app-comparison-publication-integration.test.js:664`: the branch changes nothing under `machine/`, `test-support/`, `viewer/app/`, `viewer/server.js`, or any test besides `app-voice.spec.js`, `voice.test.js` and `firefox-specs.js` (`git diff --stat f78ec313b 0f1f2388f` over those paths is empty). These tests ran the same code as on main, inside suites that time out on main too. Not confirmed on main by the same test.
+
+Run 2 shows the same pattern, with a different set of timing failures (15 branch-only, all in unchanged code or in the same board, mockups and views specs).
+
+Focused checks on later commits, which are not full runs: None. The commits after `0f1f2388f` touch only `docs/plans/voice-mode/`.
 
 ## Check Once Built (sub-lead-owned)
 
@@ -126,6 +201,8 @@ C1–C3 need a real iPhone (Safari) and a real Android phone (Chrome) over the T
 - The S2 path rule drops tokens with a dot and a word-like extension; a decimal such as "3.5" can be dropped from the spoken form (the screen is unchanged). Fixed in Remediation 1: extensions must start with a letter, so decimals are kept, and sentences split only at sentence ends (`voice.test.js:30`).
 - The Stop speaking row lives inside chat DOM that the pages redraw; it is re-attached after every pop-up `draw()` and thread `renderChat()` and falls back to the composer, tested in both pages.
 - The level meter's motion and the starting-to-listen-stops-speech path have no dedicated browser test (code at the lines cited above).
+
+- Accepted rare path (verification 3, PLAN.md Accepted Risks): if the pop-up is destroyed rather than closed while listening (assistant turned off in another tab, its thread deleted, or a project switch with the assistant off mid-dictation), recognition keeps running without the "Mic on" sign. The browser's own mic indicator still shows.
 
 ## Remediation rounds
 
@@ -199,3 +276,7 @@ On `f4d398164a307a51c083037a51aebf398b8145fe` (T8 changed key parsing that Setti
   2 skipped
   248 passed (3.1m)
 ```
+
+### Verification attempt 3
+
+The gemini top-tier verifier checked `0f1f2388f685a007e31f0e4f677d56eafc6284dc` and confirmed both Remediation 2 gaps fixed. Its one GAP was marked "Rare path" (pop-up destroyed while listening). I judged it rare under `protocol/app/realism.md` and recorded it in Accepted Risks. With the merged gap list empty, attempt 3 passed. Full-run evidence is under Validation evidence.
