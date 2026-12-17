@@ -74,7 +74,12 @@
         hour: 'numeric',
         minute: '2-digit',
       }).format(new Date(row.next_at));
-      return label + ', ' + time + (z !== zone ? ' ' + readableZone(z) : '');
+      return label + ', ' + time + (sameZone(z, zone) ? '' : ' ' + readableZone(z));
+    }
+    // Two names for one zone (US/Pacific, America/Los_Angeles) resolve to the same id here.
+    function sameZone(a, b) {
+      const id = (z) => { try { return new Intl.DateTimeFormat('en-US', { timeZone: z }).resolvedOptions().timeZone; } catch (_) { return z; } };
+      return a === b || id(a) === id(b);
     }
     function readableZone(z) {
       try {
@@ -88,7 +93,7 @@
       }
     }
     function zoneName(z) {
-      return !z || z === Intl.DateTimeFormat().resolvedOptions().timeZone ? 'Local time' : readableZone(z);
+      return !z || sameZone(z, Intl.DateTimeFormat().resolvedOptions().timeZone) ? 'Local time' : readableZone(z);
     }
     function setThread(id) {
       if (thread === id) return;
@@ -328,6 +333,8 @@
               : e.days.length === 1
                 ? 'weekly'
                 : 'custom';
+        // Choosing another repeat and then this one again keeps the days it stood for.
+        const customDays = e.days;
         if (kind === 'custom') presets.push(['custom', repeat(e.days)]);
         for (const [v, label] of presets) {
           const o = el('option', '', label);
@@ -345,7 +352,7 @@
                   ? [1, 2, 3, 4, 5]
                   : select.value === 'weekly'
                     ? [new Date(e.date + 'T00:00:00Z').getUTCDay()]
-                    : e.days;
+                    : customDays;
         });
         form.append(field('Repeats', select));
         const split = el('div', 'schedule-split'),
