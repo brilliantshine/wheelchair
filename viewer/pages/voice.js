@@ -1412,7 +1412,7 @@
   }
 
   function updateComposerControlsPublic() {
-    if (controller) refreshComposerControls(controller);
+    if (controller) { stopClosedListening(controller); refreshComposerControls(controller); }
   }
 
   function alwaysVisible() {
@@ -1457,6 +1457,10 @@
     const kind = cardSpeechKind(card);
     if (kind === 'question') readQuestion(card, anchor);
     else if (kind === 'card') announceCard(card, anchor);
+  }
+
+  function stopClosedListening(state) {
+    if (state.listening && !isRegisteredOpen(state.listening.registration)) stopListening('hidden');
   }
 
   globalScope.WCVoice = api;
