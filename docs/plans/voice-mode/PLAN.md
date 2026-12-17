@@ -394,7 +394,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 | T6 | Remediation 1: Esc while listening in the pop-up discards and leaves the pop-up open (S6) | `viewer/pages/assistant-popup.js` (`onKeydown` only), `viewer/test/app-voice.spec.js` | light / gpt-6-luna | wc-f818032e3681-worker-11 | `app-voice.spec.js`; `app-assistant-popup.spec.js` | done |
 | T7 | Remediation 1: put every guide `Source:` reference back on its line (repo law), after T5 and T6 merge | `docs/guide/*.md` (`Source:` lines only) | light / gpt-6-luna | wc-f818032e3681-worker-12 | remap script reports 0 differ; only Source lines changed | done |
 | T8 | Remediation 2: arrow and numpad push-to-talk shortcuts match their key codes (S6, S9) | `viewer/pages/voice.js` (four lines, in place), `viewer/test/voice.test.js`, `viewer/test/app-voice.spec.js` | light / gpt-6-luna | wc-f818032e3681-worker-13 | `voice.test.js`; `app-voice.spec.js` | done |
-| T9 | Remediation 2: closing the pop-up while listening stops the mic and keeps the words (S7) | `viewer/pages/voice.js` (refresh line, new helper after `speakCard`), `viewer/pages/assistant-popup.js` (`shut()` last line), `viewer/test/app-voice.spec.js` | light | — | `app-voice.spec.js`; `app-assistant-popup.spec.js` | pending |
+| T9 | Remediation 2: closing the pop-up while listening stops the mic and keeps the words (S7) | `viewer/pages/voice.js` (refresh line, new helper after `speakCard`), `viewer/pages/assistant-popup.js` (`shut()` last line), `viewer/test/app-voice.spec.js` | light / gpt-6-luna | wc-f818032e3681-worker-14 | `app-voice.spec.js`; `app-assistant-popup.spec.js` | in_progress |
 
 ## Log
 - 2026-12-17: First mockups published as gallery version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (9 screens, from designer result 79815258). Agreement question waits behind the open design question.
@@ -453,3 +453,4 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 - 2026-12-17 — T8 dispatched (wc-f818032e3681-worker-13, light / gpt-6-luna, --provider gpt).
 - 2026-12-17 — T8 accepted (band: scout, haiku): four in-place edits as briefed, voice.js line count unchanged (1463), Node and browser tests as briefed, no existing test changed. I re-ran voice.test.js 23/23 and app-voice.spec.js 126 + skips. Comparison checkpoint voice-T8-accept (no screens).
 - 2026-12-17 — Choice: T8: none reported; none visible in the diff (I listed 0).
+- 2026-12-17 — T9 dispatched (wc-f818032e3681-worker-14, light / gpt-6-luna, --provider gpt).
