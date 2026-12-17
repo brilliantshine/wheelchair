@@ -348,6 +348,33 @@ Browser: 3,596 passed, 61 skipped. Viewer Node: all 3,442 passed. Machine: 1,825
 
 This build changes none of these three test files.
 
+**Tenth full run: passed**, on 4b259cac2b9a84c9be3d166afbe3fb3b27093329, after Remediation 10. Five tests failed, and each fails on main f78ec313b at the same line with the same error.
+
+```text
+commit 4b259cac2b9a84c9be3d166afbe3fb3b27093329
+suite viewer-browser exit 1 seconds 1483
+suite viewer-node exit 1 seconds 551
+suite machine exit 1 seconds 818
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 91
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,599 passed, 1 failed, 61 skipped. Viewer Node: 3,440 of 3,443 passed, 3 failed. Machine: 1,827 of 1,830 passed, 1 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time |
+| `app-follow-up-scope.test.js:164` (test 4), at `:193`: the blocked repeat is accepted | 6 of 128 repeated runs |
+| `app-lead-succession-routing.test.js:364` (candidate readiness), at `:396`: "no active receipt for wc-t1-lead" | 5 of 160 repeated runs |
+| `app-quiet.test.js:94` (test 18), at `:33`: "timed out waiting for condition" | 1 of 96 repeated runs |
+| `app-thread-search.spec.js:184`, at `:191`, Chromium: 0 results, expected 1 | 8 of 120 repeated runs |
+
+This build changes none of these five test files.
+
 ## Known gaps / residual risks
 
 - The ten rows under Accepted Risks in PLAN.md.
