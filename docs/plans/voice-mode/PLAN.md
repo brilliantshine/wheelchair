@@ -53,6 +53,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 21 | Question cards are answered by voice only through the card's own Answer by voice button (read, then listen for that card); composer mics and the shortcut never answer cards. Supersedes 16, 18 and the card-target parts of 19 | Rounds 1–3 each found upheld major routing problems with a composer mic answering cards across two composers and two pop-up conversations; cutting the routing removes the whole class | review-round-3 |
 | 22 | Answering question cards by voice is split into its own follow-up thread "Answer question cards by voice", which depends on this one; decisions 9, 10 (answering part) and 21 move with it. This thread only reads question cards aloud. IDEA.md What and What good looks like updated, item moved to Not doing | User picked "Split it off" on split question `5c3f9636-520c-4af3-bcbc-3f9cc0573c14` (round 3) | idea-change |
 | 23 | IDEA.md "What good looks like" PC bullet reworded: words are ready to check and send, or sent straight away by setting | Aligns with the user's "Hold it for me to check" (card cd9b62e8); no change in intent | idea-change |
+| 24 | Decision 18 (Read aloud button) and the Read-aloud part of 20 move with the split (D22); reading a card already waiting at page load is left to that thread | Round 4 intent finding: those entries contradicted the post-split Spec | review-round-4 |
 
 ## Spec
 
@@ -80,7 +81,7 @@ item.
   shortcut does the same. Spoken replies still work where `speechSynthesis` exists; the
   switch is hidden where it does not.
 - Wheelchair stores no audio. Nothing voice-related is sent to the hub except what the
-  existing send and card press calls already send.
+  existing send call already sends.
 
 ### S2 Spoken form of a reply
 `WCVoice.spokenForm(markdown)` returns the text to speak:
@@ -114,8 +115,9 @@ spoken.
 - **One voice controller per page.** `WCVoice` owns a single controller per page: at most
   one listening session and one speech queue, shared by everything on
   the page. Starting to listen anywhere stops any other listening session first. A mic button
-  targets its own composer. The shortcut targets the composer that contains focus; if focus
-  is in neither, the pop-up when it is open, otherwise the thread page composer. Where
+  targets its own composer. The shortcut targets the composer of the conversation that
+  contains focus (its composer, transcript or cards, including a card's own-words box); if
+  focus is in neither conversation, the pop-up when it is open, otherwise the thread page composer. Where
   neither exists (a page other than the thread page with the pop-up closed) the shortcut
   does nothing.
 - Layout follows the agreed mockups (below): mic button beside the message box, at least
@@ -146,8 +148,7 @@ spoken.
 - Recognition, the only microphone capture (S1), runs only while listening, always with the
   visible "Mic on" sign, and is stopped when listening ends for any reason.
 - `visibilitychange` to hidden (tab switch, phone lock): stop listening, keep the final
-  and partial text so far in the box (not sent, even with review off), close any read-back
-  panel without pressing, and cancel speech.
+  and partial text so far in the box (not sent, even with review off), and cancel speech.
 - Mic refused (`not-allowed` / `service-not-allowed`) or unsupported: the note
   "Voice input isn't available." with a one-line reason ("Your browser blocked microphone
   access." / "This browser doesn't support voice input.") and "You can keep typing below.";
@@ -198,15 +199,17 @@ writes the same `voice-spoken` key.
 
 ### S10 Docs and routers
 - `viewer/AGENTS.md`: add a row for `pages/voice.js`.
-- `docs/guide/`: add a voice section (how to talk, spoken replies, answering a question card
-  by voice, browser support, privacy: audio goes to Google in Chrome and Apple in Safari,
+- `docs/guide/`: add a voice section (how to talk, spoken replies, cards read aloud and
+  announced, browser support, privacy: audio goes to Google in Chrome and Apple in Safari,
   wheelchair keeps none) to `docs/guide/threads.md`, the voice settings to
   `docs/guide/settings.md`, the pop-up mic to `docs/guide/assistant-and-project-lead.md`,
-  answering a question card by voice to `docs/guide/cards.md`, and an entry in
+  that new question cards are read aloud and other cards announced (still answered on
+  screen) to `docs/guide/cards.md`, and an entry in
   `docs/guide/README.md`.
 
 ### S11 Not doing (from IDEA.md)
-Answering any card by voice (split to "Answer question cards by voice", D22).
+Answering any card by voice, and reading aloud a card already waiting when the page loads
+(both for the split thread "Answer question cards by voice", D22, D24).
 No hands-free mode (mic never reopens by itself), no voice detection to interrupt speech,
 no pressing of non-question cards by voice, no per-request undo, no screenshot marking, no
 server, hub or protocol change, English only.
@@ -342,7 +345,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 **Lanes:** intent: claude; mechanics: other family; cross-family: yes (recorded at start).
 
-**Input:** `eb8c1d4f9`. **State:** reserved.
+**Input:** `eb8c1d4f9`. **Outcome:** clean (7 counted minor findings, all fixed; no upheld blocking or major).
 
 **Changed since Round 3** (diff `7a0d050e0..eb8c1d4f9`, IDEA.md and PLAN.md):
 - Split (D22): answering cards by voice moved to its own thread. S3 now says cards are read, never answered, by voice; per-card buttons, matching, read-back and their tests removed; S1 helper list, S4, S5, S8 (closing sentence, unlocking), S11, Validation, C3 and the Mockups note updated.
@@ -350,6 +353,13 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| both | major (intent) / minor (mechanics) | S10 still documents answering cards by voice | downgraded to minor: S3 and S11 state plainly that no card is answered by voice, so a careful reader reconciles it; fixed anyway | S10 reworded |
+| intent | minor | S7 still closes a read-back panel | upheld | clause removed |
+| intent | minor | S1 still names card press calls | upheld | "the existing send call" |
+| intent | minor | Shortcut with focus in a thread card's own-words box goes to the pop-up | upheld (thread.js:5297) | S5: conversation containing focus |
+| intent | minor | D18 and D20 not superseded | upheld | D24 |
+| intent | minor | IDEA constraint about spoken card answers still applies here | upheld | IDEA constraint marked for the follow-up |
+| intent | minor | Reading a card already waiting at load dropped without a home | upheld | S11 names it for the split thread (D24); the stub points at this plan |
 
 ## Implementation Tasks
 

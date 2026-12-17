@@ -54,6 +54,7 @@ answer a card without tapping through it.
 
 - Runs in the browser, over the existing Tailscale HTTPS address.
 - Typed chat and card buttons keep working exactly as today.
-- A spoken card answer uses the same path as a button press or a typed card answer, so the
-  existing approval rules still apply.
+- No card is answered by voice in this thread. (For the follow-up "Answer question cards by
+  voice": a spoken card answer uses the same path as a button press or a typed card answer,
+  so the existing approval rules still apply.)
 - Wheelchair does not save recordings.
