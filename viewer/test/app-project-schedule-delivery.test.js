@@ -343,6 +343,20 @@ test('R5 1. a starting hub checks scheduled work by itself, and only when there 
   assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished'); assert.equal(f.machine.sends, 1);
 });
 
+test('R8 1. the timer removes an ended schedule after 30 days in a project where nothing else happens', { timeout: 8000 }, async t => {
+  const f = await deliveryFixture(t);
+  const kept = async () => Object.keys((await f.hub.thread(f.thread.id))._project_schedules);
+  const row = (await schedule.create(f.hub, f.thread.id, { title: 'Later', instruction: 'Check', date: '2027-12-16', time: '12:00', zone: 'UTC' })).schedule;
+  await schedule.cancel(f.hub, f.thread.id, 's');
+  await schedule.cancel(f.hub, f.thread.id, row.schedule_id);
+  f.clock.now += 29 * 86_400_000; await schedule.tick(f.hub);
+  assert.deepEqual((await kept()).sort(), ['s', row.schedule_id].sort(), 'kept for 30 days');
+  f.clock.now += 2 * 86_400_000; await schedule.tick(f.hub);
+  assert.deepEqual(await kept(), []);
+  assert.deepEqual(f.hub.threadWork.ids('project_schedule'), [], 'the timer has nothing left to look at');
+  assert.equal(f.machine.sends, 0);
+});
+
 test('4. a new hub settles a previously ended turn without sending twice', { timeout: 5000 }, async t => {
   const f = await deliveryFixture(t);
   let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
