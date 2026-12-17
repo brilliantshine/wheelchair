@@ -3146,6 +3146,7 @@
     for (const e of buildPendingEntries(uniq)) add(e.key, e.sig, e.make);
     const changed = reconcile(entries);
     processVoiceEntries(entries, voiceCandidates, items, cards, itemKey);
+    if (window.WCVoice) window.WCVoice.refresh();
     return changed;
   }
 

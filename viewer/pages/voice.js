@@ -121,7 +121,7 @@
   function readRate(raw) {
     if (typeof raw !== 'string' || raw.trim() === '') return DEFAULTS['voice-rate'];
     const value = Number(raw);
-    if (![0.75, 1, 1.25, 1.5].includes(value)) {
+    if (!Number.isFinite(value) || value < 0.75 || value > 1.5) {
       return DEFAULTS['voice-rate'];
     }
     return value;
@@ -151,7 +151,7 @@
       stored = value ? '1' : '0';
     } else if (key === 'voice-rate') {
       const rate = Number(value);
-      if (![0.75, 1, 1.25, 1.5].includes(rate)) return false;
+      if (!Number.isFinite(rate) || rate < 0.75 || rate > 1.5) return false;
       stored = String(rate);
     } else if (key === 'voice-shortcut') {
       if (!validShortcut(value)) return false;
@@ -459,7 +459,6 @@
       interactionPrimed: false,
       keySession: null,
       isInstalled: false,
-      speechObserver: null,
     };
   }
 
@@ -477,10 +476,6 @@
     globalScope.document.addEventListener('keyup', handleKeyUp, true);
     globalScope.document.addEventListener('visibilitychange', handleVisibilityChange);
     globalScope.addEventListener('blur', handleWindowBlur);
-    if (typeof globalScope.MutationObserver === 'function') {
-      state.speechObserver = new globalScope.MutationObserver(refreshMissingSpeechAnchor);
-      state.speechObserver.observe(globalScope.document.body, { childList: true, subtree: true });
-    }
 
     function primeOnInteraction() {
       if (state.interactionPrimed) return;
@@ -488,11 +483,6 @@
       primeSpeech(state);
     }
 
-    function refreshMissingSpeechAnchor() {
-      const item = state.speech && state.speech.item;
-      if (!item || !state.speech.started || resolveSpeechAnchor(item)) return;
-      if (!state.speechRow || !state.speechRow.isConnected) updateSpeechUI(state);
-    }
   }
 
   function useEngines(engines) {
@@ -640,6 +630,7 @@
       root: null,
       cardId: anchor && anchor.dataset ? anchor.dataset.card : '',
       messageId: anchor && anchor.dataset ? anchor.dataset.messageId : '',
+      voiceKey: anchor && anchor.dataset ? anchor.dataset.voiceKey : '',
     };
     item.root = anchor && anchor.closest ? anchor.closest('.col-main') : null;
     item.registration = state.composers.find(ownsAnchor) || null;
@@ -1127,6 +1118,9 @@
     }
     if (item.messageId) {
       return item.root.querySelector('[data-message-id="' + escapeAttribute(item.messageId) + '"]');
+    }
+    if (item.voiceKey) {
+      return item.root.querySelector('[data-voice-key="' + escapeAttribute(item.voiceKey) + '"]');
     }
     return null;
   }

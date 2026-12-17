@@ -1043,10 +1043,15 @@
   function voiceRows() {
     const voice = window.WCVoice;
     if (!voice) return h('p', { class: 'hint', text: 'Voice settings are unavailable.' });
-    const row = (title, control, hint) => h('div', { class: 'row-line' },
-      h('div', { class: 'what' }, h('span', { text: title }),
-        h('span', { class: 'hint', text: hint + ' Applies to this browser only.' })), control);
-    const switchRow = (title, key) => {
+    const row = (title, control, description) => {
+      const hint = description
+        ? description + '. Applies to this browser only.'
+        : 'Applies to this browser only.';
+      return h('div', { class: 'row-line' },
+        h('div', { class: 'what' }, h('span', { text: title }),
+          h('span', { class: 'hint', text: hint })), control);
+    };
+    const switchRow = (title, key, description) => {
       const on = voice.readSetting(key);
       const group = h('div', { class: 'seg-radio', role: 'radiogroup', 'aria-label': title },
         [[true, 'On'], [false, 'Off']].map(([value, label]) => h('button', {
@@ -1062,8 +1067,9 @@
         group.setAttribute('aria-disabled', 'true');
         group.querySelectorAll('button').forEach((button) => { button.disabled = true; });
       }
-      return row(title, group, key === 'voice-spoken' && !voice.supported().speech
-        ? 'Unavailable because this browser does not support speech.' : '');
+      const reason = key === 'voice-spoken' && !voice.supported().speech
+        ? 'Unavailable because this browser does not support speech' : '';
+      return row(title, group, [description, reason].filter(Boolean).join('. '));
     };
     const shortcut = voice.readSetting('voice-shortcut');
     const shortcutControl = h('div', { class: 'voice-shortcut-control' },
@@ -1072,6 +1078,7 @@
         button.textContent = 'Press shortcut';
         const done = (ev) => {
           if (ev.key === 'Escape') { cleanup(); repaint('voice'); return; }
+          if (['Control', 'Alt', 'Meta', 'Shift'].includes(ev.key)) return;
           ev.preventDefault();
           const value = voice.shortcutFromEvent(ev);
           if (!value || !voice.validShortcut(value)) {
@@ -1094,10 +1101,14 @@
     const savedVoice = voice.readSetting('voice-voice');
     voiceSelect.value = voices.some((candidate) => candidate.voiceURI === savedVoice) ? savedVoice : '';
     voiceSelect.addEventListener('change', () => setVoice('voice-voice', voiceSelect.value));
-    const rate = h('select', { 'aria-label': 'Speed' },
-      [[0.75, '0.75×'], [1, '1×'], [1.25, '1.25×'], [1.5, '1.5×']]
-        .map(([value, label]) => h('option', { value: String(value), text: label })));
-    rate.value = String(voice.readSetting('voice-rate'));
+    const savedRate = voice.readSetting('voice-rate');
+    const rates = [[0.75, '0.75×'], [1, '1×'], [1.25, '1.25×'], [1.5, '1.5×']];
+    if (!rates.some(([value]) => value === savedRate)) {
+      rates.push([savedRate, String(savedRate) + '×']);
+    }
+    const rate = h('select', { 'aria-label': 'Speed' }, rates.map(([value, label]) =>
+      h('option', { value: String(value), text: label })));
+    rate.value = String(savedRate);
     rate.addEventListener('change', () => setVoice('voice-rate', Number(rate.value)));
     if (!voiceRefreshBound && window.speechSynthesis?.addEventListener) {
       voiceRefreshBound = true;
@@ -1105,8 +1116,16 @@
         if (section === 'you') repaint('voice');
       });
     }
-    return [switchRow('Spoken replies', 'voice-spoken'), switchRow('Review before sending', 'voice-review'),
-      row('Push-to-talk shortcut', shortcutControl, ''), row('Voice', voiceSelect, ''), row('Speed', rate, '')];
+    return [
+      switchRow('Spoken replies', 'voice-spoken',
+        'Read short lead replies and question cards aloud'),
+      switchRow('Review before sending', 'voice-review',
+        'Show your words in the message box first'),
+      row('Push-to-talk shortcut', shortcutControl,
+        'Hold while speaking on this computer'),
+      row('Voice', voiceSelect, 'Choose the spoken voice'),
+      row('Speed', rate, 'Choose the reading pace'),
+    ];
 
     function setVoice(key, value) {
       if (voice.writeSetting(key, value)) { setNote('Saved for this browser', false); repaint('voice'); }

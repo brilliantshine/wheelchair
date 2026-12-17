@@ -625,8 +625,7 @@ test('captures popup composer and Settings Voice rows at phone size', async ({ p
   const shots = path.resolve(process.env.VOICE_SHOTS_DIR);
   await fs.mkdir(shots, { recursive: true });
   const popupPath = await capture(page, shots, 'popup-composer-phone.png');
-  await page.goto(`${ctx.server.url}/app/settings`);
-  await page.locator('.cat-link[data-category="you"]').click();
+  await page.goto(`${ctx.server.url}/app/settings#you`);
   const voiceHeading = page.getByRole('heading', { name: 'Voice' });
   await expect(voiceHeading).toBeVisible();
   await voiceHeading.evaluate((heading) => {
@@ -685,6 +684,23 @@ test('voice Settings refuses a shortcut without Ctrl Alt or Meta', async ({ page
   await page.keyboard.press('Escape');
 });
 
+test('shortcut capture ignores bare modifiers until a regular key is pressed', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/settings`);
+  await openVoiceSettings(page);
+  const shortcut = page.locator('.row-line').filter({ hasText: 'Push-to-talk shortcut' });
+  await shortcut.getByRole('button', { name: 'Change' }).click();
+  for (const key of ['Control', 'Alt', 'Meta', 'Shift']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('.note.bad')).toHaveCount(0);
+  }
+  await page.keyboard.press('a');
+  await expect(page.locator('.note.bad')).toContainText(
+    'Use Ctrl, Alt or Meta with one other key',
+  );
+  await expect(shortcut).toContainText('Ctrl+Shift+Space');
+  await page.keyboard.press('Escape');
+});
+
 test('voice Settings replace malformed stored preferences with defaults', async ({ page }) => {
   await page.goto(`${ctx.server.url}/app/settings`);
   await page.evaluate(() => {
@@ -692,7 +708,7 @@ test('voice Settings replace malformed stored preferences with defaults', async 
     localStorage.setItem('voice-review', 'garbage');
     localStorage.setItem('voice-shortcut', 'Shift+A');
     localStorage.setItem('voice-voice', 'missing-voice');
-    localStorage.setItem('voice-rate', '1.1');
+    localStorage.setItem('voice-rate', '1.6');
   });
   await openVoiceSettings(page);
   await expect(page.locator('.row-line').filter({ hasText: 'Spoken replies' })
@@ -720,6 +736,15 @@ test('voice Settings show defaults when this browser has no saved values', async
     .toContainText('Ctrl+Shift+Space');
   await expect(page.getByRole('combobox', { name: 'Voice' })).toHaveValue('');
   await expect(page.getByRole('combobox', { name: 'Speed' })).toHaveValue('1');
+});
+
+test('voice Settings keep an in-range speed that is not a preset', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/settings`);
+  await page.evaluate(() => localStorage.setItem('voice-rate', '1.1'));
+  await openVoiceSettings(page);
+  const speed = page.getByRole('combobox', { name: 'Speed' });
+  await expect(speed).toHaveValue('1.1');
+  await expect(speed.locator('option').filter({ hasText: '1.1×' })).toHaveCount(1);
 });
 
 test('Settings Voice rows fit without horizontal overflow on a phone', async ({ page }) => {
@@ -775,18 +800,78 @@ test('popup shortcut starts one recognition in the open popup composer', async (
   await page.keyboard.press('Escape');
 });
 
+test('one shortcut with the thread composer focused uses the thread composer', async ({ page }) => {
+  await openThreadWithPopup(page);
+  const threadInput = page.locator('#msg');
+  const popupInput = page.locator('.wc-asst-panel .wc-asst-input');
+  await threadInput.focus();
+  await pressShortcut(page);
+  await expect(page.locator('#composer .voice-listening')).toBeVisible();
+  expect(await recognitionCount(page)).toBe(1);
+  await emitPartial(page, 'thread focused words');
+  await emitFinal(page, 'thread focused words');
+  await page.waitForTimeout(220);
+  await releaseShortcut(page);
+  await expect(threadInput).toHaveValue('thread focused words');
+  await expect(popupInput).toHaveValue('');
+  expect(await recognitionCount(page)).toBe(1);
+});
+
+test('one shortcut with the popup composer focused uses the popup composer', async ({ page }) => {
+  await openThreadWithPopup(page);
+  const threadInput = page.locator('#msg');
+  const popupInput = page.locator('.wc-asst-panel .wc-asst-input');
+  await popupInput.focus();
+  await pressShortcut(page);
+  await expect(page.locator('.wc-asst-panel .voice-listening')).toBeVisible();
+  expect(await recognitionCount(page)).toBe(1);
+  await emitPartial(page, 'popup focused words');
+  await emitFinal(page, 'popup focused words');
+  await page.waitForTimeout(220);
+  await releaseShortcut(page);
+  await expect(popupInput).toHaveValue('popup focused words');
+  await expect(threadInput).toHaveValue('');
+  expect(await recognitionCount(page)).toBe(1);
+});
+
+test('one shortcut with focus on the page uses the open popup composer', async ({ page }) => {
+  await openThreadWithPopup(page);
+  const threadInput = page.locator('#msg');
+  const popupInput = page.locator('.wc-asst-panel .wc-asst-input');
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body) active.blur();
+    document.body.tabIndex = -1;
+    document.body.focus();
+  });
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await pressShortcut(page);
+  await expect(page.locator('.wc-asst-panel .voice-listening')).toBeVisible();
+  expect(await recognitionCount(page)).toBe(1);
+  await emitPartial(page, 'page focused words');
+  await emitFinal(page, 'page focused words');
+  await page.waitForTimeout(220);
+  await releaseShortcut(page);
+  await expect(popupInput).toHaveValue('page focused words');
+  await expect(threadInput).toHaveValue('');
+  expect(await recognitionCount(page)).toBe(1);
+});
+
 test('shortcut starts nothing on a non-thread page until its popup is open', async ({ page }) => {
   await page.goto(`${ctx.server.url}/app/threads`);
   await pressShortcut(page);
+  await releaseShortcut(page);
   expect(await recognitionCount(page)).toBe(0);
   await openAssistantPopup(page);
   await pressShortcut(page);
   await expect(page.locator('.wc-asst-panel .voice-listening')).toBeVisible();
   await emitPartial(page, 'popup shortcut draft');
+  await emitFinal(page, 'popup shortcut draft');
+  await page.waitForTimeout(220);
+  await releaseShortcut(page);
   await expect(page.getByRole('textbox', { name: 'Message the assistant' }))
     .toHaveValue('popup shortcut draft');
   expect(await recognitionCount(page)).toBe(1);
-  await page.keyboard.press('Escape');
 });
 
 test('popup speaks only replies added after open and stays quiet while closed', async ({ page }) => {
@@ -797,17 +882,31 @@ test('popup speaks only replies added after open and stays quiet while closed', 
     timed('human', 'Initial prompt', 0),
     timed('assistant', 'Old reply', 1),
   ]);
+  let omitNewReplyId = false;
+  await page.route((url) => isChatPoll(url, status.thread), async (route) => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    if (omitNewReplyId) {
+      for (const item of json.items || []) {
+        if (item.type === 'assistant' && item.text === 'New reply after opening') delete item.id;
+      }
+    }
+    await fulfillChatJson(route, response, json);
+  });
   await openAssistantPopup(page, status);
   const chat = page.locator('.wc-asst-convo');
   await expect(chat).toContainText('Old reply');
-  expect(await page.evaluate(() => window.__voiceFake.speeches.length)).toBe(0);
+  expect(await spokenTexts(page)).toEqual([]);
+  omitNewReplyId = true;
   await ctx.timedTranscript(status.thread, [
     timed('human', 'Initial prompt', 0),
     timed('assistant', 'Old reply', 1),
     timed('assistant', 'New reply after opening', 2),
   ]);
-  await expect.poll(() => page.evaluate(() => window.__voiceFake.speeches.length))
-    .toBe(1);
+  await expect.poll(() => spokenTexts(page)).toEqual(['New reply after opening']);
+  const reply = chat.locator('.wc-asst-answer').filter({ hasText: 'New reply after opening' });
+  await expect(reply).toHaveAttribute('data-voice-key', /.+/);
+  expect(await reply.getAttribute('data-message-id')).toBeNull();
+  await expect(reply.locator('.voice-speech-row')).toBeVisible();
   await expect(page.locator('.wc-asst-panel .voice-speech-row'))
     .toContainText('Reading short reply');
   await page.keyboard.press('Escape');
@@ -818,7 +917,32 @@ test('popup speaks only replies added after open and stays quiet while closed', 
     timed('assistant', 'Reply while closed', 3),
   ]);
   await page.waitForTimeout(2300);
-  expect(await page.evaluate(() => window.__voiceFake.speeches.length)).toBe(1);
+  expect(await spokenTexts(page)).toEqual(['New reply after opening']);
+});
+
+test('popup reopening baselines replies that arrived while closed', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await setStorage(page, 'voice-spoken', '1');
+  const status = await getAssistantStatus(page);
+  const initial = [timed('human', 'Initial prompt', 0), timed('assistant', 'Old reply', 1)];
+  await ctx.timedTranscript(status.thread, initial);
+  await openAssistantPopup(page, status);
+  await expect(page.locator('.wc-asst-convo')).toContainText('Old reply');
+  expect(await spokenTexts(page)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.wc-asst-panel')).toBeHidden();
+  await ctx.timedTranscript(status.thread, [...initial, timed('assistant', 'While closed', 2)]);
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-convo')).toContainText('While closed');
+  await expect.poll(() => spokenTexts(page)).toEqual([]);
+
+  await ctx.timedTranscript(status.thread, [...initial,
+    timed('assistant', 'While closed', 2), timed('assistant', 'After reopening', 3)]);
+  await expect.poll(() => spokenTexts(page)).toEqual(['After reopening']);
+  await page.evaluate(finishFakeSpeech);
+  await page.waitForTimeout(150);
+  expect(await spokenTexts(page)).toEqual(['After reopening']);
 });
 
 test('popup mic does not fill or submit a question card own-words box', async ({ page }) => {
@@ -875,19 +999,63 @@ test('Stop speaking moves to the composer when its reply anchor is removed', asy
   await page.evaluate(() => {
     const anchor = document.querySelector('.bubble.assistant');
     window.WCVoice.speakReply('A short reply.', anchor);
+    window.WCVoice.speakReply('A queued reply.', anchor);
   });
   await expect(page.locator('.bubble.assistant .voice-stop-speaking')).toBeVisible();
-  await page.locator('.bubble.assistant').evaluate((anchor) => anchor.remove());
+  await page.locator('.bubble.assistant').evaluate((anchor) => {
+    anchor.remove();
+    window.WCVoice.refresh();
+  });
   const stop = page.locator('#composer .voice-stop-speaking');
   await expect(stop).toBeVisible();
   await stop.click();
   await expect(page.locator('.voice-stop-speaking')).toHaveCount(0);
   expect(await page.evaluate(() => window.__voiceFake.cancelCalls)).toBeGreaterThan(0);
+  await page.waitForTimeout(150);
+  expect(await spokenTexts(page)).toEqual(['A short reply.']);
+});
+
+test('popup redraw keeps Stop speaking attached to the active reply', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await setStorage(page, 'voice-spoken', '1');
+  const status = await getAssistantStatus(page);
+  const initial = [timed('human', 'Initial prompt', 0), timed('assistant', 'Old reply', 1)];
+  await ctx.timedTranscript(status.thread, initial);
+  await openAssistantPopup(page, status);
+  await expect(page.locator('.wc-asst-convo')).toContainText('Old reply');
+  expect(await spokenTexts(page)).toEqual([]);
+
+  let omitReplyIds = false;
+  await page.route((url) => isChatPoll(url, status.thread), async (route) => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    if (omitReplyIds) {
+      for (const item of json.items || []) {
+        if (item.type === 'assistant' && item.text === 'Speaking reply') delete item.id;
+      }
+    }
+    await fulfillChatJson(route, response, json);
+  });
+  omitReplyIds = true;
+  await ctx.timedTranscript(status.thread, [...initial, timed('assistant', 'Speaking reply', 2)]);
+  await expect.poll(() => spokenTexts(page)).toEqual(['Speaking reply']);
+  const activeReply = page.locator('.wc-asst-answer').filter({ hasText: 'Speaking reply' });
+  await expect(activeReply.locator('.voice-stop-speaking')).toBeVisible();
+
+  await ctx.timedTranscript(status.thread, [...initial, timed('assistant', 'Speaking reply', 2),
+    timed('assistant', 'Queued reply', 3)]);
+  await expect(page.locator('.wc-asst-convo')).toContainText('Queued reply');
+  const rebuiltReply = page.locator('.wc-asst-answer').filter({ hasText: 'Speaking reply' });
+  const stop = rebuiltReply.getByRole('button', { name: 'Stop speaking' });
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await expect(page.locator('.voice-stop-speaking')).toHaveCount(0);
+  await page.waitForTimeout(150);
+  expect(await spokenTexts(page)).toEqual(['Speaking reply']);
+  expect(await page.evaluate(() => window.__voiceFake.cancelCalls)).toBeGreaterThan(0);
 });
 
 async function openVoiceSettings(page) {
-  const you = page.locator('.cat-link[data-category="you"]');
-  if (await you.isVisible()) await you.click();
+  await page.goto(`${ctx.server.url}/app/settings#you`);
   await expect(page.getByRole('heading', { name: 'Voice' })).toBeVisible();
 }
 
@@ -899,6 +1067,19 @@ async function openAssistantPopup(page) {
   await page.locator('.wc-asst-float').click();
   await expect(page.locator('.wc-asst-panel .voice-mic')).toBeVisible();
   return status.thread;
+}
+
+async function openThreadWithPopup(page) {
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await getAssistantStatus(page);
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.timedTranscript(made.id, [timed('human', 'Start', 0)]);
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await expect(page.locator('#msg')).toBeEnabled({ timeout: 15000 });
+  await expect(page.locator('.wc-asst-float')).toBeVisible();
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-panel .voice-mic')).toBeVisible();
+  return made;
 }
 
 async function getAssistantStatus(page) {
