@@ -17,20 +17,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: What turns speech into text?
-- **Context:** No speech code exists in the viewer today. Browsers have built-in speech
-  recognition (Chrome desktop and Android send audio to Google; iPhone Safari uses Apple's,
-  needs Siri/dictation on). A hosted service needs a key and a streaming route through the
-  hub. A model on the server needs a GPU for live speed.
-- **Options:** browser built-in; hosted service through the hub; model on the server.
-- **Recommendation:** browser built-in. No server work, no key, no cost, covers the three
-  target browsers. Cost: no project word list, audio goes to Google or Apple.
-
-### Q2: What turns replies into speech?
-- **Context:** Browsers have built-in voices (`speechSynthesis`) on all three targets; quality
-  varies by device. A hosted voice sounds better but needs a key and a route.
-- **Recommendation:** browser built-in; may be defaulted after Q1.
-
 ### Q3: What short form of a reply is spoken?
 - **Context:** IDEA.md rules out changing how leads work, so leads will not write a spoken
   line. Options: the app speaks the opening sentence or two, skipping code, paths and
@@ -65,7 +51,7 @@ Log and is deleted from here.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | Firefox has no built-in speech recognition | Mic button hidden or explained when unsupported (if Q1 = browser) | no | |
+| 1 | Firefox has no built-in speech recognition | Mic button hidden or explained when unsupported | no | Settled: Spec S1 (unsupported browsers show a short note; typing unchanged) |
 | 2 | Page CSP has no microphone directive and no Permissions-Policy header | Confirm mic and speech work under the current headers | no | |
 | 3 | Phone screen locking or tab hidden stops audio | Define what happens to listening and speaking | no | |
 
@@ -80,10 +66,20 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 3 | Voice settings are per browser (localStorage), beside Enter to send | Mic and speaker differ per device; matches `enter-sends` | defaulted |
 | 4 | Speech is stopped by tapping the mic, pressing the shortcut or a Stop speaking control, not by detecting the user's voice | Detecting voice over the speaker needs an always-open mic, which is hands-free mode (Not doing) | defaulted |
 | 5 | Code blocks, diffs, file paths and logs are never spoken | IDEA.md "What good looks like" | defaulted |
+| 6 | Speech to text uses the browser's built-in recognition (`SpeechRecognition` / `webkitSpeechRecognition`), behind a small engine interface so a hosted or local engine can replace it later | User picked "The browser's own" (card 4281f817): free, no keys or server work; accepts audio going to Google/Apple and no project word list | user |
+| 7 | Text to speech uses the browser's built-in voices (`speechSynthesis`), behind the same kind of interface | Follows from decision 6: no keys or server route, works on all three target browsers | defaulted |
 
 ## Spec
 
-To be written as decisions land.
+To be written in full as decisions land. Items so far:
+
+- **S1 Speech engines.** Recognition uses the browser's built-in speech recognition, and
+  spoken replies use the browser's built-in voices. Both sit behind one small browser-side
+  interface (start/stop listening with partial and final text; speak/stop) so another engine
+  can replace either without touching the composer or cards. No server route, key or
+  service is added. Where recognition is missing (Firefox, or Safari with dictation off),
+  the mic button shows a short "Voice isn't available in this browser" note instead of
+  listening; typing is unchanged. Wheelchair stores no audio.
 
 ## Accepted Risks
 
