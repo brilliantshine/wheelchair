@@ -249,7 +249,7 @@
       panel.textContent = '';
       const head = el('div', 'schedule-head');
       head.append(el('strong', '', edit ? 'Change schedule' : 'Scheduled work'));
-      const meta = el('span', 'schedule-meta', zoneName(zone));
+      const meta = el('span', 'schedule-meta', edit ? '' : zoneName(zone));
       meta.append(action('×', 'schedule-close', () => close(true)));
       head.append(meta);
       panel.append(head);
