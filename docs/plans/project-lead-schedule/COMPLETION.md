@@ -1,7 +1,7 @@
 ---
 slug: project-lead-schedule
 date: 2026-12-15
-implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R6 by the sub-lead (claude)
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R7 by the sub-lead (claude)
 verified-by: []
 ---
 
@@ -38,10 +38,10 @@ Every item was built in this run. Nothing was pre-existing.
 | S4 quiet, last and only without news | this run | `project-lead-actions.js:345-352`, `:502`; `project-delegation.js:307` | delegation 12; e2e 4 |
 | S4 `schedules` is a read on hub and machine | this run | `project-lead-actions.js:259`; `machine/service.js:8275` | `machine/test/project-lead*.test.js` |
 | S4 cancel during a run | this run | `project-follow-delivery.js:347-351`; `project-schedule.js:99-110` | delegation 13; delivery 14 |
-| S5 `delegate` in a run, each row of the table | this run | `project-delegation.js:296-311`; `project-lead-actions.js:380-396` | delegation 3-6, 10, 11 |
+| S5 `delegate` in a run, each row of the table | this run | `project-delegation.js:296-311`; `project-lead-actions.js:381-397` | delegation 3-6, 10, 11 |
 | S5 Stop, chat stop and unfollow mark the thread | this run | `project-delegation.js:429-434`; `project-follow.js:1009-1011,1031`; `routes.js:1692` | delegation 7-10; record 10; e2e 3 |
 | S5 cancelling a schedule stops its handoffs | this run | `project-schedule.js:272`; `project-delegation.js:241-250` | record 15 |
-| S6 actions and receipts | this run | `wc.js:157-176`; `project-lead-actions.js:342-360`; `routes.js:1096-1110` | `wc-cli.test.js`; delegation 14; `project-lead.test.js`; e2e 1 |
+| S6 actions and receipts | this run | `wc.js:157-176`; `project-lead-actions.js:342-361`; `routes.js:1096-1110` | `wc-cli.test.js`; delegation 14; `project-lead.test.js`; e2e 1 |
 | S7 hidden while running, reply on settling | this run | `follow-through-publication.js:38-45`; `project-follow-delivery.js:715` | delivery T4 1, T4 2; publication 1-5; e2e 1, 4 |
 | S7 "Continue." after an interrupted run | this run | `sessions.js:1452-1453`, `:1664`, `:3644` | delivery 4; e2e 5 |
 | S7 lines, unread dot, title link | this run | `project-schedule.js:111-134`; `chat.js:526`; `compact.js:47,76`; `viewer/pages/nav.js:20-40`; `viewer/pages/assistant-popup.js:421` | publication 6; `app-assistant-popup.spec.js` 7; screen 8, T4 2 |
@@ -51,6 +51,8 @@ Every item was built in this run. Nothing was pre-existing.
 | S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:264`, `:508-517`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
 | S8 an edit conflict keeps the other change | this run, R4 | `viewer/pages/project-schedule.js:171-182` | screen R4 1-2 |
 | S8 after a conflict, the form shows the current threads and handoffs | this run, R6 | `viewer/pages/project-schedule.js:367-386` | screen R6 1 |
+| S8 the list is current after leaving the form or prompt | this run, R7 | `viewer/pages/project-schedule.js:387-390`, `:417-420` | screen R7 2 |
+| S4 named threads checked with `policy.target` when saved | this run, R7 | `project-lead-actions.js:357` | delegation R7 1 |
 | S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:43-55` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
 | S9 documents | this run | `protocol/app/project-lead.md:199`; `protocol/app/cards.md:263`; `docs/guide/assistant-and-project-lead.md:91`; `viewer/app/API.md:48-50`; `machine/API.md`; `test-support/test-map.json:3` | `pick-tests.test.js`; guide references remapped by script |
@@ -269,7 +271,7 @@ Both were also repeated 384 times on each tree under the same load. The follow-u
 
 ## Known gaps / residual risks
 
-- The seven rows under Accepted Risks in PLAN.md.
+- The nine rows under Accepted Risks in PLAN.md.
 - A hidden Board-placement turn that hits a usage limit after an earlier interrupted run could show its "Continue." reply. It needs two unlikely things together.
 - T8's check that test fixtures match what the real machine sends covers the main values, not every one.
 
@@ -369,4 +371,22 @@ Verification attempt 6 (gpt-6.2-sol, on 71cc5b2c1) agreed with the evidence for 
 $ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js
   4 skipped
   294 passed (5.6m)
+```
+
+### Remediation 7
+
+Verification attempt 7 (gpt-6.2-sol, on ff23a7c58) agreed with the evidence for the sixth full run and with Remediation 6, and failed the build with four gaps. `REMEDIATION-7.md` has each gap and the reason for each judgment.
+
+- After a change made elsewhere, leaving the form or the cancel prompt went back to the old list. The list now reloads.
+- Saving a schedule now checks its threads with the shared `policy.target`, as the Spec says. The answer was already the same.
+- `viewer/AGENTS.md` now names the `project_schedule` bucket. This report had claimed that before it was true.
+
+```text
+$ npm --prefix viewer test -- test/app-project-delegation.test.js test/app-project-schedule.test.js test/app-project-schedule-delivery.test.js test/app-project-schedule-routes.test.js test/app-project-schedule-e2e.test.js test/project-lead.test.js test/wc-cli.test.js
+# pass 281
+# fail 0
+
+$ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js
+  4 skipped
+  296 passed (5.6m)
 ```
