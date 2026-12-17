@@ -73,6 +73,22 @@ function resultAuthority(thread, machine, proof) {
   return { trusted, byline, roundId };
 }
 
+// Resolve a rendered filename only within the approved snapshots of this plan.
+// Multiple matches require the coordinator to choose a specific member.
+function agreedMember(thread, hint) {
+  if (typeof hint !== 'string' || !hint || !thread.slug) return;
+  const approved = new Set();
+  for (const agreement of Object.values(thread.gallery?.agreements || {})) {
+    const question = thread.cards?.find(c => c.kind === 'question' && c.id === agreement.question_id);
+    const set = question?.mockups;
+    if (!set || !set.version_id || set.version_id !== agreement.version_id || set.group_id !== agreement.group_id) continue;
+    for (const member of set.members || []) approved.add(member.id);
+  }
+  const matches = (thread.cards || []).filter(c => approved.has(c.id) && c.plan === thread.slug
+    && c.format === 'mockup' && !c.retracted_at && !c.replaced && (c.artifact || c.graph) === hint);
+  return matches.length === 1 ? matches[0].id : undefined;
+}
+
 async function checkPairs(hub, request, input) {
   const machine = await hub.client.authenticatedMachine(request);
   if (!machine || !input || !['thread_id', 'local_run_id', 'sharing_session', 'result_id'].every(key => typeof input[key] === 'string')
@@ -89,10 +105,12 @@ async function checkPairs(hub, request, input) {
   const entries = await Promise.all(input.entries.map(async entry => {
     if (!entry || typeof entry.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(entry.id) || !Object.hasOwn(entry, 'mockup')) refuse();
     if (entry.mockup === null) return { id: entry.id, state: 'withdrawn' };
-    const ref = entry.mockup?.member_id && Object.keys(entry.mockup).length === 1 ? { id: entry.mockup.member_id } : entry.mockup;
+    const member = entry.hint && entry.mockup?.unavailable === 'invalid mockup reference'
+      ? agreedMember(thread, entry.hint) : undefined;
+    const ref = member ? { id: member } : entry.mockup?.member_id && Object.keys(entry.mockup).length === 1 ? { id: entry.mockup.member_id } : entry.mockup;
     try {
       const checked = await media.prepare(hub, thread, ref, { primaryAlias: alias, primaryCommit });
-      return { id: entry.id, state: checked.availability };
+      return { id: entry.id, state: checked.availability, ...(member && checked.availability === 'available' ? { member_id: member } : {}) };
     } catch (error) {
       if (error.status !== 422) throw error;
       return { id: entry.id, state: 'refused' };

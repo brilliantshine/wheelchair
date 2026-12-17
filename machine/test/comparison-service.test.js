@@ -200,3 +200,51 @@ test('opened descriptor must match durable capture identity and not protected so
   policy = { ...policy, protectedSources: [], captureRecords: [{ path: file, dev: String(stat.dev), ino: '1' }] };
   await assert.rejects(adapter.open(f.scope, file));
 });
+
+test('native publication holds missing evidence for repair, persists approved pairing and replays after restart', async () => {
+  const { authority, scope, cohort, member } = fixture();
+  Object.assign(scope, { round_id: 'round', slot: 1, pass: 1, started_by: 'sub' });
+  Object.assign(cohort, { kind: 'verifier', round_id: 'round', pass: 1, revision: scope.revision });
+  member.kind = 'verifier';
+  const root = await makeTemp('comparison-repair-');
+  const image = path.join(root, 'built.png');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+  await fs.writeFile(image, png);
+  const { BEGIN, END } = require('../lib/comparison-report');
+  const { openUploadSource } = require('../lib/upload-source');
+  const config = { journalPath: path.join(root, 'journal.json'), uploadsDir: path.join(root, 'uploads'),
+    openSource: async () => { throw Object.assign(Error('outside scope'), { status: 422 }); } };
+  let journal = createComparisonJournal(config);
+  const reportText = BEGIN + JSON.stringify({ version: 1, entries: [{ id: 'phone', screen: 'Phone',
+    screenshot: { path: '/shared/built.png' }, mockup: { path: '/shared/header.png' },
+    observations: [{ kind: 'gap', gap_id: 'order' }, { kind: 'gap', gap_id: 'missing' }] }] }) + END + '\nGAP: [order] Wrong order';
+  await journal.intakeVerifier({ scope, hiddenResultId: 'result', reportText });
+  await journal.reconcile();
+  let service = createComparisonService({ journal, authority, service: {} });
+  const check = async (_, entries) => {
+    assert.equal(entries[0].hint, 'header');
+    return [{ id: 'phone', member_id: 'approved', state: 'available' }];
+  };
+  await assert.rejects(service.publish('valid', req, check), /missing screenshot/);
+  const repair = { result_id: 'result', entries: [{ id: 'phone', screenshot: { path: image } }] };
+  const open = async sourcePath => (await openUploadSource({ sourcePath, stateDir: root, allowedRoots: [root], sessionRoots: [root], image: true })).handle;
+  await assert.rejects(service.intake('valid', repair));
+  await assert.rejects(service.intake('valid', repair, () => open('/shared/unknown.png')), /valid missing screenshot/);
+  await service.intake('valid', repair, open);
+  await service.intake('valid', repair, open);
+  await fs.unlink(image);
+  journal = createComparisonJournal(config);
+  service = createComparisonService({ journal, authority, service: {} });
+  await journal.reconcile();
+  await assert.rejects(service.publish('valid', req, async () => [{ id: 'phone', state: 'refused' }]), /mockup refused/);
+  assert.equal((await journal.status()).checkpoints.length, 0);
+  const receipt = await service.publish('valid', req, check);
+  await journal.reconcile();
+  assert.deepEqual(await service.publish('valid', req, () => assert.fail()), receipt);
+  await assert.rejects(service.intake('valid', repair, open));
+  const sealed = JSON.parse((await journal.status()).reports[0].sealed);
+  assert.equal(JSON.stringify(sealed).includes('/shared'), false);
+  assert.deepEqual(sealed.entries[0].mockup, { member_id: 'approved' });
+  assert.deepEqual(sealed.entries[0].observations, [{ type: 'gap', id: 'order' }]);
+  assert.deepEqual(await fs.readFile(path.join(config.uploadsDir, 'thread', sealed.entries[0].screenshot.file)), png);
+});

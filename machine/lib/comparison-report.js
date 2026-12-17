@@ -32,8 +32,10 @@ function parseObservations(value) {
   const seen = new Set();
   const observations = [];
   for (const observation of value) {
-    if (!plain(observation) || !['gap', 'difference', 'match'].includes(observation.type)) continue;
-    const { type, id } = observation;
+    if (!plain(observation)) continue;
+    const type = observation.type ?? observation.kind;
+    const id = observation.id ?? observation.gap_id;
+    if (!['gap', 'difference', 'match'].includes(type)) continue;
     if (type === 'gap' && !opaqueId(id)) continue;
     const key = type === 'gap' ? `gap:${id}` : type;
     if (seen.has(key)) continue;
@@ -56,6 +58,11 @@ function parseAttachment(value) {
     const mockup = parseMockup(raw.mockup);
     if (mockup) entry.mockup = mockup;
     else if (Object.hasOwn(raw, 'mockup')) entry.mockup = { unavailable: REFUSED_MOCKUP };
+    // A rendered mockup name can identify an agreed member, never a file to open.
+    if (!mockup && plain(raw.mockup) && Object.keys(raw.mockup).length === 1 && text(raw.mockup.path, 4096)) {
+      const hint = /^([A-Za-z0-9][A-Za-z0-9._-]{0,127})\.(?:png|jpe?g|webp)$/i.exec(path.basename(raw.mockup.path));
+      if (hint && !hint[1].includes('..')) entry.mockup_hint = hint[1];
+    }
     const observations = parseObservations(raw.observations);
     if (observations) entry.observations = observations;
     return entry;

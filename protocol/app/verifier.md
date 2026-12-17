@@ -111,7 +111,8 @@ GAP: [header-order] The header places Help before Search.
 ```
 
 Replace the example path with the absolute path of the built capture in your own session's
-temporary directory or worktree, or a capture registered to your session. Shared temporary
+temporary directory or worktree, a capture registered to your session, or the exact
+revision-specific `wheelchair-comparisons` path supplied by your build coordinator. Other temporary
 paths from another agent and files inside a disposable check cannot be published. If you
 cannot supply a publishable capture, use `{"unavailable":"reason"}` for the screenshot.
 

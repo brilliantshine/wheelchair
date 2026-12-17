@@ -103,6 +103,20 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       if (scope.reporter_instance !== undefined && scope.reporter_instance !== s.session_instance) fail();
       if (scope.started_by_instance !== undefined && scope.started_by_instance !== s.started_by_instance) fail();
       const roots = [s.worktree, ...Object.values(s.repos || {}).map(r => r.worktree), service.tmpCleanup.sessionDir(s.name)].filter(p => typeof p === 'string' && path.isAbsolute(p));
+      // Coordinators can deliberately share captures with a restricted verifier.
+      // Only the exact parent instance and the pinned revision grant this directory.
+      const parent = service.sessions[s.started_by];
+      if (s.transport === 'native' && s.role === 'verifier' && parent?.transport === 'native'
+          && parent.role === 'sub-lead' && parent.thread_id === s.thread_id && parent.session_instance === s.started_by_instance
+          && equal(parent.comparison_build, s.comparison_build) && typeof scope.revision === 'string'
+          && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(scope.revision)) {
+        const tmp = service.tmpCleanup.sessionDir(parent.name);
+        if (tmp) {
+          const shared = path.join(tmp, 'wheelchair-comparisons', scope.revision);
+          const actual = await fs.realpath(shared).catch(() => null);
+          if (actual && actual === path.join(await fs.realpath(tmp), 'wheelchair-comparisons', scope.revision)) roots.push(shared);
+        }
+      }
       const captures = readCaptures(service.stateDir, s);
       return { sessionRoots: roots, allowedRoots: roots, allowedPaths: captures.map(c => c.path), capturePaths: captures.map(c => c.path), captureRecords: captures, protectedSources: [], credentialPaths: service.uploadCredentialPaths() };
       } catch (error) { if (error.status === 403) throw Object.assign(new Error('source refused'), { status: 422 }); throw error; }
@@ -121,6 +135,32 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       finally { scheduled = false; }
     });
   };
+  async function checkPairs(s, resultId, entries) {
+    try {
+      if (service.config.hub_url) {
+        const check = await requestJson(`${service.config.hub_url.replace(/\/$/, '')}/api/machine/comparison-check`, 'POST', { [hubHeader]: await service.secret() }, {
+          thread_id: s.thread_id, local_run_id: s.comparison_build.run_id, sharing_session: s.name, result_id: resultId, entries,
+        });
+        const body = check.status === 200 ? JSON.parse(check.body) : null;
+        if (body && Array.isArray(body.entries) && body.entries.length === entries.length) {
+          const states = ['withdrawn', 'available', 'unavailable', 'retryable', 'refused'];
+          if (body.entries.every((entry, i) => entry.id === entries[i].id && states.includes(entry.state))) return body.entries.map(({ id, state, member_id }) => ({
+            id, state, ...(typeof member_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(member_id) ? { member_id } : {}),
+          }));
+        }
+      }
+    } catch { /* Refuse publication until the hub can verify the pair. */ }
+    return entries.map(({ id }) => ({ id, state: 'retryable' }));
+  }
+  async function openRepair(s, sourcePath) {
+    const roots = [s.worktree, ...Object.values(s.repos || {}).map(r => r.worktree), service.tmpCleanup.sessionDir(s.name)]
+      .filter(p => typeof p === 'string' && path.isAbsolute(p));
+    const { handle } = await require('./upload-source').openUploadSource({
+      sourcePath, stateDir: service.stateDir, sessionRoots: roots, allowedRoots: roots,
+      credentialPaths: [service.config.secret_file, ...service.uploadCredentialPaths()].filter(Boolean), image: true,
+    });
+    return handle;
+  }
   return {
     journal, wake,
     recoverySession,
@@ -132,26 +172,24 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     },
     holdsAttempt: s => journal.holdsAttempt({ thread_id: s.thread_id, local_run_id: s.comparison_build?.run_id, reporter: s.name, attempt: s.attempt_id }),
     intake: async (s, body) => {
-      const result = await service.withThreadLock(s.thread_id, () => adapter.intake(s, body));
+      const result = await service.withThreadLock(s.thread_id, () => {
+        if (service.closingThreads.has(s.thread_id) || service.archiveFenced(s.thread_id)) fail();
+        return adapter.intake(s, body, s.transport === 'native' ? filename => openRepair(s, filename) : undefined);
+      });
       wake();
       const entries = (body.entries || []).filter(entry => entry?.id && Object.hasOwn(entry, 'mockup')).map(({ id, mockup }) => ({ id, mockup }));
       if (!entries.length) return result;
-      try {
-        if (service.config.hub_url) {
-          const check = await requestJson(`${service.config.hub_url.replace(/\/$/, '')}/api/machine/comparison-check`, 'POST', { [hubHeader]: await service.secret() }, {
-            thread_id: s.thread_id, local_run_id: s.comparison_build.run_id, sharing_session: s.name, result_id: result.result_id, entries,
-          });
-          const body = check.status === 200 ? JSON.parse(check.body) : null;
-          if (body && Array.isArray(body.entries) && body.entries.length === entries.length) {
-            const states = ['withdrawn', 'available', 'unavailable', 'retryable', 'refused'];
-            if (body.entries.every((entry, i) => entry.id === entries[i].id && states.includes(entry.state))) return { ...result, pairs: body.entries.map(({ id, state }) => ({ id, state })) };
-          }
-        }
-      } catch { /* Pair preflight is optional and cannot revoke preparation. */ }
-      return { ...result, pairs: entries.map(({ id }) => ({ id, state: 'retryable' })) };
+      return { ...result, pairs: await checkPairs(s, result.result_id, entries) };
     },
     status: (s, body) => adapter.status(s, body),
-    publish: async (s, body) => { const result = await service.withThreadLock(s.thread_id, () => { if (service.closingThreads.has(s.thread_id) || service.archivingThreads.has(s.thread_id) || service.archivedThreads.has(s.thread_id)) fail(); return adapter.publish(s, body); }); wake(); return result; },
+    publish: async (s, body) => {
+      try {
+        return await service.withThreadLock(s.thread_id, () => {
+          if (service.closingThreads.has(s.thread_id) || service.archiveFenced(s.thread_id)) fail();
+          return adapter.publish(s, body, s.transport === 'native' ? (id, entries) => checkPairs(s, id, entries) : undefined);
+        });
+      } finally { wake(); }
+    },
     checkpoint: body => { if (!exact(body, ['thread_id', 'local_run_id', 'checkpoint_id', 'result_id'])) fail(); return checkpointProof(journal, body); },
     verifierReport: async body => {
       if (!body || (body.history_only !== undefined && body.history_only !== true) || Object.keys(body).filter(k => k !== 'history_only').sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text' && k !== 'history_only')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
