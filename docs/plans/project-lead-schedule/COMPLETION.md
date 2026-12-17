@@ -224,6 +224,23 @@ Browser: 3,591 passed, 1 failed, 61 skipped. Viewer Node: 3,434 of 3,435 passed.
 | `app-follow-up-repeat.test.js:305`, at `:324` | 2 of 192 repeated runs with this error |
 | `browser.spec.js:2158`, Chromium | Never failed. This branch's fault: see Remediation 5 |
 
+**Fifth full run: passed**, on a8ae0d1b46d17c9aea4b5995fdae490cdd1e786f, after Remediation 5. One test failed, `machine/test/name-guard.test.js:143`. It fails every time on main f78ec313b, with the same two lines of `settings.js`.
+
+```text
+commit a8ae0d1b46d17c9aea4b5995fdae490cdd1e786f
+suite viewer-browser exit 0 seconds 1485
+suite viewer-node exit 0 seconds 546
+suite machine exit 1 seconds 820
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 89
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,592 passed, 61 skipped. Viewer Node: all 3,436 passed. Machine: 1,827 of 1,830 passed, 1 failed, 2 skipped. The graph test that timed out in the fourth run took 1.3 minutes.
+
 ## Known gaps / residual risks
 
 - The six rows under Accepted Risks in PLAN.md.
