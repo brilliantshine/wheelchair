@@ -300,6 +300,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | On Pi, the machine can paste a run again if it checks in the moment after Enter, before the transcript shows the input | Rare path: a sub-second window, in machine code every Pi thread update already uses | review-round-2 |
 | A hub restart while a run is opening a saved idea can leave that thread's lead running without its request | Rare path: a restart in the few seconds of a one-off opening. Opening an idea by hand has the same gap today, its text is kept, and the run cannot go quiet | review-round-8 |
 | If a usage limit lands after a run has gone quiet but before its turn ends, "stopped before it finished" shows but the reply after "Continue." stays hidden | Rare path: going quiet is the run's last action, so the limit must land in the moments after it. The run had already said it had no news | verification-3 |
+| The phone mockups show a simpler pop-up header than the built screens: Assistant first in the switch, no "Open thread" link, a one-line subtitle | Not a rare path: the lead decided the existing header from main stays unchanged. The Spec covers only the scheduled-work parts (the Scheduled button, the list, the Change form and the chat run lines), and the mockups bind only those | verification-5 |
 
 ## Check Once Built
 
@@ -644,3 +645,5 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Verification attempt 5 (gpt-6.2-sol, on 1bf91aee0): FAIL, three gaps. It agreed with the full-run evidence. Two faults in the Change form are fixed in R4. The third, the pop-up header against the phone mockups, is with the lead.
 - 2026-12-17 — Choice: R4, pages/project-schedule.js: when a conflict appears, fields Collin left alone change to the newer values in the form at once, so the form shows what "Save over it" will save.
 - 2026-12-17 — Choice: R4, pages/project-schedule.js: the Time box no longer names another zone (replaces the T6 choice); the sentence at the top of the form does.
+- 2026-12-17 — The lead decided to keep today's pop-up header. The mockups bind only the scheduled-work parts. Recorded in Accepted Risks.
+- 2026-12-17 — R4 accepted (self-made, no worker diff): 488 browser tests pass across the schedule, project lead, pop-up and header files. On the old code the new tests fail.
