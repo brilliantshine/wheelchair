@@ -294,6 +294,33 @@ Browser: 3,596 passed, 61 skipped. Viewer Node: all 3,437 passed. Machine: 1,825
 
 This build changes neither `machine/lib/commands.js` nor `commands.test.js`.
 
+**Eighth full run: passed**, on 0b2c7a8c6485bec4b9128e0c5c5b9389f376e677, after Remediation 8. Five tests failed, and each fails on main f78ec313b at the same line with the same error.
+
+```text
+commit 0b2c7a8c6485bec4b9128e0c5c5b9389f376e677
+suite viewer-browser exit 0 seconds 1468
+suite viewer-node exit 1 seconds 550
+suite machine exit 1 seconds 821
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 86
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,596 passed, 61 skipped. Viewer Node: 3,437 of 3,439 passed. Machine: 1,825 of 1,830 passed, 3 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time |
+| `machine/test/service.test.js:5092`, at `:5113`: "session is not ready", expected "succession fence" | Fails in main's own full run and in repeated runs |
+| `machine/test/screen.test.js:345`, at `:349`: the `umask` file is not there yet | 3 of 480 repeated runs with the CPU kept busy; 0 of 384 without the extra load |
+| `app-follow-through-r19-check.test.js:159` ("url change"), at `:175`: 202, expected 422 | 39 of 384 repeated runs |
+| `app-private-secret-card.test.js:629`, at `:727`: 500, expected 200 | 8 of 144 repeated runs |
+
+This build changes none of these five test files.
+
 ## Known gaps / residual risks
 
 - The nine rows under Accepted Risks in PLAN.md.
