@@ -565,6 +565,7 @@ Filled by Stage 3. One row per worker brief.
 | R5 | Remediation 5: skip the startup schedule check when nothing is scheduled (S2) | app/hub.js, app-project-schedule-delivery.test.js, the guide's hub.js line references | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | `npm --prefix viewer test -- test/app-project-schedule-delivery.test.js` and the graph test in `browser.spec.js` | done |
 | R6 | Remediation 6: after an edit conflict, the form shows the current threads and handoffs (S8) | pages/project-schedule.js, app-project-schedule.spec.js | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | `npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js` | done |
 | R7 | Remediation 7: the list is current after leaving the form, and saving a schedule uses the shared thread check (S4, S8) | pages/project-schedule.js, app/project-lead-actions.js, their tests, viewer/AGENTS.md, the guide's line reference | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 7 | done |
+| R8 | Remediation 8: ended schedules go after 30 days by themselves, and `resume` uses the shared thread check (S1, S4) | app/project-schedule.js, app/thread-work.js, app/project-lead-actions.js, their tests | sub-lead (claude-opus-5-5); GPT build workers are refused here, as for R2 | wc-f26576802262-sub-lead-6 | the server and browser commands in COMPLETION.md, Remediation 8 | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -665,3 +666,6 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — The lead decided to keep the browser's own date and time pickers in the Change form. The mockup's text stood in for those inputs. Recorded in Accepted Risks.
 - 2026-12-17 — R7 accepted (self-made, no worker diff): 281 server tests and 296 browser tests pass. On the old code both new tests fail.
 - 2026-12-17 — Seventh full run, on bc1e0340f: passed under the full-run rule. All viewer tests passed. Its three failures, all in the machine suite, are also on main.
+- 2026-12-17 — Verification attempt 8 (gpt-6.2-sol, on 8e8314c06): FAIL, two gaps. It agreed with the full-run evidence, the rest of R7 and the mockups. Both are fixed in R8. REMEDIATION-8.md has the reasons.
+- 2026-12-17 — Choice: R8, thread-work.js: a project lead stays in the timer's bucket while it has any ended schedule, so the check runs for up to 30 days after the last one ends.
+- 2026-12-17 — R8 accepted (self-made, no worker diff): 460 server tests and 60 browser tests pass. On the old code both new tests fail.
