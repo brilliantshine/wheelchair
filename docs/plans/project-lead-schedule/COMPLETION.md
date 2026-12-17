@@ -145,7 +145,34 @@ suite secret-helper exit 0 seconds 34
 | `folder-tools-launch.test.js:892`, `server-lines.test.js:93` and `:127`, `pi-turns.test.js:140`, `service.test.js:1293` (machine) | Not shown on main. Three missed time limits, one message seen twice, one port already in use. They happened while the sub-lead's own repeated test runs pushed the load average near 96. The next full run decides them |
 | `app-thread-header-menu.spec.js:1137`, Firefox | Not shown on main. `read ECONNRESET` inside the test's own request relay. It passed in the later run of that file. The next full run decides it |
 
-The next full run is on the commit that passes verification attempt 3.
+**Second full run: passed**, on dfeef3863fbd0c3dfbb3dcdca325edf03ab7d039. Five tests failed, and each fails on main f78ec313b at the same line with the same error.
+
+```text
+commit dfeef3863fbd0c3dfbb3dcdca325edf03ab7d039
+suite viewer-browser exit 1 seconds 1492
+suite viewer-node exit 1 seconds 554
+suite machine exit 1 seconds 809
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 115
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 33
+```
+
+Browser: 3,582 passed, 2 failed, 61 skipped. Viewer Node: 3,434 of 3,435 passed. Machine: 1,826 of 1,830 passed, 2 failed.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time, same two lines of `settings.js` |
+| `machine/test/service.test.js:5092`, at `:5113` | 31 of 192 repeated runs: got "session is not ready", expected "succession fence" |
+| `app-lead-succession-init.test.js:288`, at `:168` from `:304` | 12 of 768 repeated runs |
+| `background-network.spec.js:219`, at `:233`, Chromium | 2 of 60 repeated runs |
+| `app-project-board.spec.js:397`, at `:402`, Firefox | 1 of 40 repeated runs |
+
+Every test left open by the first full run passed in this one, as did the four clock tests.
+
+At Collin's choice, this run came before the verifier's pass, and the verifier reviews its logs instead of running the tests.
 
 ## Known gaps / residual risks
 
@@ -187,3 +214,5 @@ $ npm --prefix viewer run test:browser -- test/app-thread-header-menu.spec.js te
 ```
 
 With the new CSS removed, R2 1 fails with the title hidden at 320, R2 2 with the followed list ending at 348 on a 320 screen, and R2 4 with a 57px header. R2 3, the wide header, passes either way, as it should.
+
+Verification attempt 3 (gpt-6.2-sol, on d7814ad4c) was blocked: its sandbox has no local network, so most tests could not start. It measured the phone header in Firefox with made-up data and found the fix holds. It raised one rare path, now under Accepted Risks.
