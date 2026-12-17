@@ -289,7 +289,13 @@
       const agentParam = u.searchParams.get('agent');
       return rs && (rs.phase === 'pending' || rs.phase === 'failed') && agentParam && (rs.expectedLead === agentParam || rs.selectedReplacement === agentParam) ? rs : null;
     })();
-    if (term && (lead?.archived || !selected || selected.name !== termName)) { if (!lead?.archived && selected?.live) { term.retarget(options(selected)); termName = selected.name; $('agents-terminal-title').textContent = selected.display_title || selected.role; } else closeTerm(); }
+    const canOpenTerminal = selected?.live && selected.transport !== 'native' && !lead?.archived;
+    if (term && !canOpenTerminal) closeTerm();
+    else if (term && selected.name !== termName) {
+      term.retarget(options(selected));
+      termName = selected.name;
+      $('agents-terminal-title').textContent = selected.display_title || selected.role;
+    }
     root.className = `agents-layout${requested || selected || selectedInternal || selectedPackage ? ' has-lead' : ''}${selected || selectedInternal || ghostRestart ? ' has-agent' : ''}${selectedPackage ? ' package-item-selected' : ''}`;
     const sidebar = el('aside','agents-sidebar'); sidebar.id = 'agents-list'; sidebar.append(el('h1','','Agents'));
     function entry(l) { const b = button('', () => go(l.thread_id), `agents-entry${lead === l ? ' selected' : ''}`); const top = el('div','agents-entry-top'); const isPackage = Array.isArray(l.package_items); top.append(el('strong','',isPackage ? 'Coordinator' : l.lead_name || 'Lead'), el('span','agents-tag',isPackage ? 'Package' : l.project || '')); b.append(top, el('div','agents-entry-title',l.thread_title || ''), el('div','agents-muted',isPackage ? `Package · ${l.package_items.length} ${l.package_items.length === 1 ? 'member' : 'members'}` : [l.stage && (({idea:'Idea',planning:'Planning',review:'Review',ready:'Ready to build',building:'Building',verifying:'Verifying',verified:'Verified',done:'Done',merged:'Merged'})[String(l.stage).toLowerCase()] || l.stage), leadAgentCount(l.counts, l.session)].filter(Boolean).join(' · '))); if (l.session?.state === 'needs-you') b.append(el('div','agents-needs','Needs you')); return b; }
@@ -551,7 +557,7 @@
       const accountName = position && positionIndex < lead.succession.length - 1 ? position.account_name : selected.account_name;
       side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),role,el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(accountName ? [el('p','agents-muted',`Account: ${accountName}${position?.edge_from_previous ? ` · took over from ${position.edge_from_previous.from_account_name}` : ''}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected)));
       if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary));
-      if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
+      if (canOpenTerminal) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
       const rs = restartStates.get(lead.thread_id);
       const pendingRestart = (rs && rs.phase === 'pending') || lead.restart?.state === 'pending';
       if (selected.name === lead.session.name && selected.live && !lead.archived && lead.restart_eligible === true) {

@@ -1808,7 +1808,7 @@
       headControl(pr, 'pr').addEventListener('click', closeMenuSoon);
       line.appendChild(pr);
     }
-    if (lead && !t.archived && !special(t)) {
+    if (lead && lead.transport !== 'native' && !t.archived && !special(t)) {
       const term = headControl(el('a', 'btn small menu-link' + wideSep, 'Open in terminal'), 'terminal');
       term.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(lead.name) + (id ? '&thread=' + encodeURIComponent(id) : '');
       term.addEventListener('click', closeMenuSoon);
@@ -2718,11 +2718,15 @@
   }
   const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
   // Everything outside the card itself that its drawing reads; a change redraws just that card.
+  function cardHasTerminal(card) {
+    return Boolean(card.session && thread().sessions.some(s => s.name === card.session && s.transport !== 'native'));
+  }
   function cardSig(card, pinned) {
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.archive_available_files, t.archive_retained_worktree, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
+      card.kind === 'needs' && cardHasTerminal(card),
       card.kind === 'progress' ? Boolean(chatProgressOpen[card.id]) : null,
       card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
@@ -5477,19 +5481,19 @@
         if ((card.items || []).length) {
           const ul = el('ul'); for (const i of card.items) ul.appendChild(el('li', '', i)); box.appendChild(ul);
         }
-        // A session-level card (stuck, permission) goes straight to that session's terminal.
+        // Only pane-backed sessions have a terminal to open.
         // One that no live session is held on (not blocking) can also be dismissed.
         if (card.system && !card.answered && (card.session || !card.blocking || card.auto_merge)) {
           const actions = el('div', 'actions');
           if (card.init_submit_id) {
             actions.appendChild(button('Stop and restart', 'primary', () => press(live(card), 'stop-and-restart'), thread().archived || frozen()));
-          } else if (card.session) {
+          } else if (cardHasTerminal(card)) {
             const a = el('a', 'btn primary', 'Open terminal');
             a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session) + (id ? '&thread=' + encodeURIComponent(id) : '');
             actions.appendChild(a);
           }
           if (!card.init_submit_id && (!card.blocking || card.auto_merge)) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived));
-          box.appendChild(actions);
+          if (actions.childNodes.length) box.appendChild(actions);
         }
         // A card a lead posted stays until it is settled. The user answers it with either
         // button, and the lead always replies, so nothing closes silently.
@@ -6234,7 +6238,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
   }
 
   let noticeOpening = true;

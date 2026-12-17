@@ -37,6 +37,23 @@ test.describe('needs cards', () => {
     await expect(system.locator('.is-answered')).toHaveCount(0);
   });
 
+  test('native leads have no terminal in thread actions, needs cards or Agents', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const name = made.sessions[0].name;
+    await ctx.patch(made.id, t => {
+      t.sessions[0].transport = 'native';
+      t.cards.push({ id: 'quiet', kind: 'needs', title: 'Native session', session: name,
+        at: new Date().toISOString(), answered: false, system: true });
+    });
+    await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
+    const card = page.locator('.card-needs', { hasText: 'Native session' });
+    await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+    await expect(page.locator('a[href*="/app/terminal?name="]')).toHaveCount(0);
+    await page.goto(ctx.server.url + '/app/agents?lead=' + made.id + '&agent=' + name);
+    await expect(page.locator('.agents-side .agents-role')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
+  });
+
   test('Dismiss closes a quiet system card and is absent while a live session holds it', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     await ctx.patch(made.id, (t) => {
