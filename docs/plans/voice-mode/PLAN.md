@@ -1,6 +1,6 @@
 ---
 slug: voice-mode
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-17
 ---
 
@@ -17,17 +17,12 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q8: Agree the mockups
-- **Context:** a designer is drawing the mic button states, listening, speaking, the card
-  read-back and the settings.
+None.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | Firefox has no built-in speech recognition | Mic button hidden or explained when unsupported | no | Settled: Spec S1 (unsupported browsers show a short note; typing unchanged) |
-| 2 | Page CSP has no microphone directive and no Permissions-Policy header | Confirm mic and speech work under the current headers | no | Settled: browsers allow the mic on a same-origin HTTPS page with no Permissions-Policy; Spec S7 forbids adding one that blocks it and S9 tests it |
-| 3 | Phone screen locking or tab hidden stops audio | Define what happens to listening and speaking | no | Settled: Spec S7 (hidden page stops listening, keeps the partial text, stops speech) |
 
 ## Decision Log
 
@@ -49,56 +44,204 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 12 | After you stop talking, the words stay in the message box for you to check and send; a per-browser "Review before sending" setting (on by default) can be turned off to send straight away | User picked "Hold it for me to check" (card cd9b62e8) | user |
 | 13 | Leaving the page (tab hidden, phone locked) stops listening and keeps the words so far in the box; it also stops speaking | Browsers cut audio for hidden pages anyway; keeping the text loses nothing | defaulted |
 | 14 | Mockups agreed: all nine files of version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (question `a351c32a-2970-4441-9be3-1ff8246436ac`, group `ga-740e3bfa-73c6-40f4-b917-fcae84e23bda`), in order: mockup-composer-ready-phone (390x844), mockup-composer-ready-desktop (1280x800), mockup-listening-phone, mockup-speaking-phone, mockup-question-reading-phone, mockup-question-confirm-phone, mockup-mic-unavailable-phone, mockup-voice-settings-phone, mockup-popup-composer-phone (each 390x844), all under docs/plans/voice-mode/artifacts/ | User picked "Approve all nine"; first version kept | user |
+| 15 | Watch list settled: Firefox gets the unavailable note (S1); the CSP is left alone since it does not govern mic access (S7); hidden page stops listening and speech (S7) | Settled by the lead from MAP.md | defaulted |
+| 16 | A question card becomes the voice target only right after it is read aloud (card-answer mode, S4); otherwise the mic fills the message box | The agreed mockups use one composer mic, so speech needs an unambiguous target | defaulted |
 
 ## Spec
 
-To be written in full as decisions land. Items so far:
+Voice for the existing chat and cards, entirely in the browser. No hub route, server
+change, key, service or agent/protocol rule changes. Decisions 1–14 are the source of each
+item.
 
-- **S1 Speech engines.** Recognition uses the browser's built-in speech recognition, and
-  spoken replies use the browser's built-in voices. Both sit behind one small browser-side
-  interface (start/stop listening with partial and final text; speak/stop) so another engine
-  can replace either without touching the composer or cards. No server route, key or
-  service is added. Where recognition is missing (Firefox, or Safari with dictation off),
-  the mic button shows a short "Voice isn't available in this browser" note instead of
-  listening; typing is unchanged. Wheelchair stores no audio.
-- **S2 Spoken form of a reply.** With spoken replies on, a new lead reply is spoken as its
-  opening: the first one or two sentences of prose, at most about 40 words. Fenced code,
-  inline code, file paths, URLs, tables and list items are skipped, never read. If anything
-  was cut, the app adds "More on screen." The full reply is always in the chat. No model
-  call is made.
-- **S3 Confirming a spoken card answer.** After the user speaks an answer to a card, the app
-  matches it to one option and reads it back: "You picked <label>. Say yes or tap Confirm."
-  A Confirm and Cancel control show on the card. Only a spoken yes or tapping Confirm
-  presses the card, through the same press call a button tap uses. Anything else, silence
-  or no clear match presses nothing.
-- **S4 Which cards voice answers.** Only `question` cards can be answered by voice: a spoken
-  answer matching an option becomes that option's press; otherwise, if the card has its
-  own-words box, the transcript goes into that box (shown, not sent) for the user to send.
-  Every other card kind that waits on the user (approval, needs, sudo, command, permit,
-  reach, private_secret, check) is announced as "A card needs you on screen: <title>" when
-  spoken replies are on, and is never pressed by voice.
-- **S5 Where the mic appears.** The thread page composer and the assistant / project-lead
-  pop-up composer, using the same voice code.
-- **S6 Talking.** Phone: tap the mic to start, tap again to stop; holding the button also
-  works (release stops). PC: hold the shortcut (default Ctrl+Shift+Space, changeable) while
-  the app's tab has focus, including while typing in a box; release stops. Esc while
-  listening discards. A press shorter than 200 ms does nothing. While listening, words fill
-  the message box live (partial text, then final), a level meter moves, and a "Mic on"
-  sign shows; icon and label change, never colour alone. When listening stops, with
-  "Review before sending" on (the default) the words stay in the box for the user to edit
-  and send; with it off they are sent through the composer's normal send. Existing draft
-  text and attachments in the box are kept; spoken words are appended. Nothing heard sends
-  and adds nothing.
-- **S7 Mic safety and page lifecycle.** The mic is open only while listening, always with
-  the visible sign. Hiding the page (tab switch, phone lock) stops listening, keeps the words
-  so far in the box, and stops any speech. Mic refused: a short note explains how to allow
-  it, typing unchanged. No header is added that blocks the microphone.
-- **S8 Spoken replies.** One "spoken replies" switch next to the mic, off by default, per
-  browser. While on and the thread page is visible, each new lead reply is spoken (S2) and
-  each new question card is read aloud with its question and option labels. Tapping the mic,
-  pressing the shortcut or the Stop speaking control stops speech at once; stopping speech
-  never stops the agents. Settings (per browser, beside Enter to send): spoken replies,
-  shortcut, Review before sending, voice and speed.
+### S1 Speech engines and the shared module
+- New file `viewer/pages/voice.js` exposing `window.WCVoice`. It holds all voice behaviour
+  for both composers. Pure helpers (S2 shortening, S4 option matching, yes detection, setting
+  defaults) are also exported for Node with the dual-environment pattern of
+  `viewer/pages/theme-palette.js:4` (`if (typeof module === 'object' && module.exports)`).
+- Recognition: browser built-in `SpeechRecognition` or `webkitSpeechRecognition`, language
+  `en-US`, `interimResults: true`, `continuous: true` while listening. Speech: browser
+  `speechSynthesis` / `SpeechSynthesisUtterance`.
+- Both sit behind one small engine interface inside `voice.js`
+  (`listen({onPartial, onFinal, onLevel, onError}) -> {stop, abort}` and
+  `speak(text, {voice, rate}) -> {stop}`), so another engine can replace either later
+  without touching composer or card code. Only the browser engines are built now.
+- Level meter: a `getUserMedia({audio:true})` stream with an `AnalyserNode`, opened and
+  closed together with recognition. If `getUserMedia` fails but recognition works, the
+  meter is hidden; listening still works.
+- Unsupported (no recognition constructor, e.g. Firefox): the mic button stays visible but
+  tapping it shows the "Voice input isn't available" note (S7) instead of listening; the
+  shortcut does the same. Spoken replies still work where `speechSynthesis` exists; the
+  switch is hidden where it does not.
+- Wheelchair stores no audio. Nothing voice-related is sent to the hub except what the
+  existing send and card press calls already send.
+
+### S2 Spoken form of a reply
+`WCVoice.spokenForm(markdown)` returns the text to speak:
+- Drop fenced code blocks, inline code, tables, list items, headings' markup, URLs, file
+  paths (tokens containing `/` or a dotted file extension), and Markdown syntax.
+- Take the first one or two sentences of the remaining prose, at most 40 words (cut at a
+  word boundary).
+- If anything was dropped or cut, append "More on screen."
+- If nothing speakable is left, the result is "New reply. More on screen."
+- No model call.
+
+### S3 Confirming a spoken card answer
+After a spoken answer matches one option (S4), the card shows a "Voice answer" panel:
+"You picked <option label>. Say yes or tap Confirm." with **Confirm** and **Cancel**,
+and the same sentence is spoken (if spoken replies are on). The mic does not reopen by
+itself. The user taps Confirm, or starts listening again (mic or shortcut) and says yes.
+- Yes: the whole transcript, lower-cased and stripped of punctuation, is one of `yes`,
+  `yeah`, `yep`, `yes please`, `confirm`, `correct`, `that's right`. Anything else spoken
+  in this state cancels the read-back and is treated as a new answer attempt (S4).
+- Confirm (tap or yes) presses the card exactly as tapping that option's button does: the
+  same press helper and `/api/threads/:id/cards/:card/press` call with `action: picked`
+  (`viewer/pages/thread.js:3977-4030`; popup equivalent `viewer/pages/assistant-popup.js:1006-1038`).
+- Cancel, Esc, the card becoming answered/withdrawn/replaced, or the page being hidden
+  closes the panel; nothing is pressed.
+
+### S4 Which cards voice answers, and how speech reaches a card
+- Only `question` cards are answered by voice. Every other card kind that waits on the user
+  is never pressed by voice.
+- **Card-answer mode.** When spoken replies are on and the app has just read a question
+  card aloud (S8), that card is the voice target: the card shows "Answer by voice: tap the
+  mic" under its options, and the next listening session's final text is matched against
+  that card instead of going to the message box. The mode ends when the card is answered,
+  withdrawn or replaced, when the read-back is confirmed or cancelled, when a newer item is
+  read aloud, or when the user taps "Type a message instead" on the card hint. With
+  spoken replies off there is no card-answer mode: the mic always fills the message box.
+- **Matching** (`WCVoice.matchOption(transcript, options)`): normalise (lower case, strip
+  punctuation, collapse spaces). An option matches if the transcript equals its label,
+  contains its whole label, names its position ("first", "second", "option one", "option
+  2", "number 3", or the letter shown before it, e.g. "B" or "option B"), or says "the one
+  you suggested"/"your suggestion" for the leaning option. Exactly one match → read-back
+  (S3). Zero or several matches → the transcript is placed (not sent) in that card's
+  own-words box, with the hint "Didn't match a choice. Edit and send, or tap a choice."
+- Announcing other cards: when spoken replies are on, a newly arrived card of kind
+  `approval`, `needs` (lead-posted), `sudo`, `command`, `permit`, `reach`,
+  `private_secret` or `check` with a broken step is announced as "A card needs you on
+  screen: <title or question>". No other card kinds are spoken.
+
+### S5 Where the mic appears
+- Thread page composer (`viewer/pages/thread.js` / `thread.html` / `thread.css`) and the
+  assistant / project-lead pop-up composer (`viewer/pages/assistant-popup.js` /
+  `assistant-popup.css`, loaded by `viewer/pages/nav.js:352-359`; `voice.js` is loaded
+  wherever these load). Both use `WCVoice`; no second implementation.
+- Layout follows the agreed mockups (below): mic button beside the message box, at least
+  48 px square, within thumb reach on phone; "Spoken replies" switch beside it.
+
+### S6 Talking
+- Phone and pointer: tap the mic to start, tap again to stop; pressing and holding for
+  at least 400 ms makes release stop it (hold-to-talk).
+- PC: hold the shortcut (default Ctrl+Shift+Space) while the app tab has focus, including
+  while focus is in a text box; release stops. A shortcut press released within 200 ms does
+  nothing (no listening is kept, nothing changes). The shortcut is changeable in Settings
+  (S9); it must include Ctrl, Alt or Meta plus one other key.
+- Esc while listening discards: listening stops and the text added by this session is
+  removed from the box.
+- While listening: words fill the target live (partial text, replaced by final text), the
+  level meter moves, a "Mic on" sign and "Listening" label show, the mic button becomes
+  "Cancel listening". Icon and label change, never colour alone.
+- Message box target: spoken words are appended to any existing draft (separated by a
+  space); attachments, drafts and project-lead IndexedDB drafts are untouched. When
+  listening stops: with "Review before sending" on (default) the text stays for the user
+  to edit and send; with it off, the composer's normal send runs (same `/messages` call,
+  queue and pending bubble as a typed send, `viewer/pages/thread.js:1198-1219,6826-6857`).
+- Nothing heard (no final text): show "I didn't catch that" for 3 seconds, send nothing,
+  change nothing.
+- Starting to listen stops any speech in progress (S8).
+
+### S7 Mic safety and page lifecycle
+- The microphone (recognition and the meter stream) is open only while listening, always
+  with the visible "Mic on" sign; both are released when listening ends for any reason.
+- `visibilitychange` to hidden (tab switch, phone lock): stop listening, keep the final
+  and partial text so far in the box (not sent, even with review off), close any read-back
+  panel without pressing, and cancel speech.
+- Mic refused (`not-allowed` / `service-not-allowed`) or unsupported: the note
+  "Voice input isn't available." with a one-line reason ("Your browser blocked microphone
+  access." / "This browser doesn't support voice input.") and "You can keep typing below.";
+  typing unchanged. Network or other recognition errors: "Voice input stopped: <short
+  reason>", text so far kept.
+- No header or policy is added that blocks the microphone; `viewer/server.js` CSP is left
+  as it is (it does not govern mic access).
+
+### S8 Spoken replies
+- One "Spoken replies" switch beside the mic (both composers), off by default, saved per
+  browser.
+- While on and the page is visible: each lead reply that arrives after the switch was
+  turned on, or after the page loaded, is spoken in its S2 form; each new open question
+  card is read as its question, then "Choices:" and each option as "<letter>, <label>",
+  then "Say your choice, or tap one." and enters card-answer mode (S4); other cards are
+  announced (S4). Items already on screen when the page loads or the switch turns on are
+  not spoken. Items are spoken one at a time in arrival order; a newer item waits for the
+  current one.
+- Only the conversation's own lead/assistant replies are spoken; user bubbles, app notices,
+  hidden traffic and other cards are not.
+- A "Stop speaking" control shows while speaking. Tapping it, tapping the mic, or pressing
+  the shortcut stops speech at once and clears the waiting items. Stopping speech never
+  sends anything or stops any agent.
+- Speech failure (`speechSynthesis` error): the reply is simply not spoken; the chat is
+  unchanged.
+
+### S9 Settings
+Per browser in `localStorage`, shown on the Settings page beside "Enter to send"
+(`viewer/pages/settings.js:894-912`) with the same "Applies to this browser only" style:
+- `voice-spoken` — Spoken replies, `0`/`1`, default off.
+- `voice-review` — Review before sending, `0`/`1`, default on.
+- `voice-shortcut` — Push-to-talk shortcut, default `Ctrl+Shift+Space`; set by pressing
+  the new combination; invalid combinations are refused with a note.
+- `voice-voice` and `voice-rate` — voice (from `speechSynthesis.getVoices()`, default the
+  browser's default English voice) and speed (0.75×–1.5×, default 1×).
+A missing or unreadable value uses the default. The composer's spoken replies switch
+writes the same `voice-spoken` key.
+
+### S10 Docs and routers
+- `viewer/AGENTS.md`: add a row for `pages/voice.js`.
+- `docs/guide/`: add a voice section (how to talk, spoken replies, answering a question card
+  by voice, browser support, privacy: audio goes to Google in Chrome and Apple in Safari,
+  wheelchair keeps none) to `docs/guide/threads.md`, the voice settings to
+  `docs/guide/settings.md`, and an entry in `docs/guide/README.md`.
+
+### S11 Not doing (from IDEA.md)
+No hands-free mode (mic never reopens by itself), no voice detection to interrupt speech,
+no pressing of non-question cards by voice, no per-request undo, no screenshot marking, no
+server, hub or protocol change, English only.
+
+### Mockups
+
+| File | Screen / state | Size |
+|---|---|---|
+| `docs/plans/voice-mode/artifacts/mockup-composer-ready-phone.html` | Thread composer, ready | 390x844 |
+| `docs/plans/voice-mode/artifacts/mockup-composer-ready-desktop.html` | Thread composer, ready | 1280x800 |
+| `docs/plans/voice-mode/artifacts/mockup-listening-phone.html` | Listening, live transcript | 390x844 |
+| `docs/plans/voice-mode/artifacts/mockup-speaking-phone.html` | Lead reply being spoken | 390x844 |
+| `docs/plans/voice-mode/artifacts/mockup-question-reading-phone.html` | Question card read aloud | 390x844 |
+| `docs/plans/voice-mode/artifacts/mockup-question-confirm-phone.html` | Spoken answer read-back | 390x844 |
+| `docs/plans/voice-mode/artifacts/mockup-mic-unavailable-phone.html` | Mic unavailable | 390x844 |
+| `docs/plans/voice-mode/artifacts/mockup-voice-settings-phone.html` | Voice settings | 390x844 |
+| `docs/plans/voice-mode/artifacts/mockup-popup-composer-phone.html` | Pop-up composer with mic | 390x844 |
+
+The mockups' sample texts are illustrative. Where a mockup and this Spec differ in
+behaviour (for example the "Answer by voice" hint, which the mockups do not show), the Spec
+wins; layout and look follow the mockups.
+
+### Validation
+Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthesis` with
+`page.addInitScript` so no real mic or speaker is used.
+- `npm --prefix viewer test -- test/voice.test.js` (new): `spokenForm` (code,
+  paths, lists dropped; 40-word cap; "More on screen."; empty case), `matchOption`
+  (label, contains, positions, letters, suggestion, zero/several matches), yes detection,
+  setting defaults and invalid stored values.
+- `npm --prefix viewer run test:browser -- test/app-voice.spec.js` (new, added to
+  `viewer/test/firefox-specs.js` because it checks phone geometry): mic button ≥48 px at
+  390 px width; shortcut hold fills the box live and keeps it with review on; review off
+  sends through `/messages`; <200 ms press does nothing; Esc discards; existing draft and
+  attachment kept; hidden page stops listening and keeps text; mic refused and unsupported
+  notes; spoken replies speak only new lead replies, skip code, and Stop speaking cancels;
+  question card read aloud, spoken "B" shows read-back, spoken "yes" and Confirm each press
+  through the card press route with the right option; no-match fills the own-words box
+  unsent; approval card is announced and not pressed; pop-up composer has a working mic;
+  Settings rows save to `localStorage`. In Firefox the spec runs with the injected fake.
+- Existing specs stay green: `npm --prefix viewer run test:browser -- test/app-send-now.spec.js test/app-threads.spec.js test/app-private-secret-card.spec.js test/app-chat-stability.spec.js`.
 
 ## Accepted Risks
 
