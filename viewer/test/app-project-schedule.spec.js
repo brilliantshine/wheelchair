@@ -282,14 +282,14 @@ async function runProducer() {
   const snapshot = () => hub.thread(lead);
   return {
     close: () => hub.close(),
-    async start({ scheduleId, title, dueAt, sentAt, zone = 'UTC' }) {
+    async start({ scheduleId, title, dueAt, sentAt, zone = 'UTC', days = [0, 1, 2, 3, 4, 5, 6] }) {
       submitted = null;
       now = Date.parse(sentAt);
       await hub.withCoordinatedThread(lead, async () => {
         const thread = await snapshot();
         thread._project_schedules[scheduleId] = {
           ...record._project_schedules.s1, schedule_id: scheduleId, title, zone, instruction: 'Send a report',
-          date: dueAt.slice(0, 10), next_at: dueAt, days: [0, 1, 2, 3, 4, 5, 6],
+          date: dueAt.slice(0, 10), next_at: dueAt, days,
           time: new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }).format(new Date(dueAt)),
         };
         follow.authorizeFollowWrite(thread);
@@ -506,4 +506,45 @@ test('R2 4. the block under a taller phone header has no gap or overlap', async 
   const { overlap, height } = await seam();
   expect(overlap).toBeGreaterThanOrEqual(0);
   expect(height).toBeGreaterThan(80);
+});
+
+test('R3 1. a one-off leaves the open page as soon as its run settles, with no reload', async ({ page }) => {
+  const surfaces = [['page', openThread, '#head', 'body'], ['pop-up', openPopup, '.wc-asst-panel', '.wc-asst-panel']];
+  const day = { dueAt: '2026-12-15T09:00:00.000Z', sentAt: '2026-12-15T10:00:00.000Z' };
+  for (const [name, open, controls, scope] of surfaces) await test.step(name, async () => {
+    const producer = await runProducer();
+    try {
+      const input = await producer.start({ ...day, scheduleId: 'once', title: 'One time check', days: null });
+      const rows = [transcriptRow('user', input, day.sentAt), transcriptRow('assistant', 'The answer', day.sentAt)];
+      await producer.publish(transcriptText(rows));
+      await open(page);
+      const line = page.locator(`${scope} .scheduled-run-notice`);
+      await expect(line.getByRole('button', { name: 'One time check' })).toBeVisible();
+      await expect(page.locator(`${controls} .schedule-count`)).toHaveText('2');
+      await page.locator(`${controls} .schedule-toggle`).click();
+      await expect(page.locator(`${controls} .schedule-row`)).toHaveCount(2);
+      await producer.settle(false);
+      await producer.publish(transcriptText(rows));
+      await expect(page.locator(`${controls} .schedule-row`)).toHaveCount(1, { timeout: 15000 });
+      await expect(page.locator(`${controls} .schedule-count`)).toHaveText('1');
+      await expect(line.getByRole('button')).toHaveCount(0);
+      await expect(line).toContainText('One time check');
+    } finally {
+      await producer.close();
+    }
+    await ctx.reset();
+    await seed();
+    await signIn(page, ctx);
+  });
+});
+
+test('R3 2. the change form names the time zone once', async ({ page }) => {
+  await openThread(page);
+  await page.locator('#head .schedule-toggle').click();
+  await expect(page.locator('#head .schedule-meta')).not.toHaveText('×');
+  await page.locator('#head .schedule-panel').getByRole('button', { name: 'Change', exact: true }).click();
+  await expect(page.locator('#head .schedule-edit > p')).toContainText('Times are in');
+  await expect(page.locator('#head .schedule-meta')).toHaveText('×');
+  await page.locator('#head .schedule-panel').getByRole('button', { name: 'Keep as is' }).click();
+  await expect(page.locator('#head .schedule-meta')).not.toHaveText('×');
 });
