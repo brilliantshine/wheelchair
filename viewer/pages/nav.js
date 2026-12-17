@@ -34,7 +34,7 @@
       }
       const detail = document.createElement('span');
       detail.className = 'scheduled-run-detail';
-      detail.textContent = item.detail || '';
+      detail.textContent = [item.detail, schedules.zoneNote?.(item.zone)].filter(Boolean).join(' · ');
       row.append(title, document.createTextNode(' · '), detail);
       return row;
     },
