@@ -392,7 +392,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 | T4 | Speak in English by default: set the utterance language to en-US in browserSpeak (S9 default English voice, S11 English only); shift guide Source lines into voice.js | `viewer/pages/voice.js`, `viewer/test/app-voice.spec.js`, guide `Source:` lines | light / gpt-6-luna | wc-f818032e3681-worker-9 | `voice.test.js`; `app-voice.spec.js` | done |
 | T5 | Remediation 1: spoken form strips heading markup on every line, drops file names before sentence punctuation, keeps decimals (S2) | `viewer/pages/voice.js` (spoken-form helpers only), `viewer/test/voice.test.js` | light / gpt-6-luna | wc-f818032e3681-worker-10 | `voice.test.js`; `app-voice.spec.js` | done |
 | T6 | Remediation 1: Esc while listening in the pop-up discards and leaves the pop-up open (S6) | `viewer/pages/assistant-popup.js` (`onKeydown` only), `viewer/test/app-voice.spec.js` | light / gpt-6-luna | wc-f818032e3681-worker-11 | `app-voice.spec.js`; `app-assistant-popup.spec.js` | done |
-| T7 | Remediation 1: put every guide `Source:` reference back on its line (repo law), after T5 and T6 merge | `docs/guide/*.md` (`Source:` lines only) | light | — | remap script reports 0 differ; only Source lines changed | pending |
+| T7 | Remediation 1: put every guide `Source:` reference back on its line (repo law), after T5 and T6 merge | `docs/guide/*.md` (`Source:` lines only) | light / gpt-6-luna | wc-f818032e3681-worker-12 | remap script reports 0 differ; only Source lines changed | in_progress |
 
 ## Log
 - 2026-12-17: First mockups published as gallery version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (9 screens, from designer result 79815258). Agreement question waits behind the open design question.
@@ -443,3 +443,4 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 - 2026-12-17 — Choice: T5, voice.js stripProse: heading text not trimmed before the end-punctuation check; an empty heading line (`## `) becomes a lone period (malformed input, no visible effect after punctuation cleanup).
 - 2026-12-17 — T6 accepted (band: scout, haiku): exact one-line change and the briefed test; I re-ran app-voice.spec.js + app-assistant-popup.spec.js, 232 passed + 4 skips. Comparison checkpoint voice-T6-accept (no screens).
 - 2026-12-17 — Choice: T6, app-voice.spec.js: the new Esc test checks partial words only (no final result) before Esc.
+- 2026-12-17 — T7 dispatched (wc-f818032e3681-worker-12, light / gpt-6-luna, --provider gpt). Dry run on the T6 merge: 230 references to remap, 0 need review, 0 differ.
