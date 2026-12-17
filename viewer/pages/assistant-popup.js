@@ -111,6 +111,15 @@
   box.append(input, attachBtn, send); form.append(attachInput, attachmentsEl, attachErrorEl, box);
   panel.append(head, switcher, followBar, followList, stopped, chat, errorEl, waitEl, noteEl, form);
   document.body.append(shade, panel);
+  if (window.WCVoice) window.WCVoice.attachComposer({
+    textarea: input,
+    controlsHost: form,
+    conversationRoot: panel,
+    submit: () => form.requestSubmit(),
+    showSwitch: false,
+    micBefore: send,
+    isOpen: () => isOpen,
+  });
   const mobile = window.matchMedia('(width < 900px)');
   function mountButton() {
     const parent = mobile.matches ? document.getElementById('app-nav') : document.body;
@@ -756,6 +765,9 @@
     }
     if (cur && cur !== c) cur.followsOpen = false;
     cur = c;
+    c.voiceSeen = null;
+    c.voiceHighWater = 0;
+    c.voiceBaselinePending = false;
     if (c.kind === 'lead') {
       c.draft = c.plSnap ? (c.plSnap.text || '') : '';
       input.value = c.draft;
@@ -838,6 +850,7 @@
     for (const i of d.items || []) entries.push({ at: i.at, item: i });
     for (const c of d.cards || []) entries.push({ at: c.at || c.created_at || '', card: c });
     entries.sort((a, b) => time(a.at) - time(b.at));
+    assignPopupVoiceKeys(entries);
     const deliveredIds = new Set(d.delivered || []);
     const humanCounts = new Map();
     for (const i of d.items || []) {
@@ -869,6 +882,8 @@
       } else if (e.item && e.item.type === 'assistant') {
         const by = el('div', 'wc-asst-by'); by.append(el('span', 'wc-asst-avatar', c.kind === 'lead' ? 'L' : 'A'), document.createTextNode(' ' + nameOf(c)));
         const ans = el('div', 'wc-asst-answer'); md(e.item.text, ans);
+        if (e.item.id) ans.dataset.messageId = e.item.id;
+        ans.dataset.voiceKey = e.voiceKey;
         convo.append(by, ans);
       } else if (e.item && c.kind === 'assistant' && window.WCNotices.isSourceNotice(e.item)) {
         convo.append(window.WCNotices.row(e.item, 'wc-asst-context'));
@@ -918,6 +933,58 @@
       const w = el('div', 'wc-asst-work'); w.append(el('span', 'wc-asst-spin'), document.createTextNode(' ' + nameOf(c) + ' is thinking…'));
       w.setAttribute('role', 'status');
       convo.append(w);
+    }
+    processPopupVoice(c, entries);
+    if (window.WCVoice) window.WCVoice.refresh();
+  }
+
+  function assignPopupVoiceKeys(entries) {
+    const counts = new Map();
+    entries.forEach((entry, index) => {
+      const identity = entry.card
+        ? 'card:' + entry.card.id
+        : 'message:' + (entry.item.id || entry.item.at || 'position:' + index);
+      const occurrence = counts.get(identity) || 0;
+      counts.set(identity, occurrence + 1);
+      entry.voiceKey = identity + ':' + occurrence;
+    });
+  }
+
+  function processPopupVoice(c, entries) {
+    if (!window.WCVoice || !isOpen || c !== cur) return;
+    if (c.voiceBaselinePending) return;
+    const current = new Map();
+    for (const entry of entries) {
+      const item = entry.item;
+      const card = entry.card;
+      const key = entry.voiceKey;
+      current.set(key, time(entry.at));
+      if (!c.voiceSeen) continue;
+      if (c.voiceSeen.has(key) || current.get(key) < c.voiceHighWater) continue;
+      const anchor = popupVoiceAnchor(entry);
+      if (item && item.type === 'assistant') window.WCVoice.speakReply(item.text || '', anchor);
+      if (card) window.WCVoice.speakCard(card, anchor);
+    }
+    if (!c.voiceSeen) {
+      c.voiceSeen = new Set(current.keys());
+      c.voiceHighWater = Math.max(0, ...current.values());
+      return;
+    }
+    for (const [key, at] of current) {
+      c.voiceSeen.add(key);
+      c.voiceHighWater = Math.max(c.voiceHighWater || 0, at);
+    }
+
+    function popupVoiceAnchor(entry) {
+      if (entry.card) {
+        return convo.querySelector('[data-card="' + CSS.escape(entry.card.id) + '"]');
+      }
+      if (!entry.item || entry.item.type !== 'assistant') return null;
+      if (entry.item.id) {
+        const byId = convo.querySelector('[data-message-id="' + CSS.escape(entry.item.id) + '"]');
+        if (byId) return byId;
+      }
+      return convo.querySelector('[data-voice-key="' + CSS.escape(entry.voiceKey) + '"]');
     }
   }
   const followUpOpen = {};
@@ -1336,6 +1403,7 @@
             throw new Error('http 304');
           }
           showError(c, '');
+          if (isOpen && c === cur) resetPopupVoiceBaseline(c);
           if (c.kind === 'lead') {
             if (!c.plDraftReady) void initPlDraft(c);
             else void reconcilePlPending(c);
@@ -1360,6 +1428,7 @@
         }
         const markers = computeMarkers(out, c.kind);
         c.data = out; c.newest = markers.newest; c.newestAny = markers.newestAny; c.noticeIds = markers.noticeIds;
+        if (isOpen && c === cur) resetPopupVoiceBaseline(c);
         if (c.kind === 'lead') {
           if (!c.plDraftReady) void initPlDraft(c);
           else void reconcilePlPending(c);
@@ -1379,10 +1448,21 @@
   }
   function startPolling() { if (poller) poller.stop(); poller = window.wcPoller(poll, isOpen ? 2000 : 10000); }
 
+  function resetPopupVoiceBaseline(c) {
+    if (!c.voiceBaselinePending) return;
+    c.voiceBaselinePending = false;
+    c.voiceSeen = null;
+    c.voiceHighWater = 0;
+    sig = '';
+  }
+
   function open() {
     isOpen = true; panel.hidden = false; button.hidden = true;
     shade.hidden = false;
     opening = true;
+    cur.voiceSeen = null;
+    cur.voiceHighWater = 0;
+    cur.voiceBaselinePending = true;
     if (cur && cur.kind === 'lead' && cur.thread) {
       if (!cur.plDraftReady) void initPlDraft(cur);
       else {
@@ -1763,6 +1843,7 @@
       plStore: null, plUnsub: null, plSnap: null, plBaseText: '', plInitPromise: null, plFlushPromise: null, plFlushNeeded: false,
       plSignalPromise: null, plSignalNeeded: false, plReconcilePromise: null, plReconcileNeeded: false, plDraftReady: false, plUploading: false, plUploadingId: null,
       plFailedIds: new Set(), attachError: '', displayedIds: [],
+      voiceSeen: null, voiceHighWater: 0, voiceBaselinePending: false,
       follows: [], followsLoaded: false, followsLoading: false, followsError: '', followsOpen: false, followStopping: {}, followsSeq: 0, resumingChat: false,
     };
   }
