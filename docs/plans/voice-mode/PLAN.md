@@ -349,3 +349,4 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 - 2026-12-17: Pending review decision (round 3): split offer for "answering question cards by voice" (S3), which drew upheld major findings in rounds 1, 2 and 3 while no other part drew any in round 3. Proposed stub: title "Answer question cards by voice", depends on this thread. Card receipt recorded below once posted.
 - 2026-12-17: Split offer posted as question `5c3f9636-520c-4af3-bcbc-3f9cc0573c14` (round 3).
 - 2026-12-17: Split decided (question `5c3f9636`, "Split it off"). Outstanding stub handoff: post `stub` with review_approval `5c3f9636-520c-4af3-bcbc-3f9cc0573c14`, title "Answer question cards by voice", depends_on_parent true, summary exactly as saved on the question's review_stub. Not done yet.
+- 2026-12-17: Stub handoff complete: stub card `0e93c3f7-9bc3-40a0-8d72-7389da96b75a` ("Answer question cards by voice").

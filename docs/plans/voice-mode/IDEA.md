@@ -39,7 +39,7 @@ answer a card without tapping through it.
 
 - Answering a card by voice (saying your choice, hearing it read back, confirming). Split
   into its own follow-up thread "Answer question cards by voice" (split question
-  5c3f9636), which builds on this one.
+  5c3f9636, stub card 0e93c3f7), which builds on this one.
 
 - A new voice service on the server, or any change to how leads and other agents work.
 - Letting a casual "yeah, go ahead" in chat approve anything; approvals still go through
