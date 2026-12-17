@@ -299,6 +299,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | A hub crash between saving a run and the machine receiving it leaves the run unclear, so Collin must press Resume chat | Rare path: a sub-second window, as today for thread updates | review-round-1 |
 | On Pi, the machine can paste a run again if it checks in the moment after Enter, before the transcript shows the input | Rare path: a sub-second window, in machine code every Pi thread update already uses | review-round-2 |
 | A hub restart while a run is opening a saved idea can leave that thread's lead running without its request | Rare path: a restart in the few seconds of a one-off opening. Opening an idea by hand has the same gap today, its text is kept, and the run cannot go quiet | review-round-8 |
+| If a usage limit lands after a run has gone quiet but before its turn ends, "stopped before it finished" shows but the reply after "Continue." stays hidden | Rare path: going quiet is the run's last action, so the limit must land in the moments after it. The run had already said it had no news | verification-3 |
 
 ## Check Once Built
 
@@ -630,3 +631,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Choice: R2, project-schedule.css: below 380px the two buttons use slightly smaller text and padding, so they still share one row with their counts.
 - 2026-12-17 — Choice: R2, tests: a project lead has no pinned block of its own, so test R2 4 checks the place such a block would take under the header.
 - 2026-12-17 — R2 accepted (self-made, no worker diff): 370 browser tests pass in Chromium and Firefox across the header, schedule and project lead files. With the new CSS removed, tests R2 1, 2 and 4 fail.
+- 2026-12-17 — Verification attempt 3 (gpt-6.2-sol, on d7814ad4c): BLOCKED, neither pass nor fail. Verifiers started from this session now run in a sandbox with no local network, so most test commands could not start. It measured the phone header in Firefox with made-up data at 320 to 1280 wide and found the R2 fix holds. It did not compare the mockups. It raised one rare path, now in Accepted Risks. Asked the lead how to get a verifier that can run the tests.
