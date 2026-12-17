@@ -94,11 +94,11 @@ Ask the project lead in chat what to do and when, once or on repeating days. To 
 
 Open **Scheduled** beside **Followed threads** in the project lead page or pop-up to see active schedules, their next time, waiting or running status, and any start error. Change the instruction, repeat, date or time there, or ask in chat to change the threads or their finishes. A finish change applies to the next handoff, so an active handoff may still use the old finish. If someone else changed the schedule while you edited it, what you changed stays in the form, every other field takes the new value, and you can review it before saving or discarding. Cancel in chat or from the list; confirm the handoffs it will stop. If those handoffs change, the prompt asks again with the current names. Times use the schedule's zone, shown when it differs from your device.
 
-A run can report in project chat and work only on the threads named in its schedule, within their agreed handoff boundaries. It can open a named saved idea, but cannot start a new thread, archive, change the Board, follows or schedules. Stopping a handoff or unfollowing a thread also stops schedules from driving it until you agree again. Cancelling a schedule stops its active handoffs; actions already accepted are not undone.
+A run can report in project chat and work only on the threads named in its schedule, within their agreed handoff boundaries. It can open a named saved idea, but cannot start a new thread, archive, change the Board, follows or schedules. Stopping a handoff or unfollowing a thread also stops every schedule from driving it, including ones made later, until you agree again. Cancelling a schedule stops its active handoffs; actions already accepted are not undone.
 
 If the lead is busy or your messages are queued, a due run waits. Missed repeats become one late run, and chat says how many were missed. A run with nothing new leaves a short line without an unread dot; a report appears after it finishes. An interrupted run says it stopped before finishing. If delivery cannot be confirmed, **Resume chat** releases it and chat says it could not be confirmed and will not be repeated. Turning project leads off makes due work wait; disconnecting the project cancels its schedules.
 
-Source: `viewer/pages/project-schedule.js:279-456`, `protocol/app/project-lead.md:199-207`
+Source: `viewer/pages/project-schedule.js:284-463`, `protocol/app/project-lead.md:199-207`
 
 ### How do I hand a thread to the project lead, and how do I stop it?
 
