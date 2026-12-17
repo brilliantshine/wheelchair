@@ -226,9 +226,10 @@ server, hub or protocol change, English only.
 | `docs/plans/voice-mode/artifacts/mockup-popup-composer-phone.html` | Pop-up composer with mic | 390x844 |
 
 The mockups' sample texts are illustrative. Where a mockup and this Spec differ in
-behaviour (for example the card's Answer by voice button, which the mockups do not show;
-style it like the card's existing small buttons), the Spec wins; layout and look follow
-the mockups.
+behaviour, the Spec wins; layout and look follow the mockups. The read-back screen
+(`mockup-question-confirm-phone.html`) belongs to the split card-answering thread (D22)
+and is not built here; in `mockup-question-reading-phone.html` only the reading state
+applies.
 
 ### Validation
 Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthesis` with
