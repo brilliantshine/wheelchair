@@ -2147,6 +2147,40 @@ test('R9 1. a Stop during a run holds after the thread leaves the schedule, unti
   assert.equal(result.ok, true); assert.equal((await hub.thread(pl))._project_delegations[src.id].status, 'active');
 });
 
+test('R10 1. a stopped thread taken out of a schedule and put back later is still stopped', async t => {
+  for (const agree of ['resume', 'delegate']) {
+    const { hub, pl, src } = await scheduleRunFixture(t);
+    const schedule = require('../app/project-schedule.js');
+    const chat = (action, extra) => require('../app/project-lead-actions.js').dispatch(hub, { action, calling_session: 'wc-scheduled', ...extra }, 'hub');
+    const turn = value => hub.updateThread(pl, doc => { if (value) doc.sessions.at(-1)._follow_update_turn = value; else delete doc.sessions.at(-1)._follow_update_turn; });
+    const terms = [{ thread_id: src.id, target_finish: 'pr_built' }];
+    await turn(null);
+    await hub.updateThread(pl, doc => { doc._project_schedules = {}; doc._project_schedule_runs = {}; projectFollow.authorizeFollowWrite(doc); });
+    const { schedule: row } = await chat('schedule-create', { schedule: { title: 'Chat', instruction: 'Check', days: [0, 1, 2, 3, 4, 5, 6], date: '2026-12-15', time: '13:00', zone: 'UTC', threads: terms } });
+    const saved = async () => (await hub.thread(pl))._project_schedules[row.schedule_id];
+    const change = async input => chat('schedule-change', { schedule_id: row.schedule_id, schedule: { revision: (await saved()).revision, ...input } });
+    let day = 15;
+    const inRun = async fn => {
+      const nowMs = Date.parse(`2026-12-${++day}T13:00:30Z`); hub.now = () => nowMs;
+      let run;
+      await hub.updateThread(pl, doc => { run = schedule.reserveInPlace(doc, { submitId: `run-${day}`, session: 'wc-scheduled', nowMs }); schedule.acceptedInPlace(doc, run.run_id, new Date(nowMs).toISOString()); projectFollow.authorizeFollowWrite(doc); });
+      await turn({ submit_id: run.submit_id, state: 'active', follow_update_delegated: true, schedule_run_id: run.run_id });
+      await fn((action, extras = {}) => chat(action, { follow_update_submit_id: run.submit_id, ...extras }));
+      await hub.updateThread(pl, doc => { schedule.settleInPlace(doc, run.run_id, 'finished', new Date(nowMs).toISOString()); projectFollow.authorizeFollowWrite(doc); });
+      await turn(null);
+    };
+    await projectDelegation.stopFromUi(hub, pl, src.id);
+    await change({ threads: [] }); await change({ title: 'Renamed' });
+    assert.ok((await change({ threads: terms })).schedule.threads[0].stopped_at, 'the receipt says the thread is stopped');
+    await inRun(call => assert.rejects(call('delegate', { thread: src.id }), e => e.status === 409 && /Collin stopped this handoff/.test(e.message)));
+    await change({ threads: [] });
+    if (agree === 'resume') await change({ resume: [src.id] });
+    else { await chat('delegate', { thread: src.id, target_finish: 'pr_built' }); await chat('stop-delegation', { thread: src.id, reason: 'finish_reached' }); }
+    assert.equal((await change({ threads: terms })).schedule.threads[0].stopped_at, null, agree);
+    await inRun(async call => assert.equal((await call('delegate', { thread: src.id })).ok, true));
+  }
+});
+
 test('16. Board placement after a run matches an ended follow update and no run', async t => {
   const { hub, pl, src, other } = await scheduleRunFixture(t);
   const boards = require('../app/boards.js');
