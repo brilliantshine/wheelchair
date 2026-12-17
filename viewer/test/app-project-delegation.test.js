@@ -2092,6 +2092,24 @@ test('14. chat changes schedules while update and run turns and their aftermath 
   assert.equal(row.title, 'Changed'); assert.equal((await chat('schedule-cancel', { schedule_id: row.schedule_id, handoffs: [] })).ok, true);
 });
 
+test('R7 1. saving a schedule refuses a thread in another project, as using one does', async t => {
+  const { hub, pl, src } = await scheduleRunFixture(t);
+  await hub.updateThread(pl, doc => { delete doc.sessions.at(-1)._follow_update_turn; });
+  const outside = emptyThread({ machine: 'hub', project: '/tmp/another-project' });
+  await hub.save(outside);
+  const chat = (action, extra) => require('../app/project-lead-actions.js').dispatch(hub, { action, calling_session: 'wc-scheduled', ...extra }, 'hub');
+  const refused = e => e.status === 403 && /another project/.test(e.message);
+  const named = id => [{ thread_id: id, target_finish: 'pr_built' }];
+  const input = { title: 'Chat', instruction: 'Check', date: '2099-12-16', time: '12:00', zone: 'UTC' };
+  const before = Object.keys((await hub.thread(pl))._project_schedules).length;
+  await assert.rejects(chat('message', { thread: outside.id, text: 'x' }), refused);
+  await assert.rejects(chat('schedule-create', { schedule: { ...input, threads: named(outside.id) } }), refused);
+  assert.equal(Object.keys((await hub.thread(pl))._project_schedules).length, before);
+  const row = (await chat('schedule-create', { schedule: { ...input, threads: named(src.id) } })).schedule;
+  await assert.rejects(chat('schedule-change', { schedule_id: row.schedule_id, schedule: { revision: row.revision, threads: named(outside.id) } }), refused);
+  assert.deepEqual((await hub.thread(pl))._project_schedules[row.schedule_id].threads.map(x => x.thread_id), [src.id]);
+});
+
 test('16. Board placement after a run matches an ended follow update and no run', async t => {
   const { hub, pl, src, other } = await scheduleRunFixture(t);
   const boards = require('../app/boards.js');
