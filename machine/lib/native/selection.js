@@ -141,7 +141,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
 // a role. Keep native descendants covered even if a request loses its path.
 function required(service, input) {
   const options = service.options || {};
-  const parent = service.sessions[input.started_by];
+  const parent = service.sessions?.[input.started_by];
   // Keep a native-only family pinned even after the operator has stopped
   // enrolling new projects. A pin cannot grant any launch permissions.
   if (parent?.transport === 'native' && parent.thread_id === input.thread_id
@@ -206,7 +206,7 @@ function startup(options) {
       continue;
     }
     if (key === 'nativePilotSandbox' && require('./check').enabled(value)) continue;
-    if (key === 'nativePilotDocuments' && typeof value === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(value)) continue;
+    if (key === 'nativePilotDocuments' && typeof value === 'string' && (value === '@thread' || /^[a-z0-9][a-z0-9-]*$/.test(value))) continue;
     if (key === 'nativePilotMembers') {
       let members;
       try { members = JSON.parse(value); } catch { /* invalid option below */ }

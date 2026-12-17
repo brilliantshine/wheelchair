@@ -38,7 +38,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/edit.js` | Authenticates a live sandbox worker and its builder, checks a clean branch and base, and commits a single named file before report acceptance. |
 | `lib/native/check.js` | Validates the pinned checkouts, exports one Git revision per repository into a disposable Linux Bubblewrap environment, and bounds command lifetime and output. |
 | `lib/native/snapshot.js` | Pins and reads committed files for drafters, reviewers, researchers, mappers and designers without shell access. Checks the selected repository, checkout, revision and alias. |
-| `lib/native/documents.js` | Checks mapper and designer file scope, checkout and revision before writing one document. |
+| `lib/native/documents.js` | Pins per-thread plan assignments and checks lead, builder, mapper and designer scope, checkout and revision before writing one document. |
 | `lib/native/integration.js` | Checks accepted worker revisions and build checkout identity before native report reads, merge or cleanup. |
 | `lib/native/build.js` | Recovers role receipts for ordinary and approved launches. Binds approved builds to their runner and verifies live comparison authority. Reads the original verifier turn and its settled report for recovery. |
 | `lib/native/selection.js` | Startup option validation, machine-local eligibility and tool permissions for scratch projects, multi-repository planning groups, child roles and workspace identity on restart. |

@@ -216,4 +216,4 @@ function parseCodex(raw, thread, sessionName) {
 }
 
 function readReport(raw, payload = {}) { let last = ''; for (const row of transcriptRows(raw)) { const text = unwrap(textOf((() => { const payload = row.payload || row; return row.type === 'response_item' && payload.type === 'message' && payload.role === 'assistant' ? payload.content : null; })())); if (text) last = text; } return { text: last, settled: true }; }
-module.exports = { parseChat: parseCodex, createChatState, appendChat, readReport, managedTurnRecovery: true };
+module.exports = { nativeEcho: 'turn', parseChat: parseCodex, createChatState, appendChat, readReport, managedTurnRecovery: true };

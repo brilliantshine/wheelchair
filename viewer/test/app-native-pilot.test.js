@@ -27,6 +27,7 @@ for (const children of [false, true]) test('scratch thread creates a native lead
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
     instance.options.nativePilotProject = project;
     instance.options.nativeRequired = children;
+    if (children) Object.assign(instance.options, { nativePilotChildren: true, nativePilotDocuments: '@thread' });
     const script = `#!${process.execPath}
 if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
 if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
@@ -279,6 +280,24 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const prompt = await until(async () => (await review()).body.review, 'command review');
   assert.equal(prompt.command, 'echo approval-check');
   assert.equal((await review({ key: 'wrong', decision: 'allow' })).status, 409);
+  if (children) {
+    const session = current.sessions[lead.name];
+    const read = file => current.git(session, { operation: 'read-document', file });
+    const file = 'docs/plans/test/IDEA.md';
+    const { base, content } = await read(file);
+    assert.equal(content, null);
+    const commit = changes => current.git(session, { operation: 'commit-document', file, base,
+      content: '# Idea', message: 'Own this plan', ...changes });
+    await assert.rejects(commit({ file: 'docs/plans/test/PLAN.md' }), /outside assignment/);
+    await assert.rejects(commit({ base: '0'.repeat(40) }), /base changed/);
+    await fs.mkdir(path.join(session.worktree, 'docs/plans/existing'), { recursive: true });
+    await assert.rejects(read('docs/plans/existing/IDEA.md'), /already exists/);
+    assert.equal((await read('docs/plans/other/IDEA.md')).content, null);
+    const outcomes = await Promise.allSettled([commit({}), commit({ file: 'docs/plans/other/IDEA.md' })]);
+    assert.equal(outcomes[0].status, 'fulfilled', outcomes[0].reason?.message);
+    assert.equal(outcomes[1].status, 'rejected');
+    await assert.rejects(read('docs/plans/other/IDEA.md'), /outside assignment/);
+  }
   await shutdown(current);
   const replacementMachine = new (require('../../machine/service').MachineService)({
     stateDir: ctx.machineState, host: '127.0.0.1', port: ctx.machine.port,
@@ -327,7 +346,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   // CLI commands go through the real machine proxy with each actor's token.
   // Only the terminal processes are simulated for the two legacy roles.
   current.options.nativePilotChildren = children;
-  if (children) current.options.nativePilotDocuments = 'test';
+  if (children) {
+    current.options.nativePilotDocuments = '@thread';
+    const session = current.sessions[lead.name];
+    const docs = require('../../machine/lib/native/documents');
+    assert.equal(await docs.launchPlan(current, session), 'test');
+    assert.equal(await docs.launchPlan(current, { ...session, thread_id: 'bbbbbbbbbbbb' }), '@thread');
+    await assert.rejects(docs.launchPlan(current, { ...session, branch: 'wrong' }), /assignment changed/);
+  }
   current.options.nativePilotWorkerWrites = children;
   const panes = new Set();
   const codexPanes = new Set();
@@ -443,7 +469,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const read = file => current.git(current.sessions[child], { operation: 'read-document', file });
       assert.equal((await read(saved.file)).base, saved.commit);
       assert.equal((await read('docs/plans/test/MAP.md')).content, '# Map');
-      assert.deepEqual(await read('docs/plans/test/IDEA.md'), { file: 'docs/plans/test/IDEA.md', base: saved.commit, content: null });
+      assert.deepEqual(await read('docs/plans/test/IDEA.md'), { file: 'docs/plans/test/IDEA.md', base: saved.commit, content: '# Idea' });
       await assert.rejects(read('docs/plans/other/IDEA.md'), /outside assignment/);
       await assert.rejects(read('.git/config'), /outside assignment/);
       const commit = changes => current.git(current.sessions[child], { operation: 'commit-document',

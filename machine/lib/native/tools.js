@@ -187,7 +187,12 @@ function request(config, name, args, key) {
   if (name === 'wheelchair_read_document') return { route: 'git', read: true, body: { operation: 'read-document', file: args.file } };
   if (name === 'wheelchair_document') {
     const { base, file, content, message } = args;
-    if (!/^[a-f0-9]{40}$/.test(base) || !require('./documents').allowed(config.role, config.documentPlan, file))
+    const docs = require('./documents');
+    // The initial lead keeps its tool schema for the entire conversation.
+    // The machine checks the pinned assignment on every request.
+    const slug = config.documentPlan === '@thread' && config.role === 'lead'
+      ? docs.planSlug(file) : config.documentPlan;
+    if (!/^[a-f0-9]{40}$/.test(base) || !docs.allowed(config.role, slug, file))
       throw Error('invalid document arguments');
     return { route: 'git', body: { operation: 'commit-document', base, file, content, message } };
   }

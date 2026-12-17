@@ -505,7 +505,9 @@ test('the document pilot grants only role-specific paths and a single local plan
   const { available } = require('../lib/native/tools');
   const options = { nativePilotProject: '/scratch', nativePilotDocuments: 'my-task' };
   assert.throws(() => startup({ ...options }));
-  assert.throws(() => startup({ ...options, nativePilotChildren: 'true', nativePilotDocuments: '../escape' }));
+  for (const name of ['../escape', '@other', '@thread/other', '@thread '])
+    assert.throws(() => startup({ ...options, nativePilotChildren: 'true', nativePilotDocuments: name }));
+  assert.equal(startup({ ...options, nativePilotChildren: 'true', nativePilotDocuments: '@thread' }).nativePilotDocuments, '@thread');
   assert.equal(startup({ ...options, nativePilotChildren: 'true' }).nativePilotDocuments, 'my-task');
   const paths = { lead: ['IDEA.md', 'PLAN.md'], 'sub-lead': ['PLAN.md', 'COMPLETION.md'],
     mapper: ['MAP.md'], designer: ['artifacts/mockup-a-v2.html'], worker: [] };

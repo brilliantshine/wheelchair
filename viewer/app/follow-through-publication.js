@@ -36,7 +36,15 @@ function recordTrailer(thread, submitted, show) {
 }
 
 // For an input with no receipt of its own, such as a limit continuation.
-function appendTrailer(thread, text, { show, ref, body = '' }) {
+function appendTrailer(thread, text, { show, ref, body = '', compact = false }) {
+  // Some transcripts retain only the beginning and end of a long request.
+  // Keep the entire policy in the prompt and its digest in the final receipt.
+  if (compact) {
+    const [id, proof, ...instructions] = body.replace(/\r\n/g, '\n').split('\n');
+    const policy = 'The receipt id and proof follow these instructions.\n' + instructions.join('\n');
+    text += `\n\n[wc:receipt-policy ${ref}]\n${policy}`;
+    body = `${id}\n${proof}\npolicy: ${followHash(policy)}`;
+  }
   if (typeof ref !== 'string' || !/^[\w-]+$/.test(ref)) throw new Error('follow-through trailer needs a ref');
   return recordTrailer(thread, `${text}${FOLLOW_MARKER}ref: ${ref}${body ? `\n${body}` : ''}`, show);
 }

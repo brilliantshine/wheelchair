@@ -640,3 +640,39 @@ test('durable sent projections strip trusted trailers and receipt metadata but p
   assert.doesNotMatch(serialized, /follow-through|private reservation|transcript_record|wcft-/);
   assert.match(serialized, /Original words/);
 });
+
+test('a middle-clipped request keeps its registered receipt and displays the durable input once', async () => {
+  const { mergeDurableSentItems } = require('../app/chat-sent.js');
+  for (const text of ['Save this idea', 'Long idea '.repeat(600).trim()]) {
+    for (const show of ['chat', 'private', 'replies', 'input']) {
+      const thread = {};
+      const prompt = pub.appendTrailer(thread, text, {
+        show, ref: 'request-1', compact: true, body: `id: ${record}\nproof: ${proof}\n${'private instructions '.repeat(240)}`,
+      });
+      const envelope = Buffer.from(`<USER_REQUEST>\n${prompt}\n</USER_REQUEST>`);
+      const clipped = envelope.subarray(0, 2048) + `\n<truncated ${envelope.length - 4096} bytes>\n` + envelope.subarray(-2048);
+      const raw = lines([{ type: 'USER_INPUT', content: clipped }, { type: 'PLANNER_RESPONSE', content: 'Saved.' }]);
+      const evidence = pub.transcriptEvidence('agy', raw, { thread, ref: proof });
+      assert.equal(evidence.seen, true);
+      assert.equal(evidence.public, ['chat', 'replies'].includes(show));
+      assert.equal(pub.transcriptEvidence('agy', raw.replace(proof, pub.newToken()), { thread, ref: record }).seen, false);
+      assert.equal(pub.transcriptEvidence('agy', write('agy', [[prompt.replace('private instructions', 'edited'), []]]), { thread, ref: proof }).seen, false);
+      const rows = await mergeDurableSentItems({}, thread, transcriptItems('agy', raw, thread, 'lead'), {}, [
+        { submit_id: 'request-1', to: 'lead', source: 'user', text: prompt, at: new Date(0).toISOString() },
+      ]);
+      assert.deepEqual(rows.map(row => row.text).sort(), [
+        ...(['chat', 'input'].includes(show) ? [text] : []), ...(evidence.public ? ['Saved.'] : []),
+      ].sort());
+    }
+  }
+});
+
+test('an old clipped receipt can be redacted from its registered original but cannot confirm delivery', () => {
+  const thread = {};
+  const prompt = pub.appendTrailer(thread, 'Old input', { show: 'chat', ref: 'old', body: `id: ${record}\nproof: ${proof}\npolicy abcdef last` });
+  const turns = [[prompt.replace('abcdef', '\n<truncated 6 bytes>\n'), ['Saved.']]];
+  thread.sent = [{ submit_id: 'old', text: prompt }];
+  assert.deepEqual(shown('agy', turns, thread), ['human:Old input', 'assistant:Saved.']);
+  assert.equal(pub.transcriptEvidence('agy', write('agy', turns), { thread, ref: proof }).seen, false);
+  assert.match(shown('agy', turns, { ...thread, follow_publication: {} })[0], /truncated/);
+});

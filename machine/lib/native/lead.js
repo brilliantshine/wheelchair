@@ -227,7 +227,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       && (agentTools === input.role || agentTools === input.role + '-docs-reader')
       && service.sessions[session.started_by]?.role === 'lead'
       && service.sessions[session.started_by].worktree === session.worktree) {
-    session.native_plan = service.options.nativePilotDocuments;
+    session.native_plan = await require('./documents').launchPlan(service, session);
     if (!config.sourceSnapshot) config.agentTools = input.role + '-docs';
     first += '\n\nThe CLI is read-only. Use wheelchair_document to commit each document for plan ' + session.native_plan
       + ' with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
@@ -240,9 +240,10 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
   if (documents
       && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
-    session.native_plan = service.options.nativePilotDocuments;
+    session.native_plan = await require('./documents').launchPlan(service, session);
     if (agentTools === 'lead') config.agentTools += '-docs';
-    first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
+    if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread. Read each document for its current base before writing.';
+    else first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
       + '/ with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
   }
   const owners = service.nativeOwners;

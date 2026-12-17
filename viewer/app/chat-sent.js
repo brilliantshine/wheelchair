@@ -181,15 +181,15 @@ function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row)
 // The stream adapters have isolated conversations with no manual input.
 // Their transcript turn IDs are unrelated to the runner's. Match visible
 // echoes only for presentation, never as proof of delivery or completion.
-const streamProviders = new Map([['pi', 'pi'], ['kimi', 'kimi'], ['agy', 'gemini']]);
+function echoMode(cli) {
+  return connectors.manifest(cli) && connectors.hub(cli).nativeEcho;
+}
 function nativeDisplayKey(session, item, turn, provider) {
   if (session?.transport !== 'native' || !item.text || item.card || item.attachments?.length) return null;
-  if (session.cli === 'codex') {
-    if (!turn || (provider !== undefined && provider !== 'gpt')) return null;
-  } else {
-    if (!streamProviders.has(session.cli) || (provider !== undefined && streamProviders.get(session.cli) !== provider)) return null;
-    turn = null;
-  }
+  const mode = echoMode(session.cli);
+  if (!mode || (provider !== undefined && (connectors.hub(session.cli).nativeEchoProvider || connectors.manifest(session.cli).provider) !== provider)) return null;
+  if (mode === 'turn' && !turn) return null;
+  if (mode === 'stream') turn = null;
   return JSON.stringify([session.name, turn, item.by || null, item.text]);
 }
 
@@ -250,7 +250,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
       }
     }
     if (!target && !entry._file_delivery && session?.transport === 'native' && session.session_instance
-        && (session.cli === 'codex' || entry.source === 'user')
+        && (echoMode(session.cli) === 'turn' || entry.source === 'user')
         && entry.receipt_binding?.session_instance === session.session_instance && bindingCompatibleWithSession(entry, session)
         && row.text && !row.card && !row.attachments?.length) {
       const key = nativeDisplayKey(session, row, entry.receipt_binding.native_turn_id);

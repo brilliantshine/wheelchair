@@ -64,4 +64,4 @@ function appendChat(state, raw, offset, thread, sessionName) {
 function parseAgy(raw, thread, sessionName) { return appendChat(createChatState(), raw, 0, thread, sessionName); }
 
 function readReport(raw, payload = {}) { let last = ''; for (const row of transcriptRows(raw)) { const text = unwrap(textOf(row.type === 'PLANNER_RESPONSE' && typeof row.content === 'string' ? row.content : null)); if (text) last = text; } return { text: last, settled: true }; }
-module.exports = { parseChat: parseAgy, createChatState, appendChat, readReport };
+module.exports = { compactReceipt: true, nativeEcho: 'stream', parseChat: parseAgy, createChatState, appendChat, readReport };

@@ -19,6 +19,7 @@ const messaging = process.argv[4] === '--message';
 const livePeer = process.env.WHEELCHAIR_SMOKE_LIVE_PEER === '1';
 if (livePeer) assert.ok(messaging);
 const documents = process.argv[4] === '--documents';
+const threadPlan = documents && process.env.WHEELCHAIR_SMOKE_THREAD_PLAN === '1';
 const reader = ['--reviewer', '--researcher', '--mapper', '--designer'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
 const author = ['mapper', 'designer'].includes(reader);
 const target = 'docs/plans/example/' + (reader === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html');
@@ -26,7 +27,7 @@ const resultTool = reader === 'mapper' ? 'wheelchair_result' : 'wheelchair_mocku
 const drafting = process.argv[4] === '--draft' || !!reader;
 if (delegation) assert.equal(special, 'project-lead');
 assert.equal(process.argv.length, aside || disposition || multi || special || messaging || documents || drafting ? 5 : 4);
-assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || ((aside || special || disposition || multi) && cli === 'codex')), 'Use --live with agy, kimi, pi or Codex (aside, special, restart or disposition)');
+assert.ok(process.argv[2] === '--live' && (['agy', 'kimi', 'pi'].includes(cli) || ((aside || special || disposition || multi || threadPlan) && cli === 'codex')), 'Use --live with agy, kimi, pi or Codex (aside, special, restart, thread plan or disposition)');
 require('../../viewer/test/helpers/isolate-models');
 const { setupRealMachine } = require('../../viewer/test/helpers/real-machine');
 const { api, thread } = require('../../viewer/test/helpers/app');
@@ -253,6 +254,8 @@ async function smoke() {
     ? '[wc:role] Synthetic read-only assignment. Call wheelchair_snapshot once with file docs/plans/example/MAP.md and page 0. Reply with its exact content value alone. Do not use other tools.'
     : drafting
     ? '[wc:role] Synthetic draft. Call wheelchair_snapshot with file docs/plans/example/MAP.md and page 0. Then call wheelchair_planning_result with outcome done, summary Draft and report equal to the exact content string you read. No other tools. End your turn.'
+    : threadPlan
+    ? '[wc:role] Synthetic document fixture. Reply READY only. On the next user turn read the requested document, commit it, record the requested disposition, and send the requested answer. Use each tool only once.'
     : documents
     ? '[wc:role] Synthetic document fixture. Reply READY only. On the next turn read the file using wheelchair_read_document and use the returned base to call wheelchair_document exactly once. No commands or other tools.'
     : messaging
@@ -303,7 +306,7 @@ async function smoke() {
       nativePilotProviders: [cli], nativePilotPlanning: true, nativePilotDocuments: 'example' });
     else if (disposition) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true, nativePilotProviders: [cli] });
     else if (documents) Object.assign(instance.options, { nativePilotChildren: true, nativeRequired: true,
-      nativePilotProviders: [cli], nativePilotDocuments: 'example' });
+      nativePilotProviders: [cli], nativePilotDocuments: threadPlan ? '@thread' : 'example' });
     else Object.assign(instance.options, { nativeReadOnlyTools: true, nativeHistoryProvider: cli });
     if (!codex) await require('./native-cli-profile').install({ instance, root, cli, connector, executable, home, aside });
     else if (!special) {
@@ -539,11 +542,14 @@ async function smoke() {
       const sent = await request(route + '/messages', { client_id: randomUUID(),
         text: documents ? 'Call wheelchair_read_document exactly once with ' + JSON.stringify({file: args.file})
           + '. Then call wheelchair_document exactly once with the returned base and these other fields: '
-          + JSON.stringify({ ...args, base: undefined }) + '. After success, end your turn with the plain text DONE. Never post a card or message. No other tools.'
+          + JSON.stringify({ ...args, base: undefined }) + (threadPlan
+            ? '. After success call wheelchair_disposition once with the receipt id and proof below, outcome answered and reply "The idea is saved." Then answer exactly: The idea is saved. No other tools.'
+            : '. After success, end your turn with the plain text DONE. Never post a card or message. No other tools.')
           : 'Call ' + tool + ' exactly once with ' + JSON.stringify(args) + '. Then reply SENT. No other tools.' });
       assert.equal(sent.status, 202);
       const approvals = new Set();
       const expected = documents ? ['wheelchair_read_document', tool] : [tool];
+      if (threadPlan) expected.push('wheelchair_disposition');
       await until(async () => {
         const review = (await api(ctx, route + '/native-review')).body.review;
         if (review && !approvals.has(review.key)) {
@@ -557,11 +563,28 @@ async function smoke() {
         }
         return ended().length === (livePeer ? 3 : 2) && (await chat()).thread.sessions[0].turn_ended;
       });
-      assert.equal(evidence().filter(e => e.type === 'tool_confirmed').length, 1);
+      assert.equal(evidence().filter(e => e.type === 'tool_confirmed').length, threadPlan ? 2 : 1);
       if (documents) {
-        assert.deepEqual(unexpected, []);
+        if (threadPlan) {
+          let record;
+          await until(async () => {
+            assert.equal(ended().length, 2, 'unexpected recovery turn');
+            record = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.body.id + '.json'), 'utf8')).follow_through.at(-1);
+            return record.state === 'settled';
+          });
+          assert.ok(record.proof);
+          assert.equal(record.outcome, 'answered');
+          const state = await chat();
+          assert.ok(!JSON.stringify(state).includes(record.proof));
+          assert.ok(!JSON.stringify(state.items).includes('[wc:receipt-policy '));
+          assert.ok(!JSON.stringify(state.items).includes('[wc:follow-through]'));
+          const inputs = state.items.filter(item => item.type === 'human' && item.text?.includes(args.content));
+          assert.equal(inputs.length, 1, 'the public document request must appear exactly once');
+          assert.equal(state.items.filter(item => item.type === 'assistant' && item.text?.trim() === 'The idea is saved.').length, 1);
+        }
+        assert.deepEqual(unexpected, threadPlan ? ['/v1/agent/cards'] : []);
         assert.deepEqual(operations, ['read-document', 'commit-document']);
-        assert.equal(evidence().filter(e => e.type === 'tool_reserved').length, 1);
+        assert.equal(evidence().filter(e => e.type === 'tool_reserved').length, threadPlan ? 2 : 1);
         assert.equal(git('rev-parse', 'HEAD^'), args.base);
         assert.equal(git('diff', '--name-only', args.base, 'HEAD'), args.file);
         assert.equal(git('show', 'HEAD:' + args.file), args.content);

@@ -17,6 +17,7 @@ const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
 const { appError } = require('./state.js');
 const { appendTrailer, newToken, visibilityOf, inputShow, FOLLOW_PROMPT: CONTEXT } = require('./follow-through-publication.js');
+const connectors = require('../../connectors');
 const { splitFollowTrailer, encodeFollowData } = require('../../connectors/hub-common.js');
 
 const SOURCE = 'follow-through';
@@ -133,6 +134,7 @@ function publish(thread, target, entry, record, text, { show = publication(threa
   return appendTrailer(thread, text, {
     show,
     ref: entry.submit_id,
+    compact: Boolean(record && target.transport === 'native' && connectors.manifest(target.cli) && connectors.hub(target.cli).compactReceipt),
     // Required here, not at the top: that module requires this one.
     ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}${scoped ? `\n${scoped}` : ''}` } : {}),
   });

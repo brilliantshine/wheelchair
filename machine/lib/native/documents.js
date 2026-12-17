@@ -26,6 +26,55 @@ function workspace(options, lead, session) {
       && session.repos[alias].branch === session.branch && lead.repos?.[alias]?.worktree === session.repos[alias].worktree);
 }
 
+// One local assignment per thread, independent of the current lead instance.
+// Replacements must keep the exact project and workspace. The only initial
+// write is a new IDEA.md, never an edit to a plan already on the branch.
+function assignmentFile(service, session) {
+  const key = require('./journal').digest([service.options.nativePilotProject, session.thread_id]);
+  return path.join(service.stateDir, 'native-plans', key + '.json');
+}
+
+function checkout(session) {
+  return require('./journal').digest([session.worktree, session.branch, session.primary_worktree, session.multi_repo]);
+}
+
+async function assigned(service, session) {
+  let record;
+  try { record = JSON.parse(await fs.readFile(assignmentFile(service, session), 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  check(record?.checkout === checkout(session) && typeof record.slug === 'string'
+    && /^[a-z0-9][a-z0-9-]*$/.test(record.slug), 'plan assignment changed');
+  return record.slug;
+}
+
+async function assign(service, session, slug) {
+  const dest = assignmentFile(service, session);
+  const dir = path.dirname(dest);
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  const temp = path.join(dir, randomUUID());
+  await fs.writeFile(temp, JSON.stringify({ checkout: checkout(session), slug }), { flag: 'wx', mode: 0o600, flush: true });
+  try { await fs.link(temp, dest); }
+  finally { await fs.unlink(temp); }
+  const handle = await fs.open(dir, 'r');
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
+function planSlug(file) {
+  return typeof file === 'string' && /^docs\/plans\/([a-z0-9][a-z0-9-]*)\//.exec(file)?.[1];
+}
+
+async function launchPlan(service, session) {
+  const scope = service.options.nativePilotDocuments;
+  if (scope !== '@thread') return scope;
+  const slug = await assigned(service, session);
+  if (session.role === 'lead') return slug || scope;
+  const lead = service.sessions[session.started_by];
+  check(slug && lead?.role === 'lead' && lead.thread_id === session.thread_id
+    && lead.session_instance === session.started_by_instance && [scope, slug].includes(lead.native_plan)
+    && checkout(lead) === checkout(session), 'lead must create the plan first');
+  return slug;
+}
+
 function allowed(role, slug, file) {
   if (typeof slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(slug) || typeof file !== 'string') return false;
   const base = 'docs/plans/' + slug + '/';
@@ -40,12 +89,20 @@ function allowed(role, slug, file) {
 // exact clean base it read, never replace a previous mockup or follow a link.
 async function document(service, session, input, run, identity) {
   const { file, content, base, message } = input;
-  const { role, native_plan: slug } = session;
+  const { role } = session;
+  const scope = service.options.nativePilotDocuments;
+  const dynamic = scope === '@thread';
+  const pinned = dynamic ? await assigned(service, session) : null;
+  const slug = dynamic ? pinned || planSlug(file) : scope;
+  const idea = 'docs/plans/' + slug + '/IDEA.md';
+  if (dynamic && !pinned) check(role === 'lead' && file === idea, 'document outside assignment');
   const cwd = session.primary_worktree || session.worktree;
   const owners = service.nativeOwners;
   const lead = role === 'lead' ? session : service.sessions[session.started_by];
   const parent = lead && owners.owners.get(lead.name);
-  const active = () => service.options.nativePilotDocuments === slug && slug
+  const active = () => scope && service.options.nativePilotDocuments === scope && slug
+    && (session.native_plan === slug || (dynamic && role === 'lead' && session.native_plan === scope))
+    && (!dynamic || lead?.native_plan === scope || lead?.native_plan === slug)
     && (require('../../../connectors').machine(session.cli)?.native?.pilotLead || service.options.nativePilotProviders?.includes(session.cli))
     && service.options.nativePilotChildren === true && !service.options.nativeReadOnlyTools
     && service.sessions[session.name] === session && session.status === 'ready' && owners.owners.get(session.name)?.documentBinding === binding(session)
@@ -70,6 +127,22 @@ async function document(service, session, input, run, identity) {
       && await git('branch', '--show-current') === session.branch, 'document checkout changed');
     return git('rev-parse', 'HEAD');
   };
+  // A crash can leave the durable assignment in place before Git records
+  // the first idea. Only that lead may finish the original write.
+  if (dynamic && pinned && (role !== 'lead' || file !== idea)) {
+    check((await git('ls-tree', await head(), '--', idea)).startsWith('100644 blob '), 'missing committed idea');
+  }
+  if (dynamic && !pinned) {
+    const revision = await head();
+    const root = 'docs/plans/' + slug;
+    check(!await git('ls-tree', revision, '--', root), 'plan already exists');
+    const exists = await fs.lstat(path.join(cwd, root)).then(() => true, error => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    });
+    check(!exists && active(), 'plan already exists');
+    if (read) return { base: revision, file, content: null };
+  }
   if (read) {
     const revision = await head();
     const entry = await git('ls-tree', revision, '--', file);
@@ -87,6 +160,10 @@ async function document(service, session, input, run, identity) {
     check(await head() === base && !await git('status', '--porcelain', '--ignored', '--', file), 'document base changed');
   };
   await clean();
+  if (dynamic && !pinned) {
+    check(active(), 'document owner changed');
+    await assign(service, session, slug);
+  }
   let dir = await fs.realpath(cwd);
   const parts = file.split('/');
   const dest = path.join(dir, file);
@@ -115,4 +192,4 @@ async function document(service, session, input, run, identity) {
   return result;
 }
 
-module.exports = { allowed, binding, document, workspace };
+module.exports = { planSlug, launchPlan, allowed, binding, document, workspace };

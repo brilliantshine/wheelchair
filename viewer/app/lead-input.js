@@ -637,7 +637,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
     const visibleText = stripStyleTrailer(payloadText);
     const account = target.account ?? entry._lead_input?.account ?? null;
     const binding = {
-      ...(target.transport === 'native' && target.cli === 'codex' && turnId ? { native_turn_id: turnId } : {}),
+      ...(target.transport === 'native' && turnId && connectors.manifest(target.cli) && connectors.hub(target.cli).nativeEcho === 'turn' ? { native_turn_id: turnId } : {}),
       ...(target.pane_generation != null ? { pane_generation: target.pane_generation } : {}),
       ...(target.session_instance != null ? { session_instance: target.session_instance } : {}),
       ...(target.cli_session_id ? { cli_session_id: target.cli_session_id } : {}),

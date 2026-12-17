@@ -214,11 +214,13 @@ trust for other hooks. Legacy Codex notify and other connectors use their existi
 | `createChatState`, `appendChat` | `createChatState()` returns parser state. `appendChat(state, raw, offset, thread, sessionName)` returns the same items as parsing the complete kept prefix. | Optional pair. The hub supplies complete JSONL records and their absolute byte offset after proving the kept transcript range. The adapter retains timestamp, turn and receipt state, and publishes rows that remain stable across later edits to parser state. |
 | `fileDeliveryMarker`, `fileDeliveryView`, `redactFileReferences` | `fileDeliveryMarker(correlation)` formats the private reference. `fileDeliveryView(thread, session, sent, queued)` returns scoped parser evidence. `redactFileReferences(correlations)` takes a set of known correlations and returns a function that redacts their references from text. | Optional members supplied together for direct project-lead file sends and verified file handoffs over legacy submit. The hub saves the reference with the exact payload before dispatch. Chat checks that evidence before interpreting control text and redacts known references from public fields. Duplicate rows cannot claim the receipt. |
 | `readReport` | `readReport(raw, payload)` returns `{ text, settled }` | Picking reviewer or verifier report text on delivery, and when the hub renders a thread. `settled: false` means the transcript has not caught up with the hook yet (Pi, when the entry named by `payload.entry_id` is absent); the delivery loop retries on its usual schedule and stops on the first settled read. |
+| `nativeEcho`, `nativeEchoProvider` (optional) | `turn` or `stream`, optional transcript provider name | Merge visible native input echoes once per occurrence within a session. Turn mode also requires an exact native turn ID. The provider defaults to the manifest provider. This display rule never confirms delivery. |
+| `compactReceipt` (optional) | boolean | For native transcripts that clip the middle of long inputs, send the policy before the final receipt. The registered receipt includes its digest. Chat uses the durable sent input if the transcript lost part of the policy. |
 | `managedTurnRecovery` (optional) | boolean (`false` when omitted) | Enables hub-side managed-turn recovery enrollment for regular thread leads using this connector. |
 
 Optional manifest `report.useHookText` (default true) says whether the reviewer/verifier delivery loop first takes the
 report text from the hook payload; Pi sets it false. The hub never loads `machine.js`; code
-the hub needs must be in the manifest or `hub.js`. `OPTIONAL.hub` lists `managedTurnRecovery`.
+the hub needs must be in the manifest or `hub.js`.
 
 ## The manifest (`manifest.js`)
 
