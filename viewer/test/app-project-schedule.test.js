@@ -107,10 +107,11 @@ test('13. pruning keeps the last hundred settled runs and unsettled runs', () =>
   dest._project_schedule_runs.live = { run_id: 'live', state: 'running' }; s.pruneInPlace(dest, Date.parse('2026-12-15'));
   assert.equal(Object.keys(dest._project_schedule_runs).length, 101); assert.ok(dest._project_schedule_runs.live); assert.equal(dest._project_schedules.old, undefined); assert.ok(dest._project_schedules.active);
 });
-test('14. work bucket tracks active next times and unsettled runs', () => {
+test('14. work bucket tracks active next times, unsettled runs and ended schedules', () => {
   const dest = { project_lead: true, _project_schedules: { x: { status: 'active', next_at: '2026-12-15' } } };
   assert.ok(WORK_PREDICATES.project_schedule(dest)); dest._project_schedules.x.next_at = null; assert.equal(WORK_PREDICATES.project_schedule(dest), false);
   dest._project_schedule_runs = { r: { state: 'sending' } }; assert.ok(WORK_PREDICATES.project_schedule(dest)); dest._project_schedule_runs.r.state = 'settled'; assert.equal(WORK_PREDICATES.project_schedule(dest), false);
+  dest._project_schedules.x.status = 'finished'; assert.ok(WORK_PREDICATES.project_schedule(dest), 'an ended schedule still has to be removed');
 });
 test('15. an unopened saved idea can be named', async () => {
   const { hub, records } = fixture(); records.a.sessions = []; records.a.stub = true;
