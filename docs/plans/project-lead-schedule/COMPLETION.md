@@ -1,7 +1,7 @@
 ---
 slug: project-lead-schedule
 date: 2026-12-15
-implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R10 by the sub-lead (claude)
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R11 by the sub-lead (claude)
 verified-by: []
 ---
 
@@ -39,12 +39,12 @@ Every item was built in this run. Nothing was pre-existing.
 | S4 `schedules` is a read on hub and machine | this run | `project-lead-actions.js:259`; `machine/service.js:8275` | `machine/test/project-lead*.test.js` |
 | S4 cancel during a run | this run | `project-follow-delivery.js:347-351`; `project-schedule.js:99-110` | delegation 13; delivery 14 |
 | S5 `delegate` in a run, each row of the table | this run | `project-delegation.js:296-311`; `project-lead-actions.js:381-397` | delegation 3-6, 10, 11 |
-| S5 Stop, chat stop and unfollow mark the thread | this run, R10 | `project-delegation.js:429-434`; `project-follow.js:1009-1011,1031`; `routes.js:1692` | delegation 7-10, R10 1; record 10; e2e 3 |
+| S5 Stop, chat stop and unfollow mark the thread | this run, R10, R11 | `project-delegation.js:429-434`; `project-follow.js:1009-1011,1031`; `routes.js:1692` | delegation 7-10, R10 1, R11 1; record 10; e2e 3 |
 | S5 cancelling a schedule stops its handoffs | this run | `project-schedule.js:285`; `project-delegation.js:241-250` | record 15 |
 | S6 actions and receipts | this run | `wc.js:157-176`; `project-lead-actions.js:342-361`; `routes.js:1096-1110` | `wc-cli.test.js`; delegation 14; `project-lead.test.js`; e2e 1 |
 | S7 hidden while running, reply on settling | this run | `follow-through-publication.js:38-45`; `project-follow-delivery.js:715` | delivery T4 1, T4 2; publication 1-5; e2e 1, 4 |
 | S7 "Continue." after an interrupted run | this run | `sessions.js:1452-1453`, `:1664`, `:3644` | delivery 4; e2e 5 |
-| S7 lines, unread dot, title link | this run, R9, R10 | `project-schedule.js:111-134`; `chat.js:526`; `compact.js:47,76`; `viewer/pages/nav.js:20-40`; `viewer/pages/assistant-popup.js:421` | publication 6; record R9 2; `app-assistant-popup.spec.js` 7; screen 8, T4 2, R10 2 |
+| S7 lines, unread dot, title link | this run, R9, R10 | `project-schedule.js:111-134`; `chat.js:526`; `compact.js:47,76`; `viewer/pages/nav.js:20-40`; `viewer/pages/assistant-popup.js:421` | publication 6; record R9 2; `app-assistant-popup.spec.js` 7; screen 8, T4 2, R10 2, R11 3 |
 | S7 status wording | this run | `project-follow-delivery.js:431,440,449` | delivery 10; screen |
 | S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
 | S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-523`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
@@ -74,7 +74,7 @@ Every item was built in this run. Nothing was pre-existing.
 - `machine/API.md` said follow-update protocol 1; the machine already sends 2. Corrected.
 - The end-to-end tests make a run due by editing the saved time while the hub is stopped, and wait a few real seconds for the usage limit to pass, because `releaseLimits` reads the real clock.
 - A run also saves its schedule's `zone`, and a Stop during a run is marked on the run as well as the schedule. The S1 record and S5 Stop text name neither (Remediation 9).
-- A schedule also keeps `removed_stops`: the Stops of threads taken out of it. The S1 record does not name it (Remediation 10).
+- Remediation 10 kept the Stops of threads taken out of a schedule in `removed_stops`. Remediation 11 replaced it with D22.
 
 ## Routers
 
@@ -549,4 +549,29 @@ $ the project lead, schedule, follow, publication, chat and assistant server fil
 
 $ npm --prefix viewer run test:browser -- app-project-schedule.spec.js app-project-lead.spec.js app-assistant-popup.spec.js
   302 passed (5.6m)
+```
+
+### Remediation 11
+
+Verification attempt 11 (gpt-6.2-sol, on 834060965) agreed with the evidence for the tenth full run, the mockups and the orders R10 tests, and failed the build with three gaps. The Stop gap had survived R9 and R10, so it went to the lead. Collin chose to keep one Stop per thread on the project lead (D22). `REMEDIATION-11.md` has each gap and the reasons.
+
+- A Stop pressed while the thread was out of a schedule was lost. Stop now lives once per thread, so every schedule, including one made later, waits until Collin agrees again.
+- Reselecting a custom repeat in the Change form saved every day. It now saves the custom days.
+- Two names for one time zone were treated as different. The page now compares the zones themselves.
+
+```text
+$ node --test --test-name-pattern='R11 1|^10\. chat delegate|R8 2|R9 1|R10 1|^7\. Stop' viewer/test/app-project-delegation.test.js
+# pass 6
+# fail 0
+$ node --test viewer/test/app-project-schedule.test.js
+# pass 18
+# fail 0
+$ npm --prefix viewer test   (started inside viewer/, so it stopped at its 15-minute limit in server-reset.test.js, which needs the repository root)
+3,240 tests reported, 3,240 ok, 0 not ok
+$ node --test viewer/test/server-reset.test.js   (from the root)
+# pass 5
+# fail 0
+
+$ npm --prefix viewer run test:browser -- app-project-schedule.spec.js app-project-lead.spec.js app-assistant-popup.spec.js
+  304 passed (5.7m)
 ```
