@@ -261,10 +261,26 @@ class WinBridge {
     }
   }
 
+  // A legacy Windows copy may outlive the terminal that first used it.
+  // Neither a missing pane nor a stale registry row proves a runner exited.
+  nativeSharing(ctx) {
+    const { nativeOwners, sessions } = this.service;
+    for (const session of Object.values(sessions)) {
+      if (session.transport !== 'native' || !session.worktree || worktreeKey(session.worktree) !== ctx.key) continue;
+      if (nativeOwners?.running(session).running !== false) return true;
+    }
+    // A crash can publish the owner before the worktree is registered.
+    if (nativeOwners) for (const owner of nativeOwners.owners.values()) {
+      if (!owner.stopped && owner.thread === ctx.threadId && !nativeOwners.matches(owner, sessions[owner.launch.name])) return true;
+    }
+    return false;
+  }
+
   liveSharing(ctx, excluded) {
+    if (this.nativeSharing(ctx)) return true;
     const live = this.service.liveTmux();
     if (live === null) return true;
-    return Object.values(this.service.sessions).some(session => session.name !== excluded && session.worktree && session.status !== 'stopped' && live.has(session.name) && worktreeKey(session.worktree) === ctx.key);
+    return Object.values(this.service.sessions).some(session => session.transport !== 'native' && session.name !== excluded && session.worktree && session.status !== 'stopped' && live.has(session.name) && worktreeKey(session.worktree) === ctx.key);
   }
 
   async remove(ctx, saveUnresolved) {
@@ -328,6 +344,10 @@ class WinBridge {
   archiveCheck(threadId) {
     const pending = [];
     for (const ctx of this.registry().filter(item => item.threadId === threadId)) {
+      if (this.nativeSharing(ctx)) {
+        pending.push(ctx.state.last_session);
+        continue;
+      }
       const stopping = [...this.stopTasks.values()].find(item => item.session.worktree && worktreeKey(item.session.worktree) === ctx.key);
       const running = stopping?.task || this.readying.get(ctx.key) || this.running.get(ctx.key);
       if (running) {

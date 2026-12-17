@@ -791,3 +791,9 @@ On Linux, the two native test files passed 84 cases with one skip under Node 20.
 Run `WHEELCHAIR_SMOKE_ZERO_RESERVE=1 WHEELCHAIR_SMOKE_LIVE_PEER=1 node test-support/smoke/native-provider-thread-live.js --live pi --designer` or substitute `kimi` or `agy`. Each installed designer read a committed marker instead of an uncommitted change, committed one HTML file and sent the result to a live Codex lead. The fixture started the designer through the lead's session endpoint. Codex received no result ID from the fixture. It published the screen on request and asked for approval of the exact version. The fixture checked the selected screens, pressed Approve through the user route, checked the agreement after another chat read and archived the thread.
 
 All three providers passed publication, then passed again with approval enabled. All 85 native machine tests and 48 viewer pilot and gallery tests passed. The agent tool test also passed after requiring distinct option labels. Native agreement requires an actual approval press. Typed assent, mixing screens from earlier versions and revision review are outside this check.
+
+### Windows copy ownership
+
+The WSL fixture reproduced a sync into a running native lead's checkout after the last legacy pane exited. Windows copy sweeps and archive checks now hold the copy while a matching runner is active or its exit is unverified. A runner in the same thread with no published session also holds the copy. The test preserves a pending Windows edit through disconnect, registry loss and a stale generation, then observes exactly that edit after the matching owner exits.
+
+The Linux bridge and archive run passed 151 tests. The real Windows relay skipped outside WSL. This covers mixed ownership during the transition. It does not enable Windows tools for native roles.
