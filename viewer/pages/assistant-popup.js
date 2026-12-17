@@ -847,7 +847,7 @@
     const isLead = c.kind === 'lead';
     convo.textContent = '';
     const entries = [];
-    schedules.noteRunLines((d.items || []).filter(window.WCNotices.isScheduled).map(i => i.id));
+    schedules.noteRunLines((d.items || []).filter(window.WCNotices.isScheduled).map(i => i.id + (i.settled ? ':settled' : '')));
     for (const i of d.items || []) entries.push({ at: i.at, item: i });
     for (const c of d.cards || []) entries.push({ at: c.at || c.created_at || '', card: c });
     entries.sort((a, b) => time(a.at) - time(b.at));
