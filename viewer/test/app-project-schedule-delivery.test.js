@@ -328,6 +328,21 @@ test('3. a new hub reconciles a running run without sending twice', { timeout: 5
   assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished'); assert.equal(f.machine.sends, 1);
 });
 
+test('R5 1. a starting hub checks scheduled work by itself, and only when there is some', { timeout: 8000 }, async t => {
+  const ticks = t.mock.method(schedule, 'tick');
+  const f = await deliveryFixture(t);
+  assert.equal(ticks.mock.callCount(), 0, 'a hub with nothing scheduled starts without the check');
+  let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
+  await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'running');
+  f.machine.ended = true;
+  const before = ticks.mock.callCount();
+  await replaceHub(t, f);
+  assert.equal(ticks.mock.callCount(), before + 1, 'a hub with scheduled work checks it once at startup');
+  await awaitRun(f.hub, f.thread.id, d => d._project_schedule_runs[run.run_id].state === 'settled');
+  current = await f.hub.thread(f.thread.id);
+  assert.equal(current._project_schedule_runs[run.run_id].outcome, 'finished'); assert.equal(f.machine.sends, 1);
+});
+
 test('4. a new hub settles a previously ended turn without sending twice', { timeout: 5000 }, async t => {
   const f = await deliveryFixture(t);
   let current = await sendDue(f); const run = Object.values(current._project_schedule_runs)[0];
