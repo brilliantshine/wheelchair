@@ -373,6 +373,27 @@ test('T4 2. the live popup and thread list preview consume only published run re
   }
 });
 
+for (const [device, note] of [['America/Los_Angeles', ''], ['Asia/Tokyo', ' · Pacific Time']]) test.describe(`run line on a device in ${device}`, () => {
+  test.use({ timezoneId: device });
+  test(`R10 2. a run line ${note ? 'names its time zone' : 'leaves out the local time zone'} (${device})`, async ({ page }) => {
+    const producer = await runProducer();
+    try {
+      const at = new Date(Math.floor(Date.now() / 60000) * 60000).toISOString();
+      const clock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at)).replace(/\u202f/g, ' ');
+      await producer.start({ scheduleId: 'zoned', title: 'Zoned run', dueAt: at, sentAt: at, zone: 'America/Los_Angeles' });
+      await producer.settle(true);
+      await producer.publish(transcriptText([]));
+      await openThread(page);
+      const detail = scope => page.locator(`${scope} .scheduled-run-detail`);
+      await expect(detail('#chat')).toHaveText(`Today at ${clock}, nothing new${note}`);
+      await openPopup(page);
+      await expect(detail('.wc-asst-panel')).toHaveText(`Today at ${clock}, nothing new${note}`);
+    } finally {
+      await producer.close();
+    }
+  });
+});
+
 test.describe('scheduled run phone comparison', () => {
   test.use({ timezoneId: 'America/Los_Angeles', colorScheme: 'dark', viewport: { width: 390, height: 844 } });
   test('capture the late reply and quiet line from live hub chat', async ({ page }, testInfo) => {
