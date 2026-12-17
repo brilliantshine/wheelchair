@@ -74,7 +74,7 @@ function reserveInPlace(dest, { submitId, session, nowMs }) {
   const run = { run_id: randomUUID(), schedule_id: schedule.schedule_id, due_at: schedule.next_at,
     submit_id: submitId, session, state: 'sending', reserved_at: new Date(nowMs).toISOString(),
     sent_at: null, late: nowMs - Date.parse(schedule.next_at) >= 300000, missed,
-    quiet: false, must_report: false, cancelled_at: null, title: schedule.title,
+    quiet: false, must_report: false, cancelled_at: null, title: schedule.title, zone: schedule.zone,
     instruction: schedule.instruction, threads: structuredClone(schedule.threads || []), outcome: null, settled_at: null };
   dest._project_schedule_runs ||= {}; dest._project_schedule_runs[run.run_id] = run;
   return run;
@@ -111,7 +111,7 @@ function settleInPlace(dest, runId, outcome, nowIso) {
 function runLines(dest, nowMs) {
   const lines = [];
   for (const run of Object.values(dest?._project_schedule_runs || {})) {
-    const zone = getSchedule(dest, run.schedule_id)?.zone || hubZone();
+    const zone = run.zone || getSchedule(dest, run.schedule_id)?.zone || hubZone();
     const clock = iso => new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).replace(/\u202f/g, ' ');
     const when = iso => localDate(Date.parse(iso), zone) === localDate(nowMs, zone)
       ? `Today at ${clock(iso)}` : localLabel(iso, zone);
@@ -144,14 +144,16 @@ async function tick(hub) {
   }
   await delivery.whenIdle(hub);
 }
+// A Stop is also kept on a run in progress, so removing the thread from the schedule cannot lift it.
+const stopRows = (dest, threadId) => [...Object.values(dest?._project_schedules || {}).filter(s => s.status === 'active'), ...Object.values(dest?._project_schedule_runs || {}).filter(r => r.state !== 'settled')].flatMap(x => x.threads || []).filter(t => t.thread_id === threadId);
 function markStoppedInPlace(dest, threadId, nowIso) {
   let changed = false;
-  for (const s of Object.values(dest?._project_schedules || {})) if (s.status === 'active') for (const t of s.threads || []) if (t.thread_id === threadId && !t.stopped_at) { t.stopped_at = nowIso; changed = true; }
+  for (const t of stopRows(dest, threadId)) if (!t.stopped_at) { t.stopped_at = nowIso; changed = true; }
   return changed;
 }
 function clearStoppedInPlace(dest, threadId) {
   let changed = false;
-  for (const s of Object.values(dest?._project_schedules || {})) if (s.status === 'active') for (const t of s.threads || []) if (t.thread_id === threadId && t.stopped_at) { t.stopped_at = null; changed = true; }
+  for (const t of stopRows(dest, threadId)) if (t.stopped_at) { t.stopped_at = null; changed = true; }
   return changed;
 }
 function cancelAllInPlace(dest, reason, nowIso) {
@@ -258,10 +260,10 @@ async function change(hub, destId, id, input, { authorize } = {}) {
     const values = Object.fromEntries([...fields].map(k => [k, input[k] === undefined ? s[k] : input[k]]));
     if (input.days === null && s.days !== null && input.date === undefined && s.next_at) values.date = localDate(Date.parse(s.next_at), s.zone);
     if (!Array.isArray(values.threads)) throw appError(400, 'invalid threads');
-    if (input.threads !== undefined) values.threads = values.threads.map(t => Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'stopped_at')));
-    else values.threads = values.threads.map(t => ({ ...t }));
+    if (input.threads === undefined) values.threads = values.threads.map(t => ({ ...t }));
     await validate(hub, dest, values, s, input.threads !== undefined);
-    for (const t of values.threads) if (input.resume?.includes(t.thread_id)) t.stopped_at = null;
+    const run = unsettledRun(dest);
+    for (const t of [...values.threads, ...(run?.schedule_id === id ? run.threads || [] : [])]) if (input.resume?.includes(t.thread_id)) t.stopped_at = null;
     const timeChanged = ['days', 'date', 'time', 'zone'].some(k => JSON.stringify(values[k]) !== JSON.stringify(k === 'days' && s[k] ? [...s[k]].sort((a, b) => a - b) : s[k]));
     const now = hub.now(), next = timeChanged ? nextAt(values, now) : s.next_at;
     if (timeChanged && !next) throw appError(400, 'time must be in the future');
