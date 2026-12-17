@@ -674,3 +674,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Verification attempt 9 (gpt-6.2-sol, on 2cf2b43e4): FAIL, three gaps. It agreed with the full-run evidence, R8 and the mockups. All three are fixed in R9. REMEDIATION-9.md has the reasons.
 - 2026-12-17 — Choice: R9, project-schedule.js: a Stop during a run is marked on the run too, and the run record saves its schedule's zone. The Spec names neither.
 - 2026-12-17 — R9 accepted (self-made, no worker diff): 607 server tests and 60 browser tests pass. On the old code all three new tests fail.
+- 2026-12-17 — Ninth full run, on a5e02109f: passed under the full-run rule. All viewer tests passed. Its three failures, all in the machine suite, are also on main.
