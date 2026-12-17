@@ -144,6 +144,8 @@ function available(mode, repos) {
       ['id', 'proof', 'outcome']),
     tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID.',
       { result_id: string, caption: string }),
+    tool('agree_mockups', 'Record a one-line design decision only after the user pressed Approve on this mockup question. Use the question card ID.',
+      { question_id: string, decision: string }),
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
@@ -154,6 +156,9 @@ function available(mode, repos) {
     }, ['objections', 'ready', 'missing']),
     tool('question', 'Ask a question with two to four options. For plan or fix consent map every option ID to an action including none. Use decision only for a previously authorized plan.', {
       decision, consent,
+      mockups: { type: 'object', additionalProperties: false,
+        description: 'Ask for approval of the current published gallery version. Supply a stable retry key and option IDs for approve and optional swap.',
+        properties: { version: string, key: string, approve: string, swap: string }, required: ['version', 'key', 'approve'] },
       fits: string, question: string, leaning: string, why: string,
       options: { type: 'array', minItems: 2, maxItems: 4, items: {
         type: 'object', properties: { id: string, label: string, consequence: string },
@@ -184,6 +189,10 @@ function request(config, name, args, key) {
   }
   if (name === 'wheelchair_check') return { route: 'check', body: args };
   if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
+  if (name === 'wheelchair_agree_mockups') {
+    if (!validId(args.question_id) || args.decision.length > 200 || /[\r\n]/.test(args.decision)) throw Error('invalid mockup agreement');
+    return { route: 'gallery', body: { op: 'agree', ...args } };
+  }
   if (name === 'wheelchair_publish_mockups') {
     if (!validId(args.result_id)) throw Error('invalid designer result');
     return { route: 'gallery', body: { op: 'publish', ...args } };
@@ -234,13 +243,17 @@ function request(config, name, args, key) {
     args = card;
   }
   if (name === 'wheelchair_question') {
-    const { options, leaning } = args;
+    const { options, leaning, mockups } = args;
     if (options.length < 2 || options.length > 4
         || options.some(option => !option || Object.keys(option).length !== 3
           || !schema.properties.options.items.required.every(field =>
             Object.hasOwn(option, field) && typeof option[field] === 'string' && option[field].trim()))
         || new Set(options.map(o => o.id)).size !== options.length
         || !options.some(o => o.id === leaning)
+        || (mockups && (args.decision || args.consent || !validId(mockups.version)
+          || new Set(options.map(o => o.label.trim())).size !== options.length
+          || !options.some(o => o.id === mockups.approve) || mockups.swap === mockups.approve
+          || (mockups.swap !== undefined && !options.some(o => o.id === mockups.swap))))
         || !require('../../../viewer/app/card').validate('question', args, 'lead').ok
         || (args.consent && (!args.consent.proof || Object.values(args.consent.actions).includes('follow-up')))) throw Error('invalid question');
   }
@@ -480,7 +493,7 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
+  return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
 module.exports = { available, create, streamProfile, toolTimeout };

@@ -576,6 +576,23 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
   assert.equal(calls.at(-1).body.kind, 'question');
   const decision = { record: 'request', proof: 'private-proof' };
   const consent = { ...decision, actions: { a: 'plan', b: 'none' } };
+  const mockups = { version: 'gv-1', key: 'review-1', approve: 'a', swap: 'b' };
+  for (const change of [{ approve: 'other' }, { swap: 'a' }, { swap: 'other' }, { version: undefined, members: ['m'] }, { approved: true }])
+    await assert.rejects(ask({ ...question, mockups: { ...mockups, ...change } }), /invalid question/);
+  await assert.rejects(ask({ ...question, mockups, options: question.options.map(o => ({ ...o, label: 'Same' })) }), /invalid question/);
+  await assert.rejects(ask({ ...question, mockups, consent }), /invalid question/);
+  await run('turn', 'review', 'wheelchair_question', { ...question, mockups });
+  assert.deepEqual(calls.at(-1).body.mockups, mockups);
+  const agree = args => run('turn', 'agree', 'wheelchair_agree_mockups', args);
+  const approval = { question_id: 'q-review', decision: 'Use the selected screen' };
+  await assert.rejects(agree({ ...approval, message_id: 'forged' }), /invalid/);
+  await assert.rejects(agree({ ...approval, decision: 'two\nlines' }), /invalid/);
+  const priorAgreement = calls.length;
+  assert.equal(await agree(approval), await agree(approval));
+  assert.equal(calls.length, priorAgreement + 1);
+  assert.deepEqual(calls.at(-1).body, { op: 'agree', ...approval });
+  for (const role of ['worker', 'designer', 'sub-lead', 'reviewer', 'assistant', 'project-lead'])
+    assert.ok(!require('../lib/native/tools').available(role).some(t => t.name === 'wheelchair_agree_mockups'));
   for (const invalid of [{ decision: { ...decision, authorized: true } }, { decision, consent },
     { consent: { ...consent, proof: '' } }, { consent: { ...consent, actions: { a: 'fix' } } },
     { consent: { ...consent, actions: { a: 'fix', b: 'plan' } } }])

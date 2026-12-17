@@ -17,9 +17,10 @@ const multi = process.argv[4] === '--multi-restart';
 const special = ['--assistant', '--project-lead'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
 const messaging = process.argv[4] === '--message';
 const livePeer = process.env.WHEELCHAIR_SMOKE_LIVE_PEER === '1';
-if (livePeer) assert.ok(messaging);
+const gallery = livePeer && process.argv[4] === '--designer';
+if (livePeer) assert.ok(messaging || gallery);
 const crossProject = process.env.WHEELCHAIR_SMOKE_CROSS_PROJECT === '1';
-if (crossProject) assert.ok(livePeer);
+if (crossProject) assert.ok(livePeer && messaging);
 const documents = process.argv[4] === '--documents';
 const threadPlan = documents && process.env.WHEELCHAIR_SMOKE_THREAD_PLAN === '1';
 const reader = ['--reviewer', '--researcher', '--mapper', '--designer'].includes(process.argv[4]) ? process.argv[4].slice(2) : null;
@@ -96,6 +97,7 @@ async function assignmentTest(ctx, request, provider, checkpoint) {
     const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
     if (reader) {
       assert.ok(!state.sessions.some(s => s.name === name && s.status === 'failed'));
+      if (gallery) return state.cards.some(c => c.kind === 'result' && c.task === 'mockups' && c.summary === marker);
       const received = await fs.readFile(checkpoint, 'utf8').catch(() => '');
       return received.includes(marker);
     }
@@ -103,7 +105,7 @@ async function assignmentTest(ctx, request, provider, checkpoint) {
     return !!id;
   });
   if (reader) {
-    assert.equal((await fs.readFile(checkpoint, 'utf8')).split(marker).length, 2);
+    if (!gallery) assert.equal((await fs.readFile(checkpoint, 'utf8')).split(marker).length, 2);
     assert.equal(await fs.readFile(path.join(lead.worktree, author ? 'source.txt' : dir + '/MAP.md'), 'utf8'), 'uncommitted decoy');
     if (author) {
       assert.equal(git('rev-parse', 'HEAD^'), base);
@@ -114,6 +116,49 @@ async function assignmentTest(ctx, request, provider, checkpoint) {
     const saved = await session({ action: 'planning-result', id });
     assert.ok(saved.report.trim() === marker, 'Private report did not match the pinned marker');
     await session({ action: 'planning-close', id, as: 'set-aside' });
+  }
+  if (gallery) {
+    await api(ctx, '/threads');
+    const chat = async () => (await api(ctx, route + '/chat')).body;
+    await until(async () => (await chat()).thread.sessions[0].turn_ended);
+    assert.ok(!(await chat()).gallery?.current);
+    const sent = await request(route + '/messages', { client_id: randomUUID(), intent: 'next',
+      text: 'I reviewed the screen. Publish the designer result from your report now using wheelchair_publish_mockups once. No other tools.' });
+    assert.equal(sent.status, 202);
+    await until(async () => {
+      const view = await chat();
+      return view.gallery?.current && view.thread.sessions[0].turn_ended;
+    });
+    const view = await chat();
+    assert.equal(view.gallery.versions.length, 1);
+    const [version] = view.gallery.versions;
+    assert.equal(version.id, view.gallery.current);
+    assert.equal(version.members.length, 1);
+    assert.equal(view.gallery.members[version.members[0]].artifact, 'mockup-start');
+    const ask = await request(route + '/messages', { client_id: randomUUID(), intent: 'next',
+      text: 'Call wheelchair_question once to request mockup approval. Use mockups with the published version ID, key screen-review, approve yes, swap no. Options yes labeled Approve and no labeled Swap. Lean yes. End the turn.' });
+    assert.equal(ask.status, 202);
+    await until(async () => {
+      const result = await chat();
+      return result.gallery?.approvals?.length && result.thread.sessions[0].turn_ended;
+    });
+    const { approvals } = (await chat()).gallery;
+    assert.equal(approvals.length, 1);
+    const [approval] = approvals;
+    assert.equal(approval.state, 'pending');
+    assert.equal(approval.version_id, version.id);
+    assert.deepEqual(approval.members.map(m => m.id), version.members);
+    assert.ok(!approval.agreement);
+    const pressed = await request(route + '/cards/' + approval.question_id + '/press', { action: 'picked', value: 'Approve' });
+    assert.equal(pressed.status, 202);
+    await until(async () => {
+      const result = await chat();
+      return result.gallery?.approvals?.[0]?.agreement && result.thread.sessions[0].turn_ended;
+    });
+    const agreed = (await chat()).gallery;
+    assert.equal(agreed.approvals[0].agreement.version_id, agreed.current);
+    assert.deepEqual(agreed.versions.find(v => v.id === agreed.current).members, version.members);
+    console.log(cli, 'live Codex lead published the designer result and recorded exact gallery approval');
   }
   const owner = service.nativeOwners.owners.get(name);
   await until(async () => (await service.nativeOwners.inspect(owner.launch)).work === 'settled');
@@ -277,7 +322,8 @@ async function smoke() {
       researcher.native.roleInput = connector.native.roleInput;
     }
     if (livePeer) {
-      if (crossProject) {
+      if (gallery) Object.assign(instance.options, { nativeRequired: true, nativePilotProviders: [cli], nativePilotChildren: true, nativePilotPlanning: true });
+      else if (crossProject) {
         const other = path.join(root, 'peer-project');
         require('node:child_process').execFileSync('git', ['clone', '--quiet', path.join(root, 'origin.git'), other]);
         Object.assign(instance.options, { nativeRequired: true, nativePilotProject: [project, other], nativePilotProviders: [cli] });
@@ -285,7 +331,9 @@ async function smoke() {
       process.env.CODEX_HOME = codexHome;
       const peer = require('../../connectors').machine('codex');
       peer.preflightCommand = () => ({ file: 'codex', args: ['login', 'status'] });
-      peer.native.roleInput = () => '[wc:role] Synthetic local peer. On initialization reply READY. On receiving Check fixture? call wheelchair_message once with to equal to the exact wc- sender from [wc:from ...], asks false and text exactly ' + marker + '. No other tools. End your turn.';
+      peer.native.roleInput = () => gallery
+        ? '[wc:role] Synthetic gallery test. Reply READY only on initialization. On a designer report remember its result-card ID and say RECEIVED. When asked to publish use wheelchair_publish_mockups with that result_id and caption Start. When asked to request approval call wheelchair_question. After the user picks Approve, use wheelchair_agree_mockups once with the question ID and decision Use Start. No other tools.'
+        : '[wc:role] Synthetic local peer. On initialization reply READY. On receiving Check fixture? call wheelchair_message once with to equal to the exact wc- sender from [wc:from ...], asks false and text exactly ' + marker + '. No other tools. End your turn.';
       const env = instance.launchEnv.bind(instance);
       instance.launchEnv = (session, ...args) => session.cli === 'codex'
         ? [...env(session, ...args), ['CODEX_HOME', codexHome]] : env(session, ...args);
