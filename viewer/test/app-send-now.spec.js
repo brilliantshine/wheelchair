@@ -599,7 +599,7 @@ test('native command review shows literal text and sends only a one-request deci
   await page.getByRole('button', { name: 'Allow once' }).click();
   await expect.poll(() => answered).toEqual({ key: 'one-time', decision: 'allow' });
   await expect(page.locator('#native-review')).toBeHidden();
-  await expect(page.locator('#native-work')).toContainText('Working');
+  await expect(page.locator('#native-status')).toBeHidden();
 });
 
 for (const authentication of [false, true]) test('a native ' + (authentication ? 'authentication' : 'usage') + ' hold keeps Send now unavailable until explicit resume', async ({ page }) => {
@@ -638,10 +638,33 @@ test('a helper tool decision shows the helper and binds the click to that sessio
       review: answered ? null : { helper, kind: 'tool', key: 'helper-key', command: 'Wheelchair tool wheelchair_read_context()', cwd: '/scratch' } } });
   });
   await page.reload();
-  await expect(page.locator('#native-work')).toContainText(helper);
-  await expect(page.locator('#native-review-title')).toHaveText('Allow this Wheelchair tool once?');
+  await expect(page.locator('#composer #native-status')).toHaveCount(0);
+  await expect(page.locator('#native-review-title')).toHaveText('Allow the agent to read a page of its handoff?');
+  await expect(page.locator('#native-command')).toBeHidden();
+  await page.locator('#native-details summary').click();
+  await expect(page.locator('#native-command')).toContainText(helper);
   await expect(page.locator('#native-command')).toContainText('wheelchair_read_context()');
   await page.locator('#native-deny').click();
   await expect.poll(() => answered).toEqual({ key: 'helper-key', decision: 'deny', helper });
   await expect(page.locator('#native-review')).toBeHidden();
+});
+
+test('a session list request stays in chat and leaves the draft alone', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  await ctx.patch(made.id, thread => Object.assign(thread.sessions[0], {
+    transport: 'native', native_runtime: { version: 1, capabilities: ['answer'], versionString: '1.5.32' },
+  }));
+  let requested = false;
+  await page.route('**/native-review', route => route.fulfill({ json: {
+    work: requested ? 'blocked' : 'active', latest: 92,
+    review: requested ? { key: 'list', kind: 'tool', command: 'Wheelchair tool wheelchair_session_list()', cwd: '/scratch' } : null,
+  } }));
+  await page.reload();
+  await page.locator('#msg').fill('Keep this draft');
+  requested = true;
+  await expect(page.locator('.chat-wrap #native-review-title')).toHaveText('Allow the agent to list sessions in this thread?');
+  await expect(page.locator('#native-command')).toBeHidden();
+  await expect(page.locator('#composer')).not.toContainText('Allow once');
+  await expect(page.locator('#msg')).toHaveValue('Keep this draft');
+  await expect(page.locator('#native-status')).not.toContainText('Event 92');
 });

@@ -6552,30 +6552,38 @@
     try {
       const response = await fetch(T + '/native-review', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
       if (!response.ok) throw Error();
-      const { work, commands, latest, review } = await response.json();
+      const { work, commands, review } = await response.json();
       if (reviewingLead()?.name !== lead.name || deciding) return;
-      $('native-status').hidden = false;
+      $('native-status').hidden = !review && !['manual', 'manual_ended', 'pausing', 'blocked'].includes(work);
       const labels = { manual: 'Manual control · messages queued', manual_ended: 'Waiting for local return · messages queued',
         pausing: 'Pausing for manual control', starting: 'Connecting', settled: 'Idle', idle: 'Idle' };
       const label = labels[work] || (review ? 'Waiting for your decision' : work === 'blocked' ? 'Waiting for command confirmation' : commands ? 'Running a command' : 'Working');
       const agent = review?.helper ? thread().sessions.find(s => s.name === review.helper && s.live && s.role !== 'lead') : lead;
-      if (!agent) return clearReview();
-      $('native-work').textContent = [review?.helper, agent.cli, agent.native_runtime?.versionString, label, 'Event ' + latest].filter(Boolean).join(' · ');
+      if (!agent) { $('native-status').hidden = true; return clearReview(); }
+      $('native-work').textContent = review ? (review.helper ? agent.role + ' requests permission' : '') : label;
       if (!review) return clearReview();
       if (review.key !== reviewKey) {
         reviewKey = review.key;
         reviewHelper = review.helper || null;
         const tool = review.kind === 'tool';
-        $('native-review-title').textContent = tool ? 'Allow this Wheelchair tool once?' : 'Allow this command outside the read-only sandbox?';
-        $('native-command').textContent = 'Directory: ' + review.cwd + (tool ? '\nTool: ' : '\nCommand: ') + review.command;
+        const titles = {
+          'Wheelchair tool wheelchair_session_list()': 'Allow the agent to list sessions in this thread?',
+          'Wheelchair tool wheelchair_leads()': 'Allow the agent to list thread leads on this machine, including other projects?',
+          'Wheelchair tool wheelchair_session_history()': 'Allow the agent to read recent history in this thread?',
+          'Wheelchair tool wheelchair_read_context()': 'Allow the agent to read a page of its handoff?',
+          'Wheelchair tool wheelchair_ack_context()': 'Allow the agent to confirm it received its handoff?',
+        };
+        const title = tool && Object.hasOwn(titles, review.command) && titles[review.command];
+        $('native-review-title').textContent = title || (tool ? 'Allow this Wheelchair tool once?' : 'Allow this command outside the read-only sandbox?');
+        $('native-details').open = !title;
+        $('native-command').textContent = (review.helper ? review.helper + '\n' : '') + 'Directory: ' + review.cwd + (tool ? '\nTool: ' : '\nCommand: ') + review.command;
         $('native-review').hidden = false;
         $('native-deny').disabled = $('native-allow').disabled = false;
       }
     } catch {
       if (reviewingLead()?.name !== lead.name || deciding) return;
       clearReview();
-      $('native-status').hidden = false;
-      $('native-work').textContent = 'Waiting for native session status…';
+      $('native-status').hidden = true;
     } finally { reviewing = false; }
   }
   for (const decision of ['deny', 'allow']) {

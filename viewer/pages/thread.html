@@ -75,6 +75,20 @@
       <button type="button" id="load-older" class="small" hidden>Load older messages</button>
       <section id="chat" aria-label="Chat"></section>
       <section id="cards"></section>
+      <section id="native-status" class="card amber" hidden aria-label="Agent request">
+        <div id="native-work" class="dim" role="status"></div>
+        <div id="native-review" hidden>
+          <strong id="native-review-title"></strong>
+          <details id="native-details">
+            <summary>Details</summary>
+            <pre id="native-command" dir="ltr"></pre>
+          </details>
+          <div class="native-actions">
+            <button type="button" id="native-deny" class="small">Decline</button>
+            <button type="button" id="native-allow" class="small">Allow once</button>
+          </div>
+        </div>
+      </section>
       <div id="working" class="working" role="status" aria-label="The lead is working" hidden><span class="spinner big" aria-hidden="true"></span><span id="working-label" class="working-label">The lead is working</span></div>
     </div>
     <section id="handoff-retry" class="card amber" hidden></section>
@@ -101,15 +115,6 @@
           New messages will stay queued. The failed turn won’t be sent again.
           <button type="button" class="small" id="native-resume">Resume queue</button>
         </div>
-        <section id="native-status" hidden aria-label="Native session">
-          <div id="native-work" role="status"></div>
-          <div id="native-review" hidden>
-            <strong id="native-review-title">Allow this command outside the read-only sandbox?</strong>
-            <pre id="native-command" dir="ltr" style="overflow:auto;max-height:12em"></pre>
-            <button type="button" id="native-deny" class="small">Decline</button>
-            <button type="button" id="native-allow" class="small">Allow once</button>
-          </div>
-        </section>
         <label id="next-turn-option" hidden><input type="checkbox" id="next-turn"> Queue for the next turn</label>
         <div class="send-row">
           <label for="msg" class="sr-only">Message the lead</label>
