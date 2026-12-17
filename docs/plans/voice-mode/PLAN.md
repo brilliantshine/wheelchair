@@ -282,6 +282,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| If the pop-up is destroyed (not closed) while listening — the assistant turned off in another tab, the pop-up's thread deleted, or a project switch on desktop Projects with the assistant off mid-dictation — recognition keeps running with no "Mic on" sign (`assistant-popup.js` `destroy()` does not refresh voice) | Rare path: needs dictation in the pop-up and, at the same moment, a config change in another tab, a deletion, or a selection change with the assistant off; the browser's own mic indicator still shows; no leak or permission bypass | verification-3 |
 
 ## Check Once Built
 
@@ -458,3 +459,5 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 - 2026-12-17 — Choice: T9, app-voice.spec.js: the test asserts the fake recognizer was stopped or aborted (either), and finds Close by its button role and name.
 - 2026-12-17 — Choice: T9, voice.js: the closed-registration check runs on every WCVoice.refresh() (pop-up draw, thread renderChat, pop-up close), not only on close.
 - 2026-12-17 — Remediation 2 complete (2 of 2 gaps fixed). On f4d398164: voice Node 23/23, voice + pop-up browser 236 + 4 skips (T9 tip, same code), Settings spec 248 + 2 skips; every guide Source reference unchanged since 73078f308 (0 differ). COMPLETION.md gains a Remediation 2 section and its Spec coverage line numbers moved to this tip. Starting verification attempt 3 (picker base 73078f308).
+- 2026-12-17 — Verification attempt 3 (wc-f818032e3681-verifier-3, gemini top tier, round 135fd349) checked 0f1f2388f: Remediation 2's two gaps confirmed fixed; one gap marked Rare path (pop-up destroyed while listening) judged rare under realism.md and recorded in Accepted Risks; merged list empty, so PASS. Comparison checkpoint voice-verify-3.
+- 2026-12-17 — Full run on 0f1f2388f twice and on the comparison commit f78ec313b once (scratch clone): all three fail the same four suites (viewer-browser 1, viewer-node 124 timeout, machine 124 timeout, test-support 1). Evidence in COMPLETION.md; asked the lead whether to treat the branch-only flaky failures as baseline.
