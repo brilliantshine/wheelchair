@@ -386,7 +386,7 @@
           }),
           action('Keep as is', '', () => {
             edit = null;
-            render();
+            void load();
           }),
           action('Save changes', 'schedule-primary', save),
         );
@@ -416,7 +416,7 @@
         box.append(
           action('Keep schedule', '', () => {
             cancel = null;
-            render();
+            void load();
           }),
           action('Cancel schedule', 'schedule-danger', confirmCancel),
         );
