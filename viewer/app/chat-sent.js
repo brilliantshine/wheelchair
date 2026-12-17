@@ -2,7 +2,7 @@
 
 const fs = require('node:fs/promises');
 const connectors = require('../../connectors');
-const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
+const { FOLLOW_MARKER, stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
 const { internalEntry } = require('./follow-through-publication.js');
 const { publicChatAttachments } = require('./project-lead-attachments.js');
 
@@ -202,6 +202,26 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
     return pub;
   };
   const entries = sentEntries || await sentInputs(hub, thread);
+  // The provider can write its echo seconds before the submit receipt.
+  // Keep the queue bubble until confirmation. A matching echo is display
+  // evidence only and must never retire the queue or acknowledge delivery.
+  const { nativeSending } = require('./lead-input');
+  const sending = new Map();
+  for (const session of thread.sessions || []) {
+    for (const entry of session.queue || []) {
+      if (!nativeSending(session, entry)) continue;
+      const { trailer } = splitFollowTrailer(entry._lead_input.text);
+      if (!trailer || trailer.slice(FOLLOW_MARKER.length).split('\n', 1)[0] !== 'ref: ' + entry.submit_id) continue;
+      const hash = followHash(trailer);
+      if (thread.follow_publication?.[hash]) sending.set(hash, session.name);
+    }
+  }
+  if (sending.size) transcriptItemsList = transcriptItemsList.filter(item => {
+    const hash = item._transcript_record?.publicationHash;
+    if (item.type !== 'human' || !hash || !item.session || sending.get(hash) !== item.session) return true;
+    sending.delete(hash);
+    return false;
+  });
   if (!entries.length) return transcriptItemsList.map(finalizeRow);
   const result = transcriptItemsList.slice();
   // Codex steering can add several identical inputs to one turn. Consume
@@ -215,7 +235,12 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
     const key = c.provider && nativeDisplayKey(sessions.get(item.session), item, c.turn_id, c.provider);
     if (key) {
       if (!nativeTurns.has(key)) nativeTurns.set(key, { rows: [], next: 0 });
-      nativeTurns.get(key).rows.push(i);
+      const group = nativeTurns.get(key);
+      group.rows.push(i);
+      if (c.publicationHash) {
+        group.published ||= new Map();
+        group.published.set(c.publicationHash, i);
+      }
     }
     if (typeof c.uuid === 'string' && c.uuid) add(uuid, c.uuid, i);
     if (Number.isInteger(c.offset)) add(offset, c.offset, i);
@@ -256,8 +281,14 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
       const key = nativeDisplayKey(session, row, entry.receipt_binding.native_turn_id);
       const group = nativeTurns.get(key);
       if (group) {
-        while (group.next < group.rows.length && used.has(group.rows[group.next])) group.next++;
-        if (group.next < group.rows.length) matched = group.rows[group.next++];
+        // Prefer the exact receipt over an earlier identical input.
+        const trailer = group.published && splitFollowTrailer(entry.text).trailer;
+        const exact = trailer ? group.published.get(followHash(trailer)) : undefined;
+        if (exact !== undefined && !used.has(exact)) matched = exact;
+        else {
+          while (group.next < group.rows.length && used.has(group.rows[group.next])) group.next++;
+          if (group.next < group.rows.length) matched = group.rows[group.next++];
+        }
       }
     }
     if (matched !== undefined) {

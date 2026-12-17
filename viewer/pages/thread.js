@@ -3183,19 +3183,20 @@
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const transferred = Boolean(p.queued?.terminal_transferred);
+      const sending = !transferred && p.queued?.native_sending;
       const canTakeBack = Boolean(p.queued && !retired && !transferred && !isCardQueue && !thread().archived && !structuredBy && p.queued.source === 'user' && (thread().project_lead || Array.isArray(p.queued.attachments) || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || ''))));
-      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, structuredBy, retired, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
+      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, structuredBy, retired, transferred, sending, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
         if (retired && !p.sent) b.appendChild(el('span', 'tag', 'Delivery unknown'));
-        else if (!transferred) b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
+        else if (!transferred) b.appendChild(el('span', 'tag', sending ? 'sending' : p.sent ? 'sent' : 'queued'));
         const actions = el('div', 'bubble-actions');
         const busy = Boolean(sendingNow[at] || takingBack[key]);
-        if (p.queued && !transferred && !isCardQueue && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
+        if (p.queued && !sending && !transferred && !isCardQueue && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
         if (canTakeBack && !p.queued.submit_id) actions.appendChild(button(takingBack[key] ? 'Taking back…' : 'Take back', 'take-back', () => takeBack(p.queued), busy));
         if (actions.childNodes.length) b.appendChild(actions);
-        if (!retired && (transferred || (canTakeBack && p.queued.submit_id))) b.appendChild(el('span', 'tag', 'may already be sent'));
+        if (!retired && !sending && (transferred || (canTakeBack && p.queued.submit_id))) b.appendChild(el('span', 'tag', 'may already be sent'));
         return b;
       } });
       if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived, thread().kept_files, thread().archive_available_files]), make: () => attachedRow(parts.files, true) });

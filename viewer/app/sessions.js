@@ -344,7 +344,10 @@ function publicSession(session) {
   delete value._follow_update_turn;
   delete value._follow_update_detached;
   if (value.steps) value.steps = publicSteps(value.steps);
-  if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
+  if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(entry => {
+    const visible = publicQueueEntry(entry);
+    return leadInput.nativeSending(session, entry) ? { ...visible, native_sending: true } : visible;
+  });
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
 }

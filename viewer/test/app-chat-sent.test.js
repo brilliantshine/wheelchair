@@ -219,3 +219,32 @@ for (const [cli, provider] of [['pi', 'pi'], ['kimi', 'kimi'], ['agy', 'gemini']
     }
   });
 }
+
+test('a native transcript echo waits for the bound queue receipt without hiding another hello', async () => {
+  const session = { name: 'lead', session_instance: 'instance', transport: 'native', cli: 'agy', live: true };
+  const thread = { sessions: [session] };
+  const { appendTrailer } = require('../app/follow-through-publication');
+  const text = appendTrailer(thread, 'hello', { ref: 'second', show: 'chat', compact: true,
+    body: 'id: wcft-' + 'a'.repeat(32) + '\nproof: wcft-' + 'b'.repeat(32) + '\npolicy text' });
+  const entry = { id: 'q', source: 'user', submit_id: 'second', text: 'hello', _lead_input: {
+    text, state: 'possible_dispatch', session: 'lead', session_instance: 'instance', entry_id: 'q', id: 'second',
+  } };
+  session.queue = [entry];
+  const rows = require('../../connectors/agy/hub').parseChat(['hello', text].map(content =>
+    JSON.stringify({ type: 'USER_INPUT', content })).join('\n') + '\n', thread, 'lead').map(row => ({ ...row, session: 'lead' }));
+  assert.equal(rows.length, 2);
+  const merge = (sent = []) => mergeDurableSentItems({}, thread, rows, undefined, sent);
+  const pending = await merge();
+  assert.deepEqual(pending.map(row => row.text), ['hello']);
+  assert.equal(pending[0].queue_id, undefined);
+  assert.equal(session.queue[0], entry);
+  entry._lead_input.session_instance = 'old';
+  assert.equal((await merge()).length, 2);
+  entry._lead_input.session_instance = 'instance';
+  session.queue = [];
+  const confirmed = await merge([{ text, source: 'user', to: 'lead', submit_id: 'second', queue_id: 'q',
+    receipt_binding: { session_instance: 'instance' } }]);
+  assert.deepEqual(confirmed.map(row => row.text), ['hello', 'hello']);
+  assert.deepEqual(confirmed.map(row => row.queue_id), [undefined, 'q']);
+  assert.doesNotMatch(JSON.stringify(confirmed), /publicationHash|wcft-|_transcript_record/);
+});

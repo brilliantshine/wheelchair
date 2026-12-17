@@ -902,8 +902,8 @@
       const bubble = el('div', 'wc-asst-human wc-asst-pending', fromProjectLead && !structured ? String(rawWaiting).replace(/^\[wc:project-lead\]\s*/, '') : rawWaiting);
       if (fromProjectLead) bubble.prepend(el('span', 'wc-asst-tag', 'From your project lead'));
       if (q.terminal_transferred) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
-      else bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
-      if (!q.terminal_transferred && !d.thread.archived && q.source === 'user' && !q.by && (structured || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || '')))) {
+      else bubble.append(el('span', 'wc-asst-queued-tag', q.native_sending ? 'sending' : 'queued'));
+      if (!q.terminal_transferred && !q.native_sending && !d.thread.archived && q.source === 'user' && !q.by && (structured || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || '')))) {
         if (q.submit_id) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
         else {
           const key = q.id || q.at;

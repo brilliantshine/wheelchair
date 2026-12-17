@@ -668,3 +668,18 @@ test('a session list request stays in chat and leaves the draft alone', async ({
   await expect(page.locator('#msg')).toHaveValue('Keep this draft');
   await expect(page.locator('#native-status')).not.toContainText('Event 92');
 });
+
+test('a native dispatch shows one sending label without offering to resend', async ({ page }) => {
+  const { made } = await open(page, 'hello');
+  await ctx.patch(made.id, t => {
+    const lead = t.sessions[0];
+    Object.assign(lead, { transport: 'native', session_instance: 'instance' });
+    Object.assign(lead.queue[0], { id: 'queue-id', submit_id: 'dispatch', _lead_input: {
+      id: 'dispatch', entry_id: 'queue-id', session: lead.name, session_instance: 'instance', state: 'possible_dispatch', text: 'hello',
+    } });
+    t.queues[lead.name] = lead.queue;
+  });
+  await page.reload();
+  await expect(page.locator('#chat .pending .tag')).toHaveText(['sending']);
+  await expect(page.locator('#chat .pending button')).toHaveCount(0);
+});

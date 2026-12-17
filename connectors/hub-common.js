@@ -73,7 +73,7 @@ function publication(human, thread) {
   const hash = split.trailer && followHash(split.trailer);
   const show = hash && thread?.follow_publication?.[hash];
   if (hash) thread?.collectPublication?.(hash, show);
-  if (show) return { text: split.text, show, truncated: split.truncated };
+  if (show) return { text: split.text, show, hash, truncated: split.truncated };
   // Older transcripts may clip the policy inside the receipt. Redact only
   // when both retained ends match the exact registered sent trailer.
   // Never substitute it into the transcript that proves delivery.
@@ -292,6 +292,8 @@ function snapshotTurn(turn, thread) {
 function renderTurn(turn, thread) {
   thread?.collectTurn?.(turn);
   const published = publication(turn.human, thread);
+  // Keep the registered trailer identity private along with transcript coordinates.
+  const coord = published.hash && turn.coord ? { ...turn.coord, publicationHash: published.hash } : turn.coord;
   if (published.truncated) {
     turn.repliesHidden = published.show === 'private' || published.show === 'input' || Boolean(turn.after?.repliesHidden);
     return turn.repliesHidden ? [] : publicReplies(turn.replies);
@@ -300,7 +302,7 @@ function renderTurn(turn, thread) {
   const literal = (!published.show || published.show === 'chat' || published.show === 'input') && thread?.literalStructuredTurn?.(turn);
   if (literal) {
     turn.repliesHidden = published.show === 'input' || Boolean(turn.after?.repliesHidden);
-    return [attachTranscriptRecord({ type: 'human', text: literal.text, at: turn.at }, turn.coord),
+    return [attachTranscriptRecord({ type: 'human', text: literal.text, at: turn.at }, coord),
       ...(turn.repliesHidden ? [] : publicReplies(turn.replies))];
   }
   let humanText = stripStyleTrailer(published.text);
@@ -348,14 +350,14 @@ function renderTurn(turn, thread) {
       const human = bubble
         ? { type: 'human', text: `${label}: ${bubble}`, card: true, by, at: turn.at }
         : { type: 'human', text, by, at: turn.at };
-      return [attachTranscriptRecord(human, turn.coord), ...replies];
+      return [attachTranscriptRecord(human, coord), ...replies];
     }
   }
   const bubble = cardBubble(humanText);
   const human = bubble
     ? { type: 'human', text: bubble, card: true, at: turn.at }
     : { type: 'human', text: humanText, at: turn.at };
-  return [attachTranscriptRecord(human, turn.coord), ...replies];
+  return [attachTranscriptRecord(human, coord), ...replies];
 }
 
 

@@ -91,6 +91,15 @@ function isPermanentNoEffect(receipt) {
   );
 }
 
+function nativeSending(session, entry) {
+  const rec = entry?._lead_input;
+  return session?.transport === 'native' && session.live && entry?.source === 'user'
+    && !!entry.submit_id && rec?.id === entry.submit_id && rec.session === session.name
+    && !!session.session_instance && rec.session_instance === session.session_instance
+    && rec.entry_id === entry.id && !isPermanentNoEffect(rec)
+    && ['possible_dispatch', 'pending', 'queued'].includes(rec.state);
+}
+
 function hasUnresolvedEntryReceipt(entry) {
   if (!entry || !entry.submit_id) return false;
   if (entry.source === 'consultation') return false;
@@ -1680,6 +1689,7 @@ function adoptNativeLaunch(session, started) {
 }
 
 module.exports = {
+  nativeSending,
   adoptNativeLaunch,
   ENTER_ONLY_FLAG,
   PRIVATE_THREAD_FIELDS,
