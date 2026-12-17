@@ -100,12 +100,26 @@ the comparison is not a gap and does not change the verdict. After the verdict s
 comparison not tried for <mockup>: <reason>”.
 
 For planned verification, add a structured section to the final report when visual evidence
-exists. Delimit it with `<!-- wheelchair:comparison start -->` and
-`<!-- wheelchair:comparison end -->`; use the version 1 ordered entries described in
-`{"version":1,"entries":[{"id":"header","screen":"Header","screenshot":{"path":"/absolute/capture.png"}}]}`, with report-local IDs. Optional fields are `device`, `state`, `mockup` and `observations`; use `{"unavailable":"reason"}` when capture failed. Link a gap observation to an existing `GAP: [id]` line;
-match and difference observations need no gap ID. Preserve the normal verdict and report.
-Write the JSON itself between the markers and put `GAP: [id]` on an ordinary gap line
-outside the section so the existing verifier reader selects the same final report.
+exists. Keep the normal verdict and report. Use one ordered entry per screen with a
+report-local ID. Put the JSON between the markers as shown here.
+
+```text
+<!-- wheelchair:comparison start -->
+{"version":1,"entries":[{"id":"header","screen":"Header","screenshot":{"path":"/absolute/session-dir/header.png"},"mockup":{"artifact":"header.html","width":1200,"height":800},"observations":[{"type":"gap","id":"header-order"}]}]}
+<!-- wheelchair:comparison end -->
+GAP: [header-order] The header places Help before Search.
+```
+
+Replace the example path with the absolute path of the built capture in your own session's
+temporary directory or worktree, or a capture registered to your session. Shared temporary
+paths from another agent and files inside a disposable check cannot be published. If you
+cannot supply a publishable capture, use `{"unavailable":"reason"}` for the screenshot.
+
+For the mockup, use the agreed `{"member_id":"..."}` or the exact artifact or graph name
+with its agreed width and height. A PNG path cannot identify an approved mockup. Keep
+comparison image paths in the prose. The fields `device`, `state`, `mockup` and
+`observations` are optional. For each gap, match its `id` to a real `GAP: [id]` line
+outside the section. Other observations use `{"type":"match"}` or `{"type":"difference"}`.
 The starter shares the complete attempt after all verifiers return. Other verifier flows
 keep their existing screenshot workflow.
 
