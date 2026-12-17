@@ -590,3 +590,25 @@ test('R4 2. saving over a conflict sends a field changed on both sides', async (
   expect((await req).postDataJSON()).toEqual({ revision: other.body.schedule.revision, time: '08:30' });
   await expect(page.locator('#head .schedule-row')).toContainText('8:30 AM');
 });
+
+test('R6 1. a conflict shows the threads and handoffs as they are now', async ({ page }) => {
+  const second = await ctx.make({ cli: 'claude', project, title: 'The thread driven now' });
+  await ctx.patch(lead, t => {
+    t._project_schedules.s1.threads = [{ thread_id: source.id, target_finish_label: 'Built', boundary_note: 'Ask before pushing' }];
+    t._project_delegations = { d1: { delegation_id: 'd1', thread_id: source.id, status: 'active', schedule_id: 's1' } };
+  });
+  await openThread(page);
+  await edit(page);
+  const threads = page.locator('#head .schedule-thread');
+  await expect(threads).toHaveText(['A thread to drive · Built · Ask before pushing']);
+  await page.getByLabel('What should the project lead do?').fill('My wording');
+  await ctx.patch(lead, t => {
+    Object.assign(t._project_schedules.s1, { revision: 'r2', threads: [{ thread_id: second.id, target_finish_label: 'Pull request merged', boundary_note: '' }] });
+    t._project_delegations = { d2: { delegation_id: 'd2', thread_id: second.id, status: 'active', schedule_id: 's1' } };
+  });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('This changed since you opened it')).toBeVisible();
+  await expect(threads).toHaveText(['The thread driven now · Pull request merged']);
+  await page.locator('#head .schedule-edit').getByRole('button', { name: 'Cancel schedule' }).click();
+  await expect(page.locator('#head .schedule-confirm li')).toHaveText(['The thread driven now']);
+});
