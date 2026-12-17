@@ -506,6 +506,7 @@
       close,
       isOpen: () => opened,
       has: (id) => rows.some((r) => r.schedule_id === id),
+      zoneNote: (z) => (zoneName(z) === 'Local time' ? '' : readableZone(z)),
       setThread,
       noteRunLines(ids) {
         let fresh = false;
