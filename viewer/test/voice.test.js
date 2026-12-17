@@ -19,6 +19,18 @@ test('spoken form drops file paths and dotted file names', () => {
   assert.equal(text, 'Open and now. More on screen.');
 });
 
+test('spoken form removes heading markup on every line', () => {
+  assert.equal(voice.spokenForm('Intro.\n## Details\nBody.'), 'Intro. Details. More on screen.');
+});
+
+test('spoken form drops file names followed by sentence punctuation', () => {
+  assert.equal(voice.spokenForm('Check notes.md. Also check settings.js.'), 'Check. Also check. More on screen.');
+});
+
+test('spoken form keeps decimal numbers', () => {
+  assert.equal(voice.spokenForm('It costs 3.5 dollars.'), 'It costs 3.5 dollars.');
+});
+
 test('spoken form drops URLs', () => {
   const text = voice.spokenForm('Read https://example.test/guide for details.');
   assert.equal(text, 'Read for details. More on screen.');
