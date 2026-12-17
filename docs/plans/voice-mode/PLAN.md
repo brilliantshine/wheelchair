@@ -1,6 +1,6 @@
 ---
 slug: voice-mode
-status: implementing
+status: verifying
 created: 2026-12-17
 ---
 
@@ -433,3 +433,4 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 - 2026-12-17 — T4 dispatched (wc-f818032e3681-worker-9, light / gpt-6-luna).
 - 2026-12-17 — T4 accepted (band: scout, haiku): exact change, all 14 shifted guide references point at the same code; I re-ran voice.test.js 19/19, app-voice.spec.js 122 passed + 4 skipped, and the guide Source/anchor checks. Comparison checkpoint voice-T4-accept (no screens).
 - 2026-12-17 — Choice: T4: none reported; none visible in the diff (worker didn't add choices beyond the brief; I listed 0).
+- 2026-12-17 — All tasks done. Integrated-build checks run by me (voice Node 19/19, voice browser 122 + 4 skips on the T4 tip; nine regression specs 797 + 2 skips on the T2 tip; guide Source and anchor checks). C1–C3 recorded in COMPLETION.md as checks for the user on real phones. Status set to verifying.
