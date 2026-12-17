@@ -669,3 +669,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Verification attempt 8 (gpt-6.2-sol, on 8e8314c06): FAIL, two gaps. It agreed with the full-run evidence, the rest of R7 and the mockups. Both are fixed in R8. REMEDIATION-8.md has the reasons.
 - 2026-12-17 — Choice: R8, thread-work.js: a project lead stays in the timer's bucket while it has any ended schedule, so the check runs for up to 30 days after the last one ends.
 - 2026-12-17 — R8 accepted (self-made, no worker diff): 460 server tests and 60 browser tests pass. On the old code both new tests fail.
+- 2026-12-17 — Eighth full run, on 0b2c7a8c6: passed under the full-run rule. All browser tests passed. Its five failures are also on main.
