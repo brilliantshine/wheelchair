@@ -322,7 +322,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 ### Round 2 — 2026-12-17
 
-**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.1-terra; cross-family: yes.
 
 **Input:** `c5ac37a00`. **State:** reserved.
 
