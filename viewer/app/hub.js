@@ -204,7 +204,8 @@ class Hub {
     await Promise.allSettled(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)));
     if (this.closed) return;
     launch('archivePromise', () => require('./archive-confirmed.js').tick(this));
-    launch('schedulePromise', () => require('./project-schedule.js').tick(this));
+    // Skipped with nothing scheduled, so an idle hub's startup does no extra work.
+    if (this.threadWork.ids('project_schedule').length) launch('schedulePromise', () => require('./project-schedule.js').tick(this));
     launch('mergePollPromise', () => this.pollMerged());
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
