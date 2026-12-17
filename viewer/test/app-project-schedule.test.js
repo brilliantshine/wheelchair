@@ -113,6 +113,30 @@ test('14. work bucket tracks active next times, unsettled runs and ended schedul
   dest._project_schedule_runs = { r: { state: 'sending' } }; assert.ok(WORK_PREDICATES.project_schedule(dest)); dest._project_schedule_runs.r.state = 'settled'; assert.equal(WORK_PREDICATES.project_schedule(dest), false);
   dest._project_schedules.x.status = 'finished'; assert.ok(WORK_PREDICATES.project_schedule(dest), 'an ended schedule still has to be removed');
 });
+test('R9 2. a run line keeps its own time zone when the schedule changes zone or is removed', async () => {
+  const { hub, records, setNow } = fixture();
+  let row = (await s.create(hub, 'lead', { ...base, days: null, date: '2026-12-16', time: '09:00', zone: 'Asia/Kathmandu' })).schedule;
+  const at = Date.parse('2026-12-16T03:15:00Z'), iso = new Date(at).toISOString();
+  const run = s.reserveInPlace(records.lead, { submitId: 'submit', session: 'lead', nowMs: at });
+  s.acceptedInPlace(records.lead, run.run_id, iso);
+  const line = () => s.runLines(records.lead, at)[0].detail;
+  assert.equal(line(), 'Today at 9:00 AM');
+  setNow(iso);
+  row = (await s.change(hub, 'lead', row.schedule_id, { revision: row.revision, zone: 'Pacific/Marquesas', date: '2026-12-17' })).schedule;
+  assert.equal(line(), 'Today at 9:00 AM');
+  await s.cancel(hub, 'lead', row.schedule_id); s.settleInPlace(records.lead, run.run_id, 'finished', iso);
+  assert.equal(s.pruneInPlace(records.lead, at + 31 * 86400000), true); assert.equal(s.getSchedule(records.lead, row.schedule_id), null);
+  assert.equal(line(), 'Today at 9:00 AM, cancelled');
+});
+test('R9 3. create and change refuse the same bad thread rows', async () => {
+  const { hub, records } = fixture();
+  const row = (await s.create(hub, 'lead', { ...base, threads: [target('a')] })).schedule, before = structuredClone(records.lead);
+  for (const bad of [null, 'a', { ...target('a'), stopped_at: null }, { ...target('a'), title: 'A' }, { target_finish: 'pr_built' }]) {
+    await assert.rejects(s.create(hub, 'lead', { ...base, threads: [bad] }), err(400));
+    await assert.rejects(s.change(hub, 'lead', row.schedule_id, { revision: row.revision, threads: [bad] }), err(400));
+  }
+  assert.deepEqual(records.lead, before);
+});
 test('15. an unopened saved idea can be named', async () => {
   const { hub, records } = fixture(); records.a.sessions = []; records.a.stub = true;
   assert.equal((await s.create(hub, 'lead', { ...base, threads: [target('a')] })).schedule.threads[0].thread_id, 'a');
