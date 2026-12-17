@@ -1,6 +1,6 @@
 ---
 slug: voice-mode
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-17
 ---
 
@@ -56,6 +56,27 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 24 | Decision 18 (Read aloud button) and the Read-aloud part of 20 move with the split (D22); reading a card already waiting at page load is left to that thread | Round 4 intent finding: those entries contradicted the post-split Spec | review-round-4 |
 
 ## Spec
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser page (thread page or pop-up)"]
+    Mic["Mic button / shortcut"] --> Rec["Browser speech recognition"]
+    Rec -->|"live words"| Box["Message box"]
+    Box -->|"you tap Send, or review off"| Send["Existing send (/messages)"]
+    Poll["Existing chat poll"] -->|"new lead reply"| Short["Short spoken form (S2)"]
+    Poll -->|"new question card"| Read["Question + choices, 'Tap a choice on screen'"]
+    Poll -->|"other card needing you"| Ann["'A card needs you on screen'"]
+    Short --> Q["One speech queue"]
+    Read --> Q
+    Ann --> Q
+    Q --> Voice["Browser voices"]
+    Stop["Stop speaking / mic / shortcut"] -.->|"stops"| Voice
+  end
+  Send --> Hub["Hub and lead (unchanged)"]
+  Hub --> Poll
+```
+
+The diagram shows the flow below; no card is answered by voice in this thread.
 
 Voice for the existing chat and cards, entirely in the browser. No hub route, server
 change, key, service or agent/protocol rule changes. Decisions 1–14 are the source of each
