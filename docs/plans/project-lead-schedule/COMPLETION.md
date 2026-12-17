@@ -1,7 +1,7 @@
 ---
 slug: project-lead-schedule
 date: 2026-12-15
-implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R7 by the sub-lead (claude)
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R8 by the sub-lead (claude)
 verified-by: []
 ---
 
@@ -17,10 +17,10 @@ Every item was built in this run. Nothing was pre-existing.
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 records, limits (20 active, one unsettled run), pruning | this run | `project-schedule.js:60-81`, `:157`, `:227` | record 8, 13; delivery 18 |
+| S1 records, limits (20 active, one unsettled run), pruning | this run, R8 | `project-schedule.js:60-81`, `:139-143`, `:162-170`, `:233`; `thread-work.js:77` | record 8, 13, 14; delivery 18, R8 1 |
 | S1 next time, skipped and repeated hours | this run | `project-schedule.js:29-59` | record 1-3 |
 | S1 protected from stale saves, private | this run | `project-follow.js:16-17,236`; `follow-through-publication.js:15` | record 9 |
-| S1 editing keeps an owed run; past one-off refused | this run | `project-schedule.js:205-271` | record 4-7, F1-F6 |
+| S1 editing keeps an owed run; past one-off refused | this run | `project-schedule.js:211-277` | record 4-7, F1-F6 |
 | S1 moving on and finishing | this run | `project-schedule.js:82-110` | delivery 1, 15, 16 |
 | S2 15-second timer, startup, switch-on | this run | `hub.js:184,207-208`; `thread-work.js:77`; `routes.js:958-964` | record 14; delivery S3-7 (two tests), R5 1 |
 | S2 reserve, then send once | this run | `project-follow-delivery.js:710-720`, `:1173-1351` | delivery 1-5, 18, 21; e2e 1, 2 |
@@ -32,15 +32,15 @@ Every item was built in this run. Nothing was pre-existing.
 | S2 cancelled while sending | this run | `project-schedule.js:99-110` | delivery 14 |
 | S2 message text | this run | `project-follow-delivery.js:177-193` | delivery 20, S3-15; record "run message gives…" |
 | S3 start or restart a lead; retry after 1, 5, 15 minutes | this run | `project-lead.js:384-408`; `project-follow-delivery.js:1233-1267` | delivery S3-1 to S3-4, S3-11 to S3-14; `project-lead.test.js` S3-10 |
-| S3 waits: stop pending, recovery, busy, queued, limit, prompt, off, old protocol | this run | `project-follow-delivery.js:1173-1351`; `project-schedule.js:168` | delivery 17, S3-5 to S3-7, S3-9 |
-| S3 disconnect and delete | this run | `routes.js:213-214,436-437`; `project-schedule.js:152` | `app-remove-project.test.js`; delivery S3-8 |
+| S3 waits: stop pending, recovery, busy, queued, limit, prompt, off, old protocol | this run | `project-follow-delivery.js:1173-1351`; `project-schedule.js:174` | delivery 17, S3-5 to S3-7, S3-9 |
+| S3 disconnect and delete | this run | `routes.js:213-214,436-437`; `project-schedule.js:157` | `app-remove-project.test.js`; delivery S3-8 |
 | S4 scope of a run | this run | `project-follow-delivery.js:347-355`; `project-lead-actions.js:295-306` | delegation run tests 1, 2, 13; e2e 3, 5 |
 | S4 quiet, last and only without news | this run | `project-lead-actions.js:345-352`, `:502`; `project-delegation.js:307` | delegation 12; e2e 4 |
 | S4 `schedules` is a read on hub and machine | this run | `project-lead-actions.js:259`; `machine/service.js:8275` | `machine/test/project-lead*.test.js` |
 | S4 cancel during a run | this run | `project-follow-delivery.js:347-351`; `project-schedule.js:99-110` | delegation 13; delivery 14 |
 | S5 `delegate` in a run, each row of the table | this run | `project-delegation.js:296-311`; `project-lead-actions.js:381-397` | delegation 3-6, 10, 11 |
 | S5 Stop, chat stop and unfollow mark the thread | this run | `project-delegation.js:429-434`; `project-follow.js:1009-1011,1031`; `routes.js:1692` | delegation 7-10; record 10; e2e 3 |
-| S5 cancelling a schedule stops its handoffs | this run | `project-schedule.js:272`; `project-delegation.js:241-250` | record 15 |
+| S5 cancelling a schedule stops its handoffs | this run | `project-schedule.js:278`; `project-delegation.js:241-250` | record 15 |
 | S6 actions and receipts | this run | `wc.js:157-176`; `project-lead-actions.js:342-361`; `routes.js:1096-1110` | `wc-cli.test.js`; delegation 14; `project-lead.test.js`; e2e 1 |
 | S7 hidden while running, reply on settling | this run | `follow-through-publication.js:38-45`; `project-follow-delivery.js:715` | delivery T4 1, T4 2; publication 1-5; e2e 1, 4 |
 | S7 "Continue." after an interrupted run | this run | `sessions.js:1452-1453`, `:1664`, `:3644` | delivery 4; e2e 5 |
@@ -52,7 +52,7 @@ Every item was built in this run. Nothing was pre-existing.
 | S8 an edit conflict keeps the other change | this run, R4 | `viewer/pages/project-schedule.js:171-182` | screen R4 1-2 |
 | S8 after a conflict, the form shows the current threads and handoffs | this run, R6 | `viewer/pages/project-schedule.js:367-386` | screen R6 1 |
 | S8 the list is current after leaving the form or prompt | this run, R7 | `viewer/pages/project-schedule.js:387-390`, `:417-420` | screen R7 2 |
-| S4 named threads checked with `policy.target` when saved | this run, R7 | `project-lead-actions.js:357` | delegation R7 1 |
+| S4 named threads checked with `policy.target` when saved | this run, R7, R8 | `project-lead-actions.js:357` | delegation R7 1, R8 2 |
 | S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:43-55` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
 | S9 documents | this run | `protocol/app/project-lead.md:199`; `protocol/app/cards.md:263`; `docs/guide/assistant-and-project-lead.md:91`; `viewer/app/API.md:48-50`; `machine/API.md`; `test-support/test-map.json:3` | `pick-tests.test.js`; guide references remapped by script |
@@ -414,4 +414,22 @@ $ npm --prefix viewer test -- test/app-project-delegation.test.js test/app-proje
 $ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test/app-project-lead.spec.js test/app-assistant-popup.spec.js
   4 skipped
   296 passed (5.6m)
+```
+
+### Remediation 8
+
+Verification attempt 8 (gpt-6.2-sol, on 8e8314c06) agreed with the evidence for the seventh full run, the rest of Remediation 7 and the four mockups, and failed the build with two gaps. `REMEDIATION-8.md` has both.
+
+- An ended schedule stayed stored past 30 days if nothing else happened in its project. The timer now removes it.
+- `schedule-change` with only `resume` skipped the shared `policy.target` check. It now checks those threads too.
+
+```text
+$ the server files chosen by the test picker, plus the thread-work tests
+# tests 460
+# pass 460
+# fail 0
+
+$ npm --prefix viewer run test:browser -- app-project-schedule.spec.js
+  4 skipped
+  60 passed (50.7s)
 ```
