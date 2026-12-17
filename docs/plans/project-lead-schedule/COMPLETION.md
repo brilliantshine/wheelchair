@@ -375,6 +375,58 @@ Browser: 3,599 passed, 1 failed, 61 skipped. Viewer Node: 3,440 of 3,443 passed,
 
 This build changes none of these five test files.
 
+**Eleventh full run: not counted**, on 3bbfc71f31aa43a424f0420d23d0ee20716146fb, after Remediation 11. One failure did not show on main, so the run was repeated on the same commit.
+
+```text
+commit 3bbfc71f31aa43a424f0420d23d0ee20716146fb
+suite viewer-browser exit 1 seconds 1515
+suite viewer-node exit 1 seconds 552
+suite machine exit 1 seconds 825
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 78
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,603 passed, 1 failed, 61 skipped. Viewer Node: 3,442 of 3,444 passed, 2 failed. Machine: 1,827 of 1,830 passed, 1 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time |
+| `background-network.spec.js:219`, at `:233:111` | Same line and error as main's own full run |
+| `app-follow-up-scope.test.js:108` (test 2), at `:124` | 1 of 128 repeated runs, same line and error |
+| `app-codex-missed-turn-end.test.js:1529`: "server exited before ready: Refused to use a port held by a process it cannot identify" | 0 of 96 repeated runs. The twelfth run, on the same commit, passed it |
+
+**Twelfth full run: passed**, on 3bbfc71f31aa43a424f0420d23d0ee20716146fb, the same commit. Four tests failed, and each fails on main f78ec313b with the same error.
+
+```text
+commit 3bbfc71f31aa43a424f0420d23d0ee20716146fb
+suite viewer-browser exit 1 seconds 1485
+suite viewer-node exit 0 seconds 556
+suite machine exit 1 seconds 828
+suite test-support exit 0 seconds 80
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 86
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,603 passed, 1 failed, 61 skipped. Viewer Node: 3,444 of 3,444 passed. Machine: 1,825 of 1,830 passed, 3 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time |
+| `machine/test/service.test.js:5092`, at `:5113`: "session is not ready", expected "succession fence" | Fails in main's own full run and in repeated runs |
+| `app-mockups.spec.js:2537`, at `:2564`: `waitForURL` timeout | Same line and error in main's mockups-gallery repeats (4 failures) |
+| `machine/test/codex-missed-turn-end.test.js:567` (test 20), at `:589:12`: status 503, expected 200 | See below |
+
+Test 20 sends two submissions at the same moment (`:585-588`) and asserts each is 200 (`:589` for the first, `:590` for the second). Whichever one loses the race gets 503. Main fails it in 64 of 480 repeated runs (earlier 41 of 144 and 17 of 160), always at `:590`. This branch fails it in 18 of 160 repeated runs, also all at `:590`. So it is the same race with the same 503-for-200 error. In the full run, the first submission lost instead of the second. This build's only change to `machine/service.js` (`:8275`) adds `schedules` to the project lead's read-only actions, and it changes neither this test file nor the managed-turn submit path.
+
+This build changes none of these test files.
+
 ## Known gaps / residual risks
 
 - The ten rows under Accepted Risks in PLAN.md.
