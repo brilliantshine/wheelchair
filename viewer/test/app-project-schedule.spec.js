@@ -411,3 +411,99 @@ test.describe('scheduled run phone comparison', () => {
     }
   });
 });
+
+async function busyHeader() {
+  await ctx.patch(lead, t => {
+    t.title = 'A project lead title that is much too long to fit on any phone';
+    follow.ensureFollowActiveInPlace(t, source);
+  });
+}
+async function openBusyHeader(page, width, height = 844) {
+  await page.setViewportSize({ width, height });
+  await openThread(page);
+  await expect(page.locator('#head .follow-count')).toHaveText('1');
+  await expect(page.locator('#head .schedule-count')).toHaveText('1');
+}
+const headerParts = page => ({
+  title: page.locator('#head h1'),
+  memory: page.locator('#head').getByRole('button', { name: 'Memory' }),
+  search: page.locator('#head').getByRole('button', { name: 'Search this thread' }),
+  follow: page.locator('#head .follow-toggle'),
+  schedule: page.locator('#head .schedule-toggle'),
+});
+async function insideScreen(page, locator, label) {
+  await expect(locator, label).toBeVisible();
+  const box = await locator.boundingBox();
+  const width = page.viewportSize().width;
+  expect(box.x, `${label} left edge`).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, `${label} right edge`).toBeLessThanOrEqual(width);
+  return box;
+}
+
+test('R2 1. the project lead header fits a phone', async ({ page }) => {
+  await busyHeader();
+  for (const width of [320, 360, 390, 700]) {
+    await openBusyHeader(page, width);
+    const boxes = {};
+    for (const [name, locator] of Object.entries(headerParts(page))) boxes[name] = await insideScreen(page, locator, `${name} at ${width}`);
+    expect(boxes.title.width, `title at ${width}`).toBeGreaterThanOrEqual(60);
+    const names = Object.keys(boxes);
+    for (const [i, a] of names.entries()) for (const b of names.slice(i + 1)) {
+      const apart = boxes[a].x + boxes[a].width <= boxes[b].x || boxes[b].x + boxes[b].width <= boxes[a].x
+        || boxes[a].y + boxes[a].height <= boxes[b].y || boxes[b].y + boxes[b].height <= boxes[a].y;
+      expect(apart, `${a} and ${b} overlap at ${width}`).toBe(true);
+    }
+    expect(Math.abs(boxes.follow.y - boxes.schedule.y), `one row at ${width}`).toBeLessThan(4);
+    expect(boxes.follow.y, `second row at ${width}`).toBeGreaterThanOrEqual(boxes.title.y + boxes.title.height);
+  }
+});
+
+test('R2 2. both lists stay on a phone screen', async ({ page }) => {
+  await busyHeader();
+  for (const width of [320, 360, 390]) {
+    await openBusyHeader(page, width);
+    await page.locator('#head .follow-toggle').click();
+    await insideScreen(page, page.locator('#head .follow-list'), `follow list at ${width}`);
+    await page.locator('#head .schedule-toggle').click();
+    const panel = page.locator('#head .schedule-panel');
+    await insideScreen(page, panel, `schedule list at ${width}`);
+    await panel.getByRole('button', { name: 'Change', exact: true }).click();
+    await insideScreen(page, panel, `form at ${width}`);
+    for (const name of ['Keep as is', 'Save changes']) await insideScreen(page, panel.getByRole('button', { name }), `${name} at ${width}`);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
+test('R2 3. the wide header is unchanged', async ({ page }) => {
+  await busyHeader();
+  await openBusyHeader(page, 1280, 800);
+  const head = await page.locator('#head').boundingBox();
+  for (const [name, locator] of Object.entries(headerParts(page)).filter(([name]) => ['title', 'follow', 'schedule'].includes(name))) {
+    const box = await locator.boundingBox();
+    expect(box.y, name).toBeLessThan(head.y + head.height / 2);
+    expect(box.y + box.height, name).toBeGreaterThan(head.y + head.height / 2 - 12);
+  }
+  const follow = await page.locator('#head .follow-toggle').boundingBox();
+  const schedule = await page.locator('#head .schedule-toggle').boundingBox();
+  expect(Math.abs(follow.y - schedule.y)).toBeLessThan(4);
+  expect(await page.locator('#head .schedule-wrap').evaluate(el => getComputedStyle(el).position)).toBe('relative');
+});
+
+test('R2 4. the block under a taller phone header has no gap or overlap', async ({ page }) => {
+  await busyHeader();
+  await openBusyHeader(page, 390);
+  // Everything that sticks under the header is placed by --head-h. A project lead has no pins of its own, so read the place they would take.
+  const seam = () => page.evaluate(() => {
+    const head = document.querySelector('#head').getBoundingClientRect();
+    const block = document.querySelector('#pinned');
+    const hidden = block.hidden;
+    block.hidden = false;
+    const top = parseFloat(getComputedStyle(block).top);
+    block.hidden = hidden;
+    return { overlap: head.bottom - top, height: head.height };
+  });
+  await expect.poll(async () => (await seam()).overlap).toBeLessThanOrEqual(2);
+  const { overlap, height } = await seam();
+  expect(overlap).toBeGreaterThanOrEqual(0);
+  expect(height).toBeGreaterThan(80);
+});
