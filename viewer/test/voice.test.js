@@ -128,6 +128,16 @@ test('shortcut parsing recognizes modifiers and the event code key', () => {
   }), 'Ctrl+Shift+Space');
 });
 
+test('arrow and numpad shortcuts parse to their event codes', () => {
+  assert.equal(voice.parseShortcut('Ctrl+ArrowUp').key, 'ArrowUp');
+  assert.equal(voice.parseShortcut('Ctrl+Arrowup').key, 'ArrowUp');
+  assert.equal(voice.parseShortcut('Ctrl+NumpadEnter').key, 'NumpadEnter');
+  assert.equal(voice.parseShortcut('Ctrl+NumpadENTER').key, 'NumpadEnter');
+  assert.equal(voice.parseShortcut('Ctrl+Numpad5').key, 'Numpad5');
+  assert.equal(voice.shortcutFromEvent({ code: 'ArrowUp', key: 'ArrowUp', ctrlKey: true }), 'Ctrl+ArrowUp');
+  assert.equal(voice.shortcutFromEvent({ code: 'NumpadEnter', key: 'Enter', ctrlKey: true }), 'Ctrl+NumpadEnter');
+});
+
 test('shortcut validity requires a system modifier and one key', () => {
   assert.equal(voice.validShortcut('Ctrl+Shift+Space'), true);
   assert.equal(voice.validShortcut('Meta+KeyV'), true);
