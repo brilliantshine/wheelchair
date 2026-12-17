@@ -357,6 +357,22 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 | intent | minor | Read-back silent when the card was read via Read aloud with the switch off | upheld | S3 speaks it in that case |
 | intent | minor | "Where voice is supported" ambiguous for Read aloud in Firefox | upheld | S4: Read aloud needs speech; target needs recognition |
 
+### Round 3 — 2026-12-17
+
+**Lanes:** intent: claude; mechanics: other family; cross-family: yes (recorded at start).
+
+**Input:** `7a0d050e0`. **State:** reserved.
+
+**Changed since Round 2** (diff `c5ac37a00..7a0d050e0`, Spec only):
+- S3: read-back also spoken when the card was read via Read aloud.
+- S4: Read aloud needs speech only; target needs recognition; one card target per conversation, matched only from that conversation's composer; end condition "any later item read aloud" restored.
+- S5: one target per conversation; shortcut does nothing with no composer.
+- S7: microphone wording (no meter stream).
+- Validation: added coverage lines.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
