@@ -46,6 +46,10 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 14 | Mockups agreed: all nine files of version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (question `a351c32a-2970-4441-9be3-1ff8246436ac`, group `ga-740e3bfa-73c6-40f4-b917-fcae84e23bda`), in order: mockup-composer-ready-phone (390x844), mockup-composer-ready-desktop (1280x800), mockup-listening-phone, mockup-speaking-phone, mockup-question-reading-phone, mockup-question-confirm-phone, mockup-mic-unavailable-phone, mockup-voice-settings-phone, mockup-popup-composer-phone (each 390x844), all under docs/plans/voice-mode/artifacts/ | User picked "Approve all nine"; first version kept | user |
 | 15 | Watch list settled: Firefox gets the unavailable note (S1); the CSP is left alone since it does not govern mic access (S7); hidden page stops listening and speech (S7) | Settled by the lead from MAP.md | defaulted |
 | 16 | A question card becomes the voice target only right after it is read aloud (card-answer mode, S4); otherwise the mic fills the message box | The agreed mockups use one composer mic, so speech needs an unambiguous target | defaulted |
+| 17 | Level meter driven by the recognizer's own events, no second mic capture | Round 1 intent finding: `getUserMedia` alongside recognition can break recognition on Android and double-prompt on Safari; IDEA only needs a visible sign | review-round-1 |
+| 18 | Every open question card gets a Read aloud button that reads it and makes it the voice target | Round 1 intent finding: otherwise a card already waiting could never be answered by voice | review-round-1 |
+| 19 | One voice controller per page (one listener, one speech queue, one card target); shortcut follows focus, then the open pop-up, then the thread composer | Round 1 findings from both lanes | review-round-1 |
+| 20 | Speech is primed by the switch, Read aloud and the first tap/key press; a refused item shows "Tap to turn on spoken replies" | Round 1 intent finding: iPhone Safari and Chrome block speech without a gesture | review-round-1 |
 
 ## Spec
 
@@ -195,10 +199,9 @@ itself. The user taps Confirm, or starts listening again (mic or shortcut) and s
   the waiting item. Speech never fails silently.
 - While on and the page is visible: each lead or assistant reply in the thread page's
   conversation, and in the pop-up's conversation while the pop-up is open, that arrives
-  after the switch was
-  turned on, or after the page loaded, is spoken in its S2 form; each new open question
-  card is read as its question, then "Choices:" and each option as "<letter>, <label>",
-  then "Say your choice, or tap one." and enters card-answer mode (S4); other cards are
+  after the switch was turned on or after the page loaded, is spoken in its S2 form; each
+  new open question card is read as its question, then "Choices:" and each option as
+  "<letter>, <label>" (just "<label>" where the card shows no letters, S4), then "Say your choice, or tap one." and enters card-answer mode (S4); other cards are
   announced (S4). Items already on screen when the page loads or the switch turns on are
   not spoken. Items are spoken one at a time in arrival order; a newer item waits for the
   current one.
@@ -284,18 +287,38 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+| C1 | On a real iPhone (Safari) and a real Android phone (Chrome), over the Tailscale HTTPS address: tap the mic and speak; the words fill the message box live and stay there for review. | review-round-1 |
+| C2 | Same phones, spoken replies on: a new lead reply is spoken in its short form (after at most one "Tap to turn on spoken replies" tap per page load). | review-round-1 |
+| C3 | Same phones: a waiting question card's Read aloud reads it; saying a choice shows the read-back; saying yes or tapping Confirm records that option on the card, as a button tap would. | review-round-1 |
+
 ## Review Rounds
 
 ### Round 1 — 2026-12-17
 
 **Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.1-terra; cross-family: yes.
 
-**Input:** `81d18d4c1` (Spec as committed there). **State:** reserved.
+**Input:** `81d18d4c1` (Spec as committed there). **Outcome:** unclean (10 counted findings, all resolved by Spec fixes; 1 check-once-built).
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | major | Unmatched transcript could overwrite typed text in the card's own-words box | upheld (thread.js:3983 keeps a saved draft there) | S4: append, never replace; test added |
+| mechanics | major | Two composers, one shortcut: no single target | upheld | S5 one controller per page; shortcut target rule; test added (D19) |
+| mechanics | minor | `that's right` cannot match after punctuation is stripped | upheld | S3 lists normalised phrases |
+| mechanics | minor | Mockup-approval questions show no option letters | upheld (thread.js:5280-5290 vs 5307) | S4/S8 letters only where shown |
+| intent | major | Spoken replies may never play on iPhone Safari / Chrome without a gesture | upheld | S8 Unlocking speech; test added (D20) |
+| intent | major | A question card already waiting can never be answered by voice | upheld | S4 Read aloud control (D18) |
+| intent | major | Level meter's second mic capture can break recognition | upheld | S1 meter from recognizer events (D17) |
+| intent | major | Which composer voice belongs to when both are present | upheld, same as mechanics finding 2 (not counted twice) | S5 (D19) |
+| intent | minor | Pop-up mockup has no Spoken replies switch | upheld | S8: pop-up has no switch, follows the setting |
+| intent | minor | Chat sentence can land in the card box during card-answer mode | upheld | S4 Send to the lead instead |
+| intent | minor | No check on the three real browsers | check-once-built | C1–C3 |
+| intent | minor | Guide pages for the pop-up and cards missing from S10 | upheld | S10 adds both |
 
 ## Implementation Tasks
 
