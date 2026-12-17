@@ -749,3 +749,9 @@ The first Antigravity run committed the right document and answered, but the tra
 The live rerun lost 266 bytes and still settled with a single public answer. The independent disposition probe passed too. A focused viewer run passed all 61 tests covering publication, input reconciliation and native child launches. The machine version and connector dispatch checks passed all 42 cases after correcting the missing session table guard and moving provider selection into connector capabilities. Chromium and Firefox each passed three repetitions of the project discovery retry test after it began waiting for the failed response before advancing the clock.
 
 Codex, Pi, Kimi and Antigravity then passed the stricter live check concurrently. In each thread the public request and answer appeared once, the proof and policy markers were absent, exactly one file was committed, no recovery turn occurred and the runner stopped after archive.
+
+### Follow-through and slow transcript reads
+
+A follow-through check could hold the thread lock through the machine's three-second transcript timeout. It now releases the lock for transcript I/O and discards the result if the thread changed. An overlapping timer joins no work. The native recovery queue uses the ordinary delivery wake after the lock is released.
+
+In the held-read fixture, a second input reached the scripted machine before release. A concurrent check issued no additional read and the stale answer could not settle the first claim. All 256 follow-through, delivery and thread work tests passed. The first run timed out in the enrolled-stop fixture while contacting the host user service manager. That fixture creates no screens and now stubs screen control. The real hub and machine restart and archive checks still run.

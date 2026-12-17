@@ -439,3 +439,33 @@ test('a switch continuation after an interrupted turn is the work\'s only retry'
   await f.end(); await f.tick();
   assert.equal(f.recoveries().length, 0);
 });
+
+test('a held transcript read leaves the thread writable and a later message invalidates its result', async () => {
+  const f = await fixture();
+  await f.say('First thought');
+  await f.change(thread => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[0])), { outcome: 'answered', reply: 'Done.' }));
+  await f.end();
+  const started = Promise.withResolvers(), held = Promise.withResolvers();
+  let reads = 0;
+  f.hub.client.passThrough = async () => {
+    reads++;
+    started.resolve();
+    await held.promise;
+    return { status: 200, body: { data: answer('Done.', f.submits[0]) } };
+  };
+  const tick = f.tick();
+  try {
+    await Promise.race([started.promise, tick.then(() => assert.fail('missing transcript request'))]);
+    assert.equal(f.hub.isThreadLocked(ID), false);
+    await follow.check(f.hub);
+    assert.equal(reads, 1);
+    await f.say('Second thought');
+    assert.equal(f.submits.length, 2);
+  } finally {
+    held.resolve();
+    await tick;
+  }
+  assert.equal((await f.records())[0].state, 'confirmed');
+  assert.equal(f.recoveries().length, 0);
+  assert.match(f.submits[1], /Second thought/);
+});

@@ -3099,6 +3099,10 @@ test('R6-B: real Hub and MachineService restarts clear completion hold on confir
       submitVerifyTimeoutMs: 20,
       submitVerifyPollMs: 5,
     });
+    // This fixture creates no screens. Keep boot and archive independent
+    // of the host's user systemd bus while exercising the real service.
+    service.screens.ctl = async () => ({ ok: true, stdout: '', stderr: '' });
+    service.screens.immediate = () => {};
     if (seedSessions) {
       service.sessions = seedSessions;
       await service.persistSessions();
