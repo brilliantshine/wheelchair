@@ -19,39 +19,39 @@ Every item was built in this run. Nothing was pre-existing.
 |-----------|--------|----------------------------|--------------|
 | S1 records, limits (20 active, one unsettled run), pruning | this run, R8 | `project-schedule.js:60-81`, `:139-143`, `:165-173`, `:236`; `thread-work.js:77` | record 8, 13, 14; delivery 18, R8 1 |
 | S1 next time, skipped and repeated hours | this run | `project-schedule.js:29-59` | record 1-3 |
-| S1 protected from stale saves, private | this run | `project-follow.js:16-17,236`; `follow-through-publication.js:15` | record 9 |
-| S1 editing keeps an owed run; past one-off refused | this run | `project-schedule.js:214-284` | record 4-7, F1-F6 |
+| S1 protected from stale saves, private | this run | `project-follow.js:16-17,237`; `follow-through-publication.js:15` | record 9 |
+| S1 editing keeps an owed run; past one-off refused | this run | `project-schedule.js:214-280` | record 4-7, F1-F6 |
 | S1 moving on and finishing | this run | `project-schedule.js:82-110` | delivery 1, 15, 16 |
 | S2 15-second timer, startup, switch-on | this run | `hub.js:184,207-208`; `thread-work.js:77`; `routes.js:958-964` | record 14; delivery S3-7 (two tests), R5 1 |
-| S2 reserve, then send once | this run | `project-follow-delivery.js:710-720`, `:1173-1351` | delivery 1-5, 18, 21; e2e 1, 2 |
-| S2 accepted, or already ended when accepted | this run | `project-follow-delivery.js:757-764` | delivery 1, 7; e2e 6 |
-| S2 proven unsent | this run | `project-follow-delivery.js:868`; `project-schedule.js:94` | delivery 8, 9 |
-| S2 unclear; Resume chat releases it as unconfirmed | this run | `project-follow-delivery.js:431`, `:1131-1142` | delivery 10, 11, 19 |
-| S2 turn ended: finished, or interrupted on a failure, stop or limit | this run | `sessions.js:3845-3852`; `project-follow-delivery.js:197-217`, `:248-249`, `:1095-1096` | delivery 6, 12, "a receipt read before…"; e2e 5 |
-| S2 session gone | this run | `project-follow-delivery.js:1197-1203` | delivery 13 |
+| S2 reserve, then send once | this run | `project-follow-delivery.js:709-719`, `:1172-1350` | delivery 1-5, 18, 21; e2e 1, 2 |
+| S2 accepted, or already ended when accepted | this run | `project-follow-delivery.js:756-763` | delivery 1, 7; e2e 6 |
+| S2 proven unsent | this run | `project-follow-delivery.js:867`; `project-schedule.js:94` | delivery 8, 9 |
+| S2 unclear; Resume chat releases it as unconfirmed | this run | `project-follow-delivery.js:430`, `:1130-1141` | delivery 10, 11, 19 |
+| S2 turn ended: finished, or interrupted on a failure, stop or limit | this run | `sessions.js:3845-3852`; `project-follow-delivery.js:196-216`, `:247-248`, `:1094-1095` | delivery 6, 12, "a receipt read before…"; e2e 5 |
+| S2 session gone | this run | `project-follow-delivery.js:1196-1202` | delivery 13 |
 | S2 cancelled while sending | this run | `project-schedule.js:99-110` | delivery 14 |
-| S2 message text | this run | `project-follow-delivery.js:177-193` | delivery 20, S3-15; record "run message gives…" |
-| S3 start or restart a lead; retry after 1, 5, 15 minutes | this run | `project-lead.js:384-408`; `project-follow-delivery.js:1233-1267` | delivery S3-1 to S3-4, S3-11 to S3-14; `project-lead.test.js` S3-10 |
-| S3 waits: stop pending, recovery, busy, queued, limit, prompt, off, old protocol | this run | `project-follow-delivery.js:1173-1351`; `project-schedule.js:177` | delivery 17, S3-5 to S3-7, S3-9 |
+| S2 message text | this run | `project-follow-delivery.js:177-192` | delivery 20, S3-15; record "run message gives…" |
+| S3 start or restart a lead; retry after 1, 5, 15 minutes | this run | `project-lead.js:384-408`; `project-follow-delivery.js:1232-1266` | delivery S3-1 to S3-4, S3-11 to S3-14; `project-lead.test.js` S3-10 |
+| S3 waits: stop pending, recovery, busy, queued, limit, prompt, off, old protocol | this run | `project-follow-delivery.js:1172-1350`; `project-schedule.js:177` | delivery 17, S3-5 to S3-7, S3-9 |
 | S3 disconnect and delete | this run | `routes.js:213-214,436-437`; `project-schedule.js:160` | `app-remove-project.test.js`; delivery S3-8 |
-| S4 scope of a run | this run, R9 | `project-follow-delivery.js:347-355`; `project-lead-actions.js:295-306` | delegation run tests 1, 2, 13, R9 1; e2e 3, 5 |
+| S4 scope of a run | this run, R9 | `project-follow-delivery.js:346-354`; `project-lead-actions.js:295-306` | delegation run tests 1, 2, 13, R9 1; e2e 3, 5 |
 | S4 quiet, last and only without news | this run | `project-lead-actions.js:345-352`, `:502`; `project-delegation.js:307` | delegation 12; e2e 4 |
 | S4 `schedules` is a read on hub and machine | this run | `project-lead-actions.js:259`; `machine/service.js:8275` | `machine/test/project-lead*.test.js` |
-| S4 cancel during a run | this run | `project-follow-delivery.js:347-351`; `project-schedule.js:99-110` | delegation 13; delivery 14 |
+| S4 cancel during a run | this run | `project-follow-delivery.js:346-350`; `project-schedule.js:99-110` | delegation 13; delivery 14 |
 | S5 `delegate` in a run, each row of the table | this run | `project-delegation.js:296-311`; `project-lead-actions.js:381-397` | delegation 3-6, 10, 11 |
-| S5 Stop, chat stop and unfollow mark the thread | this run, R10, R11 | `project-delegation.js:429-434`; `project-follow.js:1009-1011,1031`; `routes.js:1692` | delegation 7-10, R10 1, R11 1; record 10; e2e 3 |
-| S5 cancelling a schedule stops its handoffs | this run | `project-schedule.js:285`; `project-delegation.js:241-250` | record 15 |
+| S5 Stop, chat stop and unfollow mark the thread | this run, R10, R11 | `project-schedule.js:149-159`; `project-delegation.js:429-434`; `project-follow.js:1010-1012,1032`; `routes.js:1692` | delegation 7-10, R10 1, R11 1; record 10; e2e 3 |
+| S5 cancelling a schedule stops its handoffs | this run | `project-schedule.js:281`; `project-delegation.js:241-250` | record 15 |
 | S6 actions and receipts | this run | `wc.js:157-176`; `project-lead-actions.js:342-361`; `routes.js:1096-1110` | `wc-cli.test.js`; delegation 14; `project-lead.test.js`; e2e 1 |
-| S7 hidden while running, reply on settling | this run | `follow-through-publication.js:38-45`; `project-follow-delivery.js:715` | delivery T4 1, T4 2; publication 1-5; e2e 1, 4 |
+| S7 hidden while running, reply on settling | this run | `follow-through-publication.js:38-45`; `project-follow-delivery.js:714` | delivery T4 1, T4 2; publication 1-5; e2e 1, 4 |
 | S7 "Continue." after an interrupted run | this run | `sessions.js:1452-1453`, `:1664`, `:3644` | delivery 4; e2e 5 |
 | S7 lines, unread dot, title link | this run, R9, R10 | `project-schedule.js:111-134`; `chat.js:526`; `compact.js:47,76`; `viewer/pages/nav.js:20-40`; `viewer/pages/assistant-popup.js:421` | publication 6; record R9 2; `app-assistant-popup.spec.js` 7; screen 8, T4 2, R10 2, R11 3 |
-| S7 status wording | this run | `project-follow-delivery.js:431,440,449` | delivery 10; screen |
+| S7 status wording | this run | `project-follow-delivery.js:430,439,448` | delivery 10; screen |
 | S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
-| S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-523`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
-| S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:264`, `:508-518`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
-| S8 an edit conflict keeps the other change | this run, R4 | `viewer/pages/project-schedule.js:171-182` | screen R4 1-2 |
-| S8 after a conflict, the form shows the current threads and handoffs | this run, R6 | `viewer/pages/project-schedule.js:367-386` | screen R6 1 |
-| S8 the list is current after leaving the form or prompt | this run, R7 | `viewer/pages/project-schedule.js:387-390`, `:417-420` | screen R7 2 |
+| S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-530`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
+| S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:269`, `:515-525`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
+| S8 an edit conflict keeps the other change | this run, R4 | `viewer/pages/project-schedule.js:176-187` | screen R4 1-2 |
+| S8 after a conflict, the form shows the current threads and handoffs | this run, R6 | `viewer/pages/project-schedule.js:374-393` | screen R6 1 |
+| S8 the list is current after leaving the form or prompt | this run, R7 | `viewer/pages/project-schedule.js:394-397`, `:424-427` | screen R7 2 |
 | S4 named threads checked with `policy.target` when saved | this run, R7, R8 | `project-lead-actions.js:357` | delegation R7 1, R8 2 |
 | S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:43-55` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
