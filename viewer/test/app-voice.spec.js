@@ -251,6 +251,7 @@ test('Stop speaking cancels the current reply and clears queued replies', async 
 });
 
 test('a new open question is read with lettered choices and on-screen directions', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const made = await openThread(page, [timed('human', 'Start', 0)]);
   const cards = await injectCards(page, made.id);
   await page.getByRole('switch', { name: 'Spoken replies' }).click();
@@ -261,6 +262,15 @@ test('a new open question is read with lettered choices and on-screen directions
   );
   await expect(page.locator('#card-question-voice')).toContainText('In the browser');
   await expect(page.locator('#card-question-voice')).toContainText('In the hub');
+  const stop = page.getByRole('button', { name: 'Stop speaking' });
+  await stop.scrollIntoViewIfNeeded();
+  const position = await stop.evaluate((button) => {
+    const bounds = button.getBoundingClientRect();
+    const card = button.closest('.card').getBoundingClientRect();
+    const target = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    return { below: bounds.top >= card.bottom, clickable: target === button || button.contains(target) };
+  });
+  expect(position).toEqual({ below: true, clickable: true });
 });
 
 test('a new approval card is announced without pressing it', async ({ page }) => {
@@ -303,6 +313,7 @@ test('mic and shortcut leave question answers untouched and fill only the thread
   await page.getByRole('button', { name: 'Start voice input' }).click();
   await emitFinal(page, 'mic composer text');
   await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await expect(page.locator('.voice-listening')).toBeHidden();
   await expect(page.locator('#msg')).toHaveValue('mic composer text');
   await expect(ownWords).toHaveValue('');
 
@@ -399,8 +410,11 @@ test('the Spoken replies switch stores its browser-local setting', async ({ page
 async function openLongThread(page) {
   const made = await ctx.make({ cli: 'claude' });
   const start = Date.now() - 1_000_000;
-  await ctx.timedTranscript(made.id, [['assistant', 'Older compact reply.',
-    new Date(start + 70_500).toISOString()]]);
+  made.voiceLines = [
+    ['human', 'Earlier question.', new Date(start + 70_000).toISOString()],
+    ['assistant', 'Older compact reply.', new Date(start + 70_500).toISOString()],
+  ];
+  await ctx.timedTranscript(made.id, made.voiceLines);
   await ctx.patch(made.id, (thread) => {
     for (let index = 0; index < 130; index++) {
       const at = new Date(start + index * 1000).toISOString();
@@ -426,8 +440,13 @@ test('loading older history does not speak its newly drawn replies', async ({ pa
 test('a new reply on a long compact thread is spoken once', async ({ page }) => {
   const made = await openLongThread(page);
   await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect.poll(() => page.evaluate(() =>
+    window.innerHeight + window.scrollY >= document.body.scrollHeight - 80)).toBe(true);
+  await expect(page.locator('#jump-bottom')).toBeHidden();
   clockBase = Date.now() + 60_000;
-  await ctx.timedTranscript(made.id, [timed('assistant', 'A new compact reply.', 0)]);
+  await ctx.timedTranscript(made.id, [...made.voiceLines, timed('human', 'Next question.', -1000),
+    timed('assistant', 'A new compact reply.', 0)]);
   await expect.poll(() => spokenTexts(page), { timeout: 15000 }).toEqual(['A new compact reply.']);
   await page.evaluate(finishFakeSpeech);
   await page.waitForTimeout(1500);
@@ -567,7 +586,7 @@ test('captures the ready, listening, speaking, question and unavailable thread s
   captures.push(await capture(page, shots, 'thread-speaking-phone.png'));
   await page.evaluate(finishFakeSpeech);
 
-  cards.push(questionCard('question-capture', Date.now() + 1000));
+  cards.push(questionCard('question-capture', clockBase + 3000));
   await expect(page.locator('#card-question-capture')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('.voice-speech-row')).toContainText('Reading question and choices');
   captures.push(await capture(page, shots, 'thread-question-reading-phone.png'));
