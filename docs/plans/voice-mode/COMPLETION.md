@@ -15,39 +15,39 @@ verified-by: []
 
 ## Spec coverage
 
-All items are `this run`; Prior Work lists nothing pre-existing. Line numbers are at the Remediation 1 tip (see Remediation rounds); the Validation evidence section keeps the attempt-1 runs as they were. Tests: `viewer/test/voice.test.js` (Node) and `viewer/test/app-voice.spec.js` (Playwright, Chromium and Firefox, fakes injected with `page.addInitScript`).
+All items are `this run`; Prior Work lists nothing pre-existing. Line numbers are at the Remediation 2 tip (see Remediation rounds); the Validation evidence section keeps the attempt-1 runs as they were. Tests: `viewer/test/voice.test.js` (Node) and `viewer/test/app-voice.spec.js` (Playwright, Chromium and Firefox, fakes injected with `page.addInitScript`).
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 `WCVoice` module, Node-exported pure helpers | this run | `viewer/pages/voice.js:292`, `voice.js:1422-1443`, `voice.js:1462` | `voice.test.js:4` (require) and all Node tests |
+| S1 `WCVoice` module, Node-exported pure helpers | this run | `viewer/pages/voice.js:292`, `voice.js:1422-1443`, `voice.js:1466` | `voice.test.js:4` (require) and all Node tests |
 | S1 browser recognition en-US, interim, continuous; `speechSynthesis` | this run | `voice.js:296-309`, `voice.js:378-403` | browser tests drive the fake recognizer through this engine (`app-voice.spec.js:78-91`) |
 | S1 engine interface `listen`/`speak` → `{stop, abort}` / `{stop}`, swappable | this run | `voice.js:494-509`, `voice.js:355-376`, `voice.js:408-416` | indirectly by every browser test (fakes behind the browser engine) |
-| S1 level meter from recognizer events; no `getUserMedia` | this run | `voice.js:319-330`, `voice.js:350` | no `getUserMedia`: `app-voice.spec.js:390`, `:996`; meter motion: no automated test |
-| S1 unsupported: mic shows the note; switch hidden without speech synthesis | this run | `voice.js:779-785`, `voice.js:1081` | `app-voice.spec.js:178` |
-| S1 no audio stored; nothing extra sent | this run | send goes only through the composer's existing submit, `thread.js:6947-6949` | review-off send test `app-voice.spec.js:93-112` asserts one `/messages` POST |
+| S1 level meter from recognizer events; no `getUserMedia` | this run | `voice.js:319-330`, `voice.js:350` | no `getUserMedia`: `app-voice.spec.js:406`, `:1030`; meter motion: no automated test |
+| S1 unsupported: mic shows the note; switch hidden without speech synthesis | this run | `voice.js:779-785`, `voice.js:1081` | `app-voice.spec.js:194` |
+| S1 no audio stored; nothing extra sent | this run | send goes only through the composer's existing submit, `thread.js:6947-6949` | review-off send test `app-voice.spec.js:109-128` asserts one `/messages` POST |
 | S2 spoken form: drop code, tables, lists, heading markup, URLs, paths, Markdown | this run | `voice.js:17-69` | `voice.test.js:7`, `:12`, `:17`, `:34`, `:39`, `:44`, `voice.test.js:22` (headings on every line), `:26` (file names before punctuation) |
-| S2 first 1–2 sentences, ≤40 words, "More on screen." when cut/dropped, empty → "New reply. More on screen." | this run | `voice.js:83-98` | `voice.test.js:49`, `:60`, `:67`, `:72`; `app-voice.spec.js:213`, `voice.test.js:30` (decimals kept) |
-| S3 no card answered by voice; mics/shortcut fill only their message box | this run | targets are composers only `voice.js:966-976`, `:1224`; no press/click path in `voice.js` | `app-voice.spec.js:279`, `:308`, `:966` (own-words box untouched) |
-| S3 card reading goes through `WCVoice` | this run | `voice.js:1458` (`speakCard`), `thread.js:3200-3209`, `assistant-popup.js:966` | `app-voice.spec.js:256` |
-| S4 announced kinds and text "A card needs you on screen: <title>" | this run | `voice.js:1445-1453`, `voice.js:594-596` | announcement matrix `app-voice.spec.js:493-518`; `voice.test.js:139-156` |
-| S5 thread composer mic, ≥48 px, switch beside it | this run | `thread.js:6938-6945`, `thread.css:616-675` | `app-voice.spec.js:36-47`; capture `:553` |
-| S5 pop-up composer mic, same module, no switch; `voice.js` loaded before the pop-up | this run | `assistant-popup.js:114-121` (`showSwitch: false`), `nav.js:357` | `app-voice.spec.js:760`, `:770`, `:797` |
-| S5 one controller per page; shortcut target (focused conversation → open pop-up → thread composer; none → nothing) | this run | `voice.js:471-475`, `voice.js:771-777`, `voice.js:985-992` | `app-voice.spec.js:397`, `:821`, `:838`, `:855`, `:878` |
+| S2 first 1–2 sentences, ≤40 words, "More on screen." when cut/dropped, empty → "New reply. More on screen." | this run | `voice.js:83-98` | `voice.test.js:49`, `:60`, `:67`, `:72`; `app-voice.spec.js:229`, `voice.test.js:30` (decimals kept) |
+| S3 no card answered by voice; mics/shortcut fill only their message box | this run | targets are composers only `voice.js:966-976`, `:1224`; no press/click path in `voice.js` | `app-voice.spec.js:295`, `:324`, `:1000` (own-words box untouched) |
+| S3 card reading goes through `WCVoice` | this run | `voice.js:1458` (`speakCard`), `thread.js:3200-3209`, `assistant-popup.js:966` | `app-voice.spec.js:272` |
+| S4 announced kinds and text "A card needs you on screen: <title>" | this run | `voice.js:1445-1453`, `voice.js:594-596` | announcement matrix `app-voice.spec.js:509-534`; `voice.test.js:149-166` |
+| S5 thread composer mic, ≥48 px, switch beside it | this run | `thread.js:6938-6945`, `thread.css:616-675` | `app-voice.spec.js:36-47`; capture `:569` |
+| S5 pop-up composer mic, same module, no switch; `voice.js` loaded before the pop-up | this run | `assistant-popup.js:114-121` (`showSwitch: false`), `nav.js:357` | `app-voice.spec.js:776`, `:786`, `:831` |
+| S5 one controller per page; shortcut target (focused conversation → open pop-up → thread composer; none → nothing) | this run | `voice.js:471-475`, `voice.js:771-777`, `voice.js:985-992` | `app-voice.spec.js:413`, `:855`, `:872`, `:889`, `:912` |
 | S6 tap to start/stop; hold ≥400 ms then release stops | this run | `voice.js:1288-1331` (400 ms at `:1301`) | `app-voice.spec.js:61-76` |
-| S6 shortcut hold (works in text boxes), <200 ms press does nothing, Esc discards | this run | `voice.js:960-976`, `voice.js:1017-1023`, `voice.js:916-920` | `app-voice.spec.js:78-91`, `:114-125`, `:127-137`; pop-up Esc keeps the pop-up open `app-voice.spec.js:782` |
-| S6 live words appended to draft with a space; Mic on / Listening / Cancel listening | this run | `voice.js:867-877`, `voice.js:813-832`, `voice.js:1066-1070` | `app-voice.spec.js:78`, `:101`, `:139-154` |
-| S6 review on keeps text; review off sends via the composer's normal send | this run | `voice.js:938-940`, `thread.js:6938-6949`, `assistant-popup.js:118` | `app-voice.spec.js:78-112`; pop-up `:797` |
-| S6 nothing heard → "I didn't catch that" 3 s; listening stops speech | this run | `voice.js:932-937`, `voice.js:1389-1391`, `voice.js:778` | `app-voice.spec.js:190-199`; stop-on-listen: no dedicated test |
-| S7 recognition only while listening; hidden page stops, keeps text, cancels speech; blur ends only shortcut sessions | this run | `voice.js:884-904`, `voice.js:1041-1049`, `voice.js:921-925` | `app-voice.spec.js:156-166`, `:521-534`, `:1001-1012` |
-| S7 refused / unsupported / other-error notes | this run | `voice.js:779-784`, `voice.js:944-957` | `app-voice.spec.js:168-211` |
+| S6 shortcut hold (works in text boxes), <200 ms press does nothing, Esc discards | this run | `voice.js:960-976`, `voice.js:1017-1023`, `voice.js:916-920`, key names matched by event code `voice.js:182`, `:186`, `:980`, `:1027` | `app-voice.spec.js:78-91`, `:130-141`, `:143-153`; pop-up Esc keeps the pop-up open `app-voice.spec.js:798`; arrow-key shortcut `app-voice.spec.js:93` |
+| S6 live words appended to draft with a space; Mic on / Listening / Cancel listening | this run | `voice.js:867-877`, `voice.js:813-832`, `voice.js:1066-1070` | `app-voice.spec.js:78`, `:117`, `:155-170` |
+| S6 review on keeps text; review off sends via the composer's normal send | this run | `voice.js:938-940`, `thread.js:6938-6949`, `assistant-popup.js:118` | `app-voice.spec.js:78-128`; pop-up `:831` |
+| S6 nothing heard → "I didn't catch that" 3 s; listening stops speech | this run | `voice.js:932-937`, `voice.js:1389-1391`, `voice.js:778` | `app-voice.spec.js:206-215`; stop-on-listen: no dedicated test |
+| S7 recognition only while listening; hidden page stops, keeps text, cancels speech; blur ends only shortcut sessions; closing the pop-up stops listening and keeps the words | this run | `voice.js:884-904`, `voice.js:1041-1049`, `voice.js:921-925`, `voice.js:1415`, `voice.js:1462-1464`, `assistant-popup.js:1485` | `app-voice.spec.js:172-182`, `:537-550`, `:1035-1046`, `app-voice.spec.js:813` |
+| S7 refused / unsupported / other-error notes | this run | `voice.js:779-784`, `voice.js:944-957` | `app-voice.spec.js:184-227` |
 | S7 no mic-blocking header; `viewer/server.js` CSP unchanged | this run | `git diff --stat` of the build shows no `viewer/server.js` change | review of diff |
-| S8 switch off by default, per browser; pop-up follows `voice-spoken` | this run | `voice.js:6`, `voice.js:1051-1053`, `voice.js:626-628` | `app-voice.spec.js:405-412`, `:727-743` |
-| S8 unlocking: priming on switch-on and first gesture; 2 s / refusal → "Tap to turn on spoken replies" | this run | `voice.js:479-490`, `voice.js:517-531`, `voice.js:658-714`, `voice.js:763-769`, `voice.js:1367-1375` | `app-voice.spec.js:339-403` |
-| S8 only new lead/assistant replies spoken (S2 form); new question read with lettered choices (no letters for mockup approval) and "Tap a choice on screen."; one at a time | this run | `thread.js:3149-3209`, `assistant-popup.js:845-986`, `assistant-popup.js:1451-1465`, `voice.js:586-624`, `voice.js:653-654` | `app-voice.spec.js:213-235`, `:256-278`, `:434-495`, `:895-964` |
-| S8 Stop speaking (also mic and shortcut) stops and clears the queue; survives redraws; never sends | this run | `voice.js:731-747`, `voice.js:1091-1165`, `assistant-popup.js:937-938`, `thread.js:3147-3150` | `app-voice.spec.js:237-254`, `:1014-1034`, `:1036-1070` |
+| S8 switch off by default, per browser; pop-up follows `voice-spoken` | this run | `voice.js:6`, `voice.js:1051-1053`, `voice.js:626-628` | `app-voice.spec.js:421-428`, `:743-759` |
+| S8 unlocking: priming on switch-on and first gesture; 2 s / refusal → "Tap to turn on spoken replies" | this run | `voice.js:479-490`, `voice.js:517-531`, `voice.js:658-714`, `voice.js:763-769`, `voice.js:1367-1375` | `app-voice.spec.js:355-419` |
+| S8 only new lead/assistant replies spoken (S2 form); new question read with lettered choices (no letters for mockup approval) and "Tap a choice on screen."; one at a time | this run | `thread.js:3149-3209`, `assistant-popup.js:845-986`, `assistant-popup.js:1451-1465`, `voice.js:586-624`, `voice.js:653-654` | `app-voice.spec.js:229-251`, `:272-294`, `:450-511`, `:929-998` |
+| S8 Stop speaking (also mic and shortcut) stops and clears the queue; survives redraws; never sends | this run | `voice.js:731-747`, `voice.js:1091-1165`, `assistant-popup.js:937-938`, `thread.js:3147-3150` | `app-voice.spec.js:253-270`, `:1048-1068`, `:1070-1104` |
 | S8 non-refusal speech error skips the item | this run | `voice.js:710-713` | no dedicated test |
-| S9 five per-browser keys, defaults, invalid values → defaults, shortcut capture with refusal, voice list, speed 0.75–1.5 | this run | `voice.js:5-11`, `voice.js:110-233`, `settings.js:1041-1131`, `settings.html:17` | `voice.test.js:76-137`; `app-voice.spec.js:643-753` |
-| S9 default voice is the browser's English voice (utterance language en-US) | this run (T4) | `voice.js:391` | `app-voice.spec.js:213` test asserts `utterance.lang === 'en-US'` |
+| S9 five per-browser keys, defaults, invalid values → defaults, shortcut capture with refusal, voice list, speed 0.75–1.5 | this run | `voice.js:5-11`, `voice.js:110-233`, `settings.js:1041-1131`, `settings.html:17` | `voice.test.js:76-147`; `app-voice.spec.js:659-769`; arrow and numpad shortcuts `voice.test.js:131` |
+| S9 default voice is the browser's English voice (utterance language en-US) | this run (T4) | `voice.js:391` | `app-voice.spec.js:229` test asserts `utterance.lang === 'en-US'` |
 | S10 guide pages and router | this run | `docs/guide/threads.md:5-17`, `docs/guide/settings.md:5-9`, `docs/guide/assistant-and-project-lead.md:5-9`, `docs/guide/cards.md:5-9`, `docs/guide/README.md` (4 sections), `viewer/AGENTS.md:132` | Source-line and README-anchor checks below |
 | S11 not doing | this run | no card answering, no hands-free, no server/hub/protocol change: build diff touches only `viewer/pages/*`, `viewer/test/*`, `docs/guide/*`, `viewer/AGENTS.md`, `docs/plans/voice-mode/*` and the planning map `docs/maps/voice-browser-surfaces.md` | diff stat below |
 
@@ -165,3 +165,37 @@ all README anchors resolve
 T7 endpoint check: for every guide `Source:` line T7 changed, each referenced line's text at the new number equals its text at the commit where the reference was last true (`f78ec313b` for existing answers, `b984cf8f0` for the voice answers): `939 endpoints in changed Source lines checked, 0 differ`.
 
 Spec coverage line numbers above were moved from `b984cf8f0` to this tip through the same diff mapping (76 references, none inside a changed hunk).
+
+### Remediation 2
+
+Verification attempt 2 (gemini top tier) checked `73078f308d9064fc006bfd21c89da87b95778529`: FAIL. It confirmed the three Remediation 1 gaps fixed and found two new gaps, both must-fix, no rare paths (`REMEDIATION-2.md`). Its `machine/test/name-guard.test.js` failure was confirmed on the comparison commit with the same test and error (not a gap).
+
+| Gap | Task | Fix | Validated by |
+|---|---|---|---|
+| S6/S9 arrow and numpad shortcuts saved but never matched | T8 (light, gpt-6-luna) | key names use the event-code spelling (`ArrowUp`, `NumpadEnter`) and matching normalizes `event.code` (`viewer/pages/voice.js:182`, `:186`, `:980`, `:1027`); old stored values still parse | `voice.test.js:131`, `app-voice.spec.js:93` |
+| S7 closing the pop-up left recognition running without the Mic on sign | T9 (light, gpt-6-luna) | `WCVoice.refresh()` stops a listening session whose composer is no longer open, keeping the words and sending nothing (`viewer/pages/voice.js:1415`, `:1462-1464`); `shut()` calls it (`viewer/pages/assistant-popup.js:1485`) | `app-voice.spec.js:813` |
+
+Both fixes edit lines in place or add code after the last line a guide answer cites. Guide check, mapping every `docs/guide/` `Source:` reference from `73078f308` to this tip: `0 remapped, 0 need review, 0 missing, 0 differ`.
+
+Run by the sub-lead on the T9 branch tip `d7c93a53d09629cbcfacf68364c8c66c50853436` (same code as `f4d398164a307a51c083037a51aebf398b8145fe`, where T8 and T9 are merged; later commits touch only `docs/plans/voice-mode/`):
+
+`npm --prefix viewer test -- test/voice.test.js`
+
+```text
+# pass 23
+# fail 0
+```
+
+`npm --prefix viewer run test:browser -- test/app-voice.spec.js test/app-assistant-popup.spec.js`
+
+```text
+  4 skipped
+  236 passed (5.5m)
+```
+
+On `f4d398164a307a51c083037a51aebf398b8145fe` (T8 changed key parsing that Settings shortcut capture also uses): `npm --prefix viewer run test:browser -- test/app-settings.spec.js`
+
+```text
+  2 skipped
+  248 passed (3.1m)
+```
