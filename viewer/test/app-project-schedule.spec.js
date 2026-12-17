@@ -612,3 +612,28 @@ test('R6 1. a conflict shows the threads and handoffs as they are now', async ({
   await page.locator('#head .schedule-edit').getByRole('button', { name: 'Cancel schedule' }).click();
   await expect(page.locator('#head .schedule-confirm li')).toHaveText(['The thread driven now']);
 });
+
+test('R7 2. leaving the form or the prompt after a change elsewhere shows the schedule as it is now', async ({ page }) => {
+  const changeTo = (revision, title) => ctx.patch(lead, t => {
+    Object.assign(t._project_schedules.s1, { revision, title, threads: [{ thread_id: source.id, target_finish_label: title + ' finish', boundary_note: '' }] });
+  });
+  const form = page.locator('#head .schedule-edit');
+  const title = page.locator('#head .schedule-row > strong');
+  await openThread(page);
+  await edit(page);
+  await page.getByLabel('What should the project lead do?').fill('My wording');
+  await changeTo('r2', 'Second');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('This changed since you opened it')).toBeVisible();
+  await form.getByRole('button', { name: 'Keep as is' }).click();
+  await expect(title).toHaveText('Second');
+  await page.locator('#head .schedule-row').getByRole('button', { name: 'Change', exact: true }).click();
+  await expect(page.locator('#head .schedule-thread')).toHaveText(['A thread to drive · Second finish']);
+  await page.getByLabel('What should the project lead do?').fill('My wording');
+  await changeTo('r3', 'Third');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('This changed since you opened it')).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel schedule' }).click();
+  await page.locator('#head .schedule-confirm').getByRole('button', { name: 'Keep schedule' }).click();
+  await expect(title).toHaveText('Third');
+});
