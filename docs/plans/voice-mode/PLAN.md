@@ -113,3 +113,4 @@ To be written in full as decisions land. Items so far:
 
 ## Log
 - 2026-12-17: First mockups published as gallery version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (9 screens, from designer result 79815258). Agreement question waits behind the open design question.
+- 2026-12-17: Mockup agreement question `a351c32a-2970-4441-9be3-1ff8246436ac` posted (group `ga-740e3bfa-73c6-40f4-b917-fcae84e23bda`, version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6`, key `voice-mockups-1`), proposing all nine files in gallery order.
