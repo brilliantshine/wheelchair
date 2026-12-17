@@ -1,7 +1,7 @@
 ---
 slug: project-lead-schedule
 date: 2026-12-15
-implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R4 by the sub-lead (claude)
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R5 by the sub-lead (claude)
 verified-by: []
 ---
 
@@ -22,7 +22,7 @@ Every item was built in this run. Nothing was pre-existing.
 | S1 protected from stale saves, private | this run | `project-follow.js:16-17,236`; `follow-through-publication.js:15` | record 9 |
 | S1 editing keeps an owed run; past one-off refused | this run | `project-schedule.js:205-271` | record 4-7, F1-F6 |
 | S1 moving on and finishing | this run | `project-schedule.js:82-110` | delivery 1, 15, 16 |
-| S2 15-second timer, startup, switch-on | this run | `hub.js:184,207`; `thread-work.js:77`; `routes.js:958-964` | record 14; delivery S3-7 (two tests) |
+| S2 15-second timer, startup, switch-on | this run | `hub.js:184,207-208`; `thread-work.js:77`; `routes.js:958-964` | record 14; delivery S3-7 (two tests), R5 1 |
 | S2 reserve, then send once | this run | `project-follow-delivery.js:710-720`, `:1173-1351` | delivery 1-5, 18, 21; e2e 1, 2 |
 | S2 accepted, or already ended when accepted | this run | `project-follow-delivery.js:757-764` | delivery 1, 7; e2e 6 |
 | S2 proven unsent | this run | `project-follow-delivery.js:868`; `project-schedule.js:94` | delivery 8, 9 |
@@ -200,6 +200,30 @@ Browser: 3,587 passed, 1 failed, 61 skipped. Viewer Node: 3,434 of 3,435 passed.
 | `app-private-secret-card.test.js:629`, at `:727` | 15 of 144 repeated runs: 8 got 500 and 7 got 409, expected 200. This run got 500 |
 | `app-mockups.spec.js:2537`, at `:2564`, Chromium | 4 of 120 repeated runs, same timeout waiting for the new tab |
 
+**Fourth full run: failed**, on 7c3a12126b43509c04cef772c20283f62c060ffe, after Remediation 4. Four tests failed. Three also fail on main f78ec313b at the same line with the same error. The fourth was this branch's, fixed in Remediation 5.
+
+```text
+commit 7c3a12126b43509c04cef772c20283f62c060ffe
+suite viewer-browser exit 1 seconds 1505
+suite viewer-node exit 1 seconds 548
+suite machine exit 1 seconds 821
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 88
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,591 passed, 1 failed, 61 skipped. Viewer Node: 3,434 of 3,435 passed. Machine: 1,826 of 1,830 passed, 2 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time |
+| `machine/test/codex-missed-turn-end.test.js:567`, at `:590` | 40 of 144 repeated runs: 503, expected 200 |
+| `app-follow-up-repeat.test.js:305`, at `:324` | 2 of 192 repeated runs with this error |
+| `browser.spec.js:2158`, Chromium | Never failed. This branch's fault: see Remediation 5 |
+
 ## Known gaps / residual risks
 
 - The six rows under Accepted Risks in PLAN.md.
@@ -276,3 +300,16 @@ $ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test
   4 skipped
   488 passed (10.1m)
 ```
+
+### Remediation 5
+
+The fourth full run found that this branch made viewers slower to stop, which pushed one browser test past its 2-minute limit. The startup check for scheduled work now runs only when some exists. `REMEDIATION-5.md` has the cause and the measurements.
+
+```text
+$ npm --prefix viewer test -- test/app-project-schedule-delivery.test.js test/app-project-schedule.test.js test/app-project-schedule-e2e.test.js test/app-project-schedule-routes.test.js test/app-project-delegation.test.js test/app-remove-project.test.js
+# tests 172
+# pass 172
+# fail 0
+```
+
+The browser test, run alone three times in this worktree, passed in 1.3, 1.2 and 1.2 minutes. Before the fix it took 2.0, 1.9 and 1.8.
