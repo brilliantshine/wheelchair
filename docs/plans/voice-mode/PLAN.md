@@ -17,9 +17,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q6: Does a spoken message send on release, or wait for review?
-- **Recommendation:** send on release, with a per-browser "Review before sending" setting.
-
 ### Q8: Agree the mockups
 - **Context:** a designer is drawing the mic button states, listening, speaking, the card
   read-back and the settings.
@@ -29,8 +26,8 @@ Log and is deleted from here.
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
 | 1 | Firefox has no built-in speech recognition | Mic button hidden or explained when unsupported | no | Settled: Spec S1 (unsupported browsers show a short note; typing unchanged) |
-| 2 | Page CSP has no microphone directive and no Permissions-Policy header | Confirm mic and speech work under the current headers | no | |
-| 3 | Phone screen locking or tab hidden stops audio | Define what happens to listening and speaking | no | |
+| 2 | Page CSP has no microphone directive and no Permissions-Policy header | Confirm mic and speech work under the current headers | no | Settled: browsers allow the mic on a same-origin HTTPS page with no Permissions-Policy; Spec S7 forbids adding one that blocks it and S9 tests it |
+| 3 | Phone screen locking or tab hidden stops audio | Define what happens to listening and speaking | no | Settled: Spec S7 (hidden page stops listening, keeps the partial text, stops speech) |
 
 ## Decision Log
 
@@ -49,6 +46,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 9 | A spoken card answer is confirmed by a read-back ("You picked X. Say yes or tap Confirm."); only a spoken yes or the Confirm tap presses the card; no match presses nothing | IDEA.md "What good looks like" already says the app reads the choice back before it counts | defaulted |
 | 10 | Only question cards can be answered by voice; other cards that need the user are announced ("A card needs you on screen: <title>") and need a tap | User picked "Question cards only" (card 9f64d101): keeps a misheard word from starting a build | user |
 | 11 | The assistant / project-lead pop-up composer gets the same mic as the thread page | It shares the `/messages` and card routes (MAP.md); the designer drew it; the mockup agreement can still drop it | defaulted |
+| 12 | After you stop talking, the words stay in the message box for you to check and send; a per-browser "Review before sending" setting (on by default) can be turned off to send straight away | User picked "Hold it for me to check" (card cd9b62e8) | user |
+| 13 | Leaving the page (tab hidden, phone locked) stops listening and keeps the words so far in the box; it also stops speaking | Browsers cut audio for hidden pages anyway; keeping the text loses nothing | defaulted |
 
 ## Spec
 
@@ -79,6 +78,26 @@ To be written in full as decisions land. Items so far:
   spoken replies are on, and is never pressed by voice.
 - **S5 Where the mic appears.** The thread page composer and the assistant / project-lead
   pop-up composer, using the same voice code.
+- **S6 Talking.** Phone: tap the mic to start, tap again to stop; holding the button also
+  works (release stops). PC: hold the shortcut (default Ctrl+Shift+Space, changeable) while
+  the app's tab has focus, including while typing in a box; release stops. Esc while
+  listening discards. A press shorter than 200 ms does nothing. While listening, words fill
+  the message box live (partial text, then final), a level meter moves, and a "Mic on"
+  sign shows; icon and label change, never colour alone. When listening stops, with
+  "Review before sending" on (the default) the words stay in the box for the user to edit
+  and send; with it off they are sent through the composer's normal send. Existing draft
+  text and attachments in the box are kept; spoken words are appended. Nothing heard sends
+  and adds nothing.
+- **S7 Mic safety and page lifecycle.** The mic is open only while listening, always with
+  the visible sign. Hiding the page (tab switch, phone lock) stops listening, keeps the words
+  so far in the box, and stops any speech. Mic refused: a short note explains how to allow
+  it, typing unchanged. No header is added that blocks the microphone.
+- **S8 Spoken replies.** One "spoken replies" switch next to the mic, off by default, per
+  browser. While on and the thread page is visible, each new lead reply is spoken (S2) and
+  each new question card is read aloud with its question and option labels. Tapping the mic,
+  pressing the shortcut or the Stop speaking control stops speech at once; stopping speech
+  never stops the agents. Settings (per browser, beside Enter to send): spoken replies,
+  shortcut, Review before sending, voice and speed.
 
 ## Accepted Risks
 
