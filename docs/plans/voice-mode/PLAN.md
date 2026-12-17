@@ -50,6 +50,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 18 | Every open question card gets a Read aloud button that reads it and makes it the voice target | Round 1 intent finding: otherwise a card already waiting could never be answered by voice | review-round-1 |
 | 19 | One voice controller per page (one listener, one speech queue, one card target); shortcut follows focus, then the open pop-up, then the thread composer | Round 1 findings from both lanes | review-round-1 |
 | 20 | Speech is primed by the switch, Read aloud and the first tap/key press; a refused item shows "Tap to turn on spoken replies" | Round 1 intent finding: iPhone Safari and Chrome block speech without a gesture | review-round-1 |
+| 21 | Question cards are answered by voice only through the card's own Answer by voice button (read, then listen for that card); composer mics and the shortcut never answer cards. Supersedes 16, 18 and the card-target parts of 19 | Rounds 1–3 each found upheld major routing problems with a composer mic answering cards across two composers and two pop-up conversations; cutting the routing removes the whole class | review-round-3 |
 
 ## Spec
 
@@ -90,42 +91,21 @@ item.
 - If nothing speakable is left, the result is "New reply. More on screen."
 - No model call.
 
-### S3 Confirming a spoken card answer
-After a spoken answer matches one option (S4), the card shows a "Voice answer" panel:
-"You picked <option label>. Say yes or tap Confirm." with **Confirm** and **Cancel**,
-and the same sentence is spoken if spoken replies are on or the card became the target
-through its Read aloud button. The mic does not reopen by
-itself. The user taps Confirm, or starts listening again (mic or shortcut) and says yes.
-- Yes: the whole transcript, normalised as in S4 (lower case, punctuation removed,
-  spaces collapsed), is one of `yes`, `yeah`, `yep`, `yes please`, `confirm`, `correct`,
-  `thats right`, `that is right`. Anything else spoken
-  in this state cancels the read-back and is treated as a new answer attempt (S4).
-- Confirm (tap or yes) presses the card exactly as tapping that option's button does: the
-  same press helper and `/api/threads/:id/cards/:card/press` call with `action: picked`
-  (`viewer/pages/thread.js:3977-4030`; popup equivalent `viewer/pages/assistant-popup.js:1006-1038`).
-- Cancel, Esc, the card becoming answered/withdrawn/replaced, or the page being hidden
-  closes the panel; nothing is pressed.
-
-### S4 Which cards voice answers, and how speech reaches a card
-- Only `question` cards are answered by voice. Every other card kind that waits on the user
-  is never pressed by voice.
-- **Read aloud control.** Every open (unanswered, not withdrawn) question card shows a small
-  "Read aloud" button wherever `speechSynthesis` exists, whether or not spoken replies are
-  on. Where recognition is missing (S1) Read aloud only reads; the card does not become a
-  voice target and shows no "Answer by voice" hint.
-  Tapping it reads the card as in S8 and makes it the voice target. Being a tap, it also
-  unlocks speech (S8).
-- **Card-answer mode.** A question card becomes the voice target when it is read aloud,
-  automatically (S8) or by its Read aloud button. Each conversation (the thread page's, and
-  the pop-up's) has at most one target: its most recently read card. While it is the
-  target the card shows "Answer by voice: tap the mic" and a "Type a message instead"
-  link. Only a listening session started from that same conversation's composer (its mic,
-  or the shortcut when it targets that composer, S5) is matched against the card instead of
-  filling the message box; listening started from the other composer fills that composer's
-  box and leaves the target alone. The mode ends when the card is answered, withdrawn or
-  replaced, when the read-back is confirmed or cancelled, when any later item in that
-  conversation is read aloud, or when the user taps "Type a message instead".
-  Without a read card, the mic always fills its message box.
+### S3 Answering a question card by voice
+- Only `question` cards are answered by voice, and only through the card's own control.
+  Composer mics and the shortcut never answer a card; they only fill their message box
+  (S6). Every other card kind that waits on the user is never pressed by voice.
+- **The card's voice button.** Every open (unanswered, not withdrawn) question card shows
+  one small button:
+  - where recognition exists (S1): **Answer by voice**. Tapping it reads the card aloud
+    (if `speechSynthesis` exists; as in S8, ending with "Say your choice."), then starts
+    listening for this card only, with the usual "Mic on" sign on the card. Tapping it
+    while the card is being read skips to listening. Listening ends on the first final
+    result, after 8 seconds with nothing heard, on a second tap, or on Esc.
+  - where only `speechSynthesis` exists: **Read aloud**, which reads the card ending with
+    "Tap a choice on screen." and never listens.
+  - where neither exists: no button.
+  Tapping either button also unlocks speech (S8).
 - **Matching** (`WCVoice.matchOption(transcript, options, {letters})`): normalise (lower
   case, strip punctuation, collapse spaces). An option matches if the transcript equals its
   label, contains its whole label, names its position ("first", "second", "option one",
@@ -133,15 +113,30 @@ itself. The user taps Confirm, or starts listening again (mic or shortcut) and s
   leaning option. Letters ("B", "option B") are spoken and matched only where the card
   shows them (`opt-key`, `viewer/pages/thread.js:5307`); mockup-approval questions, which
   show no letters (`viewer/pages/thread.js:5280-5290`), are read and matched without them.
-  Exactly one match → read-back (S3). Zero or several matches → the transcript is
-  appended (space-separated, never replacing typed text) to that card's own-words box,
-  not sent, with the hint "Didn't match a choice. Edit and send, tap a choice, or send it to
-  the lead instead." and a **Send to the lead instead** button that moves the appended
-  text out of the card box into that conversation's message box (S6 review rules apply).
-- Announcing other cards: when spoken replies are on, a newly arrived card of kind
-  `approval`, `needs` (lead-posted), `sudo`, `command`, `permit`, `reach`,
-  `private_secret` or `check` with a broken step is announced as "A card needs you on
-  screen: <title or question>". No other card kinds are spoken.
+- **Exactly one match → read-back.** The card shows a "Voice answer" panel: "You picked
+  <option label>. Say yes or tap Confirm." with **Confirm** and **Cancel**, and speaks the
+  same sentence where `speechSynthesis` exists. The mic does not reopen by itself. The user
+  taps Confirm, or taps Answer by voice again and says yes (in this state that tap skips
+  the reading and listens straight away).
+  - Yes: the whole transcript, normalised as above, is one of `yes`, `yeah`, `yep`,
+    `yes please`, `confirm`, `correct`, `thats right`, `that is right`. Anything else
+    closes the panel and is treated as a new answer attempt.
+  - Confirm (tap or yes) presses the card exactly as tapping that option's button does: the
+    same press helper and `/api/threads/:id/cards/:card/press` call with `action: picked`
+    (`viewer/pages/thread.js:3977-4030`; pop-up equivalent
+    `viewer/pages/assistant-popup.js:1006-1038`).
+  - Cancel, Esc, the card becoming answered/withdrawn/replaced, or the page being hidden
+    closes the panel; nothing is pressed.
+- **Zero or several matches →** the transcript is appended (space-separated, never
+  replacing typed text) to that card's own-words box, not sent, with the hint "Didn't match
+  a choice. Edit and send, or tap a choice."
+- Nothing heard: "I didn't catch that" on the card; nothing changes.
+
+### S4 Announcing other cards
+When spoken replies are on, a newly arrived card of kind `approval`, `needs` (lead-posted),
+`sudo`, `command`, `permit`, `reach`, `private_secret`, or `check` with a broken step is
+announced as "A card needs you on screen: <title or question>". No other card kinds are
+spoken. None of these is ever pressed by voice.
 
 ### S5 Where the mic appears
 - Thread page composer (`viewer/pages/thread.js` / `thread.html` / `thread.css`) and the
@@ -150,9 +145,8 @@ itself. The user taps Confirm, or starts listening again (mic or shortcut) and s
   wherever these load, before `assistant-popup.js`). Both use `WCVoice`; no second
   implementation. On pages other than the thread page only the pop-up has a mic.
 - **One voice controller per page.** `WCVoice` owns a single controller per page: at most
-  one listening session and one speech queue, shared by both composers, and one card
-  target per conversation (S4).
-  Starting to listen anywhere stops any other listening session first. A mic button
+  one listening session (composer or card) and one speech queue, shared by everything on
+  the page. Starting to listen anywhere stops any other listening session first. A mic button
   targets its own composer. The shortcut targets the composer that contains focus; if focus
   is in neither, the pop-up when it is open, otherwise the thread page composer. Where
   neither exists (a page other than the thread page with the pop-up closed) the shortcut
@@ -200,18 +194,21 @@ itself. The user taps Confirm, or starts listening again (mic or shortcut) and s
   browser. The pop-up shows no switch (as in its agreed mockup) and follows the same
   `voice-spoken` setting.
 - **Unlocking speech.** Browsers (iPhone Safari, and Chrome before any interaction) refuse
-  speech that does not follow a user gesture. Turning the switch on, tapping Read aloud,
+  speech that does not follow a user gesture. Turning the switch on, tapping a card's voice
+  button,
   and the first tap or key press anywhere on the page after load each "prime" speech by
   calling `speak` with a silent (empty or zero-volume) utterance inside that gesture. If a
   queued item is refused or never starts within 2 seconds, it is kept and a **Tap to
   turn on spoken replies** control shows beside the mic; tapping it primes speech and plays
   the waiting item. Speech never fails silently.
 - While on and the page is visible: each lead or assistant reply in the thread page's
-  conversation, and in the pop-up's conversation while the pop-up is open, that arrives
+  conversation, and in the conversation the pop-up is showing while it is open, that arrives
   after the switch was turned on or after the page loaded, is spoken in its S2 form; each
   new open question card is read as its question, then "Choices:" and each option as
-  "<letter>, <label>" (just "<label>" where the card shows no letters, S4), then "Say your choice, or tap one." and enters card-answer mode (S4); other cards are
-  announced (S4). Items already on screen when the page loads or the switch turns on are
+  "<letter>, <label>" (just "<label>" where the card shows no letters, S3), then "Tap
+  Answer by voice, or tap a choice." where recognition exists, or "Tap a choice on
+  screen." where it does not; reading never starts listening. Other cards are announced
+  (S4). Items already on screen when the page loads or the switch turns on are
   not spoken. Items are spoken one at a time in arrival order; a newer item waits for the
   current one.
 - Only the conversation's own lead/assistant replies are spoken; user bubbles, app notices,
@@ -263,8 +260,9 @@ server, hub or protocol change, English only.
 | `docs/plans/voice-mode/artifacts/mockup-popup-composer-phone.html` | Pop-up composer with mic | 390x844 |
 
 The mockups' sample texts are illustrative. Where a mockup and this Spec differ in
-behaviour (for example the "Answer by voice" hint, which the mockups do not show), the Spec
-wins; layout and look follow the mockups.
+behaviour (for example the card's Answer by voice button, which the mockups do not show;
+style it like the card's existing small buttons), the Spec wins; layout and look follow
+the mockups.
 
 ### Validation
 Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthesis` with
@@ -279,20 +277,19 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
   sends through `/messages`; <200 ms press does nothing; Esc discards; existing draft and
   attachment kept; hidden page stops listening and keeps text; mic refused and unsupported
   notes; spoken replies speak only new lead replies, skip code, and Stop speaking cancels;
-  question card read aloud, spoken "B" shows read-back, spoken "yes" and Confirm each press
-  through the card press route with the right option; no-match fills the own-words box
-  unsent; approval card is announced and not pressed; pop-up composer has a working mic;
-  Settings rows save to `localStorage`. In Firefox the spec runs with the injected fake.
+  approval card is announced and not pressed; pop-up composer has a working mic; Settings
+  rows save to `localStorage`. In Firefox the spec runs with the injected fake.
   Also covered: one press of the shortcut with both composers present starts exactly one
-  recognition, in the focused composer; an unmatched spoken answer appends to text already
-  typed in the own-words box; Send to the lead instead moves it to the message box; Read
-  aloud on a card already open at page load enters card-answer mode; a refused first
-  `speak` shows "Tap to turn on spoken replies" and tapping it plays the item; no
-  `getUserMedia` call is made; with a thread card as target, the pop-up mic fills the
-  pop-up box and leaves the thread card's own-words box untouched (and the reverse); a
-  spoken reply after a read card ends that card's target; a Read aloud read-back is spoken
-  with the switch off; the shortcut on a non-thread page with the pop-up closed does
-  nothing.
+  recognition, in the focused composer; the shortcut on a non-thread page with the pop-up
+  closed does nothing; a refused first `speak` shows "Tap to turn on spoken replies" and
+  tapping it plays the item; no `getUserMedia` call is made.
+  Card answering: Answer by voice reads the card then listens; spoken "B" shows the
+  read-back; tapping again and saying "yes", and tapping Confirm, each press through the
+  card press route with the right option; Cancel presses nothing; no match appends to text
+  already typed in the own-words box, unsent; the button works on a card already open at
+  page load, with spoken replies off, and on a card in the pop-up (both the lead and
+  assistant conversations); composer mics and the shortcut never press or fill a card;
+  with recognition removed the button is Read aloud and never listens.
 - Existing specs stay green: `npm --prefix viewer run test:browser -- test/app-send-now.spec.js test/app-threads.spec.js test/app-private-secret-card.spec.js test/app-chat-stability.spec.js`.
 
 ## Accepted Risks
@@ -361,7 +358,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 **Lanes:** intent: claude; mechanics: other family; cross-family: yes (recorded at start).
 
-**Input:** `7a0d050e0`. **State:** reserved.
+**Input:** `7a0d050e0`. **Outcome:** unclean (6 counted findings, all resolved by the D21 redesign and S3/S8 wording).
 
 **Changed since Round 2** (diff `c5ac37a00..7a0d050e0`, Spec only):
 - S3: read-back also spoken when the card was read via Read aloud.
@@ -372,6 +369,12 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Pop-up holds two conversations; one pop-up target can be answered from the other | upheld (assistant-popup.js:3-12, 750-767) | removed by D21: the card's own button listens |
+| intent | major | After Read aloud focus is on the card, so the shortcut fills the pop-up instead of answering | upheld | removed by D21: shortcut never answers cards |
+| intent | minor | Firefox reading still says "Say your choice" | upheld | S3/S8 closing sentence by capability |
+| mechanics | minor | Auto-read path ignores the recognition requirement | upheld | S8: reading never starts listening; S3 button by capability |
+| intent | minor | End condition never fires with spoken replies off | upheld | removed by D21 (no card-answer mode) |
+| both | minor | Read-back would count as "a later item read aloud" | upheld | removed by D21 |
 
 ## Implementation Tasks
 
@@ -381,3 +384,4 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 ## Log
 - 2026-12-17: First mockups published as gallery version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (9 screens, from designer result 79815258). Agreement question waits behind the open design question.
 - 2026-12-17: Mockup agreement question `a351c32a-2970-4441-9be3-1ff8246436ac` posted (group `ga-740e3bfa-73c6-40f4-b917-fcae84e23bda`, version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6`, key `voice-mockups-1`), proposing all nine files in gallery order.
+- 2026-12-17: Pending review decision (round 3): split offer for "answering question cards by voice" (S3), which drew upheld major findings in rounds 1, 2 and 3 while no other part drew any in round 3. Proposed stub: title "Answer question cards by voice", depends on this thread. Card receipt recorded below once posted.
