@@ -242,6 +242,31 @@ suite secret-helper exit 0 seconds 34
 
 Browser: 3,592 passed, 61 skipped. Viewer Node: all 3,436 passed. Machine: 1,827 of 1,830 passed, 1 failed, 2 skipped. The graph test that timed out in the fourth run took 1.3 minutes.
 
+**Sixth full run: passed**, on e43922bc3eb24df5b2fd18fcabf52a13db21e42e, after Remediation 6. Three tests failed, and each fails on main f78ec313b at the same line with the same error.
+
+```text
+commit e43922bc3eb24df5b2fd18fcabf52a13db21e42e
+suite viewer-browser exit 0 seconds 1453
+suite viewer-node exit 1 seconds 546
+suite machine exit 1 seconds 813
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 87
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 33
+```
+
+Browser: 3,594 passed, 61 skipped. Viewer Node: 3,434 of 3,436 passed. Machine: 1,827 of 1,830 passed, 1 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time |
+| `app-follow-up-repeat.test.js:305`, at `:328`: 422, expected 202 | 1 of 320 repeated runs with this error |
+| `app-hub.test.js:1177`, at `:1195`: "Cannot read properties of undefined (reading 'at')" | 1 of 576 repeated runs |
+
+Both were also repeated 384 times on each tree under the same load. The follow-up test failed 16 times on main and 14 on this commit, with other errors than the 422. The app-hub error appeared on neither.
+
 ## Known gaps / residual risks
 
 - The seven rows under Accepted Risks in PLAN.md.
