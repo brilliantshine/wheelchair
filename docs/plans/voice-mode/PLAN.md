@@ -93,7 +93,8 @@ item.
 ### S3 Confirming a spoken card answer
 After a spoken answer matches one option (S4), the card shows a "Voice answer" panel:
 "You picked <option label>. Say yes or tap Confirm." with **Confirm** and **Cancel**,
-and the same sentence is spoken (if spoken replies are on). The mic does not reopen by
+and the same sentence is spoken if spoken replies are on or the card became the target
+through its Read aloud button. The mic does not reopen by
 itself. The user taps Confirm, or starts listening again (mic or shortcut) and says yes.
 - Yes: the whole transcript, normalised as in S4 (lower case, punctuation removed,
   spaces collapsed), is one of `yes`, `yeah`, `yep`, `yes please`, `confirm`, `correct`,
@@ -109,16 +110,21 @@ itself. The user taps Confirm, or starts listening again (mic or shortcut) and s
 - Only `question` cards are answered by voice. Every other card kind that waits on the user
   is never pressed by voice.
 - **Read aloud control.** Every open (unanswered, not withdrawn) question card shows a small
-  "Read aloud" button where voice is supported, whether or not spoken replies are on.
+  "Read aloud" button wherever `speechSynthesis` exists, whether or not spoken replies are
+  on. Where recognition is missing (S1) Read aloud only reads; the card does not become a
+  voice target and shows no "Answer by voice" hint.
   Tapping it reads the card as in S8 and makes it the voice target. Being a tap, it also
   unlocks speech (S8).
 - **Card-answer mode.** A question card becomes the voice target when it is read aloud,
-  automatically (S8) or by its Read aloud button. Only one card on the page is the target
-  at a time: the most recently read. While it is the target the card shows "Answer by
-  voice: tap the mic" and a "Type a message instead" link, and the next listening session's
-  final text is matched against that card instead of going to a message box. The mode ends
-  when the card is answered, withdrawn or replaced, when the read-back is confirmed or
-  cancelled, when another card is read, or when the user taps "Type a message instead".
+  automatically (S8) or by its Read aloud button. Each conversation (the thread page's, and
+  the pop-up's) has at most one target: its most recently read card. While it is the
+  target the card shows "Answer by voice: tap the mic" and a "Type a message instead"
+  link. Only a listening session started from that same conversation's composer (its mic,
+  or the shortcut when it targets that composer, S5) is matched against the card instead of
+  filling the message box; listening started from the other composer fills that composer's
+  box and leaves the target alone. The mode ends when the card is answered, withdrawn or
+  replaced, when the read-back is confirmed or cancelled, when any later item in that
+  conversation is read aloud, or when the user taps "Type a message instead".
   Without a read card, the mic always fills its message box.
 - **Matching** (`WCVoice.matchOption(transcript, options, {letters})`): normalise (lower
   case, strip punctuation, collapse spaces). An option matches if the transcript equals its
@@ -144,10 +150,13 @@ itself. The user taps Confirm, or starts listening again (mic or shortcut) and s
   wherever these load, before `assistant-popup.js`). Both use `WCVoice`; no second
   implementation. On pages other than the thread page only the pop-up has a mic.
 - **One voice controller per page.** `WCVoice` owns a single controller per page: at most
-  one listening session, one speech queue and one card target, shared by both composers.
+  one listening session and one speech queue, shared by both composers, and one card
+  target per conversation (S4).
   Starting to listen anywhere stops any other listening session first. A mic button
   targets its own composer. The shortcut targets the composer that contains focus; if focus
-  is in neither, the pop-up when it is open, otherwise the thread page composer.
+  is in neither, the pop-up when it is open, otherwise the thread page composer. Where
+  neither exists (a page other than the thread page with the pop-up closed) the shortcut
+  does nothing.
 - Layout follows the agreed mockups (below): mic button beside the message box, at least
   48 px square, within thumb reach on phone; "Spoken replies" switch beside it.
 
@@ -173,8 +182,8 @@ itself. The user taps Confirm, or starts listening again (mic or shortcut) and s
 - Starting to listen stops any speech in progress (S8).
 
 ### S7 Mic safety and page lifecycle
-- The microphone (recognition and the meter stream) is open only while listening, always
-  with the visible "Mic on" sign; both are released when listening ends for any reason.
+- Recognition, the only microphone capture (S1), runs only while listening, always with the
+  visible "Mic on" sign, and is stopped when listening ends for any reason.
 - `visibilitychange` to hidden (tab switch, phone lock): stop listening, keep the final
   and partial text so far in the box (not sent, even with review off), close any read-back
   panel without pressing, and cancel speech.
@@ -279,7 +288,11 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
   typed in the own-words box; Send to the lead instead moves it to the message box; Read
   aloud on a card already open at page load enters card-answer mode; a refused first
   `speak` shows "Tap to turn on spoken replies" and tapping it plays the item; no
-  `getUserMedia` call is made.
+  `getUserMedia` call is made; with a thread card as target, the pop-up mic fills the
+  pop-up box and leaves the thread card's own-words box untouched (and the reverse); a
+  spoken reply after a read card ends that card's target; a Read aloud read-back is spoken
+  with the switch off; the shortcut on a non-thread page with the pop-up closed does
+  nothing.
 - Existing specs stay green: `npm --prefix viewer run test:browser -- test/app-send-now.spec.js test/app-threads.spec.js test/app-private-secret-card.spec.js test/app-chat-stability.spec.js`.
 
 ## Accepted Risks
@@ -324,7 +337,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 **Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.1-terra; cross-family: yes.
 
-**Input:** `c5ac37a00`. **State:** reserved.
+**Input:** `c5ac37a00`. **Outcome:** unclean (6 counted findings, all resolved by Spec fixes).
 
 **Changed since Round 1** (diff `81d18d4c1..c5ac37a00`, Spec only):
 - S1: level meter now driven by recognizer events; no `getUserMedia`.
@@ -337,6 +350,12 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| both | major | One page-wide card target collides with "a mic targets its own composer": speech can land in the other conversation's card | upheld (assistant-popup.js:987-996 renders its own cards) | S4/S5: one target per conversation, matched only from that conversation's composer; test added |
+| mechanics | minor | Shortcut on a non-thread page with the pop-up closed has no target | upheld | S5: does nothing |
+| both | minor | S7 still names a meter stream after S1 dropped it | upheld | S7 reworded |
+| intent | minor | Rewrite dropped "ends when a later item is read aloud" (D16) | upheld | S4 end condition restored |
+| intent | minor | Read-back silent when the card was read via Read aloud with the switch off | upheld | S3 speaks it in that case |
+| intent | minor | "Where voice is supported" ambiguous for Read aloud in Firefox | upheld | S4: Read aloud needs speech; target needs recognition |
 
 ## Implementation Tasks
 
