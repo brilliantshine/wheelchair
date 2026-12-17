@@ -320,6 +320,24 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 | intent | minor | No check on the three real browsers | check-once-built | C1–C3 |
 | intent | minor | Guide pages for the pop-up and cards missing from S10 | upheld | S10 adds both |
 
+### Round 2 — 2026-12-17
+
+**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+
+**Input:** `c5ac37a00`. **State:** reserved.
+
+**Changed since Round 1** (diff `81d18d4c1..c5ac37a00`, Spec only):
+- S1: level meter now driven by recognizer events; no `getUserMedia`.
+- S3: yes phrases listed in normalised form.
+- S4: new Read aloud control; card-answer mode rewritten (one target, starts on any read-aloud, "Type a message instead"); letters only where shown; unmatched text appended, never replacing; Send to the lead instead.
+- S5: one voice controller per page; shortcut target rule; pop-up mic on other pages.
+- S8: switch only on the thread page; Unlocking speech with "Tap to turn on spoken replies"; replies spoken from both conversations; refusal vs error.
+- S10: two more guide pages.
+- Validation: added coverage lines. New Check Once Built C1–C3. Decisions 17–20.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
