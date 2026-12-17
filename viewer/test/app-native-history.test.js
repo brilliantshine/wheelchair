@@ -168,7 +168,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   }
 });
 
-test('a Kimi researcher can request a one-time decision while its native lead is idle', { timeout: 35000 }, async t => {
+test('a Kimi researcher reads its handoff without a decision while its native lead is idle', { timeout: 35000 }, async t => {
   const connector = require('../../connectors').machine('kimi');
   t.mock.method(connector, 'loginStatus', () => ({ logged_in: true, authenticated: true }));
   const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
@@ -227,16 +227,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const helper = value.session;
   assert.equal(helper.cli, 'kimi');
   const review = body => api(ctx, route + '/native-review', body ? { method: 'POST', body } : {});
-  const prompt = await until(async () => (await review()).body.review);
-  assert.equal(prompt.helper, helper.name);
-  assert.equal(prompt.kind, 'tool');
-  assert.equal(prompt.command, 'Wheelchair tool wheelchair_read_context()');
-  const deny = { helper: helper.name, key: prompt.key, decision: 'deny' };
-  assert.equal((await review({ ...deny, helper: lead.name })).status, 409);
-  assert.equal((await review({ ...deny, key: 'old' })).status, 409);
-  assert.equal((await review(deny)).status, 202);
-  assert.equal(await until(() => fs.readFile(path.join(ctx.root, 'decision'), 'utf8').catch(() => '')), 'cancelled');
-  assert.equal((await review(deny)).status, 409);
+  assert.equal(await until(() => fs.readFile(path.join(ctx.root, 'decision'), 'utf8').catch(() => '')), 'selected');
+  assert.ok(!(await review()).body.review);
+  const owner = instance.nativeOwners.owners.get(helper.name);
+  const journal = require('../../machine/lib/native/journal').recover(owner.directory, owner.launch);
+  assert.ok(!journal.events.some(row => row.type === 'permission'));
 });
 
 for (const cli of ['kimi', 'agy']) test(cli + ' queues identical follow-ups visibly until the current ACP request settles',

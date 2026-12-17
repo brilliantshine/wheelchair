@@ -496,4 +496,23 @@ function toolTimeout(name) {
   return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
-module.exports = { available, create, streamProfile, toolTimeout };
+// This is a subset of the tools already granted by the launch profile.
+// In Auto, unknown additions stay interactive. The tool host still checks arguments,
+// role, checkout and turn, including the proof on a handoff acknowledgment.
+const routine = new Set([
+  'wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_session_list',
+  'wheelchair_session_history', 'wheelchair_leads', 'wheelchair_snapshot',
+  'wheelchair_read_document', 'wheelchair_planning_read', 'wheelchair_worker_report',
+  'wheelchair_verification_report', 'wheelchair_disposition',
+]);
+for (const role of ['assistant', 'project-lead']) {
+  for (const entry of special.entries(role)) {
+    const name = 'wheelchair_' + entry.name;
+    if (special.request(role, name, {})?.read) routine.add(name);
+  }
+}
+function automaticTool(name, mode) {
+  return !!name && (mode === 'bypass' || routine.has(name));
+}
+
+module.exports = { available, create, streamProfile, toolTimeout, automaticTool };

@@ -89,9 +89,9 @@ test('Claude requires matching UUIDs and handles two echoes before one result', 
 });
 
 for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
-  test(cli + ' ACP binds one permission to a read-only Wheelchair call and one active session', () => {
-    const adapter = connectors.machine(cli).native({ cli, versionString, sandbox: 'read-only', cwd: '/fixture',
-      agentTools: 'read', toolFile: '/private/tools.json' });
+  for (const permissionMode of ['auto', 'bypass']) test(cli + ' ACP scopes one-time approvals in ' + permissionMode, () => {
+    const adapter = connectors.machine(cli).native({ cli, versionString, permissionMode, sandbox: 'read-only', cwd: '/fixture',
+      agentTools: 'messaging', toolFile: '/private/tools.json' });
     const packets = [], events = [];
     const send = packet => packets.push(packet);
     const receive = frame => adapter.receive(frame, send, event => events.push(event));
@@ -112,14 +112,33 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
     const changed = { ...args, Arguments: { text: 'changed' } };
     ask(55, 'sid', { ...tool, args: changed, rawInput: changed });
     assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    receive({ id: 56, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool,
+      options: [{ kind: 'allow_always', optionId: 'always' }] } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
     ask(6, 'sid', tool);
+    assert.deepEqual(packets.at(-1).result.outcome, { outcome: 'selected', optionId: 'once' });
+    ask(7, 'sid', tool);
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    assert.equal(events.some(event => event.type === 'permission'), false);
+    const write = { ...args, ToolName: 'wheelchair_message' };
+    const message = { toolCallId: 'write', ...(cli === 'kimi' ? { title: 'mcp__wheelchair__wheelchair_message' } :
+      { name: 'call_mcp_tool', args: write, rawInput: write }) };
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...message, sessionUpdate: 'tool_call' } } });
+    ask(8, 'sid', message);
+    if (permissionMode === 'bypass') {
+      assert.deepEqual(packets.at(-1).result.outcome, { outcome: 'selected', optionId: 'once' });
+      assert.equal(events.some(event => event.type === 'permission'), false);
+      ask(9, 'sid', message);
+      assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+      return;
+    }
     const { turn, permission } = events.at(-1);
-    assert.equal(adapter.review(permission).command, 'Wheelchair tool wheelchair_session_history()');
+    assert.equal(adapter.review(permission).command, 'Wheelchair tool wheelchair_message()');
     const input = { op: 'answer', id: 'reply', permission, turn, decision: 'allow' };
     assert.throws(() => adapter.encode({ ...input, turn: 'wrong' }));
-    assert.deepEqual(adapter.encode(input), { jsonrpc: '2.0', id: 6, result: { outcome: { outcome: 'selected', optionId: 'once' } } });
+    assert.deepEqual(adapter.encode(input), { jsonrpc: '2.0', id: 8, result: { outcome: { outcome: 'selected', optionId: 'once' } } });
     assert.throws(() => adapter.encode(input));
-    receive({ method: 'session/update', params: { sessionId: 'sid', update: { toolCallId: 'call', sessionUpdate: 'tool_call_update' } } });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { toolCallId: 'write', sessionUpdate: 'tool_call_update' } } });
     assert.equal(events.at(-1).submit, 'reply');
   });
 }
@@ -571,4 +590,49 @@ test('installed runtime policy fails closed and preserves local authorization bo
     assert.throws(() => configured({ ...policy, ...change }, base));
   assert.throws(() => configured(policy, { nativePilotProject: '/elsewhere' }), /either/);
   assert.throws(() => configured(null, base));
+});
+
+test('automatic Wheelchair calls cover scoped reads and internal receipts only', () => {
+  const { automaticTool } = require('../lib/native/tools');
+  for (const name of ['read_context', 'ack_context', 'leads', 'session_list', 'session_history', 'snapshot',
+    'read_document', 'worker_report', 'planning_read', 'verification_report', 'disposition',
+    'assistant_projects', 'assistant_threads', 'assistant_thread', 'project_lead_board', 'project_lead_follow_history'])
+    assert.equal(automaticTool('wheelchair_' + name), true, name);
+  for (const name of ['session_start', 'session_stop', 'assistant_press', 'assistant_archive', 'assistant_message',
+    'project_lead_delegate', 'project_lead_refresh', 'message', 'reach', 'check', 'edit', 'document', 'new_tool'])
+    assert.equal(automaticTool('wheelchair_' + name), false, name);
+});
+
+test('a detached ACP runner can finish a routine request after the machine upgrades', async () => {
+  const { pump } = require('../lib/native/lead');
+  const handle = { launch: { name: 'lead', instance: 'original', generation: 1 }, cli: 'agy', reviewPending: true };
+  const review = { kind: 'tool', permission: 'one', command: 'Wheelchair tool wheelchair_session_list()' };
+  const answers = [];
+  const service = { sessions: { lead: { status: 'ready' } }, nativeOwners: {
+    matches: () => true, relay: async () => {}, command: async (_, input) => {
+      if (input.op === 'review') return { review, work: 'blocked', turn: 'current' };
+      answers.push(input);
+      return { outcome: 'accepted' };
+    },
+  } };
+  await pump(service, handle);
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].permission, 'one');
+  assert.equal(answers[0].turn, 'current');
+  assert.equal(answers[0].decision, 'allow');
+  review.kind = 'command';
+  await pump(service, handle);
+  review.kind = 'tool';
+  review.command = 'Wheelchair tool wheelchair_message()';
+  await pump(service, handle);
+  assert.equal(answers.length, 1);
+  service.sessions.lead.permission_mode = 'bypass';
+  await pump(service, handle);
+  assert.equal(answers.length, 2);
+  review.command = 'shell wheelchair_message()';
+  await pump(service, handle);
+  review.command = 'Wheelchair tool wheelchair_leads()';
+  service.nativeOwners.matches = () => false;
+  await pump(service, handle);
+  assert.equal(answers.length, 2);
 });

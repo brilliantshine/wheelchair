@@ -88,8 +88,8 @@ async function assignmentTest(ctx, request, provider, checkpoint) {
       assert.equal(review.helper, name);
       assert.equal(review.kind, 'tool');
       assert.equal(review.cwd, candidate.worktree);
-      const expected = author ? ['wheelchair_snapshot', 'wheelchair_read_document', 'wheelchair_document', resultTool]
-        : reader ? ['wheelchair_snapshot'] : ['wheelchair_snapshot', 'wheelchair_planning_result'];
+      const expected = author ? ['wheelchair_document', resultTool]
+        : reader ? [] : ['wheelchair_planning_result'];
       assert.ok(seen.size < expected.length, review.command);
       assert.equal(review.command, 'Wheelchair tool ' + expected[seen.size] + '()');
       const response = await request(route + '/native-review', { helper: name, key: review.key, decision: 'allow' });
@@ -262,7 +262,7 @@ async function specialTest(ctx, request, provider, checkpoint) {
   }
   await send('Call ' + prefix + 'threads once. Find the only ordinary thread. Then call ' + prefix +
     'message once with thread equal to its exact id and text equal to ' + marker + '. No other tools. End your turn.');
-  await settle([prefix + 'threads', prefix + 'message']);
+  await settle([prefix + 'message']);
   const evidence = () => fs.readFile(checkpoint, 'utf8');
   const expected = '[wc:' + special + '] ' + marker;
   await until(async () => (await evidence()).includes(expected), 15000);
@@ -415,6 +415,8 @@ async function smoke() {
       assert.equal(peer.sessions?.[0]?.transport, 'native', peer.error);
       assert.equal(peer.sessions[0].cli, 'codex');
     }
+    const bypass = messaging && process.env.WHEELCHAIR_SMOKE_BYPASS === '1';
+    if (bypass) assert.equal((await request('/settings/preferences', { permission_mode: 'bypass' }, 'PUT')).status, 200);
     if (cli === 'pi') assert.equal((await request('/settings/models',
       { provider, slot: author ? 'standard' : 'heavy', model: 'qwen/qwen3.5-9b', effort: 'low' }, 'PUT')).status, 200);
     if (cli === 'agy' && process.env.WHEELCHAIR_SMOKE_DEFAULT_MODEL !== '1') assert.equal((await request('/settings/models',
@@ -455,18 +457,8 @@ async function smoke() {
       assert.ok(!events.some(e => ['fault', 'stopped'].includes(e.type)), 'Runner exited during delivery');
       return events.filter(e => e.type === 'settled');
     };
-    const reviewed = new Set();
     await until(async () => {
-      const review = (await api(ctx, route + '/native-review')).body.review;
-      if (review && !reviewed.has(review.key)) {
-        assert.equal(review.kind, 'tool');
-        assert.match(review.command, /^Wheelchair tool wheelchair_(read|ack)_context\(\)$/);
-        assert.equal(review.cwd, owner.cwd || lead.worktree);
-        assert.ok(reviewed.size < 6);
-        const answer = await request(route + '/native-review', { key: review.key, decision: 'allow' });
-        assert.ok(answer.status >= 200 && answer.status < 300);
-        reviewed.add(review.key);
-      }
+      assert.ok(!(await api(ctx, route + '/native-review')).body.review, 'unexpected handoff approval');
       return ended().length && (await chat()).thread.sessions[0].turn_ended;
     });
     if (steering) {
@@ -580,16 +572,7 @@ async function smoke() {
       assert.equal(sent.status, 202);
       const read = async () => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.body.id + '.json'), 'utf8'));
       await until(async () => {
-        const review = (await api(ctx, route + '/native-review')).body.review;
-        if (review && !reviewed.has(review.key)) {
-          assert.equal(review.kind, 'tool');
-          assert.equal(review.command, 'Wheelchair tool wheelchair_disposition()');
-          assert.equal(review.cwd, owner.cwd || lead.worktree);
-          assert.ok(reviewed.size < 7);
-          const answer = await request(route + '/native-review', { key: review.key, decision: 'allow' });
-          assert.ok(answer.status >= 200 && answer.status < 300);
-          reviewed.add(review.key);
-        }
+        assert.ok(!(await api(ctx, route + '/native-review')).body.review, 'unexpected disposition approval');
         assert.ok(ended().length <= 2, 'unexpected recovery turn');
         const record = (await read()).follow_through?.at(-1);
         return ended().length === 2 && record?.state === 'settled' && record.outcome === 'answered';
@@ -669,10 +652,8 @@ async function smoke() {
           : 'Call ' + tool + ' exactly once with ' + JSON.stringify(args) + '. Then reply SENT. No other tools.' });
       assert.equal(sent.status, 202);
       const approvals = new Set();
-      const expected = documents ? ['wheelchair_read_document', tool] : crossProject ? ['wheelchair_leads', 'wheelchair_reach', tool] : [tool];
+      const expected = bypass ? [] : crossProject ? ['wheelchair_reach', tool] : [tool];
       let allowed = false;
-      if (crossProject) expected.splice(2, 0, 'wheelchair_disposition');
-      if (threadPlan) expected.push('wheelchair_disposition');
       await until(async () => {
         const review = (await api(ctx, route + '/native-review')).body.review;
         if (review && !approvals.has(review.key)) {

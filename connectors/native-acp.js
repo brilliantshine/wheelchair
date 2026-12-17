@@ -60,13 +60,20 @@ module.exports = function acp(config, cli, versionString) {
         if (id != null) {
           const tool = params?.toolCall;
           const name = scopedTool(tool);
-          const option = Array.isArray(params?.options) && params.options.find(o => o.kind === 'allow_once');
+          const options = Array.isArray(params?.options) ? params.options : [];
+          const option = options.find(o => o?.kind === 'allow_once');
           if (method === 'session/request_permission' && run.server && run.turn && params.sessionId === sid
-              && name && option?.optionId && calls.get(tool.toolCallId)?.name === name
+              && name && typeof option?.optionId === 'string' && option.optionId
+              && options.filter(o => o?.optionId === option.optionId).length === 1
+              && calls.get(tool.toolCallId)?.name === name
               && calls.get(tool.toolCallId).input === fingerprint(tool) && !calls.get(tool.toolCallId).asked && approvals.size < 8) {
             const permission = require('node:crypto').randomUUID();
             const entry = calls.get(tool.toolCallId);
             Object.assign(entry, { id, optionId: option.optionId, asked: true });
+            if (require('../machine/lib/native/tools').automaticTool(name, config.permissionMode)) {
+              send({ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: option.optionId } } });
+              return;
+            }
             approvals.set(permission, entry);
             emit({ type: 'permission', turn: run.turn, permission });
             return;

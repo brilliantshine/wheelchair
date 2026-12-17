@@ -164,10 +164,10 @@ async function exercise(cli) {
           await owners.relay(config, row => events.push(row));
           const review = await owners.command(config, { op: 'review' });
           if (review.review) {
-            if (handoff) assert.match(review.review.command, /^Wheelchair tool wheelchair_(read|ack)_context\(\)$/);
+            if (handoff) assert.fail('unexpected handoff permission request');
             else if (role) assert.equal(review.review.command, 'Wheelchair tool ' + roleTool + '()');
             else if (message) assert.equal(review.review.command, 'Wheelchair tool wheelchair_message()');
-            else assert.equal(review.review.command, 'Wheelchair tool wheelchair_session_history()');
+            else assert.fail('unexpected history permission request');
             assert.equal(review.review.cwd, cwd);
             await owners.command(config, { op: 'answer', permission: review.review.permission, turn: review.turn,
               decision: 'allow', id: 'approval-' + review.review.permission });

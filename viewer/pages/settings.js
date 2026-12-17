@@ -1432,7 +1432,8 @@
       : 'Never asks: it can write only inside its worktree.';
     return group('models', 'perm', 'Permission mode', rows(
       h('div', { class: 'row-line' },
-        h('div', { class: 'what' }, h('span', { text: `${permissionModeName} sessions` })),
+        h('div', { class: 'what' }, h('span', { text: `${permissionModeName} sessions` }),
+          h('span', { class: 'hint', text: 'This also applies to native Antigravity sessions. Bypass lets agents use all Wheelchair tools granted to their role without asking.' })),
         claudeMode),
       h('div', { class: 'row-line' },
         h('div', { class: 'what' }, h('span', { text: `${codexModeName} sessions` }), h('span', { class: 'hint', text: codexHint })),

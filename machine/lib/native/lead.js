@@ -127,6 +127,23 @@ async function consultation(owners, handle, input) {
   return { ok: true, request_id: input.request_id };
 }
 
+// A detached runner can outlive this upgrade. Its adapter already bound
+// the one-time permission to a scoped tool, call ID and exact active turn.
+// Match only the adapter's complete canonical tool label, never shell text.
+async function resolveRoutineReview(service, handle) {
+  const owners = service.nativeOwners;
+  const session = service.sessions[handle.launch.name];
+  if (!handle.reviewPending || handle.stopped || !owners.matches(handle, session)
+      || session.status !== 'ready' || !['agy', 'kimi'].includes(handle.cli)) return;
+  const state = await owners.command(handle.launch, { op: 'review' });
+  const request = state.review;
+  if (state.work !== 'blocked' || request?.kind !== 'tool' || typeof request.command !== 'string') return;
+  const name = /^Wheelchair tool (wheelchair_[a-z_]+)\(\)$/.exec(request.command)?.[1];
+  if (!require('./tools').automaticTool(name, session.permission_mode) || service.sessions[handle.launch.name] !== session
+      || session.status !== 'ready' || handle.stopped) return;
+  await answer(owners, handle, { ...scope(handle), permission: request.permission, turn: state.turn, decision: 'allow' });
+}
+
 async function pump(service, handle) {
   const owners = service.nativeOwners;
   if (handle.buildBinding) {
@@ -155,6 +172,11 @@ async function pump(service, handle) {
     spooled = true;
   });
   if (spooled) await service.drainSpool('events');
+  const cursor = handle.confirmedCursor;
+  if (handle.reviewPending && (cursor === undefined || cursor !== handle.reviewedCursor)) {
+    await resolveRoutineReview(service, handle);
+    handle.reviewedCursor = cursor;
+  }
 }
 
 async function answer(owners, handle, input) {
@@ -196,7 +218,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     restartProject: agentTools === 'lead' ? input.project_dir : undefined,
     restartWorkspace: agentTools === 'lead' && session.multi_repo ? require('./selection').workspace(session) : undefined,
     roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
-    idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
+    permissionMode: session.permission_mode, idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
     sandbox: ['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only',
     reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'), agentTools,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };

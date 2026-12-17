@@ -197,8 +197,8 @@ test('the worker report matches the assignment', () => {
     assert.equal(launched.status, 200);
     const approvals = new Set();
     const decisions = new Map();
-    let step = 0, repeatedReads = 0;
-    const steps = ['build_progress', 'worker_start', 'worker_report', 'worker_merge', ...(multi ? ['worker_merge'] : []), 'verification_open', 'verifier_start'];
+    let step = 0;
+    const steps = ['build_progress', 'worker_start', 'worker_merge', ...(multi ? ['worker_merge'] : []), 'verification_open', 'verifier_start'];
     const accepted = kind => until(kind + ' report', async () => {
       assert.ok(operations <= operationLimit, 'Unexpected repeated tool calls');
       const state = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json'), 'utf8'));
@@ -230,14 +230,8 @@ test('the worker report matches the assignment', () => {
             assert.equal(review.helper, launched.body.session.name);
             assert.equal(review.kind, 'tool');
             assert.equal(review.cwd, lead.worktree);
-            // A coordinator may re-read its own accepted report. No
-            // repeated mutations or arbitrary file reads are approved.
-            if (step === 3 && review.command === 'Wheelchair tool wheelchair_worker_report()') {
-              assert.ok(++repeatedReads <= 2, 'Too many report read attempts');
-            } else {
-              assert.ok(step < steps.length);
-              assert.equal(review.command, 'Wheelchair tool wheelchair_' + steps[step++] + '()');
-            }
+            assert.ok(step < steps.length);
+            assert.equal(review.command, 'Wheelchair tool wheelchair_' + steps[step++] + '()');
           }
           const response = await api(ctx, route + '/native-review', { method: 'POST',
             body: { helper: review.helper, key: review.key, decision: 'allow' } });
