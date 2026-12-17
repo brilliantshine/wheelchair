@@ -48,7 +48,7 @@ Every item was built in this run. Nothing was pre-existing.
 | S7 status wording | this run | `project-follow-delivery.js:431,440,449` | delivery 10; screen |
 | S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
 | S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-513`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
-| S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:44-56` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
+| S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:45-57` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
 | S9 documents | this run | `protocol/app/project-lead.md:199`; `protocol/app/cards.md:263`; `docs/guide/assistant-and-project-lead.md:91`; `viewer/app/API.md:48-50`; `machine/API.md`; `test-support/test-map.json:3` | `pick-tests.test.js`; guide references remapped by script |
 | S10 tests | this run | the files named above | below |
@@ -176,7 +176,7 @@ $ npm --prefix viewer test -- test/app-project-schedule-e2e.test.js     (three t
 
 Verification attempt 2 (gemini-4-neon, on aba1b6855) passed with no gaps. The full run on that commit then failed: on a phone, the Scheduled button squeezed the project lead page's title to nothing and sat mostly off the screen. Details and measurements are in `REMEDIATION-2.md`.
 
-The fix is CSS only (`viewer/pages/project-schedule.css:44-56`). Below 900px, Followed threads and Scheduled take a second header row on that page, and both lists hang from the header. From 900px up nothing changes.
+The fix is CSS only (`viewer/pages/project-schedule.css:45-57`). Below 900px, Followed threads and Scheduled take a second header row on that page, and both lists hang from the header. From 900px up nothing changes.
 
 The hub refused a worker for this, because the Codex setting is "unrestricted" and a build worker here needs "sandboxed". The sub-lead made the fix.
 
