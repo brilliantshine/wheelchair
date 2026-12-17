@@ -386,6 +386,9 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Voice module and thread page: `WCVoice` (engines, one controller, speech queue, spoken form, settings helpers), thread composer mic, Spoken replies switch, notes, new reply/card speech (S1–S8) | `viewer/pages/voice.js` (new), `viewer/pages/thread.js`, `thread.html`, `thread.css`, `viewer/test/voice.test.js` (new), `viewer/test/app-voice.spec.js` (new), `viewer/test/firefox-specs.js` | standard | — | `npm --prefix viewer test -- test/voice.test.js`; `npm --prefix viewer run test:browser -- test/app-voice.spec.js test/app-send-now.spec.js test/app-threads.spec.js test/app-private-secret-card.spec.js test/app-chat-stability.spec.js` | pending |
+| T2 | Pop-up composer mic and voice Settings rows (S5, S8 pop-up, S9) | `viewer/pages/assistant-popup.js`, `assistant-popup.css`, `viewer/pages/nav.js`, `viewer/pages/settings.js`, `settings.html`, `settings.css`, `viewer/test/app-voice.spec.js` | standard | — | as T1 plus `test/app-assistant-popup.spec.js test/app-settings.spec.js` | pending |
+| T3 | Guide pages and viewer router for voice (S10) | `docs/guide/threads.md`, `settings.md`, `assistant-and-project-lead.md`, `cards.md`, `README.md`, `viewer/AGENTS.md` | standard | — | links resolve; every `Source:` line points at real lines | pending |
 
 ## Log
 - 2026-12-17: First mockups published as gallery version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (9 screens, from designer result 79815258). Agreement question waits behind the open design question.
@@ -394,3 +397,4 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 - 2026-12-17: Split offer posted as question `5c3f9636-520c-4af3-bcbc-3f9cc0573c14` (round 3).
 - 2026-12-17: Split decided (question `5c3f9636`, "Split it off"). Outstanding stub handoff: post `stub` with review_approval `5c3f9636-520c-4af3-bcbc-3f9cc0573c14`, title "Answer question cards by voice", depends_on_parent true, summary exactly as saved on the question's review_stub. Not done yet.
 - 2026-12-17: Stub handoff complete: stub card `0e93c3f7-9bc3-40a0-8d72-7389da96b75a` ("Answer question cards by voice").
+- 2026-12-17 — Decomposed into T1 (voice module and thread page), T2 (pop-up mic and Settings rows, after T1: shares `app-voice.spec.js` and needs `WCVoice`), T3 (guide and router, after T2 so `Source:` lines point at built code). Check Once Built C1–C3 need real phones: sub-lead-owned, recorded in COMPLETION.md as checks for the user.
