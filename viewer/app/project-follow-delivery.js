@@ -184,8 +184,7 @@ function formatScheduleText(run, thread) {
     `Instruction from Collin: ${run.instruction}`];
   for (const item of run.threads || []) {
     const active = getDelegationModule().activeDelegationFor(thread, item.thread_id);
-    const current = thread._project_schedules?.[run.schedule_id]?.threads?.find(t => t.thread_id === item.thread_id);
-    if (current?.stopped_at) { lines.push(`Thread ${item.thread_id}: stopped; needs Collin's agreement again.`); continue; }
+    if (projectSchedule.stoppedAt(thread, item.thread_id)) { lines.push(`Thread ${item.thread_id}: stopped; needs Collin's agreement again.`); continue; }
     const terms = active || item;
     lines.push(`Thread ${item.thread_id}: finish ${terms.target_finish_label || terms.target_finish}; boundary ${terms.boundary_note || 'none'}; existing handoff ${active?.delegation_id || 'none'}.`);
   }
@@ -348,7 +347,7 @@ function followTurnScope(thread, sessionName, submitId = null) {
     const run = thread._project_schedule_runs?.[runId];
     const schedule = run && thread._project_schedules?.[run.schedule_id];
     if (!run || run.submit_id !== submitId || run.session !== sessionName || run.state === 'settled' || run.cancelled_at || !schedule || schedule.status !== 'active') return readOnly;
-    const stoppedTargets = new Set([...(schedule.threads || []), ...(run.threads || [])].filter(t => t.stopped_at).map(t => t.thread_id));
+    const stoppedTargets = new Set((run.threads || []).map(t => t.thread_id).filter(id => projectSchedule.stoppedAt(thread, id)));
     const namedTargets = new Set((run.threads || []).map(t => t.thread_id).filter(id => !stoppedTargets.has(id)));
     const allowedTargets = new Set([...namedTargets].filter(id => getDelegationModule().activeDelegationFor(thread, id)));
     return { fenced: true, mode: 'delegated', run, namedTargets, allowedTargets, stoppedTargets };
