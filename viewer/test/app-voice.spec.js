@@ -90,6 +90,22 @@ test('push to talk shows live words and keeps them with review on', async ({ pag
   expect(made.id).toBeTruthy();
 });
 
+test('an arrow-key push-to-talk shortcut starts and stops listening', async ({ page }) => {
+  await setStorage(page, 'voice-shortcut', 'Ctrl+ArrowUp');
+  await openThread(page, [timed('human', 'Ready', 0)]);
+  const message = page.locator('#msg');
+  await message.focus();
+  await page.keyboard.down('Control');
+  await page.keyboard.down('ArrowUp');
+  await expect(page.locator('.voice-listening')).toBeVisible();
+  expect(await recognitionCount(page)).toBe(1);
+  await emitPartial(page, 'arrow words');
+  await expect(message).toHaveValue('arrow words');
+  await page.keyboard.up('ArrowUp');
+  await page.keyboard.up('Control');
+  await expect(page.locator('.voice-listening')).toBeHidden();
+});
+
 test('review off sends dictated words through the normal messages route', async ({ page }) => {
   const made = await openThread(page, [timed('human', 'Ready', 0)]);
   await setStorage(page, 'voice-review', '0');

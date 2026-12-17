@@ -179,11 +179,11 @@
     if (/^key[a-z]$/i.test(raw)) return 'Key' + raw.slice(-1).toUpperCase();
     if (/^digit[0-9]$/i.test(raw)) return 'Digit' + raw.slice(-1);
     if (/^numpad[a-z0-9]+$/i.test(raw)) {
-      return 'Numpad' + raw.slice(6).toUpperCase();
+      return 'Numpad' + raw.charAt(6).toUpperCase() + raw.slice(7).toLowerCase();
     }
     if (/^f(?:[1-9]|1[0-2])$/i.test(raw)) return raw.toUpperCase();
     if (/^arrow(?:up|down|left|right)$/i.test(raw)) {
-      return 'Arrow' + raw.slice(5).toLowerCase();
+      return 'Arrow' + raw.charAt(5).toUpperCase() + raw.slice(6).toLowerCase();
     }
     if (/^escape$/i.test(raw)) return 'Escape';
     if (/^enter$/i.test(raw)) return 'Enter';
@@ -977,7 +977,7 @@
 
   function shortcutMatches(event, shortcut) {
     const parsed = parseShortcut(shortcut);
-    if (!parsed || event.code !== parsed.key || isModifierCode(event.code)) return false;
+    if (!parsed || normalizeKey(event.code) !== parsed.key || isModifierCode(event.code)) return false;
     return Boolean(event.ctrlKey) === parsed.ctrl && Boolean(event.altKey) === parsed.alt &&
       Boolean(event.metaKey) === parsed.meta && Boolean(event.shiftKey) === parsed.shift;
   }
@@ -1024,7 +1024,7 @@
 
   function releasedShortcutPart(event, shortcut) {
     if (!shortcut) return false;
-    if (event.code === shortcut.key) return true;
+    if (normalizeKey(event.code) === shortcut.key) return true;
     return modifierReleased(event, shortcut);
   }
 
