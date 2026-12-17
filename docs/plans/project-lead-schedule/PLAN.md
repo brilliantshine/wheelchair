@@ -682,3 +682,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Choice: R10, nav.js: a run line puts the zone's name at its end, as in "· Pacific Time". The Spec asks for the name but not where it goes.
 - 2026-12-17 — R10 accepted (self-made, no worker diff): 618 server tests and 302 browser tests pass. On the old code both new tests fail.
 - 2026-12-17 — Tenth full run, on 4b259cac2: passed under the full-run rule. Its five failures are also on main.
+- 2026-12-17 — Verification attempt 11 (on 834060965): FAIL, three gaps. It agreed with the full-run evidence, the mockups and the orders R10 tests. The Stop gap has now survived R9 and R10 in a new order of steps, so it is a plan defect and went to the lead. Nothing is fixed until the answer. REMEDIATION-11.md has the gaps.
