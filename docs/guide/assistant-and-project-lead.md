@@ -176,4 +176,4 @@ Source: `viewer/app/sessions.js:4777-4784`, `viewer/app/project-lead.js:290-301`
 
 If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
 
-Source: `viewer/app/project-lead.js:230-237`, `viewer/app/hub.js:585`, `viewer/app/hub.js:590`, `viewer/pages/thread.js:2599`, `viewer/pages/thread.js:2610`, `viewer/pages/assistant-popup.js:1160`, `viewer/pages/assistant-popup.js:1168`
+Source: `viewer/app/project-lead.js:230-237`, `viewer/app/hub.js:586`, `viewer/app/hub.js:591`, `viewer/pages/thread.js:2599`, `viewer/pages/thread.js:2610`, `viewer/pages/assistant-popup.js:1160`, `viewer/pages/assistant-popup.js:1168`
