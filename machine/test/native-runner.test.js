@@ -96,6 +96,24 @@ const receipt = (handle, id) => until(async () => {
   return row?.outcome === 'accepted' && row;
 });
 
+test('a long temporary directory still permits private runner reconnection', async t => {
+  const previous = process.env.TMPDIR;
+  const deep = path.join(makeTempSync('native-temp-'), 'é'.repeat(55));
+  fs.mkdirSync(deep);
+  let session;
+  try {
+    process.env.TMPDIR = deep;
+    session = fixture(t);
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  }
+  const { root, handle, config } = session;
+  assert.ok(Buffer.byteLength(handle.socket) < 104);
+  assert.equal(fs.statSync(path.dirname(handle.socket)).mode & 0o077, 0);
+  assert.equal((await ready(reconnect(root, config))).conversation, 'thread-1');
+});
+
 test('one runner owns the CLI across reconnect, steering, replay and cancellation', async t => {
   const { root, handle, config } = fixture(t);
   assert.equal((await ready(handle)).conversation, 'thread-1');

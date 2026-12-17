@@ -30,6 +30,11 @@ jobs:
           bash install/test/run.sh
           node --test machine/test/aside-turns.test.js
           node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/supervised-run.test.js test-support/test/run-dir.test.js
+      - name: Check native runner recovery and provider protocols
+        # Keep the isolated tmux fixture sockets within Darwin's path limit.
+        env:
+          TMPDIR: /private/tmp
+        run: node --test machine/test/native-providers.test.js machine/test/native-runner.test.js
       - name: Install fake CLIs
         run: |
           cp test-support/macos/fake-claude "$RUNNER_TEMP/wheelchair-shims/claude"

@@ -73,7 +73,13 @@ function launch(root, config) {
   const workerCheckout = config.role === 'worker' ? fs.realpathSync(config.cwd) : undefined;
   const verifierCheckout = config.role === 'verifier' && config.buildBinding ? fs.realpathSync(config.cwd) : undefined;
   const staging = fs.mkdtempSync(path.join(root, '.launch-'));
-  const socketDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-'));
+  // Darwin has 104 bytes including the terminator. Truncation can leave
+  // a running CLI with an unreachable socket or strip the random suffix.
+  const temp = os.tmpdir();
+  const base = Buffer.byteLength(path.join(temp, 'wc-XXXXXX', 'rpc')) < 104 ? temp : '/tmp';
+  let socketDir;
+  try { socketDir = fs.mkdtempSync(path.join(base, 'wc-')); }
+  catch (error) { fs.rmdirSync(staging); throw error; }
   const handle = { launch, documentBinding: config.documentBinding, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
     restartProject: config.restartProject, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,

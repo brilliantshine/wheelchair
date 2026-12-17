@@ -779,3 +779,9 @@ The first cross-project question was refused because the two threads were unlink
 Run `WHEELCHAIR_SMOKE_ZERO_RESERVE=1 WHEELCHAIR_SMOKE_CROSS_PROJECT=1 WHEELCHAIR_SMOKE_LIVE_PEER=1 node test-support/smoke/native-provider-thread-live.js --live agy --message` and substitute `pi` or `kimi`. Each pair runs in two new checkouts with a live Codex peer and approves only the fixture's exact thread and reason. Earlier probes omitted the waiting disposition. One Kimi attempt requested another disposition and the fixture rejected it. An Antigravity reply reached the CLI but the receiving log missed it. A dropped-response test reproduced this when receipt lookup settled an accepted message. Both settlement routes now write the received entry with the durable sent record.
 
 The final three live exchanges each recorded one question and one matching reply, left no pending peer delivery and archived both threads. The machine run passed 86 tests. The enrollment, planning and helper runs passed 122 viewer tests. After receipt reconciliation changed, 278 viewer checks passed, with overlap between the runs.
+
+### Runner socket length and macOS checks
+
+A temporary path containing 55 accented characters reproduced an unreachable socket with a still-running fixture CLI. The launcher now measures the encoded path, including the random suffix and socket filename. If it would reach Darwin's 104-byte limit it creates a private directory under /tmp. The regression reopens the saved owner and checks the original conversation identity.
+
+On Linux, the two native test files passed 84 cases with one skip under Node 20.20.2 and all 85 with Bubblewrap under Node 22. The macOS job now runs both files with a short physical temporary path for the isolated tmux fixtures. An actual macOS run is still required.
