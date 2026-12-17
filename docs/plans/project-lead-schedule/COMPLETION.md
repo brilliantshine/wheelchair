@@ -322,6 +322,31 @@ Browser: 3,596 passed, 61 skipped. Viewer Node: 3,437 of 3,439 passed. Machine: 
 
 This build changes none of these five test files.
 
+**Ninth full run: passed**, on a5e02109ffb0abb3815023981aba3527316cd11b, after Remediation 9. Three tests failed, and each fails on main f78ec313b at the same line with the same error.
+
+```text
+commit a5e02109ffb0abb3815023981aba3527316cd11b
+suite viewer-browser exit 0 seconds 1472
+suite viewer-node exit 0 seconds 545
+suite machine exit 1 seconds 819
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 86
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+Browser: 3,596 passed, 61 skipped. Viewer Node: all 3,442 passed. Machine: 1,825 of 1,830 passed, 3 failed, 2 skipped.
+
+| Failing test | On main f78ec313b |
+|---|---|
+| `machine/test/name-guard.test.js:143` | Fails every time |
+| `machine/test/service.test.js:5092`, at `:5113`: "session is not ready", expected "succession fence" | Fails in main's own full run and in repeated runs |
+| `machine/test/codex-missed-turn-end.test.js:567`, at `:590`: 503, expected 200 | Fails in main's own full run and in 40 of 144 repeated runs |
+
+This build changes none of these three test files.
+
 ## Known gaps / residual risks
 
 - The nine rows under Accepted Risks in PLAN.md.
