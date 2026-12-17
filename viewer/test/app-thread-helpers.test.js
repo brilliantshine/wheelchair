@@ -180,6 +180,8 @@ test('native activity follows the exact session and turn, with only counters in 
   assert.match(helpers(thread, now, hub).helpers[0].step, /^Running command .*no output yet$/);
   assert.equal(activity.current(hub, thread, s, now + 60000), null);
   assert.equal(activity.current(hub, thread, { ...s, turn_started_at: new Date(now).toISOString() }), null);
+  activity.remember(hub, thread, s, { ...remote, native_activity: undefined }, now);
+  assert.match(helpers(thread, now, hub).helpers[0].step, /^Turn open · /);
   activity.remember(hub, thread, s, { ...remote, session_instance: 'old' }, now);
   assert.equal(activity.current(hub, thread, s), null);
 });

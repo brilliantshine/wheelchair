@@ -270,7 +270,7 @@ function helpers(thread, now = Date.now(), hub) {
     if (!(['working', 'not-started', 'waiting'].includes(node.state) || (node.state === 'idle' && stuck))) continue;
     out.push({
       name: node.name, title: node.display_title, role: node.role, state: node.state,
-      step: accountHeld ? 'Waiting for an account' : node.activity?.current?.label || null,
+      step: accountHeld ? 'Waiting for an account' : node.activity?.current?.label || node.waiting_on?.label || null,
       since: node.turn_started_at || node.created_at || null, stuck,
     });
   }
