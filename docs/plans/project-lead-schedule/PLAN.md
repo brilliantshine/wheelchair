@@ -681,3 +681,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Choice: R10, project-schedule.js: the Stop of a thread taken out of a schedule is kept in a new field, `removed_stops`. The Spec does not name it.
 - 2026-12-17 — Choice: R10, nav.js: a run line puts the zone's name at its end, as in "· Pacific Time". The Spec asks for the name but not where it goes.
 - 2026-12-17 — R10 accepted (self-made, no worker diff): 618 server tests and 302 browser tests pass. On the old code both new tests fail.
+- 2026-12-17 — Tenth full run, on 4b259cac2: passed under the full-run rule. Its five failures are also on main.
