@@ -651,3 +651,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Fourth full run, on 7c3a12126: failed. Three of its four failures are also on main. The fourth, the committed-graphs browser test, timed out because of this branch.
 - 2026-12-17 — Choice: R5, app/hub.js: the startup check is skipped when nothing is scheduled. The slow viewer stop it made more common is already on main and is left alone.
 - 2026-12-17 — R5 accepted (self-made, no worker diff): 172 server tests pass, and slow stops are back to main's rate (58 of 344 each).
+- 2026-12-17 — Fifth full run, on a8ae0d1b4: passed under the full-run rule. Its one failure, the name guard, is also on main.
