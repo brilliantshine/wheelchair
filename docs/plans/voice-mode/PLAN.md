@@ -94,3 +94,4 @@ To be written in full as decisions land. Items so far:
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+- 2026-12-17: First mockups published as gallery version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (9 screens, from designer result 79815258). Agreement question waits behind the open design question.
