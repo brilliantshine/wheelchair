@@ -1,7 +1,7 @@
 ---
 slug: project-lead-schedule
 date: 2026-12-15
-implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes, R2 and R3 by the sub-lead (claude)
+implemented-by: standard (gpt-6.1-terra) for T1-T3 and T5-T9; heavy (gpt-6.2-sol) for T4 attempt 3; small fixes and R2 to R4 by the sub-lead (claude)
 verified-by: []
 ---
 
@@ -47,9 +47,10 @@ Every item was built in this run. Nothing was pre-existing.
 | S7 lines, unread dot, title link | this run | `project-schedule.js:111-134`; `chat.js:526`; `compact.js:47,76`; `viewer/pages/nav.js:20-40`; `viewer/pages/assistant-popup.js:421` | publication 6; `app-assistant-popup.spec.js` 7; screen 8, T4 2 |
 | S7 status wording | this run | `project-follow-delivery.js:431,440,449` | delivery 10; screen |
 | S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
-| S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-513`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
-| S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:252`, `:499-508`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
-| S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:45-57` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
+| S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-522`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
+| S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:264`, `:508-517`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
+| S8 an edit conflict keeps the other change | this run, R4 | `viewer/pages/project-schedule.js:171-182` | screen R4 1-2 |
+| S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:43-55` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
 | S9 documents | this run | `protocol/app/project-lead.md:199`; `protocol/app/cards.md:263`; `docs/guide/assistant-and-project-lead.md:91`; `viewer/app/API.md:48-50`; `machine/API.md`; `test-support/test-map.json:3` | `pick-tests.test.js`; guide references remapped by script |
 | S10 tests | this run | the files named above | below |
@@ -228,7 +229,7 @@ $ npm --prefix viewer test -- test/app-project-schedule-e2e.test.js     (three t
 
 Verification attempt 2 (gemini-4-neon, on aba1b6855) passed with no gaps. The full run on that commit then failed: on a phone, the Scheduled button squeezed the project lead page's title to nothing and sat mostly off the screen. Details and measurements are in `REMEDIATION-2.md`.
 
-The fix is CSS only (`viewer/pages/project-schedule.css:45-57`). Below 900px, Followed threads and Scheduled take a second header row on that page, and both lists hang from the header. From 900px up nothing changes.
+The fix is CSS only (`viewer/pages/project-schedule.css:43-55`). Below 900px, Followed threads and Scheduled take a second header row on that page, and both lists hang from the header. From 900px up nothing changes.
 
 The hub refused a worker for this, because the Codex setting is "unrestricted" and a build worker here needs "sandboxed". The sub-lead made the fix.
 
@@ -260,3 +261,12 @@ $ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js test
 ```
 
 With the fixes removed, R3 1 fails with two rows still listed where one is expected, and R3 2 fails with "Local time×" where "×" is expected.
+
+### Remediation 4
+
+Verification attempt 5 (gpt-6.2-sol, on 1bf91aee0) agreed with the evidence for the third full run and failed the build with three gaps. Two were faults in the Change form, now fixed. The third, the pop-up header against the phone mockups, went to the lead. Details are in `REMEDIATION-4.md`.
+
+- "Save over it" could undo a change made elsewhere to a field Collin had not touched. Those fields now take the newer value when the conflict appears.
+- For a schedule in another zone, the form named the zone twice. It now names it once.
+
+On the old code, R4 1 fails with the time still 09:00 where 10:00 is expected, R4 2 fails with the old wording, and the mixed-zones test finds the zone name twice.
