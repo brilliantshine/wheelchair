@@ -2916,7 +2916,7 @@
   function renderChat() {
     chatRenderSeq += 1;
     const items = data.items.filter((i) => !comparisonOf(i) && sinceImport(i.at));
-    if (thread().project_lead) schedules.noteRunLines(items.filter(window.WCNotices.isScheduled).map((i) => i.id));
+    if (thread().project_lead) schedules.noteRunLines(items.filter(window.WCNotices.isScheduled).map((i) => i.id + (i.settled ? ':settled' : '')));
     // An import that moves the cutoff makes every bubble sent before it moot (Advance needs an
     // empty queue), so this tab's pending bubbles are dropped then, transcript or not; after
     // that, only messages since the import can match one. The same move redraws the chat whole.
