@@ -126,7 +126,7 @@ function runLines(dest, nowMs) {
       if (run.missed > 0) detail += `, ${run.missed} ${run.missed === 1 ? 'repeat' : 'repeats'} missed`;
       if (run.state === 'settled' && run.outcome === 'cancelled') detail += ', cancelled';
       else if (run.state === 'settled' && run.quiet) detail += ', nothing new';
-      lines.push({ ...base, id: `${run.run_id}:sent`, at: run.sent_at, detail });
+      lines.push({ ...base, id: `${run.run_id}:sent`, at: run.sent_at, detail, settled: run.state === 'settled' });
     }
     if (run.outcome === 'interrupted') lines.push({ ...base, id: `${run.run_id}:stopped`, at: run.settled_at, detail: 'stopped before it finished', alert: true });
   }
