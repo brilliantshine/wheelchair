@@ -2,6 +2,20 @@
 
 A thread is a place to describe work and follow it through to a pull request, a proposal to merge changes. Its lead is the agent that runs the thread and talks to you.
 
+### How do I talk to a thread instead of typing?
+
+Tap **Voice** beside the message box and speak. Your words fill the box as you talk; tap **Cancel** to stop. With **Review before sending** on (the default), check the words and send them yourself. Turn it off in Settings to send when you stop. On a computer, hold **Ctrl+Shift+Space** while you speak and release to stop. Press **Esc** to discard. A press shorter than 200 ms does nothing. Leaving the page or switching tabs stops listening and keeps the words in the box.
+
+Voice input needs built-in speech recognition, available in Chrome, Edge, Safari and Android Chrome. Where recognition is missing, the mic says **Voice input isn’t available** and that the browser doesn’t support voice input. Browsers require a secure connection for microphone access from another device; use your Tailscale HTTPS address instead of plain HTTP. Chrome recognition sends audio to Google, and Safari recognition sends it to Apple. Wheelchair keeps no audio and adds no server for voice. Cards are still answered by tapping on screen.
+
+Source: `viewer/pages/voice.js:292-304`, `viewer/pages/voice.js:773-779`, `viewer/pages/voice.js:861-875`, `viewer/pages/voice.js:910-934`, `viewer/pages/voice.js:972-976`, `viewer/pages/voice.js:1011-1016`, `viewer/pages/voice.js:1039-1043`, `docs/plans/voice-mode/PLAN.md:38`, `docs/plans/voice-mode/PLAN.md:100-105`, `docs/plans/voice-mode/PLAN.md:290`
+
+### Can replies be read aloud?
+
+Turn on **Spoken replies** above the message box. It is off by default and saved for this browser. New lead replies are read in short form; code, paths, lists, links and tables are skipped, and Wheelchair says **More on screen.** Use **Stop speaking** to stop. If your browser blocks speech until you tap, **Tap to turn on spoken replies** appears once so you can unlock it.
+
+Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:17-91`, `viewer/pages/voice.js:580-590`, `viewer/pages/voice.js:1132-1140`, `viewer/pages/voice.js:1361-1368`, `viewer/pages/thread.js:3153-3168`, `viewer/pages/assistant-popup.js:953-966`
+
 ### What is a thread?
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.

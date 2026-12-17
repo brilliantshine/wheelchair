@@ -4,6 +4,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Threads
 
+- [How do I talk to a thread instead of typing?](threads.md#how-do-i-talk-to-a-thread-instead-of-typing)
+- [Can replies be read aloud?](threads.md#can-replies-be-read-aloud)
 - [What is a thread?](threads.md#what-is-a-thread)
 - [Where do built screen comparisons appear?](threads.md#where-do-built-screen-comparisons-appear)
 - [How do I read older messages in a long thread?](threads.md#how-do-i-read-older-messages-in-a-long-thread) Includes browser Find scope.
@@ -49,6 +51,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Cards and decisions
 
+- [What happens when spoken replies reach a card?](cards.md#what-happens-when-spoken-replies-reach-a-card)
 - [What kinds of cards will I see?](cards.md#what-kinds-of-cards-will-i-see)
 - [How do I answer a question?](cards.md#how-do-i-answer-a-question)
 - [How do I get back to a decision?](cards.md#how-do-i-get-back-to-a-decision)
@@ -77,6 +80,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Personal assistant and project lead
 
+- [How do I talk to the assistant or project lead in the pop-up?](assistant-and-project-lead.md#how-do-i-talk-to-the-assistant-or-project-lead-in-the-pop-up)
 - [How do I turn them on?](assistant-and-project-lead.md#how-do-i-turn-them-on)
 - [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead) Includes the mobile and desktop launcher.
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
@@ -191,6 +195,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Settings and appearance
 
+- [What do the Voice settings do?](settings.md#what-do-the-voice-settings-do)
 - [How long does a Run a command card wait before expiring?](settings.md#how-long-does-a-run-a-command-card-wait-before-expiring)
 - [Can I choose the default verification level?](settings.md#can-i-choose-the-default-verification-level)
 - [Can I choose who reviews and checks work?](settings.md#can-i-choose-who-reviews-and-checks-work)
