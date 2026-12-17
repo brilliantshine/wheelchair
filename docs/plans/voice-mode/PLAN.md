@@ -17,19 +17,8 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q4: Which cards can be answered by voice?
-- **Context:** Question cards (options and own-words box) map directly. Approval (Start
-  building), needs (Keep going), root and run-a-command cards are higher stakes.
-- **Recommendation:** question cards only; other cards are announced ("a card needs you on
-  screen") but answered by tapping.
-
 ### Q6: Does a spoken message send on release, or wait for review?
 - **Recommendation:** send on release, with a per-browser "Review before sending" setting.
-
-### Q7: Which screens get voice?
-- **Context:** The thread page and the assistant / project-lead pop-up have separate
-  composers sharing the same routes.
-- **Recommendation:** both, since they share routes; or thread page only in this thread.
 
 ### Q8: Agree the mockups
 - **Context:** a designer is drawing the mic button states, listening, speaking, the card
@@ -58,6 +47,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 7 | Text to speech uses the browser's built-in voices (`speechSynthesis`), behind the same kind of interface | Follows from decision 6: no keys or server route, works on all three target browsers | defaulted |
 | 8 | The spoken form of a reply is its opening: the first one or two sentences, skipping code, paths and lists, followed by "more on screen" when anything was cut | User picked "Speak the opening" (card 2953d183): free, instant, on the device | user |
 | 9 | A spoken card answer is confirmed by a read-back ("You picked X. Say yes or tap Confirm."); only a spoken yes or the Confirm tap presses the card; no match presses nothing | IDEA.md "What good looks like" already says the app reads the choice back before it counts | defaulted |
+| 10 | Only question cards can be answered by voice; other cards that need the user are announced ("A card needs you on screen: <title>") and need a tap | User picked "Question cards only" (card 9f64d101): keeps a misheard word from starting a build | user |
+| 11 | The assistant / project-lead pop-up composer gets the same mic as the thread page | It shares the `/messages` and card routes (MAP.md); the designer drew it; the mockup agreement can still drop it | defaulted |
 
 ## Spec
 
@@ -80,6 +71,14 @@ To be written in full as decisions land. Items so far:
   A Confirm and Cancel control show on the card. Only a spoken yes or tapping Confirm
   presses the card, through the same press call a button tap uses. Anything else, silence
   or no clear match presses nothing.
+- **S4 Which cards voice answers.** Only `question` cards can be answered by voice: a spoken
+  answer matching an option becomes that option's press; otherwise, if the card has its
+  own-words box, the transcript goes into that box (shown, not sent) for the user to send.
+  Every other card kind that waits on the user (approval, needs, sudo, command, permit,
+  reach, private_secret, check) is announced as "A card needs you on screen: <title>" when
+  spoken replies are on, and is never pressed by voice.
+- **S5 Where the mic appears.** The thread page composer and the assistant / project-lead
+  pop-up composer, using the same voice code.
 
 ## Accepted Risks
 
