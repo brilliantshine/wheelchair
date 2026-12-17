@@ -1204,7 +1204,6 @@
       : { text: message };
     if (delivery) Object.assign(payload, delivery);
     const out = await window.wcSendMessage(post, T + '/messages', payload, 'thread');
-    if (delivery) $('next-turn').checked = false;
     const receiptText = out && typeof out.original_text === 'string'
       ? out.original_text
       : (out && typeof out.text === 'string' ? out.text : null);
@@ -6327,8 +6326,6 @@
     msgEl.disabled = !draftReady || !canSend || uploading;
     sendBtn.disabled = !draftReady || !canSend || uploading || credBlocked;
     $('attach').disabled = !draftReady || !canSend || uploading;
-    $('next-turn-option').hidden = !leads().some(s => s.live && s.transport === 'native' && s.native_runtime?.capabilities?.includes('steer'));
-    $('next-turn').disabled = msgEl.disabled;
     const limit = leads().find(s => s.live && s.transport === 'native' && s.native_limit)?.native_limit;
     $('native-limit').hidden = !limit || !!limit.context;
     if (limit && !limit.context) $('native-limit-reason').textContent = limit.authentication
@@ -6855,8 +6852,7 @@
     const replace = ev.submitter === $('replace-turn');
     const turnKey = $('native-controls').dataset.turn;
     if (replace && (!turnKey || !msgEl.value.trim())) return;
-    const queue = !$('next-turn-option').hidden && $('next-turn').checked;
-    const delivery = replace ? { intent: 'replace', turn_key: turnKey } : queue ? { intent: 'next' } : undefined;
+    const delivery = replace ? { intent: 'replace', turn_key: turnKey } : undefined;
     if (!draftReady) return;
     showTakeBackNote('');
     if (data && thread().project_lead && plStore) {

@@ -521,15 +521,14 @@ test('a lost save response survives reload and a held chat refresh does not bloc
   } finally { release(); }
 });
 
-test('native steering exposes a one-send Queue choice and keeps a later correction on the active turn', async ({ page }) => {
+test('native steering sends consecutive messages on the active turn without a queue checkbox', async ({ page }) => {
   const { made } = await open(page, '', 0);
   const queue = page.getByRole('checkbox', { name: 'Queue for the next turn' });
-  await expect(queue).toBeHidden();
   await ctx.patch(made.id, t => Object.assign(t.sessions[0], {
     transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] }, turn_ended: true,
   }));
   await page.reload();
-  await expect(queue).toBeVisible();
+  await expect(queue).toHaveCount(0);
   const send = async text => {
     const input = page.locator('#msg');
     await input.fill(text);
@@ -541,13 +540,10 @@ test('native steering exposes a one-send Queue choice and keeps a later correcti
   const machine = ctx.machine.sessions.get(made.sessions[0].name);
   await send('first');
   await expect.poll(() => machine.raw_submits?.length).toBe(1);
-  await queue.check();
-  await send('wait');
-  await expect(queue).not.toBeChecked();
   await send('correction');
   await expect.poll(() => machine.raw_submits?.length).toBe(2);
   expectEnrolledSubmits(made.sessions[0], ['first', 'correction'], ['ordinary', 'send_now']);
-  await expect(page.locator('.human.pending').filter({ hasText: 'wait' })).toHaveCount(1);
+  await expect(page.locator('.human.pending')).toHaveCount(0);
 });
 
 for (const replace of [false, true]) {
