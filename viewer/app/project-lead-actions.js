@@ -354,7 +354,7 @@ async function runAction(hub, input, source) {
       if (dest.sessions.filter(s => s.role === 'lead' && s.live).at(-1)?.name !== input.calling_session) throw appError(403, 'only a project lead may do that');
       checkScope(resolveFollowScope(dest, input.calling_session, input.follow_update_submit_id), input);
     };
-    for (const t of Array.isArray(input.schedule?.threads) ? input.schedule.threads : []) if (typeof t?.thread_id === 'string') await policy.target(t.thread_id);
+    for (const id of [input.schedule?.threads, input.schedule?.resume].flatMap(x => Array.isArray(x) ? x : []).map(x => x?.thread_id ?? x)) if (typeof id === 'string') await policy.target(id);
     if (input.action === 'schedule-create') return schedule.create(hub, source.id, input.schedule, { authorize });
     if (input.action === 'schedule-change') return schedule.change(hub, source.id, input.schedule_id, input.schedule, { authorize });
     return schedule.cancel(hub, source.id, input.schedule_id, { handoffs: input.handoffs, authorize });
