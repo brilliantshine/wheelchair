@@ -4,9 +4,9 @@ These optional helpers answer in their own threads, conversations for working wi
 
 ### How do I talk to the assistant or project lead in the pop-up?
 
-Use the pop-up’s **Voice** mic just like the thread mic: speak, then tap to stop. With **Review before sending** on, check and send the words yourself; with it off, stopping sends them. The pop-up has no Spoken replies switch of its own; it follows the setting for this browser. If both composers are open, the shortcut uses the conversation that contains focus; otherwise it uses the open pop-up. Replies that arrived while the pop-up was closed are not read when you reopen it.
+Use the pop-up’s **Voice** mic just like the thread mic: speak, then tap to stop. With **Review before sending** on, check and send the words yourself; with it off, stopping sends them. The pop-up has no Spoken replies switch of its own; it follows the setting for this browser. When the thread page and the pop-up are both open, the shortcut uses whichever conversation holds the focus; if neither does, it uses the open pop-up. On other pages the shortcut does nothing while the pop-up is closed. Replies that arrived while the pop-up was closed are not read when you reopen it.
 
-Source: `viewer/pages/voice.js:580-590`, `viewer/pages/voice.js:910-934`, `viewer/pages/voice.js:979-999`, `viewer/pages/voice.js:1045-1048`, `viewer/pages/assistant-popup.js:953-966`, `viewer/pages/nav.js:352-359`
+Source: `viewer/pages/voice.js:620-622`, `viewer/pages/voice.js:910-934`, `viewer/pages/voice.js:979-986`, `viewer/pages/assistant-popup.js:117-119`, `viewer/pages/assistant-popup.js:953-970`, `viewer/pages/assistant-popup.js:1451-1465`, `viewer/pages/nav.js:352-359`
 
 ### How do I turn them on?
 
