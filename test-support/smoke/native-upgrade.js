@@ -40,12 +40,19 @@ async function run() {
   });
   await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
   try {
+    const policy = { protocol: 1, projects: [folder], additional_clis: ['claude', 'pi', 'agy', 'kimi'], children: true };
+    const config = path.join(stateDir, 'machine.json');
+    fs.writeFileSync(config, JSON.stringify({ native_runtime: policy }), { mode: 0o600 });
     let instance;
     for (let i = 0; i < 2; i++) {
       const service = new MachineService({ stateDir, host: '127.0.0.1', port: 0, secretFile,
-        hubUrl: 'http://127.0.0.1:' + hub.address().port, nativePilotProject: folder });
+        hubUrl: 'http://127.0.0.1:' + hub.address().port });
       try {
         await service.listen();
+        const { required, discovery } = require('../../machine/lib/native/selection');
+        assert.equal(discovery(service).native_runtime_protocol, 1);
+        assert.equal(required(service, { project_dir: folder }), true);
+        assert.deepEqual(JSON.parse(fs.readFileSync(config)).native_runtime, policy);
         const saved = service.sessions[worker];
         assert.ok(saved.session_instance);
         instance ||= saved.session_instance;

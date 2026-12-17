@@ -343,6 +343,7 @@ module.exports.group = async function group(context, machine) {
   const group = await api(context, '/multi-repo-projects', { method: 'POST',
     body: { machine, name: 'Native planning', primary: 'main', repos } });
   assert.equal(group.status, 201, JSON.stringify(group.body));
-  context.instance.options.nativePilotMembers = repos;
+  if (context.instance.config?.native_runtime) assert.deepEqual(context.instance.options.nativePilotMembers, repos);
+  else context.instance.options.nativePilotMembers = repos;
   return 'multi:' + group.body.project.id;
 };

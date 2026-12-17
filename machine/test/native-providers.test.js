@@ -549,3 +549,26 @@ test('enrolled projects stay separate across native starts, descendants and rest
   assert.deepEqual(discovery(service).native_restart_sessions, []);
   assert.equal(required(service, { ...input, started_by: 'p', role: 'mapper' }), true);
 });
+
+test('installed runtime policy fails closed and preserves local authorization boundaries', () => {
+  const { configured, required } = require('../lib/native/selection');
+  const base = { host: '127.0.0.1', port: 0 };
+  assert.equal(configured(undefined, base), base);
+  const policy = { protocol: 1, projects: ['/work/a', '/work/b/.'], additional_clis: ['pi', 'claude'],
+    children: true, documents: '@thread', special: false, builds: true, worker_writes: true, build_merges: true };
+  const options = configured(policy, base);
+  assert.deepEqual(options.nativePilotProject, ['/work/a', '/work/b']);
+  assert.deepEqual(options.nativePilotProviders, ['pi', 'claude']);
+  assert.equal(options.nativePilotSpecial, false);
+  assert.equal(options.nativePilotBuildMerges, true);
+  assert.equal(options.port, 0);
+  assert.equal(required({ options }, { project_dir: '/work/b' }), true);
+  assert.equal(required({ options }, { project_dir: '/work/c' }), false);
+  assert.equal(required({ options }, { assistant: true }), false);
+  for (const change of [{ protocol: 2 }, { projects: [] }, { projects: 'all' }, { projects: ['relative'] },
+    { projects: ['/a', '/a/.'] }, { special: 'false' }, { children: false }, { worker_writes: false },
+    { additional_clis: ['pi,claude'] }, { additional_clis: ['unknown'] }, { required: false }, { port: 1234 }])
+    assert.throws(() => configured({ ...policy, ...change }, base));
+  assert.throws(() => configured(policy, { nativePilotProject: '/elsewhere' }), /either/);
+  assert.throws(() => configured(null, base));
+});

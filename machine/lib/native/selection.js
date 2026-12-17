@@ -224,6 +224,32 @@ function discovery(service) {
   return { native_runtime_protocol: 1, native_restart_protocol: 1, native_restart_sessions: restartable };
 }
 
+// Installed services have no pilot arguments. Only machine.json can enroll
+// their checkouts. Reuse the launch validators, but require typed JSON here
+// and never combine two independent grants of authority.
+function configured(policy, options) {
+  if (policy === undefined) return options;
+  if (Object.keys(options).some(key => key.startsWith('native')))
+    throw Error('Choose either machine.json native_runtime or native startup options');
+  if (policy?.protocol !== 1 || !Array.isArray(policy.projects))
+    throw Error('Invalid native_runtime protocol or projects');
+  const flags = { children: 'Children', planning: 'Planning', special: 'Special',
+    builds: 'Builds', worker_writes: 'WorkerWrites', build_merges: 'BuildMerges' };
+  const values = { nativeRequired: 'true', nativePilotProject: JSON.stringify(policy.projects) };
+  for (const [key, value] of Object.entries(policy)) {
+    if (key === 'protocol' || key === 'projects') continue;
+    if (Object.hasOwn(flags, key) && typeof value === 'boolean') values['nativePilot' + flags[key]] = String(value);
+    else if (key === 'additional_clis' && Array.isArray(value) && value.every(cli =>
+      typeof cli === 'string' && cli && !cli.includes(','))) {
+      if (value.length) values.nativePilotProviders = value.join(',');
+    } else if (key === 'members' && Array.isArray(value)) values.nativePilotMembers = JSON.stringify(value);
+    else if (key === 'sandbox' && typeof value === 'string') values.nativePilotSandbox = value;
+    else if (key === 'documents' && typeof value === 'string') values.nativePilotDocuments = value;
+    else throw Error('Invalid native_runtime setting ' + key);
+  }
+  return { ...options, ...startup(values) };
+}
+
 // Parse only local startup options. Never coerce strings with Boolean(),
 // which would enable a role or write permission for the value "false".
 function startup(options) {
@@ -284,4 +310,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { enrolled, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };
+module.exports = { configured, enrolled, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };

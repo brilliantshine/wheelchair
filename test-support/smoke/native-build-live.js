@@ -84,10 +84,14 @@ async function smoke() {
   }
   const profile = require('./native-cli-profile');
   const executable = mixed && profile.locate(cli, userHome);
-  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
+  const machineConfig = ({ project, root }) => ({ native_runtime: {
+    protocol: 1, projects: [project], children: true, builds: true, worker_writes: true, build_merges: true,
+    ...(mixed && { additional_clis: [cli], documents: 'example' }),
+    ...(sandbox && { sandbox }),
+    ...(multi && { planning: true, members: [{ alias: 'main', path: project }, { alias: 'other', path: path.join(root, 'other') }] }),
+  } });
+  const ctx = await setupRealMachine({ machineConfig, beforeViewerStart: async ({ instance, root }) => {
     if (mixed) {
-      Object.assign(instance.options, { nativePilotProviders: [cli], nativePilotDocuments: 'example' });
-      if (sandbox) instance.options.nativePilotSandbox = sandbox;
       coordinator.native.roleInput = input => '[wc:role] Synthetic build. ' + prompts[input.role];
       await profile.install({ instance, root, cli, connector: coordinator, executable, home: userHome });
       const launch = instance.startIn.bind(instance);
@@ -100,8 +104,6 @@ async function smoke() {
         return launch(input, ...args);
       };
     }
-    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotChildren: true,
-      nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotBuildMerges: true });
     const env = instance.launchEnv.bind(instance);
     instance.launchEnv = (session, ...args) => session.cli === 'codex'
       ? [...env(session, ...args), ['CODEX_HOME', home]] : env(session, ...args);
@@ -139,7 +141,6 @@ async function smoke() {
       { method: 'PUT', body: { worker_order: allRoles ? [provider] : [provider, 'gpt'], ...(allRoles && { lead_order: [provider] }) } })).status, 200);
     const prefs = await api(ctx, '/settings/preferences', { method: 'PUT', body: { provider_orders: { 'sub-lead': [sandbox && !allRoles ? 'gpt' : provider], verifier: [allRoles || mixedRole === 'verifier' ? provider : 'gpt'] } } });
     assert.equal(prefs.status, 200);
-    if (multi) service.options.nativePilotPlanning = true;
     const project = multi ? await require('../native-planning').group(ctx, 'hub') : ctx.project;
     const made = allRoles ? (await api(ctx, '/threads', { method: 'POST',
       body: { project, cli }, timeoutMs: 65000 })).body

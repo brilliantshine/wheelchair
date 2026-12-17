@@ -243,8 +243,9 @@ for (const cli of ['kimi', 'agy']) test(cli + ' queues identical follow-ups visi
   { timeout: 45000 }, async t => {
     const connector = require('../../connectors').machine(cli);
     t.mock.method(connector, 'loginStatus', () => ({ logged_in: true, authenticated: true }));
-    const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
-      Object.assign(instance.options, { nativePilotProject: project, nativePilotProviders: [cli] });
+    const ctx = await setupRealMachine({
+      machineConfig: ({ project }) => ({ native_runtime: { protocol: 1, projects: [project], additional_clis: [cli] } }),
+      beforeViewerStart: async ({ instance, root }) => {
       await fs.writeFile(path.join(root, 'bin', cli), `#!${process.execPath}
 const fs = require('node:fs'), root = ${JSON.stringify(root)};
 if (process.argv[2] === '--version') { console.log('${cli === 'kimi' ? '2.10.1' : '1.5.32'}'); process.exit(0); }
@@ -323,6 +324,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     const lead = made.sessions?.[0];
     assert.equal(lead?.cli, cli, made.detail);
     assert.equal(lead.transport, 'native', lead.status);
+    assert.equal(lead.native_runtime.required, true);
     assert.equal(lead.native_runtime.capabilities.includes('steer'), false);
     const route = '/threads/' + made.id;
     const current = async () => (await api(ctx, route + '/chat')).body.thread.sessions[0];

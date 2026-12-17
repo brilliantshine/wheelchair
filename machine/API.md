@@ -459,6 +459,27 @@ History-only provider profiles use a private tool capability separate from runne
 When a socket is unreachable, the service caches recovery evidence for up to eight journals and 16,384 records total. It compares device, inode, size and nanosecond modification and change times before reuse. A changing or absent file cannot establish a stopped process.
 
 
+### Installed native enrollment
+
+The machine reads the optional `native_runtime` object in its local `machine.json` at startup. Preserve the existing connection and secret settings. This example enrolls one checkout for Codex and the listed additional CLIs.
+
+```json
+{
+  "native_runtime": {
+    "protocol": 1,
+    "projects": ["/absolute/checkout"],
+    "additional_clis": ["claude", "pi", "kimi", "agy"],
+    "children": true,
+    "documents": "@thread",
+    "planning": true
+  }
+}
+```
+
+Every enrolled project requires native launches. Unsupported roles fail closed. An explicit `special: true` enrolls the assistant and eligible project leads. The optional booleans `builds`, `worker_writes` and `build_merges` enable their corresponding local capabilities below. `members` holds the ordered array of repository aliases and paths for a group. `sandbox` names the Linux Bubblewrap executable. No group, write, merge, sandbox or special role permission is implicit. Invalid settings and simultaneous native command-line options prevent startup.
+
+To stop enrolling new launches, remove the object and restart the service. Existing owners retain their transport and previously required families cannot silently switch to terminal children. The installer preserves an existing machine.json. Do not disable enrollment while depending on fresh native replacements.
+
 ### Local startup for the native pilot
 
 For an isolated machine service, pass `--nativePilotProject /absolute/scratch/checkout` to select new eligible Codex leads. Additional CLI names use a comma-separated list such as `--nativePilotProviders claude,pi`. Each boolean requires an explicit `true` or `false`. Omitting a flag leaves it off. The machine refuses misspelled native options, repeated keys, unknown providers and relative project paths.

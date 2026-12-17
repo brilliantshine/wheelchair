@@ -41,7 +41,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/documents.js` | Pins per-thread plan assignments and checks lead, builder, mapper and designer scope, checkout and revision before writing one document. |
 | `lib/native/integration.js` | Checks accepted worker revisions and build checkout identity before native report reads, merge or cleanup. |
 | `lib/native/build.js` | Recovers role receipts for ordinary and approved launches. Binds approved builds to their runner and verifies live comparison authority. Reads the original verifier turn and its settled report for recovery. |
-| `lib/native/selection.js` | Startup option validation, machine-local eligibility and tool permissions for scratch projects, multi-repository planning groups, child roles and workspace identity on restart. |
+| `lib/native/selection.js` | Installed machine.json enrollment, startup option validation, machine-local eligibility and tool permissions for enrolled projects, multi-repository planning groups, child roles and workspace identity on restart. |
 | `lib/native/lifecycle.js` | Native restart inspection, retirement and idle checks for lead succession. |
 | `lib/native/lead.js` | Scratch lead and child launch, provider role input, authenticated inputs, one-time command decisions, interruptions and delivery of native completions through the machine event spool. |
 | `lib/native/owners.js`, `lib/native/runner.js` | Internal native pilot. Private launch ownership, detached CLI process, socket controls, replay cursor, archive fencing and exit evidence. |

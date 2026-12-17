@@ -1137,6 +1137,7 @@ class MachineService {
     const toolsDir = path.join(this.stateDir, 'project-tools');
     try { for (const name of await fsp.readdir(toolsDir)) if (name.endsWith('.tmp')) await fsp.unlink(path.join(toolsDir, name)).catch(error => this.log(error)); } catch (error) { if (error.code !== 'ENOENT') this.log(error); }
     this.config = await readJson(this.configPath, {});
+    this.options = require('./lib/native/selection').configured(this.config.native_runtime, this.options);
     this.config.host = this.options.host || this.config.host || maybeTailscaleIp();
     // Port 0 (any free port, used by tests) is a real choice, not a fallback to 7374.
     const given = value => value !== undefined && value !== null && value !== '';
