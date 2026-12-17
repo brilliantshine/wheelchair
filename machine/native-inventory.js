@@ -137,9 +137,9 @@ function hubWork(stateDir) {
   return result;
 }
 
-function registry(stateDir) {
+function registry(stateDir, machines = JSON.parse(fs.readFileSync(path.join(stateDir, 'machines.json'), 'utf8'))) {
   const local = JSON.parse(fs.readFileSync(path.join(stateDir, 'machine.json'), 'utf8'));
-  const entries = Object.values(JSON.parse(fs.readFileSync(path.join(stateDir, 'machines.json'), 'utf8')));
+  const entries = Object.values(machines);
   const matches = entries.filter(m => local.host && (m.address || m.host) === local.host
     && (m.port || 7374) === (local.port || 7374));
   // Do not trust cached last_seen or infer a remote machine's compatibility.
@@ -156,7 +156,7 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
     const group = session?.cli && session?.role ? session.cli + '/' + session.role : 'unregistered';
     tally[group] = (tally[group] || 0) + 1;
   }
-  const owners = new NativeOwners({ stateDir, sessions });
+  const owners = new NativeOwners({ stateDir, sessions, log() {} });
   owners.load();
   let pendingRoles = 0, uncertain = 0, unresolvedTools = 0, unknown = owners.invalid.size, running = 0, stopped = 0, missingContext = 0;
   for (const session of Object.values(sessions)) {
@@ -204,12 +204,83 @@ async function inventory(stateDir, live = terminals(), fleet = false, evidence =
       || machines.localMatches !== 1 || machines.unverified !== 0 } : {}) };
 }
 
+// Use a separate process for synchronous transcript, journal and pane
+// reads. The machine's delivery loop must not wait on a fleet inspection.
+async function machineReport(service) {
+  if (service.nativeInspection) return service.nativeInspection;
+  const inspect = require('node:util').promisify(require('node:child_process').execFile);
+  const busy = () => service.startingNames.size > 0;
+  const starting = busy();
+  service.nativeInspection = (async () => {
+    const { stdout } = await inspect(process.execPath, [__filename, '--counts', service.stateDir],
+      { timeout: 15000, maxBuffer: 65536 });
+    const report = JSON.parse(stdout);
+    return { protocol: 1, enrolled: !!service.options.nativePilotProject, starting: starting || busy(), ...report };
+  })();
+  try { return await service.nativeInspection; }
+  finally { delete service.nativeInspection; }
+}
+
+// Only these counts cross the machine boundary. Never forward a remote
+// error body or an arbitrary object into the operator report.
+const groups = {
+  native: ['running', 'unknown', 'pendingRoles', 'uncertain', 'unresolvedTools', 'missingContext'],
+  legacyReceipts: ['pending', 'unknown', 'awaitingCompletion', 'candidateSessions'],
+  custody: ['submissions', 'follows', 'retainedSubmissions', 'retainedFollows'],
+  spool: ['events', 'turnEnds', 'cards', 'stagedClears', 'structuredHooks'],
+};
+function counts(report) {
+  const values = { legacy: report.legacy };
+  for (const [group, fields] of Object.entries(groups))
+    for (const field of fields) values[field] = report[group]?.[field];
+  return values;
+}
+const countKeys = Object.keys(counts({}));
+
+async function fleetInventory(stateDir) {
+  const { MachineClient, requestJson } = require('../viewer/app/machine-client');
+  const client = new MachineClient();
+  const machines = JSON.parse(fs.readFileSync(path.join(stateDir, 'machines.json'), 'utf8'));
+  const entries = Object.entries(machines);
+  const results = await Promise.all(entries.map(async ([key, machine]) => {
+    const name = Array.isArray(machines) ? machine.name : key;
+    const pinned = machine.required_native_protocol === 1;
+    try {
+      const secret = await client.secret(machine);
+      if (!secret) throw Error('missing secret');
+      const { status, body } = await requestJson(client.url(machine, '/v1/native/inventory'), 'GET',
+        { 'x-wheelchair-machine-secret': secret }, undefined, 18000, true);
+      if (status === 404 || (status === 200 && body?.protocol !== 1)) return { name, state: 'incompatible', pinned };
+      if (status !== 200 || typeof body.enrolled !== 'boolean' || typeof body.starting !== 'boolean'
+          || !countKeys.every(k => Number.isSafeInteger(body[k]) && body[k] >= 0)) throw Error('invalid counts');
+      const values = Object.fromEntries(countKeys.map(k => [k, body[k]]));
+      const blocked = !pinned || !body.enrolled || body.starting || countKeys.some(k => k !== 'running' && values[k]);
+      return { name, state: blocked ? 'blocked' : 'ready', pinned, enrolled: body.enrolled, starting: body.starting, counts: values };
+    } catch { return { name, state: 'unverified', pinned }; }
+  }));
+  const hub = hubWork(stateDir);
+  const local = registry(stateDir, machines);
+  const current = JSON.parse(fs.readFileSync(path.join(stateDir, 'machines.json'), 'utf8'));
+  if (!require('node:util').isDeepStrictEqual(current, machines)) throw Error('machine registry changed during inspection');
+  return { machines: results, hub, inventoryBlocked: local.localMatches !== 1
+    || results.some(m => m.state !== 'ready') || Object.entries(hub).some(([k, n]) => k !== 'archivedDeferred' && n > 0) };
+}
+
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const state = args.find(arg => arg !== '--registry' && arg !== '--evidence') || path.join(require('node:os').homedir(), '.local/state/wheelchair');
-  inventory(state, terminals(), args.includes('--registry'), args.includes('--evidence')).then(report => {
+  if (args.some(arg => arg.startsWith('--') && !['--counts', '--registry', '--evidence', '--fleet'].includes(arg))
+      || args.filter(arg => !arg.startsWith('--')).length > 1
+      || (args.some(arg => ['--fleet', '--counts'].includes(arg)) && args.filter(arg => arg.startsWith('--')).length !== 1)) {
+    console.error('Usage: native-inventory.js [STATE_DIR] [--fleet | --registry [--evidence]]');
+    process.exit(1);
+  }
+  const state = args.find(arg => !arg.startsWith('--')) || path.join(require('node:os').homedir(), '.local/state/wheelchair');
+  const scan = args.includes('--fleet') ? fleetInventory(state)
+    : inventory(state, terminals(), args.includes('--registry'), args.includes('--evidence'));
+  scan.then(report => {
+    if (args.includes('--counts')) return console.log(JSON.stringify(counts(report)));
     console.log(JSON.stringify(report, null, 2));
     if (report.localDrainBlocked || report.deliveryBlocked || report.inventoryBlocked) process.exitCode = 2;
   }).catch(() => { console.error('Unable to verify local session inventory'); process.exitCode = 1; });
 }
-module.exports = { inventory };
+module.exports = { inventory, machineReport, fleetInventory };

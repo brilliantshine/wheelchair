@@ -8186,6 +8186,11 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request), { requestUrl: url })); }
+      if (request.method === 'GET' && url.pathname === '/v1/native/inventory') {
+        await this.authorize(request, 'hub');
+        const report = await require('./native-inventory').machineReport(this).catch(() => null);
+        return report ? send(response, 200, report) : send(response, 503, { error: 'inventory unavailable' });
+      }
       if (request.method === 'POST' && ['/v1/sessions', '/v1/native/sessions'].includes(url.pathname)) {
         await this.authorize(request, 'hub');
         const started = Date.now();

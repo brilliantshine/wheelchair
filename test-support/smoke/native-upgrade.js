@@ -11,7 +11,7 @@ assert.ok(/^\/tmp\/wc-upgrade\.[A-Za-z0-9]+\/v0\.[45]\.0$/.test(folder));
 assert.equal(process.env.HOME, path.join(folder, 'home'));
 const { MachineService: Historical } = require(path.join(folder, 'old/machine/service.js'));
 const { MachineService } = require('../../machine/service');
-const { inventory } = require('../../machine/native-inventory');
+const { inventory, fleetInventory } = require('../../machine/native-inventory');
 const { closeHttpServer } = require('../http-teardown');
 const worker = 'wc-upgrade-worker-1';
 const login = 'wc-login-synthetic';
@@ -59,6 +59,7 @@ async function run() {
   await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
   try {
     const policy = { protocol: 1, projects: [folder], additional_clis: ['claude', 'pi', 'agy', 'kimi'], children: true };
+    fs.mkdirSync(path.join(stateDir, 'threads'), { recursive: true });
     const config = path.join(stateDir, 'machine.json');
     fs.writeFileSync(config, JSON.stringify({ native_runtime: policy }), { mode: 0o600 });
     let instance;
@@ -71,6 +72,22 @@ async function run() {
         assert.equal(discovery(service).native_runtime_protocol, 1);
         assert.equal(required(service, { project_dir: folder }), true);
         assert.deepEqual(JSON.parse(fs.readFileSync(config)).native_runtime, policy);
+        const endpoint = 'http://127.0.0.1:' + service.server.address().port + '/v1/native/inventory';
+        assert.equal((await fetch(endpoint)).status, 401);
+        const headers = { 'x-wheelchair-machine-secret': 'fixture-secret' };
+        const scan = async () => (await fetch(endpoint, { headers })).json();
+        const port = service.server.address().port;
+        fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config)), port }));
+        fs.writeFileSync(path.join(stateDir, 'machines.json'), JSON.stringify({
+          local: { address: '127.0.0.1', port, secret_file: secretFile, required_native_protocol: 1 },
+        }));
+        assert.equal((await fleetInventory(stateDir)).inventoryBlocked, true);
+        const counts = await scan();
+        assert.equal(counts.protocol, 1);
+        assert.equal(counts.legacy, 1);
+        assert.equal(counts.events, 0);
+        assert.equal(counts.running, 0);
+        assert.doesNotMatch(JSON.stringify(counts), /fixture-secret|wc-upgrade|wc-login/);
         const saved = service.sessions[worker];
         assert.ok(saved.session_instance);
         instance ||= saved.session_instance;
@@ -82,6 +99,12 @@ async function run() {
         assert.deepEqual([pane(worker), pane(login)], before);
         assert.equal(seen.filter(id => id === previous.payload.delivery_id).length, 1);
         assert.equal(fs.existsSync(previous.file), false);
+        if (i === 1) {
+          execFileSync('tmux', ['kill-session', '-t', '=' + worker]);
+          assert.equal((await scan()).legacy, 0);
+          assert.equal((await fleetInventory(stateDir)).inventoryBlocked, false);
+          assert.equal(pane(login), before[1]);
+        }
       } finally { if (service.server?.listening) await closeHttpServer(service.server); }
     }
     console.log(path.basename(folder), 'registry, login identity and stored event preserved across upgrade and restart');

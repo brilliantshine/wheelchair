@@ -30,7 +30,7 @@ agents own neither tmux nor the machine secret.
 | `lib/try.js` | Folder-local Try records, checks, Git switches and metadata-only status. |
 | `test/try.test.js` | Try endpoint, record, switching and status tests against isolated repositories. |
 | `lib/native/tool-client.js` | MCP stdio server and Pi extension client. Per-launch permissions cover the current handoff, optional history and list, and optional messaging. |
-| `native-control.js`, `native-inventory.js` | Local inspection, Linux Codex terminal takeover, explicit return and read-only checks of process drain, hub session and completion holds, unresolved delivery, saved stop evidence and registered machines. |
+| `native-control.js`, `native-inventory.js` | Local inspection, Linux Codex terminal takeover, explicit return and read-only checks of process drain, hub session and completion holds, unresolved delivery, saved stop evidence and live fleet compatibility. |
 | `lib/native/report.js` | Private final reports for reviewers, verifiers and researchers, verified against the launch and completed turn on replay. |
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |

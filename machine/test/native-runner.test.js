@@ -2030,3 +2030,45 @@ test('isolated checks use only the exact enrolled revisions across repositories'
   git(repos.other.worktree, 'switch', '-q', '-c', 'different');
   await assert.rejects(read(), /checkout changed/);
 });
+
+test('fleet drain checks live compatibility and does not trust missing counts or saved last-seen dates', async t => {
+  const { fleetInventory } = require('../native-inventory');
+  const root = makeTempSync('fleet-');
+  const write = (name, body) => fs.writeFileSync(path.join(root, name + '.json'), JSON.stringify(body));
+  fs.mkdirSync(path.join(root, 'threads'));
+  const clear = { protocol: 1, enrolled: true, starting: false, legacy: 0, running: 2, unknown: 0,
+    pendingRoles: 0, uncertain: 0, unresolvedTools: 0, missingContext: 0, pending: 0, unknownReceipts: 0,
+    awaitingCompletion: 0, candidateSessions: 0, submissions: 0, follows: 0, retainedSubmissions: 0,
+    retainedFollows: 0, events: 0, turnEnds: 0, cards: 0, stagedClears: 0, structuredHooks: 0 };
+  let change = {};
+  const serve = async remote => {
+    const server = require('node:http').createServer((req, res) => {
+      if (req.method !== 'GET' || req.url !== '/v1/native/inventory'
+          || req.headers['x-wheelchair-machine-secret'] !== 'private-token') return res.writeHead(403).end('{}');
+      res.end(JSON.stringify({ ...clear, ...(remote && change), extra: 'private-data' }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    return { address: '127.0.0.1', port: server.address().port, secret: 'private-token', required_native_protocol: 1 };
+  };
+  const hub = await serve(false), remote = await serve(true);
+  write('machine', { host: hub.address, port: hub.port });
+  write('machines', { hub, remote });
+  const ready = await fleetInventory(root);
+  assert.equal(ready.inventoryBlocked, false);
+  assert.equal(ready.machines[1].counts.running, 2);
+  assert.doesNotMatch(JSON.stringify(ready), /private-/);
+  for (const [fields, expected] of [[{ protocol: 0 }, 'incompatible'], [{ legacy: 1 }, 'blocked'],
+    [{ pending: 1 }, 'blocked'], [{ unknown: 1 }, 'blocked'], [{ enrolled: false }, 'blocked'],
+    [{ starting: true }, 'blocked'], [{ events: undefined }, 'unverified'], [{ cards: -1 }, 'unverified']]) {
+    change = fields;
+    const result = await fleetInventory(root);
+    assert.equal(result.inventoryBlocked, true);
+    assert.equal(result.machines[1].state, expected);
+  }
+  change = {};
+  write('machines', { hub, remote: { ...remote, required_native_protocol: undefined } });
+  assert.equal((await fleetInventory(root)).inventoryBlocked, true);
+  write('machines', { hub, remote: { ...remote, secret: 'wrong', last_seen: new Date().toISOString() } });
+  assert.equal((await fleetInventory(root)).machines[1].state, 'unverified');
+});
