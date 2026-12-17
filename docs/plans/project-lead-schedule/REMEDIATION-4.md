@@ -16,7 +16,7 @@ Checked commit: 1bf91aee08e13b2b6819acde5221f13c16b85bcd. Verifier: gpt-6.2-sol.
 |---|---|
 | Zone named twice | Fixed, R4. The sentence at the top of the form names the zone; the Time box no longer does |
 | Saving over a conflict | Fixed, R4. Normal use: the project lead can change a schedule while its form is open |
-| Phone pop-up header | With the lead. The header is the same on the comparison commit and this feature did not change it, but two verifiers have now read the mockups as covering it |
+| Phone pop-up header | Not changed. The header is the same on the comparison commit. The lead decided it stays, and that the mockups bind only the scheduled-work parts. Recorded in Accepted Risks |
 
 ## Task
 
