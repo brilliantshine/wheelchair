@@ -613,6 +613,68 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
 #before-handoff { margin: 12px; }
 #handoff-history p { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Voice controls share the composer row and reserve one compact desktop switch row. */
+#composer .send-row { grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas: 'ta voice unlock attach btn'; align-items: end; }
+body.assistant-thread #composer .send-row { grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas: 'ta voice unlock attach btn'; }
+#composer textarea { grid-area: ta; }
+#composer #attach { grid-area: attach; }
+#composer #send { grid-area: btn; }
+.voice-above { position: relative; max-width: 820px; margin: 0 auto; }
+.voice-above.has-toggle { height: 28px; }
+.voice-above.has-listening, .voice-above.has-note { height: auto; }
+.voice-toggle-row { height: 22px; margin: 0 0 6px; }
+.voice-toggle { display: inline-flex; align-items: center; gap: 8px; height: 22px;
+  padding: 0 6px; border: 0; background: transparent; color: var(--ink-2); font-size: 12px; }
+.voice-switch-track { position: relative; width: 34px; height: 18px; border: 1px solid var(--line-2);
+  border-radius: 999px; background: var(--panel-2); }
+.voice-switch-track::after { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--dim); content: ''; transition: transform 120ms ease; }
+.voice-toggle[aria-checked="true"] .voice-switch-track { border-color: var(--accent-vis); background: var(--accent-vis); }
+.voice-toggle[aria-checked="true"] .voice-switch-track::after { background: var(--bg); transform: translateX(16px); }
+.voice-listening { display: flex; align-items: center; gap: 9px; min-height: 34px;
+  padding: 5px 10px 8px; color: var(--ink-2); font-size: 13px; }
+.voice-listening[hidden], .voice-toggle-row[hidden], .voice-note[hidden],
+.voice-unlock[hidden] { display: none; }
+.voice-listening-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--warn); }
+.voice-meter { display: flex; align-items: center; gap: 3px; height: 23px; margin-left: auto; }
+.voice-meter i { width: 3px; height: 8px; border-radius: 3px; background: var(--accent-vis);
+  opacity: calc(0.35 + var(--voice-level, 0)); }
+.voice-meter i:nth-child(3n) { height: 20px; }
+.voice-meter i:nth-child(2n) { height: 14px; }
+.voice-note { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--ink-2); font-size: 12px; }
+#composer .voice-mic { grid-area: voice; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 1px; width: 48px; min-width: 48px;
+  height: 48px; min-height: 48px; padding: 2px; border-radius: 10px; font-size: 10px; }
+.voice-mic-icon { display: flex; width: 22px; height: 22px; }
+.voice-mic-icon svg { width: 22px; height: 22px; }
+#composer .voice-mic.is-listening { border-color: var(--warn-line); color: var(--warn); }
+#composer .voice-unlock { grid-area: unlock; min-height: 36px; padding: 5px 8px; font-size: 11px; }
+.voice-speech-row { display: flex; align-items: center; gap: 9px; margin-top: 12px;
+  color: var(--dim); font-size: 12px; }
+.voice-stop-speaking { min-height: 34px; padding: 4px 10px; border-radius: 8px; }
+#chat > .card:has(> .voice-speech-row) { margin-bottom: 46px; }
+#chat > .card > .voice-speech-row { position: absolute; top: 100%; left: 0; margin-top: 12px; }
+
+@media (max-width: 899px) {
+  #composer { padding-top: 6px; }
+  #composer .send-row, body.assistant-thread #composer .send-row {
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+    grid-template-areas: 'ta voice unlock attach btn';
+  }
+  #composer .voice-mic { width: 48px; min-width: 48px; height: 48px; min-height: 48px; }
+  #composer .voice-unlock { min-height: 44px; max-width: 118px; white-space: normal; }
+  .voice-above.has-toggle { height: 0; }
+  .voice-above.has-toggle.has-listening { height: 40px; }
+  .voice-above.has-note { height: auto; }
+  .voice-toggle-row { position: absolute; top: -30px; right: 4px; z-index: 2;
+    height: 20px; margin: 0; }
+  .voice-toggle { height: 20px; padding: 0 4px; }
+  .voice-listening { padding: 6px 8px 8px; }
+}
+
 /* ---- check card ---- */
 .card-check { min-width: 0; max-width: 100%; }
 .card-check .check-update { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -1430,3 +1492,11 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
   .head-actions.menu-open > .head-search-action { display: flex; gap: 10px; align-items: center; background: var(--panel-3); border-radius: 6px; }
   .head-search-direct { width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
 }
+
+/* Keep the assistant's single-row composer geometry with the voice control present. */
+body.assistant-thread #composer .send-row,
+body.personal-assistant-thread #composer .send-row {
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas: 'ta voice unlock attach btn';
+}
+body.personal-assistant-thread #composer .composer-box { padding-top: 4px; padding-bottom: 4px; }
