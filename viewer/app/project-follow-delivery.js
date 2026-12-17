@@ -348,7 +348,7 @@ function followTurnScope(thread, sessionName, submitId = null) {
     const run = thread._project_schedule_runs?.[runId];
     const schedule = run && thread._project_schedules?.[run.schedule_id];
     if (!run || run.submit_id !== submitId || run.session !== sessionName || run.state === 'settled' || run.cancelled_at || !schedule || schedule.status !== 'active') return readOnly;
-    const stoppedTargets = new Set((schedule.threads || []).filter(t => t.stopped_at).map(t => t.thread_id));
+    const stoppedTargets = new Set([...(schedule.threads || []), ...(run.threads || [])].filter(t => t.stopped_at).map(t => t.thread_id));
     const namedTargets = new Set((run.threads || []).map(t => t.thread_id).filter(id => !stoppedTargets.has(id)));
     const allowedTargets = new Set([...namedTargets].filter(id => getDelegationModule().activeDelegationFor(thread, id)));
     return { fenced: true, mode: 'delegated', run, namedTargets, allowedTargets, stoppedTargets };
