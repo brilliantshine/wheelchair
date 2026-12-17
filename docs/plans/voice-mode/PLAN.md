@@ -385,3 +385,4 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 - 2026-12-17: First mockups published as gallery version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6` (9 screens, from designer result 79815258). Agreement question waits behind the open design question.
 - 2026-12-17: Mockup agreement question `a351c32a-2970-4441-9be3-1ff8246436ac` posted (group `ga-740e3bfa-73c6-40f4-b917-fcae84e23bda`, version `gv-3c6b3d92-bf44-4946-990b-fdbb596eb8c6`, key `voice-mockups-1`), proposing all nine files in gallery order.
 - 2026-12-17: Pending review decision (round 3): split offer for "answering question cards by voice" (S3), which drew upheld major findings in rounds 1, 2 and 3 while no other part drew any in round 3. Proposed stub: title "Answer question cards by voice", depends on this thread. Card receipt recorded below once posted.
+- 2026-12-17: Split offer posted as question `5c3f9636-520c-4af3-bcbc-3f9cc0573c14` (round 3).
