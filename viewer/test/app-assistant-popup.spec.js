@@ -83,8 +83,11 @@ test.describe('assistant pop-up', () => {
       if (route.request().method() === 'GET') return route.fulfill({ json: { restart_eligible: true, restart: outcome } });
       attempts.push(route.request().postDataJSON());
       if (mode === 'lost') { mode = 'pending'; return route.abort(); }
-      if (mode === 'pending') return route.fulfill({ json: { state: 'pending', attempt_id: attempts.at(-1).attempt_id } });
-      return route.fulfill({ status: 409, json: { error: 'Restart refused' } });
+      if (mode === 'pending') {
+        const { attempt_id, expected_lead } = attempts.at(-1);
+        return route.fulfill({ json: { state: 'pending', attempt_id, expected_lead } });
+      }
+      return route.fulfill({ status: 409, json: { error: 'app-error', detail: 'Restart refused' } });
     });
     await page.goto(`${ctx.server.url}/app/threads`);
     await page.locator('.wc-asst-float').click();
@@ -128,7 +131,7 @@ test.describe('assistant pop-up', () => {
     await page.route(`**/api/threads/${leadId}/restart`, async route => {
       if (route.request().method() === 'GET') return route.fulfill({ json: { restart_eligible: live, restart: null } });
       posts.push(route.request().postDataJSON());
-      return route.fulfill({ status: 409, json: { error: 'Restart refused' } });
+      return route.fulfill({ status: 409, json: { error: 'app-error', detail: 'Restart refused' } });
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('.wc-asst-float').click();
