@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:561-572`, `viewer/pages/agents.js:588-619`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:637-673`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1138-1152`, `viewer/pages/assistant-popup.js:1199-1228`, `viewer/app/routes.js:1800-1804`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:52`, `viewer/app/API.md:314`
+Source: `viewer/pages/agents.js:561-572`, `viewer/pages/agents.js:588-619`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:637-673`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1138-1152`, `viewer/pages/assistant-popup.js:1199-1228`, `viewer/app/routes.js:1808-1812`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:52`, `viewer/app/API.md:314`
 
 ### Which AI providers can I use?
 
@@ -94,10 +94,10 @@ Open **Agents** and select a lead to see its tree. Wheelchair shows native subag
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to include finished Internal agents. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:387`, `connectors/codex/machine.js:229`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:141`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:310`, `viewer/pages/agents.js:324`, `viewer/pages/agents.js:485`
+Source: `connectors/claude/machine.js:387`, `connectors/codex/machine.js:229`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:142`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:310`, `viewer/pages/agents.js:324`, `viewer/pages/agents.js:485`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:176`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:297`, `viewer/pages/agents.js:418`, `viewer/pages/agents.js:478`, `viewer/app/agents.js:79`, `viewer/app/agents.js:101`
+Source: `viewer/app/agents.js:177`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:297`, `viewer/pages/agents.js:418`, `viewer/pages/agents.js:478`, `viewer/app/agents.js:80`, `viewer/app/agents.js:102`
