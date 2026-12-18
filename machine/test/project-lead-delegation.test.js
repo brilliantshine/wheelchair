@@ -455,8 +455,9 @@ test('7. caller-supplied follow_update_submit_id is stripped in none/read-only a
         disposition: 'accepted', turn_state: 'active', transcript_record: { offset: 1 },
       },
     };
-    await api(env, 'POST', '/v1/agent/project-lead', { action: 'threads', follow_update_submit_id: 'spoofed' }, { 'x-wheelchair-session-token': s.token });
+    await api(env, 'POST', '/v1/agent/project-lead', { action: 'schedule-quiet', follow_update_submit_id: 'spoofed' }, { 'x-wheelchair-session-token': s.token });
     await api(env, 'POST', '/v1/agent/cards', { kind: 'question', question: 'q?', follow_update_submit_id: 'spoofed' }, { 'x-wheelchair-session-token': s.token });
+    assert.equal(hub.calls[3].body.action, 'schedule-quiet');
     assert.equal(hub.calls[3].body.follow_update_submit_id, 'del-1');
     assert.equal(hub.calls[4].body.follow_update_submit_id, 'del-1');
   } finally { await env.close(); await hub.close(); }
@@ -504,8 +505,17 @@ test('9. delegated cards relay question synchronously with stamped id, refuse fi
     assert.equal(qRes.status, 200);
     assert.equal(hub.calls[0].body.follow_update_submit_id, 'del-c');
 
-    const fileRes = await api(env, 'POST', '/v1/agent/cards', { kind: 'file', title: 'f', path: path.join(root, 'x.txt') }, { 'x-wheelchair-session-token': s.token });
-    assert.equal(fileRes.status, 403);
+    for (const kind of ['file', 'image']) {
+      for (const status of [200, 503]) {
+        hub.setStatus(status);
+        const before = hub.calls.length;
+        const res = await api(env, 'POST', '/v1/agent/cards', { kind, title: 'f', path: path.join(root, 'x.txt') }, { 'x-wheelchair-session-token': s.token });
+        assert.equal(res.status, 403, kind);
+        assert.equal(hub.calls.length, before);
+        const spooled = await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => []);
+        assert.equal(spooled.length, 0);
+      }
+    }
 
     // Hub down -> 503 and nothing spooled
     hub.setStatus(503);
@@ -704,4 +714,16 @@ test('14. claude, pi, codex helper argv carry read-only flags; kimi and agy refu
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test('schedule conflict fields relay unchanged to the agent', async () => {
+  const root = await temp();
+  const conflict = { error: 'changed', schedule: { revision: 2 }, handoffs: [{ delegation_id: 'h' }] };
+  const hub = await hubServer({ status: 409, answer: conflict });
+  const env = await service(root, { pane: readyClaude, config: { hub_url: hub.url } });
+  try {
+    const s = seedEnrolledLead(env, { name: 'wc-conflict', threadId: 'conflict', token: 'tok-conflict', protocol: 2 });
+    const result = await api(env, 'POST', '/v1/agent/project-lead', { action: 'schedule-cancel', schedule_id: 's', handoffs: [] }, { 'x-wheelchair-session-token': s.token });
+    assert.equal(result.status, 409); assert.deepEqual(result.body, conflict);
+  } finally { await env.close(); await hub.close(); }
 });

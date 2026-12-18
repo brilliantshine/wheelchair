@@ -577,7 +577,7 @@ async function commitReplacement(hub, delivery, sessions, threads, liveRestart, 
     const submitId = op.original_binding?.submit_id || op.submit_id;
     const origName = op.original_binding?.session_name || op.original_session;
     if (typeof delivery?.releaseUncertainForReplacement === 'function') {
-      delivery.releaseUncertainForReplacement(thread, origName, submitId);
+      delivery.releaseUncertainForReplacement(thread, origName, submitId, hub.now());
     }
 
     for (const card of thread.cards || []) {

@@ -188,14 +188,7 @@ async function run(hub, input, policy) {
     const source = await hub.thread(assistant.id);
     if (source.project_lead && input.calling_session) {
       const scope = require('./project-follow-delivery.js').followTurnScope(source, input.calling_session, input.follow_update_submit_id);
-      if (scope.fenced) {
-        if (scope.mode !== 'delegated') {
-          throw appError(403, 'follow update turns are read-only');
-        }
-        if (!scope.allowedTargets.has(input.thread)) {
-          throw appError(403, 'follow update turns may only act on the delegated thread');
-        }
-      }
+      require('./project-lead-actions.js').checkScope(scope, input);
     }
     const reservedCount = attribution === 'project-lead' && !source.assistant
       ? require('./project-lead-handoffs.js').countPendingReservations(source, input.thread)
