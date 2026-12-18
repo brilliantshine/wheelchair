@@ -223,7 +223,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
     planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
-    restartProject: agentTools === 'lead' ? input.project_dir : undefined,
+    restartProject: ['lead', 'project-lead'].includes(agentTools) ? input.project_dir : undefined,
+    restartSpecial: ['assistant', 'project-lead'].includes(agentTools) ? agentTools : undefined,
     restartWorkspace: agentTools === 'lead' && session.multi_repo ? require('./selection').workspace(session) : undefined,
     roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
     permissionMode: session.permission_mode, idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
