@@ -93,6 +93,7 @@
     choices[kind] = choice; switcher.append(choice);
   }
   const stopped = el('div', 'wc-asst-stopped'); stopped.hidden = true;
+  const liveRestart = el('div', 'wc-asst-live-restart'); liveRestart.hidden = true;
   const followBar = el('div', 'wc-asst-follow-bar'); followBar.hidden = true;
   const followBtn = el('button', 'wc-asst-follow-btn'); followBtn.type = 'button';
   followBtn.setAttribute('aria-expanded', 'false'); followBtn.setAttribute('aria-controls', 'wc-asst-follow-list');
@@ -118,7 +119,7 @@
   const attachBtn = el('button', 'wc-asst-attach', '📎'); attachBtn.type = 'button'; attachBtn.hidden = true; attachBtn.setAttribute('aria-label', 'Attach files'); attachBtn.title = 'Attach files';
   const send = el('button', 'wc-asst-send', '➜'); send.type = 'submit'; send.disabled = true; send.setAttribute('aria-label', 'Send');
   box.append(input, attachBtn, send); form.append(attachInput, attachmentsEl, attachErrorEl, box);
-  panel.append(head, switcher, followBar, followList, schedules.panel, stopped, chat, errorEl, waitEl, noteEl, form);
+  panel.append(head, switcher, followBar, followList, schedules.panel, stopped, liveRestart, chat, errorEl, waitEl, noteEl, form);
   document.body.append(shade, panel);
   const mobile = window.matchMedia('(width < 900px)');
   function mountButton() {
@@ -1158,6 +1159,7 @@
   function render(controlsOnly = false) {
     const c = cur;
     stopped.textContent = '';
+    liveRestart.textContent = ''; liveRestart.hidden = true;
     noteEl.textContent = ''; noteEl.hidden = !c.takeBackNote;
     if (c.takeBackNote) {
       noteEl.append(document.createTextNode(c.takeBackNote));
@@ -1203,19 +1205,20 @@
     const observedPendingRestart = c.liveRestart?.phase === 'pending' || outcome?.state === 'pending';
     const pendingRestart = observedPendingRestart || c.data.thread?.restart_pending;
     if (pendingRestart || (live && c.restartState?.restart_eligible) || c.liveRestart?.phase === 'failed' || outcome?.state === 'failed') {
-      stopped.hidden = false;
+      liveRestart.hidden = false;
+      if (pendingRestart) stopped.hidden = true;
       if (pendingRestart) {
-        stopped.textContent = '';
-        stopped.append(el('p', '', 'Restarting…'), el('p', '', 'Message will queue until the new lead is ready'));
+        liveRestart.textContent = '';
+        liveRestart.append(el('p', '', 'Restarting…'), el('p', '', 'Message will queue until the new lead is ready'));
       } else if (c.liveRestart?.phase === 'confirming') {
-        stopped.append(el('p', '', 'Restarting ends the current turn and starts a new lead. The thread, conversation, and saved work are kept.'));
+        liveRestart.append(el('p', '', 'Restarting ends the current turn and starts a new lead. The thread, conversation, and saved work are kept.'));
         const confirm = el('button', 'primary', 'Confirm restart'); confirm.type = 'button';
         confirm.addEventListener('click', () => { const state = c.liveRestart; state.phase = 'pending'; render(); void submitLiveRestart(c, state); });
         const cancel = el('button', '', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { c.liveRestart = null; render(); });
-        stopped.append(confirm, cancel);
+        liveRestart.append(confirm, cancel);
       } else {
         const restartError = c.liveRestart?.error || (outcome?.state === 'failed' && outcome.error);
-        if (restartError) stopped.append(el('p', 'wc-asst-start-error', restartError));
+        if (restartError) liveRestart.append(el('p', 'wc-asst-start-error', restartError));
         if (live && c.restartState?.restart_eligible) {
           const restart = el('button', 'primary', 'Restart'); restart.type = 'button';
           restart.addEventListener('click', () => {
@@ -1223,7 +1226,7 @@
             c.liveRestart = { phase: 'confirming', lead: leadsOf(c.data).find(s => s.live)?.name, attempt: globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `att-${Date.now()}-${Math.random().toString(16).slice(2)}` };
             render();
           });
-          stopped.append(restart);
+          liveRestart.append(restart);
         }
       }
     }
