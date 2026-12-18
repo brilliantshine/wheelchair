@@ -33,6 +33,7 @@ module.exports = [
   'app-voice.spec.js', // Phone mic geometry.
   'app-assistant.spec.js', // Assistant composer and conversation geometry.
   'app-assistant-phone.spec.js', // Scrolling and jump to bottom.
+  'app-project-schedule.spec.js', // Schedule list and form at phone widths.
   'app-assistant-popup.spec.js', // Horizontal scroll containment.
   'app-pictures.spec.js', // Artifact graph drawing.
   'app-verification-options.spec.js', // Horizontal scroll containment.

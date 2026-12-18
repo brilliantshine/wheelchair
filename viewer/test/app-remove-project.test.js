@@ -9,7 +9,7 @@ function fixture() {
   const local = { name: 'host' }, remote = { name: 'remote' };
   const machines = { host: local, remote };
   const threads = [];
-  const hub = { removingProjects: new Set(), state: {
+  const hub = { now: () => Date.parse('2026-12-15T12:00:00Z'), removingProjects: new Set(), state: {
     machines: async () => machines,
     resolveMachine: async (registry, name) => registry[name === 'hub' ? 'host' : name],
     settingsPath: 'settings', settings: async () => value,
@@ -493,4 +493,32 @@ test('ordinary creation stamps its generation at admission and keeps it after re
   assert.equal((await read(c, `threads/${second.body.id}.json`)).sourceGeneration, 1);
   const rows = (await api(c, '/threads?view=list')).body.threads;
   assert.equal(Object.hasOwn(rows.find(row => row.id === second.body.id), 'sourceGeneration'), false);
+});
+
+
+test('disconnect cancels active schedules and keeps ended records', async () => {
+  const f = fixture();
+  const schedules = { active: { status: 'active', next_at: '2026-12-16T00:00:00Z', revision: 'old' }, ended: { status: 'finished', updated_at: '2026-01-01' } };
+  f.threads.push({ id: 'lead', project_lead: true, machine: 'hub', project: '/a', sessions: [], _project_schedules: schedules });
+  assert.equal((await removeProject(f.hub, { path: '/a' })).status, 200);
+  assert.equal(schedules.active.status, 'cancelled');
+  assert.equal(schedules.active.end_reason, 'project_disconnected');
+  assert.equal(schedules.active.next_at, null);
+  assert.equal(schedules.ended.status, 'finished');
+});
+
+
+test('deleting a multi-repo project cancels its active schedules', async () => {
+  const f = fixture();
+  f.hub.machines = f.hub.state.machines;
+  f.value.multi_repo_projects.push({ id: 'g', name: 'Group', machine: 'hub', primary: 'one', repos: [] });
+  const schedule = { status: 'active', revision: 'old', next_at: '2026-12-16T00:00:00Z' };
+  f.threads.push({ id: 'lead', project_lead: true, machine: 'hub', project: 'multi:g', sessions: [], _project_schedules: { s: schedule } });
+  const { Readable } = require('node:stream');
+  const request = Readable.from([]); request.method = 'DELETE'; request.headers = {};
+  let status; const response = { writeHead(code) { status = code; }, end() {} };
+  await require('../app/routes.js').handle(f.hub, request, response, new URL('http://localhost/wheelchair/api/multi-repo-projects/g'), false);
+  assert.equal(status, 200);
+  assert.equal(schedule.status, 'cancelled');
+  assert.equal(schedule.end_reason, 'project_disconnected');
 });

@@ -154,7 +154,27 @@ function sessionRequest(operation, tail) {
 }
 
 function assistantRequest(operation, tail, projectLead = false) {
-  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'memory', 'memory-save', 'memory-correct', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
+  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'memory', 'memory-save', 'memory-correct', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
+  if (projectLead && ['schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(operation)) {
+    const usage = `invalid ${operation} arguments`;
+    if (['schedules', 'schedule-quiet'].includes(operation)) {
+      if (tail.length) throw new Error(usage);
+      return { path: '/project-lead', body: { action: operation } };
+    }
+    if (operation === 'schedule-cancel') {
+      if (!tail[0] || tail[0].startsWith('--') || (tail.length !== 1 && (tail.length !== 3 || tail[1] !== '--handoffs' || !tail[2] || tail[2].startsWith('--')))) throw new Error(usage);
+      const handoffs = tail.length === 1 ? [] : tail[2].split(',');
+      if (handoffs.some(id => !id.trim())) throw new Error(usage);
+      return { path: '/project-lead', body: { action: operation, schedule_id: tail[0], handoffs } };
+    }
+    const change = operation === 'schedule-change';
+    if (tail.length !== (change ? 2 : 1) || tail.some(arg => !arg || arg.startsWith('--'))) throw new Error(usage);
+    let schedule;
+    try { schedule = JSON.parse(fs.readFileSync(tail[change ? 1 : 0], 'utf8')); }
+    catch (error) { throw new Error(`${operation} requires a readable JSON object file: ${error.message}`); }
+    if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) throw new Error(`${operation} file must contain a JSON object`);
+    return { path: '/project-lead', body: { action: operation, ...(change ? { schedule_id: tail[0] } : {}), schedule } };
+  }
   if (projectLead && ['attachments', 'handoffs'].includes(operation)) {
     if (tail.length && (tail.length !== 2 || tail[0] !== '--cursor' || !tail[1] || tail[1].startsWith('--'))) throw new Error(`${operation} accepts only --cursor <cursor>`);
     return { path: '/project-lead', body: { action: operation, ...(tail.length ? { cursor: tail[1] } : {}) } };
@@ -220,8 +240,7 @@ function assistantRequest(operation, tail, projectLead = false) {
   if (operation === 'threads') body.archived = tail.includes('--archived');
   if (['thread', 'message', 'press', 'restart', 'archive', 'follow', 'unfollow', 'delegate', 'stop-delegation', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery'].includes(operation)) { if (!parsed._[0]) throw new Error('thread is required'); body.thread = parsed._[0]; }
   if (operation === 'delegate') {
-    if (!parsed.finish) throw new Error('delegate requires --finish');
-    body.target_finish = parsed.finish;
+    if (parsed.finish !== undefined) body.target_finish = parsed.finish;
     if (parsed['finish-label'] !== undefined) body.target_finish_label = parsed['finish-label'];
     if (parsed.boundary !== undefined) body.boundary_note = parsed.boundary;
   }
@@ -412,10 +431,10 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
+  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
   const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
-  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory'] : [])].includes(operation)))
+  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, group === 'session' && operation === 'start')
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {

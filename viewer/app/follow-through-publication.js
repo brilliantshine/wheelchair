@@ -12,7 +12,7 @@ const { isPlanningNotice } = require('./planning-contract.js');
 
 const { PRIVATE_THREAD_FIELDS: PROJECT_LEAD_PRIVATE_FIELDS, PRIVATE_ENTRY_FIELDS, isStructuredRecord, publicStructuredEntry } = require('./project-lead-attachments.js');
 
-const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records', '_follow_update_delivery', '_follow_update_turn', '_follow_update_detached', '_follow_update_publications', '_project_follow_journal', '_project_follows', '_project_follow_pending', '_project_follow_ops', '_project_follow_recovery', '_project_delegations', '_project_lead_notices', ...PROJECT_LEAD_PRIVATE_FIELDS, ...PRIVATE_ENTRY_FIELDS];
+const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records', '_follow_update_delivery', '_follow_update_turn', '_follow_update_detached', '_follow_update_publications', '_project_follow_journal', '_project_follows', '_project_follow_pending', '_project_follow_ops', '_project_follow_recovery', '_project_delegations', '_project_schedules', '_project_schedule_runs', '_project_stopped_threads', '_project_lead_notices', ...PROJECT_LEAD_PRIVATE_FIELDS, ...PRIVATE_ENTRY_FIELDS];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
 
 function newToken() {
@@ -33,6 +33,14 @@ function recordTrailer(thread, submitted, show) {
   if (!before || before === 'chat') published[hash] = show;
   else if (show !== 'chat' && show !== before) published[hash] = 'private';
   return submitted;
+}
+
+// Only the trailer bound to this run may be widened, and only at settlement.
+function publishRunReplies(thread, run) {
+  const hash = run?.publication_hash;
+  if (!hash || hash !== followHash(`${FOLLOW_MARKER}ref: ${run.run_id}`) || thread?._project_schedule_runs?.[run.run_id] !== run || thread.follow_publication?.[hash] !== 'private') return false;
+  thread.follow_publication[hash] = 'replies';
+  return true;
 }
 
 // For an input with no receipt of its own, such as a limit continuation.
@@ -253,6 +261,6 @@ function publicEntries(entries, thread) {
 
 module.exports = {
   PRIVATE_KEYS, FOLLOW_MARKER, FOLLOW_PROMPT, appendTrailer, inputShow, internalEntry, newToken, publicContext, publicEntries,
-  privateResultStep, publicRecord, publicSteps, publicText, recordTrailer, redactTokens, savedReports, transcriptEvidence, visibilityOf,
+  privateResultStep, publicRecord, publicSteps, publicText, publishRunReplies, recordTrailer, redactTokens, savedReports, transcriptEvidence, visibilityOf,
   withoutReportSteps,
 };

@@ -596,6 +596,8 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   const submitId = entry.submit_id;
   if (['user', 'card'].includes(entry.source)) {
     require('./project-follow-delivery.js').clearTurnAuthority(target);
+  } else {
+    require('./project-follow-delivery.js').markPlacingTurn(target, entry);
   }
   if (entry.source === 'initialize' && submitId === target.init_gate?.submit_id && turnId != null) {
     target.init_gate.turn_id = turnId;

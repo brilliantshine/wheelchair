@@ -210,6 +210,8 @@ async function handle(hub, request, response, url, machineAuthenticated) {
               const current = await hub.thread(lead.id);
               if (current.sessions.some(s => s.live)) await projectLead.stop(hub, current);
               retireLeadQueue(current);
+              require('./project-schedule.js').cancelAllInPlace(current, 'project_disconnected', new Date(hub.now()).toISOString());
+              require('./project-follow.js').authorizeFollowWrite(current);
               await hub.save(current);
             });
           }
@@ -431,6 +433,8 @@ async function removeProject(hub, body) {
     for (const lead of leads) await hub.withThread(lead.id, async () => {
       const current = await hub.thread(lead.id);
       retireLeadQueue(current);
+      require('./project-schedule.js').cancelAllInPlace(current, 'project_disconnected', new Date(hub.now()).toISOString());
+      require('./project-follow.js').authorizeFollowWrite(current);
       await hub.save(current);
     });
     return { status: 200, body: { ok: true, machine, path, archived } };
@@ -951,7 +955,13 @@ async function handleSettings(hub, request, response, url, bits, body) {
     if (value.auto_update.enabled !== beforeAutoUpdate.enabled || value.auto_update.channel !== beforeAutoUpdate.channel) hub.bumpSettingsRevision('updates');
     if (body.auto_update?.enabled === false) require('./auto-update.js').pending(hub, false);
     let assistantError;
-    if (value.project_leads !== beforeProjectLeads) await projectLead.change(hub, value.project_leads === 'on');
+    if (value.project_leads !== beforeProjectLeads) {
+      await projectLead.change(hub, value.project_leads === 'on');
+      if (value.project_leads === 'on' && !hub.closed) {
+        const work = Promise.resolve(hub.schedulePromise).catch(() => {}).then(() => { if (!hub.closed) return require('./project-schedule.js').tick(hub); }).catch(() => {}).finally(() => { if (hub.schedulePromise === work) hub.schedulePromise = null; });
+        hub.schedulePromise = work;
+      }
+    }
     if (value.assistant !== beforeAssistant) {
       try { await require('./assistant.js').change(hub, value.assistant === 'on'); }
       catch (error) { if (!error.assistantStart) throw error; assistantError = error.message; }
@@ -1083,7 +1093,21 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       }
       return send(response, 200, result);
     }
-    catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
+    catch (error) {
+      if (!error.status) throw error;
+      const result = { error: error.message };
+      if (error.status === 409 && ['schedule-change', 'schedule-cancel'].includes(body.action) && (error.schedule !== undefined || error.handoffs !== undefined)) {
+        const source = (await hub.allThreads()).find(thread => thread.project_lead && (thread.sessions || []).some(session => session.role === 'lead' && session.live && session.name === body.calling_session));
+        if (source) {
+          const { clean } = await require('./project-lead-actions.js').projectPolicy(hub, source);
+          for (const key of ['schedule', 'handoffs']) if (error[key] !== undefined) {
+            const value = await clean(error[key]);
+            if (value !== undefined) result[key] = value;
+          }
+        }
+      }
+      return send(response, error.status, result);
+    }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
     try {
@@ -1574,6 +1598,33 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'cancel-handoff') return send(response, 200, await hub.cancelHandoff(id));
+  if (bits[2] === 'project-lead-schedules' && (
+    (request.method === 'GET' && bits.length === 3) ||
+    (request.method === 'PATCH' && bits.length === 4) ||
+    (request.method === 'POST' && bits.length === 5 && bits[4] === 'cancel')
+  )) {
+    const authorize = async (thread) => {
+      if (!thread.project_lead) throw appError(404, 'thread is not a project lead');
+      await projectLead.guard(hub, thread);
+    };
+    const thread = await hub.thread(id);
+    await authorize(thread);
+    const schedules = require('./project-schedule.js');
+    if (request.method === 'GET') return send(response, 200, await schedules.list(hub, id));
+    try {
+      if (request.method === 'PATCH') {
+        if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !['revision', 'instruction', 'days', 'date', 'time'].includes(k))) throw appError(400, 'unknown input field');
+        const input = { ...body };
+        if (typeof input.instruction === 'string' && input.instruction !== (thread._project_schedules?.[bits[3]]?.instruction)) input.title = (input.instruction.split(/\r?\n/).find(line => line.trim()) || '').slice(0, 80);
+        return send(response, 200, await schedules.change(hub, id, bits[3], input, { authorize }));
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => k !== 'handoffs')) throw appError(400, 'unknown input field');
+      return send(response, 200, await schedules.cancel(hub, id, bits[3], { handoffs: body.handoffs, authorize }));
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      return send(response, 409, { error: error.message, ...(error.schedule ? { schedule: error.schedule } : {}), ...(error.handoffs ? { handoffs: error.handoffs } : {}) });
+    }
+  }
   if (request.method === 'GET' && bits.length === 3 && bits[2] === 'project-lead-follows') {
     const thread = await hub.thread(id);
     if (!thread.project_lead) throw appError(404, 'thread is not a project lead');
@@ -1638,7 +1689,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       } else if (candidate.machine !== thread.machine || candidate.project !== thread.project) {
         continue;
       }
-      if (candidate._project_delegations?.[id]) {
+      if (candidate._project_delegations?.[id] || Object.values(candidate._project_schedules || {}).some(s => s.status === 'active' && s.threads?.some(t => t.thread_id === id))) {
         return send(response, 200, await projectDelegation.stopFromUi(hub, candidate.id, id));
       }
     }

@@ -567,11 +567,11 @@ test('Pi legacy follow_update requires transcript receipt, enforces authority fe
     assert.equal(cardSpool.length, 0);
 
     // State-changing project-lead actions are denied (403); read-only actions are allowlisted.
-    for (const action of ['message', 'press', 'start', 'board-move', 'follow', 'unfollow']) {
+    for (const action of ['message', 'press', 'start', 'board-move', 'follow', 'unfollow', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet']) {
       const denied = await api(env, 'POST', '/v1/agent/project-lead', { action, thread: 't1' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
       assert.equal(denied.status, 403, `expected 403 for ${action}`);
     }
-    for (const action of ['threads', 'thread', 'board', 'follows', 'follow-history']) {
+    for (const action of ['threads', 'thread', 'board', 'follows', 'follow-history', 'schedules']) {
       const allowed = await api(env, 'POST', '/v1/agent/project-lead', { action }, { 'x-wheelchair-session-token': 'pi-agent-token' });
       assert.equal(allowed.status, 200, `expected 200 for ${action}`);
     }
