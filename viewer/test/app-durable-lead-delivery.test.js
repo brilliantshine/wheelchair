@@ -4060,10 +4060,11 @@ test('held project lead message rechecks removal inside the dispatch gate before
     return operation();
   });
 
-  const result = await postMessage(h.hub, h.threadId, 'held input during removal', { client_id: 'held-removal' });
+  await assert.rejects(
+    postMessage(h.hub, h.threadId, 'held input during removal', { client_id: 'held-removal' }),
+    { status: 409, message: 'This project is being removed' },
+  );
   assert.deepEqual(dispatches, [projectKey]);
-  assert.equal(result.status, 409);
-  assert.equal(result.body.error, 'This project is being removed');
   const saved = await h.hub.thread(h.threadId);
   assert.deepEqual(saved._user_receipts, thread._user_receipts);
   assert.deepEqual(saved.sessions[0].queue, thread.sessions[0].queue);
