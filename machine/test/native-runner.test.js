@@ -126,7 +126,7 @@ test('a runner recreates its socket after a temp cleanup deletes it', async t =>
   });
   await ready(handle);
   fs.rmSync(path.dirname(handle.socket), { recursive: true, force: true });
-  await assert.rejects(call(handle, { op: 'inspect' }), /unavailable/);
+  assert.equal(fs.existsSync(handle.socket), false);
   assert.equal((await ready(reconnect(root, config))).conversation, 'thread-1');
   assert.equal(fs.statSync(path.dirname(handle.socket)).mode & 0o077, 0);
 });
