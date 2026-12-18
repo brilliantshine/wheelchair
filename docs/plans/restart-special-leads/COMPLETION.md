@@ -20,7 +20,7 @@ verified-by: []
 | S7. Adopt ordinary special capabilities | this run | `viewer/app/live-restart.js:511`, `viewer/app/live-restart.js:792`, `viewer/app/live-restart.js:1672`, `viewer/app/sessions.js:716` | T4 native project-lead adoption and actual post-adoption schedule queue |
 | S8. Follow delivery waits for adoption | pre-existing delivery guard, this run adds coverage | `viewer/app/sessions.js:1570`, `viewer/app/sessions.js:1631`, `viewer/app/live-restart.js:792` | T4 checks held outgoing and reserved replacement leads, then delivery after adoption and preservation of follows and delegations |
 | S9. Native special lead restart | this run | `machine/lib/native/selection.js:35`, `machine/lib/native/selection.js:256`, `machine/lib/native/lead.js:227`, `machine/lib/native/runner.js:84` | T1 real machine stop before replacement selection for both special kinds, T2 native and tmux hub transport |
-| S10. Chat popup | this run | `viewer/app/routes.js:1808`, `viewer/pages/assistant-popup.js:1209`, `viewer/pages/assistant-popup.js:1388` | T5 Chromium and Firefox confirmation, refusal, retry identity, pending queue notice and independent polling, with HTTP endpoint contract |
+| S10. Chat popup | this run | `viewer/app/routes.js:1808`, `viewer/pages/assistant-popup.js:1212`, `viewer/pages/assistant-popup.js:1391` | T5 Chromium and Firefox confirmation, refusal, retry identity, pending queue notice and independent polling, with HTTP endpoint contract |
 | S11. Agents view | pre-existing control, this run supplies eligibility | `viewer/pages/agents.js:565`, `viewer/app/agents.js:209` | T2 fresh special eligibility and normal rows, T5 Agents API checks |
 | S12. User guide | this run | `docs/guide/agents-and-models.md:13`, `docs/guide/README.md` | T5 scout confirmed guide scope and sources, followed by an integrated line remap |
 
@@ -59,6 +59,8 @@ ok 1 - C1 live restart settles a scheduled run once without sending it to the re
 # skipped 0
 ```
 
+C1 also passed after the popup remediation on integrated revision `3051e484e092199df0cbcc6b5da2752f4ad8ec13`. The same targeted command reported one pass, zero failures and zero skips.
+
 ### Full run and later checks
 
 The lead owns the whole-suite full run before pushing, per the build brief. Independent verification is pending.
@@ -69,4 +71,8 @@ The approved Accepted Risks and Deferred rows remain in PLAN.md. The optional bw
 
 ## Remediation rounds
 
-None yet.
+### Attempt 1
+
+The integrated command on `be46da5a68aae30bc14c146e11a47049c429b5f1` passed 479 viewer Node tests and 105 native machine tests with one optional bwrap skip. Its four browser specs reported 452 passed, 30 skipped and two failures. The same stopped-recovery assertion at `viewer/test/app-project-lead.spec.js:590` failed in Chromium and Firefox. Its focused check passed in each engine on comparison commit `7eca611c3bcbddebe0944bc399a0f09647589c06`.
+
+R1 separated the live restart region from the stopped banner and kept the existing recovery assertion. See `REMEDIATION-1.md` and `reports/R1.md`. The code revision `960e83463c951d4364a7f0829625273c31dd5be1` passed both focused recovery checks and 116 popup browser checks. An exact diff confirmed that only plan records and guide citations differ between this tested source tree and the integrated remediation tree.
