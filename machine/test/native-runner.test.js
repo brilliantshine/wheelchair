@@ -117,6 +117,20 @@ test('a long temporary directory still permits private runner reconnection', asy
   assert.equal((await ready(reconnect(root, config))).conversation, 'thread-1');
 });
 
+test('a runner recreates its socket after a temp cleanup deletes it', async t => {
+  const { root, config } = prepare('normal');
+  const handle = launch(root, { ...config, socketHealMs: 50 });
+  t.after(async () => {
+    await call(handle, { op: 'stop' }).catch(() => {});
+    await until(() => fs.existsSync(path.join(handle.directory, 'events.jsonl')) && recover(handle.directory, config).process === 'stopped');
+  });
+  await ready(handle);
+  fs.rmSync(path.dirname(handle.socket), { recursive: true, force: true });
+  await assert.rejects(call(handle, { op: 'inspect' }), /unavailable/);
+  assert.equal((await ready(reconnect(root, config))).conversation, 'thread-1');
+  assert.equal(fs.statSync(path.dirname(handle.socket)).mode & 0o077, 0);
+});
+
 test('one runner owns the CLI across reconnect, steering, replay and cancellation', async t => {
   const { root, handle, config } = fixture(t);
   assert.equal((await ready(handle)).conversation, 'thread-1');
