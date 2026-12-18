@@ -245,7 +245,7 @@ function normalizeEvidence(raw, target, submitId, entry = null, { stopped = fals
   if (typeof actualAccount !== 'string' || !actualAccount || actualAccount !== expectedAccount) return null;
 
   const endReason = ev.turn_ended
-    ? (turnEndReason(raw?.completion) || (stopped && !raw?.completion && raw?.no_completion_due === true ? 'stopped' : null))
+    ? (turnEndReason(raw?.completion) || ((stopped || target?.restart_hold === true) && !raw?.completion && raw?.no_completion_due === true ? 'stopped' : null))
     : null;
   return { state: ev.state, turn_ended: ev.turn_ended, ...(endReason ? { end_reason: endReason } : {}) };
 }

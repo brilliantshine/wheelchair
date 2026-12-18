@@ -3694,3 +3694,35 @@ test('S4 queued accepted receipt finalized by stop settles interrupted', async (
   assert.equal(saved._project_schedule_runs.run.outcome, 'interrupted');
   assert.equal(saved.sessions[0].queue.length, 0);
 });
+
+for (const scenario of ['held-stop', 'held-finished', 'unheld']) test(`S4 periodic reconciliation of ${scenario} follow receipt`, async () => {
+  const { hub, machine } = await makeFixture();
+  const delivery = require('../app/project-follow-delivery.js');
+  const followModule = require('../app/project-follow.js');
+  const thread = await seedLiveThread(hub, { project_lead: true });
+  const old = thread.sessions[0];
+  Object.assign(old, { session_instance: 'instance', pane_generation: 1, restart_hold: scenario !== 'unheld',
+    _follow_update_turn: { submit_id: 'accepted', state: 'active', schedule_run_id: 'run', protocol: 'enrolled', session_instance: 'instance', pane_generation: 1, account: old.account },
+    active_completion_hold: { kind: 'follow_update', submit_id: 'accepted' },
+    active_turns: { accepted: { kind: 'follow_update', submit_id: 'accepted' } } });
+  thread._project_schedules = { s: { schedule_id: 's', status: 'active', next_at: null } };
+  thread._project_schedule_runs = { run: { run_id: 'run', schedule_id: 's', submit_id: 'accepted', session: old.name, state: 'running' } };
+  followModule.authorizeFollowWrite(thread);
+  await hub.save(thread);
+  machine.leadInputHandler = async () => ({ id: 'accepted', session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account,
+    disposition: 'accepted', turn_state: 'ended', no_completion_due: true,
+    completion: scenario === 'held-finished' ? { type: 'turn-ended' } : null,
+    follow_update: { state: 'consumed', turn_ended: true } });
+  delivery.schedule(hub, thread.id);
+  await delivery.whenIdle(hub);
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved._project_schedule_runs.run.outcome, scenario === 'held-stop' ? 'interrupted' : 'finished');
+  assert.equal(saved.sessions[0].active_completion_hold, undefined);
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const fresh = await hub.thread(thread.id);
+    await delivery.settleStoppedLead(hub, fresh, fresh.sessions[0]);
+    await delivery.settleStoppedLead(hub, fresh, fresh.sessions[0]);
+    await hub.save(fresh);
+  });
+  assert.equal((await hub.thread(thread.id))._project_schedule_runs.run.outcome, scenario === 'held-stop' ? 'interrupted' : 'finished');
+});
