@@ -1167,6 +1167,39 @@ function releaseUncertainForReplacement(thread, sessionName = null, submitId = n
   return changed;
 }
 
+// Called only after the machine confirms the exact outgoing lead has stopped.
+async function settleStoppedLead(hub, thread, target) {
+  if (!thread?.project_lead || !target) return;
+  const at = new Date(hub.now()).toISOString();
+  for (const entry of [...sessionQueue(thread, target)]) {
+    if (!isFollowUpdateEntry(entry) || !entry.submit_id) continue;
+    await reconcileEntry(hub, thread, target, entry);
+  }
+  // Reconcile while the target is still live so consumed receipts install their
+  // completion hold. A receipt for that exact turn can already prove its end.
+  await reconcileActiveTurn(hub, thread, target);
+  const turn = target._follow_update_turn;
+  if (turn?.state === 'active') {
+    turn.state = 'ended';
+    turn.end_reason ||= 'stopped';
+    settleScheduleTurn(thread, turn, at);
+    require('./lead-input.js').clearCompletionHold(target, { submitId: turn.submit_id });
+    if (target.legacy_completion_hold?.submit_id === turn.submit_id) delete target.legacy_completion_hold;
+  }
+  target.live = false;
+  for (const entry of [...sessionQueue(thread, target)]) {
+    if (isFollowUpdateEntry(entry) && entry.submit_id) {
+      releaseUncertainForReplacement(thread, target.name, entry.submit_id, hub.now());
+    }
+  }
+  for (const run of Object.values(thread._project_schedule_runs || {})) {
+    if (run.session === target.name && run.state === 'running'
+        && projectSchedule.settleInPlace(thread, run.run_id, 'interrupted', at)) {
+      getFollowModule(hub)?.authorizeFollowWrite(thread);
+    }
+  }
+}
+
 async function runSchedule(hub, threadId) {
   const snapshot = await hub.threadSnapshot(threadId).catch(() => null);
   if (!snapshot?.project_lead || !(
@@ -1384,6 +1417,7 @@ module.exports = {
   reconcileAttempt,
   reconcileEntry,
   reconcileActiveTurn,
+  settleStoppedLead,
   releaseUncertainForReplacement,
   blocksSendNow,
   blocksDelivery,

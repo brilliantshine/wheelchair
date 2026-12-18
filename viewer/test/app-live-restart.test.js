@@ -3583,3 +3583,85 @@ test('concurrent reconciliation retires a dispatched assistant after disable', a
   }
   assert.equal((await hub.thread(thread.id)).sessions.some(session => session.live), false);
 });
+
+test('S4 stopped project lead settles exact receipts and preserves unsent work on repeated passes', async () => {
+  const { hub, machine } = await makeFixture();
+  const followDelivery = require('../app/project-follow-delivery.js');
+  const followModule = require('../app/project-follow.js');
+  const schedules = require('../app/project-schedule.js');
+  const thread = await seedLiveThread(hub, { project_lead: true });
+  const old = thread.sessions[0];
+  Object.assign(old, { session_instance: 'instance', pane_generation: 1 });
+  const due = new Date(Date.now() - 60000).toISOString();
+  thread._project_schedules = {};
+  thread._project_schedule_runs = {};
+  const entry = (id, run) => ({ source: 'follow_update', submit_id: id, schedule_run_id: run,
+    _lead_input: { id, session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account, protocol: 'enrolled', state: 'uncertain', follow_update_delegated: true, schedule_run_id: run } });
+  for (const id of ['consumed', 'no-effect', 'unknown', 'direct']) {
+    thread._project_schedules[id] = { schedule_id: id, title: id, status: 'active', next_at: due, zone: 'UTC', instruction: id };
+    thread._project_schedule_runs[id] = { run_id: id, schedule_id: id, submit_id: id, session: old.name, state: id === 'direct' ? 'running' : 'sending', due_at: due, title: id };
+  }
+  old.queue = [entry('consumed', 'consumed'), entry('no-effect', 'no-effect'), entry('unknown', 'unknown'), { source: 'follow_update', text: 'never submitted' }];
+  thread.queues[old.name] = old.queue;
+  followModule.authorizeFollowWrite(thread);
+  await hub.save(thread);
+  machine.leadInputHandler = async route => {
+    const id = decodeURIComponent(route.split('/').at(-1));
+    if (id === 'unknown') throw new Error('receipt unavailable');
+    return { id, session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account,
+      follow_update: { state: id === 'no-effect' ? 'no_effect' : 'consumed', turn_ended: false } };
+  };
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const saved = await hub.thread(thread.id);
+    const target = saved.sessions[0];
+    await followDelivery.settleStoppedLead(hub, saved, target);
+    await followDelivery.settleStoppedLead(hub, saved, target);
+    await hub.save(saved);
+  });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved._project_schedule_runs.consumed.outcome, 'interrupted');
+  assert.equal(saved._project_schedule_runs.direct.outcome, 'interrupted');
+  assert.equal(saved._project_schedule_runs.unknown.outcome, 'unconfirmed');
+  assert.equal(saved._project_schedule_runs['no-effect'], undefined);
+  assert.equal(saved.sessions[0].queue.length, 1);
+  assert.equal(saved.sessions[0].queue[0].text, 'never submitted');
+  assert.equal(saved.sessions[0]._follow_update_detached.length, 1);
+  assert.equal(saved.sessions[0].active_completion_hold, undefined);
+  assert.equal(require('../app/project-follow-recovery.js').hasUncertainFollowUpdate(saved), false);
+  const replacement = { name: 'replacement', role: 'lead', live: true, queue: [] };
+  saved.sessions.push(replacement);
+  require('../app/threads.js').migrateEndedLeadQueues(hub, saved, replacement, null, { contextEntry: false });
+  assert.ok(replacement.queue.some(item => item.text === 'never submitted'));
+  const next = schedules.reserveInPlace(saved, { submitId: 'retry', session: 'replacement', nowMs: Date.now() });
+  assert.equal(next.schedule_id, 'no-effect');
+});
+
+for (const finished of [true, false]) test(`S4 accepted follow turn ${finished ? 'finished' : 'interrupted'} releases hold once`, async () => {
+  const { hub, machine } = await makeFixture();
+  const delivery = require('../app/project-follow-delivery.js');
+  const followModule = require('../app/project-follow.js');
+  const thread = await seedLiveThread(hub, { project_lead: true });
+  const old = thread.sessions[0];
+  Object.assign(old, { session_instance: 'instance', pane_generation: 1,
+    _follow_update_turn: { submit_id: 'accepted', state: 'active', schedule_run_id: 'run', protocol: 'enrolled', session_instance: 'instance', pane_generation: 1, account: old.account },
+    active_completion_hold: { kind: 'follow_update', submit_id: 'accepted' },
+    active_turns: { accepted: { kind: 'follow_update', submit_id: 'accepted' } } });
+  thread._project_schedules = { s: { schedule_id: 's', status: 'active', next_at: null } };
+  thread._project_schedule_runs = { run: { run_id: 'run', schedule_id: 's', submit_id: 'accepted', session: old.name, state: 'running' } };
+  followModule.authorizeFollowWrite(thread);
+  await hub.save(thread);
+  machine.leadInputHandler = async () => ({ id: 'accepted', session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account, follow_update: { state: 'consumed', turn_ended: finished } });
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const saved = await hub.thread(thread.id);
+    await delivery.settleStoppedLead(hub, saved, saved.sessions[0]);
+    await delivery.settleStoppedLead(hub, saved, saved.sessions[0]);
+    await hub.save(saved);
+  });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved._project_schedule_runs.run.outcome, finished ? 'finished' : 'interrupted');
+  assert.equal(saved.sessions[0].active_completion_hold, undefined);
+  assert.equal(saved.sessions[0].active_turns, undefined);
+  assert.equal(saved.sessions[0]._follow_update_turn.state, 'ended');
+  await require('../app/sessions.js').event(hub, { thread_id: thread.id, session: old.name, type: 'turn-ended', submit_id: 'accepted', follow_update: { state: 'consumed', turn_ended: true } }, new Date().toISOString(), { deliver: false });
+  assert.equal((await hub.thread(thread.id))._project_schedule_runs.run.outcome, finished ? 'finished' : 'interrupted');
+});

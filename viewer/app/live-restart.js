@@ -1405,6 +1405,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       if (['stopped', 'absent'].includes(stopReply?.state)) {
         const outgoing = (thread.sessions || []).find((s) => s.name === op.expected_lead);
         if (outgoing) {
+          if (thread.project_lead) await require('./project-follow-delivery.js').settleStoppedLead(hub, thread, outgoing);
           outgoing.ended_at ||= new Date().toISOString();
           sessions.endTurn(outgoing, outgoing.ended_at);
           outgoing.live = false;
