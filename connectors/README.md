@@ -192,6 +192,7 @@ loads only the manifest and follows the manifest `hook` field:
 | `hook.payload` | `stdin` reads stdin to the end; `last-arg` takes the last argument and never reads stdin (a Codex-style notify). Required for a hook-driven tool. |
 | `hook.structuredStop` | Enables `machine/hook.sh <cli> <session> --structured-stop` as a distinct stdin and local-spool invocation. Defaults to false. |
 | `hook.sessionFromEnv` | If true, a missing session argument falls back to `WHEELCHAIR_SESSION_NAME`, and with neither the hook exits 0. Defaults to false. |
+| `nativeAcp` | Optional boolean for native ACP sessions. Enables ACP receipt timing, paged handoff deadlines and scoped tool decisions. |
 | `hook.timing` | Optional `{ eventField, events }` for hook timing diagnostics: `eventField` names the raw payload field holding the native event label, and `events` maps each instrumented native event label to the array of valid translated event types. |
 
 It then posts through `machine/lib/hook-post.js`, which runs the connector's `hookEvent`. `hook.sh` exits 0 without a token before invoking `hook-in.js`. Without a session it exits 0 when `sessionFromEnv` is true and 1 otherwise. A tool without a manifest or without a `hook` field exits 64. A poller tool has no `hook` field. `hook.sh` keeps its path and

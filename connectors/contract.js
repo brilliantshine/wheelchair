@@ -73,6 +73,7 @@ function validateManifest(m) {
   function check(field, pred, required = true) { const value = field.split('.').reduce((o, k) => o?.[k], m); if ((required || value !== undefined) && !pred(value)) throw new Error(`${m?.cli || 'connector'}: ${field}`); }
   const str = v => typeof v === 'string', bool = v => typeof v === 'boolean', obj = v => !!v && typeof v === 'object' && !Array.isArray(v), arr = Array.isArray;
   for (const f of ['cli','provider','label','displayName','install.command','install.binary','settings.modelPattern','settings.modelError','models.format','models.hubPattern']) check(f,str);
+  check('nativeAcp',bool,false);
   check('settings.modelError', v => str(v) && v.length > 0);
   for (const f of ['typesRoleMessage','singleAccount']) check(f,bool);
   for (const f of ['capabilities','install','settings','models','models.pins','placement','settings.weights']) check(f,obj);

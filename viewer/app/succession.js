@@ -21,7 +21,7 @@ const INITIALIZATION_MS = 120_000;
 // one-time decision for each. Keep the normal two-minute deadline,
 // and allow bounded extra time for large native handoffs.
 function initializationDeadline(now, lead, text) {
-  const pages = lead.transport === 'native' && ['agy', 'kimi'].includes(lead.cli)
+  const pages = lead.transport === 'native' && connectors.manifest(lead.cli)?.nativeAcp
     ? Math.ceil(text.length / 32768) : 0;
   const extra = Math.min(13 * 60000, Math.max(0, pages - 1) * 30000);
   return new Date(now + INITIALIZATION_MS + extra).toISOString();

@@ -118,7 +118,7 @@ async function submit(owners, handle, input, timeout, initial = false) {
   }
   // ACP confirms a prompt with the first model activity. Keep observing the
   // original request below the hub's 10s deadline instead of waiting for a queue sweep.
-  const wait = input.kind === 'user' && ['agy', 'kimi'].includes(handle.cli) ? 8000 : undefined;
+  const wait = input.kind === 'user' && require('../../../connectors').manifest(handle.cli)?.nativeAcp ? 8000 : undefined;
   return receipt(owners, handle, input.id, true, timeout ?? wait);
 }
 
@@ -142,7 +142,7 @@ async function resolveRoutineReview(service, handle) {
   const owners = service.nativeOwners;
   const session = service.sessions[handle.launch.name];
   if (!handle.reviewPending || handle.stopped || !owners.matches(handle, session)
-      || session.status !== 'ready' || !['agy', 'kimi'].includes(handle.cli)) return;
+      || session.status !== 'ready' || !require('../../../connectors').manifest(handle.cli)?.nativeAcp) return;
   const state = await owners.command(handle.launch, { op: 'review' });
   const request = state.review;
   if (state.work !== 'blocked' || request?.kind !== 'tool' || typeof request.command !== 'string') return;

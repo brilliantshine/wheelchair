@@ -9,6 +9,7 @@ module.exports = {
   "typesRoleMessage": true,
   "singleAccount": false,
   "readOnlyHelper": false,
+  "nativeAcp": true,
   "capabilities": {
     "runtimeCompact": false,
     "usageProbe": true,

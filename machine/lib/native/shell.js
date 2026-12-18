@@ -6,10 +6,12 @@ const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 
 function eligible(options, session) {
-  return session.permission_mode === 'bypass' && !session.assistant && !session.project_lead
+  const connectors = require('../../../connectors');
+  const provider = connectors.manifest(session.cli);
+  return !!provider && session.permission_mode === 'bypass' && !session.assistant && !session.project_lead
     && !session.multi_repo && !session.project_lead_helper && !session.repos
     && session.branch === 'wc/' + session.thread_id && !!session.worktree
-    && (session.cli !== 'codex' || session.codex_mode === 'unrestricted')
+    && (!provider.capabilities.sandbox || !connectors.machine(session.cli).sandboxed(session))
     && options.nativePilotBuilds === true && !options.nativeReadOnlyTools
     && Array.isArray(options.nativeShellProjects) && options.nativeShellProjects.includes(session.native_project)
     && require('./selection').enrolled(options, session.native_project)
