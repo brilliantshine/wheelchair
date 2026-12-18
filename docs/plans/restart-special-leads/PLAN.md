@@ -64,9 +64,9 @@ stopped special restart (`threads.restartLead`) changes only as S5 and S6 say.
     archived, handed off, launch evidence).
   - A special thread needs no `thread.worktree`; other launch-evidence checks stay.
 - For a native lead `checkNativeSource` (~:1165) is unchanged; it passes once the machine
-  lists special leads (S9). When it refuses a special lead, the message says: "This lead was
-  started before the update. Turn the assistant (or project leads) off and on in Settings
-  once, then Restart works." (Deferred 3.)
+  lists special leads (S9). When it refuses a special lead, the message says: "This lead can't
+  be restarted right now. If it was started before the last update, turning the assistant
+  (or project leads) off and on in Settings once fixes that." (Deferred 3.)
 - `restart_eligible` on the Agents payload and the popup data follows `isEligibleLead`. The
   settings and follow-recovery parts are computed when the response is built, not taken from
   cached polling facts (`viewer/app/polling.js:31`, `agents.js:91`).
@@ -137,7 +137,9 @@ schedules and `projectLead.message`). For a project lead, after the exact stop i
   `auto_group` entries as today.
 - Remove the special retraction of open question/needs cards in `restartLead`
   (`threads.js:756-760`), so no special restart retracts them.
-- The silent project-lead wake and `followUpdateRecovery` keep their current behaviour.
+- The silent project-lead wake and `followUpdateRecovery` keep their current behaviour except
+  that card answers are kept under the same rule (no special path drops a recorded answer);
+  neither retracts cards, as today.
 
 ### S6. Special restart context
 - `restartContextState` (`threads.js` ~:378-415) stops excluding special threads from the
@@ -235,8 +237,9 @@ npm --prefix viewer test -- test/project-lead.test.js
 npm --prefix viewer test -- test/app-follow-up-recovery.test.js
 npm --prefix viewer test -- test/app-agents.test.js
 npm --prefix viewer test -- test/protocol-rules.test.js
+npm --prefix viewer test -- test/app-durable-lead-delivery.test.js
 bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js machine/test/assistant.test.js machine/test/project-lead.test.js
-npm --prefix viewer run test:browser -- app-views.spec.js
+npm --prefix viewer run test:browser -- app-views.spec.js app-send-now.spec.js app-assistant-popup.spec.js app-project-lead.spec.js
 ```
 
 New or extended tests must show:
@@ -261,7 +264,9 @@ New or extended tests must show:
 - S6: the context actually submitted to the replacement (after the delivery-time rebuild)
   carries `cards`, `recent_messages` and, when a message may have reached the old lead,
   `may_have_reached_outgoing_lead`.
-- S5: a card answer whose receipt settles after adoption reaches the replacement.
+- S5: a card answer pinned to the old lead whose receipt settles as unsent (`no_effect`/
+  `unsent`) after adoption reaches the replacement; one whose receipt shows the old lead
+  consumed it is not delivered again.
 - S3: a message sent while a project lead has an uncertain follow update and a pending live
   restart is queued to the held target and returns its receipt.
 - S7: after a live restart a project lead with a schedule runs its next scheduled item through
@@ -339,10 +344,19 @@ New or extended tests must show:
 | R2-9 | mechanics | Validation omits checks mapped to the protocol edits (`test-map.json`) | minor | upheld | Added to Validation |
 
 ### Round 3 — 2026-12-18
-**Input:** PLAN.md Spec at the commit that adds this reservation
-**State:** reserved
+**Input:** PLAN.md Spec at 46a983145
+**Outcome:** unclean
 **Changed since Round 2:** S1 refusal message for pre-upgrade native leads and response-time eligibility; S3 held-input ordering before `recoveryHold` with receipt; S4 new step 3 (accepted follow turn settled, completion hold released) and authorized schedule writes; S5 one card rule in every caller including the late-receipt sweep; S6 rewritten to reuse normal-thread context fields (D12); Validation additions; Deferred 3 wording. Diff: `git diff 0a75c81c0 HEAD -- docs/plans/restart-special-leads/PLAN.md`.
-**Lanes:** intent (claude), mechanics (other family)
+**Lanes:** intent (claude), mechanics (gpt); cross-family: yes
 
 | # | Lens | Finding | Severity | Verdict | Notes |
 |---|------|---------|----------|---------|-------|
+| R3-1 | intent | S6/D12 lose R1-8's warning: a request the stuck lead already accepted has left the queue, so `may_have_reached_outgoing_lead` is never set for it (`threads.js` `restartContextState`, `lead-input.js` `hasUnsettledCompletionHold`) | major | upheld | Pending: split offer for the restart-context part (see below) |
+| R3-2 | mechanics | Same as R3-1: accepted, interrupted request arrives in `recent_messages` without a warning after receipt settlement (`lead-input.js:645`, `sessions.js:1474`) | major | upheld | As R3-1 |
+| R3-3 | mechanics | "Keep card answers in every caller" conflicts with preserving silent wakes | minor | upheld | S5: silent wake also keeps card answers |
+| R3-4 | mechanics | Late-receipt test must use an unsent receipt, not a consumed one | minor | upheld | S5 validation reworded |
+| R3-5 | intent | S1 pre-upgrade message given for every native source refusal; off/on stops all project leads | minor | upheld | S1 message hedged ("If it was started before the last update…") |
+| R3-6 | mechanics | Same as R3-5 | minor | upheld | As R3-5 |
+| R3-7 | mechanics | Validation omits durable-delivery and browser checks for the changed message route | minor | upheld | Added |
+
+**Pending review decision (round 3):** the restart context (S6) drew upheld major findings in rounds 1, 2 and 3 (R1-8, R2-7, R3-1), and no other part drew any in round 3, so a split offer is due: "Split it off" (S6 and its protocol edits move to a follow-up thread; the stopped special restart's context stays as today) or "Keep it here" (fix R3-1 by recording, at the confirmed stop, any user or card message the old lead had accepted but not finished and flagging it in `unacknowledged_messages` / `may_have_reached_outgoing_lead`). Card: (receipt below once posted)
