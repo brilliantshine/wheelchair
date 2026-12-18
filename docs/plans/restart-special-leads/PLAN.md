@@ -492,3 +492,5 @@ New or extended tests must show:
 
 - 2026-12-18 — R1 accepted (band: scout) at `622bb152c29e035113610879b328000470bd52f2`. The code candidate `960e83463c951d4364a7f0829625273c31dd5be1` passed the stopped recovery test in both engines and all 116 popup tests. The first combined browser run reported 452 passed, 30 skipped and two failing runs of the same stopped recovery assertion. The separate live region fixes that failure without changing the assertion.
 - 2026-12-18 — Choice: R1, styling: reuse the stopped banner’s layout for the separate live restart region.
+
+- 2026-12-18 — Original verification session stayed active without a usable final report on the superseded revision. Reconciled its slot, preserved its evidence and confirmed the exact stop before opening the check on corrected code. The first attempt’s confirmed browser regression and comparison are recorded in REMEDIATION-1.md.
