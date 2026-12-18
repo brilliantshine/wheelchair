@@ -1,6 +1,6 @@
 ---
 slug: restart-special-leads
-status: implementing
+status: verifying
 created: 2026-12-18
 ---
 
@@ -482,3 +482,5 @@ New or extended tests must show:
 - 2026-12-18 — T5 accepted (band: bigger-scout) at `f3c18eec2e2b7167ad5a6a0e8224e3e1714be72b`. Trusted checks on `c25548705dec297070851d6371d2c28bb9fecfeb` passed 61 Node and 116 browser tests. The two changed fixtures at `988f1393bceade85caea0907357e35bcfb7cdc31` passed all four checks across Chromium and Firefox. The accepted revision adds report evidence only. Captured the implemented popup running the accepted revision in an isolated Chromium fixture and checkpointed that capture.
 - 2026-12-18 — Choice: T5, popup polling: allow one restart-state request at a time for the selected conversation with a 15-second timeout. Ignore a response when the selection or local attempt changes. Use existing chat queue indicators while the request is pending and clear stale eligibility on failure.
 - 2026-12-18 — Choice: T5, browser and guide: seed a real transcript reply while restart GET is held to test separate polling. Describe reloadable error display as an Agents behavior and the popup’s own pending and error text separately.
+
+- 2026-12-18 — All seven tasks accepted. Remapped shifted guide citations from the comparison base. Integrated C1 passed on `53b2dcfe223c2943eb00ab198861545cf39c6504`, with one stopped outcome and no repeat send. Recorded the build in COMPLETION.md and entered full verification. The lead owns the whole-suite run before pushing.
