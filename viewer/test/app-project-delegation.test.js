@@ -2059,6 +2059,15 @@ test('12. quiet is last and opening an idea, including failure, or a new handoff
   await assert.rejects(b.call('open-stub', { thread: b.src.id })); await assert.rejects(b.call('schedule-quiet'), e => e.status === 409);
   const opened = await scheduleRunFixture(t); opened.hub.openStub = async id => opened.hub.thread(id);
   await opened.call('open-stub', { thread: opened.src.id }); await assert.rejects(opened.call('schedule-quiet'), e => e.status === 409);
+  // R13 1. a quiet run posts no card: the same question is admitted before quiet and refused after it.
+  const asked = await scheduleRunFixture(t, { active: true });
+  const question = { thread_id: asked.pl, session: 'wc-scheduled', follow_update_submit_id: 'submit', kind: 'question', question: 'Merge it?', options: [{ id: 'yes', label: 'Yes', consequence: 'Merges' }, { id: 'no', label: 'No', consequence: 'Keeps it open' }], fits: 'Fits', leaning: 'yes', why: 'Checks passed' };
+  await require('../app/cards.js').acceptCard(asked.hub, { ...question });
+  const before = (await asked.hub.thread(asked.pl)).cards.filter(card => card.kind === 'question').length;
+  assert.equal(before, 1);
+  await asked.call('schedule-quiet');
+  await assert.rejects(require('../app/cards.js').acceptCard(asked.hub, { ...question, question: 'Merge it now?' }), e => e.status === 403);
+  assert.equal((await asked.hub.thread(asked.pl)).cards.filter(card => card.kind === 'question').length, before);
   const c = await scheduleRunFixture(t, { active: true }); await c.call('schedule-quiet');
   for (const action of ['delegate', 'message']) await assert.rejects(c.call(action, { thread: c.src.id, text: 'x' }), e => e.status === 403);
   await projectDelegation.stopFromUi(c.hub, c.pl, c.src.id);
