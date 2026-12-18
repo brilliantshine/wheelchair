@@ -98,7 +98,7 @@ A run can report in project chat and work only on the threads named in its sched
 
 If the lead is busy or your messages are queued, a due run waits. Missed repeats become one late run, and chat says how many were missed. A run with nothing new leaves a short line without an unread dot; a report appears after it finishes. An interrupted run says it stopped before finishing. If delivery cannot be confirmed, **Resume chat** releases it and chat says it could not be confirmed and will not be repeated. Turning project leads off makes due work wait; disconnecting the project cancels its schedules.
 
-Source: `viewer/pages/project-schedule.js:284-463`, `protocol/app/project-lead.md:199-207`
+Source: `viewer/pages/project-schedule.js:285-467`, `protocol/app/project-lead.md:199-207`
 
 ### How do I hand a thread to the project lead, and how do I stop it?
 
