@@ -184,13 +184,13 @@ function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row)
 function echoMode(cli) {
   return connectors.manifest(cli) && connectors.hub(cli).nativeEcho;
 }
-function nativeDisplayKey(session, item, turn, provider) {
-  if (session?.transport !== 'native' || !item.text || item.card || item.attachments?.length) return null;
+function nativeDisplayKey(session, item, turn, provider, cardHash) {
+  if (session?.transport !== 'native' || !item.text || (item.card && !cardHash) || item.attachments?.length) return null;
   const mode = echoMode(session.cli);
   if (!mode || (provider !== undefined && (connectors.hub(session.cli).nativeEchoProvider || connectors.manifest(session.cli).provider) !== provider)) return null;
   if (mode === 'turn' && !turn) return null;
   if (mode === 'stream') turn = null;
-  return JSON.stringify([session.name, turn, item.by || null, item.text]);
+  return JSON.stringify([session.name, turn, item.by || null, cardHash || null, item.text]);
 }
 
 async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, sentEntries) {
@@ -232,7 +232,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
   for (let i = 0; i < result.length; i++) {
     const item = result[i], c = item._transcript_record;
     if (item.type !== 'human' || !c) continue;
-    const key = c.provider && nativeDisplayKey(sessions.get(item.session), item, c.turn_id, c.provider);
+    const key = c.provider && nativeDisplayKey(sessions.get(item.session), item, c.turn_id, c.provider, c.cardHash);
     if (key) {
       if (!nativeTurns.has(key)) nativeTurns.set(key, { rows: [], next: 0 });
       const group = nativeTurns.get(key);
@@ -275,10 +275,13 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
       }
     }
     if (!target && !entry._file_delivery && session?.transport === 'native' && session.session_instance
-        && (echoMode(session.cli) === 'turn' || entry.source === 'user')
+        && (echoMode(session.cli) === 'turn' || entry.source === 'user' || (entry.source === 'card' && row.card))
         && entry.receipt_binding?.session_instance === session.session_instance && bindingCompatibleWithSession(entry, session)
-        && row.text && !row.card && !row.attachments?.length) {
-      const key = nativeDisplayKey(session, row, entry.receipt_binding.native_turn_id);
+        && row.text && !row.attachments?.length) {
+      const cardHash = row.card && entry.source === 'card' ? followHash(
+        splitFollowTrailer(entry.text).trailer || stripStyleTrailer(entry.visible_text || entry.text).trim()
+      ) : null;
+      const key = nativeDisplayKey(session, row, entry.receipt_binding.native_turn_id, undefined, cardHash);
       const group = nativeTurns.get(key);
       if (group) {
         // Prefer the exact receipt over an earlier identical input.
