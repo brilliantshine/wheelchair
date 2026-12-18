@@ -325,7 +325,6 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       session.native_merge_branch = session.branch;
     config.buildBinding = require('./build').binding(session);
     if (!config.buildBinding) throw refuse(409, 'missing build binding');
-    Object.assign(session, { transport: 'native', native_runtime: { version: 1, ...policy }, comparison_launch: 'starting' });
     if (session.recovery_replaces) {
       config.verifierGate = require('../verifier-launch-gate').gatePath(service.stateDir, session);
       session.verifier_replacement = { launch: 'prepared', stop: null };
@@ -347,6 +346,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   try { adapter.native(config); }
   catch { throw refuse(422, `Unsupported native configuration for ${cli} ${versionString || '(unknown version)'}`); }
   if (config.buildBinding) {
+    Object.assign(session, { transport: 'native', native_runtime: { version: 1, ...policy }, comparison_launch: 'starting' });
     service.sessions[name] = session;
     await service.persistSessions();
     if (config.verifierGate) await service.verifierReplacement().enter(service.verifierLaunchIdentity(session));

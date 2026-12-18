@@ -68,8 +68,14 @@ function questionFor(session, cards, sessions) {
 }
 
 const REMOVED_ACCOUNT = 'a removed account';
+function accountLabel(accounts, id) {
+  const account = accounts.find(a => a.id === id);
+  if (!account?.name) return REMOVED_ACCOUNT;
+  if (!account.provider || !accounts.some(a => a.name === account.name && a.provider !== account.provider)) return account.name;
+  return account.name + ' (' + account.provider + ')';
+}
 function accountLabels(session, accounts) {
-  const name = (id) => accounts.find((a) => a.id === id)?.name || REMOVED_ACCOUNT;
+  const name = (id) => accountLabel(accounts, id);
   const last = Array.isArray(session.switches) ? session.switches.at(-1) : null;
   return { account_name: session.account ? name(session.account) : null, moved_from: last && last.from ? name(last.from) : null };
 }
@@ -91,7 +97,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       const update = node => {
         showActivity(hub, thread, node);
         const ids = facts.accounts[node.name] || {};
-        const label = id => accounts.find(a => a.id === id)?.name || REMOVED_ACCOUNT;
+        const label = id => accountLabel(accounts, id);
         node.account_name = ids.account ? label(ids.account) : null;
         node.moved_from = ids.moved_from ? label(ids.moved_from) : null;
         for (const child of node.children || []) if (facts.accounts[child.name]) update(child);
