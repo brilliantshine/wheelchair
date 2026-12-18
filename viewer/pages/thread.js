@@ -6349,7 +6349,7 @@
     $('native-controls').hidden = !active;
     $('native-controls').dataset.turn = active?.key || '';
     $('stop-turn').disabled = !active || active.stopping || !canSend;
-    $('stop-turn').textContent = active?.stopping ? 'Stopping…' : 'Stop';
+    $('stop-turn').querySelector('span').textContent = $('stop-turn').title = active?.stopping ? 'Stopping…' : 'Stop';
     $('replace-turn').disabled = !active || active.stopping || sendBtn.disabled;
     const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
     document.querySelector('label[for=msg]').textContent = messageLabel;
@@ -6358,7 +6358,12 @@
   function syncQueuedNote() {
     if (!data) return;
     const t = thread();
-    const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
+    // The native message bubble already shows queued/sending. Keep actionable
+    // delivery warnings and follow updates without adding a row for each send.
+    const lead = leadSession();
+    const quiet = lead?.transport === 'native' && !lead.delivery?.retry_token && !t.restart_pending
+      && lead.live && !lead.native_limit && (!lead.delivery || lead.delivery.state === 'working');
+    const queuedTotal = quiet ? 0 : Math.max(data.queued, pending.filter((p) => !p.sent).length);
     const followUpdate = followUpdateOf();
     const hasFollowStatus = Boolean(!t.archived && followUpdate && (followUpdate.text || followUpdate.resume_chat));
     queuedNote.hidden = (queuedTotal === 0 && !hasFollowStatus) || Boolean(t.archived);

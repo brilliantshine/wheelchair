@@ -549,7 +549,10 @@ test('native steering sends consecutive messages on the active turn without a qu
 for (const replace of [false, true]) {
   test('native ' + (replace ? 'Stop and send' : 'Stop') + ' binds the displayed turn and disables repeat clicks', async ({ page }) => {
     const { made } = await open(page, '', 0);
+    if (replace) await page.setViewportSize({ width: 375, height: 780 });
     await expect(page.locator('#native-controls')).toBeHidden();
+    const height = () => page.locator('.composer-box').evaluate(box => box.offsetHeight);
+    const idleHeight = await height();
     await ctx.patch(made.id, thread => {
       const lead = thread.sessions[0];
       Object.assign(lead, {
@@ -559,6 +562,8 @@ for (const replace of [false, true]) {
     });
     await page.reload();
     await expect(page.locator('#native-controls')).toBeVisible();
+    await expect.poll(height).toBe(idleHeight);
+    expect(await page.locator('.send-row').evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
     const key = await page.locator('#native-controls').getAttribute('data-turn');
     expect(key).toMatch(/^[a-f0-9]{64}$/);
     const input = page.locator('#msg');
@@ -677,5 +682,6 @@ test('a native dispatch shows one sending label without offering to resend', asy
   });
   await page.reload();
   await expect(page.locator('#chat .pending .tag')).toHaveText(['sending']);
+  await expect(page.locator('#queued-note')).toBeHidden();
   await expect(page.locator('#chat .pending button')).toHaveCount(0);
 });

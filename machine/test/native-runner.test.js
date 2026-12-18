@@ -2362,3 +2362,24 @@ test('a live command reaches the machine roster without a new transcript step', 
   assert.equal(row.running, true);
   assert.ok(!JSON.stringify(row.native_activity).includes('/bin/sleep'));
 });
+
+test('Antigravity confirms slow user input without another submit after three seconds', async t => {
+  const handle = { launch: identity, cli: 'agy', account: 'fixture' };
+  let sends = 0, elapsed = 0;
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + elapsed);
+  const owners = { command: async (launch, request) => {
+    if (request.op === 'submit') { sends++; return; }
+    if (request.op === 'turn') return { type: 'started' };
+    assert.equal(request.op, 'receipt');
+    elapsed += 2000;
+    return elapsed < 6000 ? { outcome: 'uncertain' } : { outcome: 'accepted', turn: 'slow' };
+  } };
+  const response = await require('../lib/native/lead').submit(owners, handle, {
+    id: 'one', kind: 'user', text: 'hello', intent: 'ordinary', account: handle.account,
+    session_instance: identity.instance, pane_generation: identity.generation,
+  });
+  assert.equal(response.disposition, 'accepted');
+  assert.equal(response.turn_id, 'slow');
+  assert.equal(sends, 1);
+});

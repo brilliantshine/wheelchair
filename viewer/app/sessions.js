@@ -2050,6 +2050,14 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     return false;
   }
 
+  if (disp === 'pending' && leadInput.nativeSending(target, next) && res.id === next.submit_id
+      && res.session_instance === target.session_instance && res.pane_generation === target.pane_generation
+      && res.account === target.account) {
+    next._lead_input.state = 'pending';
+    delete target.delivery_error;
+    await hub.save(thread);
+    return false;
+  }
   if (initializing && disp === 'pending') next._lead_input.state = 'pending';
   target.delivery_error = { text: res?.reason || 'delivery pending', at: new Date().toISOString() };
   await hub.save(thread);

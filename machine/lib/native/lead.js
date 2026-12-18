@@ -116,7 +116,10 @@ async function submit(owners, handle, input, timeout, initial = false) {
     if (error.message === 'conflicting submit ID') throw refuse(409, error.message);
     throw error;
   }
-  return receipt(owners, handle, input.id, true, timeout);
+  // ACP confirms a prompt with the first model activity. Keep observing the
+  // original request below the hub's 10s deadline instead of waiting for a queue sweep.
+  const wait = input.kind === 'user' && ['agy', 'kimi'].includes(handle.cli) ? 8000 : undefined;
+  return receipt(owners, handle, input.id, true, timeout ?? wait);
 }
 
 async function consultation(owners, handle, input) {
