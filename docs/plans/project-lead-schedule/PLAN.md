@@ -698,3 +698,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Choice: R12, pages/project-schedule.js: the draft keeps the custom days in `customDays` from when the form opens, so later redraws still offer them.
 - 2026-12-17 — Choice: R12, pages/project-schedule.js: a row's zone is compared with the device's resolved zone, using R11's same-zone check. The panel heading still names the hub zone.
 - 2026-12-17 — R12 accepted (self-made, no worker diff): 72 browser tests and 77 schedule and delegation tests pass. On the old page R12 2 and R12 3 fail in both browsers. The full run on 0bf83634b covers the rest.
+- 2026-12-17 — Thirteenth full run, on 0bf83634b (R12 code): passed under the full-run rule. Its three failures are on main with the same error: the name guard, a credential-outcome test, and a discovery-refresh test that fails on main 24 of 240 runs under load.
