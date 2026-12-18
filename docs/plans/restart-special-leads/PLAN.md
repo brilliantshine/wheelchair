@@ -22,15 +22,6 @@ created: 2026-12-18
   restart" path for special threads; (c) other.
 - **Recommendation:** pending a design comparison (planning assignment).
 
-### Q2: Where does the Restart option appear?
-- **Context:** Normal live restart is on the Agents screen (`viewer/pages/agents.js:564`).
-  Collin talks to the assistant and project leads in the shared chat popup
-  (`viewer/pages/assistant-popup.js`), which only shows Restart once the lead has stopped
-  (`assistant-popup.js:1162`). Project leads also have a thread page
-  (`viewer/pages/thread.js:1267`).
-- **Options:** Agents screen only; chat popup and Agents screen; everywhere they can be opened.
-- **Recommendation:** chat popup and Agents screen.
-
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
@@ -45,10 +36,15 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | D1 | Mode is two-part | Collin picked it on the mode card | user |
+| D2 | Restart for a running assistant or project lead appears in the chat popup and on the Agents screen (not the project lead's thread page) | Collin picked it: the popup is where he notices a stuck lead; the Agents screen matches normal threads | user |
 
 ## Spec
 
-(Not yet written.)
+(Draft; grows as decisions land.)
+
+- **Where:** a Restart option for a running personal assistant or project lead in the chat
+  popup (`viewer/pages/assistant-popup.js`) and the Agents screen's Restart lead button
+  (`viewer/pages/agents.js:564`). The project lead's own thread page is unchanged (D2).
 
 ## Deferred
 
