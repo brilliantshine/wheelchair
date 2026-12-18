@@ -1,6 +1,6 @@
 ---
 slug: restart-special-leads
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-18
 ---
 
@@ -30,6 +30,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D3 | Open the existing live-restart operation (`viewer/app/live-restart.js`) to special threads through a "special profile" gated on `special(thread)`, rather than a new stop-then-restart path. Alternatives compared: (b) stop the lead then run the stopped special restart (`threads.restartLead`); (c) generalise project-lead follow recovery | Live restart already persists stop intent, confirms the exact stop, holds input, reserves and adopts the replacement, recovers after a crash and replays by attempt id. (b) would need its own durable fence, input hold, crash reconciliation and attempt replay to meet "nothing lost", and would be a second restart state machine; (c) does not cover the assistant. Trade-off: touches hardened code, so every change is gated on `special(thread)` and normal-thread behaviour is unchanged. Reopened if (a) turns out to need machine changes for machine `hub` | defaulted (design comparison) |
 | D4 | A live restart of a special lead keeps open question/needs cards open and carries queued card answers to the new lead; the stopped special restart keeps retracting as today | Matches normal live restart and IDEA's "nothing lost": Collin's pending decisions survive the swap | defaulted |
 | D5 | Live restart of a project lead is refused while follow recovery is pending/active or a follow update is uncertain; follow delivery and scheduled runs do not submit to a lead held for restart; follows, schedules and delegations are thread records and carry over untouched | Keeps the two durable operations mutually exclusive (follow recovery already refuses during a pending live restart) and prevents lost or duplicated updates | defaulted |
+| D6 | No mockups: the only visible change is a Restart button and pending/error text in the existing chat popup, reusing the Agents screen's confirm pattern | Trivial visible part | defaulted |
 
 ## Spec
 
@@ -173,4 +174,12 @@ New or extended tests must show:
 
 ## Review Rounds
 
-(None yet.)
+### Round 1 — 2026-12-18
+**Input:** PLAN.md Spec at commit following b87ff34 (this reservation commit)
+**State:** reserved
+**Changed since:** n/a (first round, whole Spec)
+**Lanes:** intent (claude preferred), mechanics (other family); cross-family: pending
+
+| # | Lens | Finding | Severity | Verdict | Notes |
+|---|------|---------|----------|---------|-------|
+
