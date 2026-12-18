@@ -1,6 +1,6 @@
 ---
 slug: restart-special-leads
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-18
 ---
 
@@ -37,7 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D10 | The restart context carries the recent conversation, open cards and the last request flagged as possibly already acted on | The new lead must pick up where the old one left off (R1-8) | review-round-1 |
 | D11 | Pre-upgrade native owners are not restartable live (Deferred 3) | Costs one ordinary restart after updating | defaulted |
 | D12 | Supersedes D10: the special restart context reuses normal threads' `cards`, `recent_messages` and unacknowledged-message fields instead of new names; the lead's own replies are not included | Same information, one set of names, built synchronously so the delivered context keeps it (R2-1, R2-6) | review-round-2 |
-| D13 | Split off the restart context (former S6: recent messages, open cards and the may-already-be-done warning for the new lead) into its own follow-up thread; the special restart context stays as today. IDEA's What good looks like reworded and the item added to Not doing. Split card 62d8b5f8-2704-45c6-804a-b565d0d2a05a, round 3 | Collin picked Split it off; that part drew upheld major findings in rounds 1-3 | idea-change |
+| D13 | Split off the restart context (former S6: recent messages, open cards and the may-already-be-done warning for the new lead) into its own follow-up thread; the special restart context stays as today. IDEA's What good looks like reworded and the item added to Not doing. Split card 62d8b5f8-2704-45c6-804a-b565d0d2a05a, round 3. Supersedes D10, D12 and D8's restart-context clause (open cards are kept, not listed in the context) | Collin picked Split it off; that part drew upheld major findings in rounds 1-3 | idea-change |
 
 ## Spec
 
@@ -48,6 +48,20 @@ runs, using the live-restart operation normal threads use (D3), for leads on the
 runtime (Collin's machine has `native_runtime.special: true`) and terminal (tmux) leads. Every
 new hub rule is gated on `special(thread)`. A normal thread's live restart is unchanged; the
 stopped special restart (`threads.restartLead`) changes only as S5 says.
+
+```mermaid
+flowchart TD
+  A[Collin presses Restart<br/>popup or Agents] --> B{Admission S1/S2<br/>assistant on / project lead eligible<br/>no follow recovery running}
+  B -- refused --> R[409 with a plain message]
+  B -- accepted --> H[Hold input S3<br/>messages queue for the new lead]
+  H --> S[Stop old lead, confirm exact stop<br/>native: machine lists special leads S9]
+  S --> F[Project lead: settle follow updates<br/>and scheduled runs by receipt S4]
+  F --> M[Move queue; keep card answers<br/>and open cards S5]
+  M --> L[Launch replacement<br/>special role layers S7]
+  L --> P{Still eligible? S2}
+  P -- no --> X[Retire replacement]
+  P -- yes --> D[Adopt; copy project-lead capabilities;<br/>deliver queue; wake follow delivery S7/S8]
+```
 
 ### S1. Admission (`viewer/app/live-restart.js`)
 - Remove the special refusals in `canAcceptHeldInput` (~:88), `isEligibleLead` (~:132),
@@ -248,9 +262,12 @@ New or extended tests must show:
 - S5: live and stopped special restarts keep card answers (with provenance) and open cards;
   the stopped special filtering test (`app-restart-queue.test.js` ~:318) is changed to
   assert this; context, initialize, follow-through and auto_group entries are still dropped;
-  silent and follow-recovery paths unchanged.
-- S5: a card answer pinned to the old lead whose receipt settles as unsent (`no_effect`/
-  `unsent`) after adoption reaches the replacement; one whose receipt shows the old lead
+  silent and follow-recovery paths keep card answers and otherwise behave as today: the
+  silent-wake fixture (`project-lead.test.js` ~:3701) gains a queued card answer that reaches
+  the replacement with provenance while `silent_wake` stays set.
+- S5: a card answer pinned to the old lead whose receipt reaches final `unsent` after adoption
+  (including a `no_effect` lookup that is then finalized) reaches the replacement once the old
+  reservation is cleared; one whose receipt shows the old lead
   consumed it is not delivered again.
 - S3: a message sent while a project lead has an uncertain follow update and a pending live
   restart is queued to the held target and returns its receipt.
@@ -349,10 +366,14 @@ New or extended tests must show:
 **Stub handoff (round 3 split):** title "Tell a restarted assistant or project lead what you last said", depends on this thread, group Assistant & project leads; summary as saved on the split card. Stub card: 09cbe9f7-e5fc-4876-8a50-f9346b551e72 (handoff complete)
 
 ### Round 4 — 2026-12-18
-**Input:** PLAN.md Spec at the commit that adds this reservation
-**State:** reserved
+**Input:** PLAN.md Spec at 15a75a88d
+**Outcome:** clean (4 minor, all resolved)
 **Changed since Round 3:** S6 removed (split off, D13; restart context stays as today) and its validation lines and protocol commands dropped; S1 native refusal message hedged; S5 silent wake keeps card answers too; S5 late-receipt test uses an unsent receipt; Validation adds durable-delivery and browser specs; IDEA What good looks like / Not doing updated. Diff: `git diff 46a983145 HEAD -- docs/plans/restart-special-leads/`.
-**Lanes:** intent (claude), mechanics (other family)
+**Lanes:** intent (claude), mechanics (gpt); cross-family: yes
 
 | # | Lens | Finding | Severity | Verdict | Notes |
 |---|------|---------|----------|---------|-------|
+| R4-1 | intent | S5 validation still says silent path unchanged | minor | upheld | Reworded |
+| R4-2 | intent | D13 does not supersede D8/D10/D12 context clauses | minor | upheld | Supersedes note added to D13 |
+| R4-3 | mechanics | Silent-wake fixture has an empty queue, cannot catch a dropped answer | minor | upheld | Fixture gains a queued card answer |
+| R4-4 | mechanics | Late-receipt test must reach final `unsent` | minor | upheld | Reworded |
