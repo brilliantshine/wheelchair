@@ -96,7 +96,7 @@ The five, and what was done about each:
 
 | Test | Finding |
 |------|---------|
-| `app-follow-up-scope.test.js` 4 and 10; `app-lead-succession-routing.test.js` "credential outcome…" | Files identical to main. Pass three times running when rerun. Not shown to fail on main |
+| `app-follow-up-scope.test.js` 4 and 10; `app-lead-succession-routing.test.js` "credential outcome…" | Files identical to main. Pass three times running when rerun. It was later shown to fail on main with the same error (thirteenth full run) |
 | delivery "T4 1" | A test mistake: its fake machine accepted too early. With 40 copies at once the old version failed 83 of 120 runs; the fixed one failed 0 of 120 |
 | e2e "smoke" | Timed out under load. Waits lengthened, and the tests now wait for Enter before writing the transcript. 20 whole-file runs, five at a time, all pass |
 
@@ -426,6 +426,33 @@ Browser: 3,603 passed, 1 failed, 61 skipped. Viewer Node: 3,444 of 3,444 passed.
 Test 20 sends two submissions at the same moment (`:585-588`) and asserts each is 200 (`:589` for the first, `:590` for the second). Whichever one loses the race gets 503. Main fails it in 64 of 480 repeated runs (earlier 41 of 144 and 17 of 160), always at `:590`. This branch fails it in 18 of 160 repeated runs, also all at `:590`. So it is the same race with the same 503-for-200 error. In the full run, the first submission lost instead of the second. This build's only change to `machine/service.js` (`:8275`) adds `schedules` to the project lead's read-only actions, and it changes neither this test file nor the managed-turn submit path.
 
 This build changes none of these test files.
+
+## Thirteenth full run (after Remediation 12)
+
+The run tested 0bf83634b, the last R12 code commit. Later commits change only `docs/plans/` and `docs/guide/`. `node test-support/pick-tests.js --reuse --base 0bf83634b8a5e2959db62abe2089b782b19c3993 --head <later commit> --json` returned `eligible: true` with no suites.
+
+```text
+commit 0bf83634b8a5e2959db62abe2089b782b19c3993
+suite viewer-browser exit 1 seconds 1508
+suite viewer-node exit 1 seconds 559
+suite machine exit 1 seconds 833
+suite test-support exit 0 seconds 80
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 79
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+Totals: viewer-browser 3,607 passed, 61 skipped, 1 failed. viewer-node 3,443 passed, 1 failed. machine 1,827 passed, 1 failed. Every other suite exited 0.
+
+| Failure | On main (f78ec313b) |
+|---|---|
+| machine: `tool names do not dispatch outside connectors` (name guard) | Same test, same two `settings.js` lines, as in every earlier run (`main/name-guard.log`) |
+| viewer-node: `app-lead-succession-routing.test.js` "credential outcome survives candidate readiness", `no active receipt for wc-t1-lead` at `:396` | It fails on main with the same error at the same place (`main/credential-outcome-396.log`, run in the main checkout `/var/tmp/wc-f265-main`). The branch does not change this file or the code under it |
+| viewer-browser: `app-views.spec.js:1459` "discovery refresh rejects superseded results and retries failures", `toContainText('retry')` timed out at `:1491:50` | It passed 60 of 60 alone on main and on the branch. On main with 12 workers it failed 24 of 240 at `:1491:50`, with the same received text (`main/repeats-v13/v13-main-discovery-load.log`). The branch does not change the test or `viewer/pages/views.js` |
+
+Codex test 20, the succession fence and the mockups gallery all passed this time. The evidence folder's `fullrun/` now holds this run, and `fullrun-12/` holds the twelfth.
 
 ## Known gaps / residual risks
 
