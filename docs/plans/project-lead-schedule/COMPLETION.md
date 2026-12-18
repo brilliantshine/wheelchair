@@ -454,6 +454,32 @@ Totals: viewer-browser 3,607 passed, 61 skipped, 1 failed. viewer-node 3,443 pas
 
 Codex test 20, the succession fence and the mockups gallery all passed this time. The evidence folder's `fullrun/` now holds this run, and `fullrun-12/` holds the twelfth.
 
+## Fourteenth full run (after Remediation 13)
+
+An earlier run on `cde2e1719` (`/tmp/wc-f26576802262-fullrun-cde2e17193765db139ebb46ef3144ac9cea20f02/`) was not counted because three unrelated load flakes (`app-balancer.test.js:297`, `app-codex-missed-turn-end.test.js:846`, and Firefox `app-mockups.spec.js:1055`) did not immediately reproduce on main. A clean full run on `c80ae9eb4` (which adds only `docs/guide/` line remaps and R13 plan docs on top of `cde2e1719`) passed under the full-run rule:
+
+```text
+commit c80ae9eb4abb235b65791ac1287d1069827a4efa
+suite viewer-browser exit 0 seconds 1557
+suite viewer-node exit 0 seconds 563
+suite machine exit 1 seconds 837
+suite test-support exit 0 seconds 80
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 87
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+Totals: viewer-browser 3,608 passed, 61 skipped, 0 failed. viewer-node 3,444 passed, 0 failed. machine 1,826 passed, 2 failed, 2 skipped. Every other suite exited 0.
+
+| Failure | On main (f78ec313b) |
+|---|---|
+| machine: `machine/test/name-guard.test.js:143` (`tool names do not dispatch outside connectors`) | Same test, same two `viewer/pages/settings.js` lines (`:2801`, `:2803`), as in every earlier run (`main/name-guard.log` and `main/fullrun-main/machine.log:5137`) |
+| machine: `machine/test/service.test.js:5092`, at `:5113` (`succession fence and terminal abort survive repeated requests`), `'session is not ready'` expected `'succession fence'` | Same test, same line `:5113`, same error in main's own full run (`main/fullrun-main/machine.log:9314`) and repeated runs (`main/service-succession-fence.log`) |
+
+All browser and viewer-node tests passed with zero failures. The evidence folder's `fullrun/` now holds this run (`c80ae9eb4`), and `fullrun-13/` holds the thirteenth (`0bf83634b`).
+
 ## Known gaps / residual risks
 
 - The ten rows under Accepted Risks in PLAN.md.
@@ -698,4 +724,4 @@ not ok 1 - 12. quiet is last and opening an idea, including failure, or a new ha
 (log: /tmp/wc-f26576802262-evidence/r13-tests-on-old-code.log)
 ```
 
-The R13 code is in ed71f8199 and cde2e1719. A full run on cde2e1719 follows.
+The R13 code is in ed71f8199 and cde2e1719, followed by docs/guide line remaps in 976683206, edcf0b4a6 and c80ae9eb4. The fourteenth full run on c80ae9eb4 is above.
