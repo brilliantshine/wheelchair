@@ -22,12 +22,22 @@ function sessionProject(service, parent) {
 }
 
 function changedProject(service, input) {
+  if (input.assistant && input.restart_attempt) return Object.values(service.sessions || {}).some(s =>
+    s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native' && !s.assistant);
   const parent = service.sessions?.[input.started_by];
   if (parent?.transport === 'native' && parent.thread_id === input.thread_id
       && sessionProject(service, parent) !== input.project_dir) return true;
   return input.restart_attempt && Object.values(service.sessions || {}).some(s =>
     s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native'
     && sessionProject(service, s) !== input.project_dir);
+}
+
+function matchesSpecialSource(service, owner, session, kind, project) {
+  return owner.restartSpecial === kind && service.nativeOwners.matches(owner, session)
+    && session.role === 'lead' && !session.project_lead_helper
+    && (kind === 'assistant' ? session.assistant && !session.project_lead
+      : kind === 'project-lead' && session.project_lead && !session.assistant
+        && (owner.restartProject || session.native_project) === project && session.native_project === project);
 }
 
 // A multi-repository restart reuses the exact lead workspace. Bind the
@@ -171,11 +181,19 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
       && options.nativePilotPlanning === true ? 'planning' : null;
   }
   if (input.assistant || input.project_lead || input.project_lead_helper) {
-    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected) || restartAttempt
+    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected)
         || (!input.assistant && !project)) return null;
+    const kind = input.assistant ? 'assistant' : 'project-lead';
+    // Replacement selection runs after the old lead's stop is confirmed.
+    if (restartAttempt && (input.project_lead_helper || (input.assistant && input.project_lead)
+        || ![...(service.nativeOwners?.owners.values() || [])].some(owner => {
+          const source = service.sessions[owner.launch.name];
+          return source?.thread_id === input.thread_id
+            && matchesSpecialSource(service, owner, source, kind, input.project_dir);
+        }))) return null;
     if (input.project_lead_helper) return child && role === 'researcher' ? role : null;
     if (role !== 'lead') return null;
-    return input.assistant ? 'assistant' : 'project-lead';
+    return kind;
   }
   if (!project || !(child || (role === 'lead' && (!input.worktree || restartAttempt || stoppedRestart)))) return null;
   if (restartAttempt && (options.nativeReadOnlyTools || (!direct && options.nativeMessagingProvider === cli))) return null;
@@ -240,17 +258,23 @@ function discovery(service) {
   if (service.options.nativeReadOnlyTools) return { native_runtime_protocol: 1 };
   const restartable = [];
   for (const owner of service.nativeOwners.owners.values()) {
-    const project = owner.restartProject;
-    if (!enrolled(service.options, project)) continue;
     const session = service.sessions[owner.launch.name];
-    if (session?.native_initial_pending || !service.nativeOwners.matches(owner, session) || (session.native_project && session.native_project !== project)
-        || owner.stopped || session.status !== 'ready') continue;
+    if (!service.nativeOwners.matches(owner, session) || owner.stopped || session.status !== 'ready'
+        || session.native_initial_pending) continue;
+    const kind = owner.restartSpecial;
+    const project = kind === 'project-lead' ? owner.restartProject || session.native_project : owner.restartProject;
+    if (kind) {
+      if (!matchesSpecialSource(service, owner, session, kind, project)
+          || (kind === 'project-lead' && !enrolled(service.options, project))) continue;
+    } else if (!enrolled(service.options, project) || session.assistant || session.project_lead || session.project_lead_helper
+        || (session.native_project && session.native_project !== project)) continue;
     if ((session.multi_repo || owner.restartWorkspace)
         && (!owner.restartWorkspace || owner.restartWorkspace !== workspace(session))) continue;
     const profile = select(service, { project_dir: project, thread_id: session.thread_id, role: session.role, cli: session.cli,
-      multi_repo: session.multi_repo, worktree: session.worktree, branch: session.branch, required_native_protocol: 1 },
+      multi_repo: session.multi_repo, worktree: session.worktree, branch: session.branch, required_native_protocol: 1,
+      assistant: kind === 'assistant', project_lead: kind === 'project-lead', restart_attempt: kind ? 'discovery' : undefined },
       require('../../../connectors').machine(session.cli), session, { restartAttempt: true });
-    if (profile !== 'lead') continue;
+    if (profile !== (kind || 'lead')) continue;
     restartable.push({ name: session.name, instance: session.session_instance });
   }
   return { native_runtime_protocol: 1, native_restart_protocol: 1, native_restart_sessions: restartable };

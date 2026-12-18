@@ -49,7 +49,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     reply({ userAgent: 'fixture' });
   }
   if (method === 'thread/start' || method === 'thread/resume') {
-    if (params.sandbox !== 'read-only' || params.approvalPolicy !== 'never') process.exit(1);
+    const approvalPolicy = process.env.MODE === 'special' ? 'on-request' : 'never';
+    if (params.sandbox !== 'read-only' || params.approvalPolicy !== approvalPolicy) process.exit(1);
     reply({ thread: { id: 'thread-1' }, model: process.env.MODE === 'changed-model' ? 'private-model-text' : params.model });
   }
   if (method === 'turn/start') {
@@ -202,6 +203,45 @@ test('journal write failure fences all subsequent CLI input and truncated eviden
 });
 
 const { MachineService } = require('../service');
+
+for (const kind of ['assistant', 'project-lead']) {
+  test('native ' + kind + ' replacement selects after confirmed stop of the discovered source', async t => {
+    const { root, config } = prepare('special');
+    const service = new MachineService({ stateDir: root, nativePilotProject: root, nativePilotSpecial: true });
+    service.launchEnv = () => Object.entries(config.env);
+    service.cliStatus = () => ({ version: config.versionString });
+    const owners = service.nativeOwners;
+    t.after(() => until(() => owners.stopThread(config.thread)));
+    const adapter = require('../../connectors').machine(config.cli);
+    const input = { role: 'lead', cli: config.cli, thread_id: config.thread, idle_start: true,
+      ...(kind === 'assistant' ? { assistant: true } : { project_lead: true, project_dir: root }) };
+    const session = { name: config.name, thread_id: config.thread, role: input.role, cli: config.cli,
+      session_instance: config.instance, pane_generation: config.generation, worktree: root,
+      model: config.model, effort: config.effort, assistant: input.assistant, project_lead: input.project_lead };
+    await require('../lib/native/lead').start(service, session, input, adapter, '/unused', 'role', kind);
+    const restored = reconnect(owners.root, config);
+    assert.equal(restored.restartSpecial, kind);
+    assert.equal(restored.restartProject, input.project_dir);
+    const { select, discovery } = require('../lib/native/selection');
+    const discovered = () => discovery(service).native_restart_sessions;
+    assert.deepEqual(discovered(), [{ name: config.name, instance: config.instance }]);
+
+    await until(async () => (await service.restartSession(config.name, {
+      action: 'stop', thread_id: config.thread,
+    })).state === 'stopped');
+    const owner = owners.owner(config);
+    assert.equal(owner.stopped, true);
+    assert.equal(session.status, 'stopped');
+    assert.equal(session.prompt_open, false);
+    assert.ok(session.stopped_at);
+    const replacement = { ...input, restart_attempt: 'replacement', required_native_protocol: 1 };
+    const pick = () => select(service, replacement, adapter, {}, { restartAttempt: true });
+    assert.equal(pick(), kind);
+    assert.deepEqual(discovered(), []);
+    session.pane_generation++;
+    assert.equal(pick(), null);
+  });
+}
 
 test('a replacement machine recovers open pipes, retries failed persistence, and fences archive', async t => {
   const { root, config } = prepare('normal');
