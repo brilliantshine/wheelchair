@@ -175,11 +175,21 @@ New or extended tests must show:
 ## Review Rounds
 
 ### Round 1 — 2026-12-18
-**Input:** PLAN.md Spec at commit following b87ff34 (this reservation commit)
-**State:** reserved
+**Input:** PLAN.md Spec at 2a9efb176
+**Outcome:** unclean
 **Changed since:** n/a (first round, whole Spec)
-**Lanes:** intent (claude preferred), mechanics (other family); cross-family: pending
+**Lanes:** intent (claude), mechanics (gpt); cross-family: yes
 
 | # | Lens | Finding | Severity | Verdict | Notes |
 |---|------|---------|----------|---------|-------|
-
+| R1-1 | intent | S1 refuses restart whenever a follow update is "uncertain", which includes an update submitted to a running turn (`project-follow-recovery.js:42-50`), so a lead stuck mid-update gets no Restart and no Resume chat | major | upheld | Allow restart with an in-flight follow update; after the exact stop is confirmed, settle the old lead's follow updates with `project-follow-delivery.releaseUncertainForReplacement` (`:1130`), as follow recovery does. Refuse only while a follow recovery is pending or active |
+| R1-2 | intent | Live and stopped special restarts treat cards differently | minor | upheld | Unified with R1-5: both special restarts keep cards and card answers |
+| R1-3 | intent | S6's new schedule-row text not covered by D6 or Validation | minor | upheld | Cut the new text |
+| R1-4 | intent | S8 names Agents rows wrongly (rows show `thread.title`) | minor | upheld | Reword S8 |
+| R1-5 | mechanics | Native special leads cannot be restarted: machine discovery lists only ordinary lead profiles and selection refuses restart attempts for special profiles (`machine/lib/native/selection.js:173, :238`; `live-restart.js:1165`). Collin's machine runs special leads natively (`native_runtime.special: true`) | blocking | upheld | Needs machine changes for source admission and replacement launch, including the assistant (no project) |
+| R1-6 | mechanics | Reserved/queued/buffered follow updates and schedule `sending` runs have no settlement rule across a restart (`project-schedule.js:62`, `project-follow-delivery.js:1196`) | major | upheld | Same settlement as R1-1 for every follow update on the stopped lead that may have reached it; unsent ones migrate |
+| R1-7 | mechanics | Card answers preserved only on success; after a failed live restart the stopped Restart drops them (`threads.js:467`) | major | upheld | Stopped special restart also keeps card answers and open cards (unifies R1-2) |
+| R1-8 | mechanics | Replacement gets no context about what Collin last asked (`threads.js:390, :415`; `protocol/app/assistant.md:8`) | major | upheld | Special restart context carries recent conversation and flags the last request as possibly already acted on |
+| R1-9 | mechanics | Settings rechecks at launch/adoption/pooled replay omit special enable flags and generation (`live-restart.js:919, :644, :1539`) | major | upheld | Apply the special eligibility check at every existing settings recheck boundary |
+| R1-10 | mechanics | Adoption rebuild of the role layer uses ordinary-lead options (`live-restart.js:1557`, `sessions.js:864`) | minor | upheld | Use the special start's role-layer options |
+| R1-11 | mechanics | User guide says special conversations cannot show Restart lead (`docs/guide/agents-and-models.md:13`) | minor | upheld | Update the guide and index per CONTRIBUTING.md |
