@@ -681,6 +681,12 @@ body.assistant-thread #composer .send-row { grid-template-columns: minmax(0, 1fr
   }
   #composer .voice-mic { width: 48px; min-width: 48px; height: 48px; min-height: 48px; }
   #composer .voice-unlock { min-height: 44px; max-width: 118px; white-space: normal; }
+  /* A native lead's controls leave no room for the unlock beside the message box. */
+  #composer .send-row:has(#native-controls:not([hidden])):has(.voice-unlock:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: 'unlock unlock unlock unlock' 'ta voice attach btn';
+  }
+  #composer .send-row:has(#native-controls:not([hidden])) .voice-unlock { justify-self: end; max-width: none; }
   .voice-above.has-toggle { height: 0; }
   .voice-above.has-toggle.has-listening { height: 40px; }
   .voice-above.has-note { height: auto; }
