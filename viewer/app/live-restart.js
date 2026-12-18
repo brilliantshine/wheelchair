@@ -33,6 +33,7 @@ const SAFE_RECEIPT_FIELDS = [
   'agy_conversation_id',
   'created_at',
   'project_tools',
+  'follow_update_protocol', 'project_lead_consultation',
   'note',
 ];
 
@@ -561,6 +562,7 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
     replacement.owes_reply = true;
   }
 
+  if (thread.project_lead) sessions.applyProjectLeadCapabilities(replacement, safe);
   leadInput.adoptNativeLaunch(replacement, safe);
   settleReplacedPermissionHolds(thread, replacement);
   migrateWithUnresolvedPreserved(hub, thread, replacement);
@@ -786,6 +788,8 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
       catch {}
     }
     await require('./project-lead.js').recordStart(hub, id, null).catch(() => {});
+    const adopted = await hub.threadSnapshot(id).catch(() => null);
+    if (adopted?.project_lead) require('./project-follow-delivery.js').schedule(hub, id);
   }
   return outcome;
 }
@@ -1664,8 +1668,10 @@ async function advanceAttemptLocked(hub, id, attemptId) {
               placement.selection.provider,
               false,
               {
+                projectLead: next.project_lead,
+                assistant: Boolean(next.assistant),
                 multiRepo: isMultiRepoThread(next) ? next.multi_repo : undefined,
-                verification: settingsStore.effectiveVerification(next, finalSettings),
+                verification: !special(next) ? settingsStore.effectiveVerification(next, finalSettings) : undefined,
               },
             );
             nextOp.phase = 'launching';

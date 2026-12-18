@@ -5500,6 +5500,7 @@ async function retryQueues(hub) {
 }
 
 module.exports = {
+  applyProjectLeadCapabilities,
   awaitingWaitingReceipt,
   setWaitDetail,
   clearWait,
