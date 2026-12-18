@@ -183,6 +183,35 @@ Run 1's 34 failing tests, compared one by one with the comparison-commit run (sa
 
 Run 2 shows the same pattern, with a different set of timing failures (15 branch-only, all in unchanged code or in the same board, mockups and views specs).
 
+- Full run 3 on the verified commit (2026-12-18, at the user's request, scratch clone at `0f1f2388f`, load 0.25 on 12 cores at the start), `summary.txt` unedited:
+
+```text
+commit 0f1f2388f685a007e31f0e4f677d56eafc6284dc
+suite viewer-browser exit 1 seconds 2775
+suite viewer-node exit 124 seconds 902
+suite machine exit 124 seconds 1214
+suite test-support exit 1 seconds 313
+suite sensitivity exit 0 seconds 14
+suite codex exit 0 seconds 58
+suite install exit 0 seconds 230
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 36
+```
+
+Run 3 fails the same four suites. 8 of its failing tests did not fail in the comparison-commit full run, so the full-run gate is **not met**: `app-project-board.spec.js:410` (Chromium) and `:384` (Firefox), `pi-turns.test.js:140` (two variants), `service.test.js:4887`, `supervised-run.test.js:588`, `app-follow-through-r19-check.test.js:159` ("multi-repo head change") and `app-hub.test.js:1177`. All 8 pass on `0f1f2388f` when their files run outside a full run.
+
+The viewer-node timeout cuts that suite off, so no full run reached `voice.test.js` or the other files after the cutoff. Separate checks, which are not full runs, cover them. All ran in scratch clones:
+
+- Every viewer-node and machine test file on `0f1f2388f`, one file per process (354 files): 351 pass, including `voice.test.js`. The other 3 fail the same way on `f78ec313b`:
+  - `machine/test/folder-tools-launch.test.js`: the same three tests (`:483` twice, `:508`), `'starting'` instead of `'ready'`.
+  - `machine/test/name-guard.test.js:143`: the same two gemini lines in `settings.js`.
+  - `viewer/test/server-reset.test.js`: hangs until killed at 890 s, because it spawns `viewer/server.js` relative to the working directory and `npm --prefix viewer test` starts in `viewer/`. From the repo root it passes 5 of 5 on both commits.
+- `test-support` alone: 115 pass, 0 fail, on both commits.
+- `app-project-board`, `background-network`, `app-chat-stability`, `app-project-tools` and `app-views` browser specs, 4 workers: 533 pass, 0 fail, on both commits.
+- `app-mockups.spec.js:1276` and `:1055`: pass on both commits.
+- `browser.spec.js:2158`: sits at its 120 s limit. Times out in both browsers on `0f1f2388f`; on `f78ec313b` it timed out in Firefox and passed in Chromium at 2.0 min, and timed out in both browsers in that commit's full run.
+- `app-voice.spec.js` in full run 3: 128 pass, 0 fail (Chromium and Firefox).
+
 Focused checks on later commits, which are not full runs: None. The commits after `0f1f2388f` touch only `docs/plans/voice-mode/`.
 
 ## Check Once Built (sub-lead-owned)
