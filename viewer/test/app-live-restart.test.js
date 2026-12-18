@@ -3431,7 +3431,7 @@ async function retireProjectGeneration(hub, thread) {
 test('special admission refuses pending operations while an uncertain follow alone is eligible', async () => {
   const { hub, machine } = await makeFixture();
   await enableSpecialLeads(hub);
-  const assistant = await seedLiveThread(hub, { assistant: true, project: null, worktree: null });
+  const assistant = await seedLiveThread(hub, { id: 'assistant', assistant: true, project: null, worktree: null });
   const restart = (thread, attempt_id) => api(hub, 'POST', `/threads/${thread.id}/restart`, {
     expected_lead: thread.sessions[0].name, attempt_id,
   });
@@ -3454,22 +3454,33 @@ test('special admission refuses pending operations while an uncertain follow alo
     expected_lead: assistant.sessions[0].name, attempt_id: 'assistant-off',
   }), { status: 409, message: 'The assistant is off' });
 
+  hub.followDelivery = { schedule() {} };
   const project = await seedLiveThread(hub, { project_lead: true, project_lead_generation: 0, worktree: null });
   assert.equal((await liveRestart.publicRestartState(hub, project)).restart_eligible, true);
   await hub.save({ ...project, _project_follow_recovery: { op_id: 'pending-recovery' } });
   await expectRefusal(await hub.thread(project.id), /thread-update recovery is in progress/, 'pending-recovery');
-  await hub.save(project);
-  hub._followRecoveries = new Map([[project.id, {}]]);
-  await expectRefusal(project, /thread-update recovery is in progress/, 'active-recovery');
-  hub._followRecoveries.clear();
+  await hub.updateThread(project.id, current => { delete current._project_follow_recovery; });
+  const active = await seedLiveThread(hub, { id: 'active-recovery', project_lead: true, worktree: null });
+  (hub._followRecoveries ||= new Map()).set(active.id, {});
+  await expectRefusal(active, /thread-update recovery is in progress/, 'active-recovery');
+  hub._followRecoveries.delete(active.id);
 
-  project.sessions[0].queue = [{ source: 'follow_update', submit_id: 'pending', delivery_state: 'uncertain' }];
-  await hub.save(project);
-  assert.equal(require('../app/project-follow-recovery.js').hasUncertainFollowUpdate(project), true);
-  assert.equal((await liveRestart.publicRestartState(hub, project)).restart_eligible, true);
+  const uncertain = await seedLiveThread(hub, {
+    id: 'uncertain-project', project_lead: true, worktree: null,
+    sessions: [{
+      ...project.sessions[0], name: 'wc-uncertain-project-lead',
+      queue: [{ source: 'follow_update', submit_id: 'pending', delivery_state: 'uncertain' }],
+    }],
+  });
+  const fresh = await hub.thread(uncertain.id);
+  const recovery = require('../app/project-follow-recovery.js');
+  assert.equal(recovery.hasUncertainFollowUpdate(fresh), true);
+  assert.equal(recovery.hasActiveRecovery(hub, fresh), false);
+  assert.equal(Boolean(fresh.stop_pending || fresh._queued_start), false);
+  assert.equal((await liveRestart.publicRestartState(hub, fresh)).restart_eligible, true);
   machine.stopHandler = async () => ({ state: 'pending' });
-  const accepted = await restart(project, 'uncertain-eligible');
-  assert.equal(accepted.status, 200);
+  const accepted = await restart(fresh, 'uncertain-eligible');
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
   assert.equal(accepted.body.state, 'pending');
   assert.equal(machine.calls.filter(call => call.body?.action === 'stop').length, 1);
 });

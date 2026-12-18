@@ -295,6 +295,7 @@ for (const native of [true, false]) {
     };
     let running = source;
     let discoverInstance = native ? 'mismatch' : undefined;
+    let inspected = false;
     const posts = [];
     const server = createServer(async (request, response) => {
       let body = '';
@@ -321,6 +322,16 @@ for (const native of [true, false]) {
             && input.thread_id === threadId) {
           running = null;
           return reply(200, { state: 'stopped' });
+        }
+        if (running && route === `/v1/sessions/${running.name}/restart` && input.action === 'inspect') {
+          if (input.thread_id !== running.thread_id || input.restart_attempt !== running.restart_attempt) {
+            return reply(409, { error: 'inspection identity mismatch' });
+          }
+          if (!inspected) {
+            inspected = true;
+            return reply(200, { state: 'starting' });
+          }
+          return reply(200, { state: 'running', session: running });
         }
         if (route === (native ? '/v1/native/sessions' : '/v1/sessions') && !running) {
           running = {
@@ -354,12 +365,22 @@ for (const native of [true, false]) {
       assert.equal(posts.some(call => call.input.action === 'stop'), false);
       discoverInstance = source.session_instance;
     }
-    const result = await restart.startOrReplay(hub, threadId, attempt);
+    const initial = await restart.startOrReplay(hub, threadId, attempt);
+    assert.equal(initial.state, 'pending', JSON.stringify(initial));
+    const result = await until(async () => {
+      await restart.reconcileThread(hub, threadId);
+      const outcome = restart.latestOutcome(await hub.threadSnapshot(threadId));
+      return outcome?.attempt_id === attempt.attempt_id && outcome.state !== 'pending' && outcome;
+    }, 'assistant restart did not reach a terminal outcome');
     assert.equal(result.state, 'succeeded', JSON.stringify(result));
     const saved = await hub.thread(threadId);
     const body = posts.find(call => call.route === (native ? '/v1/native/sessions' : '/v1/sessions')).input;
     assert.equal(body.assistant, true);
     assert.equal(body.restart_attempt, attempt.attempt_id);
+    assert.deepEqual(posts.filter(call => call.input.action === 'inspect').map(call => call.input), [
+      { action: 'inspect', thread_id: threadId, restart_attempt: attempt.attempt_id },
+      { action: 'inspect', thread_id: threadId, restart_attempt: attempt.attempt_id },
+    ]);
     assert.equal(Object.hasOwn(body, 'project_dir'), false);
     assert.equal(Object.hasOwn(body, 'required_native_protocol'), native);
     assert.equal(body.required_native_protocol, native ? 1 : undefined);
