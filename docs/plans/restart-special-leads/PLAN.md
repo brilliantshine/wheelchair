@@ -386,7 +386,7 @@ New or extended tests must show:
 | T2 | tricky — Admit assistant and project lead restarts | S1–S2 and S9 hub transport. Own viewer/app/live-restart.js for this lane, project-lead eligibility helper only, Agents/polling eligibility and admission tests. | Standard GPT (gpt-6.1-terra) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-native-special.test.js test/app-agents.test.js` | in_progress | `wc-cacb815bbfc5-worker-5` |
 | T3 | tricky — Queue messages and settle stopped lead work | S3–S5 and C1. Own viewer/app/{routes,project-lead,project-follow-delivery,threads,lead-input,sessions,live-restart}.js where needed after T2 and T5, and related tests. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js` | pending | — |
 | T4 | tricky — Restore scheduled delivery after adoption | S7–S8. Own viewer/app/{live-restart,sessions}.js and adoption/follow tests after T3. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js` | pending | — |
-| T5 | Add Restart to the chat popup and guide | S10–S12. Own viewer/app/routes.js popup data (ahead of T3), viewer/pages/assistant-popup.js, targeted browser specs and guide. | Standard (Worker ladder) | `npm --prefix viewer test -- test/assistant.test.js test/app-agents.test.js && npm --prefix viewer run test:browser -- app-views.spec.js app-send-now.spec.js app-assistant-popup.spec.js app-project-lead.spec.js` | pending | — |
+| T5 | Add Restart to the chat popup and guide | S10–S12. Own viewer/app/routes.js popup data (ahead of T3), viewer/pages/assistant-popup.js, targeted browser specs and guide. | Standard GPT (gpt-6.1-terra) | `npm --prefix viewer test -- test/assistant.test.js test/app-agents.test.js && npm --prefix viewer run test:browser -- app-views.spec.js app-send-now.spec.js app-assistant-popup.spec.js app-project-lead.spec.js` | in_progress | `wc-cacb815bbfc5-worker-6` |
 
 ## Log
 
@@ -397,3 +397,5 @@ New or extended tests must show:
 - 2026-12-18 — Orphan checkout cleared and hub Codex mode switched to Sandboxed. Started T1 on its fourth startup attempt. Used the CLI to select Standard because the worker-start tool defaults to the top tier.
 
 - 2026-12-18 — Started T2. T5 can run alongside T1/T2 because they leave the popup route and browser files alone. T3 follows both T2 and T5 to keep route ownership sequential.
+
+- 2026-12-18 — Started T5. The initial machine baseline passed 102 of 103 tests with one bwrap-dependent skip. All 328 viewer Node baseline tests passed. These runs precede the implementation.
