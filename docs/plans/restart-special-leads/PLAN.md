@@ -382,7 +382,7 @@ New or extended tests must show:
 
 | ID | Objective | Ownership | Lane | Validation | Status | Session |
 |----|-----------|-----------|------|------------|--------|---------|
-| T1 | tricky — Enable native restart for special leads | S9 machine. Own machine/lib/native and native machine test files. | Standard (Worker ladder) | `bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js` | pending | — |
+| T1 | tricky — Enable native restart for special leads | S9 machine. Own machine/lib/native and native machine test files. | Standard GPT (gpt-6.1-terra) | `bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js` | in_progress | `wc-cacb815bbfc5-worker-4` |
 | T2 | tricky — Admit assistant and project lead restarts | S1–S2 and S9 hub transport. Own viewer/app/live-restart.js for this lane, project-lead eligibility helper only, Agents/polling eligibility and admission tests. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-native-special.test.js test/app-agents.test.js` | pending | — |
 | T3 | tricky — Queue messages and settle stopped lead work | S3–S5 and C1. Own viewer/app/{routes,project-lead,project-follow-delivery,threads,lead-input,sessions,live-restart}.js where needed after T2, and related tests. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js` | pending | — |
 | T4 | tricky — Restore scheduled delivery after adoption | S7–S8. Own viewer/app/{live-restart,sessions}.js and adoption/follow tests after T3. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js` | pending | — |
@@ -393,3 +393,5 @@ New or extended tests must show:
 - 2026-12-18 — Build started from the approved Spec. C1 belongs to T3 and will also be checked on the integrated build.
 
 - 2026-12-18 — Worker startup blocked by an unregistered clean checkout on `wc-cacb815bbfc5-w1`. Normal cleanup and worker replacement both refused. Asked the lead to clear the orphan before retrying.
+
+- 2026-12-18 — Orphan checkout cleared and hub Codex mode switched to Sandboxed. Started T1 on its fourth startup attempt. Used the CLI to select Standard because the worker-start tool defaults to the top tier.
