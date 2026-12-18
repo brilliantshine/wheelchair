@@ -388,7 +388,7 @@ New or extended tests must show:
 | T4 | tricky — Restore scheduled delivery after adoption | S7–S8. Own viewer/app/{live-restart,sessions}.js and adoption/follow tests after T3. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-project-schedule-e2e.test.js` | pending | — |
 | T5 | Add Restart to the chat popup and guide | S10–S12. Own viewer/app/routes.js restart endpoints and guard; validate the real API on the integrated build, viewer/pages/assistant-popup.js, targeted browser specs and guide. | Standard GPT (gpt-6.1-terra, xhigh) | `npm --prefix viewer test -- test/assistant.test.js test/app-agents.test.js && npm --prefix viewer run test:browser -- app-assistant-popup.spec.js` | in_progress | `wc-cacb815bbfc5-worker-12` |
 | T6 | tricky — Preserve card answers and open cards on restart | S5 shared queue filtering, stopped restart and silent wake. Own threads.js and lead-input.js plus stopped/silent/recovery tests. Coordinate on sessions.js if required. Live migration checks run in T3. | Standard GPT (gpt-6.1-terra) | `npm --prefix viewer test -- test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js` | done | `wc-cacb815bbfc5-worker-9` |
-| T7 | tricky — Hold special lead messages and test card migration | S3 and live/late S5 checks. Own the POST messages handler in routes.js, project-lead.js start guards, app-restart-routing and app-durable-lead-delivery tests. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-restart-routing.test.js test/app-durable-lead-delivery.test.js test/app-restart-queue.test.js test/project-lead.test.js` | pending | — |
+| T7 | tricky — Hold special lead messages and test card migration | S3 and live/late S5 checks. Own the POST messages handler in routes.js, project-lead.js start guards, app-restart-routing and app-durable-lead-delivery tests. | Standard GPT (gpt-6.1-terra) | `npm --prefix viewer test -- test/app-restart-routing.test.js test/app-durable-lead-delivery.test.js test/app-restart-queue.test.js test/project-lead.test.js` | in_progress | `wc-cacb815bbfc5-worker-15` |
 
 ## Log
 
@@ -446,3 +446,5 @@ New or extended tests must show:
 - 2026-12-18 — Initial T3 returned blocked without source changes. Narrowed its retry to stop-confirmed settlement and C1, and created T7 for the independent message hold and live card migration checks. The workers own separate files and route regions.
 
 - 2026-12-18 — Started the focused T3 retry at xhigh on S4 and the real end-to-end C1 fixture.
+
+- 2026-12-18 — Started T7 on held message routing, project-lead start guards and live card migration evidence.
