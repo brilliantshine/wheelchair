@@ -47,7 +47,7 @@ Today a running special lead cannot be restarted. This change lets Collin restar
 runs, using the live-restart operation normal threads use (D3), for leads on the native
 runtime (Collin's machine has `native_runtime.special: true`) and terminal (tmux) leads. Every
 new hub rule is gated on `special(thread)`. A normal thread's live restart is unchanged; the
-stopped special restart (`threads.restartLead`) changes only as S5 and S6 say.
+stopped special restart (`threads.restartLead`) changes only as S5 says.
 
 ### S1. Admission (`viewer/app/live-restart.js`)
 - Remove the special refusals in `canAcceptHeldInput` (~:88), `isEligibleLead` (~:132),
@@ -346,4 +346,13 @@ New or extended tests must show:
 
 **Review decision (round 3), settled by D13:** the restart context (S6) drew upheld major findings in rounds 1, 2 and 3 (R1-8, R2-7, R3-1), and no other part drew any in round 3, so a split offer is due: "Split it off" (S6 and its protocol edits move to a follow-up thread; the stopped special restart's context stays as today) or "Keep it here" (fix R3-1 by recording, at the confirmed stop, any user or card message the old lead had accepted but not finished and flagging it in `unacknowledged_messages` / `may_have_reached_outgoing_lead`). Card: 62d8b5f8-2704-45c6-804a-b565d0d2a05a, answered Split it off.
 
-**Stub handoff (round 3 split):** title "Tell a restarted assistant or project lead what you last said", depends on this thread, group Assistant & project leads; summary as saved on the split card. Stub card: pending
+**Stub handoff (round 3 split):** title "Tell a restarted assistant or project lead what you last said", depends on this thread, group Assistant & project leads; summary as saved on the split card. Stub card: 09cbe9f7-e5fc-4876-8a50-f9346b551e72 (handoff complete)
+
+### Round 4 — 2026-12-18
+**Input:** PLAN.md Spec at the commit that adds this reservation
+**State:** reserved
+**Changed since Round 3:** S6 removed (split off, D13; restart context stays as today) and its validation lines and protocol commands dropped; S1 native refusal message hedged; S5 silent wake keeps card answers too; S5 late-receipt test uses an unsent receipt; Validation adds durable-delivery and browser specs; IDEA What good looks like / Not doing updated. Diff: `git diff 46a983145 HEAD -- docs/plans/restart-special-leads/`.
+**Lanes:** intent (claude), mechanics (other family)
+
+| # | Lens | Finding | Severity | Verdict | Notes |
+|---|------|---------|----------|---------|-------|
