@@ -683,3 +683,19 @@ On the old viewer/pages/project-schedule.js (84ec459ac), same spec, -g "R12|mixe
 ```
 
 The R12 code is in 6c238ebf6, aa2633e40 and 0bf83634b. A full run on 0bf83634b follows below.
+
+### Remediation 13
+
+Verification attempt 13 (gpt-6.2-sol, wc-f26576802262-verifier-14, on b0c4bce66) agreed with the thirteenth full run, the R12 fixes and the privacy judgment, D22, C1 to C3 and the mockups. It failed the build with one gap. A scheduled run could still post a question card after `schedule-quiet`, because card admission did not check `run.quiet`. Card admission now refuses every card from a quiet run (`viewer/app/cards.js`, R13). `REMEDIATION-13.md` has the gap.
+
+```text
+$ node --test --test-name-pattern='^12\. quiet' viewer/test/app-project-delegation.test.js
+# pass 1
+# fail 0
+On the old viewer/app/cards.js (b0c4bce66):
+not ok 1 - 12. quiet is last and opening an idea, including failure, or a new handoff forbids it
+  error: 'Missing expected rejection.'
+(log: /tmp/wc-f26576802262-evidence/r13-tests-on-old-code.log)
+```
+
+The R13 code is in ed71f8199 and cde2e1719. A full run on cde2e1719 follows.
