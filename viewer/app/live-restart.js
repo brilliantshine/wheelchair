@@ -85,12 +85,12 @@ function heldQueueTarget(thread) {
 }
 
 async function canAcceptHeldInput(hub, thread) {
-  if ((!isPending(thread) && !require('./succession.js').gatedPending(thread)) || thread.archived || special(thread)) return false;
+  if ((!isPending(thread) && !require('./succession.js').gatedPending(thread)) || thread.archived) return false;
   if (require('./handoff.js').frozen(hub, thread)) return false;
   if (!heldQueueTarget(thread)) return false;
   if (!thread.assistant && hub) {
     try {
-      await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+      await projectAdmission(hub, thread);
     } catch {
       return false;
     }
@@ -128,16 +128,54 @@ function hasLaunchEvidence(lead) {
   return false;
 }
 
+function specialOperationRefusal(hub, thread) {
+  if (!thread || !special(thread)) return null;
+  if (require('./project-follow-recovery.js').hasActiveRecovery(hub, thread)) {
+    return 'A thread-update recovery is in progress; use Resume chat or wait for it';
+  }
+  if (thread.stop_pending || thread._queued_start) return 'A lead start or stop is in progress';
+  return null;
+}
+
 function isEligibleLead(thread, lead, { hub } = {}) {
-  if (!thread || special(thread) || thread.archived) return false;
+  if (!thread || thread.archived) return false;
+  if (specialOperationRefusal(hub, thread)) return false;
   const frozen = hub
     ? require('./handoff.js').frozen(hub, thread)
     : Boolean(thread.handed_off || thread.handoff_op);
   if (frozen) return false;
   if (!hasLaunchEvidence(lead)) return false;
-  if (!thread.worktree) return false;
+  if (!thread.worktree && !special(thread)) return false;
   if (isPending(thread) || require('./succession.js').gatedPending(thread) || require('./succession.js').gateClosed(lead)) return false;
+  if (special(thread) && (require('./succession.js').pending(thread) || (lead.switching && !lead.recovery))) return false;
   return true;
+}
+
+// This check is pure so callers can use the settings snapshot held by a commit.
+function specialRefusal(thread, value, canonical, removingProjects) {
+  if (thread?.assistant && value.assistant !== 'on') return 'The assistant is off';
+  if (thread?.project_lead) return require('./project-lead.js').eligibility(thread, value, canonical, removingProjects)?.error || null;
+  return null;
+}
+
+function withProjectDispatch(hub, thread, fn) {
+  return thread.assistant ? fn() : settingsStore.withProjectDispatch(hub, thread.machine, thread.project, fn);
+}
+
+async function currentSpecialRefusal(hub, thread) {
+  if (!special(thread)) return null;
+  const canonical = thread.project_lead ? await settingsStore.canonicalMachine(hub, thread.machine) : null;
+  return specialRefusal(thread, settingsStore.normalize(await hub.state.settings(null)), canonical, hub.removingProjects);
+}
+
+async function publicRestartState(hub, thread) {
+  const eligible = thread && isEligibleLead(thread, latestRootLead(thread), { hub })
+    && !await currentSpecialRefusal(hub, thread);
+  return { restart_eligible: Boolean(eligible), restart: latestOutcome(thread) };
+}
+
+function projectAdmission(hub, thread) {
+  if (!thread.assistant) return settingsStore.projectAdmission(hub, thread.machine, thread.project);
 }
 
 function isEndedRestartIdentity(thread, sessionName) {
@@ -318,7 +356,10 @@ function permanentIneligibilityError(hub, thread, op) {
   return null;
 }
 
-async function checkPermanentEligibility(hub, thread, op) {
+async function checkPermanentEligibility(hub, thread, op, { deferSpecialSettings = false } = {}) {
+  const specialError = specialOperationRefusal(hub, thread)
+    || (!deferSpecialSettings && await currentSpecialRefusal(hub, thread));
+  if (specialError) return specialError;
   const basic = permanentIneligibilityError(hub, thread, op);
   if (basic) return basic;
   try {
@@ -615,17 +656,17 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
       return;
     }
 
-    const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
+    const canonicalMachineName = thread.assistant ? null : await settingsStore.canonicalMachine(hub, thread.machine);
     const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
     let dispatchResult;
 
-    await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
-      if (await isRemovingProject(hub, thread.machine, thread.project)) {
+    await withProjectDispatch(hub, thread, async () => {
+      if (!special(thread) && await isRemovingProject(hub, thread.machine, thread.project)) {
         dispatchResult = { action: 'paused' };
         return;
       }
       try {
-        await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+        await projectAdmission(hub, thread);
       } catch (error) {
         dispatchResult = { action: 'retire', reason: error.message };
         return;
@@ -644,11 +685,13 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
       const saved = await hub.save(candidate, {
         shouldCommit: async (rawSettings, previous) => {
           const currentSettings = settingsStore.normalize(rawSettings);
-          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+          if ((refusalReason = specialOperationRefusal(hub, previous || candidate)
+              || specialRefusal(previous || candidate, currentSettings, canonicalMachineName, hub.removingProjects))) return false;
+          if (!candidate.assistant && candidate.project && hub?.removingProjects?.has(canonicalKey)) {
             pausedByPublish = true;
             return false;
           }
-          if (candidate.project && settingsStore.isDisconnected(currentSettings, canonicalMachineName, candidate.project)) {
+          if (!candidate.assistant && candidate.project && settingsStore.isDisconnected(currentSettings, canonicalMachineName, candidate.project)) {
             refusalReason = 'This project is disconnected; add its folder again to reconnect it';
             return false;
           }
@@ -656,7 +699,8 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
             refusalReason = 'effective permissions changed before adoption';
             return false;
           }
-          if (!previous?._live_restart || previous._live_restart.attempt_id !== attemptId || previous._live_restart.state !== 'pending') {
+          if (!previous?._live_restart || previous._live_restart.attempt_id !== attemptId || previous._live_restart.state !== 'pending'
+              || previous._live_restart.phase === 'retiring' || previous._live_restart.replacement_name !== op.replacement_name) {
             refusalReason = 'restart attempt is no longer pending';
             return false;
           }
@@ -675,7 +719,7 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
           }
         },
         shouldPublish: () => {
-          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+          if (!candidate.assistant && candidate.project && hub?.removingProjects?.has(canonicalKey)) {
             pausedByPublish = true;
             return false;
           }
@@ -684,7 +728,7 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
       });
 
       if (!saved) {
-        if (pausedByPublish || await isRemovingProject(hub, thread.machine, thread.project)) {
+        if (pausedByPublish || (!special(thread) && await isRemovingProject(hub, thread.machine, thread.project))) {
           dispatchResult = { action: 'paused' };
           return;
         }
@@ -902,6 +946,10 @@ async function replayPooledReplacement(hub, id, attemptId, machineName, replacem
       role: 'lead', cli: op.placement.cli, quota_pool: op.placement.quota_pool || op.quota_pool,
       ...(validPool(op.placement.quota_pool || op.quota_pool) ? { requireModelAvailable: true } : {}),
     }, { saveOnError: false });
+    if (special(thread)) {
+      const refusal = await checkPermanentEligibility(hub, thread, op);
+      if (refusal) return reconcileInFlightAttempt(hub, id, attemptId);
+    }
     if (!placement.wait && (placement.selection.account.id !== pending.account.id || placement.resolved.model !== pending.model
       || (placement.sessionEffort || null) !== (pending.effort || null)
       || (placement.selection.sign_in_generation || null) !== (pending.sign_in_generation || null)
@@ -917,13 +965,55 @@ async function replayPooledReplacement(hub, id, attemptId, machineName, replacem
       return latestOutcome(await hub.threadSnapshot(id).catch(() => null));
     }
     await checkMachineCompatibility(hub, machine, op.native_protocol);
-    await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    if (!special(thread)) await projectAdmission(hub, thread);
     require('./handoff.js').refuseFrozen(hub, thread);
   } catch { return latestOutcome(await hub.threadSnapshot(id).catch(() => null)); }
   await clearReplacementWait(hub, id, attemptId, replacementName);
   let receipt;
-  try { receipt = await sessions.startOnMachine(hub, machine, pending); }
-  catch (error) {
+  try {
+    if (special(thread)) {
+      const archive = require('./archive-confirmed.js');
+      const send = await hub.prepareCall(machine, '/v1/sessions', 'POST', pending, START_TIMEOUT_MS);
+      const canonical = thread.assistant ? null : await settingsStore.canonicalMachine(hub, thread.machine);
+      const quotaMachine = await require('./usage.js').canonicalAgyMachine(hub, machine);
+      let refusal;
+      let witness;
+      const dispatch = await hub.withCoordinatedThread(id, () => withProjectDispatch(hub, thread, () =>
+        archive.dispatchPrepared(hub, id, send, {
+          beforeDispatch: fresh => {
+            const attempt = fresh._live_restart;
+            if (fresh.machine !== thread.machine || fresh.project !== thread.project || attempt?.attempt_id !== attemptId
+                || attempt.state !== 'pending' || attempt.phase === 'retiring' || !attempt.launch_dispatched
+                || attempt.replacement_name !== replacementName || attempt.pool_retire_intent) return false;
+            witness = fresh;
+            return !permanentIneligibilityError(hub, fresh, attempt);
+          },
+          checkUnderSettings: async () => {
+            const value = settingsStore.normalize(await hub.state.settings(null));
+            refusal = specialOperationRefusal(hub, witness)
+              || specialRefusal(witness, value, canonical, hub.removingProjects);
+            if (refusal) throw appError(409, refusal);
+            if (!witness._live_restart.launch_permissions || !effectivePermissionsMatch(witness, witness._live_restart, value)) {
+              refusal = 'effective permissions changed before adoption';
+              throw appError(409, refusal);
+            }
+            const hold = require('./quota-pending.js').fence(hub, {
+              machine: quotaMachine, account: pending.account?.id, quota_pool: pending.quota_pool,
+              sign_in_generation: pending.sign_in_generation,
+            });
+            if (hold) throw appError(503, hold.reason);
+          },
+        }))).catch(error => {
+        if (!refusal) throw error;
+        return null;
+      });
+      if (refusal) return reconcileInFlightAttempt(hub, id, attemptId);
+      if (!dispatch?.promise) return latestOutcome(await hub.threadSnapshot(id));
+      receipt = await dispatch.promise;
+    } else {
+      receipt = await sessions.startOnMachine(hub, machine, pending);
+    }
+  } catch (error) {
     if (error.status === 409) {
       await noteModelRefusal(hub, id, attemptId, error);
       return (await retirePooledReplacement(hub, id, attemptId, machine, replacementName))?.outcome;
@@ -935,6 +1025,13 @@ async function replayPooledReplacement(hub, id, attemptId, machineName, replacem
 }
 
 async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = null) {
+  const snapshot = await hub.threadSnapshot(id).catch(() => null);
+  if (snapshot && special(snapshot)) {
+    const outcome = await reconcileInFlightAttempt(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id).catch(() => null);
+    if (current?._live_restart?.attempt_id !== attemptId || current._live_restart.state !== 'pending'
+        || current._live_restart.phase === 'retiring') return outcome || latestOutcome(current);
+  }
   let machineName, replacementName, hasEvidence, retiring = false;
   await hub.withCoordinatedThread(id, async () => {
     const thread = await hub.thread(id);
@@ -1123,13 +1220,13 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
 
 async function canResumeOutgoingDelivery(hub, thread, outgoing) {
   if (!outgoing || outgoing.live !== true || outgoing.status === 'waiting') return false;
-  if (special(thread) || thread.archived) return false;
+  if (thread.archived || await currentSpecialRefusal(hub, thread)) return false;
   if (require('./handoff.js').frozen(hub, thread)) return false;
   const currentLead = latestRootLead(thread);
   if (!currentLead || currentLead.name !== outgoing.name) return false;
   if (!thread.assistant) {
     try {
-      await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+      await projectAdmission(hub, thread);
     } catch {
       return false;
     }
@@ -1165,7 +1262,7 @@ function matchesStopAttempt(thread, attemptId, expectedLead, first) {
 function checkNativeSource(status, thread, lead) {
   if (!lead?.session_instance || !Array.isArray(status.native_restart_sessions)
       || !status.native_restart_sessions.some(s => s.name === lead.name && s.instance === lead.session_instance))
-    throw appError(409, 'This native launch is outside the machine restart pilot');
+    throw appError(409, special(thread) ? "This lead can't be restarted right now. If it was started before the last update, turning the assistant (or project leads) off and on in Settings once fixes that." : 'This native launch is outside the machine restart pilot');
   const source = status.sessions?.find(s => s.name === lead.name && s.session_instance === lead.session_instance);
   if (source?.multi_repo || isMultiRepoThread(thread)) {
     const expected = require('./sessions').sessionProject(thread);
@@ -1182,12 +1279,12 @@ async function stopStep(hub, thread, op) {
   const needed = fresh => fresh.project === project && matchesStopAttempt(fresh, op.attempt_id, op.expected_lead, first);
   let refusal, paused, committedStop;
   if (first) {
-    if (await isRemovingProject(hub, machine, project)) return { done: true, outcome: publicOutcome(op) };
+    if (!special(thread) && await isRemovingProject(hub, machine, project)) return { done: true, outcome: publicOutcome(op) };
     try {
       await checkSourceLeadCell(hub, op.quota_pool, thread);
       refusal = await checkPermanentEligibility(hub, thread, op);
       if (!refusal) {
-        await settingsStore.projectAdmission(hub, machine, project);
+        await projectAdmission(hub, thread);
         const status = await checkMachineCompatibility(hub, machine, op.native_protocol);
         if (op.native_protocol) checkNativeSource(status, thread, thread.sessions.find(s => s.name === op.expected_lead));
       }
@@ -1195,16 +1292,16 @@ async function stopStep(hub, thread, op) {
   }
   let settled;
   if (!refusal) {
-    const canonical = first ? await settingsStore.canonicalMachine(hub, machine) : null;
+    const canonical = first && !thread.assistant ? await settingsStore.canonicalMachine(hub, machine) : null;
     const key = settingsStore.projectKey(canonical, project);
-    const removing = () => Boolean(project && hub.removingProjects?.has(key));
+    const removing = () => Boolean(!thread.assistant && project && hub.removingProjects?.has(key));
     try {
       const value = await archive.dispatchRestartCleanup(hub, thread, { action: 'stop', target: op.expected_lead, attempt: op.attempt_id }, {
         needed,
         ...(first ? {
-          orderDispatch: dispatch => hub.withCoordinatedThread(id, () => settingsStore.withProjectDispatch(hub, machine, project, dispatch)),
+          orderDispatch: dispatch => hub.withCoordinatedThread(id, () => withProjectDispatch(hub, thread, dispatch)),
           beforeDispatch: async () => {
-            if (removing()) { paused = true; return false; }
+            if (!special(thread) && removing()) { paused = true; return false; }
             const fresh = await hub.thread(id);
             if (fresh.machine !== machine || !needed(fresh)) return false;
             if ((refusal = await checkPermanentEligibility(hub, fresh, fresh._live_restart))) return false;
@@ -1214,8 +1311,11 @@ async function stopStep(hub, thread, op) {
               next._live_restart.phase = 'stop_pending';
             }, {
               beforeCommit: async (_next, previous) => {
+                const currentSettings = project || special(previous) ? settingsStore.normalize(await hub.state.settings(null)) : null;
+                if ((refusal = specialOperationRefusal(hub, previous)
+                    || specialRefusal(previous, currentSettings, canonical, hub.removingProjects))) return false;
                 if (removing()) { paused = true; return false; }
-                if (project && settingsStore.isDisconnected(settingsStore.normalize(await hub.state.settings(null)), canonical, project)) {
+                if (!previous.assistant && project && settingsStore.isDisconnected(currentSettings, canonical, project)) {
                   refusal = 'This project is disconnected; add its folder again to reconnect it';
                   return false;
                 }
@@ -1234,7 +1334,7 @@ async function stopStep(hub, thread, op) {
       settled = { ok: true, value };
     } catch (error) { settled = { ok: false, error }; }
   }
-  if (paused || (first && !committedStop && await isRemovingProject(hub, machine, project)) || await archive.closedNow(hub, id)) {
+  if (paused || (first && !refusal && !thread.assistant && !committedStop && await isRemovingProject(hub, machine, project)) || await archive.closedNow(hub, id)) {
     return { done: true, outcome: latestOutcome(await hub.thread(id)) };
   }
   if (refusal) {
@@ -1384,14 +1484,14 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       launchStep = { done: true, outcome: publicOutcome(thread._live_restart) };
       return;
     }
-    if (await isRemovingProject(hub, thread.machine, thread.project)) {
+    if (!thread.assistant && await isRemovingProject(hub, thread.machine, thread.project)) {
       op.phase = 'waiting_removal';
       await hub.save(thread);
       launchStep = { done: true, outcome: publicOutcome(op) };
       return;
     }
     try {
-      await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+      await projectAdmission(hub, thread);
     } catch (error) {
       failUnlaunchedReplacement(thread, op, error.message);
       await hub.save(thread);
@@ -1508,17 +1608,17 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     require('./sessions.js').clearWait(replacement);
     await hub.save(thread);
 
-    const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
+    const canonicalMachineName = thread.assistant ? null : await settingsStore.canonicalMachine(hub, thread.machine);
     const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
     let dispatch;
 
-    await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
-      if (await isRemovingProject(hub, thread.machine, thread.project)) {
+    await withProjectDispatch(hub, thread, async () => {
+      if (!special(thread) && await isRemovingProject(hub, thread.machine, thread.project)) {
         dispatch = { paused: true };
         return;
       }
       try {
-        await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+        await projectAdmission(hub, thread);
         await checkMachineCompatibility(hub, thread.machine, op.native_protocol);
       } catch (error) {
         dispatch = { refused: true, error: error.message };
@@ -1536,11 +1636,13 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         saved = await hub.save(candidate, {
           shouldCommit: async (rawSettings, previous) => {
             const finalSettings = settingsStore.normalize(rawSettings);
-            if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+            if ((refusalError = specialOperationRefusal(hub, previous || candidate)
+                || specialRefusal(previous || candidate, finalSettings, canonicalMachineName, hub.removingProjects))) return false;
+            if (!candidate.assistant && candidate.project && hub?.removingProjects?.has(canonicalKey)) {
               pausedByPublish = true;
               return false;
             }
-            if (candidate.project && settingsStore.isDisconnected(finalSettings, canonicalMachineName, candidate.project)) {
+            if (!candidate.assistant && candidate.project && settingsStore.isDisconnected(finalSettings, canonicalMachineName, candidate.project)) {
               refusalError = 'This project is disconnected; add its folder again to reconnect it';
               return false;
             }
@@ -1606,7 +1708,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
             sendLaunch = await hub.prepareCall(next.machine, '/v1/sessions', 'POST', startBody, START_TIMEOUT_MS);
           },
           shouldPublish: () => {
-            if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
+            if (!candidate.assistant && candidate.project && hub?.removingProjects?.has(canonicalKey)) {
               pausedByPublish = true;
               return false;
             }
@@ -1622,7 +1724,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       }
 
       if (!saved) {
-        if (pausedByPublish || await isRemovingProject(hub, thread.machine, thread.project)) {
+        if (pausedByPublish || (!special(thread) && await isRemovingProject(hub, thread.machine, thread.project))) {
           dispatch = { paused: true };
           return;
         }
@@ -1677,6 +1779,12 @@ async function advanceAttemptLocked(hub, id, attemptId) {
 
   if (started) {
     return reconcileDispatchedLaunch(hub, id, attemptId, started);
+  }
+  if (special(thread)) {
+    const outcome = await reconcileInFlightAttempt(hub, id, attemptId);
+    const current = await hub.threadSnapshot(id);
+    if (current._live_restart?.attempt_id !== attemptId || current._live_restart.state !== 'pending'
+        || current._live_restart.phase === 'retiring') return outcome || latestOutcome(current);
   }
 
   // A split-quota replacement refused at first admission is retired and placed again in its
@@ -1760,57 +1868,68 @@ async function reconcileInFlightAttempt(hub, id, attemptId) {
       outcome = publicOutcome(op);
       return;
     }
-    if (await isRemovingProject(hub, thread.machine, thread.project)) {
+    if (!special(thread) && await isRemovingProject(hub, thread.machine, thread.project)) {
       outcome = publicOutcome(op);
       return;
     }
-    const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
+    const canonicalMachineName = thread.assistant ? null : await settingsStore.canonicalMachine(hub, thread.machine);
     const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
-    let permanentReason = await checkPermanentEligibility(hub, thread, op);
+    let permanentReason = await checkPermanentEligibility(hub, thread, op, { deferSpecialSettings: special(thread) });
 
-    await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
-      if (thread.project && hub?.removingProjects?.has(canonicalKey)) {
+    await withProjectDispatch(hub, thread, async () => {
+      if (!special(thread) && thread.project && hub?.removingProjects?.has(canonicalKey)) {
         outcome = publicOutcome(op);
         return;
       }
-      const needSettings = (!permanentReason && !thread.assistant && thread.project)
-        || (!permanentReason && op.launch_permissions);
+      const needSettings = (!permanentReason && !special(thread) && thread.project)
+        || (!special(thread) && !permanentReason && op.launch_permissions);
       const currentSettings = needSettings ? await settingsStore.load(hub) : null;
-      if (!permanentReason && !thread.assistant && thread.project) {
+      if (!permanentReason && !special(thread) && thread.project) {
         if (settingsStore.isDisconnected(currentSettings, canonicalMachineName, thread.project)) {
           permanentReason = 'This project is disconnected; add its folder again to reconnect it';
         }
       }
-      if (!permanentReason && op.launch_permissions) {
+      if (!special(thread) && !permanentReason && op.launch_permissions) {
         if (!effectivePermissionsMatch(thread, op, currentSettings)) {
           permanentReason = 'effective permissions changed before adoption';
         }
       }
-      if (!permanentReason) {
+      if (!permanentReason && !special(thread)) {
         outcome = publicOutcome(op);
         return;
       }
       const candidate = structuredClone(thread);
-      candidate._live_restart.phase = 'retiring';
-      candidate._live_restart.error = permanentReason;
-      let pausedByMarker = false;
       const saved = await hub.save(candidate, {
-        shouldCommit: () => {
-          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
-            pausedByMarker = true;
+        shouldCommit: (rawSettings, previous) => {
+          const prevOp = previous?._live_restart;
+          if (prevOp?.attempt_id !== targetAttemptId || prevOp.state !== 'pending'
+              || !prevOp.launch_dispatched || prevOp.replacement_name !== op.replacement_name) return false;
+          if (special(previous)) {
+            const value = settingsStore.normalize(rawSettings);
+            permanentReason ||= specialOperationRefusal(hub, previous)
+              || specialRefusal(previous, value, canonicalMachineName, hub.removingProjects);
+            if (!permanentReason && op.launch_permissions && !effectivePermissionsMatch(previous, op, value)) {
+              permanentReason = 'effective permissions changed before adoption';
+            }
+          }
+          if (!permanentReason) return false;
+          if (!special(candidate) && candidate.project && hub?.removingProjects?.has(canonicalKey)) {
             return false;
           }
           return true;
         },
+        beforeCommit: next => {
+          next._live_restart.phase = 'retiring';
+          next._live_restart.error = permanentReason;
+        },
         shouldPublish: () => {
-          if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
-            pausedByMarker = true;
+          if (!special(candidate) && candidate.project && hub?.removingProjects?.has(canonicalKey)) {
             return false;
           }
           return true;
         },
       });
-      if (!saved && pausedByMarker) {
+      if (!saved) {
         outcome = publicOutcome(op);
         return;
       }
@@ -1865,10 +1984,13 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
       throw appError(409, 'A lead restart is already in progress');
     }
     if (succession.pending(thread)) throw appError(409, 'Lead succession is settling');
-    if (special(thread)) throw appError(409, 'this thread cannot be restarted here');
+    if (special(thread)) {
+      const refusal = specialOperationRefusal(hub, thread) || await currentSpecialRefusal(hub, thread);
+      if (refusal) throw appError(409, refusal);
+    }
     if (thread.archived) throw appError(409, 'this thread is archived');
     require('./handoff.js').refuseFrozen(hub, thread);
-    await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    await projectAdmission(hub, thread);
     await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
     const currentLead = latestRootLead(thread);
     if (!currentLead || currentLead.name !== targetLead) {
@@ -1879,7 +2001,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     }
     if (succession.gateClosed(currentLead)) throw appError(409, 'Lead initialization is still gated');
     if (currentLead.switching && !currentLead.recovery) throw appError(409, 'A lead account switch is in progress');
-    if (!thread.worktree) {
+    if (!thread.worktree && !special(thread)) {
       throw appError(409, 'lead has no checkout yet');
     }
     const nativeProtocol = currentLead.transport === 'native' ? (currentLead.native_runtime?.version ?? 0) : null;
@@ -1919,9 +2041,18 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
       created_at: new Date().toISOString(),
     };
     currentLead.restart_hold = true;
-    await hub.save(thread);
+    const canonical = thread.project_lead ? await settingsStore.canonicalMachine(hub, thread.machine) : null;
+    const saved = await hub.save(thread, special(thread) ? {
+      shouldCommit: (rawSettings, previous) => {
+        const refusal = specialOperationRefusal(hub, previous || thread)
+          || specialRefusal(previous || thread, settingsStore.normalize(rawSettings), canonical, hub.removingProjects);
+        if (refusal) throw appError(409, refusal);
+        return true;
+      },
+    } : undefined);
+    if (special(thread) && !saved) throw appError(409, 'Restart admission changed; refresh and try again');
     action = { advance: true, attemptId };
-  }, thread => !findAttempt(thread, attemptId) && latestRootLead(thread)?.name === targetLead);
+  }, thread => !special(thread) && !findAttempt(thread, attemptId) && latestRootLead(thread)?.name === targetLead);
 
   if (action.replay) return action.replay;
   return advanceAttempt(hub, id, action.attemptId);
@@ -1992,6 +2123,8 @@ module.exports = {
   isSendNowBlocked,
   hasLaunchEvidence,
   isEligibleLead,
+  specialRefusal,
+  publicRestartState,
   isEndedRestartIdentity,
   closeSessionHolds,
   settleReplacedPermissionHolds,

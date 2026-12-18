@@ -3143,10 +3143,23 @@ test('a pooled replacement refused at first admission is retired and waits in it
   assert.equal(f.chosen.at(-1).quota_pool, 'gemini');
 });
 
-test('an absent lookup with an unchanged pooled replacement replays the frozen launch', async (t) => {
+for (const special of [false, true]) test(special
+  ? 'special pooled replay rechecks settings after preparing the machine request'
+  : 'an absent lookup with an unchanged pooled replacement replays the frozen launch', async (t) => {
   const sessions = require('../app/sessions.js');
   const { hub, machine } = await makeFixture();
-  const thread = await seedLiveThread(hub);
+  const thread = await seedLiveThread(hub, special ? { assistant: true, project: null, worktree: null } : {});
+  if (special) {
+    await enableSpecialLeads(hub);
+    const prepareCall = hub.client.prepareCall.bind(hub.client);
+    hub.client.prepareCall = async (machineName, route, method, input) => {
+      const send = await prepareCall(machineName, route, method, input);
+      if (method === 'POST' && route === '/v1/sessions') {
+        await settingsStore.update(hub, value => { value.assistant = 'off'; });
+      }
+      return send;
+    };
+  }
   Object.assign(thread, { provider: 'gemini', cli: 'agy' });
   Object.assign(thread.sessions[0], { live: false, status: 'stopped' });
   const oldName = 'wc-t1-lead-2';
@@ -3155,6 +3168,7 @@ test('an absent lookup with an unchanged pooled replacement replays the frozen l
     name: oldName, thread_id: thread.id, role: 'lead', cli: 'agy', attempt_id: attempt, restart_attempt: attempt,
     token: 'old-token', account: { id: 'default-gemini', dir: null }, model: 'gemini-old', effort: 'high',
     quota_pool: 'gemini', sign_in_generation: 'g1',
+    ...(special ? { assistant: true } : {}),
   };
   thread.sessions.push({ ...body, account: body.account.id, provider: 'gemini', status: 'starting', live: true, restart_hold: true, queue: [] });
   thread._live_restart = {
@@ -3177,7 +3191,12 @@ test('an absent lookup with an unchanged pooled replacement replays the frozen l
   t.after(() => { sessions.preparePlacement = prepare; });
   const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: thread.sessions[0].name, attempt_id: attempt });
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  assert.equal(machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST').length, 1);
+  assert.equal(machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST').length, special ? 0 : 1);
+  if (special) {
+    assert.equal(response.body.state, 'failed');
+    assert.match(response.body.error, /assistant is off/);
+    assert.equal(machine.calls.filter(({ body }) => body?.action === 'retire').length, 1);
+  }
   assert.ok(!machine.calls.some(({ route }) => route === '/v1/sessions/retire-if-unadmitted'));
 });
 
@@ -3385,4 +3404,171 @@ test('a native lead stays live when its machine lacks the required restart proto
   assert.match(response.body.error, /compatible machine/);
   assert.equal(machine.calls.some(call => call.body?.action === 'stop'), false);
   assert.equal((await hub.thread(thread.id)).sessions[0].live, true);
+});
+
+async function enableSpecialLeads(hub) {
+  await settingsStore.update(hub, value => {
+    value.assistant = 'on';
+    value.project_leads = 'on';
+  });
+}
+
+async function retireProjectGeneration(hub, thread) {
+  const projectLead = require('../app/project-lead.js');
+  const machine = await settingsStore.canonicalMachine(hub, thread.machine);
+  await settingsStore.update(hub, value => {
+    const previous = projectLead.generationFor(value, machine, thread.project);
+    const key = settingsStore.projectKey(machine, thread.project);
+    value.project_lead_generations = value.project_lead_generations.filter(entry =>
+      settingsStore.projectKey(entry.machine, entry.path) !== key);
+    value.project_lead_generations.push({
+      machine, path: thread.project, generation: previous.generation + 1, started_at: new Date().toISOString(),
+    });
+  });
+  assert.equal((await projectLead.currentGeneration(hub, thread)).generation, (thread.project_lead_generation || 0) + 1);
+}
+
+test('special admission refuses pending operations while an uncertain follow alone is eligible', async () => {
+  const { hub, machine } = await makeFixture();
+  await enableSpecialLeads(hub);
+  const assistant = await seedLiveThread(hub, { assistant: true, project: null, worktree: null });
+  const restart = (thread, attempt_id) => api(hub, 'POST', `/threads/${thread.id}/restart`, {
+    expected_lead: thread.sessions[0].name, attempt_id,
+  });
+  const expectRefusal = async (thread, reason, attempt) => {
+    assert.equal((await liveRestart.publicRestartState(hub, thread)).restart_eligible, false);
+    const response = await restart(thread, attempt);
+    assert.equal(response.status, 409);
+    assert.match(response.body.error, reason);
+  };
+
+  assert.deepEqual(await liveRestart.publicRestartState(hub, assistant), { restart_eligible: true, restart: null });
+  for (const field of ['stop_pending', '_queued_start']) {
+    await hub.save({ ...assistant, [field]: true });
+    await expectRefusal(await hub.thread(assistant.id), /start or stop is in progress/, `refused-${field}`);
+  }
+  await hub.save(assistant);
+  await settingsStore.update(hub, value => { value.assistant = 'off'; });
+  assert.equal((await liveRestart.publicRestartState(hub, assistant)).restart_eligible, false);
+  await assert.rejects(liveRestart.startOrReplay(hub, assistant.id, {
+    expected_lead: assistant.sessions[0].name, attempt_id: 'assistant-off',
+  }), { status: 409, message: 'The assistant is off' });
+
+  const project = await seedLiveThread(hub, { project_lead: true, project_lead_generation: 0, worktree: null });
+  assert.equal((await liveRestart.publicRestartState(hub, project)).restart_eligible, true);
+  await hub.save({ ...project, _project_follow_recovery: { op_id: 'pending-recovery' } });
+  await expectRefusal(await hub.thread(project.id), /thread-update recovery is in progress/, 'pending-recovery');
+  await hub.save(project);
+  hub._followRecoveries = new Map([[project.id, {}]]);
+  await expectRefusal(project, /thread-update recovery is in progress/, 'active-recovery');
+  hub._followRecoveries.clear();
+
+  project.sessions[0].queue = [{ source: 'follow_update', submit_id: 'pending', delivery_state: 'uncertain' }];
+  await hub.save(project);
+  assert.equal(require('../app/project-follow-recovery.js').hasUncertainFollowUpdate(project), true);
+  assert.equal((await liveRestart.publicRestartState(hub, project)).restart_eligible, true);
+  machine.stopHandler = async () => ({ state: 'pending' });
+  const accepted = await restart(project, 'uncertain-eligible');
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.body.state, 'pending');
+  assert.equal(machine.calls.filter(call => call.body?.action === 'stop').length, 1);
+});
+
+test('live project lead with no checkout restarts end to end', async () => {
+  const { hub, machine } = await makeFixture();
+  await enableSpecialLeads(hub);
+  const thread = await seedLiveThread(hub, { project_lead: true, project_lead_generation: 0, worktree: null });
+  const outgoing = thread.sessions[0].name;
+  assert.equal((await liveRestart.publicRestartState(hub, thread)).restart_eligible, true);
+  const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: outgoing, attempt_id: 'project-live' });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.state, 'succeeded');
+  const start = machine.calls.find(call => call.route === '/v1/sessions' && call.method === 'POST').body;
+  assert.equal(start.project_lead, true);
+  assert.equal(start.project, path.basename(thread.project));
+  assert.equal(start.project_dir, thread.project);
+  assert.equal(start.project_machine, thread.machine);
+  assert.equal(start.restart_attempt, 'project-live');
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.active_lead, start.name);
+  assert.equal(saved.sessions.find(session => session.name === outgoing).live, false);
+  assert.deepEqual(await liveRestart.publicRestartState(hub, saved), {
+    restart_eligible: true, restart: response.body,
+  });
+});
+
+for (const kind of ['assistant', 'project lead']) for (const phase of ['stop', 'launch', 'adoption']) {
+  test(`${kind} settings change at ${phase} prevents adoption`, async () => {
+    const { hub, machine } = await makeFixture();
+    await enableSpecialLeads(hub);
+    const thread = await seedLiveThread(hub, kind === 'assistant'
+      ? { assistant: true, project: null, worktree: null }
+      : { project_lead: true, project_lead_generation: 0, worktree: null });
+    const change = () => thread.assistant
+      ? settingsStore.update(hub, value => { value.assistant = 'off'; })
+      : retireProjectGeneration(hub, thread);
+    const outgoing = thread.sessions[0].name;
+    let changed = false;
+    if (phase === 'stop') {
+      const update = hub.state.updateThread.bind(hub.state);
+      hub.state.updateThread = async (id, operation, options) => {
+        if (!changed && options?.beforeCommit && options?.afterDurable) {
+          const fresh = await hub.thread(id);
+          assert.equal(fresh._live_restart.phase, 'stop_intent');
+          changed = true;
+          await change();
+        }
+        return update(id, operation, options);
+      };
+    } else {
+      const save = hub.state.save.bind(hub.state);
+      hub.state.save = async (candidate, options) => {
+        const op = candidate._live_restart;
+        const boundary = phase === 'adoption' ? op?.state === 'succeeded'
+          : op?.state === 'pending' && op?.phase === 'prepared' && !op?.launch_dispatched;
+        if (!changed && options?.shouldCommit && boundary) {
+          changed = true;
+          await change();
+        }
+        return save(candidate, options);
+      };
+    }
+    const result = await liveRestart.startOrReplay(hub, 't1', { expected_lead: outgoing, attempt_id: `${phase}-change` });
+    assert.equal(changed, true);
+    assert.equal(result.state, 'failed');
+    assert.match(result.error, thread.assistant ? /assistant is off/ : /conversation was retired/);
+    const saved = await hub.thread(thread.id);
+    const launches = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST');
+    assert.equal(machine.calls.filter(call => call.body?.action === 'stop').length, phase === 'stop' ? 0 : 1);
+    assert.equal(launches.length, phase === 'adoption' ? 1 : 0);
+    assert.equal(machine.calls.filter(call => call.body?.action === 'retire').length, phase === 'adoption' ? 1 : 0);
+    assert.equal(saved.sessions.find(session => session.name === outgoing).live, phase === 'stop');
+    assert.equal(saved.sessions.some(session => session.name !== outgoing && session.role === 'lead' && session.live), false);
+  });
+}
+
+test('concurrent reconciliation retires a dispatched assistant after disable', async () => {
+  const { hub, machine } = await makeFixture();
+  await enableSpecialLeads(hub);
+  const thread = await seedLiveThread(hub, { assistant: true, project: null, worktree: null });
+  let releaseLaunch;
+  const release = new Promise(resolve => { releaseLaunch = resolve; });
+  machine.startHandler = async () => {
+    await release;
+    throw new Error('lost original launch reply');
+  };
+  const request = { expected_lead: thread.sessions[0].name, attempt_id: 'concurrent-disable' };
+  const first = liveRestart.startOrReplay(hub, thread.id, request);
+  try {
+    await until(() => machine.calls.some(call => call.route === '/v1/sessions' && call.method === 'POST'), { label: 'dispatched assistant launch' });
+    await settingsStore.update(hub, value => { value.assistant = 'off'; });
+    const replay = await liveRestart.startOrReplay(hub, thread.id, request);
+    assert.equal(replay.state, 'failed');
+    assert.match(replay.error, /assistant is off/);
+    assert.equal(machine.calls.filter(call => call.body?.action === 'retire').length, 1);
+  } finally {
+    releaseLaunch();
+    await first;
+  }
+  assert.equal((await hub.thread(thread.id)).sessions.some(session => session.live), false);
 });

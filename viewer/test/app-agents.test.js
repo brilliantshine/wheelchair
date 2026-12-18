@@ -353,3 +353,49 @@ test('identically named accounts show their provider independently of the select
   assert.equal(tree.session.account_name, 'default (claude)');
   assert.equal(tree.children[0].account_name, 'default (gemini)');
 });
+
+test('Agents reads special eligibility from current settings and recovery with cached polling records', async () => {
+  const { agents } = require('../app/agents.js');
+  const { projectThread } = require('../app/polling.js');
+  const project = {
+    id: 'project-lead', title: 'Lead conversation', machine: 'hub', project: '/repo',
+    project_lead: true, project_lead_generation: 0, sessions: [lead({ status: 'ready' })], cards: [],
+  };
+  const assistant = {
+    id: 'assistant', title: 'Assistant conversation', machine: 'hub', project: null,
+    assistant: true, sessions: [lead({ status: 'ready' })], cards: [],
+  };
+  const ordinary = { ...project, id: 'ordinary', project_lead: false, worktree: '/worktree' };
+  const polling = [project, assistant, ordinary].map(projectThread);
+  let value = { assistant: 'on', project_leads: 'on', agy_order_split: true };
+  let disableBeforeEligibility = false;
+  const hub = {
+    state: { settings: async () => value, resolveMachine: async () => null },
+    pollingThreads: async () => polling,
+    machines: async () => ({}),
+    threadSnapshot: async id => {
+      assert.notEqual(id, ordinary.id, 'ordinary rows use polling facts');
+      if (id === assistant.id && disableBeforeEligibility) value = { ...value, assistant: 'off' };
+      return id === project.id ? project : assistant;
+    },
+    _followRecoveries: new Map(),
+  };
+  const rows = async () => Object.fromEntries((await agents(hub)).leads.map(row => [row.thread_id, row]));
+  const first = await rows();
+  assert.equal(first[project.id].restart_eligible, true);
+  assert.equal(first[project.id].thread_title, project.title);
+  assert.equal(first[assistant.id].restart_eligible, true);
+  assert.equal(first[ordinary.id].restart_eligible, true);
+
+  hub._followRecoveries.set(project.id, {});
+  assert.equal((await rows())[project.id].restart_eligible, false);
+  hub._followRecoveries.clear();
+  assert.equal((await rows())[project.id].restart_eligible, true);
+
+  value = { ...value, project_lead_generations: [{ machine: 'hub', path: project.project, generation: 1, started_at: '2026-12-18T00:00:00Z' }] };
+  assert.equal((await rows())[project.id].restart_eligible, false);
+  assert.equal((await rows())[ordinary.id].restart_eligible, true);
+
+  disableBeforeEligibility = true;
+  assert.equal((await rows())[assistant.id].restart_eligible, false);
+});
