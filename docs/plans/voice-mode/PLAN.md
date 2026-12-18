@@ -284,6 +284,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 |------|--------------|-------|
 | If the pop-up is destroyed (not closed) while listening — the assistant turned off in another tab, the pop-up's thread deleted, or a project switch on desktop Projects with the assistant off mid-dictation — recognition keeps running with no "Mic on" sign (`assistant-popup.js` `destroy()` does not refresh voice) | Rare path: needs dictation in the pop-up and, at the same moment, a config change in another tab, a deletion, or a selection change with the assistant off; the browser's own mic indicator still shows; no leak or permission bypass | verification-3 |
 | With a project lead's Scheduled panel opened during dictation (added by main, merged in), the first Escape closes that panel and the mic keeps listening; a second Escape discards (`project-schedule.js:494-503` handles Escape before `voice.js:960-965`) | Rare path: needs the Scheduled panel opened mid-dictation; the outcome is one extra key press, the "Mic on" sign stays visible, nothing is sent or lost silently | lead-check |
+| On a 320px-wide screen with a native-agent lead (added by main, merged in) and the "Tap to turn on spoken replies" button showing, the message box is only about 26px wide (`thread.css` phone composer grid) | Rare path: needs a 320px screen, a native lead and the unlock prompt at once; at 320px the composer already overlaps without native controls; the prompt goes away after one tap; nothing is lost or sent | lead-check |
 
 ## Check Once Built
 
