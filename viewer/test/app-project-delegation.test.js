@@ -2217,6 +2217,15 @@ test('R11 1. a Stop is kept once per thread, so any schedule naming it, now or l
     const response = { getHeader() {}, setHeader() {}, writeHead(code) { status = code; }, end() {} };
     await require('../app/routes.js').handle(hub, request, response, new URL(`http://localhost/wheelchair/api/threads/${src.id}/project-lead-delegation/stop`), false);
     assert.equal(status, 200); assert.equal((await hub.thread(pl))._project_delegations[src.id].status, 'stopped');
+    // R12 1. The Stop record stays private in the full thread list and its list view, through the route's own serializer.
+    assert.ok((await hub.thread(pl))._project_stopped_threads?.[src.id]);
+    for (const view of ['', '?view=list']) {
+      let listed = ''; let code;
+      const getReq = { method: 'GET', headers: {}, async *[Symbol.asyncIterator]() {} };
+      const getRes = { getHeader() {}, setHeader() {}, writeHead(c) { code = c; }, write(chunk) { listed += chunk; }, end(chunk) { if (chunk) listed += chunk; } };
+      await require('../app/routes.js').handle(hub, getReq, getRes, new URL(`http://localhost/wheelchair/api/threads${view}`), false);
+      assert.equal(code, 200, view); assert.ok(listed.includes(pl), view); assert.ok(!listed.includes('_project_stopped_threads'), `R12 1${view}`);
+    }
     assert.ok((await change(first.schedule_id, { threads: terms })).schedule.threads[0].stopped_at, 'put back, it is still stopped');
     await inRun(first.schedule_id, refused);
     // A schedule made after the Stop waits too.
