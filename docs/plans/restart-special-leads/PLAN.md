@@ -382,7 +382,7 @@ New or extended tests must show:
 
 | ID | Objective | Ownership | Lane | Validation | Status | Session |
 |----|-----------|-----------|------|------------|--------|---------|
-| T1 | tricky — Enable native restart for special leads | S9 machine. Own machine/lib/native and native machine test files. | Standard GPT (gpt-6.1-terra) | `bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js` | pending | `wc-cacb815bbfc5-worker-4` |
+| T1 | tricky — Enable native restart for special leads | S9 machine. Own machine/lib/native and native machine test files. | Standard GPT (gpt-6.1-terra, xhigh) | `bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js` | in_progress | `wc-cacb815bbfc5-worker-7` |
 | T2 | tricky — Admit assistant and project lead restarts | S1–S2 and S9 hub transport. Own viewer/app/live-restart.js for this lane, project-lead eligibility helper only, Agents/polling eligibility and admission tests. | Standard GPT (gpt-6.1-terra) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-native-special.test.js test/app-agents.test.js` | pending | `wc-cacb815bbfc5-worker-5` |
 | T3 | tricky — Queue messages and settle stopped lead work | S3–S5 and C1. Own viewer/app/{routes,project-lead,project-follow-delivery,threads,lead-input,sessions,live-restart}.js where needed after T2 and T5, and related tests. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js test/app-project-schedule-e2e.test.js` | pending | — |
 | T4 | tricky — Restore scheduled delivery after adoption | S7–S8. Own viewer/app/{live-restart,sessions}.js and adoption/follow tests after T3. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-project-schedule-e2e.test.js` | pending | — |
@@ -403,3 +403,5 @@ New or extended tests must show:
 - 2026-12-18 — C1 uses the existing end-to-end schedule fixture to submit a real due item before restarting. T4 can use the same fixture for the next distinct scheduled item after adoption.
 
 - 2026-12-18 — Initial T1, T2 and T5 returned blocked after their sandboxed test wrappers failed. Their reports are partial. Stopped those workers and kept the checkouts for reference. The trusted baseline passed 448 browser tests with 30 skips. Retry briefs will separate implementation from trusted test execution so the wrapper failure cannot obscure code failures.
+
+- 2026-12-18 — Retried T1 with a narrowed brief and xhigh effort. The trusted rerun at its partial candidate passed 103 tests with one bwrap skip. The retry adds the two missing test cases before validation on its own revision.
