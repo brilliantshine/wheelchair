@@ -36,6 +36,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D9 | Supersedes D5: a special live restart is refused only while a follow recovery is pending or active; after the confirmed stop the old lead's follow updates and runs are settled by exact receipt, else released as not confirmed | A lead stuck mid-update must be restartable (R1-1, R1-6) | review-round-1 |
 | D10 | The restart context carries the recent conversation, open cards and the last request flagged as possibly already acted on | The new lead must pick up where the old one left off (R1-8) | review-round-1 |
 | D11 | Pre-upgrade native owners are not restartable live (Deferred 3) | Costs one ordinary restart after updating | defaulted |
+| D12 | Supersedes D10: the special restart context reuses normal threads' `cards`, `recent_messages` and unacknowledged-message fields instead of new names; the lead's own replies are not included | Same information, one set of names, built synchronously so the delivered context keeps it (R2-1, R2-6) | review-round-2 |
 
 ## Spec
 
@@ -63,9 +64,12 @@ stopped special restart (`threads.restartLead`) changes only as S5 and S6 say.
     archived, handed off, launch evidence).
   - A special thread needs no `thread.worktree`; other launch-evidence checks stay.
 - For a native lead `checkNativeSource` (~:1165) is unchanged; it passes once the machine
-  lists special leads (S9).
-- `restart_eligible` on the Agents payload (`viewer/app/agents.js:96`, polling facts) follows
-  `isEligibleLead`.
+  lists special leads (S9). When it refuses a special lead, the message says: "This lead was
+  started before the update. Turn the assistant (or project leads) off and on in Settings
+  once, then Restart works." (Deferred 3.)
+- `restart_eligible` on the Agents payload and the popup data follows `isEligibleLead`. The
+  settings and follow-recovery parts are computed when the response is built, not taken from
+  cached polling facts (`viewer/app/polling.js:31`, `agents.js:91`).
 
 ### S2. Special eligibility at every settings boundary
 - One pure check `specialRefusal(thread, settingsValue, …)` returns an error or null:
@@ -84,7 +88,8 @@ stopped special restart (`threads.restartLead`) changes only as S5 and S6 say.
 
 ### S3. Input during the swap
 - `routes.js` message handler: a special thread with a pending live restart queues the
-  message to `liveRestart.heldQueueTarget` and starts nothing. This check comes before the
+  message to `liveRestart.heldQueueTarget`, starts nothing and returns the saved message
+  receipt. This check comes before the follow-recovery `recoveryHold` branch (~:1584), the
   project-lead "no live lead → `projectLead.message`" branch and the assistant's 409 "no live
   lead".
 - `project-lead.js` `message`, `startQueued`, `recover`, `startLead`, `requestAutoGroup` and
@@ -109,14 +114,24 @@ schedules and `projectLead.message`). For a project lead, after the exact stop i
    entry.submit_id, now)` (`project-follow-delivery.js:1130`): detached, facts recorded as
    detached, its scheduled run settled `unconfirmed` (shown as not confirmed and not
    repeated).
-3. A `running` scheduled run whose session is the old lead is settled once as `interrupted`
-   (`project-schedule.settleInPlace`).
-4. `follow_update` entries with no `submit_id` never reached the lead and migrate (S5).
+3. A follow turn the old lead already accepted (its queue entry gone, a follow completion
+   hold in place, `project-follow-delivery.js` ~:764, :830) is settled by its exact receipt:
+   a finished turn keeps its completed outcome, otherwise its run is settled `interrupted`.
+   Its completion hold is then released, so delivery to the replacement is not blocked. A
+   completion callback arriving later for that turn changes nothing.
+4. A `running` scheduled run whose session is the old lead and that step 3 did not settle is
+   settled once as `interrupted`.
+- Every schedule settlement in this step goes through the existing authorized write
+  (`getFollowModule().authorizeFollowWrite`, as `releaseUncertainForReplacement` does), so
+  the store does not restore the old values (`state.js` ~:525).
+5. `follow_update` entries with no `submit_id` never reached the lead and migrate (S5).
 - Repeating the step after a crash is harmless: settled entries have left the queue.
 
 ### S5. Queue migration and cards, live and stopped
-- For special threads, `filterLeadQueueItems` / `endedLeadQueueItems` (`threads.js` ~:467),
-  in both the live migration and the stopped `threads.restartLead`: keep `source: 'card'`
+- For special threads, `filterLeadQueueItems` / `endedLeadQueueItems` (`threads.js` ~:467)
+  apply one rule in every caller (live migration, the stopped `threads.restartLead`, and the
+  later settled-queue sweep when an entry pinned to the old lead gets its receipt after
+  adoption, `lead-input.js` ~:985, `sessions.js` ~:5109): keep `source: 'card'`
   entries with `attachCardDecisionProvenance`; keep `follow_update` entries without
   `submit_id`; drop old context, initialize, follow-through, planning notices and
   `auto_group` entries as today.
@@ -125,22 +140,20 @@ schedules and `projectLead.message`). For a project lead, after the exact stop i
 - The silent project-lead wake and `followUpdateRecovery` keep their current behaviour.
 
 ### S6. Special restart context
-`restartContextState`'s special branch (`threads.js` ~:378-415), for live and stopped
-ordinary special restarts (not the silent wake), adds:
-- `open_cards`: id, kind, title or question and option labels of each unanswered,
-  unretracted, unreplaced, non-system question/needs card.
-- `recent_conversation`: the last 10 items Collin sees in that conversation (his messages,
-  card presses, the lead's replies), each cut to 1,000 characters, hidden and private items
-  left out, built by the same code that produces the conversation's `recent` history.
-- `last_request`: the latest user or card message that reached the old lead, with
-  `may_already_be_acted_on: true` unless a lead reply after it ended that turn; messages with
-  a `submit_id` and no receipt are listed as `unacknowledged_messages`, as for normal threads.
+- `restartContextState` (`threads.js` ~:378-415) stops excluding special threads from the
+  fields normal threads already get: `cards` (non-replaced, private codes hidden),
+  `recent_messages` (last 20 user and card messages) and the unacknowledged-message fields
+  (`may_have_reached_outgoing_lead`, `unacknowledged_messages`). Special threads still omit
+  the plan-only fields (slug, gallery, build results, follow-through, stub summary). This
+  applies to live and stopped ordinary special restarts, not the silent project-lead wake.
+- These fields come from thread state synchronously, so the context rebuilt just before
+  delivery (`sessions.js` ~:1474, :2575) carries them; no new field names.
 - Protocol: `protocol/app/assistant.md` (restart paragraph, :8) and
   `protocol/app/project-lead.md` (restart paragraph): on `[wc:context restart]`, read
-  `recent_conversation`, `open_cards` and `last_request`; say in one line that it restarted;
-  handle queued messages first; never repeat an action flagged `may_already_be_acted_on`
-  without checking whether it happened, asking if unclear. The project lead keeps its memory
-  sentence.
+  `recent_messages` and open cards; say in one line that it restarted; handle queued
+  messages first; when `may_have_reached_outgoing_lead` is set, never repeat an action from
+  those messages without checking whether it happened, asking if unclear. The project lead
+  keeps its memory sentence.
 
 ### S7. Adoption (`live-restart.js`)
 - The final role-layer rebuild in the launch-dispatch commit (`settingsStore.roleLayers`,
@@ -221,7 +234,8 @@ npm --prefix viewer test -- test/assistant.test.js
 npm --prefix viewer test -- test/project-lead.test.js
 npm --prefix viewer test -- test/app-follow-up-recovery.test.js
 npm --prefix viewer test -- test/app-agents.test.js
-bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js
+npm --prefix viewer test -- test/protocol-rules.test.js
+bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js machine/test/assistant.test.js machine/test/project-lead.test.js
 npm --prefix viewer run test:browser -- app-views.spec.js
 ```
 
@@ -236,14 +250,20 @@ New or extended tests must show:
   `message`, `startQueued`, `recover` and `requestAutoGroup` start nothing while pending.
 - S4: after the confirmed stop, a consumed entry is marked delivered, a no_effect entry is
   redelivered to the replacement, an unresolved entry is detached with its run `unconfirmed`,
-  a running run is settled `interrupted` once; no `follow_update` with a `submit_id` remains
+  a running run is settled `interrupted` once; an already accepted follow turn is settled by
+  its receipt and its completion hold released, and the replacement then receives the next
+  follow update; a schedule settled here is still settled after save; no `follow_update` with a `submit_id` remains
   on the stopped lead and `hasUncertainFollowUpdate` is false afterwards.
 - S5: live and stopped special restarts keep card answers (with provenance) and open cards;
   the stopped special filtering test (`app-restart-queue.test.js` ~:318) is changed to
   assert this; context, initialize, follow-through and auto_group entries are still dropped;
   silent and follow-recovery paths unchanged.
-- S6: the context carries `open_cards`, bounded `recent_conversation` and
-  `last_request.may_already_be_acted_on`.
+- S6: the context actually submitted to the replacement (after the delivery-time rebuild)
+  carries `cards`, `recent_messages` and, when a message may have reached the old lead,
+  `may_have_reached_outgoing_lead`.
+- S5: a card answer whose receipt settles after adoption reaches the replacement.
+- S3: a message sent while a project lead has an uncertain follow update and a pending live
+  restart is queued to the held target and returns its receipt.
 - S7: after a live restart a project lead with a schedule runs its next scheduled item through
   the real delivery queue (not hand-set fields), with project-lead role layers.
 - S8: no follow update is submitted to the held lead.
@@ -264,7 +284,7 @@ New or extended tests must show:
 |---|------|-----------------|--------|-------------------------|
 | 1 | Detailed restart progress in the chat popup (waiting-for-slot text, recovery link polish) | Restart works with "Restarting…" and errors shown | planning | Mirror Agents' restart panel states in `assistant-popup.js` |
 | 2 | Let a live restart take over a pending project-lead follow recovery | First part refuses it with a clear message pointing to Resume chat | planning | Needs both durable operations to hand off; see `project-follow-recovery.js` `assertRecoveryPreconditions` |
-| 3 | Live restart for native special leads launched before the upgrade (no `restartSpecial` on the owner) | Costs one ordinary restart after upgrading; every later launch carries the marker | review-round-1 | Fall back to the session record's `assistant`/`project_lead` flags in `discovery()`; `owners.matches` still binds identity |
+| 3 | Live restart for native special leads launched before the upgrade (no `restartSpecial` on the owner) | Costs one off-and-on of the setting after upgrading (the refusal says so, S1); every later launch carries the marker | review-round-1 | Fall back to the session record's `assistant`/`project_lead` flags in `discovery()`; `owners.matches` still binds identity |
 
 ## Accepted Risks
 
@@ -301,9 +321,27 @@ New or extended tests must show:
 | R1-11 | mechanics | User guide says special conversations cannot show Restart lead (`docs/guide/agents-and-models.md:13`) | minor | upheld | Update the guide and index per CONTRIBUTING.md |
 
 ### Round 2 — 2026-12-18
+**Input:** PLAN.md Spec at 0a75c81c0
+**Outcome:** unclean (all 9 resolved in the Spec)
+**Changed since Round 1:** Spec rewritten to fix R1-1..R1-11: S1 refusal narrowed to follow recovery; new S2 settings rechecks; S4 follow/schedule settlement at stop confirmation; S5 both special restarts keep cards and card answers (stopped path changed); S6 restart context (recent conversation, open cards, last request) and protocol edits; S7 role layers and receipt fields; S8 cut new schedule text; new S9 machine changes for native special leads; S11 wording; new S12 guide. Decisions D7-D11; Deferred 3; Accepted Risk; Check Once Built C1. Diff: `git diff 2a9efb176 HEAD -- docs/plans/restart-special-leads/PLAN.md`.
+**Lanes:** intent (claude), mechanics (gpt); cross-family: yes
+
+| # | Lens | Finding | Severity | Verdict | Notes |
+|---|------|---------|----------|---------|-------|
+| R2-1 | intent | S6 invents new context fields where normal threads' `cards`, `recent_messages` and unacknowledged fields already exist (`threads.js` `restartContextState`) | minor | upheld | D12: reuse them |
+| R2-2 | intent | Pre-upgrade native leads show Restart then fail with a generic refusal; "one ordinary restart" is not reachable | minor | upheld | S1 refusal names the off/on step; Deferred 3 reworded |
+| R2-3 | mechanics | `recoveryHold` branch (`routes.js:1584`) runs before the held-input branch, so a message can reach `projectLead.message` and be dropped | major | upheld | S3 ordering and receipt |
+| R2-4 | mechanics | An already accepted follow turn's completion hold survives the stop and blocks delivery to the replacement (`project-follow-delivery.js` ~:764, :830) | major | upheld | S4 step 3 |
+| R2-5 | mechanics | Direct `settleInPlace` can be undone at save without `authorizeFollowWrite` (`state.js` ~:525) | major | upheld | S4 authorized write |
+| R2-6 | mechanics | Late receipt settlement sweep (`lead-input.js` ~:985) drops card answers if the keep rule is a restart-only mode | major | upheld | S5: one rule in every caller |
+| R2-7 | mechanics | Context is regenerated synchronously before delivery (`sessions.js` ~:1474, :2575), so async history gathered earlier is lost | major | upheld | D12 makes it synchronous; S6 test asserts the submitted context |
+| R2-8 | mechanics | Agents eligibility uses cached facts without current settings/recovery state (`polling.js:31`) | minor | upheld | S1: compute dynamic parts at response time |
+| R2-9 | mechanics | Validation omits checks mapped to the protocol edits (`test-map.json`) | minor | upheld | Added to Validation |
+
+### Round 3 — 2026-12-18
 **Input:** PLAN.md Spec at the commit that adds this reservation
 **State:** reserved
-**Changed since Round 1:** Spec rewritten to fix R1-1..R1-11: S1 refusal narrowed to follow recovery; new S2 settings rechecks; S4 follow/schedule settlement at stop confirmation; S5 both special restarts keep cards and card answers (stopped path changed); S6 restart context (recent conversation, open cards, last request) and protocol edits; S7 role layers and receipt fields; S8 cut new schedule text; new S9 machine changes for native special leads; S11 wording; new S12 guide. Decisions D7-D11; Deferred 3; Accepted Risk; Check Once Built C1. Diff: `git diff 2a9efb176 HEAD -- docs/plans/restart-special-leads/PLAN.md`.
+**Changed since Round 2:** S1 refusal message for pre-upgrade native leads and response-time eligibility; S3 held-input ordering before `recoveryHold` with receipt; S4 new step 3 (accepted follow turn settled, completion hold released) and authorized schedule writes; S5 one card rule in every caller including the late-receipt sweep; S6 rewritten to reuse normal-thread context fields (D12); Validation additions; Deferred 3 wording. Diff: `git diff 0a75c81c0 HEAD -- docs/plans/restart-special-leads/PLAN.md`.
 **Lanes:** intent (claude), mechanics (other family)
 
 | # | Lens | Finding | Severity | Verdict | Notes |
