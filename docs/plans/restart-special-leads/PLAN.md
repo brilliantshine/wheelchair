@@ -387,7 +387,7 @@ New or extended tests must show:
 | T3 | tricky — Queue messages and settle stopped lead work | S3–S4, C1, and integrated live migration tests. Own routes.js, project-lead.js, project-follow-delivery.js and live-restart.js after T2 and T5, and integration tests after T6. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js test/app-project-schedule-e2e.test.js` | pending | — |
 | T4 | tricky — Restore scheduled delivery after adoption | S7–S8. Own viewer/app/{live-restart,sessions}.js and adoption/follow tests after T3. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-project-schedule-e2e.test.js` | pending | — |
 | T5 | Add Restart to the chat popup and guide | S10–S12. Own viewer/app/routes.js popup data (after T2 and before T3), viewer/pages/assistant-popup.js, targeted browser specs and guide. | Standard GPT (gpt-6.1-terra) | `npm --prefix viewer test -- test/assistant.test.js test/app-agents.test.js && npm --prefix viewer run test:browser -- app-views.spec.js app-send-now.spec.js app-assistant-popup.spec.js app-project-lead.spec.js` | pending | `wc-cacb815bbfc5-worker-6` |
-| T6 | tricky — Preserve card answers and open cards on restart | S5 shared queue filtering, stopped restart and silent wake. Own threads.js and lead-input.js plus stopped/silent/recovery tests. Coordinate on sessions.js if required. Live migration checks run in T3. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js` | pending | — |
+| T6 | tricky — Preserve card answers and open cards on restart | S5 shared queue filtering, stopped restart and silent wake. Own threads.js and lead-input.js plus stopped/silent/recovery tests. Coordinate on sessions.js if required. Live migration checks run in T3. | Standard GPT (gpt-6.1-terra) | `npm --prefix viewer test -- test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js` | in_progress | `wc-cacb815bbfc5-worker-9` |
 
 ## Log
 
@@ -410,3 +410,5 @@ New or extended tests must show:
 - 2026-12-18 — Retried T2 at xhigh with the six failures reproduced on its partial candidate (87 passed). T5 now follows T2 so it can use the tested eligibility API, then T3 and T4 follow the shared-file order.
 
 - 2026-12-18 — Split the still-pending S5 shared queue behavior into T6 so it can run alongside admission. T3 retains the live migration checks that need the integrated build.
+
+- 2026-12-18 — Started T6 on the shared filtering rule and stopped, silent-wake and recovery paths.
