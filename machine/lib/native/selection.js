@@ -65,7 +65,9 @@ function canCheck(options, input) {
 }
 
 function canCoordinate(options, input) {
-  return input.role === 'sub-lead' && !input.comparison_capture_grant
+  // Replacement grants are validated against stopped sessions in startNamed.
+  // select also requires the resulting sources and exact grant before admission.
+  return input.role === 'sub-lead'
     && input.comparison_build?.mode === 'comparison' && !!options.nativePilotDocuments
     && options.nativePilotWorkerWrites === true && options.nativePilotBuildMerges === true;
 }

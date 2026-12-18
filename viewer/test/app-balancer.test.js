@@ -81,6 +81,19 @@ test('placement ranks accounts and respects provider policy', async (t) => {
     if (mode === 'one') await usage.recordChosen(hub, 'gpt', 'gpt-two');
     assert.equal((await choose(hub, { machine: 'hub' }, 'worker')).account.id, expected);
   });
+  await t.test('a replacement prefers another account only after a native limit in this build', async () => {
+    const hub = await fixture();
+    const build = { run_id: 'run', approval_id: 'approved', mode: 'comparison' };
+    const old = { role: 'sub-lead', local_run_id: 'run', status: 'stopped', comparison_build: build, account: 'default-claude' };
+    const thread = { machine: 'hub', comparison_build: build, local_run_id: 'run', sessions: [old] };
+    const pick = async (h = hub) => (await choose(h, thread, 'sub-lead')).account.id;
+    assert.equal(await pick(), 'default-claude');
+    old._native_build_limit = old.account;
+    assert.match(await pick(), /gpt/);
+    assert.equal(await pick(await fixture({}, {}, ['default-claude'])), 'default-claude');
+    thread.comparison_build = { ...build, approval_id: 'new' };
+    assert.equal(await pick(), 'default-claude');
+  });
   await t.test('three provider placement and constraints', async () => {
     const all = ['default-claude', 'default-gpt', 'default-gemini'];
     const hub = await fixture({ save_for_leads: false, worker_order: ['gpt', 'claude', 'gemini'] }, {}, all);

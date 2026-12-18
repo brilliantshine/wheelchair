@@ -2232,6 +2232,15 @@ test('coordinator shells require local enrollment, Bypass, correct role, owner a
   assert.equal(shell.eligible({ ...options, nativeShellProjects: [] }, lead), false);
   assert.equal(shell.eligible(options, { ...lead, role: 'sub-lead', comparison_instance: 'two',
     comparison_build: { mode: 'comparison' }, native_plan: 'test' }), true);
+  const replacement = { ...lead, role: 'sub-lead', comparison_instance: 'three', native_plan: 'test',
+    comparison_build: { mode: 'comparison', run_id: 'run' },
+    comparison_capture_grant: { thread_id: 'example', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
+  assert.equal(shell.eligible(options, replacement), false);
+  replacement.comparison_capture_sources = [{ name: 'wc-old', session_instance: 'old' }];
+  assert.equal(shell.eligible(options, replacement), true);
+  assert.equal(shell.eligible(options, { ...replacement, permission_mode: 'auto' }), false);
+  assert.equal(shell.eligible(options, { ...replacement, role: 'worker' }), false);
+  assert.equal(shell.eligible(options, { ...replacement, comparison_build: { mode: 'comparison', run_id: 'other' } }), false);
   owner.stopped = true;
   await assert.rejects(shell.authorize(service, lead), /unavailable/);
   owner.stopped = false;

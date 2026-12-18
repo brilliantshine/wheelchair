@@ -238,9 +238,14 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
     const parent = { ...service.sessions.parent, role: 'lead', session_instance: 'original', worktree: '/scratch' };
     const approved = { cli, role: 'sub-lead', project_dir: '/scratch', thread_id: 't', started_by: 'parent',
       comparison_build: { mode: 'comparison' } };
-    const choose = (over, flags) => select({ options: { ...buildOptions, ...flags }, sessions: { parent } },
-      { ...approved, ...over }, adapter, { started_by_instance: 'original', worktree: '/scratch' }, { guarded: true });
+    const choose = (over, flags, bound) => select({ options: { ...buildOptions, ...flags }, sessions: { parent } },
+      { ...approved, ...over }, adapter, { started_by_instance: 'original', worktree: '/scratch', ...bound }, { guarded: true });
     assert.equal(choose({}), 'sub-lead');
+    const replacement = { comparison_capture_grant: { thread_id: 't', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
+    const bound = { ...replacement, comparison_capture_sources: [{ name: 'wc-old', session_instance: 'old' }] };
+    assert.equal(choose(replacement, {}, bound), 'sub-lead');
+    assert.equal(choose(replacement, {}, replacement), null);
+    assert.equal(choose({ comparison_capture_grant: {} }, {}, bound), null);
     if (process.platform === 'linux') {
       const gate = { ...buildOptions, nativePilotSandbox: '/usr/bin/bwrap' };
       const starter = { ...parent, role: 'sub-lead', comparison_launch: 'started', comparison_build: approved.comparison_build };

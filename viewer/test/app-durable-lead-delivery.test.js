@@ -3984,3 +3984,28 @@ for (const reason of ['handoff', 'usage', 'authentication']) test('a late native
   assert.deepEqual((await lead()).queue.map(entry => entry.text), ['next']);
   assert.equal(h.machineState.terminalWrites.length, 1);
 });
+
+test('a build limit follows the admitted native coordinator and clears on success', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const name = 'wc-coordinator';
+  await h.hub.withThread(h.threadId, async () => {
+    const thread = await h.hub.thread(h.threadId);
+    thread.sessions.push({ name, role: 'sub-lead', started_by: h.leadName, status: 'ready', live: true,
+      thread_id: thread.id, session_instance: 'instance', pane_generation: 1, account: 'default-claude',
+      comparison_build: { mode: 'comparison', run_id: 'run', approval_id: 'approved' }, transport: 'native',
+      queue: [], turn_ended: false, launch_confirmed: true });
+    await h.hub.save(thread);
+  });
+  const held = async () => (await h.hub.thread(h.threadId)).sessions.find(s => s.name === name)._native_build_limit;
+  const failed = { thread_id: h.threadId, session: name, type: 'turn-failed', native_outcome: 'failed',
+    session_instance: 'instance', pane_generation: 1, account: 'default-claude', receipt_turn_id: 'first',
+    native_limit: true, error: 'The provider reported a usage limit', delivery_id: 'build-limit' };
+  await h.hub.event({ ...failed, account: 'other', delivery_id: 'stale-build-limit' });
+  assert.equal(await held(), undefined);
+  await h.hub.event(failed);
+  assert.equal(await held(), 'default-claude');
+  await h.hub.event({ ...failed, type: 'turn-ended', native_outcome: 'completed', native_limit: false,
+    receipt_turn_id: 'second', delivery_id: 'build-success' });
+  assert.equal(await held(), undefined);
+});

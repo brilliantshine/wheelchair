@@ -15,7 +15,10 @@ function eligible(options, session) {
     && require('./selection').enrolled(options, session.native_project)
     && (session.role === 'lead' || (session.role === 'sub-lead'
       && session.comparison_build?.mode === 'comparison' && !!session.comparison_instance
-      && !session.comparison_capture_grant && !!session.native_plan));
+      && !!session.native_plan && (!session.comparison_capture_grant
+        || (session.comparison_capture_grant.thread_id === session.thread_id
+          && session.comparison_capture_grant.local_run_id === session.comparison_build.run_id
+          && !!session.comparison_capture_sources?.length))));
 }
 
 async function authorize(service, session) {

@@ -330,6 +330,7 @@ function publicSession(session) {
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
   delete value._native_stop;
+  delete value._native_build_limit;
   delete value._native_verifier_turn;
   if (session.transport === 'native') {
     const key = require('./native-control').turnKey(session);
@@ -3953,6 +3954,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
   const appliedTurnEnd = !lateIdleEnd && !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || (type === 'limit-hit' && legacyCompletion) || appliedLimit);
+  // A native limit without a reset time is evidence for replacement placement
+  // only. Never manufacture an expiry or replay the failed submission.
+  if (appliedTurnEnd && !stalePaneEvent && payload.native_outcome && target.role === 'sub-lead' && target.comparison_build) {
+    if (payload.native_outcome === 'failed' && payload.native_limit === true) target._native_build_limit = target.account;
+    else if (payload.native_outcome === 'completed') delete target._native_build_limit;
+  }
   if (appliedTurnEnd && payload.native_outcome && target._native_stop?.turn === payload.receipt_turn_id) {
     delete target._native_stop;
   }
