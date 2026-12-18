@@ -87,7 +87,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:3196-3209`, `viewer/app/sessions.js:3048-3063`, `viewer/app/sessions.js:3068`, `viewer/pages/thread.js:3393`, `viewer/pages/thread.js:3396-3398`, `viewer/pages/thread.js:3403`, `viewer/pages/thread.js:3405`, `viewer/pages/thread.js:6650-6662`, `viewer/pages/thread.js:6849-6863`, `viewer/pages/assistant-popup.js:1287`, `viewer/pages/assistant-popup.js:1289`, `viewer/pages/thread.js:3476`, `viewer/pages/assistant-popup.js:1376`, `viewer/pages/thread.js:3200`, `viewer/pages/assistant-popup.js:926`
+Source: `viewer/pages/thread.js:3196-3209`, `viewer/app/sessions.js:3048-3063`, `viewer/app/sessions.js:3068`, `viewer/pages/thread.js:3393`, `viewer/pages/thread.js:3396-3398`, `viewer/pages/thread.js:3403`, `viewer/pages/thread.js:3405`, `viewer/pages/thread.js:6650-6662`, `viewer/pages/thread.js:6849-6863`, `viewer/pages/assistant-popup.js:1290`, `viewer/pages/assistant-popup.js:1292`, `viewer/pages/thread.js:3476`, `viewer/pages/assistant-popup.js:1379`, `viewer/pages/thread.js:3200`, `viewer/pages/assistant-popup.js:927`
 
 ### What if a quiet agent does not get my queued messages?
 
