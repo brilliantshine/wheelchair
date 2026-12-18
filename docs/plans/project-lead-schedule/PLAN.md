@@ -1,6 +1,6 @@
 ---
 slug: project-lead-schedule
-status: verifying
+status: done
 created: 2026-12-15
 ---
 
