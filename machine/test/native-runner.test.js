@@ -1334,6 +1334,18 @@ test('special lead tools enforce role, authority and identity before sending any
   await project('t', 'id', tool, message);
   assert.deepEqual(calls, [['http://localhost/v1/agent/project-lead', { action: 'message', ...message }]]);
   await assert.rejects(project('t', 'id', tool, { ...message, thread: 'another' }), /conflicting/);
+  const schedule = { title: 'Morning', instruction: 'Review progress', time: '09:00', days: [1, 3] };
+  for (const [action, args] of Object.entries({
+    schedules: {}, 'schedule-create': { schedule }, 'schedule-change': { schedule_id: 's', schedule: { revision: 'r', days: null } },
+    'schedule-cancel': { schedule_id: 's', handoffs: [] }, 'schedule-quiet': {}, 'open-stub': { thread: 'example' },
+    delegate: { thread: 'example' },
+  })) {
+    const name = 'wheelchair_project_lead_' + action.replace('-', '_');
+    await assert.rejects(assistant('t', action, name, args), /unavailable/);
+    await assert.rejects(project('t', action, name, { ...args, follow_update_submit_id: 'override' }), /invalid/);
+    await project('t', action, name, args);
+    assert.deepEqual(calls.at(-1), ['http://localhost/v1/agent/project-lead', { action, ...args }]);
+  }
   assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /example.*synthetic/);
 });
 

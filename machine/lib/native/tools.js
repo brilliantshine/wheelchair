@@ -63,8 +63,8 @@ function available(mode, repos, shell = false) {
       allowed.push(tool('session_start', 'Start a read-only researcher.',
         { role: { type: 'string', enum: ['researcher'] }, attempt: string, title: string, brief: string }));
     }
-    return allowed.concat(entries.map(({ name, description, fields }) => tool(name, description,
-      Object.fromEntries(fields.map(field => [field, string])))));
+    return allowed.concat(entries.map(({ name, description, fields, required }) => tool(name, description,
+      Array.isArray(fields) ? Object.fromEntries(fields.map(field => [field, string])) : fields, required)));
   }
   if (['lead-docs', 'planning-lead-docs', 'build-lead-docs', 'build-integrator-docs'].includes(mode))
     return [...available(mode.slice(0, -5), repos), readDocument, tool('document',

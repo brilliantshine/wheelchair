@@ -10,6 +10,17 @@ const shared = {
   restart: ['Request a thread restart.', ['thread']],
   archive: ['Archive a thread.', ['thread']],
 };
+const string = { type: 'string' };
+const ids = { type: 'array', items: string };
+const schedule = {
+  title: string, instruction: string, time: { type: 'string', description: 'HH:MM in the schedule zone' },
+  date: { type: 'string', description: 'YYYY-MM-DD' }, zone: { type: 'string', description: 'IANA time zone' },
+  days: { anyOf: [{ type: 'null' }, { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 } }],
+    description: 'null for once, or weekday numbers from Sunday (0) to Saturday (6)' },
+  threads: { type: 'array', maxItems: 5, items: { type: 'object', additionalProperties: false,
+    properties: { thread_id: string, target_finish: string, target_finish_label: string, boundary_note: string },
+    required: ['thread_id', 'target_finish'] } },
+};
 const profiles = {
   assistant: {
     ...shared,
@@ -30,18 +41,30 @@ const profiles = {
     unfollow: ['Unfollow a thread.', ['thread']],
     'consult-reply': ['Respond to a consultation.', ['request_id', 'text']],
     delegations: ['Read current delegations.', []],
-    delegate: ['Delegate work on a thread with its finish condition.', ['thread', 'target_finish']],
+    delegate: ['Delegate work with its finish condition. During a scheduled run omit target_finish to use the named handoff.', ['thread', 'target_finish'], ['thread']],
+    'open-stub': ['Open a saved idea in this project.', ['thread']],
+    schedules: ['List active schedules, revisions, handoffs and hub time zone.', []],
+    'schedule-create': ['Create a schedule agreed with the user.', {
+      schedule: { type: 'object', additionalProperties: false, properties: schedule, required: ['title', 'instruction', 'time'] },
+    }],
+    'schedule-change': ['Update a schedule using its current revision and only the changed fields.', {
+      schedule_id: string, schedule: { type: 'object', additionalProperties: false,
+        properties: { ...schedule, revision: string, resume: ids }, required: ['revision'] },
+    }],
+    'schedule-cancel': ['Cancel a schedule and its active handoffs. Supply the agreed delegation IDs, or [] for none.',
+      { schedule_id: string, handoffs: ids }],
+    'schedule-quiet': ['Mark a scheduled run with nothing to report. Call last, before ending the turn.', []],
     'stop-delegation': ['Stop delegating on a thread.', ['thread', 'reason']],
     refresh: ['Refresh the project checkout.', []],
   },
 };
 const reads = new Set(['threads', 'thread', 'projects', 'board', 'attachments', 'handoffs', 'memory',
-  'follows', 'follow-history', 'delegations']);
+  'follows', 'follow-history', 'delegations', 'schedules']);
 
 function entries(mode) {
   if (!Object.hasOwn(profiles, mode)) return [];
-  return Object.entries(profiles[mode]).map(([action, [description, fields]]) => ({
-    action, name: mode.replace('-', '_') + '_' + action.replace('-', '_'), description, fields,
+  return Object.entries(profiles[mode]).map(([action, [description, fields, required]]) => ({
+    action, name: mode.replace('-', '_') + '_' + action.replace('-', '_'), description, fields, required,
   }));
 }
 
