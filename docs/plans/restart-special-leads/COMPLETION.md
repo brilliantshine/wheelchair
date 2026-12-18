@@ -61,6 +61,33 @@ ok 1 - C1 live restart settles a scheduled run once without sending it to the re
 
 C1 also passed after the popup remediation on integrated revision `3051e484e092199df0cbcc6b5da2752f4ad8ec13`. The same targeted command reported one pass, zero failures and zero skips.
 
+### Corrected integrated source checks
+
+The trusted lane tested source revision `960e83463c951d4364a7f0829625273c31dd5be1` after R1. The integrated tree differs from it only in plan documents and guide citations.
+
+```text
+$ npm --prefix viewer test -- test/app-live-restart.test.js test/app-restart-queue.test.js test/app-native-special.test.js test/assistant.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-agents.test.js test/app-durable-lead-delivery.test.js test/app-restart-routing.test.js test/app-project-schedule-delivery.test.js test/app-project-follow-delivery.test.js test/app-project-schedule-e2e.test.js
+exit 0
+# tests 479
+# pass 479
+# fail 0
+# skipped 0
+
+$ bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js
+exit 0
+# tests 106
+# pass 105
+# fail 0
+# skipped 1
+
+$ npm --prefix viewer run test:browser -- app-views.spec.js app-send-now.spec.js app-assistant-popup.spec.js app-project-lead.spec.js
+exit 0
+30 skipped
+454 passed (11.9m)
+```
+
+The focused C1 rerun also passed on the integrated build, as recorded above.
+
 ### Full run and later checks
 
 The lead owns the whole-suite full run before pushing, per the build brief. Independent verification is pending.
