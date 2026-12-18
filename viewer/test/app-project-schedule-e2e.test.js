@@ -294,6 +294,19 @@ test('7. a saved idea is placed on the Board after a run ends', { timeout: 12000
 test('C1 live restart settles a scheduled run once without sending it to the replacement', { timeout: 120000 }, async () => {
   const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
   try {
+    // The harness replaces machine.status() with a fixture that omits this real
+    // service capability. Leave restart and session traffic on the real service.
+    await h.installProxy(async ({ req, res, forward }) => {
+      if (req.url !== '/v1/status' || req.method !== 'GET') return false;
+      const upstream = await forward();
+      const status = JSON.parse(upstream.body.toString('utf8'));
+      status.live_restart = 1;
+      const headers = { ...upstream.headers };
+      delete headers['content-length'];
+      res.writeHead(upstream.status, headers);
+      res.end(JSON.stringify(status));
+      return true;
+    });
     const lead = await startProjectLead(h);
     const schedule = await createSchedule(h, lead);
     await makeDue(h, lead, schedule);
