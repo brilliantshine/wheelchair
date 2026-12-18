@@ -31,104 +31,184 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D4 | A live restart of a special lead keeps open question/needs cards open and carries queued card answers to the new lead; the stopped special restart keeps retracting as today | Matches normal live restart and IDEA's "nothing lost": Collin's pending decisions survive the swap | defaulted |
 | D5 | Live restart of a project lead is refused while follow recovery is pending/active or a follow update is uncertain; follow delivery and scheduled runs do not submit to a lead held for restart; follows, schedules and delegations are thread records and carry over untouched | Keeps the two durable operations mutually exclusive (follow recovery already refuses during a pending live restart) and prevents lost or duplicated updates | defaulted |
 | D6 | No mockups: the only visible change is a Restart button and pending/error text in the existing chat popup, reusing the Agents screen's confirm pattern | Trivial visible part | defaulted |
+| D7 | D3 reopen condition triggered: native special leads need machine changes (R1-5). Kept the live-restart route; the machine changes stay inside the special profile (S9) | Machine work is small and confined; the hub route still gives the durable handoff | review-round-1 |
+| D8 | Supersedes D4: both special restarts, live and stopped, keep open question/needs cards and queued card answers and list open cards in the restart context; silent and follow-recovery paths unchanged | One rule for both buttons; answers survive a failed live restart (R1-2, R1-7) | review-round-1 |
+| D9 | Supersedes D5: a special live restart is refused only while a follow recovery is pending or active; after the confirmed stop the old lead's follow updates and runs are settled by exact receipt, else released as not confirmed | A lead stuck mid-update must be restartable (R1-1, R1-6) | review-round-1 |
+| D10 | The restart context carries the recent conversation, open cards and the last request flagged as possibly already acted on | The new lead must pick up where the old one left off (R1-8) | review-round-1 |
+| D11 | Pre-upgrade native owners are not restartable live (Deferred 3) | Costs one ordinary restart after updating | defaulted |
 
 ## Spec
 
 Two kinds of lead are "special" (`viewer/app/assistant.js:7`): the personal assistant
 (`thread.assistant`, machine `hub`, project `null`) and a project lead (`thread.project_lead`).
-Today a running special lead cannot be restarted. This change lets Collin restart one while
-it runs, using the same live-restart operation normal threads use (D3). Every new rule is
-gated on `special(thread)`; normal-thread restart behaviour and the stopped special restart
-(`threads.restartLead`) stay as they are, except where an item below says otherwise.
+Today a running special lead cannot be restarted. This change lets Collin restart one while it
+runs, using the live-restart operation normal threads use (D3), for leads on the native
+runtime (Collin's machine has `native_runtime.special: true`) and terminal (tmux) leads. Every
+new hub rule is gated on `special(thread)`. A normal thread's live restart is unchanged; the
+stopped special restart (`threads.restartLead`) changes only as S5 and S6 say.
 
 ### S1. Admission (`viewer/app/live-restart.js`)
 - Remove the special refusals in `canAcceptHeldInput` (~:88), `isEligibleLead` (~:132),
-  outgoing-delivery recovery (~:1126) and `startOrReplay` (~:1868). Replace with:
-  - **Assistant:** requires the assistant setting on (`assistant.isOn`). Skips
-    `projectAdmission`, project-removal and project-dispatch checks (no project).
-  - **Project lead:** requires `project-lead.js` current/eligible (generation current, project
-    leads on, project not disconnected or being removed), via the existing guard functions.
-  - **Both:** refuse with a 409 and a plain message while follow recovery is pending or
-    active or a follow update is uncertain (`project-follow-recovery.js`
-    `hasPendingRecovery`/`hasActiveRecovery`/`hasUncertainFollowUpdate`; message names Resume
-    chat), while `thread.stop_pending` or `thread._queued_start` is set, and under every
-    existing refusal (already pending, succession, account switch, archived, handed off,
-    launch evidence).
-  - Special threads do not need `thread.worktree`; all other launch-evidence checks stay.
+  `canResumeOutgoingDelivery` (~:1126) and `startOrReplay` (~:1868). Replace with a special
+  profile:
+  - **Assistant:** the assistant setting is on. No project: skip `projectAdmission`,
+    `isRemovingProject` and disconnect checks; `withProjectDispatch` calls just run the work.
+  - **Project lead:** the existing project checks plus `project-lead.js` eligibility
+    (generation current, project leads on, not disconnected or being removed; ~:72).
+  - **Both:** refuse with 409 only while a project-lead follow recovery is pending or active
+    (`project-follow-recovery.js`), message "A thread-update recovery is in progress; use
+    Resume chat or wait for it". An uncertain or in-flight follow update does not block a
+    restart (S4 settles it). Also refuse while `thread.stop_pending` or `thread._queued_start`
+    is set, and under every existing refusal (already pending, succession, account switch,
+    archived, handed off, launch evidence).
+  - A special thread needs no `thread.worktree`; other launch-evidence checks stay.
+- For a native lead `checkNativeSource` (~:1165) is unchanged; it passes once the machine
+  lists special leads (S9).
 - `restart_eligible` on the Agents payload (`viewer/app/agents.js:96`, polling facts) follows
-  the same eligibility, so a live special lead shows the Agents **Restart lead** button.
+  `isEligibleLead`.
 
-### S2. Stay eligible while pending (`checkPermanentEligibility`)
-- For special threads, also retire the restart (no replacement launched or adopted) when the
-  assistant is switched off or the project lead is retired/disconnected while it is pending.
+### S2. Special eligibility at every settings boundary
+- One pure check `specialRefusal(thread, settingsValue, …)` returns an error or null:
+  assistant: setting not `on` → "The assistant is off"; project lead: the `project-lead.js`
+  eligibility error.
+- `checkPermanentEligibility` calls it (covering the first stop and its `beforeDispatch`,
+  launch preparation, `tryAdoptWithReceipt` and `reconcileInFlightAttempt`). Each commit that
+  already reads a settings snapshot also runs it against that snapshot: the stop-dispatch
+  `beforeCommit` in `stopStep`, the launch-dispatch `shouldCommit`, the adoption
+  `shouldCommit` (~:644), the pooled replay admission (~:919) and `reconcileInFlightAttempt`
+  (~:1539). `canResumeOutgoingDelivery` uses it too (refusal keeps the queue via
+  `retain_queue`).
+- A refusal takes the existing outcome for its phase: before the stop, the attempt fails and
+  the old lead carries on; after the stop and before dispatch, `failUnlaunchedReplacement`;
+  after dispatch, `retiring` (the replacement is retired, never adopted).
 
 ### S3. Input during the swap
-- `routes.js` message handler: for a special thread with a pending live restart, queue the
-  message to the held target (`liveRestart.heldQueueTarget`) and start nothing. This check
-  comes before the project-lead "no live lead → `projectLead.message`" branch and before the
-  assistant's 409 "no live lead".
-- `project-lead.js` entry points that start or reshuffle a lead (`message`, `startQueued`,
-  `recover`, `startLead`, `requestAutoGroup`, and `consolidateQueues` callers) return without
-  starting and keep the queue while `liveRestart.isPending(thread)`. `requestAutoGroup`
-  reports it as a skipped request.
+- `routes.js` message handler: a special thread with a pending live restart queues the
+  message to `liveRestart.heldQueueTarget` and starts nothing. This check comes before the
+  project-lead "no live lead → `projectLead.message`" branch and the assistant's 409 "no live
+  lead".
+- `project-lead.js` `message`, `startQueued`, `recover`, `startLead`, `requestAutoGroup` and
+  `consolidateQueues` callers return without starting, keeping the queue, while
+  `liveRestart.isPending(thread)`. `requestAutoGroup` reports a skipped request.
 - Card presses during the swap follow live restart's existing rules for presses that need a
   live lead.
 
-### S4. Queue migration and cards (`viewer/app/threads.js`)
-- Add a live-special mode to `migrateEndedLeadQueues` / `filterLeadQueueItems`, passed by
-  `live-restart.migrateWithUnresolvedPreserved` when `special(thread)`. In that mode:
-  - queued `source: 'card'` entries are kept, with provenance (`attachCardDecisionProvenance`);
-  - `follow_update` entries are kept;
-  - old context, initialize, follow-through and `auto_group` entries are still dropped;
-  - open question/needs cards are **not** retracted (the retraction at ~:756-760 is skipped).
-- The stopped special restart's filtering and retraction are unchanged.
-- The special restart context (`restartContextState`) for a live restart adds `open_cards`:
-  id, kind and question/title of each unanswered, unretracted, unreplaced question/needs card,
-  so the new lead knows what a later `[card <id>] ...` press refers to.
+### S4. The old project lead's follow updates and scheduled runs
+Runs in `advanceAttemptLocked`'s stop-confirmed step (stop reply `stopped`/`absent`), before
+`op.phase = 'stopped'` is saved, and before `sweepAndReserveReplacement` →
+`migrateWithUnresolvedPreserved` (otherwise submitted follow entries stay pinned to the stopped
+lead and count as uncertain, `project-follow-recovery.js:42-50`, blocking delivery,
+schedules and `projectLead.message`). For a project lead, after the exact stop is confirmed:
+1. Each `follow_update` entry with a `submit_id` on the old lead's queue is reconciled by its
+   exact machine receipt (`project-follow-delivery.reconcileEntry`): `consumed` →
+   `applyConsumed` (facts delivered, run `sending` → `running`); `no_effect` →
+   `clearNoEffect` (facts pending again, the `sending` run removed, re-reserved for the
+   replacement).
+2. Every entry still unresolved (reserved, queued, buffered, possible_dispatch, uncertain, in
+   flight, or lookup failed) goes through `releaseUncertainForReplacement(thread, old,
+   entry.submit_id, now)` (`project-follow-delivery.js:1130`): detached, facts recorded as
+   detached, its scheduled run settled `unconfirmed` (shown as not confirmed and not
+   repeated).
+3. A `running` scheduled run whose session is the old lead is settled once as `interrupted`
+   (`project-schedule.settleInPlace`).
+4. `follow_update` entries with no `submit_id` never reached the lead and migrate (S5).
+- Repeating the step after a crash is harmless: settled entries have left the queue.
 
-### S5. Adoption (`live-restart.js`)
-- For project leads, adoption copies `follow_update_protocol` from the start receipt and sets
-  `consultation_supported` from `project_lead_consultation`, as follow recovery's
-  `commitReplacement` does. Without this, scheduled runs stop with "Restart the project lead
-  to run scheduled work" (`project-schedule.js` `rowState`). If the receipt for that start
-  does not carry these fields, obtain them the way the ordinary project-lead start does.
+### S5. Queue migration and cards, live and stopped
+- For special threads, `filterLeadQueueItems` / `endedLeadQueueItems` (`threads.js` ~:467),
+  in both the live migration and the stopped `threads.restartLead`: keep `source: 'card'`
+  entries with `attachCardDecisionProvenance`; keep `follow_update` entries without
+  `submit_id`; drop old context, initialize, follow-through, planning notices and
+  `auto_group` entries as today.
+- Remove the special retraction of open question/needs cards in `restartLead`
+  (`threads.js:756-760`), so no special restart retracts them.
+- The silent project-lead wake and `followUpdateRecovery` keep their current behaviour.
+
+### S6. Special restart context
+`restartContextState`'s special branch (`threads.js` ~:378-415), for live and stopped
+ordinary special restarts (not the silent wake), adds:
+- `open_cards`: id, kind, title or question and option labels of each unanswered,
+  unretracted, unreplaced, non-system question/needs card.
+- `recent_conversation`: the last 10 items Collin sees in that conversation (his messages,
+  card presses, the lead's replies), each cut to 1,000 characters, hidden and private items
+  left out, built by the same code that produces the conversation's `recent` history.
+- `last_request`: the latest user or card message that reached the old lead, with
+  `may_already_be_acted_on: true` unless a lead reply after it ended that turn; messages with
+  a `submit_id` and no receipt are listed as `unacknowledged_messages`, as for normal threads.
+- Protocol: `protocol/app/assistant.md` (restart paragraph, :8) and
+  `protocol/app/project-lead.md` (restart paragraph): on `[wc:context restart]`, read
+  `recent_conversation`, `open_cards` and `last_request`; say in one line that it restarted;
+  handle queued messages first; never repeat an action flagged `may_already_be_acted_on`
+  without checking whether it happened, asking if unclear. The project lead keeps its memory
+  sentence.
+
+### S7. Adoption (`live-restart.js`)
+- The final role-layer rebuild in the launch-dispatch commit (`settingsStore.roleLayers`,
+  ~:1557) passes the options a special start uses (`projectLead`, `assistant`, no
+  `verification`), matching `preparePlacement` (`sessions.js` ~:864).
+- Add `follow_update_protocol` and `project_lead_consultation` to `SAFE_RECEIPT_FIELDS`
+  (~:21); for project leads `applySafeAdoption` applies the project-lead capabilities as an
+  ordinary project-lead start does (export the helper from `sessions.js`). Without this,
+  scheduled runs stop with "Restart the project lead to run scheduled work".
 - After adoption and delivery, wake follow delivery for project leads
-  (`project-follow-delivery.schedule`).
-- `project-lead.js recordStart` stays as today.
+  (`project-follow-delivery.schedule`). `project-lead.recordStart` stays.
 
-### S6. Follow delivery and schedules during the hold
-- Follow delivery (`project-follow-delivery.js`) and scheduled-run reservation
-  (`project-schedule.js` `reserveInPlace`) do not submit to a lead whose session carries
-  `restart_hold`, or to the reserved replacement before adoption. The schedule row shows
-  "Waiting for the project lead to restart" meanwhile. Delivery resumes on adoption (S5).
-- A scheduled run already running when the old lead stops settles once through the existing
-  stop/turn-end path and is not repeated.
-- Delegations (`thread._project_delegations`) and follows are thread records; the swap does
+### S8. Follow delivery and schedules during the hold
+- Nothing is submitted to a lead with `restart_hold` (already refused by
+  `sessions.js:1570, :1631`) or to the reserved replacement before adoption; delivery resumes
+  at adoption (S7). Schedule rows keep their existing texts.
+- Follows and delegations (`thread._project_delegations`) are thread records; the swap does
   not change them.
 
-### S7. Chat popup (`viewer/pages/assistant-popup.js`)
-- While the assistant or project lead is running and eligible, the popup offers **Restart**
-  (with a confirm step, like the Agents screen's). It posts `POST <thread>/restart` with
-  `expected_lead` (the current lead's name) and a fresh `attempt_id`, and reuses that attempt
-  id on retry after a lost reply.
-- While the restart is pending the popup shows "Restarting…" and messages typed meanwhile
-  queue ("Message will queue until the new lead is ready"). A refusal or failure shows its
-  message in the popup.
-- The hub exposes to the popup whatever it reads to show eligibility and the latest outcome
-  (the same public fields Agents uses: `restart_eligible`, `restart`), since `routes.js
-  clean()` strips `_live_restart`.
-- The existing stopped-lead Restart button stays.
+### S9. Machine: native special leads (`machine/lib/native/`)
+- **Source admission, `selection.js discovery()` (~:238).** Look up the owner's matched
+  session first, then: an **assistant** session (`session.assistant`, `nativePilotSpecial`,
+  no project enrolment) or a **project lead** session (`session.project_lead`, not a helper,
+  `project = owner.restartProject || session.native_project`, enrolled and equal to
+  `session.native_project`) is rechecked with `select(...)` with its special input and
+  `restartAttempt: true`, which must give `'assistant'` or `'project-lead'`; push
+  `{name, instance}`. Other conditions (ready, not stopped, not initial-pending,
+  `owners.matches`) stay. Ordinary leads unchanged.
+- **Replacement launch, `select()` (~:173).** In the special branch, `restartAttempt` refuses
+  only when there is no matching special source: a native role-`lead` session on the same
+  thread that `owners.matches`, of the same kind, and for a project lead on the same project.
+  `nativePilotSpecial` and the read-only-tools refusal stay.
+- **`changedProject()` (~:24).** For an assistant input, report a change only if a native lead
+  on the thread is not an assistant session (assistant sessions have no project, so today
+  every assistant restart reads as a project change).
+- **`lead.js start()` (~:216).** Set `restartProject` for project-lead launches too, add
+  `restartSpecial: 'assistant' | 'project-lead'` to the config and persist it on the owner
+  handle (`runner.js` launch handle). Discovery uses `owner.restartSpecial`.
+- **Hub request:** unchanged; `buildStartBody` already sends `restart_attempt`, the special
+  flags with project fields and `required_native_protocol: 1`. Stop, inspect and retire use
+  the existing restart actions.
+- **tmux special leads** use the existing non-native stop and launch paths.
 
-### S8. Agents screen (`viewer/pages/agents.js`)
-- No new UI: the existing live **Restart lead** button, confirm and progress panel appear for
-  special leads once S1 makes them eligible. Their display names stay "Personal assistant"
-  and "Project lead for <project>".
+### S10. Chat popup (`viewer/pages/assistant-popup.js`)
+- While the assistant or project lead is running and eligible, the popup offers **Restart**
+  with a confirm step like the Agents screen's. It posts `POST <thread>/restart` with
+  `expected_lead` (the current lead's name) and a fresh `attempt_id`, reused on retry after a
+  lost reply.
+- While pending it shows "Restarting…", and typed messages queue ("Message will queue until
+  the new lead is ready"). A refusal or failure shows its message in the popup.
+- The hub exposes to the popup the same public fields Agents uses (`restart_eligible`,
+  `restart`), since `routes.js clean()` strips `_live_restart`.
+- The existing stopped-lead Restart stays.
+
+### S11. Agents screen (`viewer/pages/agents.js`)
+No new UI: the existing live **Restart lead** button, confirm and progress panel appear for
+special leads once S1 makes them eligible. Rows keep showing the thread title.
+
+### S12. User guide
+`docs/guide/agents-and-models.md` ("How do I restart a live lead?", :13): a running assistant
+or project lead can be restarted from Agents or from Restart in the chat popup; remove them
+from the list of leads that cannot be. Update its `Source:` line and the matching entry in
+`docs/guide/README.md`.
 
 ### Non-goals
-- No change to normal threads' live restart, the stopped special restart, or the project
-  lead's thread page (D2).
-- No automatic restart of a stuck lead.
-- No live restart that takes over a pending follow recovery (refused instead, S1).
+- No change to normal threads' live restart or the project lead's thread page (D2).
+- No automatic restart.
+- No live restart that takes over a pending follow recovery.
 
 ### Validation
 Targeted commands (the whole-suite full run is the pusher's):
@@ -136,29 +216,47 @@ Targeted commands (the whole-suite full run is the pusher's):
 ```bash
 npm --prefix viewer test -- test/app-live-restart.test.js
 npm --prefix viewer test -- test/app-restart-queue.test.js
+npm --prefix viewer test -- test/app-native-special.test.js
 npm --prefix viewer test -- test/assistant.test.js
 npm --prefix viewer test -- test/project-lead.test.js
 npm --prefix viewer test -- test/app-follow-up-recovery.test.js
 npm --prefix viewer test -- test/app-agents.test.js
+bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js
 npm --prefix viewer run test:browser -- app-views.spec.js
 ```
 
 New or extended tests must show:
-- S1: a live assistant and a live project lead are eligible and restart end to end; refusals
-  for follow recovery pending/uncertain, `stop_pending`, assistant off; a normal thread's
-  admission is unchanged.
-- S2: switching the assistant off mid-restart retires the replacement instead of adopting it.
-- S3: a message sent to the assistant and to a project lead during the swap is queued and
-  delivered to the replacement; project-lead `message`/`startQueued`/`recover`/
-  `requestAutoGroup` start nothing while pending.
-- S4: live special migration keeps card answers (with provenance) and follow updates, does
-  not retract open question cards, and lists them in `open_cards`; the stopped special
-  filtering test (~`app-restart-queue.test.js:318`) still passes unchanged.
-- S5/S6: after a live restart, a project lead with schedules runs its next scheduled item
-  through the real delivery queue (not hand-set fields), and no follow update is sent to the
-  held lead.
-- S7: browser spec: the popup shows Restart for a running assistant, the confirm step, the
-  pending state and a refusal message.
+- S1: a live assistant and a live project lead are eligible and restart end to end;
+  refusals for follow recovery pending/active, `stop_pending`, `_queued_start`, assistant off;
+  a project lead with an uncertain follow update is eligible; normal-thread admission
+  unchanged.
+- S2: switching the assistant off, or retiring the project lead's generation, at stop
+  dispatch, launch dispatch and adoption fails or retires the attempt and never adopts.
+- S3: a message to each kind during the swap is queued and delivered to the replacement;
+  `message`, `startQueued`, `recover` and `requestAutoGroup` start nothing while pending.
+- S4: after the confirmed stop, a consumed entry is marked delivered, a no_effect entry is
+  redelivered to the replacement, an unresolved entry is detached with its run `unconfirmed`,
+  a running run is settled `interrupted` once; no `follow_update` with a `submit_id` remains
+  on the stopped lead and `hasUncertainFollowUpdate` is false afterwards.
+- S5: live and stopped special restarts keep card answers (with provenance) and open cards;
+  the stopped special filtering test (`app-restart-queue.test.js` ~:318) is changed to
+  assert this; context, initialize, follow-through and auto_group entries are still dropped;
+  silent and follow-recovery paths unchanged.
+- S6: the context carries `open_cards`, bounded `recent_conversation` and
+  `last_request.may_already_be_acted_on`.
+- S7: after a live restart a project lead with a schedule runs its next scheduled item through
+  the real delivery queue (not hand-set fields), with project-lead role layers.
+- S8: no follow update is submitted to the held lead.
+- S9 (machine): `discovery()` lists a ready native assistant and project lead and no helper,
+  unenrolled project or stopped owner; `select()` allows a special restart only with a
+  matching special source and refuses a kind or project mismatch; `changedProject` passes an
+  assistant restart and refuses one onto a non-assistant lead; the owner persists
+  `restartSpecial`.
+- S9 (hub, `app-native-special.test.js`): a native assistant restart sends
+  `required_native_protocol: 1` and `assistant: true` with `restart_attempt` and is adopted;
+  a tmux special lead restarts with no native fields.
+- S10: browser spec: popup Restart for a running assistant, confirm step, pending state,
+  refusal message.
 
 ## Deferred
 
@@ -166,17 +264,25 @@ New or extended tests must show:
 |---|------|-----------------|--------|-------------------------|
 | 1 | Detailed restart progress in the chat popup (waiting-for-slot text, recovery link polish) | Restart works with "Restarting…" and errors shown | planning | Mirror Agents' restart panel states in `assistant-popup.js` |
 | 2 | Let a live restart take over a pending project-lead follow recovery | First part refuses it with a clear message pointing to Resume chat | planning | Needs both durable operations to hand off; see `project-follow-recovery.js` `assertRecoveryPreconditions` |
+| 3 | Live restart for native special leads launched before the upgrade (no `restartSpecial` on the owner) | Costs one ordinary restart after upgrading; every later launch carries the marker | review-round-1 | Fall back to the session record's `assistant`/`project_lead` flags in `discovery()`; `owners.matches` still binds identity |
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A follow dispatch already in flight when the stop is confirmed can be released as `unconfirmed` even if the machine refused it | Needs a sub-second race after `restart_hold`; outcome is one update reported as not confirmed | review-round-1 |
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+| C1 | A scheduled run cut off by a live restart shows exactly one stopped/not-confirmed outcome and is not sent again | 1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-18
 **Input:** PLAN.md Spec at 2a9efb176
-**Outcome:** unclean
+**Outcome:** unclean (all 11 resolved in the revised Spec)
 **Changed since:** n/a (first round, whole Spec)
 **Lanes:** intent (claude), mechanics (gpt); cross-family: yes
 
@@ -193,3 +299,12 @@ New or extended tests must show:
 | R1-9 | mechanics | Settings rechecks at launch/adoption/pooled replay omit special enable flags and generation (`live-restart.js:919, :644, :1539`) | major | upheld | Apply the special eligibility check at every existing settings recheck boundary |
 | R1-10 | mechanics | Adoption rebuild of the role layer uses ordinary-lead options (`live-restart.js:1557`, `sessions.js:864`) | minor | upheld | Use the special start's role-layer options |
 | R1-11 | mechanics | User guide says special conversations cannot show Restart lead (`docs/guide/agents-and-models.md:13`) | minor | upheld | Update the guide and index per CONTRIBUTING.md |
+
+### Round 2 — 2026-12-18
+**Input:** PLAN.md Spec at the commit that adds this reservation
+**State:** reserved
+**Changed since Round 1:** Spec rewritten to fix R1-1..R1-11: S1 refusal narrowed to follow recovery; new S2 settings rechecks; S4 follow/schedule settlement at stop confirmation; S5 both special restarts keep cards and card answers (stopped path changed); S6 restart context (recent conversation, open cards, last request) and protocol edits; S7 role layers and receipt fields; S8 cut new schedule text; new S9 machine changes for native special leads; S11 wording; new S12 guide. Decisions D7-D11; Deferred 3; Accepted Risk; Check Once Built C1. Diff: `git diff 2a9efb176 HEAD -- docs/plans/restart-special-leads/PLAN.md`.
+**Lanes:** intent (claude), mechanics (other family)
+
+| # | Lens | Finding | Severity | Verdict | Notes |
+|---|------|---------|----------|---------|-------|
