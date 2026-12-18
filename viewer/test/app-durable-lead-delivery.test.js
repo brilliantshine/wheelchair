@@ -4009,3 +4009,110 @@ test('a build limit follows the admitted native coordinator and clears on succes
     receipt_turn_id: 'second', delivery_id: 'build-success' });
   assert.equal(await held(), undefined);
 });
+
+test('special messages stay on the held restart target with a durable receipt', { timeout: 20000 }, async t => {
+  for (const kind of ['assistant', 'project_lead']) await t.test(kind, async t => {
+    const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+    t.after(() => h.close());
+    await require('../app/settings.js').update(h.hub, value => { value.assistant = 'on'; value.project_leads = 'on'; });
+    const thread = await h.hub.thread(h.threadId);
+    thread[kind] = true;
+    thread.sessions[0].live = false;
+    thread._live_restart = { state: 'pending', expected_lead: h.leadName, attempt_id: 'attempt' };
+    await h.hub.save(thread);
+    const first = await postMessage(h.hub, h.threadId, 'held input', { client_id: 'held', intent: 'next' });
+    assert.equal(first.status, 202);
+    assert.deepEqual(await postMessage(h.hub, h.threadId, 'held input', { client_id: 'held', intent: 'next' }), first);
+    let saved = await h.hub.thread(h.threadId);
+    assert.equal(saved.sessions.length, 1);
+    assert.equal(saved.sessions[0].queue.length, 1);
+    assert.equal(saved.sessions[0].queue[0].id, first.body.id);
+    assert.equal(saved.sessions[0].queue[0].delivery_intent, 'next');
+    assert.equal(h.machineState.terminalWrites.length, 0);
+    delete saved._live_restart;
+    saved.sessions[0].live = true;
+    await h.hub.save(saved);
+    await h.hub.retryQueues();
+    await waitFor(() => h.machineState.terminalWrites.length === 1, { label: 'held message delivery' });
+    assert.equal(h.machineState.terminalWrites[0].text.includes('held input'), true);
+    assert.deepEqual(await postMessage(h.hub, h.threadId, 'held input', { client_id: 'held', intent: 'next' }), first);
+  });
+});
+
+test('held project lead message rechecks removal inside the dispatch gate before saving a receipt', { timeout: 20000 }, async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const settings = require('../app/settings.js');
+  await settings.update(h.hub, value => { value.project_leads = 'on'; });
+  const thread = await h.hub.thread(h.threadId);
+  thread.project_lead = true;
+  thread.sessions[0].live = false;
+  thread._live_restart = { state: 'pending', expected_lead: h.leadName, attempt_id: 'attempt' };
+  await h.hub.save(thread);
+
+  const projectKey = settings.projectKey(await settings.canonicalMachine(h.hub, thread.machine), thread.project);
+  const withProjectDispatch = h.hub.withProjectDispatch.bind(h.hub);
+  const dispatches = [];
+  h.hub.withProjectDispatch = (key, operation) => withProjectDispatch(key, () => {
+    dispatches.push(key);
+    // Model removal publishing its marker after the early route guard passed.
+    h.hub.removingProjects.add(key);
+    return operation();
+  });
+
+  await assert.rejects(
+    postMessage(h.hub, h.threadId, 'held input during removal', { client_id: 'held-removal' }),
+    { status: 409, message: 'This project is being removed' },
+  );
+  assert.deepEqual(dispatches, [projectKey]);
+  const saved = await h.hub.thread(h.threadId);
+  assert.deepEqual(saved._user_receipts, thread._user_receipts);
+  assert.deepEqual(saved.sessions[0].queue, thread.sessions[0].queue);
+});
+
+test('settled old special card answers transfer once, accepted answers never transfer', { timeout: 20000 }, async t => {
+  for (const disposition of ['unsent', 'no_effect', 'accepted']) await t.test(disposition, async t => {
+    const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+    t.after(() => h.close());
+    const thread = await h.hub.thread(h.threadId);
+    thread.assistant = true;
+    thread.cards = [{ id: 'answer', kind: 'question', question: 'Pick one', answered_action: 'answer', answered_value: 'yes' }, { id: 'open', kind: 'needs', body: 'Still open' }];
+    const old = thread.sessions[0];
+    old.live = false;
+    const entry = { id: 'card-entry', at: new Date().toISOString(), source: 'card', text: '[card answer] yes', submit_id: 'submit-card', _lead_input: { id: 'submit-card', protocol: 'enrolled', state: 'reserved', text: '[card answer] yes' } };
+    old.queue = [entry];
+    const next = { ...old, name: 'replacement', live: true, queue: [], session_instance: 'inst-replacement-1' };
+    thread.sessions.push(next);
+    thread.queues = { [old.name]: old.queue, [next.name]: next.queue };
+    h.machineState.receiptsBySession.set(old.name, new Map([['submit-card', disposition === 'accepted' ? { disposition, turn_id: 'turn-card', turn_state: 'ended' } : { disposition }]]));
+    await h.hub.save(thread);
+    const sessions = require('../app/sessions.js');
+    await sessions.reconcileLeadThread(h.hub, thread);
+    await sessions.reconcileLeadThread(h.hub, thread);
+    const transferred = next.queue.filter(item => item.id === entry.id);
+    assert.equal(transferred.length, disposition === 'accepted' ? 0 : 1);
+    if (transferred.length) assert.match(transferred[0].text, /decision:.*Pick one/);
+    assert.equal(thread.cards.find(card => card.id === 'open').answered, undefined);
+  });
+});
+
+test('pending restart takes precedence over uncertain project follow recovery', { timeout: 20000 }, async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  await require('../app/settings.js').update(h.hub, value => { value.project_leads = 'on'; });
+  const thread = await h.hub.thread(h.threadId);
+  thread.project_lead = true;
+  thread.sessions[0].live = false;
+  thread.sessions[0].queue.push({ id: 'follow', source: 'follow_update', submit_id: 'uncertain', text: 'update' });
+  thread.sessions.push({ name: 'replacement', role: 'lead', live: false, queue: [] });
+  thread._live_restart = { state: 'pending', expected_lead: h.leadName, replacement_name: 'replacement', attempt_id: 'attempt' };
+  await h.hub.save(thread);
+  const first = await postMessage(h.hub, h.threadId, 'hold despite follow', { client_id: 'follow-hold' });
+  assert.equal(first.status, 202);
+  assert.deepEqual(await postMessage(h.hub, h.threadId, 'hold despite follow', { client_id: 'follow-hold' }), first);
+  const saved = await h.hub.thread(h.threadId);
+  assert.equal(saved.sessions[0].queue.length, 1);
+  assert.equal(saved.sessions[1].queue[0].id, first.body.id);
+  assert.equal(h.machineState.terminalWrites.length, 0);
+  assert.equal(h.machineState.legacySubmits.length, 0);
+});

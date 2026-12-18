@@ -1581,6 +1581,14 @@ async function handleThreads(hub, request, response, url, bits, body) {
         if (recoveryHold || !messageText.trim()) throw appError(409, 'Cannot replace this turn');
         interrupt = require('./native-control').reserve(hub, thread, body.turn_key);
       }
+      if ((thread.project_lead || thread.assistant) && require('./live-restart.js').isPending(thread)) {
+        if (thread.project_lead) return projectLead.message(hub, thread, messageText, attachments, { remember });
+        const target = require('./live-restart.js').heldQueueTarget(thread);
+        if (!target) throw appError(409, 'no lead session available to queue message');
+        let message;
+        await hub.enqueue(thread, target.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { remember(item); message = item; } });
+        return { queued: true, id: message.id, at: message.at };
+      }
       if (recoveryHold) return projectLead.message(hub, thread, messageText, attachments, { remember });
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
