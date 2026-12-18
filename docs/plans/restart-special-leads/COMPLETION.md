@@ -1,0 +1,72 @@
+---
+slug: restart-special-leads
+date: 2026-12-18
+implemented-by: "GPT Standard (gpt-6.1-terra, including xhigh retries) and GPT Heavy (gpt-6.2-sol)"
+verified-by: []
+---
+
+# Completion Report — Restart the personal assistant and project leads
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| S1. Special lead admission | this run | `viewer/app/live-restart.js:141`, `viewer/app/live-restart.js:1967`, `viewer/app/agents.js:209`, `viewer/app/routes.js:107` | T2 admission and settings fixtures, real popup endpoints in T5 |
+| S2. Settings and generation boundaries | this run | `viewer/app/live-restart.js:156`, `viewer/app/live-restart.js:690`, `viewer/app/live-restart.js:1316`, `viewer/app/live-restart.js:1644` | T2 assistant disable and project generation changes at stop, launch and adoption, with pooled replay and reconciliation |
+| S3. Held input and start guards | this run | `viewer/app/routes.js:1588`, `viewer/app/project-lead.js:189`, `viewer/app/project-lead.js:222` | T7 public routes, exact message receipts, replacement delivery, recovery precedence and retirement fence |
+| S4. Settle old follow work and schedules | this run | `viewer/app/live-restart.js:1412`, `viewer/app/project-follow-delivery.js:1173`, `viewer/app/project-follow-delivery.js:246` | T3 receipt cases, authorized save and C1 through the real test machine |
+| S5. Preserve open cards and card answers | this run | `viewer/app/threads.js:467`, `viewer/app/threads.js:479`, `viewer/app/threads.js:755` | T5, T6 and T7 stopped and live migration, silent wake, and late unsent, no-effect and consumed receipts |
+| S6. Expanded restart context | split off in D13 | Existing context remains at `viewer/app/threads.js:378` | T5 and T6 retain the existing special restart context assertions |
+| S7. Adopt ordinary special capabilities | this run | `viewer/app/live-restart.js:511`, `viewer/app/live-restart.js:792`, `viewer/app/live-restart.js:1672`, `viewer/app/sessions.js:716` | T4 native project-lead adoption and actual post-adoption schedule queue |
+| S8. Follow delivery waits for adoption | pre-existing delivery guard, this run adds coverage | `viewer/app/sessions.js:1570`, `viewer/app/sessions.js:1631`, `viewer/app/live-restart.js:792` | T4 checks held outgoing and reserved replacement leads, then delivery after adoption and preservation of follows and delegations |
+| S9. Native special lead restart | this run | `machine/lib/native/selection.js:35`, `machine/lib/native/selection.js:256`, `machine/lib/native/lead.js:227`, `machine/lib/native/runner.js:84` | T1 real machine stop before replacement selection for both special kinds, T2 native and tmux hub transport |
+| S10. Chat popup | this run | `viewer/app/routes.js:1808`, `viewer/pages/assistant-popup.js:1209`, `viewer/pages/assistant-popup.js:1388` | T5 Chromium and Firefox confirmation, refusal, retry identity, pending queue notice and independent polling, with HTTP endpoint contract |
+| S11. Agents view | pre-existing control, this run supplies eligibility | `viewer/pages/agents.js:565`, `viewer/app/agents.js:209` | T2 fresh special eligibility and normal rows, T5 Agents API checks |
+| S12. User guide | this run | `docs/guide/agents-and-models.md:13`, `docs/guide/README.md` | T5 scout confirmed guide scope and sources, followed by an integrated line remap |
+
+## Deviations from plan
+
+The popup reads the public restart state through an uncached thread endpoint, as agreed during implementation. The polling request runs independently of chat. D13 and the locked Deferred rows retain their approved scope.
+
+## Routers
+
+Existing routers already cover the touched files. Ownership stays within their existing directories.
+
+## Validation evidence
+
+| Task | Trusted tested revision | Result |
+|---|---|---|
+| T1 | `ee272d505520daaaf87fde0485549e2e7388e2af` | Machine native suite. 105 passed and one optional bwrap case skipped. |
+| T2 | `8b149f9bdb0fd3abf50df1f5283dd3a4a6e15634` | 97 passed. |
+| T3 | `4ee7e4e7df3a2f2c5f19ccb4afff06640f60085f` | 98 passed, including C1. |
+| T4 | `872c0ff6df0444c9271d13717beddfaa2b2057fa` | 160 passed. |
+| T5 | `c25548705dec297070851d6371d2c28bb9fecfeb` and `988f1393bceade85caea0907357e35bcfb7cdc31` | 61 Node and 116 Chromium/Firefox passes. The two fixture-only corrections passed four focused Chromium/Firefox cases. A Chromium capture was taken from the accepted candidate. |
+| T6 | `3cc2d34adcc4a3320c35127fdf420e32e3ce43fb` | 205 passed. |
+| T7 | `26db482f5ea3b93eb6884b94c7687eb6da8dda80` | 227 passed. |
+
+Commands, fixtures and evidence are in the corresponding `reports/T*.md` files. The trusted coordinator ran the runtime gates after the native worker sandboxes could not start their wrappers.
+
+### Check Once Built
+
+**C1 — PASS** on integrated code revision `53b2dcfe223c2943eb00ab198861545cf39c6504`. The fixture submits a due scheduled item through the real project-lead delivery queue, confirms the run is active, invokes the real restart and confirms the machine stop. It checks for exactly one stopped outcome and verifies the item was pasted once, including after adoption and a later delivery pass.
+
+```text
+$ npm --prefix viewer test -- --test-name-pattern='^C1 ' test/app-project-schedule-e2e.test.js
+ok 1 - C1 live restart settles a scheduled run once without sending it to the replacement
+# tests 1
+# pass 1
+# fail 0
+# skipped 0
+```
+
+### Full run and later checks
+
+The lead owns the whole-suite full run before pushing, per the build brief. Independent verification is pending.
+
+## Known gaps / residual risks
+
+The approved Accepted Risks and Deferred rows remain in PLAN.md. The optional bwrap case skipped in the targeted machine gate also skipped on the pre-build baseline.
+
+## Remediation rounds
+
+None yet.
