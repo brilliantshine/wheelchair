@@ -67,7 +67,7 @@ function createComparisonService({ journal, authority, service, openSource = ope
     if (!stored || !eq(stored.scope, authorized.scope)) fail();
     return stored;
   }
-  async function publish(token, body) {
+  async function publish(token, body, checkPairs) {
     const a = await agent(token);
     if (!keys(body, ['checkpoint_id', 'cohort_id', 'reports']) || !id(body.checkpoint_id) || !id(body.cohort_id) || !Array.isArray(body.reports)) fail();
     const c = await roster(a, body.cohort_id);
@@ -90,17 +90,60 @@ function createComparisonService({ journal, authority, service, openSource = ope
       }
       return { result_id: r.result_id, disposition: stored.entries.length ? 'publish' : 'no_evidence', ...(has(r, 'summary') ? { summary: r.summary } : {}), notes: Object.fromEntries(notes), mockups: Object.fromEntries(mockups) };
     });
+    if (checkPairs) {
+      for (const choice of reports) {
+        const stored = state.reports.find(r => r.result_id === choice.result_id);
+        if (stored.checkpoint_id) continue;
+        if (stored.malformed && stored.disposition === 'undetermined')
+          throw Object.assign(Error('Invalid comparison report for ' + choice.result_id
+            + '. Supply the corrected entry list with card.js intake-comparisons before publishing.'), { status: 422 });
+        if (!stored.entries.length) continue;
+        const pairs = [], problems = [];
+        for (const { entry, state } of stored.entries) {
+          if (state !== 'ready') problems.push(entry.id + (state === 'pending' ? ' (copy pending)' : ' (missing screenshot)'));
+          const override = has(choice.mockups, entry.id);
+          const mockup = override ? choice.mockups[entry.id] : entry.mockup;
+          if (mockup) pairs.push({ id: entry.id, mockup, ...(!override && entry.mockup_hint ? { hint: entry.mockup_hint } : {}) });
+        }
+        const resolved = [];
+        if (pairs.length) {
+          const checked = await checkPairs(choice.result_id, pairs);
+          for (const row of checked) {
+            if (row.state !== 'available') problems.push(row.id + ' (mockup ' + row.state + ')');
+            else if (row.member_id) resolved.push({ id: row.id, mockup: { member_id: row.member_id } });
+          }
+        }
+        if (problems.length) throw Object.assign(Error('Comparison not published for ' + choice.result_id + ': ' + problems.join(', ')
+          + '. Retry pending copies. For missing images use card.js intake-comparisons with {result_id,entries:[{id,screenshot:{path}}]} from your own session TMPDIR or worktree. Correct mockups with {id,mockup:{member_id}}. Retry the same checkpoint.'), { status: 422 });
+        if (resolved.length) {
+          await journal.prepare({ result_id: choice.result_id, entries: resolved });
+          for (const row of resolved) choice.mockups[row.id] = row.mockup;
+        }
+      }
+      if (!await authority.currentAgent(a)) fail();
+    }
     return journal.checkpoint({ checkpoint_id: body.checkpoint_id, scope: { thread_id: a.thread_id, local_run_id: a.local_run_id, sharing_session: a.session, cohort_id: c.id }, roster: c.members.map(m => ({ result_id: m.result_id, scope: clone(m.scope) })), reports });
   }
-  async function intake(token, body) {
+  async function intake(token, body, openRepair) {
     const a = await agent(token);
     if (!keys(body, ['result_id', 'entries']) || !id(body.result_id) || !Array.isArray(body.entries) || body.entries.length > 100) fail();
     const r = await storedReport(a, body.result_id, await journal.status());
-    const legacyList = r.disposition === 'undetermined' || (r.legacy_canonical && body.entries.some(e => object(e) && ['screen', 'screenshot', 'device', 'state', 'observations'].some(k => has(e, k))));
+    const correcting = openRepair && body.entries.length && body.entries.every(e =>
+      keys(e, ['id', 'screenshot', 'mockup', 'note']) && e.screenshot && r.entries.some(item => item.entry.id === e.id && (item.state === 'unavailable' || item.repaired)));
+    const legacyList = r.disposition === 'undetermined' || (!correcting && r.legacy_canonical && body.entries.some(e => object(e) && ['screen', 'screenshot', 'device', 'state', 'observations'].some(k => has(e, k))));
     if (legacyList) return journal.disposeLegacy({ result_id: body.result_id, entries: clone(body.entries) });
-    choices(body.entries);
+    const repairs = new Map();
+    const entries = body.entries.map(item => {
+      if (!openRepair || !object(item) || !has(item, 'screenshot')) return item;
+      const { screenshot, ...selection } = item;
+      if (!keys(screenshot, ['path']) || !id(selection.id) || typeof screenshot.path !== 'string'
+          || !require('node:path').isAbsolute(screenshot.path)) fail();
+      repairs.set(selection.id, screenshot.path);
+      return selection;
+    });
+    choices(entries);
     if (r.checkpoint_id || r.abandoned || body.entries.some(e => !r.entries.some(item => item.entry?.id === e.id))) fail();
-    return journal.prepare({ result_id: body.result_id, entries: clone(body.entries) });
+    return journal.prepare({ result_id: body.result_id, entries: clone(entries) }, repairs, openRepair);
   }
   async function status(token, body) {
     const a = await agent(token);

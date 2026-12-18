@@ -8,7 +8,7 @@ const { DEFAULT_STATE, State, appError } = require('./state.js');
 const { ThreadWork } = require('./thread-work.js');
 const { validate } = require('./card.js');
 const { special } = require('./assistant.js');
-const { activeLead, currentLiveLead } = require('./lead-recipient.js');
+const { currentLiveLead } = require('./lead-recipient.js');
 const { MachineClient } = require('./machine-client.js');
 const cards = require('./cards.js');
 const chat = require('./chat.js');
@@ -216,6 +216,16 @@ class Hub {
     await sessions.retryWaiting(this);
   }
 
+  trackDelivery(operation) {
+    if (this.closed) return;
+    this.deliveryJobs ||= new Set();
+    const job = Promise.resolve().then(() => {
+      if (!this.closed) return operation();
+    }).catch(() => { /* saved work remains eligible for queue retry */ })
+      .finally(() => this.deliveryJobs.delete(job));
+    this.deliveryJobs.add(job);
+  }
+
   async close() {
     this.closed = true;
     for (const field of ['asideTimer', 'archiveTimer', 'scheduleTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
@@ -225,7 +235,7 @@ class Hub {
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();
-    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, this.schedulePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await Promise.allSettled([...(this.deliveryJobs || []), this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, this.schedulePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     await require('./project-follow.js').whenIdle(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
@@ -388,7 +398,7 @@ class Hub {
     return sessions.enqueue(this, thread, name, text, source, first, options);
   }
   takeBack(id, body) { return this.withThread(id, async () => { const thread = await this.thread(id); handoff.refuseFrozen(this, thread); return sessions.takeBack(this, thread, body || {}); }); }
-  sendNow(id, at) { return this.withThread(id, async () => { const thread = await this.thread(id); handoff.refuseFrozen(this, thread); return sessions.sendNow(this, thread, String(at || '')); }); }
+  sendNow(id, at, options) { return sessions.requestSendNow(this, id, String(at || ''), options); }
   deliver(thread, name, options) { return sessions.deliver(this, thread, sessions.session(thread, name), options); }
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
   readSent(thread) { return this.state.readSent(thread.id); }
@@ -429,13 +439,26 @@ class Hub {
         }
       };
       await checkMachine(thread);
+      // A fast native tool can arrive while the hub is saving its parent's
+      // launch. Only the authenticated machine can supply the missing stamp.
+      const stamp = transport.nativeInstance;
+      if (stamp !== undefined && (!authenticatedMachine || typeof stamp !== 'string' || !stamp
+          || (caller.session_instance && caller.session_instance !== stamp))) {
+        throw appError(403, 'launch caller changed or ended');
+      }
+      const verifyCaller = author => {
+        if (!author?.live || author.session_instance !== (stamp ?? caller.session_instance)
+            || (stamp !== undefined && author.transport !== 'native')) {
+          throw appError(403, 'launch caller changed or ended');
+        }
+      };
       if (sessions.recoveryForStart(thread, caller, payload)) {
         return require('./launch-admission.js').admitRecovery(this, thread.id, caller, payload, transport, {
           prepare: async () => {
             const current = await this.thread(thread.id);
             await checkMachine(current);
             const author = current.sessions.find(s => s.name === caller.name);
-            if (!author?.live || author.session_instance !== caller.session_instance) throw appError(403, 'launch caller changed or ended');
+            verifyCaller(author);
             return sessions.prepareRecovery(this, payload);
           },
           dispatch: prepared => sessions.dispatchRecovery(this, prepared),
@@ -446,7 +469,7 @@ class Hub {
         const current = await this.thread(thread.id);
         await checkMachine(current);
         const author = current.sessions.find(session => session.name === caller.name);
-        if (!author?.live || author.session_instance !== caller.session_instance) throw appError(403, 'launch caller changed or ended');
+        verifyCaller(author);
         return sessions.sessionRequest(this, payload);
       });
     }
@@ -527,20 +550,7 @@ class Hub {
     }
     if (result.kind === 'done' && !result[cards.REPLAY]) await require('./packages.js').memberEvent(this, payload.thread_id, 'done');
     if (!result.targetThread) return head && result.kind === 'done' && !result[cards.REPLAY] ? { id: result.id, kind: 'done', head: result.head } : result;
-    const delivery = await this.withThread(result.targetThread, async () => {
-      const chosen = await this.updateThread(result.targetThread, (thread) => {
-        const peers = require('./peers.js');
-        if (!peers.reachable(this, thread)) return null;
-        const lead = activeLead(thread) || [...(thread.sessions || [])].reverse().find(s => s.role === 'lead' && !s.succession_candidate && !s.succession_failed);
-        if (!lead) return null;
-        lead.queue ||= [];
-        lead.queue.push({ text: `[wc:from ${result.card.session}] [thread ${payload.thread_id}: ${result.senderTitle}] ${result.card.asks === true ? `[question ${result.card.id}] ` : ''}${result.card.text}`, source: 'session', at: new Date().toISOString(), peer: { thread: payload.thread_id, title: result.senderTitle, session: result.card.session, ...(result.card.asks === true ? { question: result.card.id } : {}) } });
-        thread.queues ||= {}; thread.queues[lead.name] = lead.queue;
-        return { name: lead.name, held: !lead.live };
-      });
-      if (chosen && !chosen.held) await this.deliver(await this.thread(result.targetThread), chosen.name);
-      return chosen;
-    });
+    const delivery = await require('./peer-log.js').forward(this, payload.thread_id, result.targetThread, result.card.id);
     return delivery?.held ? { ...result.card, held: true } : result.card;
   }
   createThread(input) { return threads.createThread(this, input); }

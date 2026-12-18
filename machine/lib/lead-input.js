@@ -177,6 +177,17 @@ function isFollowUpdateFenced(session, { excludeId = null } = {}) {
 
 async function followUpdateFenceMode(session, { service = null, adapters = null, defaultAccount = null } = {}) {
   if (!session) return { mode: 'none', submit_id: null };
+  if (session.transport === 'native' && session.project_lead) {
+    const closed = { mode: 'read-only', submit_id: null };
+    const owners = service?.nativeOwners;
+    const handle = owners?.owners.get(session.name);
+    if (session.follow_update_recovery_stop || !handle || !owners.matches(handle, session)) return closed;
+    const state = await owners.inspect(handle.launch).catch(() => null);
+    if (state?.process !== 'running') return closed;
+    if (!state.follow) return { mode: 'none', submit_id: null };
+    return { mode: state.follow.confirmed && state.follow.mode === 'delegated' ? 'delegated' : 'read-only',
+      submit_id: state.follow.id };
+  }
   const active = activeFollowUpdateReceipts(session);
   if (session.follow_update_recovery_stop) {
     return { mode: 'read-only', submit_id: session.follow_update_recovery_stop.submit_id || active[0]?.rec?.id || null };
@@ -820,11 +831,11 @@ function initializeBindingMatches(session, { session: original, sessionSnapshot 
   ].every(key => JSON.stringify(session[key]) === JSON.stringify(sessionSnapshot[key]));
 }
 
-async function observeInitializeReceipt(stage) {
+async function observeInitializeReceipt(stage, stopped = undefined) {
   if (!stage) return null;
   const { adapter, sessionSnapshot, receiptSnapshot, pane } = stage;
   const receipt = structuredClone(receiptSnapshot);
-  const evidence = await adapter.leadInputEvidence(sessionSnapshot, receipt, pane);
+  const evidence = await adapter.leadInputEvidence(sessionSnapshot, receipt, pane, stopped);
   return { stage, evidence, boundary: receipt.boundary };
 }
 
@@ -1988,17 +1999,26 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
     // An offline Stop must settle before pane-loss finalization. The absent
     // pane cannot admit a manual mutation while this terminal evidence is read.
     const stage = snapshotInitializeReceipt(service, session, initializing, adapter, defaultAcct);
-    await applyInitializeReceiptLocked(service, session, await observeInitializeReceipt(stage));
+    const stopped = comp?.disposition === 'terminal' && comp.turn_id
+      ? { stoppedEvent: event, turnId: comp.turn_id } : undefined;
+    await applyInitializeReceiptLocked(service, session, await observeInitializeReceipt(stage, stopped));
     [initializing] = pendingInitializeReceipts(session, defaultAcct);
   }
   if (initializing) {
     const stageId = sourceId || crypto.randomUUID();
-    li.pending_candidates[stageId] ||= {
-      source_id: stageId, event: event.source_id ? event : { ...event, source_id: stageId },
-      staged_at: new Date().toISOString(), staged_turn_id: event.turn_id ?? comp?.turn_id ?? null,
-      idle_since_ms: null, idle_observations: 0, stable_idle_turn_id: null,
-    };
-    await service.persistSessions();
+    if (!li.pending_candidates[stageId]) {
+      li.pending_candidates[stageId] = {
+        source_id: stageId, event: event.source_id ? event : { ...event, source_id: stageId },
+        staged_at: new Date().toISOString(), staged_turn_id: event.turn_id ?? comp?.turn_id ?? null,
+        idle_since_ms: null, idle_observations: 0, stable_idle_turn_id: null,
+      };
+      try { await service.persistSessions(); }
+      catch (error) {
+        // A retry must still attempt the first durable write.
+        delete li.pending_candidates[stageId];
+        throw error;
+      }
+    }
     return { deferred: true, sourceId: stageId,
       initializeStage: canStageInitialize && canObserve
         ? snapshotInitializeReceipt(service, session, initializing, adapter, defaultAcct) : null };
@@ -2131,7 +2151,9 @@ async function revisitPendingCandidates(service, session, { adapter = null } = {
           entry.idle_since_ms = nowMs;
           entry.idle_observations = 1;
           changed = true;
-        } else {
+        } else if ((entry.idle_observations || 0) < 2) {
+          // Two observations suffice. Keep checking elapsed time and new evidence
+          // without serializing the registry on every unchanged idle sample.
           entry.idle_observations = (entry.idle_observations || 0) + 1;
           changed = true;
         }
@@ -2250,6 +2272,44 @@ async function transferForManualLocked(service, session) {
   return changed;
 }
 
+// At startup, an archived lead has no active hub queue left to request its
+// final receipt. Reconcile only an unambiguous completed result, once, without
+// resubmission or manufacturing a completion event.
+async function recoverArchivedResult(service, session, adapter) {
+  if (typeof adapter?.archivedResultEvidence !== 'function' || session.transport === 'native'
+      || !session.lead_input?.enrolled || session.role !== 'lead' || session.status !== 'stopped'
+      || !service.archivedThreads.has(session.thread_id)) return false;
+  return service.withSessionLock(session.name, () => service.withHookLock(session.name, async () => {
+    if (service.sessions[session.name] !== session || !session.lead_input?.enrolled) return false;
+    const li = session.lead_input;
+    const pending = Object.values(li.receipts || {}).filter(r => r && !r.terminal_transferred
+      && ['pending', 'buffered', 'queued', 'unknown'].includes(r.disposition));
+    if (pending.length !== 1) return false;
+    const rec = pending[0];
+    const paste = rec.paste_record;
+    if (rec.disposition !== 'pending' || rec.kind !== 'result' || rec.intent !== 'ordinary'
+        || !rec.id || li.receipts[rec.id] !== rec || !rec.attempt_id || !rec.enter_attempted || !rec.paste_succeeded
+        || !session.session_instance || !session.account || !Number.isInteger(session.pane_generation)
+        || paste?.physical?.target !== session.name || paste.session_instance !== session.session_instance
+        || paste.pane_generation !== session.pane_generation || rec.session_instance !== session.session_instance
+        || rec.account !== session.account || rec.pane_generation !== session.pane_generation
+        || typeof rec.text !== 'string' || !rec.text.trim() || rec.completion || rec.turn_id || rec.transcript_record
+        || !rec.text_fingerprint || Object.values(li.receipts).some(other => other && other !== rec
+          && (other.text_fingerprint === rec.text_fingerprint || other.text === rec.text))) return false;
+    if (session.status !== 'stopped' || session.active_switch || session.turn_active || li.active_turn_id
+        || service.leadInputVerifying?.has(rec) || !service.archivedThreads.has(session.thread_id)
+        || !isPaneDefinitivelyGone(service, session) || await hasPendingStopCompletion(service, session)) return false;
+    const evidence = adapter.archivedResultEvidence(session, rec);
+    if (!evidence?.turn_id || !Number.isSafeInteger(evidence.transcript_record?.offset)) return false;
+    const settled = { ...rec, ...evidence, disposition: 'accepted', reason: 'archived_result_confirmed' };
+    settleStoppedReceipt(li, settled);
+    li.receipts[rec.id] = settled;
+    try { await service.persistSessions(); }
+    catch (error) { li.receipts[rec.id] = rec; throw error; }
+    return true;
+  }));
+}
+
 async function finalizeOnStop(service, session, { adapter = null, stopConfirmed = true } = {}) {
   if (!session?.lead_input) return false;
   const li = ensureLeadInputState(session);
@@ -2305,6 +2365,7 @@ module.exports = {
   revisitPendingCandidates,
   hasApplicablePendingCandidate,
   preparedGenuineCompletion,
+  recoverArchivedResult,
   finalizeOnStop,
   transferForManualLocked,
   buildAdapterState,

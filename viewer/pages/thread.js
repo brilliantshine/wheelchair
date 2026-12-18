@@ -1197,12 +1197,13 @@
 
   // Collin's own message to the lead: the composer's path, shared by the composer and spot comments.
   // Sends it, then shows the pending bubble; the caller refreshes the chat.
-  async function sendAsUser(message, attachmentRefs, pendingAttachments) {
+  async function sendAsUser(message, attachmentRefs, pendingAttachments, delivery) {
     const seen = humanCount(message);   // counted before sending: the reply may lag the transcript
     const payload = attachmentRefs && attachmentRefs.length
       ? { text: message, attachment_refs: attachmentRefs }
       : { text: message };
-    const out = await post(T + '/messages', payload);
+    if (delivery) Object.assign(payload, delivery);
+    const out = await window.wcSendMessage(post, T + '/messages', payload, 'thread');
     const receiptText = out && typeof out.original_text === 'string'
       ? out.original_text
       : (out && typeof out.text === 'string' ? out.text : null);
@@ -1235,9 +1236,9 @@
     });
     return btn;
   }
-  async function post(path, body) {
+  async function post(path, body, headers = {}) {
     const res = await fetch(path, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body || {}),
     });
     const out = await res.json().catch(() => ({}));
@@ -1383,6 +1384,13 @@
   }
 
   // ---- head ----
+  let leadStep = null;
+  function workingLabel(t) {
+    const lead = leadSession();
+    const name = (t.project_lead ? t.title : t.lead_name) || 'The lead';
+    return leadStep && leadStep.name === lead?.name && !lead.turn_ended && leadStep.turn === lead.turn_started_at
+      ? name + ' · ' + leadStep.label : name + ' is working';
+  }
   function leadSession() {
     const all = leads();
     return all.find((x) => x.live) || all[all.length - 1] || null;
@@ -1814,7 +1822,7 @@
       headControl(pr, 'pr').addEventListener('click', closeMenuSoon);
       line.appendChild(pr);
     }
-    if (lead && !t.archived && !special(t)) {
+    if (lead && lead.transport !== 'native' && !t.archived && !special(t)) {
       const term = headControl(el('a', 'btn small menu-link' + wideSep, 'Open in terminal'), 'terminal');
       term.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(lead.name) + (id ? '&thread=' + encodeURIComponent(id) : '');
       term.addEventListener('click', closeMenuSoon);
@@ -2727,11 +2735,15 @@
   }
   const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
   // Everything outside the card itself that its drawing reads; a change redraws just that card.
+  function cardHasTerminal(card) {
+    return Boolean(card.session && thread().sessions.some(s => s.name === card.session && s.transport !== 'native'));
+  }
   function cardSig(card, pinned) {
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.archive_available_files, t.archive_retained_worktree, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
+      card.kind === 'needs' && cardHasTerminal(card),
       card.kind === 'progress' ? Boolean(chatProgressOpen[card.id]) : null,
       card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
@@ -3259,7 +3271,7 @@
     entries.push(...archivedQueueEntries(uniq));
     const followUpdate = followUpdateOf();
     const retired = thread().project_lead_retired === true;
-    const canSendNow = !retired && !thread().restart_pending && !thread().restart_send_now_blocked && !followUpdate?.blocks_send_now && lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
+    const canSendNow = !retired && !thread().restart_pending && !thread().restart_send_now_blocked && !followUpdate?.blocks_send_now && lead && lead.live && lead.ready && !lead.native_limit && !lead.native_turn?.stopping && !lead.permission_open && !lead.needs_open
       && !['typing_paused', 'typing_draft'].includes(lead.delivery?.state)
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
@@ -3272,19 +3284,20 @@
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const transferred = Boolean(p.queued?.terminal_transferred);
+      const sending = !transferred && p.queued?.native_sending;
       const canTakeBack = Boolean(p.queued && !retired && !transferred && !isCardQueue && !thread().archived && !structuredBy && p.queued.source === 'user' && (thread().project_lead || Array.isArray(p.queued.attachments) || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || ''))));
-      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, structuredBy, retired, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
+      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, structuredBy, retired, transferred, sending, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
         if (retired && !p.sent) b.appendChild(el('span', 'tag', 'Delivery unknown'));
-        else if (!transferred) b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
+        else if (!transferred) b.appendChild(el('span', 'tag', sending ? 'sending' : p.sent ? 'sent' : 'queued'));
         const actions = el('div', 'bubble-actions');
         const busy = Boolean(sendingNow[at] || takingBack[key]);
-        if (p.queued && !transferred && !isCardQueue && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
+        if (p.queued && !sending && !transferred && !isCardQueue && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
         if (canTakeBack && !p.queued.submit_id) actions.appendChild(button(takingBack[key] ? 'Taking back…' : 'Take back', 'take-back', () => takeBack(p.queued), busy));
         if (actions.childNodes.length) b.appendChild(actions);
-        if (!retired && (transferred || (canTakeBack && p.queued.submit_id))) b.appendChild(el('span', 'tag', 'may already be sent'));
+        if (!retired && !sending && (transferred || (canTakeBack && p.queued.submit_id))) b.appendChild(el('span', 'tag', 'may already be sent'));
         return b;
       } });
       if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived, thread().kept_files, thread().archive_available_files]), make: () => attachedRow(parts.files, true) });
@@ -5566,19 +5579,19 @@
         if ((card.items || []).length) {
           const ul = el('ul'); for (const i of card.items) ul.appendChild(el('li', '', i)); box.appendChild(ul);
         }
-        // A session-level card (stuck, permission) goes straight to that session's terminal.
+        // Only pane-backed sessions have a terminal to open.
         // One that no live session is held on (not blocking) can also be dismissed.
         if (card.system && !card.answered && (card.session || !card.blocking || card.auto_merge)) {
           const actions = el('div', 'actions');
           if (card.init_submit_id) {
             actions.appendChild(button('Stop and restart', 'primary', () => press(live(card), 'stop-and-restart'), thread().archived || frozen()));
-          } else if (card.session) {
+          } else if (cardHasTerminal(card)) {
             const a = el('a', 'btn primary', 'Open terminal');
             a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session) + (id ? '&thread=' + encodeURIComponent(id) : '');
             actions.appendChild(a);
           }
           if (!card.init_submit_id && (!card.blocking || card.auto_merge)) actions.appendChild(button('Dismiss', '', () => dismissCard(live(card)), thread().archived));
-          box.appendChild(actions);
+          if (actions.childNodes.length) box.appendChild(actions);
         }
         // A card a lead posted stays until it is settled. The user answers it with either
         // button, and the lead always replies, so nothing closes silently.
@@ -6299,7 +6312,7 @@
   }
   async function loadAccountNames() {
     try {
-      const res = await fetch(API + '/settings');
+      const res = await fetch(API + '/settings/account-names');
       if (!res.ok) return;
       const out = await res.json();
       accountNames = Object.fromEntries((out.accounts || []).map((a) => [a.id, a.display_name || a.name]));
@@ -6323,7 +6336,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
   }
 
   let noticeOpening = true;
@@ -6415,6 +6428,20 @@
     msgEl.disabled = !draftReady || !canSend || uploading;
     sendBtn.disabled = !draftReady || !canSend || uploading || credBlocked;
     $('attach').disabled = !draftReady || !canSend || uploading;
+    const limit = leads().find(s => s.live && s.transport === 'native' && s.native_limit)?.native_limit;
+    $('native-limit').hidden = !limit || !!limit.context;
+    if (limit && !limit.context) $('native-limit-reason').textContent = limit.authentication
+      ? 'The provider rejected this sign-in. Check the account before resuming.'
+      : 'The provider stopped this turn at a usage limit. Resume when capacity returns.';
+    $('native-handoff').hidden = !limit?.context;
+    $('native-resume').dataset.key = limit?.key || '';
+    const active = leads().find(s => s.live && s.native_turn)?.native_turn;
+    if (!reviewingLead()) { clearReview(); $('native-status').hidden = true; }
+    $('native-controls').hidden = !active;
+    $('native-controls').dataset.turn = active?.key || '';
+    $('stop-turn').disabled = !active || active.stopping || !canSend;
+    $('stop-turn').querySelector('span').textContent = $('stop-turn').title = active?.stopping ? 'Stopping…' : 'Stop';
+    $('replace-turn').disabled = !active || active.stopping || sendBtn.disabled;
     const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
     document.querySelector('label[for=msg]').textContent = messageLabel;
     msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
@@ -6422,7 +6449,12 @@
   function syncQueuedNote() {
     if (!data) return;
     const t = thread();
-    const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
+    // The native message bubble already shows queued/sending. Keep actionable
+    // delivery warnings and follow updates without adding a row for each send.
+    const lead = leadSession();
+    const quiet = lead?.transport === 'native' && !lead.delivery?.retry_token && !t.restart_pending
+      && lead.live && !lead.native_limit && (!lead.delivery || lead.delivery.state === 'working');
+    const queuedTotal = quiet ? 0 : Math.max(data.queued, pending.filter((p) => !p.sent).length);
     const followUpdate = followUpdateOf();
     const hasFollowStatus = Boolean(!t.archived && followUpdate && (followUpdate.text || followUpdate.resume_chat));
     queuedNote.hidden = (queuedTotal === 0 && !hasFollowStatus) || Boolean(t.archived);
@@ -6505,7 +6537,7 @@
     const workingEl = $('working');
     const deliveryState = leadSession()?.delivery?.state;
     const working = !t.archived && (deliveryState ? deliveryState === 'working' : leadWorking());
-    const workingText = ((t.project_lead ? t.title : t.lead_name) || 'The lead') + ' is working';
+    const workingText = workingLabel(t);
     if ($('working-label').textContent !== workingText) { $('working-label').textContent = workingText; workingEl.setAttribute('aria-label', workingText); }
     if (workingEl.hidden === working) { workingEl.hidden = !working; if (working && nearBottom) changed = true; }
     placeIds();
@@ -6601,12 +6633,81 @@
     } catch { /* keep the last package data; the next poll retries */ }
   }
   let pollInFlight = null;
+  let reviewing = false, deciding = false, reviewKey = null, reviewHelper = null;
+  function reviewingLead() {
+    return data && !thread().archived && leads().find(s => s.live && s.transport === 'native'
+      && (s.native_runtime?.capabilities?.includes('answer') || thread().sessions.some(child => child.live && !child.finished && child.turn_ended === false
+        && child.role !== 'lead' && child.transport === 'native' && child.native_runtime?.capabilities?.includes('answer')))
+      && !s.native_turn?.stopping);
+  }
+  function clearReview() {
+    reviewKey = reviewHelper = null;
+    $('native-command').textContent = '';
+    $('native-review').hidden = true;
+  }
+  async function refreshReview() {
+    const lead = reviewingLead();
+    if (!lead) {
+      $('native-status').hidden = true;
+      clearReview();
+      return;
+    }
+    if (reviewing || deciding || document.hidden) return;
+    reviewing = true;
+    try {
+      const response = await fetch(T + '/native-review', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      if (!response.ok) throw Error();
+      const { work, commands, review } = await response.json();
+      if (reviewingLead()?.name !== lead.name || deciding) return;
+      $('native-status').hidden = !review && !['manual', 'manual_ended', 'pausing', 'blocked'].includes(work);
+      const labels = { manual: 'Manual control · messages queued', manual_ended: 'Waiting for local return · messages queued',
+        pausing: 'Pausing for manual control', starting: 'Connecting', settled: 'Idle', idle: 'Idle' };
+      const label = labels[work] || (review ? 'Waiting for your decision' : work === 'blocked' ? 'Waiting for command confirmation' : commands ? 'Running a command' : 'Working');
+      const agent = review?.helper ? thread().sessions.find(s => s.name === review.helper && s.live && s.role !== 'lead') : lead;
+      if (!agent) { $('native-status').hidden = true; return clearReview(); }
+      $('native-work').textContent = review ? (review.helper ? agent.role + ' requests permission' : '') : label;
+      if (!review) return clearReview();
+      if (review.key !== reviewKey) {
+        reviewKey = review.key;
+        reviewHelper = review.helper || null;
+        const tool = review.kind === 'tool';
+        const titles = {
+          'Wheelchair tool wheelchair_session_list()': 'Allow the agent to list sessions in this thread?',
+          'Wheelchair tool wheelchair_leads()': 'Allow the agent to list thread leads on this machine, including other projects?',
+          'Wheelchair tool wheelchair_session_history()': 'Allow the agent to read recent history in this thread?',
+          'Wheelchair tool wheelchair_read_context()': 'Allow the agent to read a page of its handoff?',
+          'Wheelchair tool wheelchair_ack_context()': 'Allow the agent to confirm it received its handoff?',
+        };
+        const title = tool && Object.hasOwn(titles, review.command) && titles[review.command];
+        $('native-review-title').textContent = title || (tool ? 'Allow this Wheelchair tool once?' : 'Allow this command outside the read-only sandbox?');
+        $('native-details').open = !title;
+        $('native-command').textContent = (review.helper ? review.helper + '\n' : '') + 'Directory: ' + review.cwd + (tool ? '\nTool: ' : '\nCommand: ') + review.command;
+        $('native-review').hidden = false;
+        $('native-deny').disabled = $('native-allow').disabled = false;
+      }
+    } catch {
+      if (reviewingLead()?.name !== lead.name || deciding) return;
+      clearReview();
+      $('native-status').hidden = true;
+    } finally { reviewing = false; }
+  }
+  for (const decision of ['deny', 'allow']) {
+    $('native-' + decision).addEventListener('click', async () => {
+      if (!reviewKey || deciding || !reviewingLead()) return;
+      deciding = true;
+      $('native-deny').disabled = $('native-allow').disabled = true;
+      try { await post(T + '/native-review', { key: reviewKey, decision, ...(reviewHelper && { helper: reviewHelper }) }); }
+      catch (error) { showError(error.message); }
+      finally { clearReview(); deciding = false; void poll(true); }
+    });
+  }
   async function poll(force = false) {
     if (pollInFlight) {
       if (!force) return false;
       await pollInFlight;
       return poll(true);
     }
+    void refreshReview();
     pollInFlight = fetchChat();
     try { return await pollInFlight; } finally { pollInFlight = null; }
   }
@@ -6837,8 +6938,28 @@
   msgEl.addEventListener('paste', (ev) => { if (draftReady && data && data.thread && !data.thread.assistant && ev.clipboardData && ev.clipboardData.files.length) { ev.preventDefault(); void addFiles(ev.clipboardData.files, true); } });
   composerEl.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('Files')) ev.preventDefault(); });
   composerEl.addEventListener('drop', (ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); if (draftReady && data && data.thread && !data.thread.assistant) void addFiles(ev.dataTransfer.files, false); } });
+  $('native-resume').addEventListener('click', async () => {
+    const button = $('native-resume');
+    if (!button.dataset.key || button.disabled) return;
+    button.disabled = true;
+    try { await post(T + '/resume-native-queue', { key: button.dataset.key }); }
+    catch (error) { showError(error.message); }
+    finally { button.disabled = false; void poll(true); }
+  });
+  $('stop-turn').addEventListener('click', async () => {
+    const turn_key = $('native-controls').dataset.turn;
+    if (!turn_key) return;
+    $('stop-turn').disabled = true;
+    try { await post(T + '/stop-turn', { turn_key }); }
+    catch (error) { showError(error.message); }
+    finally { void poll(true); }
+  });
   composerEl.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const replace = ev.submitter === $('replace-turn');
+    const turnKey = $('native-controls').dataset.turn;
+    if (replace && (!turnKey || !msgEl.value.trim())) return;
+    const delivery = replace ? { intent: 'replace', turn_key: turnKey } : undefined;
     if (!draftReady) return;
     showTakeBackNote('');
     if (data && thread().project_lead && plStore) {
@@ -6901,11 +7022,11 @@
         }
         const attachmentRefs = capture.entries.map((e) => e.ref.ref);
         const pendingAttachments = capture.entries.map((e) => ({ file: e.ref.file, name: e.ref.name }));
-        await sendAsUser(capture.text, attachmentRefs, pendingAttachments);
+        await sendAsUser(capture.text, attachmentRefs, pendingAttachments, delivery);
         const doneSnap = await plStore.finishSend(capture);
         applyPlSnapshot(doneSnap);
         attachmentError.textContent = '';
-        sigs.chat = null; await poll(); render();
+        sigs.chat = null; render(); void poll();
       } catch (e) {
         showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message);
       } finally {
@@ -6941,9 +7062,9 @@
         } catch (e) { throw new Error('Upload failed: ' + e.message); }
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
-      await sendAsUser(message);
+      await sendAsUser(message, undefined, undefined, delivery);
       if (msgEl.value === rawDraft) { msgEl.value = ''; sizeMsg(); if (readDraft() === rawDraft) writeDraft(''); } attachments = attachments.filter((file) => !sending.includes(file)); saveDraftFiles(); attachmentError.textContent = ''; renderAttachments();
-      sigs.chat = null; await poll(); render();
+      sigs.chat = null; render(); void poll();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }
   });
@@ -7113,6 +7234,7 @@
   let helpers = [], helpersSig = null, helpersFetching = false, helpersSeq = 0;
   let helpersOpen = false;
   try { helpersOpen = sessionStorage.getItem(HELPERS_KEY) === '1'; } catch (e) { /* storage blocked */ }
+  const LAUNCH_STEP = 'Waiting for launch confirmation';
   const ACCOUNT_STEP = 'Waiting for an account';
   function helperElapsed(since) {
     const t = Date.parse(since); if (!Number.isFinite(t)) return '';
@@ -7120,14 +7242,16 @@
     return m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
   }
   // Counts: working = working or waiting on its own children (the route only lists those), held = a start
-  // waiting for an account. Any other not-started helper is a row in the expanded list only, not in the summary.
+  // waiting for an account. Launch confirmation has its own count. Any other not-started helper is a row in the expanded list only, not in the summary.
   function helperSummary() {
     const open = helpers.filter((h) => !h.stuck);
     const working = open.filter((h) => h.state === 'working' || h.state === 'waiting');
+    const confirming = open.filter((h) => h.state === 'not-started' && h.step === LAUNCH_STEP);
     const held = open.filter((h) => h.state === 'not-started' && h.step === ACCOUNT_STEP);
     const stuck = helpers.filter((h) => h.stuck);
     const parts = [];
     if (working.length) parts.push(working.length + (working.length === 1 ? ' agent working' : ' agents working'));
+    if (confirming.length) parts.push(confirming.length + ' waiting for launch confirmation');
     if (held.length) parts.push(held.length + ' waiting for an account');
     if (stuck.length) parts.push(stuck.length + ' may be stuck');
     // The latest step belongs to the helper that began its turn last among those actually working.
@@ -7202,13 +7326,23 @@
   });
   async function pollHelpers() {
     if (!data || !data.thread) return;
-    if (!helpersEligible()) { dropHelpers(); return; }
+    const lead = leadSession();
+    const activeLead = lead?.live && lead.transport === 'native' && lead.turn_ended === false && !thread().archived;
+    if (!helpersEligible() && !activeLead) { leadStep = null; dropHelpers(); return; }
     if (helpersFetching) return;
     helpersFetching = true; const seq = ++helpersSeq;
     try {
       const res = await fetch(T + '/helpers');
       if (!res.ok) return;
       const out = await res.json();
+      if (activeLead && leadSession()?.name === lead.name && leadSession().turn_started_at === lead.turn_started_at) {
+        leadStep = out?.lead_step ? { ...out.lead_step, turn: lead.turn_started_at } : null;
+        const label = workingLabel(thread());
+        if ($('working-label').textContent !== label) {
+          $('working-label').textContent = label;
+          $('working').setAttribute('aria-label', label);
+        }
+      }
       if (seq !== helpersSeq || !out || !Array.isArray(out.helpers)) return;
       // The chat may have changed while this was in flight: read what it says now, not what it said at the start.
       if (!helpersEligible()) { dropHelpers(); return; }

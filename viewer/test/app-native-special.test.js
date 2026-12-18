@@ -1,0 +1,274 @@
+'use strict';
+require('./helpers/isolate-models');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { thread, api } = require('./helpers/app');
+const { setupRealMachine } = require('./helpers/real-machine');
+
+async function until(read, description) {
+  for (let i = 0; i < 250; i++) {
+    const result = await read();
+    if (result) return result;
+    await delay(50);
+  }
+  assert.fail(description);
+}
+
+function claudeFixture(root) {
+  return `#!${process.execPath}
+const fs = require('node:fs');
+const argv = process.argv;
+if (argv[2] === '--version') { console.log('2.1.348 (Claude Code)'); process.exit(0); }
+if (argv[2] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0); }
+const value = flag => argv[argv.indexOf(flag) + 1];
+if (process.env.WHEELCHAIR_SESSION_TOKEN || value('--tools') !== '' || !fs.statSync(value('--append-system-prompt-file')).size) process.exit(1);
+const session_id = value('--session-id');
+const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
+const tool = require(entry.args[0]).connect(entry.args[1]);
+const root = ${JSON.stringify(root)};
+const names = tool.tools.map(t => t.name);
+const mode = names.includes('wheelchair_assistant_threads') ? 'assistant' : names.includes('wheelchair_project_lead_threads') ? 'project_lead' : names.includes('wheelchair_session_history') ? 'ordinary' : 'helper';
+const log = text => fs.appendFileSync(root + '/' + mode + '.log', text + '\\n');
+log(JSON.stringify(names));
+const send = body => console.log(JSON.stringify({ session_id, ...body }));
+const target = () => fs.readFileSync(root + '/target', 'utf8');
+async function call(name, args, id) {
+  const result = await tool.execute('wheelchair_' + mode + '_' + name, args, id);
+  return result.content[0].text;
+}
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const row = JSON.parse(line);
+  if (row.type === 'control_request') return send({ type: 'control_response', response: { request_id: row.request_id, subtype: 'success' } });
+  send(row);
+  fs.appendFileSync(root + '/' + mode + '.echo', JSON.stringify({ uuid: row.uuid, session_id, text: row.message.content }) + '\\n');
+  const text = row.message.content;
+  if (mode === 'ordinary') log('got ' + text.split('\\n')[0]);
+  else if (text.startsWith('file-fixture')) {
+    const share = () => tool.execute('wheelchair_file', { path: process.cwd() + '/example.txt', title: 'Example' }, 'one-file');
+    await Promise.all([share(), share()]);
+  }
+  else if (text.startsWith('list-fixture')) return log('listed ' + await call('threads', {}));
+  else if (text.startsWith('correction')) log('steered correction');
+  else if (text.startsWith('relay-fixture')) {
+    const relay = () => call('message', { thread: target(), text: 'test from ' + mode }, 'retry').then(() => log('sent'));
+    await Promise.all([relay(), relay()]);
+  } else if (text.startsWith('consult-fixture')) log('consult ' + await call('consult', { thread: target(), text: 'fixture question' }));
+  else if (text.includes('[wc:consultation ')) await call('consult_reply', { request_id: text.split('[wc:consultation ')[1].split(']')[0], text: 'fixture answer' });
+  else if (text.startsWith('helper-fixture')) await tool.execute('wheelchair_session_start', { role: 'researcher', title: 'Fixture', attempt: 'fixture-helper', brief: 'Read-only task' });
+  else if (text.includes('Research fixture complete')) log('helper report');
+  else if (text.startsWith('follow-fixture')) log('follow ' + await call('follow', { thread: target() }));
+  else if (text.startsWith('[wc:follow-update ')) {
+    try { await call('message', { thread: target(), text: 'must be rejected' }); }
+    catch { log('fenced rejected'); }
+  }
+  send({ type: 'result', subtype: 'success', result: mode === 'helper' ? 'Research fixture complete' : 'done' });
+});`;
+}
+
+for (const cli of ['codex', 'claude']) test(cli + ' native assistant and project lead use separate authenticated tools and accept direct corrections', { timeout: 60000 }, async t => {
+  const provider = require('../../connectors').manifest(cli).provider;
+  const connector = require('../../connectors').machine(cli);
+  if (cli === 'codex') t.mock.method(connector, 'preflightCommand', () => ({ file: process.execPath, args: ['-e', 'process.exit(0)'] }));
+  const priorHome = process.env.CODEX_HOME;
+  delete process.env.CODEX_HOME;
+  t.after(() => { if (priorHome !== undefined) process.env.CODEX_HOME = priorHome; });
+  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, project, root }) => {
+    Object.assign(instance.options, { nativePilotProject: project, nativePilotSpecial: true, nativePilotChildren: true });
+    if (cli === 'claude') {
+      instance.options.nativePilotProviders = [cli];
+      return fs.writeFile(path.join(root, 'bin', cli), claudeFixture(root), { mode: 0o755 });
+    }
+    await fs.writeFile(path.join(root, 'bin', 'codex'), `#!${process.execPath}
+const fs = require('node:fs');
+if (process.argv[2] === '--version') { console.log('codex-cli 0.178.0'); process.exit(0); }
+if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
+if (process.argv[2] !== 'app-server') process.exit(1);
+const send = data => console.log(JSON.stringify(data));
+const threadId = require('node:crypto').randomUUID();
+const root = ${JSON.stringify(root)};
+let mode, n = 0, replies = 0;
+function log(text) { fs.appendFileSync(root + '/' + mode + '.log', text + '\\n'); }
+function end() { send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn-' + n, status: 'completed' } } }); }
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params, result } = JSON.parse(line);
+  const reply = result => send({ id, result });
+  if (method === 'initialize') reply({});
+  if (method === 'configRequirements/read') reply({ requirements: null });
+  if (method === 'config/read') reply({ config: { features: { hooks: false } } });
+  if (method === 'hooks/list') reply({ data: [] });
+  if (method === 'thread/start') {
+    const names = params.dynamicTools.map(tool => tool.name);
+    mode = names.includes('wheelchair_assistant_threads') ? 'assistant' : names.includes('wheelchair_project_lead_threads') ? 'project_lead' : names.includes('wheelchair_session_history') ? 'ordinary' : 'helper';
+    log(JSON.stringify(names));
+    reply({ thread: { id: threadId }, model: params.model });
+  }
+  if (method === 'turn/start') {
+    const turn = { id: 'turn-' + ++n };
+    send({ method: 'turn/started', params: { threadId, turn } });
+    reply({ turn });
+    const text = params.input[0].text;
+    if (mode === 'ordinary') log('got ' + text.split('\\n')[0]);
+    if (mode === 'helper') {
+      send({ method: 'item/completed', params: { threadId, turnId: turn.id,
+        item: { id: 'answer', type: 'agentMessage', phase: 'final_answer', text: 'Research fixture complete' } } });
+      end();
+    } else if (text.startsWith('file-fixture')) {
+      send({ id: 'file', method: 'item/tool/call', params: { threadId, turnId: turn.id,
+        callId: 'one-file', tool: 'wheelchair_file', arguments: { path: process.cwd() + '/example.txt', title: 'Example' } } });
+    } else if (text.startsWith('helper-fixture')) {
+      send({ id: 'helper', method: 'item/tool/call', params: {
+        threadId, turnId: turn.id, callId: 'helper', tool: 'wheelchair_session_start',
+        arguments: { role: 'researcher', title: 'Fixture', attempt: 'fixture-helper', brief: 'Read-only task' },
+      } });
+    } else if (text.includes('Research fixture complete')) {
+      log('helper report');
+      end();
+    } else if (text.startsWith('follow-fixture') || text.startsWith('[wc:follow-update ')) {
+      const follow = text.startsWith('follow-fixture');
+      send({ id: follow ? 'follow' : 'fenced', method: 'item/tool/call', params: {
+        threadId, turnId: turn.id, callId: 'follow-' + turn.id,
+        tool: follow ? 'wheelchair_project_lead_follow' : 'wheelchair_project_lead_message',
+        arguments: { thread: fs.readFileSync(root + '/target', 'utf8'), ...(follow ? {} : { text: 'must be rejected' }) },
+      } });
+    } else if (text.startsWith('consult-fixture')) {
+      send({ id: 'consult', method: 'item/tool/call', params: {
+        threadId, turnId: turn.id, callId: 'consult', tool: 'wheelchair_assistant_consult',
+        arguments: { thread: fs.readFileSync(root + '/target', 'utf8'), text: 'fixture question' },
+      } });
+    } else if (text.includes('[wc:consultation ')) {
+      send({ id: 'consult-reply', method: 'item/tool/call', params: {
+        threadId, turnId: turn.id, callId: 'answer', tool: 'wheelchair_project_lead_consult_reply',
+        arguments: { request_id: text.split('[wc:consultation ')[1].split(']')[0], text: 'fixture answer' },
+      } });
+    } else if (text.startsWith('relay-fixture')) {
+      const target = fs.readFileSync(root + '/target', 'utf8');
+      for (const attempt of [1, 2]) send({ id: 'relay-' + attempt, method: 'item/tool/call', params: {
+        threadId, turnId: turn.id, callId: 'same-call', tool: 'wheelchair_' + mode + '_message',
+        arguments: { thread: target, text: 'test from ' + mode },
+      } });
+    } else if (text.startsWith('list-fixture')) send({ id: 'list', method: 'item/tool/call', params: {
+      threadId, turnId: turn.id, callId: 'list', tool: 'wheelchair_' + mode + '_threads', arguments: {},
+    } });
+    else end();
+  }
+  if (!method && String(id).startsWith('relay-')) {
+    log(result.success ? 'sent' : 'rejected');
+    if (++replies === 2) end();
+  }
+  if (!method && ['consult', 'consult-reply', 'follow', 'fenced', 'helper', 'file'].includes(id)) {
+    log(id + ' ' + (result.success ? result.contentItems[0].text : 'rejected'));
+    end();
+  }
+  if (!method && id === 'list') log(result.success ? 'listed ' + result.contentItems[0].text : 'failed');
+  if (method === 'turn/steer') {
+    log('steered ' + params.input[0].text.split('\\n')[0]);
+    reply({ turnId: params.expectedTurnId });
+    end();
+  }
+});`, { mode: 0o755 });
+  } });
+  const { instance } = ctx;
+  t.after(async () => {
+    try {
+      for (const owner of instance.nativeOwners.owners.values()) await until(() => instance.nativeOwners.stop(owner.launch), 'stop');
+    } finally { await ctx.close(); }
+  });
+  instance.config.hub_url = ctx.server.url;
+  const ordinary = await thread(ctx, { project: ctx.project, cli });
+  assert.equal(ordinary.sessions[0].transport, 'native');
+  await fs.writeFile(path.join(ctx.root, 'target'), ordinary.id);
+  const preferences = body => api(ctx, '/settings/preferences', { method: 'PUT', body });
+  assert.equal((await preferences({ project_leads: 'on', provider_orders: {
+    assistant: [provider], 'project-lead': [provider], researcher: [provider],
+  } })).status, 200);
+  let ask, projectSend, projectSession;
+  for (const mode of ['assistant', 'project_lead']) {
+    if (mode === 'assistant') assert.equal((await preferences({ assistant: 'on' })).status, 200);
+    const made = mode === 'assistant' ? await api(ctx, '/assistant') :
+      await api(ctx, '/project-leads', { method: 'POST', body: { machine: 'hub', path: ctx.project } });
+    assert.equal(made.status, 200, JSON.stringify(made.body).slice(0, 240));
+    const route = '/threads/' + made.body.thread;
+    const lead = async () => (await api(ctx, route + '/chat')).body.thread.sessions[0];
+    const send = async text => assert.equal((await api(ctx, route + '/messages', { method: 'POST', body: { text, client_id: mode + text } })).status, 202);
+    if (mode === 'project_lead') {
+      projectSend = send;
+      projectSession = lead;
+      await send('initialize');
+    }
+    else ask = send;
+    const session = await until(async () => { const s = await lead(); return s?.ready && s; }, mode + ' startup');
+    assert.equal(session.cli, cli);
+    assert.equal(session.transport, 'native', mode + ' ' + session.cli + ' ' + session.status);
+    assert.equal(instance.nativeOwners.reserved(session.name), true);
+    const log = () => fs.readFile(path.join(ctx.root, mode + '.log'), 'utf8');
+    const names = JSON.parse((await log()).split('\n')[0]);
+    assert.ok(names.includes('wheelchair_' + mode + '_threads'));
+    assert.ok(!names.includes('wheelchair_' + (mode === 'assistant' ? 'project_lead' : 'assistant') + '_threads'));
+    await until(async () => { const s = await lead(); return s.turn_ended && !s.queue.length; }, mode + ' initialized');
+    assert.ok(names.includes('wheelchair_file') && names.includes('wheelchair_image'));
+    const current = instance.sessions[session.name];
+    await fs.writeFile(path.join(current.worktree, 'example.txt'), mode);
+    await send('file-fixture');
+    const files = async () => (await api(ctx, route + '/chat')).body.thread.cards.filter(c => c.kind === 'file');
+    await until(async () => (await files()).length && (await lead()).turn_ended, mode + ' file card');
+    const cards = await files();
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0].title, 'Example');
+    assert.equal(await fs.readFile(path.join(instance.stateDir, 'uploads', made.body.thread, cards[0].file), 'utf8'), mode);
+    await send('list-fixture');
+    await until(async () => (await log()).includes('listed ') || (await log()).includes('failed'), mode + ' list call');
+    assert.ok((await log()).includes(ordinary.id), mode + ' thread visibility');
+    await send('correction');
+    await until(async () => (await log()).includes('steered correction'), mode + ' correction');
+    await until(async () => (await lead()).turn_ended, mode + ' settled');
+    if (cli === 'claude') {
+      const echoes = (await fs.readFile(path.join(ctx.root, mode + '.echo'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+      const saved = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.body.thread + '.json'), 'utf8'));
+      const ids = [];
+      for (const prefix of ['list-fixture', 'correction']) {
+        const echo = echoes.find(e => e.text.startsWith(prefix));
+        const sent = saved.sent.find(e => e.text.startsWith(prefix));
+        assert.deepEqual(sent.transcript_record, { uuid: echo.uuid, conversation_id: echo.session_id });
+        ids.push(echo.uuid);
+      }
+      assert.notEqual(...ids);
+    }
+    await send('relay-fixture');
+    await until(async () => (await log()).split('\n').filter(row => row === 'sent').length === 2, mode + ' duplicate confirmation');
+    const marker = '[wc:' + mode.replace('_', '-') + '] test from ' + mode;
+    const deliveries = async () => (await fs.readFile(path.join(ctx.root, 'ordinary.log'), 'utf8')).split('\n').filter(row => row.includes(marker));
+    await until(async () => (await deliveries()).length, mode + ' delivery');
+    await until(async () => (await lead()).turn_ended, mode + ' send completed');
+    assert.equal((await deliveries()).length, 1);
+  }
+  await ask('consult-fixture');
+  const answers = async () => (await fs.readFile(path.join(ctx.root, 'assistant.log'), 'utf8')).split('\n').filter(line => line.startsWith('consult '));
+  await until(async () => (await answers()).length, 'consultation response');
+  assert.match((await answers())[0], /fixture answer/);
+  assert.equal((await projectSession()).follow_update_protocol, 2);
+  await until(async () => (await projectSession()).turn_ended, 'consultation settled');
+  const projectLog = () => fs.readFile(path.join(ctx.root, 'project_lead.log'), 'utf8');
+  await projectSend('helper-fixture');
+  await until(async () => (await projectLog()).includes('helper report'), 'project researcher returned');
+  const helper = Object.values(instance.sessions).find(s => s.project_lead_helper);
+  assert.equal(helper.role, 'researcher');
+  assert.equal(helper.transport, 'native');
+  await until(async () => (await projectSession()).turn_ended, 'project helper settled');
+  await projectSend('follow-fixture');
+  await until(async () => (await projectLog()).includes('follow {'), 'follow registered');
+  await until(async () => (await projectSession()).turn_ended, 'follow settled');
+  const source = instance.sessions[ordinary.sessions[0].name];
+  const result = await fetch('http://127.0.0.1:' + ctx.machine.port + '/v1/agent/cards', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': source.token },
+    body: JSON.stringify({ kind: 'needs', title: 'Fixture', body: 'Check this fixture' }),
+  });
+  assert.ok(result.ok, (await result.text()).slice(0, 180));
+  await until(async () => (await projectLog()).includes('fenced rejected'), 'informational follow action refused');
+  await until(async () => (await projectSession()).turn_ended, 'update settled');
+  assert.ok(!(await fs.readFile(path.join(ctx.root, 'ordinary.log'), 'utf8')).includes('must be rejected'));
+  await projectSend('after-follow');
+  await until(async () => { const s = await projectSession(); return s.turn_ended && !s.queue.length; }, 'resumed normal chat');
+});

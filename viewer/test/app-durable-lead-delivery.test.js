@@ -3099,6 +3099,16 @@ test('R6-B: real Hub and MachineService restarts clear completion hold on confir
       submitVerifyTimeoutMs: 20,
       submitVerifyPollMs: 5,
     });
+    // This fixture creates no screens. Keep boot and archive independent
+    // of the host's user systemd bus while exercising the real service.
+    service.screens.ctl = async () => ({ ok: true, stdout: '', stderr: '' });
+    service.screens.immediate = () => {};
+    // No installed CLI or account is part of the simulated lead.
+    service.pollStatus = async () => ({
+      version: service.version, lead_input_protocol: 1, archive_confirmed_protocol: 1,
+      claude: { installed: true, logged_in: true }, sessions: service.sessionList(),
+      accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }],
+    });
     if (seedSessions) {
       service.sessions = seedSessions;
       await service.persistSessions();
@@ -3628,10 +3638,10 @@ test('legacy fallback retains exact transcript evidence requirement', { timeout:
 });
 
 // Ordinary enrolled queue wakes make their machine call with no thread lock held.
-async function postMessage(hub, id, text) {
+async function postMessage(hub, id, text, options = {}) {
   const { Readable } = require('node:stream');
   const { handle } = require('../app/hub.js');
-  const req = Readable.from([Buffer.from(JSON.stringify({ text }))]);
+  const req = Readable.from([Buffer.from(JSON.stringify({ text, ...options }))]);
   req.method = 'POST';
   let status, output;
   const res = { writeHead(code) { status = code; }, end(bytes) { output = JSON.parse(bytes); } };
@@ -3793,4 +3803,209 @@ test('takeover_ended buffered receipt surfaces a needs card with human wording a
   } finally {
     await h.close();
   }
+});
+
+for (const midTurn of [false, true]) {
+  test('measure saved lead input during a one-second machine delay: ' + (midTurn ? 'Send now' : 'ordinary'), { timeout: 20000 }, async t => {
+    const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+    let held;
+    try {
+      if (midTurn) await postMessage(h.hub, h.threadId, 'Start');
+      const queued = midTurn ? await postMessage(h.hub, h.threadId, 'Correction') : null;
+      held = holdLeadSubmits(h, h.leadName);
+      const start = performance.now();
+      const elapsed = () => Math.round(performance.now() - start);
+      const initial = (midTurn ? h.hub.sendNow(h.threadId, queued.body.at, { background: true }) : postMessage(h.hub, h.threadId, 'First', { client_id: 'one' }))
+        .then(result => ({ result, ms: elapsed() }));
+      await waitFor(() => held.ids.length === 1, { label: 'held submit' });
+      const heldAt = elapsed();
+      const delay = require('node:perf_hooks').monitorEventLoopDelay({ resolution: 10 });
+      delay.enable();
+      let released = false;
+      const release = setTimeout(() => { released = true; held.release(); }, 1000);
+      try {
+        const saved = await h.hub.thread(h.threadId);
+        assert.equal(saved.sessions[0].queue.length, 1);
+        assert.equal(saved.sessions[0].queue[0].text, midTurn ? 'Correction' : 'First');
+        const lock = h.hub.withThread(h.threadId, elapsed);
+        const next = postMessage(h.hub, h.threadId, 'Next thought', { client_id: 'two' }).then(result => ({ result, ms: elapsed() }));
+        const [response, lockAt, second] = await Promise.all([initial, lock, next]);
+        t.diagnostic(JSON.stringify({
+          dispatchObservedMs: heldAt, responseMs: response.ms, lockMs: lockAt, nextMs: second.ms,
+          loopMaxMs: Math.round(delay.max / 1e6), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+        }));
+        assert.equal(second.result.status, 202);
+        assert.equal(released, false, 'receipt, thread lock and next message all precede dispatch release');
+        if (midTurn) assert.deepEqual(response.result, { queued: true });
+        else assert.equal(response.result.status, 202);
+        const ack = await h.hub.event({ type: 'ready', session: h.leadName, thread_id: h.threadId, delivery_id: 'ready-under-load' });
+        assert.ok(ack.ok);
+        assert.equal(released, false, 'a same-thread event can finish during dispatch');
+        const samples = [];
+        const ids = [];
+        for (let i = 0; i < 50; i++) {
+          const before = performance.now();
+          const response = await postMessage(h.hub, h.threadId, 'Rapid thought ' + i, { client_id: 'rapid-' + i });
+          samples.push(performance.now() - before);
+          assert.equal(response.status, 202);
+          ids.push(response.body.id);
+        }
+        samples.sort((a, b) => a - b);
+        t.diagnostic(JSON.stringify({ midTurn, saves: samples.length, medianMs: samples[24], p95Ms: samples[47], barrierStillHeld: !released }));
+        assert.equal(new Set(ids).size, ids.length);
+        await waitFor(() => h.machineState.terminalWrites.some(write => write.id === held.ids[0]));
+        assert.equal(held.ids.length, 1);
+        assert.equal(h.machineState.terminalWrites.filter(write => write.id === held.ids[0]).length, 1);
+        await waitFor(async () => {
+          const remaining = (await h.hub.thread(h.threadId)).sessions[0].queue;
+          return remaining.length === 51 && remaining[0].text === 'Next thought'
+            && remaining.slice(1).every((entry, index) => entry.id === ids[index]);
+        }, { label: 'second thought retained' });
+      } finally { delay.disable(); clearTimeout(release); }
+    } finally { held?.release(); await h.close(); }
+  });
+}
+
+test('concurrent retries share a receipt through delivery and take-back without merging intentional repeats', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const send = (client_id, text = 'Repeat', fields) => postMessage(h.hub, h.threadId, text, { client_id, ...fields });
+  const [first, retry] = await Promise.all([send('first'), send('first')]);
+  assert.equal(first.status, 202);
+  assert.deepEqual(first, retry);
+  await waitFor(async () => !(await h.hub.thread(h.threadId)).sessions[0].queue.length);
+  assert.deepEqual(await send('first'), first);
+  assert.equal(h.machineState.terminalWrites.length, 1);
+  await assert.rejects(send('first', 'Changed'), { status: 409 });
+  await assert.rejects(send('first', 'Repeat', { attachment_refs: ['different'] }), { status: 409 });
+  await assert.rejects(send('first', 'Repeat', { intent: 'next' }), { status: 409 });
+  await assert.rejects(send(''), { status: 400 });
+  const second = await send('repeat');
+  assert.notEqual(second.body.id, first.body.id);
+  await h.hub.takeBack(h.threadId, { id: second.body.id });
+  assert.deepEqual(await send('repeat'), second);
+  assert.deepEqual((await h.hub.thread(h.threadId)).sessions[0].queue, []);
+});
+
+test('saved input survives shutdown between queue commit and wake', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const track = h.hub.trackDelivery;
+  h.hub.trackDelivery = () => {};
+  const receipt = await postMessage(h.hub, h.threadId, 'Survive', { client_id: 'crash' });
+  h.hub.trackDelivery = track;
+  assert.equal(receipt.status, 202);
+  assert.equal(h.machineState.terminalWrites.length, 0);
+  await h.hub.retryQueues();
+  await waitFor(() => h.machineState.terminalWrites.length === 1);
+  assert.deepEqual(await postMessage(h.hub, h.threadId, 'Survive', { client_id: 'crash' }), receipt);
+  assert.equal(h.machineState.terminalWrites.length, 1);
+});
+
+test('Send now admission releases the lock and checks the launch again before dispatch', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  await postMessage(h.hub, h.threadId, 'Start');
+  const queued = await postMessage(h.hub, h.threadId, 'Correction');
+  const call = h.hub.call.bind(h.hub);
+  let entered, release;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  h.hub.call = async (...args) => {
+    if (args[1].startsWith('/v1/lead-input/') && args[2] === 'GET') { entered(); await gate; }
+    return call(...args);
+  };
+  const sending = h.hub.sendNow(h.threadId, queued.body.at);
+  try {
+    await within(waiting, 2000, 'admission');
+    await within(h.hub.withThread(h.threadId, async () => {
+      const current = await h.hub.thread(h.threadId);
+      current.sessions[0].pane_generation = 42;
+      await h.hub.save(current);
+    }), 2000, 'replace pane');
+  } finally { release(); }
+  assert.equal(await sending, false);
+  assert.equal(h.machineState.terminalWrites.length, 1);
+});
+
+test('a native lead steers direct messages in order while explicit next-turn input stays queued', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const send = (text, intent) => postMessage(h.hub, h.threadId, text, { client_id: text, intent });
+  await h.hub.withThread(h.threadId, async () => {
+    const thread = await h.hub.thread(h.threadId);
+    Object.assign(thread.sessions[0], { transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] } });
+    await h.hub.save(thread);
+  });
+  await send('begin');
+  const lead = async () => (await h.hub.thread(h.threadId)).sessions[0];
+  const hold = await waitFor(async () => (await lead()).active_completion_hold);
+  await send('later', 'next');
+  await send('change');
+  await send('clarify');
+  await waitFor(async () => (await lead()).queue.length === 1, { label: 'both corrections' });
+  const current = await lead();
+  assert.deepEqual(current.queue.map(item => item.text), ['later']);
+  assert.deepEqual(current.active_completion_hold, hold);
+  assert.deepEqual(h.machineState.terminalWrites.map(w => [w.text.split('\n')[0], w.intent]),
+    [['begin', 'ordinary'], ['change', 'send_now'], ['clarify', 'send_now']]);
+  assert.equal(new Set(h.machineState.terminalWrites.map(w => w.id)).size, 3);
+});
+
+for (const reason of ['handoff', 'usage', 'authentication']) test('a late native ' + reason + ' failure pauses only its own launch and holds the next queued message', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  await h.hub.withThread(h.threadId, async () => {
+    const thread = await h.hub.thread(h.threadId);
+    Object.assign(thread.sessions[0], { transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] } });
+    await h.hub.save(thread);
+  });
+  const lead = async () => (await h.hub.thread(h.threadId)).sessions[0];
+  await postMessage(h.hub, h.threadId, 'begin', { client_id: 'begin' });
+  const hold = await waitFor(async () => (await lead()).active_completion_hold);
+  const queued = await postMessage(h.hub, h.threadId, 'next', { client_id: 'next', intent: 'next' });
+  const failed = { thread_id: h.threadId, session: h.leadName, type: 'turn-failed', native_outcome: 'failed',
+    ...(reason === 'handoff' ? { native_context_failed: true } : reason === 'authentication' ? { native_auth_failed: true } : { native_limit: true }), session_instance: hold.session_instance, pane_generation: hold.pane_generation,
+    receipt_turn_id: hold.turn_id, account: (await lead()).account, delivery_id: 'native-limit' };
+  await h.hub.event({ ...failed, delivery_id: 'old-instance', session_instance: 'stale' });
+  await h.hub.event({ ...failed, delivery_id: 'old-turn', receipt_turn_id: 'stale' });
+  assert.ok(!(await lead()).native_limit);
+  await h.hub.event(failed);
+  const held = await lead();
+  assert.equal(!!held.native_limit?.authentication, reason === 'authentication');
+  if (reason === 'handoff') {
+    assert.ok(held.native_limit?.context);
+    assert.equal(held.native_limit.key, undefined);
+  } else assert.ok(held.native_limit?.key);
+  assert.equal(held.active_completion_hold, undefined);
+  await h.hub.event(failed);
+  assert.deepEqual((await lead()).native_limit, held.native_limit);
+  await assert.rejects(h.hub.sendNow(h.threadId, queued.body.at), { status: 409 });
+  assert.deepEqual((await lead()).queue.map(entry => entry.text), ['next']);
+  assert.equal(h.machineState.terminalWrites.length, 1);
+});
+
+test('a build limit follows the admitted native coordinator and clears on success', async t => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  t.after(() => h.close());
+  const name = 'wc-coordinator';
+  await h.hub.withThread(h.threadId, async () => {
+    const thread = await h.hub.thread(h.threadId);
+    thread.sessions.push({ name, role: 'sub-lead', started_by: h.leadName, status: 'ready', live: true,
+      thread_id: thread.id, session_instance: 'instance', pane_generation: 1, account: 'default-claude',
+      comparison_build: { mode: 'comparison', run_id: 'run', approval_id: 'approved' }, transport: 'native',
+      queue: [], turn_ended: false, launch_confirmed: true });
+    await h.hub.save(thread);
+  });
+  const held = async () => (await h.hub.thread(h.threadId)).sessions.find(s => s.name === name)._native_build_limit;
+  const failed = { thread_id: h.threadId, session: name, type: 'turn-failed', native_outcome: 'failed',
+    session_instance: 'instance', pane_generation: 1, account: 'default-claude', receipt_turn_id: 'first',
+    native_limit: true, error: 'The provider reported a usage limit', delivery_id: 'build-limit' };
+  await h.hub.event({ ...failed, account: 'other', delivery_id: 'stale-build-limit' });
+  assert.equal(await held(), undefined);
+  await h.hub.event(failed);
+  assert.equal(await held(), 'default-claude');
+  await h.hub.event({ ...failed, type: 'turn-ended', native_outcome: 'completed', native_limit: false,
+    receipt_turn_id: 'second', delivery_id: 'build-success' });
+  assert.equal(await held(), undefined);
 });

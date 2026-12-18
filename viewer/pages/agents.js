@@ -140,7 +140,7 @@
   document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (pop) { pop = null; redrawPop?.(); } if (infoOpen) { infoOpen = false; const box = document.querySelector('.agents-info'); if (box) box.hidden = true; document.querySelector('.agents-info-btn')?.setAttribute('aria-expanded', 'false'); } });
   function nodes(node) { return node ? [node, ...(node.children || []).flatMap(nodes)] : []; }
   function itemLabel(item) { return item.state === 'waiting' ? 'Waiting on #' + item.waiting_on : ({not_started:'Not started', stopped:'Stopped', merged:'Merged', archived:'Archived', away:'On another machine', open: ({idea:'Idea', planning:'Planning', review:'Review', ready:'Ready to build', building:'Building', verifying:'Verifying', verified:'Verified', awaiting_done:'Awaiting Done', done:'Done', merged:'Merged'})[item.stage] || item.stage || 'Not started'})[item.state] || item.state; }
-  function status(node) { return ({ working: 'Working', waiting: node.waiting_on?.label || 'Waiting', 'not-started': 'Not started', finished: 'Finished', superseded: 'Superseded', idle: 'Idle', 'needs-you': 'Needs you' })[node.state] || 'Idle'; }
+  function status(node) { return ({ working: node.activity?.current?.native ? node.activity.current.label.split(' · ')[0] : 'Working', waiting: node.waiting_on?.label || 'Waiting', 'not-started': 'Not started', finished: 'Finished', superseded: 'Superseded', idle: 'Idle', 'needs-you': 'Needs you' })[node.state] || 'Idle'; }
   function duration(node) { let start, end = Date.now(), word; if (node.state === 'finished') { start = node.created_at; end = Date.parse(node.ended_at); word = 'Ran'; } else if (node.state === 'working') { start = node.turn_started_at || node.created_at; word = 'Working for'; } else { start = node.turn_ended_at; word = 'Idle for'; } const t = Date.parse(start); if (!Number.isFinite(t) || !Number.isFinite(end)) return ''; const mins = Math.max(0, Math.floor((end - t) / 60000)); return `${word} ${mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`}`; }
   function agentCount(n) { return `${n} ${n === 1 ? 'agent' : 'agents'}`; }
   const isInternal = n => n?.kind === 'internal';
@@ -191,6 +191,7 @@
   function activityPanel(node, lead, all) {
     const activity = node.activity || {}, counts = activity.counts || {}, current = activity.current;
     const insight = node.question ? questionPanel(node.question, lead, all, node.name) : null; const fragment = document.createDocumentFragment();
+    if (current?.native) fragment.append(el('p', 'agents-current', current.label));
     const figure = el('figure','agents-activity'); const map = svg('svg',{viewBox:'0 0 320 275',role:'img','aria-label':'Activity map'}); const parent = all.find(n => (n.children || []).includes(node)); const starter = node.name === lead.session.name ? 'You' : (parent?.role || 'Lead').replace(/^./, c => c.toUpperCase());
     const spots = [{kind:'starter',label:starter,x:160,y:27,tx:160,ty:11,anchor:'middle'}, {kind:'files',label:'Files',x:242,y:75,tx:258,ty:71,anchor:'start'}, {kind:'shell',label:'Shell',x:242,y:170,tx:258,ty:166,anchor:'start'}, {kind:'web',label:'Web',x:160,y:217,tx:160,ty:242,anchor:'middle'}, {kind:'helpers',label:'Helpers',x:78,y:170,tx:62,ty:166,anchor:'end'}, {kind:'thinking',label:'Thinking',x:78,y:75,tx:62,ty:71,anchor:'end'}]; const max = Math.max(0,...spots.map(s => Number(counts[s.kind]) || 0));
     for (const spot of spots) { const width = 1 + (max ? 5 * (Number(counts[spot.kind]) || 0)/max : 0); map.append(svg('line',{x1:160,y1:122,x2:spot.x,y2:spot.y,'stroke-width':width,class:'activity-line','data-kind':spot.kind})); if (current?.kind === spot.kind) map.append(svg('line',{x1:160,y1:122,x2:spot.x,y2:spot.y,'stroke-width':Math.max(2,width),class:'activity-flow',style:`animation-delay:-${Date.now() % 8000}ms`})); }
@@ -289,7 +290,13 @@
       const agentParam = u.searchParams.get('agent');
       return rs && (rs.phase === 'pending' || rs.phase === 'failed') && agentParam && (rs.expectedLead === agentParam || rs.selectedReplacement === agentParam) ? rs : null;
     })();
-    if (term && (lead?.archived || !selected || selected.name !== termName)) { if (!lead?.archived && selected?.live) { term.retarget(options(selected)); termName = selected.name; $('agents-terminal-title').textContent = selected.display_title || selected.role; } else closeTerm(); }
+    const canOpenTerminal = selected?.live && selected.transport !== 'native' && !lead?.archived;
+    if (term && !canOpenTerminal) closeTerm();
+    else if (term && selected.name !== termName) {
+      term.retarget(options(selected));
+      termName = selected.name;
+      $('agents-terminal-title').textContent = selected.display_title || selected.role;
+    }
     root.className = `agents-layout${requested || selected || selectedInternal || selectedPackage ? ' has-lead' : ''}${selected || selectedInternal || ghostRestart ? ' has-agent' : ''}${selectedPackage ? ' package-item-selected' : ''}`;
     const sidebar = el('aside','agents-sidebar'); sidebar.id = 'agents-list'; sidebar.append(el('h1','','Agents'));
     function entry(l) { const b = button('', () => go(l.thread_id), `agents-entry${lead === l ? ' selected' : ''}`); const top = el('div','agents-entry-top'); const isPackage = Array.isArray(l.package_items); top.append(el('strong','',isPackage ? 'Coordinator' : l.lead_name || 'Lead'), el('span','agents-tag',isPackage ? 'Package' : l.project || '')); b.append(top, el('div','agents-entry-title',l.thread_title || ''), el('div','agents-muted',isPackage ? `Package · ${l.package_items.length} ${l.package_items.length === 1 ? 'member' : 'members'}` : [l.stage && (({idea:'Idea',planning:'Planning',review:'Review',ready:'Ready to build',building:'Building',verifying:'Verifying',verified:'Verified',done:'Done',merged:'Merged'})[String(l.stage).toLowerCase()] || l.stage), leadAgentCount(l.counts, l.session)].filter(Boolean).join(' · '))); if (l.session?.state === 'needs-you') b.append(el('div','agents-needs','Needs you')); return b; }
@@ -551,7 +558,7 @@
       const accountName = position && positionIndex < lead.succession.length - 1 ? position.account_name : selected.account_name;
       side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),role,el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(accountName ? [el('p','agents-muted',`Account: ${accountName}${position?.edge_from_previous ? ` · took over from ${position.edge_from_previous.from_account_name}` : ''}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected)));
       if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary));
-      if (selected.live && !lead.archived) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
+      if (canOpenTerminal) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
       const rs = restartStates.get(lead.thread_id);
       const pendingRestart = (rs && rs.phase === 'pending') || lead.restart?.state === 'pending';
       if (selected.name === lead.session.name && selected.live && !lead.archived && lead.restart_eligible === true) {

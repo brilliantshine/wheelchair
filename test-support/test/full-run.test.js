@@ -110,9 +110,13 @@ async function until(predicate, done, ms = 15000) {
 for (const failure of ['', 'machine', 'viewer-browser', 'secret-helper']) {
   test(`summary and exit: ${failure || 'success'}`, async t => {
     const f = fixture(t, failure);
+    if (!failure) f.env.WHEELCHAIR_PROGRESS = '1';
+    else delete f.env.WHEELCHAIR_PROGRESS;
     const { done } = run(f);
     const result = await done;
     assert.equal(result.code, failure ? 1 : 0, result.output);
+    const progress = [...result.output.matchAll(/::wheelchair-progress::suites (\d+) 9/g)].map(m => Number(m[1]));
+    assert.deepEqual(progress, failure ? [] : [0,1,2,3,4,5,6,7,8,9]);
     assert.ok(!events(f).includes('fd9-open'), 'lock fd 9 must not leak into workloads');
     const lines = fs.readFileSync(path.join(f.log, 'summary.txt'), 'utf8').trim().split('\n');
     assert.match(lines.shift(), /^commit [0-9a-f]{40}$/);

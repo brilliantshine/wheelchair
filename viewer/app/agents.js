@@ -68,10 +68,21 @@ function questionFor(session, cards, sessions) {
 }
 
 const REMOVED_ACCOUNT = 'a removed account';
+function accountLabel(accounts, id) {
+  const account = accounts.find(a => a.id === id);
+  if (!account?.name) return REMOVED_ACCOUNT;
+  if (!account.provider || !accounts.some(a => a.name === account.name && a.provider !== account.provider)) return account.name;
+  return account.name + ' (' + account.provider + ')';
+}
 function accountLabels(session, accounts) {
-  const name = (id) => accounts.find((a) => a.id === id)?.name || REMOVED_ACCOUNT;
+  const name = (id) => accountLabel(accounts, id);
   const last = Array.isArray(session.switches) ? session.switches.at(-1) : null;
   return { account_name: session.account ? name(session.account) : null, moved_from: last && last.from ? name(last.from) : null };
+}
+
+function showActivity(hub, thread, node) {
+  const current = require('./native-activity').current(hub, thread, node);
+  if (current && node.activity) node.activity.current = current;
 }
 
 function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
@@ -84,8 +95,9 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
       row.stage = stages[thread.id] ?? null;
       row.restart_eligible = Boolean(facts.restartLead?.eligible && !(facts.handoff_op && !hub?.runningHandoffOps?.has(thread.id)));
       const update = node => {
+        showActivity(hub, thread, node);
         const ids = facts.accounts[node.name] || {};
-        const label = id => accounts.find(a => a.id === id)?.name || REMOVED_ACCOUNT;
+        const label = id => accountLabel(accounts, id);
         node.account_name = ids.account ? label(ids.account) : null;
         node.moved_from = ids.moved_from ? label(ids.moved_from) : null;
         for (const child of node.children || []) if (facts.accounts[child.name]) update(child);
@@ -123,6 +135,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     const question_paths = cards.filter(c => c.kind === 'question' && c.passes_on && !c.answered && !c.retracted_at).map(c => questionChain(c, cards).map(h => h.session));
     for (const s of visible) {
       const node = nodes.get(s.name);
+      showActivity(hub, thread, node);
       node.question = questionFor(s, cards, sessions);
       delete node.switches; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
     }
@@ -229,10 +242,10 @@ async function agents(hub) {
 }
 
 // The thread page's helper strip: the managed, non-lead sessions that are busy or stuck. Read-only.
-function helpers(thread, now = Date.now()) {
+function helpers(thread, now = Date.now(), hub) {
   // Checked on the record itself: buildAgents keeps archived package coordinators.
   if (!thread || thread.archived) return { helpers: [] };
-  const row = buildAgents([thread], {}, [], {})[0];
+  const row = buildAgents([thread], {}, [], { hub })[0];
   if (!row) return { helpers: [] };
   const nodes = [], seen = new Set();
   const walk = (node) => {
@@ -249,10 +262,12 @@ function helpers(thread, now = Date.now()) {
   for (const node of nodes) {
     const onChildren = Boolean(node.waiting_on?.names);
     if (node.state === 'waiting' && !onChildren) continue;
-    const accountHeld = node.state === 'not-started' && node.status === 'waiting';
+    const held = node.state === 'not-started' && node.status === 'waiting';
+    const confirming = held && !node.waiting_provider && thread.sessions.find(s => s.name === node.name)?.unanswered_start;
+    const waitLabel = confirming ? 'Waiting for launch confirmation' : 'Waiting for an account';
     const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !waitingOnChildren(thread, node);
     let stuck = null;
-    if (!accountHeld) {
+    if (!held) {
       const open = cards.find((card) => card.session === node.name && (card.reason !== 'quiet_agent' || quietNow));
       if (open) stuck = { reason: open.title };
       else if (quietNow) {
@@ -263,12 +278,13 @@ function helpers(thread, now = Date.now()) {
     if (!(['working', 'not-started', 'waiting'].includes(node.state) || (node.state === 'idle' && stuck))) continue;
     out.push({
       name: node.name, title: node.display_title, role: node.role, state: node.state,
-      step: accountHeld ? 'Waiting for an account' : node.activity?.current?.label || null,
+      step: held ? waitLabel : node.activity?.current?.label || node.waiting_on?.label || null,
       since: node.turn_started_at || node.created_at || null, stuck,
     });
   }
   out.sort((a, b) => String(a.since || '').localeCompare(String(b.since || '')) || a.name.localeCompare(b.name));
-  return { helpers: out };
+  const lead = require('./native-activity').current(hub, thread, row.session, now);
+  return { helpers: out, ...(lead ? { lead_step: { name: row.session.name, label: lead.label } } : {}) };
 }
 
 module.exports = { activity, buildAgents, agents, displayTitle, helpers };

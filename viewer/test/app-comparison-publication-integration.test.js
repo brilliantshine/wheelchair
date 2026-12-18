@@ -668,3 +668,33 @@ test('a dropped ready for an initialized lead releases its queue after the real 
 test('an initialized lead recovers dropped ready and its first completion from the offline bridge spool', { timeout: 35000 }, async t => {
   await checkInitializedLeadAfterDroppedReady(t, true);
 });
+
+test('comparison checks resolve a unique approved render at the pinned revision only', async () => {
+  const { checkPairs } = require('../app/comparison-publication');
+  const project = await require('../../test-support/run-dir').makeTemp('approved-render-');
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: project }).toString().trim();
+  git('init', '-q');
+  const file = path.join(project, 'docs/plans/feature/artifacts/header.html');
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, '<h1>Header</h1>');
+  git('add', '.');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture');
+  await fs.unlink(file);
+  const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+  const sharer = { name: 'sub', role: 'sub-lead', live: true, local_run_id: 'run', comparison_build: build };
+  const result = { id: 'result', machine: 'hub', binding: { started_by: 'sub', run_id: 'run', approval_id: 'approval', revision: git('rev-parse', 'HEAD') } };
+  const approval = { group_id: 'group', version_id: 'version', question_id: 'question' };
+  const question = { kind: 'question', id: 'question', mockups: { ...approval, members: [{ id: 'header-id' }] } };
+  const card = { id: 'header-id', kind: 'artifact', plan: 'feature', artifact: 'header', format: 'mockup', width: 390, height: 844 };
+  const saved = { id: 'thread', project, slug: 'feature', machine: 'hub', sessions: [sharer], comparison_build: build, local_run_id: 'run',
+    cards: [question, card], gallery: { agreements: {} }, _comparison_results: [result] };
+  const hub = { client: { authenticatedMachine: async () => 'hub' }, thread: async () => saved };
+  const check = async () => (await checkPairs(hub, {}, { thread_id: 'thread', local_run_id: 'run', sharing_session: 'sub',
+    result_id: 'result', entries: [{ id: 'screen', hint: 'header', mockup: { unavailable: 'invalid mockup reference' } }] })).entries[0];
+  assert.equal((await check()).state, 'refused');
+  saved.gallery.agreements.question = approval;
+  assert.deepEqual(await check(), { id: 'screen', state: 'available', member_id: 'header-id' });
+  saved.cards.push({ ...card, id: 'duplicate' });
+  question.mockups.members.push({ id: 'duplicate' });
+  assert.equal((await check()).state, 'refused');
+});

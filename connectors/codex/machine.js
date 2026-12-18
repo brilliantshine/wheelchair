@@ -431,6 +431,8 @@ function correlateSubmission(records, boundary) {
   return { id: boundary.id, state: turnStates.get(matchedTurnId) || 'running', turn_id: matchedTurnId };
 }
 module.exports = {
+  native: require('./native'),
+  nativeIdentity: conversation => ({ codex_thread_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   internalAgentSource,
   recognizePane: text => text.includes('Codex'),
@@ -658,8 +660,8 @@ module.exports = {
     const match = (r?.stdout || '').trim().match(/^codex-cli (.*)$/);
     return match && c.strictSemver(match[1]) ? 'ready' : null;
   },
-  loginStatus(dir) {
-    return c.status('codex', ['login', 'status'], loginEnv(dir), (out, r) => {
+  loginStatus(dir, probe = c.status) {
+    return probe('codex', ['login', 'status'], loginEnv(dir), (out, r) => {
       const lines = `${out || ''}\n${r.stderr || ''}`.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       if (r.status === 0) {
         const signedIn = lines.some(line => ['Logged in using ChatGPT', 'Logged in using an API key', 'Logged in using access token', 'Logged in using personal access token', 'Logged in using Amazon Bedrock API key', 'Logged in using Amazon Bedrock AWS access keys'].includes(line) || /^(?:API key configured|Logged in using an API key) - \S+$/.test(line));

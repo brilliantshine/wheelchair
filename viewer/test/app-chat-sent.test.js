@@ -160,3 +160,91 @@ test('structured receipts cannot restore input hidden by recorded publication or
   }
   assert.deepEqual(await mergeDurableSentItems({}, { id: 't', sent: [{ ...base, private: true }], sessions: [] }, []), []);
 });
+
+test('native Codex receipts merge once per input, including identical steering on the same turn', async () => {
+  const session = { name: 'lead', session_instance: 'instance', transport: 'native', cli: 'codex' };
+  const entries = ['a', 'b'].map(submit_id => ({
+    submit_id, to: 'lead', text: 'again', raw_text: 'again', source: 'user',
+    receipt_binding: { session_instance: 'instance', native_turn_id: 'turn' },
+  }));
+  const rows = [1, 2].map(offset => ({
+    type: 'human', session: 'lead', text: 'again',
+    _transcript_record: { provider: 'gpt', turn_id: 'turn', offset },
+  }));
+  const merge = (items, overrides = {}) => mergeDurableSentItems({}, {
+    sessions: [{ ...session, ...overrides }],
+  }, items, undefined, entries);
+  assert.deepEqual((await merge(rows)).map(row => row.submit_id), ['a', 'b']);
+  assert.equal((await merge(rows.slice(0, 1))).length, 2);
+  assert.equal((await merge(rows, { session_instance: 'other' })).length, 4);
+  assert.equal((await merge(rows, { transport: 'tmux' })).length, 4);
+  for (const extra of [{ session: 'other' }, { text: 'different' }, { _transcript_record: { provider: 'gpt', turn_id: 'other' } }]) {
+    assert.equal((await merge([{ ...rows[0], ...extra }])).length, 3);
+  }
+});
+
+test('long native turn keeps repeated steering in receipt order', async () => {
+  const sessions = [{ name: 'lead', session_instance: 'instance', transport: 'native', cli: 'codex' }];
+  const entries = Array.from({ length: 10000 }, (_, index) => ({
+    submit_id: String(index), to: 'lead', text: 'repeat', raw_text: 'repeat',
+    receipt_binding: { session_instance: 'instance', native_turn_id: 'turn' },
+  }));
+  const rows = entries.map((_, offset) => ({
+    type: 'human', session: 'lead', text: 'repeat', _transcript_record: { provider: 'gpt', turn_id: 'turn', offset },
+  }));
+  const result = await mergeDurableSentItems({}, { sessions }, rows, undefined, entries);
+  assert.deepEqual(result.map(item => item.submit_id), entries.map(entry => entry.submit_id));
+});
+
+for (const [cli, provider] of [['pi', 'pi'], ['kimi', 'kimi'], ['agy', 'gemini']]) {
+  test(cli + ' displays each native user input once and preserves unbound transcript rows', async () => {
+    const session = { name: 'lead', session_instance: 'instance', transport: 'native', cli };
+    const entries = ['a', 'b'].map(submit_id => ({
+      submit_id, to: 'lead', text: 'again', raw_text: 'again', source: 'user',
+      receipt_binding: { session_instance: 'instance' },
+    }));
+    const rows = [1, 2].map(offset => ({
+      type: 'human', session: 'lead', text: 'again',
+      _transcript_record: { provider, offset, turn_id: String(offset) },
+    }));
+    const merge = (items, sent = entries) => mergeDurableSentItems({}, { sessions: [session] }, items, undefined, sent);
+    assert.deepEqual((await merge(rows)).map(row => row.submit_id), ['a', 'b']);
+    assert.equal((await merge(rows.slice(0, 1))).length, 2);
+    assert.equal((await merge(rows, entries.slice(0, 1))).length, 2);
+    for (const extra of [{ by: 'assistant' }, { session: 'elsewhere' }, { card: true }, { _transcript_record: { provider: 'gpt' } }]) {
+      assert.equal((await merge([{ ...rows[0], ...extra }])).length, 3);
+    }
+    for (const extra of [{ receipt_binding: null }, { receipt_binding: { session_instance: 'old' } }, { source: 'result' }]) {
+      assert.equal((await merge(rows, [{ ...entries[0], ...extra }])).length, 3);
+    }
+  });
+}
+
+test('a native transcript echo waits for the bound queue receipt without hiding another hello', async () => {
+  const session = { name: 'lead', session_instance: 'instance', transport: 'native', cli: 'agy', live: true };
+  const thread = { sessions: [session] };
+  const { appendTrailer } = require('../app/follow-through-publication');
+  const text = appendTrailer(thread, 'hello', { ref: 'second', show: 'chat', compact: true,
+    body: 'id: wcft-' + 'a'.repeat(32) + '\nproof: wcft-' + 'b'.repeat(32) + '\npolicy text' });
+  const entry = { id: 'q', source: 'user', submit_id: 'second', text: 'hello', _lead_input: {
+    text, state: 'possible_dispatch', session: 'lead', session_instance: 'instance', entry_id: 'q', id: 'second',
+  } };
+  session.queue = [entry];
+  const rows = require('../../connectors/agy/hub').parseChat(['hello', text].map(content =>
+    JSON.stringify({ type: 'USER_INPUT', content })).join('\n') + '\n', thread, 'lead').map(row => ({ ...row, session: 'lead' }));
+  assert.equal(rows.length, 2);
+  const merge = (sent = []) => mergeDurableSentItems({}, thread, rows, undefined, sent);
+  const pending = await merge();
+  assert.deepEqual(pending.map(row => row.text), ['hello']);
+  assert.equal(pending[0].queue_id, undefined);
+  assert.equal(session.queue[0], entry);
+  entry._lead_input.session_instance = 'old';
+  assert.equal((await merge()).length, 2);
+  entry._lead_input.session_instance = 'instance';
+  session.queue = [];
+  const confirmed = await merge([{ text, source: 'user', to: 'lead', submit_id: 'second', queue_id: 'q',
+    receipt_binding: { session_instance: 'instance' } }]);
+  assert.deepEqual(confirmed.map(row => row.text), ['hello', 'hello']);
+  assert.deepEqual(confirmed.map(row => row.queue_id), [undefined, 'q']);
+  assert.doesNotMatch(JSON.stringify(confirmed), /publicationHash|wcft-|_transcript_record/);
+});

@@ -21,6 +21,19 @@ function fixture(call) {
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test('native Antigravity does not acquire a terminal compaction hold at the token limit', async t => {
+  t.mock.method(settings, 'load', async () => ({ compaction_limits: { gemini: 100 }, style_version: 0 }));
+  const calls = [];
+  const f = fixture(async (_, route) => { calls.push(route); return {}; });
+  Object.assign(f.target, { cli: 'agy', transport: 'native' });
+  await sessions.event(f.hub, { thread_id: 'test', session: f.target.name, type: 'turn-ended', context_tokens: 100 });
+  await tick();
+  assert.equal(f.target.context_tokens, 100);
+  assert.equal(f.target.turn_ended, true);
+  assert.equal(f.target.compacting, undefined);
+  assert.deepEqual(calls, []);
+});
+
 test('runtime compaction holds the queue until compact-ended and returns before machine response', async () => {
   const original = settings.load; settings.load = async () => ({ compaction_limits: { gemini: 100 }, style_version: 0 });
   let finish, called; const calls = [];

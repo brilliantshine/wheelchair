@@ -154,3 +154,43 @@ test('over the server: browser token succeeds, no credentials is refused, the ma
     assert.equal(chatAnonymous.status, anonymous.status); await chatAnonymous.text();
   } finally { await close(context); }
 });
+
+test('native activity follows the exact session and turn, with only counters in both status views', () => {
+  const hub = {}, now = Date.now();
+  const s = child('builder', { transport: 'native', session_instance: 'instance', pane_generation: 2,
+    turn_started_at: new Date(now - 90000).toISOString() });
+  const thread = fixture([s]);
+  const activity = require('../app/native-activity');
+  const remote = { ...s, thread_id: thread.id, running: true, native_activity: { kind: 'shell',
+    started: now - 82000, updated: now - 3000, bytes: 42, command: 'private-value',
+    progress: { unit: 'tests', done: 4, total: 8 } } };
+  activity.remember(hub, thread, s, remote, now);
+  const step = helpers(thread, now, hub).helpers[0].step;
+  assert.match(step, /^4\/8 tests · 1m 2\ds · last output/);
+  assert.ok(!step.includes('private-value'));
+  const tree = require('../app/agents').buildAgents([thread], {}, [], { hub });
+  assert.equal(tree[0].children[0].activity.current.kind, 'shell');
+  const compact = require('../app/polling').projectThread(thread);
+  const projected = require('../app/agents').buildAgents([compact], {}, [], { hub });
+  assert.equal(projected[0].children[0].activity.current.kind, 'shell');
+  delete remote.native_activity.progress;
+  remote.native_activity.bytes = 0;
+  remote.native_activity.updated = remote.native_activity.started;
+  activity.remember(hub, thread, s, remote, now);
+  assert.match(helpers(thread, now, hub).helpers[0].step, /^Running command .*no output yet$/);
+  assert.equal(activity.current(hub, thread, s, now + 60000), null);
+  assert.equal(activity.current(hub, thread, { ...s, turn_started_at: new Date(now).toISOString() }), null);
+  activity.remember(hub, thread, s, { ...remote, native_activity: undefined }, now);
+  assert.match(helpers(thread, now, hub).helpers[0].step, /^Turn open · /);
+  activity.remember(hub, thread, s, { ...remote, session_instance: 'old' }, now);
+  assert.equal(activity.current(hub, thread, s), null);
+});
+
+test('an unanswered launch is distinct from a provider wait and keeps the request private', () => {
+  const session = child('held', { status: 'waiting', unanswered_start: { body: { token: 'private' } }, turn_started_at: undefined });
+  const row = one(fixture([session]), 'held');
+  assert.equal(row.step, 'Waiting for launch confirmation');
+  assert.ok(!JSON.stringify(row).includes('private'));
+  session.waiting_provider = 'gemini';
+  assert.equal(one(fixture([session]), 'held').step, 'Waiting for an account');
+});

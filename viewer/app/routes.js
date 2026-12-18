@@ -62,6 +62,20 @@ function send(response, status, body) {
   response.end(serializeChatJson(body));
 }
 
+const gzipPoll = require('node:util').promisify(require('node:zlib').gzip);
+async function sendPoll(request, response, body) {
+  const json = serializeChatJson(body);
+  const compress = json.length >= 4096 && chatEncoding.encoding(request.headers?.['accept-encoding']) === 'gzip';
+  const bytes = compress ? await gzipPoll(json, { level: 1 }) : json;
+  response.writeHead(200, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    vary: chatEncoding.vary(response.getHeader?.('Vary')),
+    ...(compress ? { 'content-encoding': 'gzip' } : {}),
+  });
+  response.end(bytes);
+}
+
 function sendConditionalChat(response, chatResponse) {
   const headers = {
     etag: chatResponse.etag,
@@ -298,7 +312,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     if (bits[1] === 'seen' && request.method === 'POST') return send(response, 200, await usage.seen(hub));
   }
   if (bits[0] === 'accounts') return handleAccounts(hub, request, response, bits, body);
-  if (bits[0] === 'agents' && bits.length === 1 && request.method === 'GET') return send(response, 200, await require('./agents.js').agents(hub));
+  if (bits[0] === 'agents' && bits.length === 1 && request.method === 'GET') return sendPoll(request, response, await require('./agents.js').agents(hub));
   if (bits[0] === 'sessions') return handleSessions(hub, request, response, bits, body);
   throw appError(404, 'route not found');
 }
@@ -639,6 +653,10 @@ async function handleSettings(hub, request, response, url, bits, body) {
     if (request.method === 'POST') { const result = await diagramSensitivity.write(hub, body); return send(response, result.status, result.body); }
   }
   if (bits[1] === 'revision' && bits.length === 2 && request.method === 'GET') return send(response, 200, hub.settingsRevisions());
+  if (bits[1] === 'account-names' && bits.length === 2 && request.method === 'GET') {
+    const { accounts } = settings.normalize(await hub.state.settings(null));
+    return send(response, 200, { accounts: accounts.map(a => ({ id: a.id, display_name: settings.accountDisplayName(accounts, a) })) });
+  }
   if (bits[1] === 'projects' && bits.length === 2 && request.method === 'GET') {
     const settings_revision = hub.settingsRevisions().settings;
     const value = settings.normalize(await hub.state.settings(null));
@@ -1135,7 +1153,9 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
       response.once('close', disconnect);
       if (response.destroyed) controller.abort();
       try {
-        const result = await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request), { deadline, signal: controller.signal });
+        const result = await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request), {
+          deadline, signal: controller.signal, nativeInstance: request.headers['x-wheelchair-native-caller'],
+        });
         if (!response.destroyed) return send(response, 200, result);
         return;
       } finally {
@@ -1252,6 +1272,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (bits.length === 1 && request.method === 'GET') {
     const threads = await listThreads(hub, url.searchParams.get('view') === 'list');
     const revoke_notices = (await require('./handoff-ops.js').revokes(hub)).filter((entry) => entry.last_result === 'failed').map((entry) => ({ thread_id: entry.thread_id, sha: entry.sha, text: `Couldn't take back a cancelled pick-up on ${entry.repository || entry.project} ${entry.branch}: ${entry.error}` }));
+    if (url.searchParams.get('view') === 'list') return sendPoll(request, response, { threads, revoke_notices });
     return send(response, 200, { threads, revoke_notices });
   }
   if (bits.length === 1 && request.method === 'POST') {
@@ -1395,7 +1416,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (request.method === 'GET' && bits[2] === 'helpers' && bits.length === 3) {
-    return send(response, 200, require('./agents.js').helpers(await hub.threadSnapshot(id)));
+    return send(response, 200, require('./agents.js').helpers(await hub.threadSnapshot(id), Date.now(), hub));
   }
   if (request.method === 'GET' && bits[2] === 'chat') {
     const params = url.searchParams;
@@ -1477,6 +1498,38 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'GET' && ['artifact', 'graph'].includes(bits[2])) {
     return send(response, 200, await require('./threads.js').archivedGraph(hub, id, url.searchParams.get('file'), url.searchParams.has('dir') ? url.searchParams.get('dir') : undefined));
   }
+  if (bits.length === 3 && bits[2] === 'resume-native-queue' && request.method === 'POST') {
+    const name = await hub.withThread(id, async () => {
+      const thread = await hub.thread(id);
+      require('./handoff.js').refuseFrozen(hub, thread);
+      const lead = require('./lead-recipient.js').currentLiveLead(thread);
+      if (!lead?.live || lead.transport !== 'native' || !body.key || body.key !== lead.native_limit?.key
+          || thread.archived || thread._archive_input_hold || lead.restart_hold || lead.recovery || lead.switching) {
+        throw appError(409, 'This queue hold is no longer available');
+      }
+      delete lead.native_limit;
+      await hub.save(thread);
+      return lead.name;
+    });
+    hub.trackDelivery(() => require('./sessions.js').wakeOrdinary(hub, id, name));
+    return send(response, 202, { resumed: true });
+  }
+  if (bits.length === 3 && bits[2] === 'native-review' && ['GET', 'POST'].includes(request.method)) {
+    const decide = request.method === 'POST';
+    const result = await require('./native-control').review(hub, id, decide ? body || {} : null);
+    return send(response, decide ? 202 : 200, result);
+  }
+  if (request.method === 'POST' && bits[2] === 'stop-turn' && bits.length === 3) {
+    const control = require('./native-control');
+    const stop = await hub.withThread(id, async () => {
+      const thread = await hub.thread(id);
+      const stop = control.reserve(hub, thread, body.turn_key);
+      await hub.save(thread);
+      return stop;
+    });
+    control.schedule(hub, id, stop.id);
+    return send(response, 202, { stopping: true });
+  }
   if (request.method === 'POST' && bits[2] === 'messages') {
     if (body.text !== undefined && body.text !== null && typeof body.text !== 'string') {
       throw appError(400, 'message text must be a string');
@@ -1485,9 +1538,37 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (require('../pages/credential-guard.js').containsCredential(messageText)) {
       throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
     }
+    const headerId = request.headers?.['idempotency-key'];
+    if (headerId !== undefined && body.client_id !== undefined && body.client_id !== headerId) {
+      throw appError(400, 'conflicting client message IDs');
+    }
+    const clientId = headerId ?? body.client_id;
+    if (clientId !== undefined && (typeof clientId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(clientId))) {
+      throw appError(400, 'invalid client message ID');
+    }
+    const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    // The thread owns the ledger and this route has a single human sender.
+    const key = clientId && hash(['user', clientId]);
+    if (body.intent !== undefined && !['ordinary', 'next', 'replace'].includes(body.intent)) throw appError(400, 'invalid message intent');
+    if (body.intent === 'replace' && (!key || !body.turn_key)) throw appError(400, 'Stop and send needs a message ID and turn');
+    const fingerprint = key && hash([messageText, body.attachment_refs ?? [], body.intent ?? 'ordinary',
+      ...(body.intent === 'replace' ? [body.turn_key] : [])]);
+    let interrupt = null;
     let wakeLead = null;
+    let startLead = false;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
+      const previous = key && thread._user_receipts?.[key];
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) throw appError(409, 'message ID already used for different input');
+        return { queued: true, id: previous.id, at: previous.at };
+      }
+      const remember = item => {
+        if (body.intent === 'replace') item.delivery_intent = 'replace';
+        else if (body.intent === 'next') item.delivery_intent = 'next';
+        else if (key) item.delivery_intent = 'direct';
+        if (key) (thread._user_receipts ||= {})[key] = { fingerprint, id: item.id, at: item.at };
+      };
       require('./handoff.js').refuseFrozen(hub, thread);
       if (thread.archived) throw appError(409, 'thread is archived');
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
@@ -1496,12 +1577,19 @@ async function handleThreads(hub, request, response, url, bits, body) {
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
       const followRecovery = require('./project-follow-recovery.js');
       const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
-      if (recoveryHold) return projectLead.message(hub, thread, messageText, attachments);
+      if (body.intent === 'replace') {
+        if (recoveryHold || !messageText.trim()) throw appError(409, 'Cannot replace this turn');
+        interrupt = require('./native-control').reserve(hub, thread, body.turn_key);
+      }
+      if (recoveryHold) return projectLead.message(hub, thread, messageText, attachments, { remember });
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
-      if (!lead) return require('./project-lead.js').message(hub, thread, messageText, attachments);
+      if (!lead) {
+        startLead = Boolean(key);
+        return projectLead.message(hub, thread, messageText, attachments, { remember, defer: startLead });
+      }
       const queue = async () => {
         if (thread.project_lead && lead.silent_wake) {
           delete lead.silent_wake;
@@ -1509,7 +1597,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         }
         let message;
         // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
-        await hub.enqueue(thread, lead.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { if (attachments) item.attachments = attachments; message = item; } });
+        await hub.enqueue(thread, lead.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { remember(item); if (attachments) item.attachments = attachments; message = item; } });
         wakeLead = lead.name;
         return { queued: true, id: message.id, at: message.at };
       };
@@ -1519,7 +1607,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
         return queue();
       });
     });
-    if (wakeLead) await require('./sessions.js').wakeOrdinary(hub, id, wakeLead).catch(() => {});
+    if (interrupt) require('./native-control').schedule(hub, id, interrupt.id);
+    if (startLead) hub.trackDelivery(() => hub.withThread(id, async () => projectLead.startQueued(hub, await hub.thread(id))));
+    if (wakeLead) {
+      const wake = () => require('./sessions.js').wakeOrdinary(hub, id, wakeLead);
+      if (key) hub.trackDelivery(wake);
+      else await wake().catch(() => {}); // old clients wait for their first pass
+    }
     return send(response, 202, result);
   }
   if (request.method === 'POST' && bits[2] === 'retry-delivery' && bits.length === 3) {
@@ -1536,7 +1630,8 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return send(response, 200, await hub.takeBack(id, body));
   }
   if (request.method === 'POST' && bits[2] === 'send-now') {
-    return send(response, 202, { sent: await hub.sendNow(id, body.at) });
+    const outcome = await hub.sendNow(id, body.at, { background: body.background === true });
+    return send(response, 202, outcome?.queued ? outcome : { sent: outcome });
   }
   if (request.method === 'POST' && bits[2] === 'cards' && bits[3] && bits[4] === 'press') {
     return send(response, 202, await hub.press(id, bits[3], body));
@@ -1720,7 +1815,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
 async function handleSessions(hub, request, response, bits, body) {
   if (bits.length === 1 && request.method === 'GET') {
     const groups = await hub.sessions();
-    return send(response, 200, groups.map((group) => ({ ...group, sessions: group.sessions.map(publicSession) })));
+    return sendPoll(request, response, groups.map((group) => ({ ...group, sessions: group.sessions.map(publicSession) })));
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const encoded = encodeURIComponent(bits[1]);

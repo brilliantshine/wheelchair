@@ -468,6 +468,9 @@ function confirmLaunch(thread, session, started) {
   const ready = session.ready || started.status === 'ready';
   const status = session.ready ? session.status : started.status;
   Object.assign(session, started, identity, { ready, status, live: true, launch_confirmed: true });
+  // A drafter can request a one-time tool decision during its role turn.
+  // Review and completion both require the admitted turn's exact identity.
+  require('./lead-input.js').adoptNativeLaunch(session, started);
   session.planning.launch = 'launched';
   delete session.unanswered_start; delete session.pending_start; delete session.error; delete session.ended_at; delete session.project_tools;
   sessions.clearWait(session);

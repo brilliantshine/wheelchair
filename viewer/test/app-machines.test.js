@@ -164,3 +164,42 @@ test('wc.js sends provider constraints and prints waiting and notice output', as
     assert.deepEqual(JSON.parse(stdout.trim().split('\n').at(-1)), { session: { status: 'waiting' }, note: 'Using another provider.' });
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('native-only machine and session pins cannot reach an older terminal launcher', async t => {
+  const { MachineClient } = require('../app/machine-client');
+  const calls = [];
+  let reply;
+  const server = http.createServer(async (req, res) => {
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    calls.push([req.url, req.method, data ? JSON.parse(data) : null]);
+    if (req.url === '/v1/native/sessions' && !reply) res.writeHead(404);
+    res.end(JSON.stringify(reply || {}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const state = new State(await installerShapedState(server.address().port));
+  const client = new MachineClient(state);
+  const body = { name: 'wc-example-lead', role: 'lead', cli: 'codex', thread_id: 'example' };
+  const start = input => client.call('hub', '/v1/sessions', 'POST', input);
+  const pinned = { ...body, required_native_protocol: 1 };
+  await assert.rejects(start(pinned), { status: 409 });
+  const machines = await state.machines();
+  machines.hearth.required_native_protocol = 1;
+  await fs.writeFile(state.machinesPath, JSON.stringify(machines));
+  await state.markMachineSeen('hub', new Date().toISOString());
+  await assert.rejects(start(body), { status: 409 });
+  await assert.rejects(start({ ...body, required_native_protocol: 2 }), { status: 409 });
+  assert.equal(calls.length, 2);
+  for (const call of calls) assert.deepEqual(call, ['/v1/native/sessions', 'POST', pinned]);
+  assert.equal(body.required_native_protocol, undefined);
+  const valid = { ...body, transport: 'native', native_runtime: { version: 1 } };
+  for (const change of [{ transport: 'tmux' }, { name: 'wrong' }, { native_runtime: { version: 2 } }]) {
+    reply = { ...valid, ...change };
+    await assert.rejects(start(body), error => !error.status && error.message === 'unconfirmed native launch');
+  }
+  reply = valid;
+  assert.deepEqual(await start(body), valid);
+  await client.call('hub', '/v1/sessions', 'GET');
+  assert.deepEqual(calls.at(-1), ['/v1/sessions', 'GET', null]);
+});

@@ -13,6 +13,7 @@ const { registerCapture } = require('./upload-scope');
 // Keep in step with the screen tool list in install.sh.
 const TOOLS = ['Xvfb', 'xauth', 'mcookie', 'ffmpeg', 'xdotool', 'xwininfo', 'systemd-run', 'systemctl'];
 const KEEP_SHOTS = 50;
+const LIVE_UNIT_STATES = '--state=active,activating,reloading,deactivating';
 const LOCKED = 'keys may still be held; run wc.js screen stop';
 const error = (status, message) => Object.assign(new Error(message), { status });
 const hash = value => crypto.createHash('sha256').update(value).digest('hex').slice(0, 12);
@@ -79,6 +80,22 @@ class ScreenManager {
     this.immediate(`${this.prefix}-${thread}.slice`);
     for (const screen of [...this.screens.values()]) if (screen.thread === thread) { try { this.reset(screen); } catch (e) { this.service.log(e); } }
   }
+  // Confirmed archive has fenced new launches. Recheck for orphaned units
+  // asynchronously so a slow systemd call cannot block unrelated sessions.
+  async stopArchivedThread(thread) {
+    const slice = `${this.prefix}-${thread}.slice`;
+    const tracked = [...this.screens.values()].filter(screen => screen.thread === thread);
+    for (const screen of tracked) this.reset(screen);
+    if (!tracked.length) {
+      const listing = await this.ctl(['list-units', LIVE_UNIT_STATES, '--no-legend', slice]);
+      if (listing.ok && !listing.stdout.includes(slice)) return;
+    }
+    // Preserve best-effort cleanup when the listing itself is unavailable.
+    for (const args of [['kill', '--signal=SIGKILL', slice], ['stop', '--no-block', slice]]) {
+      const result = await this.ctl(args);
+      if (!result.ok) this.service.log(`screen teardown failed: ${slice}`);
+    }
+  }
   async removeThreadDir(thread) { try { await fsp.rm(path.join(this.root, thread), { recursive: true, force: true }); } catch (e) { this.service.log(e); } }
   async ctl(args, timeout = 1000) { return run('systemctl', ['--user', ...args], { timeout }); }
   async startup() {
@@ -109,7 +126,7 @@ class ScreenManager {
   async sweep() {
     const live = this.service.liveTmux();
     if (live !== null) for (const screen of [...this.screens.values()]) if (!live.has(screen.name)) await this.teardown(screen);
-    const result = await this.ctl(['list-units', '--all', `${this.prefix}-*`]); if (!result.ok) return;
+    const result = await this.ctl(['list-units', LIVE_UNIT_STATES, `${this.prefix}-*`]); if (!result.ok) return;
     const held = new Set([...this.screens.values()].map(s => this.slice(s)));
     const names = new Set((result.stdout.match(/wcscreen-[A-Za-z0-9_.-]+\.slice/g) || []).filter(n => n.startsWith(`${this.prefix}-`) && /g\d+\.slice$/.test(n)));
     for (const name of names) if (!held.has(name)) await this.gracefulSlice(name);

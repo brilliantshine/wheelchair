@@ -26,7 +26,7 @@ function readGate(file) {
   return state;
 }
 
-// The process inside tmux and the retirement request race for one immutable
+// The CLI launcher and the retirement request race for one immutable
 // record. Only the process that admits the launch may enter the verifier.
 function claimGate(file, state) {
   if (state !== 'admitted' && state !== 'retired') throw new Error('invalid verifier launch state');

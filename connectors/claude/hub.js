@@ -39,9 +39,18 @@ function createChatState() {
 function appendChat(state, raw, offset, thread, sessionName) {
   resetAt(state.at);
   const dirty = new Set();
+  // Claude Code's stream-json inputs omit the TUI's origin marker.
+  // Restrict this shape to the native launch's own conversation. Tool
+  // results and notices from the harness must never start a human turn.
+  const native = sessionName && thread?.sessions?.find(s =>
+    s.name === sessionName && s.cli === 'claude' && s.transport === 'native');
+  const streamInput = row => native?.cli_session_id && row.sessionId === native.cli_session_id
+    && row.entrypoint === 'sdk-cli' && row.turnOrigin === 'sdk' && row.rowSource === 'local'
+    && row.promptSource === 'sdk' && row.message?.role === 'user' && typeof row.message.content === 'string'
+    && !row.origin && !row.isSidechain && !row.isMeta && !row.isSynthetic && !!row.uuid;
   for (const rec of transcriptRowRecords(raw, offset)) {
     const row = rec.row;
-    if (row.type === 'user' && row.origin?.kind === 'human') {
+    if (row.type === 'user' && (row.origin?.kind === 'human' || streamInput(row))) {
       state.turns.push({ human: unwrap(textOf(row.message?.content)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++) });
     } else if (isClaudeMidTurnHuman(row)) {
       state.turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++), after: state.turns.at(-1) });

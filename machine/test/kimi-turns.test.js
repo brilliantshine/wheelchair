@@ -575,3 +575,18 @@ test('idle initialize binds the first Kimi role prompt and its session marker', 
   assert.equal(boundary.boundary_offset, 0);
   assert.equal(boundary.was_unbound, true);
 });
+
+test('native Kimi binds only its ACP session and never runs the legacy turn poller', async () => {
+  const { machine, session, log, metadata, prompt } = setup();
+  Object.assign(session, { transport: 'native', kimi_session_id: 'exact' });
+  log('other', [metadata, prompt(session.name)]);
+  assert.equal(await machine.bindTranscript(session), null);
+  const row = prompt(session.name);
+  row.input[0].text = '[wc:role] Read private handoff';
+  const file = log('exact', [metadata, row]);
+  assert.equal(await machine.bindTranscript(session), file);
+  machine.bindTranscript = () => assert.fail('legacy poller visited native session');
+  await kimi.turnPoller.call(machine, 'kimi');
+  await kimi.turnPoller.call(machine, 'kimi', { sessionName: session.name });
+  assert.deepEqual(machine.events, []);
+});

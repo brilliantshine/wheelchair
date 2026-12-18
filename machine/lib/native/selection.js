@@ -1,0 +1,350 @@
+'use strict';
+
+const { roles: reporters } = require('./report');
+const path = require('node:path');
+const children = ['sub-lead', 'worker', 'mapper', 'designer', ...reporters];
+
+// Each launch belongs to one exact project. A list of separate projects
+// never grants permission to combine them into a multi-repository workspace.
+function enrolled(options, project) {
+  const scope = options?.nativePilotProject;
+  return typeof project === 'string' && !!project && (Array.isArray(scope) ? scope.includes(project) : scope === project);
+}
+
+function sessionProject(service, parent) {
+  if (parent.native_project) return parent.native_project;
+  // Earlier leads persisted their scope on the owner. Never guess which
+  // project an older unbound helper belongs to from a list.
+  const owner = service.nativeOwners?.owners.get(parent.name);
+  if (owner?.restartProject && service.nativeOwners.matches(owner, parent)) return owner.restartProject;
+  const scope = service.options?.nativePilotProject;
+  return typeof scope === 'string' ? scope : null;
+}
+
+function changedProject(service, input) {
+  const parent = service.sessions?.[input.started_by];
+  if (parent?.transport === 'native' && parent.thread_id === input.thread_id
+      && sessionProject(service, parent) !== input.project_dir) return true;
+  return input.restart_attempt && Object.values(service.sessions || {}).some(s =>
+    s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native'
+    && sessionProject(service, s) !== input.project_dir);
+}
+
+// A multi-repository restart reuses the exact lead workspace. Bind the
+// ordered group and branch at launch, independently of later hub settings.
+function workspace(input) {
+  const group = input.multi_repo;
+  if (!group || !Array.isArray(group.repos) || group.repos.some(r => !r?.alias || !r.path) || !input.worktree || !input.branch) return null;
+  return require('./journal').digest([group.id, group.primary, group.repos.map(r => [r.alias, r.path]),
+    input.worktree, input.branch]);
+}
+
+function checkRestart(service, input) {
+  const owners = service.nativeOwners;
+  const leads = [...owners.owners.values()].filter(owner => owner.thread === input.thread_id
+    && owner.role === 'lead' && owner.restartWorkspace);
+  if (!leads.length && !input.multi_repo) return;
+  const key = workspace(input);
+  if (!key || !leads.some(owner => owner.restartWorkspace === key && owner.restartProject === input.project_dir
+      && owners.matches(owner, service.sessions[owner.launch.name]))) {
+    throw Object.assign(Error('native restart workspace changed'), { status: 409 });
+  }
+}
+
+// Only the machine operator can enable execution for a stream or ACP worker or verifier.
+// The complete member list is checked below before a grouped launch.
+function canCheck(options, input) {
+  const verifier = input.role === 'verifier' && !!input.comparison_report?.revision;
+  const worker = input.role === 'worker' && options.nativePilotWorkerWrites === true
+    && !!input.comparison_report?.task && !!input.comparison_report?.acceptance_id;
+  return (verifier || worker) && !input.comparison_capture_grant
+    && (!input.multi_repo || (options.nativePilotPlanning === true && Array.isArray(options.nativePilotMembers)
+      && require('node:util').isDeepStrictEqual(options.nativePilotMembers, input.multi_repo.repos)))
+    && input.comparison_build?.mode === 'comparison'
+    && require('./check').enabled(options.nativePilotSandbox);
+}
+
+function canCoordinate(options, input) {
+  // Replacement grants are validated against stopped sessions in startNamed.
+  // select also requires the resulting sources and exact grant before admission.
+  return input.role === 'sub-lead'
+    && input.comparison_build?.mode === 'comparison' && !!options.nativePilotDocuments
+    && options.nativePilotWorkerWrites === true && options.nativePilotBuildMerges === true;
+}
+
+async function matchesCheckout(project, cwd, expectedBranch) {
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  const { realpath } = require('node:fs/promises');
+  const git = async (cwd, ...args) => (await exec('git', args, { cwd, timeout: 3000 })).stdout.trim();
+  const common = async dir => realpath(await git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
+  const [root, branch, repo, source] = await Promise.all([git(cwd, 'rev-parse', '--show-toplevel'),
+    git(cwd, 'branch', '--show-current'), common(cwd), common(project)]);
+  return branch === expectedBranch && repo === source && root === await realpath(cwd);
+}
+
+// A dead lead restarts through the ordinary session API. There is no live
+// runner to fence and no succession attempt. Require the saved checkout.
+async function stoppedLeadRestart(service, input, session) {
+  if (input.role !== 'lead' || !input.worktree || input.restart_attempt || input.started_by
+      || input.multi_repo || input.assistant || input.project_lead || input.project_lead_helper
+      || !enrolled(service.options, input.project_dir) || session.branch !== 'wc/' + input.thread_id
+      || session.worktree !== input.worktree || session.branch !== input.branch) return false;
+  const matches = () => {
+    const leads = Object.values(service.sessions).filter(s => s.role === 'lead' && s.thread_id === input.thread_id);
+    return leads.length > 0 && leads.every(s => s.status === 'stopped' && !s.multi_repo && !s.assistant && !s.project_lead
+      && (s.transport !== 'native' || sessionProject(service, s) === input.project_dir))
+      && leads.some(s => s.worktree === session.worktree && s.branch === session.branch);
+  };
+  return matches() && await matchesCheckout(input.project_dir, session.worktree, session.branch).catch(() => false) && matches();
+}
+
+// Only local machine configuration can expand the scratch cohort. A thread
+// cannot request a wider tool profile or override a read-only test.
+function select(service, input, adapter, session, { guarded, recovery, planning, restartAttempt, stoppedRestart }) {
+  const options = service.options || {};
+  const { role, cli } = input;
+  if (!adapter.native || (recovery && (!guarded || role !== 'verifier'))) return null;
+  const project = enrolled(options, input.project_dir);
+  const parent = service.sessions[input.started_by];
+  const child = options.nativePilotChildren === true && children.includes(role) && parent?.transport === 'native'
+    && parent.thread_id === input.thread_id;
+  if (changedProject(service, input)) return null;
+  const direct = adapter.native.pilotLead;
+  const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(cli);
+  const isolated = guarded && selected && canCheck(options, input);
+  const coordinator = guarded && selected && canCoordinate(options, input);
+  const readerMode = require('./snapshot').modes.get(role);
+  const reader = !direct && selected && project && child && !guarded && !planning && !options.nativeReadOnlyTools
+    && options.nativePilotPlanning === true && readerMode
+    && (!readerMode.endsWith('-docs-reader') || options.nativePilotDocuments)
+    && parent.role === 'lead' && !parent.project_lead && !parent.assistant && !input.project_lead_helper
+    && !input.assistant && !input.project_lead && session.worktree && session.worktree === parent.worktree
+    && session.branch && session.branch === parent.branch && session.started_by_instance
+    && session.started_by_instance === parent.session_instance;
+  if (input.multi_repo) {
+    // Opt in to the entire group. A matching primary alone grants no access
+    // to a second checkout, and a drafter must inherit the same group.
+    const { primary, repos } = input.multi_repo;
+    const helper = child && ['mapper', 'designer', ...reporters].includes(role) && parent.role === 'lead'
+      && session.worktree === parent.worktree && session.branch === parent.branch
+      && session.started_by_instance && session.started_by_instance === parent.session_instance;
+    const streamLead = role === 'lead' && selected && !guarded && !planning && !options.nativeReadOnlyTools
+      && !input.started_by && session.worktree && session.branch && session.multi_repo
+      && require('node:util').isDeepStrictEqual(session.multi_repo, input.multi_repo)
+      && typeof session.worktree === 'string' && Array.isArray(repos) && Object.keys(session.repos || {}).length === repos.length
+      && require('./documents').workspace(options, session, session);
+    if ((!direct && !streamLead && !coordinator && !isolated && !reader && !(planning && selected)) || !project || !options.nativePilotPlanning || !options.nativePilotMembers
+        || (restartAttempt && (!workspace(input) || input.required_native_protocol !== 1)) || input.assistant || input.project_lead || input.project_lead_helper
+        || !Array.isArray(repos) || !repos.some(r => r.alias === primary && r.path === input.project_dir)
+        || !require('node:util').isDeepStrictEqual(repos, options.nativePilotMembers)
+        || (planning || guarded || helper ? !require('node:util').isDeepStrictEqual(parent?.multi_repo, input.multi_repo) : role !== 'lead')) return null;
+    if ((guarded || helper) && (!session.repos || !parent.repos || Object.keys(session.repos).length !== repos.length
+        || repos.some(({ alias, path: source }) => session.repos[alias]?.path !== source || parent.repos[alias]?.path !== source
+          || session.repos[alias].worktree !== path.join(session.worktree, alias)
+          || parent.repos[alias].worktree !== path.join(parent.worktree, alias)))) return null;
+  } else if (parent?.multi_repo) return null;
+  if (reader) return readerMode;
+  if (guarded) {
+    if ((!direct && !coordinator && !isolated) || !project || !child || options.nativePilotBuilds !== true || options.nativeReadOnlyTools
+        || planning || !input.comparison_build
+        || !session.started_by_instance || session.started_by_instance !== parent.session_instance) return null;
+    if (input.comparison_capture_grant && (role !== 'sub-lead' || !session.comparison_capture_sources?.length
+        || !require('node:util').isDeepStrictEqual(input.comparison_capture_grant, session.comparison_capture_grant))) return null;
+    if (role === 'verifier' && session.created_worktree && session.worktree !== parent.worktree
+        && parent.role === 'sub-lead' && parent.comparison_launch === 'started'
+        && input.comparison_build.mode === 'comparison' && input.comparison_report?.revision
+        && require('node:util').isDeepStrictEqual(input.comparison_build, parent.comparison_build))
+      return 'verifier';
+    if (role === 'worker' && options.nativePilotWorkerWrites === true && session.created_worktree
+        && session.codex_mode === 'sandboxed' && session.worktree !== parent.worktree
+        && parent.role === 'sub-lead' && parent.comparison_launch === 'started'
+        && input.comparison_build.mode === 'comparison' && input.comparison_report?.task
+        && input.comparison_report.acceptance_id
+        && require('node:util').isDeepStrictEqual(input.comparison_build, parent.comparison_build)) return 'build-worker';
+    return role === 'sub-lead' && parent.role === 'lead' && !parent.assistant && !parent.project_lead
+      && session.worktree === parent.worktree && !input.comparison_report ? role : null;
+  }
+  if (planning) {
+    return (direct || selected) && project && child && role === 'sub-lead' && parent.role === 'lead'
+      && !input.assistant && !input.project_lead && !input.project_lead_helper
+      && !parent.assistant && !parent.project_lead && session.created_worktree && input.purpose === 'planning' && !options.nativeReadOnlyTools
+      && options.nativePilotPlanning === true ? 'planning' : null;
+  }
+  if (input.assistant || input.project_lead || input.project_lead_helper) {
+    if (options.nativePilotSpecial !== true || options.nativeReadOnlyTools || !(direct || selected) || restartAttempt
+        || (!input.assistant && !project)) return null;
+    if (input.project_lead_helper) return child && role === 'researcher' ? role : null;
+    if (role !== 'lead') return null;
+    return input.assistant ? 'assistant' : 'project-lead';
+  }
+  if (!project || !(child || (role === 'lead' && (!input.worktree || restartAttempt || stoppedRestart)))) return null;
+  if (restartAttempt && (options.nativeReadOnlyTools || (!direct && options.nativeMessagingProvider === cli))) return null;
+  if (options.nativeReadOnlyTools) {
+    if (!direct && (options.nativeHistoryProvider !== cli || !(role === 'lead' || reporters.includes(role)))) return null;
+    return reporters.includes(role) ? role : 'read';
+  }
+  if (!direct) {
+    if (options.nativeMessagingProvider === cli && role === 'lead') return 'messaging';
+    if (!selected) return null;
+  }
+  if (direct && options.nativePilotWorkerWrites === true && role === 'worker'
+      && session.created_worktree && session.codex_mode === 'sandboxed') return 'worker-write';
+  return role;
+}
+
+// Refusal narrows launch eligibility. It cannot enroll a project or grant
+// a role. Keep native descendants covered even if a request loses its path.
+function required(service, input) {
+  const options = service.options || {};
+  const parent = service.sessions?.[input.started_by];
+  // Keep a native-only family pinned even after the operator has stopped
+  // enrolling new projects. A pin cannot grant any launch permissions.
+  if (parent?.transport === 'native' && parent.thread_id === input.thread_id
+      && parent.native_runtime?.required === true) return true;
+  if (input.restart_attempt && input.role === 'lead' && Object.values(service.sessions).some(s =>
+    s?.role === 'lead' && s.thread_id === input.thread_id && s.transport === 'native'
+    && s.native_runtime?.required === true)) return true;
+  if (options.nativeRequired !== true || !options.nativePilotProject) return false;
+  return enrolled(options, input.project_dir)
+    || (input.assistant === true && options.nativePilotSpecial === true)
+    || (parent?.transport === 'native' && parent.thread_id === input.thread_id);
+}
+
+// Reject known capability mismatches before provisioning an account, a
+// branch or a detached checkout. This is only an early refusal. Selection
+// still validates the actual checkout and parent immediately before launch.
+function preflight(service, input, adapter) {
+  if (changedProject(service, input)) throw Object.assign(Error('native project changed'), { status: 409 });
+  const protocol = input.required_native_protocol;
+  if (protocol === undefined && !required(service, input)) return;
+  const options = service.options || {};
+  const build = input.comparison_build;
+  const direct = adapter.native?.pilotLead;
+  const selected = Array.isArray(options.nativePilotProviders) && options.nativePilotProviders.includes(input.cli);
+  const special = input.assistant || input.project_lead || input.project_lead_helper;
+  if ((protocol !== undefined && protocol !== 1) || !adapter.native
+      || (special && !options.nativePilotSpecial)
+      || (!input.assistant && !enrolled(options, input.project_dir))
+      || (!direct && !selected && options.nativeHistoryProvider !== input.cli && options.nativeMessagingProvider !== input.cli)
+      || (input.started_by && input.role !== 'lead' && options.nativePilotChildren !== true)
+      || (input.purpose === 'planning' && (!options.nativePilotPlanning || !(direct || selected)))
+      || (build && (!options.nativePilotBuilds || !options.nativePilotChildren || options.nativeReadOnlyTools
+        || (input.role === 'worker' && !options.nativePilotWorkerWrites)
+        || (!direct && !(selected && (canCoordinate(options, input) || canCheck(options, input))))))) {
+    throw Object.assign(Error('required native launch unavailable'), { status: 409 });
+  }
+}
+
+function discovery(service) {
+  if (!service.options?.nativePilotProject) return {};
+  if (service.options.nativeReadOnlyTools) return { native_runtime_protocol: 1 };
+  const restartable = [];
+  for (const owner of service.nativeOwners.owners.values()) {
+    const project = owner.restartProject;
+    if (!enrolled(service.options, project)) continue;
+    const session = service.sessions[owner.launch.name];
+    if (session?.native_initial_pending || !service.nativeOwners.matches(owner, session) || (session.native_project && session.native_project !== project)
+        || owner.stopped || session.status !== 'ready') continue;
+    if ((session.multi_repo || owner.restartWorkspace)
+        && (!owner.restartWorkspace || owner.restartWorkspace !== workspace(session))) continue;
+    const profile = select(service, { project_dir: project, thread_id: session.thread_id, role: session.role, cli: session.cli,
+      multi_repo: session.multi_repo, worktree: session.worktree, branch: session.branch, required_native_protocol: 1 },
+      require('../../../connectors').machine(session.cli), session, { restartAttempt: true });
+    if (profile !== 'lead') continue;
+    restartable.push({ name: session.name, instance: session.session_instance });
+  }
+  return { native_runtime_protocol: 1, native_restart_protocol: 1, native_restart_sessions: restartable };
+}
+
+// Installed services have no pilot arguments. Only machine.json can enroll
+// their checkouts. Reuse the launch validators, but require typed JSON here
+// and never combine two independent grants of authority.
+function configured(policy, options) {
+  if (policy === undefined) return options;
+  if (Object.keys(options).some(key => key.startsWith('native')))
+    throw Error('Choose either machine.json native_runtime or native startup options');
+  if (policy?.protocol !== 1 || !Array.isArray(policy.projects))
+    throw Error('Invalid native_runtime protocol or projects');
+  const flags = { children: 'Children', planning: 'Planning', special: 'Special',
+    builds: 'Builds', worker_writes: 'WorkerWrites', build_merges: 'BuildMerges' };
+  const values = { nativeRequired: 'true', nativePilotProject: JSON.stringify(policy.projects) };
+  for (const [key, value] of Object.entries(policy)) {
+    if (key === 'protocol' || key === 'projects') continue;
+    if (Object.hasOwn(flags, key) && typeof value === 'boolean') values['nativePilot' + flags[key]] = String(value);
+    else if (key === 'coordinator_shell_projects' && Array.isArray(value)
+        && value.every(project => typeof project === 'string' && path.isAbsolute(project) && policy.projects.includes(project))) {
+      values.nativeShellProjects = [...value];
+    }
+    else if (key === 'additional_clis' && Array.isArray(value) && value.every(cli =>
+      typeof cli === 'string' && cli && !cli.includes(','))) {
+      if (value.length) values.nativePilotProviders = value.join(',');
+    } else if (key === 'members' && Array.isArray(value)) values.nativePilotMembers = JSON.stringify(value);
+    else if (key === 'sandbox' && typeof value === 'string') values.nativePilotSandbox = value;
+    else if (key === 'documents' && typeof value === 'string') values.nativePilotDocuments = value;
+    else throw Error('Invalid native_runtime setting ' + key);
+  }
+  return { ...options, ...startup(values) };
+}
+
+// Parse only local startup options. Never coerce strings with Boolean(),
+// which would enable a role or write permission for the value "false".
+function startup(options) {
+  const flags = ['nativeRequired', 'nativePilotBuildMerges', 'nativePilotBuilds', 'nativePilotPlanning', 'nativePilotChildren', 'nativePilotSpecial', 'nativePilotWorkerWrites', 'nativeReadOnlyTools'];
+  for (const [key, value] of Object.entries(options)) {
+    if (!key.startsWith('native')) continue;
+    if (flags.includes(key) && ['true', 'false'].includes(value)) {
+      options[key] = value === 'true';
+      continue;
+    }
+    if (key === 'nativeShellProjects' && Array.isArray(value)) continue;
+    if (key === 'nativePilotSandbox' && require('./check').enabled(value)) continue;
+    if (key === 'nativePilotDocuments' && typeof value === 'string' && (value === '@thread' || /^[a-z0-9][a-z0-9-]*$/.test(value))) continue;
+    if (key === 'nativePilotMembers') {
+      let members;
+      try { members = JSON.parse(value); } catch { /* invalid option below */ }
+      if (Array.isArray(members) && members.length > 1 && members.every(m =>
+        typeof m?.alias === 'string' && m.alias && typeof m.path === 'string' && path.isAbsolute(m.path))) {
+        options[key] = members.map(m => ({ alias: m.alias, path: path.resolve(m.path) }));
+        continue;
+      }
+    }
+    if (key === 'nativePilotProject' && typeof value === 'string' && value.startsWith('[')) {
+      let projects;
+      try { projects = JSON.parse(value); } catch { /* invalid option below */ }
+      if (!Array.isArray(projects) || !projects.length || !projects.every(item =>
+        typeof item === 'string' && path.isAbsolute(item) && !item.includes('\0'))) throw Error('Invalid machine option --' + key);
+      const paths = projects.map(item => path.resolve(item));
+      if (new Set(paths).size !== paths.length) throw Error('Duplicate native project');
+      options[key] = paths;
+      continue;
+    }
+    if (key === 'nativePilotProject' && value && path.isAbsolute(value)) {
+      options[key] = path.resolve(value);
+      continue;
+    }
+    if (['nativePilotProviders', 'nativeHistoryProvider', 'nativeMessagingProvider'].includes(key) && value) {
+      const names = key === 'nativePilotProviders' ? value.split(',') : [value];
+      const connectors = require('../../../connectors');
+      if (names.every(cli => connectors.manifest(cli) && connectors.machine(cli).native)) {
+        if (key === 'nativePilotProviders') options[key] = [...new Set(names)];
+        continue;
+      }
+    }
+    throw Error('Invalid machine option --' + key);
+  }
+  if (!options.nativePilotProject && Object.keys(options).some(key => key.startsWith('native') && options[key]))
+    throw Error('Native pilot requires --nativePilotProject');
+  if (options.nativePilotSandbox && (!options.nativePilotBuilds || !options.nativePilotProviders?.length))
+    throw Error('Native sandbox requires builds and an explicit provider list');
+  if (options.nativePilotMembers && !options.nativePilotPlanning)
+    throw Error('Native pilot members require native planning');
+  if ((options.nativePilotPlanning || options.nativePilotBuilds || options.nativePilotDocuments) && (!options.nativePilotChildren || options.nativeReadOnlyTools))
+    throw Error('Planning, document and build pilots require native children and unrestricted lead tools');
+  if (options.nativePilotBuildMerges && (!options.nativePilotBuilds || !options.nativePilotWorkerWrites))
+    throw Error('Worker merges require native builds and writable workers');
+  if (options.nativePilotWorkerWrites && (!options.nativePilotChildren || options.nativeReadOnlyTools))
+    throw Error('Writable workers require native children and unrestricted tool profiles');
+  return options;
+}
+
+module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };

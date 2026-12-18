@@ -1,0 +1,120 @@
+'use strict';
+
+// This tool runs as the local user. Enrollment is a separate, machine-only
+// grant for a particular repository. Provider preferences alone never grant it.
+const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+
+function eligible(options, session) {
+  const connectors = require('../../../connectors');
+  const provider = connectors.manifest(session.cli);
+  return !!provider && session.permission_mode === 'bypass' && !session.assistant && !session.project_lead
+    && !session.multi_repo && !session.project_lead_helper && !session.repos
+    && session.branch === 'wc/' + session.thread_id && !!session.worktree
+    && (!provider.capabilities.sandbox || !connectors.machine(session.cli).sandboxed(session))
+    && options.nativePilotBuilds === true && !options.nativeReadOnlyTools
+    && Array.isArray(options.nativeShellProjects) && options.nativeShellProjects.includes(session.native_project)
+    && require('./selection').enrolled(options, session.native_project)
+    && (session.role === 'lead' || (session.role === 'sub-lead'
+      && session.comparison_build?.mode === 'comparison' && !!session.comparison_instance
+      && !!session.native_plan && (!session.comparison_capture_grant
+        || (session.comparison_capture_grant.thread_id === session.thread_id
+          && session.comparison_capture_grant.local_run_id === session.comparison_build.run_id
+          && !!session.comparison_capture_sources?.length))));
+}
+
+async function authorize(service, session) {
+  const owners = service.nativeOwners;
+  const owner = owners.owners.get(session.name);
+  const current = () => session.transport === 'native' && eligible(service.options, session)
+    && session.status === 'ready' && service.sessions[session.name] === session && owners.matches(owner, session)
+    && !owner.stopped && !session.archived_pending && !service.archiveFenced(session.thread_id)
+    && (session.role === 'lead' ? owner.restartProject === session.native_project
+      : owner.buildBinding && owner.buildBinding === require('./build').binding(session) && session.comparison_launch === 'started');
+  const deny = () => { throw Object.assign(Error('coordinator shell unavailable'), { status: 403 }); };
+  if (!current()) deny();
+  if (!await require('./selection').matchesCheckout(session.native_project, session.worktree, session.branch) || !current()) deny();
+  return { instance: session.session_instance, cwd: session.worktree };
+}
+
+function create(config, signal, turnSignal) {
+  const jobs = new Map();
+  const env = { ...config.env, WHEELCHAIR_PROGRESS: '1' };
+  delete env.WHEELCHAIR_TOOL_FILE;
+  const stop = job => {
+    if (job.finished || !job.child.pid) return;
+    const kill = sig => {
+      try { process.kill(-job.child.pid, sig); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    };
+    kill('SIGTERM');
+    job.timer = setTimeout(() => kill('SIGKILL'), 3000);
+  };
+  async function poll(job) {
+    let timer;
+    try { await Promise.race([job.done, new Promise(resolve => { timer = setTimeout(resolve, 20000); })]); }
+    finally { clearTimeout(timer); }
+    const output = job.output.toString().replaceAll(config.env.WHEELCHAIR_SESSION_TOKEN, '[redacted]');
+    return JSON.stringify({ job: job.id, running: !job.finished, exit: job.exit, signal: job.signal, output, truncated: job.truncated });
+  }
+  const run = async (turn, args) => {
+    const abort = AbortSignal.any([signal, turnSignal(turn)]);
+    if (abort.aborted) throw Error('inactive shell');
+    if (args.job) {
+      const job = jobs.get(args.job);
+      if (!job || job.turn !== turn) throw Error('unknown shell job');
+      return poll(job);
+    }
+    if ([...jobs.values()].filter(j => !j.finished).length >= 4) return JSON.stringify({ error: 'Wait for a running command first.' });
+    if (jobs.size >= 16) jobs.delete([...jobs.values()].find(j => j.finished).id);
+    const child = spawn('/bin/bash', ['-c', args.command], { cwd: config.cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const started = Date.now();
+    const job = { id: randomUUID(), child, turn, started, updated: started, bytes: 0, output: Buffer.alloc(0), truncated: false };
+    jobs.set(job.id, job);
+    const cancel = () => stop(job);
+    abort.addEventListener('abort', cancel, { once: true });
+    const collect = data => {
+      job.updated = Date.now();
+      job.bytes += data.length;
+      const bytes = Buffer.concat([job.output, data]);
+      if (bytes.length > 32768) job.truncated = true;
+      job.output = bytes.subarray(-32768);
+    };
+    child.stdout.on('data', collect);
+    // Optional numeric progress on stderr. Never forward command text, arguments,
+    // paths, test names or output to the hub. Retain at most one partial line.
+    let partial = '';
+    child.stderr.on('data', data => {
+      collect(data);
+      const lines = (partial + data.toString()).split(/\r?\n/);
+      partial = lines.pop().slice(-100);
+      for (const line of lines) {
+        const match = /^::wheelchair-progress::(tests|suites|items|steps) (\d{1,9}) (\d{1,9})$/.exec(line);
+        if (match && +match[3] && +match[2] <= +match[3])
+          job.progress = { unit: match[1], done: +match[2], total: +match[3] };
+      }
+    });
+    job.done = new Promise(resolve => {
+      child.once('error', () => collect(Buffer.from('Command could not start')));
+      child.once('close', (exit, sig) => {
+        job.finished = true;
+        job.exit = exit;
+        job.signal = sig;
+        clearTimeout(job.timer);
+        abort.removeEventListener('abort', cancel);
+        resolve();
+      });
+    });
+    return poll(job);
+  };
+  run.activity = turn => {
+    const active = [...jobs.values()].filter(j => !j.finished && j.turn === turn);
+    if (!active.length) return null;
+    const progress = active.find(j => j.progress)?.progress;
+    return { kind: 'shell', started: active[0].started, updated: Math.max(...active.map(j => j.updated)),
+      bytes: active.reduce((sum, j) => sum + j.bytes, 0), count: active.length,
+      ...(progress ? { progress } : {}) };
+  };
+  return run;
+}
+
+module.exports = { eligible, authorize, create };

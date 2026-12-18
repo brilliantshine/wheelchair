@@ -49,4 +49,5 @@ module.exports = [
   'private-secret-owner.spec.js', // Private secret owner page layout and horizontal scroll containment.
   'app-terminal-controls.spec.js', // Terminal scrollback, resize and prompt visibility.
   'app-thread-helpers.spec.js', // Strip above the composer: scroll, overflow and phone layout.
+  'app-send-now.spec.js', // Native composer height and phone layout.
 ];

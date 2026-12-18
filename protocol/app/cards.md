@@ -226,6 +226,14 @@ ending never does.
 
 Worker comparison evidence has the shape `{"version":1,"entries":[{"id":"header","screen":"Header","device":"desktop","state":"loaded","screenshot":{"path":"/absolute/capture.png"},"mockup":{"artifact":"header.html","width":1200,"height":800},"observations":[{"type":"match"}]}]}`. `device`, `state`, `mockup` and `observations` are optional; a screenshot may instead be `{"unavailable":"reason"}`. A mockup can be an exact `{member_id}`, `{artifact,width,height}`, `{graph,width,height}`, or `{unavailable}`. Observations are `{type:"gap",id}` (referencing an existing `GAP: [id]` line), `{type:"difference"}` or `{type:"match"}`. Entry IDs are local to the report.
 
+If a native checkpoint reports a missing screenshot, keep the same result and entry IDs.
+Use the original built capture from the verified revision. Place it in your build session's
+`$TMPDIR` or worktree and run `node <root>/viewer/app/card.js intake-comparisons <json-file>`
+with `{"result_id":"accepted-result-id","entries":[{"id":"header","screenshot":{"path":"/absolute/session-dir/header.png"}}]}`.
+The machine stores a private copy. Check `comparison-status` until the copy is ready.
+Correct an unresolved pairing with `{"id":"header","mockup":{"member_id":"approved-id"}}`.
+Retry the same publication after repair. Never substitute a capture of a later revision.
+
 For comparison-enabled builds the sub-lead uses `node <root>/viewer/app/card.js publish-comparisons <json-file>` at the sharing checkpoint. The body is `{"checkpoint_id":"stable-key","cohort_id":"machine-authoritative-id","reports":[{"result_id":"accepted-result-id","summary":"Built header","entries":[{"id":"header","note":"Ready"}]}]}`. The accepted worker instance or sealed planned verifier round supplies the cohort ID. Entries can override a note or mockup. `node <root>/viewer/app/card.js comparison-status <json-file>` accepts `{}`, `{"cohort_id":"..."}` or `{"result_id":"..."}`. `node <root>/viewer/app/card.js intake-comparisons <json-file>` accepts `{"result_id":"...","entries":[...]}` with evidence entries for private intake of legacy reports, or `{id,note?,mockup?}` selections for existing entries. Use `mockup:null` to withdraw a pairing. Pair checks report the entry ID and current state. An acknowledged checkpoint confirms local enrollment. Repeat the same key and payload after an uncertain response.
 
 A planning assignment's result (`task: planning`) differs from the table:

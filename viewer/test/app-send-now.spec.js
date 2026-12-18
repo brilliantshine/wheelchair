@@ -87,6 +87,7 @@ test('a regular composer send already shown by a poll does not get a queued dupl
   await page.route('**/messages', async (route) => {
     const response = await route.fetch();
     expect(response.status()).toBe(202);
+    await expect.poll(() => ctx.machine.sessions.get(made.sessions[0].name).raw_submits?.length).toBe(1);
     const [input] = expectEnrolledSubmits(made.sessions[0], ['regular fast prompt'], ['ordinary']);
     await fs.appendFile(file, row(input));
     await expect(page.locator('#chat .human:not(.pending)')).toHaveText('regular fast prompt');
@@ -130,6 +131,7 @@ test('Enter sends, Shift+Enter starts a new line, and the switch turns Enter-to-
   await msg.press('Enter');
   expect((await sent).status()).toBe(202);
   await expect(msg).toHaveValue('');
+  await expect.poll(() => ctx.machine.sessions.get(made.sessions[0].name).raw_submits?.length).toBe(1);
   expectEnrolledSubmits(made.sessions[0], ['first line\nsecond line'], ['ordinary']);
 
   await page.goto(ctx.server.url + '/app/settings#you');
@@ -475,4 +477,211 @@ test('Send now is hidden when delivery_status.follow_update.blocks_send_now is t
 
   blocked = false;
   await expect(page.locator('.send-now')).toHaveCount(1, { timeout: 6000 });
+});
+
+test('a lost save response survives reload and a held chat refresh does not block the next thought', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  const input = page.locator('#msg');
+  const send = page.locator('#send');
+  const requests = [];
+  await page.route('**/messages', async route => {
+    const response = await route.fetch();
+    requests.push({ key: route.request().headers()['idempotency-key'], receipt: await response.json() });
+    if (requests.length === 1) return route.abort('failed');
+    await route.fulfill({ response });
+  });
+  await input.fill('a thought');
+  await send.click();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(send).toBeEnabled();
+  await page.reload();
+  await expect(input).toHaveValue('a thought');
+  await expect(send).toBeEnabled();
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const held = new Promise(resolve => { entered = resolve; });
+  await page.route(url => isChatPoll(url, made.id), async route => {
+    entered();
+    await gate;
+    await route.continue();
+  });
+  try {
+    await send.click();
+    await held;
+    await expect(input).toHaveValue('');
+    expect(requests[0].key).toMatch(/^[a-f0-9]{32}$/);
+    expect(requests[1]).toEqual(requests[0]);
+    await input.fill('a thought');
+    await send.click({ timeout: 3000 });
+    await expect(input).toHaveValue('');
+    expect(requests[2].key).not.toBe(requests[0].key);
+    expect(requests[2].receipt.id).not.toBe(requests[0].receipt.id);
+    const record = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', made.id + '.json')));
+    expect(record.sessions[0].queue.map(item => item.id)).toEqual([requests[0].receipt.id, requests[2].receipt.id]);
+  } finally { release(); }
+});
+
+test('native steering sends consecutive messages on the active turn without a queue checkbox', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  const queue = page.getByRole('checkbox', { name: 'Queue for the next turn' });
+  await ctx.patch(made.id, t => Object.assign(t.sessions[0], {
+    transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] }, turn_ended: true,
+  }));
+  await page.reload();
+  await expect(queue).toHaveCount(0);
+  const send = async text => {
+    const input = page.locator('#msg');
+    await input.fill(text);
+    const saved = page.waitForResponse(r => r.url().endsWith('/messages'));
+    await page.locator('#send').click();
+    expect((await saved).status()).toBe(202);
+    await expect(input).toHaveValue('');
+  };
+  const machine = ctx.machine.sessions.get(made.sessions[0].name);
+  await send('first');
+  await expect.poll(() => machine.raw_submits?.length).toBe(1);
+  await send('correction');
+  await expect.poll(() => machine.raw_submits?.length).toBe(2);
+  expectEnrolledSubmits(made.sessions[0], ['first', 'correction'], ['ordinary', 'send_now']);
+  await expect(page.locator('.human.pending')).toHaveCount(0);
+});
+
+for (const replace of [false, true]) {
+  test('native ' + (replace ? 'Stop and send' : 'Stop') + ' binds the displayed turn and disables repeat clicks', async ({ page }) => {
+    const { made } = await open(page, '', 0);
+    if (replace) await page.setViewportSize({ width: 375, height: 780 });
+    await expect(page.locator('#native-controls')).toBeHidden();
+    const height = () => page.locator('.composer-box').evaluate(box => box.offsetHeight);
+    const idleHeight = await height();
+    await ctx.patch(made.id, thread => {
+      const lead = thread.sessions[0];
+      Object.assign(lead, {
+        transport: 'native', native_runtime: { version: 1, capabilities: ['steer', 'interrupt'] },
+        active_completion_hold: { turn_id: 'active', session_instance: lead.session_instance, pane_generation: lead.pane_generation },
+      });
+    });
+    await page.reload();
+    await expect(page.locator('#native-controls')).toBeVisible();
+    await expect.poll(height).toBe(idleHeight);
+    expect(await page.locator('.send-row').evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
+    const key = await page.locator('#native-controls').getAttribute('data-turn');
+    expect(key).toMatch(/^[a-f0-9]{64}$/);
+    const input = page.locator('#msg');
+    await input.fill('another thought');
+    const response = page.waitForResponse(r => r.url().endsWith(replace ? '/messages' : '/stop-turn'));
+    await page.locator(replace ? '#replace-turn' : '#stop-turn').click();
+    const result = await response;
+    expect(result.request().postDataJSON()).toMatchObject({ turn_key: key, ...(replace ? { intent: 'replace', text: 'another thought' } : {}) });
+    expect(result.status()).toBe(202);
+    await expect(input).toHaveValue(replace ? '' : 'another thought');
+    await expect(page.locator('#stop-turn')).toHaveText('Stopping…');
+    await expect(page.locator('#stop-turn')).toBeDisabled();
+    await expect(page.locator('#replace-turn')).toBeDisabled();
+  });
+}
+
+test('native command review shows literal text and sends only a one-request decision', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  await ctx.patch(made.id, thread => Object.assign(thread.sessions[0], {
+    transport: 'native', native_runtime: { version: 1, capabilities: ['answer'], versionString: 'test' },
+  }));
+  let answered;
+  await page.route('**/native-review', route => {
+    if (route.request().method() === 'POST') {
+      answered = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: { outcome: 'uncertain' } });
+    }
+    return route.fulfill({ json: { work: answered ? 'active' : 'blocked', latest: 12,
+      review: answered ? null : { key: 'one-time', command: 'echo "<b>hello</b>"', cwd: '/scratch' } } });
+  });
+  await page.reload();
+  await expect(page.locator('#native-command')).toContainText('echo "<b>hello</b>"');
+  await expect(page.locator('#native-command b')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Allow once' }).click();
+  await expect.poll(() => answered).toEqual({ key: 'one-time', decision: 'allow' });
+  await expect(page.locator('#native-review')).toBeHidden();
+  await expect(page.locator('#native-status')).toBeHidden();
+});
+
+for (const authentication of [false, true]) test('a native ' + (authentication ? 'authentication' : 'usage') + ' hold keeps Send now unavailable until explicit resume', async ({ page }) => {
+  const { made } = await open(page, 'retained');
+  await ctx.patch(made.id, thread => Object.assign(thread.sessions[0], {
+    transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] },
+    turn_ended: true, native_limit: { key: 'held', authentication },
+  }));
+  await page.reload();
+  await expect(page.locator('#native-limit')).toContainText(authentication ? 'rejected this sign-in' : 'usage limit');
+  await expect(page.locator('.send-now')).toHaveCount(0);
+  const resumed = page.waitForResponse(r => r.url().endsWith('/resume-native-queue'));
+  await page.getByRole('button', { name: 'Resume queue' }).click();
+  expect((await resumed).status()).toBe(202);
+  await expect(page.locator('#native-limit')).toBeHidden();
+  const machine = ctx.machine.sessions.get(made.sessions[0].name);
+  await expect.poll(() => machine.raw_submits?.length).toBe(1);
+  expectEnrolledSubmits(made.sessions[0], ['retained'], ['ordinary']);
+});
+
+test('a helper tool decision shows the helper and binds the click to that session', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  const helper = 'wc-' + made.id + '-researcher-1';
+  await ctx.patch(made.id, thread => {
+    Object.assign(thread.sessions[0], { transport: 'native', native_runtime: { version: 1, capabilities: ['steer'] } });
+    thread.sessions.push({ name: helper, role: 'researcher', cli: 'kimi', live: true, turn_ended: false, status: 'ready', ready: true,
+      transport: 'native', native_runtime: { version: 1, capabilities: ['answer'], versionString: '2.10.1' }, queue: [] });
+  });
+  let answered;
+  await page.route('**/native-review', route => {
+    if (route.request().method() === 'POST') {
+      answered = route.request().postDataJSON();
+      return route.fulfill({ status: 202, json: { outcome: 'uncertain' } });
+    }
+    return route.fulfill({ json: { work: answered ? 'idle' : 'blocked', latest: 8,
+      review: answered ? null : { helper, kind: 'tool', key: 'helper-key', command: 'Wheelchair tool wheelchair_read_context()', cwd: '/scratch' } } });
+  });
+  await page.reload();
+  await expect(page.locator('#composer #native-status')).toHaveCount(0);
+  await expect(page.locator('#native-review-title')).toHaveText('Allow the agent to read a page of its handoff?');
+  await expect(page.locator('#native-command')).toBeHidden();
+  await page.locator('#native-details summary').click();
+  await expect(page.locator('#native-command')).toContainText(helper);
+  await expect(page.locator('#native-command')).toContainText('wheelchair_read_context()');
+  await page.locator('#native-deny').click();
+  await expect.poll(() => answered).toEqual({ key: 'helper-key', decision: 'deny', helper });
+  await expect(page.locator('#native-review')).toBeHidden();
+});
+
+test('a session list request stays in chat and leaves the draft alone', async ({ page }) => {
+  const { made } = await open(page, '', 0);
+  await ctx.patch(made.id, thread => Object.assign(thread.sessions[0], {
+    transport: 'native', native_runtime: { version: 1, capabilities: ['answer'], versionString: '1.5.32' },
+  }));
+  let requested = false;
+  await page.route('**/native-review', route => route.fulfill({ json: {
+    work: requested ? 'blocked' : 'active', latest: 92,
+    review: requested ? { key: 'list', kind: 'tool', command: 'Wheelchair tool wheelchair_session_list()', cwd: '/scratch' } : null,
+  } }));
+  await page.reload();
+  await page.locator('#msg').fill('Keep this draft');
+  requested = true;
+  await expect(page.locator('.chat-wrap #native-review-title')).toHaveText('Allow the agent to list sessions in this thread?');
+  await expect(page.locator('#native-command')).toBeHidden();
+  await expect(page.locator('#composer')).not.toContainText('Allow once');
+  await expect(page.locator('#msg')).toHaveValue('Keep this draft');
+  await expect(page.locator('#native-status')).not.toContainText('Event 92');
+});
+
+test('a native dispatch shows one sending label without offering to resend', async ({ page }) => {
+  const { made } = await open(page, 'hello');
+  await ctx.patch(made.id, t => {
+    const lead = t.sessions[0];
+    Object.assign(lead, { transport: 'native', session_instance: 'instance' });
+    Object.assign(lead.queue[0], { id: 'queue-id', submit_id: 'dispatch', _lead_input: {
+      id: 'dispatch', entry_id: 'queue-id', session: lead.name, session_instance: 'instance', state: 'possible_dispatch', text: 'hello',
+    } });
+    t.queues[lead.name] = lead.queue;
+  });
+  await page.reload();
+  await expect(page.locator('#chat .pending .tag')).toHaveText(['sending']);
+  await expect(page.locator('#queued-note')).toBeHidden();
+  await expect(page.locator('#chat .pending button')).toHaveCount(0);
 });

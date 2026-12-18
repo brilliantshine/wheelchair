@@ -21,7 +21,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/thread-work.js` | Write-driven per-work-kind thread ID index for frequent scheduled hub ticks and hot callers (`aside_pump`, `aside_cancel`, `archive_operation`, `private_secret`, `queue_retry`, `quiet_check`, `project_follow_reconcile`, `project_schedule`, `live_restart`, `post_verify_cancel`, `non_archived`, `waiting_on_parent`, `limited_live`, `waiting_command`, `merge_watch`, `package_merge_watch`, `package_reconcile`, `package_reconcile_pending`, `retry_waiting`, `maybe_active`, `project_lead_stop`, `has_live_session`). `snapshotsFor(hub, kind)` returns the snapshots in one bucket whose predicate still holds, so a job reads only those thread files. |
 | `app/archive-confirmed.js` | Browser Archive admission, private operation and queue history, shared cleanup dispatch and write fences, exact machine receipts and retry scheduler, and public warnings and cleanup status. |
 | `app/message-start.js` | Ordinary non-lead message start confirmation, durable attempt identity, proof settlement, failed-delivery dismissal and acknowledgement. The queue and first-delivery effects remain in `app/sessions.js`. |
-| `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
+| `app/machine-client.js` | The authenticated client for machine-service routes, native-only launch routing and receipt checks, JSON status and body pass-through. |
 | `app/comparison-media.js`, `app/comparison-results.js`, `app/comparison-rounds.js`, `app/comparison-delivery.js`, `app/chat-comparisons.js` | Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection. |
 | `app/comparison-workflow.js`, `app/comparison-fallback.js`, `app/comparison-publication.js` | Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks. |
 | `app/report-lookup.js`, `app/comparison-recovery.js`, `app/comparison-replacement.js` | Durable private report lookup, exact historical status and read access, and recovery launch reservation and settlement. |
@@ -35,18 +35,20 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/succession-policy.js` | Pure succession policy: usage trigger, receipt capability, approval hold and successor choice. |
 | `app/history.js` | Ordered readable thread history (user messages, lead replies, card decisions) with an opaque cursor, served by `wc.js session history`. |
 | `app/private-secrets.js` | Durable private request admission, broker reconciliation, run-local status notices and the archive/handoff gate. |
-| `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
+| `app/peer-log.js` | Peer message limits, durable cross-thread forwarding, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
+| `app/native-activity.js` | Short-lived runner activity from the existing machine roster for agent status and queue warnings. |
 | `app/delivery-checks.js` | Hub idle verdicts, stuck-screen cards and prompt holds. |
 | `app/delivery-status.js`, `app/retry-delivery.js` | Private delivery evidence, queue status projection and the authenticated retry handler. |
 | `app/quota-pending.js` | Durable pending quota evidence, exact launch holds and background attribution. |
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
 | `app/launch-admission.js` | Coalesces authorized launch attempts, bounds receipt waits, and records launch timing by hop. |
-| `app/planning.js`, `app/planning-contract.js` | Background planning assignments (a sub-lead with `purpose: planning`): admission and slot, placement and launch outside the thread lock and their reconciliation, stop, supersede, archive and exact retirement, the private result, lead notices and adoption after a lead is replaced. The contract file holds the result limits and notice marker shared with `card.js` and the public projections. |
+| `app/planning.js`, `app/planning-contract.js` | The remote single-project fixture covers a native lead retrieving and closing a draft and approved sub-lead receipts on both transports, including a native worker reporting a committed task. `test/app-planning-remote-single.test.js` covers pinned multi-repository drafts, pinned verifiers, missing verdicts, early delivery and replacement races. Background planning assignments (a sub-lead with `purpose: planning`): admission and slot, placement and launch outside the thread lock and their reconciliation, stop, supersede, archive and exact retirement, the private result, lead notices and adoption after a lead is replaced. The contract file holds the result limits and notice marker shared with `card.js` and the public projections. |
 | `app/follow-through.js`, `app/follow-through-consent.js` | Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy. |
 | `app/follow-through-publication.js` | Trusted follow-through transcript attribution, private input visibility and public projection filters. |
 | `app/follow-up-children.js` | Durable child reservation, approved board placement, and publication checks for scoped follow-ups. |
 | `app/typing.js`, `app/typing-transfers.js` | Bounded manual typing admission, exact Archive fencing, and transferred-attempt custody; the machine owns pane arbitration and receipt identity. |
+| `app/native-control.js` | Native lead status, command and helper tool reviews, turn keys, saved interruptions and retries. `test/app-native-pilot.test.js` covers mixed and fully native child delivery and local takeover. `test/app-native-history.test.js` covers the isolated stream-JSON lead. `test/app-native-special.test.js` covers native assistant, project lead, consultation, researcher and follow delivery. |
 | `app/lead-input.js` | Lead input enrollment, queue receipts, original-session reconciliation, and delivery holds used by Archive and Handoff. |
 | `app/lead-recovery.js` | Protected GPT lead downgrade detection, durable switch replay, submission boundary reconciliation, and recovery hold/card lifecycle. |
 | `app/signin-requests.js` | Waiting-lead sign-in request persistence, local/selection reconciliation, card text refresh and terminal cleanup. |
@@ -56,6 +58,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/background.js` | Shared appearance metadata, bounded authenticated image requests, immutable image storage, revision checks and cleanup, both through the settings file queue; one hub writer per state directory. |
 | `app/theme.js` | Shared theme settings (`mode`, `preset`, `accent`, `custom` themes, `revision`), strict validation, revision-checked updates and `GET`/`PUT /settings/theme` routes through the settings file queue. |
 | `pages/background-format.js` | Pure bounded image-container validation and GIF loop normalization shared by hub and local previews. |
+| `pages/message-send.js` | Shared thread and popup message receipts. Reuses the unresolved send's ID across retries, including reload in secure contexts with tab storage. |
 | `pages/project-lead-draft.js` | Revisioned IndexedDB project-lead draft store shared by browser views, with serialized edits, files, send captures and take-back recovery. |
 | `pages/credential-guard.js` | Recognized credential patterns shared by browser draft guards and hub ingress validation. |
 | `pages/private-entry.js` | Pure strict HTTPS origin parser and origin-scoped per-machine browser storage helper for private entry enrollment. |

@@ -3,10 +3,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { StringDecoder } = require('node:string_decoder');
 const { execFile } = require('node:child_process');
 const c = require('../common');
 const manifest = require('./manifest');
+const { userInputText } = require('./input');
 const { poolForModel } = require('./selection');
 const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
@@ -135,14 +137,6 @@ function parseAgyJson(out) {
   }
   return null;
 }
-// The text one USER_INPUT row recorded. The closing tag is the last one, so input that
-// itself contains the tag is never cut short into a match for something shorter.
-function userInputText(content) {
-  if (typeof content !== 'string') return null;
-  if (!content.startsWith('<USER_REQUEST>')) return content;
-  const end = content.lastIndexOf('</USER_REQUEST>');
-  return end < 0 ? null : content.slice('<USER_REQUEST>'.length, end);
-}
 // A bracketed paste can deliver line breaks as carriage returns.
 function normalizeInput(text) { return text.replace(/\r\n?/g, '\n').trim(); }
 
@@ -189,21 +183,80 @@ function readJsonlComplete(file, fromOffset = 0) {
     if (fd !== undefined) fs.closeSync(fd);
   }
 }
-function normalizeAgyText(content) {
-  const raw = typeof content === 'string' ? content : '';
-  const match = raw.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
-  return (match ? match[1] : raw).trim();
-}
 function matchAgyReceiptText(rawText, receipt) {
-  const norm = normalizeAgyText(rawText);
-  if (typeof receipt?.text === 'string') return norm === normalizeAgyText(receipt.text);
+  const recorded = userInputText(rawText);
+  if (recorded === null || !recorded.trim()) return false;
+  const norm = normalizeInput(recorded);
+  // Receipt text is the actual input, including any quoted transcript tags.
+  if (typeof receipt?.text === 'string') return norm === normalizeInput(receipt.text);
   const fp = receipt?.text_fingerprint;
   if (typeof fp === 'string' && fp) {
-    return crypto.createHash('sha256').update(String(rawText || '')).digest('hex') === fp ||
+    return crypto.createHash('sha256').update(recorded.trim()).digest('hex') === fp ||
       crypto.createHash('sha256').update(norm).digest('hex') === fp;
   }
   return false;
 }
+function stoppedInput(session, receipt, event, observed) {
+  const b = receipt.boundary, src = event.source_evidence, t = src?.transcript;
+  const conv = session.agy_conversation_id;
+  if (!conv || event.conversation_id !== conv || src?.provider_ids?.conversation_id !== conv
+      || b?.conversation_id !== conv || event.payload?.conversationId !== conv
+      || event.payload?.continuationActive !== false || event.payload?.fullyIdle !== true
+      || event.payload?.error || event.payload?.lastUserInput !== receipt.text
+      || !b.file || b.file !== session.source_transcript || t?.path !== b.file
+      || t.dev !== b.dev || t.ino !== b.ino || !Number.isSafeInteger(b.offset) || b.offset < 0
+      || !Number.isSafeInteger(t.last_user_offset) || t.last_user_offset < b.offset
+      || !Number.isSafeInteger(t.complete_offset)) return false;
+  const data = observed || readJsonlComplete(b.file, b.offset);
+  if (!data.ok || data.dev !== b.dev || data.ino !== b.ino || data.completeOffset < t.complete_offset) return false;
+  const rows = data.rows.filter(item => item.endOffset <= t.complete_offset);
+  const users = rows.filter(item => item.row?.type === 'USER_INPUT');
+  if (users.length !== 1 || users[0].offset !== t.last_user_offset
+      || rows.at(-1)?.endOffset !== t.complete_offset || !isTerminalAgyPlannerAtEnd(rows.slice(rows.indexOf(users[0]) + 1))) return false;
+  const content = users[0].row.content;
+  if (typeof content !== 'string') return false;
+  if (userInputText(content)?.trim() === receipt.text.trim()) return 'complete';
+  const marker = /\n<truncated \d+ bytes>\n\nNOTE: The output was truncated/.exec(content);
+  const prefix = marker && content.slice(0, marker.index).replace(/^<USER_REQUEST>\n?/, '');
+  return prefix && prefix.length < receipt.text.length && receipt.text.startsWith(prefix) ? 'shortened' : false;
+}
+
+// Only the stopped reconciliation path can supply this event. A shortened
+// transcript alone, even with an identical prefix, never proves submission.
+function stoppedInitialization(session, receipt, data, { stoppedEvent: event, turnId }) {
+  const b = receipt.boundary, li = session.lead_input;
+  const source = event?.source_evidence;
+  const candidate = li?.pending_candidates?.[event?.source_id];
+  const paste = receipt.paste_record;
+  const sameLaunch = row => row?.session_instance === session.session_instance
+    && row.pane_generation === session.pane_generation;
+  if (!session.idle_start || !session.session_instance || !session.account || !Number.isInteger(session.pane_generation)
+      || receipt.kind !== 'initialize' || receipt.disposition !== 'pending' || !receipt.attempt_id
+      || !receipt.enter_attempted || !receipt.paste_succeeded || !sameLaunch(paste) || paste.physical?.target !== session.name
+      || !sameLaunch(receipt) || receipt.account !== session.account || typeof receipt.text !== 'string' || !receipt.text.startsWith('[wc:role]')
+      || !b.was_unbound || b.unbound || b.offset !== 0 || b.pane_generation !== session.pane_generation
+      || b.account !== session.account || receipt.turn_id || receipt.transcript_record) return null;
+
+  if (event?.origin?.account !== session.account || event.origin.generation !== session.pane_generation
+      || !event.source_id || event.synthetic || event.type !== 'turn-ended' || event.payload?.hookEventName !== 'Stop'
+      || event.session_instance !== session.session_instance || event.last_user_input !== receipt.text
+      || event.agy_transcript !== b.file || event.payload.transcriptPath !== b.file
+      || source?.provider !== 'agy' || source.session !== session.name || !sameLaunch(source) || source.account !== session.account
+      || source.transcript?.complete_offset !== data.size || data.completeOffset !== data.size) return null;
+
+  if (!candidate || candidate.source_id !== event.source_id || candidate.staged_turn_id !== turnId
+      || Object.keys(li.pending_candidates).length !== 1 || Object.keys(li.receipts).length !== 1
+      || li.receipts[receipt.id]?.attempt_id !== receipt.attempt_id
+      || candidate.event?.source_id !== event.source_id || candidate.event.last_user_input !== receipt.text
+      || !isDeepStrictEqual(candidate.event.source_evidence, source)
+      || !isDeepStrictEqual(candidate.event.payload, event.payload)
+      || stoppedInput(session, receipt, event, data) !== 'shortened') return null;
+  const user = data.rows.find(item => item.row?.type === 'USER_INPUT');
+  if (!user || user.offset !== 0 || !user.row.content.startsWith('<USER_REQUEST>\n[wc:role]')
+      || turnId !== 'agy:' + session.agy_conversation_id + ':' + user.offset) return null;
+  return user;
+}
+
 function isAgyPasteIndicator(box) {
   return /\[Pasted\b[^\]]*\]/i.test(box) || /\[\+\d+ lines?\]/i.test(box);
 }
@@ -247,7 +300,8 @@ function agyPromptDetails(pane) {
 function bindAgyLaunch(session, event) {
   if (session.agy_conversation_id) return session.agy_conversation_id === event?.conversation_id;
   if (!event?.conversation_id || !event?.agy_transcript) return false;
-  let role = typeof event.last_user_input === 'string' && event.last_user_input.startsWith('[wc:role]');
+  // Older spooled Stop events carried the entire prompt.
+  let role = event.role_input === true || (typeof event.last_user_input === 'string' && event.last_user_input.startsWith('[wc:role]'));
   if (!role) {
     try {
       const row = fs.readFileSync(event.agy_transcript, 'utf8').split('\n').map(line => { try { return JSON.parse(line); } catch { return null; } }).find(item => item?.type === 'USER_INPUT');
@@ -276,6 +330,8 @@ function compactRows(session, baseline) {
   } catch { return { readable: false, rows: [] }; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 module.exports = {
+  native: require('./native'),
+  nativeIdentity: conversation => ({ agy_conversation_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   splitQuotas: { defaultPool: manifest.provider, pools: manifest.usage.pools },
   poolForModel,
@@ -391,15 +447,30 @@ module.exports = {
   readyText(session, pane) { return pane.includes('? for shortcuts') && !onboarding.some(s => pane.includes(s)); },
   answerPrompts() { return null; },
   promptText(pane) { return pane.includes('Requesting permission for:') && pane.includes('Run this command?'); },
-  findTranscript(session) { return session.source_transcript || null; },
+  findTranscript(session) {
+    if (session.source_transcript) return session.source_transcript;
+    // ACP supplies the conversation ID directly. A Stop hook may never run.
+    const id = session.agy_conversation_id;
+    if (session.transport !== 'native' || typeof id !== 'string'
+        || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return null;
+    const root = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
+    try {
+      const file = path.join(fs.realpathSync(root), id, '.system_generated', 'logs', 'transcript.jsonl');
+      if (fs.realpathSync(file) !== file || !fs.statSync(file).isFile()) return null;
+      return file;
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  },
   hookEvent(raw) {
     if (raw.hookEventName !== 'Stop') return null;
     const error = typeof raw.error === 'string' ? raw.error : '';
     const base = {
       conversation_id: raw.conversationId,
       agy_transcript: raw.transcriptPath,
-      last_user_input: raw.lastUserInput,
-      payload: raw,
+      role_input: typeof raw.lastUserInput === 'string' && raw.lastUserInput.startsWith('[wc:role]'),
+      payload: { continuationActive: raw.continuationActive },
     };
     if (raw.terminationReason === 'error' || error) return { type: /quota|rate.?limit|resource.?exhausted|429/i.test(error) ? 'limit-hit' : 'turn-failed', error: error || 'unknown', ...base };
     return { type: 'turn-ended', ...base };
@@ -586,7 +657,31 @@ module.exports = {
       account: session.account || null,
     };
   },
-  leadInputEvidence(session, receipt, pane) {
+  // Offline diagnostics only. A hook can echo a complete input even when
+  // the transcript omits its tail. Neither observation settles a receipt.
+  auditStoppedInput(session, receipt, event) {
+    return stoppedInput(session, receipt, event);
+  },
+  // Archive keeps a stopped session while its final result is unconfirmed.
+  // Only a complete transcript ending at that exact assignment can release it.
+  archivedResultEvidence(session, receipt) {
+    const b = receipt.boundary;
+    const conv = session.agy_conversation_id;
+    if (!conv || !b?.file || b.file !== session.source_transcript || b.account !== session.account
+        || b.conversation_id !== conv || !Number.isSafeInteger(b.offset) || b.offset < 0) return null;
+    const data = readJsonlComplete(b.file, b.offset);
+    if (!data.ok || data.dev !== b.dev || data.ino !== b.ino || data.size !== data.completeOffset) return null;
+    const [first, ...rest] = data.rows;
+    if (first?.offset !== b.offset || first.row?.type !== 'USER_INPUT'
+        || userInputText(first.row.content)?.trim() !== receipt.text.trim()
+        || rest.some(item => item.row?.type === 'USER_INPUT') || !isTerminalAgyPlannerAtEnd(rest)) return null;
+    const turn = 'agy:' + conv + ':' + first.offset;
+    if (Object.values(session.lead_input.receipts).some(other => other && other.id !== receipt.id &&
+        (other.turn_id === turn || other.transcript_record?.offset === first.offset))) return null;
+    return { turn_id: turn, transcript_record: { offset: first.offset, end_offset: first.endOffset,
+      step_index: first.row.step_index ?? null, created_at: first.row.created_at ?? null } };
+  },
+  leadInputEvidence(session, receipt, pane, stopped) {
     const boundary = receipt?.boundary;
     if (boundary?.unbound && session?.source_transcript && session.agy_conversation_id && boundary.pane_generation === (session.pane_generation ?? null)) {
       const res = readJsonlComplete(session.source_transcript, 0);
@@ -607,14 +702,15 @@ module.exports = {
       !claimedOffsets.has(item.offset) &&
       matchAgyReceiptText(item.row.content, receipt)
     );
-    if (matches.length !== 1) return { disposition: 'pending' };
-    const matched = matches[0];
+    const recovered = !matches.length && stopped && stoppedInitialization(session, receipt, res, stopped);
+    if (!recovered && matches.length !== 1) return { disposition: 'pending' };
+    const matched = recovered || matches[0];
     const matchIdx = res.rows.indexOf(matched);
     const nextUserIdx = res.rows.findIndex((item, idx) => idx > matchIdx && item.row?.type === 'USER_INPUT');
     const turnRows = res.rows.slice(matchIdx + 1, nextUserIdx === -1 ? res.rows.length : nextUserIdx);
     const hasTerminalPlanner = isTerminalAgyPlannerAtEnd(turnRows);
     const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
-    const turnEnded = hasTerminalPlanner && (nextUserIdx !== -1 || (typeof pane === 'string' && isIdleFooter(pane, extracted)));
+    const turnEnded = hasTerminalPlanner && (!!recovered || nextUserIdx !== -1 || (typeof pane === 'string' && isIdleFooter(pane, extracted)));
     const convId = boundary.conversation_id || session?.agy_conversation_id || 'unknown';
     const rowTurnId = `agy:${convId}:${matched.offset}`;
     const intendedTurnId = receipt.intended_turn_id || receipt.turn_id || null;
@@ -966,8 +1062,8 @@ module.exports = {
     const match = (r?.stdout || '').trim().match(/^(?:Antigravity )?(.*)$/);
     return match && c.strictSemver(match[1]) ? 'ready' : null;
   },
-  loginStatus() {
-    return c.status('agy', ['models'], {}, (out, r) => {
+  loginStatus(dir, probe = c.status) {
+    return probe('agy', ['models'], {}, (out, r) => {
       const stdout = out || '', stderr = r.stderr || '';
       const logged_in = r.status === 0 && !/Please sign in/i.test(stdout);
       if (r.status === 1) {

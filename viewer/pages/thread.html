@@ -27,6 +27,7 @@
 <script src="/wheelchair/assets/pages/private-entry.js" defer></script>
 <script src="/wheelchair/assets/pages/project-lead-memory.js" defer></script>
 <script src="/wheelchair/assets/pages/voice.js" defer></script>
+<script src="/wheelchair/assets/pages/message-send.js" defer></script>
 <script src="/wheelchair/assets/pages/project-schedule.js" defer></script>
 <script src="/wheelchair/assets/pages/thread.js" defer></script>
 <script src="/wheelchair/assets/pages/aside.js" defer></script>
@@ -77,6 +78,20 @@
       <button type="button" id="load-older" class="small" hidden>Load older messages</button>
       <section id="chat" aria-label="Chat"></section>
       <section id="cards"></section>
+      <section id="native-status" class="card amber" hidden aria-label="Agent request">
+        <div id="native-work" class="dim" role="status"></div>
+        <div id="native-review" hidden>
+          <strong id="native-review-title"></strong>
+          <details id="native-details">
+            <summary>Details</summary>
+            <pre id="native-command" dir="ltr"></pre>
+          </details>
+          <div class="native-actions">
+            <button type="button" id="native-deny" class="small">Decline</button>
+            <button type="button" id="native-allow" class="small">Allow once</button>
+          </div>
+        </div>
+      </section>
       <div id="working" class="working" role="status" aria-label="The lead is working" hidden><span class="spinner big" aria-hidden="true"></span><span id="working-label" class="working-label">The lead is working</span></div>
     </div>
     <section id="handoff-retry" class="card amber" hidden></section>
@@ -95,13 +110,33 @@
         <div id="attachments" class="attachments"></div>
         <div id="attachment-error" class="card-error" role="status"></div>
         <input id="attachment-input" type="file" multiple hidden>
+        <div id="native-handoff" hidden role="alert">
+          The lead didn’t confirm the handoff. Messages are held. Check the lead’s context before restarting.
+        </div>
+        <div id="native-limit" hidden role="status">
+          <span id="native-limit-reason">The provider stopped this turn at a usage limit. Resume when capacity returns.</span>
+          New messages will stay queued. The failed turn won’t be sent again.
+          <button type="button" class="small" id="native-resume">Resume queue</button>
+        </div>
         <div class="send-row">
           <label for="msg" class="sr-only">Message the lead</label>
           <textarea id="msg" disabled rows="2" placeholder="Message the lead"></textarea>
           <button type="button" id="attach" disabled aria-label="Attach files" title="Attach files"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 11.5 12.5 20a6 6 0 0 1-8.5-8.5L13 2.5a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8-8"/></svg></button>
-          <button type="submit" class="primary" id="send" disabled aria-label="Send">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
-          </button>
+          <div class="send-actions">
+            <button type="submit" class="primary" id="send" disabled aria-label="Send">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+            </button>
+            <div id="native-controls" hidden>
+              <button type="button" id="stop-turn" class="small" title="Stop">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>
+                <span>Stop</span>
+              </button>
+              <button type="submit" id="replace-turn" class="small" title="Stop and send">
+                <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect x="1" y="4" width="8" height="8" rx="1.5" fill="currentColor"/><path d="M11 8h9m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>Stop and send</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </form>

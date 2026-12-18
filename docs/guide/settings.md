@@ -24,7 +24,7 @@ Source: `viewer/pages/projects.html:110`, `viewer/pages/projects.html:111`, `vie
 
 Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1350`, `viewer/pages/settings.js:1351`, `viewer/app/balancer.js:340`
+Source: `viewer/pages/settings.js:1350`, `viewer/pages/settings.js:1351`, `viewer/app/balancer.js:353`
 
 ### Can I set model tiers and escalation?
 
@@ -42,7 +42,7 @@ Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`,
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider reserved for leads. The checkboxes choose which roles go elsewhere or wait when current capacity is below the margin and a refill is known. Once current capacity falls below **Warn me below (%)**, a forecast of capacity below the margin at refill can also hold those roles. Forecast warnings may appear earlier. **Save for leads** changes which provider is tried first for sessions without a provider preference.
 
-Source: `viewer/pages/settings.js:2800`, `viewer/pages/settings.js:2924-2930`, `viewer/app/balancer.js:148-150`, `viewer/app/usage.js:257-266`
+Source: `viewer/pages/settings.js:2801`, `viewer/pages/settings.js:2932-2938`, `viewer/app/balancer.js:148-150`, `viewer/app/usage.js:257-266`
 
 ### How often will agents draw diagrams?
 
@@ -54,19 +54,19 @@ Source: `viewer/pages/settings.js:492`, `viewer/pages/settings.js:493`, `viewer/
 
 Yes. Under **Agent behavior**, templates set role behavior and can be scoped to **All projects** or a project. **Lessons learned** are guidance saved by agents for future agents, with possible AI and project limits.
 
-Source: `viewer/pages/settings.js:19`, `viewer/pages/settings.js:1713`, `viewer/pages/settings.js:2099`, `viewer/pages/settings.js:1754`
+Source: `viewer/pages/settings.js:19`, `viewer/pages/settings.js:1714`, `viewer/pages/settings.js:2100`, `viewer/pages/settings.js:1755`
 
 ### Can I change the writing style and appearance?
 
 Yes. Under **You**, **Writing style** controls length, lists and headings, technical terms, phrases to avoid and your own instructions; only leads follow it. Theme modes are system, light and dark, with presets and custom colors. **Background Customization** lets you set a background across devices.
 
-Source: `viewer/pages/settings.js:2244`, `viewer/pages/settings.js:2250`, `viewer/pages/settings.js:2251`, `viewer/pages/settings.js:2252`, `viewer/pages/settings.js:2254`, `viewer/pages/settings.js:2258`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:3146`, `viewer/app/theme.js:7`
+Source: `viewer/pages/settings.js:2245`, `viewer/pages/settings.js:2251`, `viewer/pages/settings.js:2252`, `viewer/pages/settings.js:2253`, `viewer/pages/settings.js:2255`, `viewer/pages/settings.js:2259`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:3154`, `viewer/app/theme.js:7`
 
 ### Can I turn the assistant and project leads on or off?
 
 Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. Turning a switch off starts stopping the running session, but that acknowledgment alone does not confirm the stop has finished. For a session with waiting messages or an inherited permission hold when you turn it off, wait for **Stop confirmed** in **Agents** before turning the switch back on and starting a replacement. Eligible queued messages stay with the original session while it remains live. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
-Source: `viewer/pages/settings.js:1465`, `viewer/pages/settings.js:1468`, `viewer/app/project-lead.js:450`, `viewer/app/agents.js:203-225`, `viewer/pages/agents.js:269-272`
+Source: `viewer/pages/settings.js:1465`, `viewer/pages/settings.js:1468`, `viewer/app/project-lead.js:472`, `viewer/app/agents.js:216-238`, `viewer/pages/agents.js:270-273`
 
 ### Why did updating wheelchair stop with "Local uncommitted changes"?
 

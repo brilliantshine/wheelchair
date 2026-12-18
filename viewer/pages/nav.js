@@ -378,6 +378,7 @@
       if (!window.WCVoice) await load('/wheelchair/assets/pages/voice.js');
       if (!window.wcCredentialGuard) await load('/wheelchair/assets/pages/credential-guard.js');
       if (!window.WCProjectLeadDraft) await load('/wheelchair/assets/pages/project-lead-draft.js');
+      if (!window.wcSendMessage) await load('/wheelchair/assets/pages/message-send.js');
       await load('/wheelchair/assets/pages/assistant-popup.js');
     } catch (e) { /* retry on the next check */ }
     finally {

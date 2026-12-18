@@ -227,10 +227,11 @@ async function markLeadReady(context, threadId, leadName) {
   });
 }
 
-async function endLead(context, threadId, leadName) {
+async function endLead(context, threadId, leadName, slug) {
   await context.hub.withThread(threadId, async () => {
     const th = await context.hub.thread(threadId);
     const l = th.sessions.find((s) => s.name === leadName);
+    if (slug) th.slug = slug;
     l.live = false;
     l.status = 'stopped';
     l.ended_at = new Date().toISOString();
@@ -686,7 +687,7 @@ test('§3.7 Round 14 + HTTP handoff: older/same-head open, export/advance blocke
     assert.equal(blockedExport.body.detail, 'The lead is busy');
 
     // 2. End lead, settle broker as supplied -> notice queued to ended lead (ordinary busy), then resume & deliver
-    await endLead(context, t.id, lead.name);
+    await endLead(context, t.id, lead.name, handoffFile.thread.slug);
     context.broker.admissions.get(adm1Id).state = 'supplied';
     context.broker.admissions.get(adm1Id).grant_expires_at = Date.now() + 3600_000;
     await privateSecrets.reconcileAdmission(context.hub, t.id, adm1Id, { allowCreate: false });
@@ -706,25 +707,30 @@ test('§3.7 Round 14 + HTTP handoff: older/same-head open, export/advance blocke
     const resumed = await api(context, `/threads/${t.id}/restart`, { method: 'POST', body: {} });
     assert.equal(resumed.status, 201);
     const newLeadName = resumed.body.name;
-    await markLeadReady(context, t.id, newLeadName);
-    await context.hub.deliver(await context.hub.thread(t.id), newLeadName);
-    await markLeadReady(context, t.id, newLeadName);
-    await context.hub.deliver(await context.hub.thread(t.id), newLeadName);
+    // The server owns delivery. A second Hub writing snapshots here can
+    // undo a concurrent queue removal or overwrite the saved handoff slug.
+    await event(context, t.id, newLeadName, 'ready');
+    for (const remaining of [1, 0]) {
+      await event(context, t.id, newLeadName, 'turn-ended');
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        const saved = await context.hub.thread(t.id);
+        const replacement = saved.sessions.find(s => s.name === newLeadName);
+        if (replacement.queue.length <= remaining) break;
+        assert.ok(Date.now() < deadline, 'replacement delivery did not settle');
+        await new Promise(resolve => setTimeout(resolve, 15));
+      }
+    }
     assert.ok(context.broker.deliveries.some((d) => d.name === newLeadName && d.text.includes('private secret supplied')));
 
-    // Mark newLead turn-ended and export: settled card retains status only, private notices absent from handoff!
-    await context.hub.withThread(t.id, async () => {
-      const th = await context.hub.thread(t.id);
-      th.slug ||= 't';
-      await context.hub.save(th);
-    });
+    // Export retains the settled card status but no private notices.
     await event(context, t.id, newLeadName, 'turn-ended');
     context.machine.handoffReplies.status = {
       repository: 'github.com/a/b', branch: `wc/${t.id}`, head: 'a'.repeat(40), dirty: false, plan_status: 'approved',
     };
     context.machine.handoffReplies.push = { head: 'a'.repeat(40), repository: 'github.com/a/b' };
     const exported = await api(context, `/threads/${t.id}/export`, { method: 'POST', body: {} });
-    assert.equal(exported.status, 200);
+    assert.equal(exported.status, 200, exported.body.detail);
     const exportedStr = JSON.stringify(exported.body);
     assert.equal(exportedStr.includes('private_secret_admissions'), false);
     assert.equal(exportedStr.includes('private_secret_notice'), false);

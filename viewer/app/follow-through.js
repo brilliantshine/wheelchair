@@ -17,6 +17,7 @@ const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
 const { appError } = require('./state.js');
 const { appendTrailer, newToken, visibilityOf, inputShow, FOLLOW_PROMPT: CONTEXT } = require('./follow-through-publication.js');
+const connectors = require('../../connectors');
 const { splitFollowTrailer, encodeFollowData } = require('../../connectors/hub-common.js');
 
 const SOURCE = 'follow-through';
@@ -133,6 +134,7 @@ function publish(thread, target, entry, record, text, { show = publication(threa
   return appendTrailer(thread, text, {
     show,
     ref: entry.submit_id,
+    compact: Boolean(record && target.transport === 'native' && connectors.manifest(target.cli) && connectors.hub(target.cli).compactReceipt),
     // Required here, not at the top: that module requires this one.
     ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}${scoped ? `\n${scoped}` : ''}` } : {}),
   });
@@ -407,7 +409,7 @@ const transcript = (hub, thread, session) => require('./chat.js').sessionTranscr
 
 // The transcript turn carrying this record's own secret receipt, never a text comparison.
 const evidenceFor = (raw, thread, session, receipt) => require('./follow-through-publication.js')
-  .transcriptEvidence(session.cli, raw, { ref: receipt, thread });
+  .transcriptEvidence(session.cli, raw, { ref: receipt, thread, sessionName: session.name });
 
 // Judge one record against the transcript of the session its input or answer belongs to.
 // `raw` is null when that could not be read.
@@ -439,15 +441,18 @@ const sessionNamed = (thread, name) => (thread.sessions || []).find((item) => it
 
 // Confirm what the machine could not, and settle answers, from output attributed to the
 // record's own submissions. Output of a shared turn answers neither input in it.
-async function readEvidence(hub, thread, lead) {
-  const due = records(thread).filter((record) => record.lead === lead.name && record.ended_at
+function dueEvidence(thread, lead) {
+  return records(thread).filter((record) => record.lead === lead.name && record.ended_at
     && (unproven(record) || (open(record) && record.claim)));
+}
+
+async function readEvidence(hub, thread, lead) {
   const reads = new Map();
-  for (const record of due) {
+  for (const record of dueEvidence(thread, lead)) {
     const session = record.claim?.lead ? sessionNamed(thread, record.claim.lead) : lead;
     if (!reads.has(session)) reads.set(session, await readOrNull(hub, thread, session));
-    weigh(hub, thread, record, session, reads.get(session));
   }
+  return reads;
 }
 
 // An input the transcript shows arrived must not be submitted to a second lead.
@@ -482,19 +487,43 @@ function needsCheck(thread) {
   return Boolean(thread && !thread.archived && (thread.sessions || []).some((session) => session.follow_check_at));
 }
 
+const checking = new WeakMap();
+
 // The hub's timer, after queue retries. Enqueue under the lock, then dispatch through the
 // ordinary delivery path, which rechecks.
 async function check(hub) {
   const ids = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'follow_through')
     : (await hub.allThreads()).filter(needsCheck).map((thread) => thread.id);
+  if (!checking.has(hub)) checking.set(hub, new Set());
+  const active = checking.get(hub);
   await Promise.all(ids.map(async (id) => {
-    try { await hub.withThread(id, () => checkThread(hub, id)); } catch { /* retry on the next tick */ }
+    if (active.has(id)) return;
+    active.add(id);
+    try {
+      const job = await hub.withThread(id, () => checkThread(hub, id));
+      if (!job) return;
+      if (job.wake) return await require('./sessions.js').wakeOrdinary(hub, id, job.wake);
+      const { thread, lead } = job;
+      const reads = await readEvidence(hub, thread, lead);
+      const wake = await hub.withThread(id, async () => {
+        // A message, replacement or archive during the read invalidates
+        // the observation. Leave the current thread to its own next check.
+        if (!require('node:util').isDeepStrictEqual(thread, await hub.thread(id))) return;
+        for (const record of dueEvidence(thread, lead)) {
+          const session = record.claim?.lead ? sessionNamed(thread, record.claim.lead) : lead;
+          weigh(hub, thread, record, session, reads.get(session));
+        }
+        return finishCheck(hub, thread, lead);
+      });
+      if (wake) await require('./sessions.js').wakeOrdinary(hub, id, lead.name);
+    } catch { /* retry on the next tick */ }
+    finally { active.delete(id); }
   }));
 }
 
 async function checkThread(hub, id) {
-  const { deliver, isCompacting } = require('./sessions.js');
+  const { isCompacting } = require('./sessions.js');
   const probe = hub.threadWork?.beginProbe?.(id);
   let thread;
   try {
@@ -512,20 +541,27 @@ async function checkThread(hub, id) {
     // Queued input goes first, and a held session keeps the check for later.
     if (!lead.turn_ended || !lead.ready || lead.queue?.length || lead.switching || lead.recovery || lead.restart_hold || lead.retain_queue
       || lead.permission_open || lead.needs_open || (require('./lead-input.js').hasUnsettledCompletionHold(thread, lead) || require('./lead-input.js').hasUnresolvedSessionReceipt(thread, lead)) || lead.pending_submit_reconcile || isCompacting(lead) || Date.parse(lead.limited_until) > Date.now()) continue;
-    await readEvidence(hub, thread, lead);
-    delete lead.follow_check_at;
-    const record = records(thread).find((item) => actionable(thread, item, lead));
-    if (record) {
-      record.recovery_id ||= crypto.randomUUID();
-      lead.queue ||= [];
-      const scoped = Boolean(scopedRedelivery(thread, record));
-      lead.queue.push({ id: record.recovery_id, text: prompt(record, scoped), source: SOURCE, private: scoped, follow_id: record.id, at: new Date().toISOString() });
-      thread.queues ||= {};
-      thread.queues[lead.name] = lead.queue;
-    }
-    await hub.save(thread);
-    if (record) await deliver(hub, thread, lead);
+    if (dueEvidence(thread, lead).length) return { thread, lead };
+    const wake = await finishCheck(hub, thread, lead);
+    return wake ? { wake: lead.name } : null;
   }
+}
+
+async function finishCheck(hub, thread, lead) {
+  delete lead.follow_check_at;
+  const record = records(thread).find((item) => actionable(thread, item, lead));
+  if (record) {
+    record.recovery_id ||= crypto.randomUUID();
+    lead.queue ||= [];
+    const scoped = Boolean(scopedRedelivery(thread, record));
+    lead.queue.push({ id: record.recovery_id, text: prompt(record, scoped), source: SOURCE, private: scoped, follow_id: record.id, at: new Date().toISOString() });
+    thread.queues ||= {};
+    thread.queues[lead.name] = lead.queue;
+  }
+  await hub.save(thread);
+  if (record && lead.transport === 'native') return true;
+  if (record) await require('./sessions.js').deliver(hub, thread, lead);
+  return false;
 }
 
 // Whether follow-through can still act on its own, including during the quiet grace.

@@ -55,7 +55,7 @@ const planFiles = (idea = 'confirmed', plan = 'planning') => ({
   [`docs/plans/${SLUG}/PLAN.md`]: doc(plan),
 });
 
-async function fixture(t, { multi = false } = {}) {
+async function fixture(t, { multi = false, native = false } = {}) {
   const root = makeTempSync('planning-'), state = path.join(root, 'state'), bin = path.join(root, 'bin');
   const live = path.join(root, 'live'), log = path.join(root, 'tmux.log'), hold = path.join(root, 'hold'), broken = path.join(root, 'broken');
   fs.mkdirSync(live, { recursive: true });
@@ -76,6 +76,7 @@ esac
   write(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', 0o755);
   write(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 0\n', 0o755);
   write(path.join(bin, 'claude'), '#!/bin/sh\necho "2.9.0 (Claude Code)"\n', 0o755);
+  if (native) require('../../test-support/native-planning')(t, bin);
   const prior = { PATH: process.env.PATH, HOME: process.env.HOME };
   process.env.PATH = `${bin}:${prior.PATH}`; process.env.HOME = path.join(root, 'home'); fs.mkdirSync(process.env.HOME);
 
@@ -117,7 +118,18 @@ esac
     f.multi = { id: 'm', primary: 'a', repos: [{ alias: 'a', path: f.a }, { alias: 'b', path: f.b }] };
   }
   f.project = { project: multi ? 'multi:m' : 'a', project_dir: f.a, ...(multi ? { multi_repo: f.multi } : {}) };
-  const lead = await f.call('POST', '/v1/sessions', { name: `wc-${THREAD}-lead`, role: 'lead', cli: 'claude', thread_id: THREAD, token: 'lead-token', ...f.project });
+  if (native) {
+    Object.assign(f.machine.options, { nativePilotProject: f.a, nativePilotChildren: true, nativePilotPlanning: true });
+    f.machine.config.port = f.machine.server.address().port;
+    t.after(async () => {
+      const deadline = Date.now() + 5000;
+      while (!await f.machine.nativeOwners.stopThread(THREAD)) {
+        assert.ok(Date.now() < deadline);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    });
+  }
+  const lead = await f.call('POST', '/v1/sessions', { name: `wc-${THREAD}-lead`, role: 'lead', ...(native ? { cli: 'codex', model: 'fixture' } : { cli: 'claude' }), thread_id: THREAD, token: 'lead-token', ...f.project });
   assert.equal(lead.status, 201, JSON.stringify(lead.body));
   f.lead = lead.body;
   f.primary = multi ? f.lead.primary_worktree : f.lead.worktree;
@@ -361,4 +373,41 @@ test('a confirmed Archive retires a draft start in flight, removes its disposabl
   // The lead's own checkout is custody released only by the second step; the draft never counts as one.
   const done = await confirm('preserve'); assert.equal(done.status, 200, JSON.stringify(done.body)); assert.deepEqual(done.body.worktrees.map(w => w.worktree), [f.lead.worktree]);
   const late = await f.start(f.input(admitted, { name: `${NAME}-2`, attempt_id: 'draft-2' })); assert.equal(late.status, 409);
+});
+
+test('native drafter reports against a pinned checkout and retires after machine restart', async t => {
+  const f = await fixture(t, { native: true });
+  assert.equal(f.lead.transport, 'native');
+  const saved = commit(f.primary, planFiles());
+  const admitted = (await f.admit(saved)).body;
+  const input = f.input(admitted, { cli: 'codex', model: 'fixture', started_by: f.lead.name });
+  const started = await f.start(input);
+  assert.equal(started.status, 201, JSON.stringify(started.body));
+  assert.equal(started.body.transport, 'native');
+  assert.equal(git(f.checkout, 'rev-parse', 'HEAD'), saved);
+  const cards = () => f.relayed.filter(row => row.path === '/api/machine/cards');
+  await until(() => cards().length, 'native planning result');
+  assert.equal(cards()[0].body.task, 'planning');
+  assert.equal(cards()[0].body.report, 'Synthetic draft');
+  assert.equal(cards()[0].body.session, NAME);
+  assert.equal(f.launches(), 0);
+  await f.restart();
+  assert.equal((await f.cancel('wrong')).status, 409);
+  assert.equal(await f.machine.removePlanningCheckout(NAME), false);
+  const owner = f.machine.nativeOwners.owners.get(NAME);
+  const socket = owner.socket;
+  owner.socket += '-offline';
+  assert.equal((await f.cancel()).status, 202);
+  assert.ok(fs.existsSync(f.checkout));
+  owner.socket = socket;
+  let response;
+  for (let i = 0; i < 60; i++) {
+    response = await f.cancel();
+    if (response.status !== 202) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(cards().length, 1);
+  assert.equal((await f.start(input)).status, 409);
+  f.assertGone();
 });

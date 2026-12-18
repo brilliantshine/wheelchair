@@ -126,7 +126,11 @@ test('generation reservation and sweep preserve current slice', async () => {
     const s = f.service.screens.screens.get(f.a.name); const state = JSON.parse(await fsp.readFile(path.join(s.dir, 'state.json'))); assert.equal(state.status, 'running'); assert(state.generation > 0);
     const current = f.service.screens.slice(s); const old = current.replace(/g\d+\.slice$/, 'g0.slice');
     await f.configure({ units: `${old} loaded active active\n${current} loaded active active` }); await f.service.screens.sweep();
-    const calls = await f.calls(); const terms = calls.filter(c => c.name === 'systemctl' && c.args.includes('--signal=SIGTERM')); assert(terms.some(c => c.args.includes(old))); assert(!terms.some(c => c.args.includes(current)));
+    const calls = await f.calls();
+    const listing = calls.filter(c => c.name === 'systemctl' && c.args.includes('list-units')).at(-1);
+    assert(listing.args.includes('--state=active,activating,reloading,deactivating'));
+    assert(!listing.args.includes('--all'));
+    const terms = calls.filter(c => c.name === 'systemctl' && c.args.includes('--signal=SIGTERM')); assert(terms.some(c => c.args.includes(old))); assert(!terms.some(c => c.args.includes(current)));
   } finally { await f.close(); }
 });
 test('archive tears down one thread slice and bumps each generation', async () => {
