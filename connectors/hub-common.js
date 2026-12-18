@@ -87,7 +87,7 @@ function publication(human, thread) {
         const key = followHash(original);
         const visibility = thread.follow_publication?.[key];
         thread.collectPublication?.(key, visibility);
-        if (visibility) return { text: split.text, show: visibility };
+        if (visibility) return { text: split.text, show: visibility, hash: key };
       }
     }
   }
@@ -239,9 +239,11 @@ function foldResults(calls, found) {
 
 
 
-function attachTranscriptRecord(human, coord) {
+function attachTranscriptRecord(human, coord, cardText) {
   if (!coord) return human;
-  return { ...human, _transcript_record: coord };
+  // Keep the card ID and action available for echo matching without exposing the envelope.
+  const record = cardText ? { ...coord, cardHash: coord.publicationHash || followHash(cardText.trim()) } : coord;
+  return { ...human, _transcript_record: record };
 }
 
 const publicRows = new WeakMap();
@@ -350,14 +352,14 @@ function renderTurn(turn, thread) {
       const human = bubble
         ? { type: 'human', text: `${label}: ${bubble}`, card: true, by, at: turn.at }
         : { type: 'human', text, by, at: turn.at };
-      return [attachTranscriptRecord(human, coord), ...replies];
+      return [attachTranscriptRecord(human, coord, bubble && humanText), ...replies];
     }
   }
   const bubble = cardBubble(humanText);
   const human = bubble
     ? { type: 'human', text: bubble, card: true, at: turn.at }
     : { type: 'human', text: humanText, at: turn.at };
-  return [attachTranscriptRecord(human, coord), ...replies];
+  return [attachTranscriptRecord(human, coord, bubble && humanText), ...replies];
 }
 
 
