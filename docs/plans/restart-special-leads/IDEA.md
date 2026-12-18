@@ -1,7 +1,7 @@
 ---
 slug: restart-special-leads
 status: draft   # draft | confirmed
-mode: thorough   # thorough | two-part | proof-of-concept — pending Collin's answer
+mode: two-part
 created: 2026-12-18
 ---
 
@@ -20,16 +20,19 @@ it.
 
 ## What good looks like
 
-(Draft: to confirm with Collin.)
-
-- A running personal assistant or project lead can be restarted from the app.
-- After the restart it carries on with its work, without losing queued messages or
-  in-progress responsibilities.
+- A running personal assistant or project lead shows a Restart lead option, in the same
+  places a normal thread's lead does.
+- Pressing it replaces the stuck lead with a fresh one, which picks up where the old one
+  left off.
+- Messages Collin sent, or that were waiting for it, are not lost in the swap.
+- A project lead's ongoing jobs (followed threads, scheduled runs, work handed to other
+  threads) keep going after the restart.
 
 ## Not doing
 
-(Draft: to confirm with Collin.)
+- Changing how normal thread leads restart.
+- Restarting the assistant or project lead automatically when it looks stuck.
 
 ## Constraints
 
-(Draft: none yet.)
+- None yet.
