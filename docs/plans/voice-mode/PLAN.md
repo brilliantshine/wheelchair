@@ -283,6 +283,7 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | If the pop-up is destroyed (not closed) while listening — the assistant turned off in another tab, the pop-up's thread deleted, or a project switch on desktop Projects with the assistant off mid-dictation — recognition keeps running with no "Mic on" sign (`assistant-popup.js` `destroy()` does not refresh voice) | Rare path: needs dictation in the pop-up and, at the same moment, a config change in another tab, a deletion, or a selection change with the assistant off; the browser's own mic indicator still shows; no leak or permission bypass | verification-3 |
+| With a project lead's Scheduled panel opened during dictation (added by main, merged in), the first Escape closes that panel and the mic keeps listening; a second Escape discards (`project-schedule.js:494-503` handles Escape before `voice.js:960-965`) | Rare path: needs the Scheduled panel opened mid-dictation; the outcome is one extra key press, the "Mic on" sign stays visible, nothing is sent or lost silently | lead-check |
 
 ## Check Once Built
 
