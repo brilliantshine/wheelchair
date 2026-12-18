@@ -382,7 +382,7 @@ New or extended tests must show:
 
 | ID | Objective | Ownership | Lane | Validation | Status | Session |
 |----|-----------|-----------|------|------------|--------|---------|
-| T1 | tricky — Enable native restart for special leads | S9 machine. Own machine/lib/native and native machine test files. | Standard GPT (gpt-6.1-terra, xhigh) | `bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js` | pending | `wc-cacb815bbfc5-worker-7` |
+| T1 | tricky — Enable native restart for special leads | S9 machine. Own machine/lib/native and native machine test files. | Heavy GPT (gpt-6.2-sol) | `bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js` | in_progress | `wc-cacb815bbfc5-worker-11` |
 | T2 | tricky — Admit assistant and project lead restarts | S1–S2 and S9 hub transport. Own viewer/app/live-restart.js for this lane, project-lead eligibility helper only, Agents/polling eligibility and admission tests. | Heavy GPT (gpt-6.2-sol) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-native-special.test.js test/app-agents.test.js` | in_progress | `wc-cacb815bbfc5-worker-10` |
 | T3 | tricky — Queue messages and settle stopped lead work | S3–S4, C1, and integrated live migration tests. Own routes.js, project-lead.js, project-follow-delivery.js and live-restart.js after T2 and T5, and integration tests after T6. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js test/app-project-schedule-e2e.test.js` | pending | — |
 | T4 | tricky — Restore scheduled delivery after adoption | S7–S8. Own viewer/app/{live-restart,sessions}.js and adoption/follow tests after T3. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-project-schedule-e2e.test.js` | pending | — |
@@ -418,3 +418,5 @@ New or extended tests must show:
 - 2026-12-18 — Started the Heavy T2 retry with the lead’s publicRestartState interface and trusted validation assigned to the coordinator.
 
 - 2026-12-18 — Reviewed all pages of T1's accepted result and held the merge. Its 104 passing tests only exercise source selection before stop. The replacement launches after the machine marks the exact source stopped, but the candidate refuses that state. T1 retries in Heavy to cover that production sequence.
+
+- 2026-12-18 — Started the Heavy T1 retry with stopped-source selection and live-discovery exclusion specified separately.
