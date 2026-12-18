@@ -3689,7 +3689,7 @@ test('Codex receipt publishes wrapper-shaped file turns and excludes adjacent in
   }
 });
 
-test('regression: normal restart retracts open cards and ordinary silent auto-group stays intact alongside followUpdateRecovery', async (t) => {
+test('regression: special restart keeps open cards and silent wake keeps card answers', async (t) => {
   const c = await setup();
   t.after(() => close(c));
   await seed(c);
@@ -3699,7 +3699,8 @@ test('regression: normal restart retracts open cards and ordinary silent auto-gr
   t.after(() => hub.close());
 
   await edit(c, id, (record) => {
-    record.sessions = [{ name: `wc-${id}-lead`, role: 'lead', cli: 'codex', provider: 'gpt', live: false, status: 'ended', queue: [] }];
+    record.sessions = [{ name: `wc-${id}-lead`, role: 'lead', cli: 'codex', provider: 'gpt', live: false, status: 'ended', queue: [{ id: 'answer', source: 'card', text: '[card answered] picked: A', at: new Date().toISOString() }] }];
+    record.cards.push({ id: 'answered', kind: 'question', question: 'Saved choice?', answered: true, answered_action: 'picked', answered_value: 'A' });
     record.cards.push({ id: 'q-normal', kind: 'question', title: 'Normal card', options: [{ id: 'a', label: 'A' }], answered: false });
     record.cards.push({ id: 'n-normal', kind: 'needs', title: 'Normal needs', answered: false });
   });
@@ -3710,14 +3711,16 @@ test('regression: normal restart retracts open cards and ordinary silent auto-gr
   let record = await hub.thread(id);
   assert.equal(record.cards.find((cardItem) => cardItem.id === 'q-normal').retracted_at, undefined);
 
-  // 2. Ordinary manual restart still retracts open cards and enqueues restart context.
+  assert.match(record.sessions.at(-1).queue.find((entry) => entry.id === 'answer').text, /decision:.*Saved choice/);
+
+  // 2. Manual restart keeps open cards and enqueues restart context.
   await edit(c, id, (th) => {
     for (const s of th.sessions) { s.live = false; s.status = 'stopped'; delete s.silent_wake; }
   });
   await hub.restartLead(id);
   record = await hub.thread(id);
-  assert.ok(record.cards.find((cardItem) => cardItem.id === 'q-normal').retracted_at);
-  assert.ok(record.cards.find((cardItem) => cardItem.id === 'n-normal').retracted_at);
+  assert.equal(record.cards.find((cardItem) => cardItem.id === 'q-normal').retracted_at, undefined);
+  assert.equal(record.cards.find((cardItem) => cardItem.id === 'n-normal').retracted_at, undefined);
   assert.equal(record.sessions.at(-1).silent_wake, undefined);
   const manualEntries = [...(record.sessions.at(-1).queue || []), ...(record.sent || [])];
   assert.equal(manualEntries.some((m) => m.restart_context === true || (m.source === 'context' && /\[wc:context restart\]/.test(m.text || ''))), true);
