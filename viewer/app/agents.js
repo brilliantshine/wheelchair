@@ -256,10 +256,12 @@ function helpers(thread, now = Date.now(), hub) {
   for (const node of nodes) {
     const onChildren = Boolean(node.waiting_on?.names);
     if (node.state === 'waiting' && !onChildren) continue;
-    const accountHeld = node.state === 'not-started' && node.status === 'waiting';
+    const held = node.state === 'not-started' && node.status === 'waiting';
+    const confirming = held && !node.waiting_provider && thread.sessions.find(s => s.name === node.name)?.unanswered_start;
+    const waitLabel = confirming ? 'Waiting for launch confirmation' : 'Waiting for an account';
     const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !waitingOnChildren(thread, node);
     let stuck = null;
-    if (!accountHeld) {
+    if (!held) {
       const open = cards.find((card) => card.session === node.name && (card.reason !== 'quiet_agent' || quietNow));
       if (open) stuck = { reason: open.title };
       else if (quietNow) {
@@ -270,7 +272,7 @@ function helpers(thread, now = Date.now(), hub) {
     if (!(['working', 'not-started', 'waiting'].includes(node.state) || (node.state === 'idle' && stuck))) continue;
     out.push({
       name: node.name, title: node.display_title, role: node.role, state: node.state,
-      step: accountHeld ? 'Waiting for an account' : node.activity?.current?.label || node.waiting_on?.label || null,
+      step: held ? waitLabel : node.activity?.current?.label || node.waiting_on?.label || null,
       since: node.turn_started_at || node.created_at || null, stuck,
     });
   }

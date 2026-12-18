@@ -9,7 +9,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { MachineService } = require('../../machine/service');
-const versions = { codex: '0.178.0', pi: '1.10.0', claude: '2.1.348', kimi: '2.10.1', agy: '1.5.32' };
+const versions = { codex: '0.178.0', pi: '1.10.0', claude: '2.1.348', kimi: '2.10.1', agy: '1.6.0' };
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 async function controls(owners, config, marker) {
   const send = command => owners.command(config, command);

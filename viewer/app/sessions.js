@@ -546,6 +546,7 @@ async function admittedSplitReceipt(hub, machine, body) {
 function holdSplitStart(session, reason, wait = null) {
   Object.assign(session, { live: true, status: 'waiting', waiting_until: wait?.until || new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, error: reason });
   if (wait?.provider) session.waiting_provider = wait.provider;
+  else delete session.waiting_provider;
   setWaitDetail(session, wait);
   delete session.ended_at;
 }

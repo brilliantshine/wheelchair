@@ -330,9 +330,6 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       config.verifierGate = require('../verifier-launch-gate').gatePath(service.stateDir, session);
       session.verifier_replacement = { launch: 'prepared', stop: null };
     }
-    service.sessions[name] = session;
-    await service.persistSessions();
-    if (config.verifierGate) await service.verifierReplacement().enter(service.verifierLaunchIdentity(session));
   }
   if (session.native_plan) {
     config.documentPlan = session.native_plan;
@@ -344,6 +341,15 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     config.coordinatorShell = true;
     config.reviewCommands = false;
     if (first) first += shellInstructions;
+  }
+  // Reject incompatible CLI configurations before a durable launch reservation.
+  // Once published, a missing runner cannot prove the command never ran.
+  try { adapter.native(config); }
+  catch { throw refuse(422, `Unsupported native configuration for ${cli} ${versionString || '(unknown version)'}`); }
+  if (config.buildBinding) {
+    service.sessions[name] = session;
+    await service.persistSessions();
+    if (config.verifierGate) await service.verifierReplacement().enter(service.verifierLaunchIdentity(session));
   }
   const state = await owners.start(config, session);
   const handle = owners.owner(config);

@@ -7121,6 +7121,7 @@
   let helpers = [], helpersSig = null, helpersFetching = false, helpersSeq = 0;
   let helpersOpen = false;
   try { helpersOpen = sessionStorage.getItem(HELPERS_KEY) === '1'; } catch (e) { /* storage blocked */ }
+  const LAUNCH_STEP = 'Waiting for launch confirmation';
   const ACCOUNT_STEP = 'Waiting for an account';
   function helperElapsed(since) {
     const t = Date.parse(since); if (!Number.isFinite(t)) return '';
@@ -7128,14 +7129,16 @@
     return m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
   }
   // Counts: working = working or waiting on its own children (the route only lists those), held = a start
-  // waiting for an account. Any other not-started helper is a row in the expanded list only, not in the summary.
+  // waiting for an account. Launch confirmation has its own count. Any other not-started helper is a row in the expanded list only, not in the summary.
   function helperSummary() {
     const open = helpers.filter((h) => !h.stuck);
     const working = open.filter((h) => h.state === 'working' || h.state === 'waiting');
+    const confirming = open.filter((h) => h.state === 'not-started' && h.step === LAUNCH_STEP);
     const held = open.filter((h) => h.state === 'not-started' && h.step === ACCOUNT_STEP);
     const stuck = helpers.filter((h) => h.stuck);
     const parts = [];
     if (working.length) parts.push(working.length + (working.length === 1 ? ' agent working' : ' agents working'));
+    if (confirming.length) parts.push(confirming.length + ' waiting for launch confirmation');
     if (held.length) parts.push(held.length + ' waiting for an account');
     if (stuck.length) parts.push(stuck.length + ' may be stuck');
     // The latest step belongs to the helper that began its turn last among those actually working.

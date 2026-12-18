@@ -185,3 +185,12 @@ test('native activity follows the exact session and turn, with only counters in 
   activity.remember(hub, thread, s, { ...remote, session_instance: 'old' }, now);
   assert.equal(activity.current(hub, thread, s), null);
 });
+
+test('an unanswered launch is distinct from a provider wait and keeps the request private', () => {
+  const session = child('held', { status: 'waiting', unanswered_start: { body: { token: 'private' } }, turn_started_at: undefined });
+  const row = one(fixture([session]), 'held');
+  assert.equal(row.step, 'Waiting for launch confirmation');
+  assert.ok(!JSON.stringify(row).includes('private'));
+  session.waiting_provider = 'gemini';
+  assert.equal(one(fixture([session]), 'held').step, 'Waiting for an account');
+});

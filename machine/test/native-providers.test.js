@@ -390,7 +390,7 @@ test('multi-repository planning requires the complete local group and matching n
 
 test('Antigravity requires the exact model and effort advertised by ACP', () => {
   const factory = connectors.machine('agy').native;
-  const config = { cli: 'agy', versionString: '1.5.32', sandbox: 'read-only', cwd: '/fixture', effort: 'high' };
+  const config = { cli: 'agy', versionString: '1.6.0', sandbox: 'read-only', cwd: '/fixture', effort: 'high' };
   const model = 'gemini-4-neon';
   assert.throws(() => factory(config), /unsupported Antigravity effort/);
   assert.throws(() => factory({ ...config, model: model + '-low' }), /conflicting/);

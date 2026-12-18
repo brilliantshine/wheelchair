@@ -489,3 +489,11 @@ test('an active native lead shows command status without a live helper and clear
   await ctx.patch(made.id, t => { t.sessions[0].turn_ended = true; });
   await expect(page.locator('#working')).toBeHidden({ timeout: 10000 });
 });
+
+test('a lone launch-pending helper reads as waiting for launch confirmation', async ({ page }) => {
+  const made = await seed(['w-1']);
+  await mockHelpers(page, made.id, { helpers: [helper('w-1', 'Start the build', 'Waiting for launch confirmation', { state: 'not-started' })] });
+  await open(page, made.id);
+  await expect(page.locator('#helpers-summary')).toHaveText('1 waiting for launch confirmation');
+  await expect(strip(page)).not.toHaveClass(/amber/);
+});
