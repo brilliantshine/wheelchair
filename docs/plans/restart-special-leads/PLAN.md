@@ -37,6 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D10 | The restart context carries the recent conversation, open cards and the last request flagged as possibly already acted on | The new lead must pick up where the old one left off (R1-8) | review-round-1 |
 | D11 | Pre-upgrade native owners are not restartable live (Deferred 3) | Costs one ordinary restart after updating | defaulted |
 | D12 | Supersedes D10: the special restart context reuses normal threads' `cards`, `recent_messages` and unacknowledged-message fields instead of new names; the lead's own replies are not included | Same information, one set of names, built synchronously so the delivered context keeps it (R2-1, R2-6) | review-round-2 |
+| D13 | Split off the restart context (former S6: recent messages, open cards and the may-already-be-done warning for the new lead) into its own follow-up thread; the special restart context stays as today. IDEA's What good looks like reworded and the item added to Not doing. Split card 62d8b5f8-2704-45c6-804a-b565d0d2a05a, round 3 | Collin picked Split it off; that part drew upheld major findings in rounds 1-3 | idea-change |
 
 ## Spec
 
@@ -141,21 +142,9 @@ schedules and `projectLead.message`). For a project lead, after the exact stop i
   that card answers are kept under the same rule (no special path drops a recorded answer);
   neither retracts cards, as today.
 
-### S6. Special restart context
-- `restartContextState` (`threads.js` ~:378-415) stops excluding special threads from the
-  fields normal threads already get: `cards` (non-replaced, private codes hidden),
-  `recent_messages` (last 20 user and card messages) and the unacknowledged-message fields
-  (`may_have_reached_outgoing_lead`, `unacknowledged_messages`). Special threads still omit
-  the plan-only fields (slug, gallery, build results, follow-through, stub summary). This
-  applies to live and stopped ordinary special restarts, not the silent project-lead wake.
-- These fields come from thread state synchronously, so the context rebuilt just before
-  delivery (`sessions.js` ~:1474, :2575) carries them; no new field names.
-- Protocol: `protocol/app/assistant.md` (restart paragraph, :8) and
-  `protocol/app/project-lead.md` (restart paragraph): on `[wc:context restart]`, read
-  `recent_messages` and open cards; say in one line that it restarted; handle queued
-  messages first; when `may_have_reached_outgoing_lead` is set, never repeat an action from
-  those messages without checking whether it happened, asking if unclear. The project lead
-  keeps its memory sentence.
+### S6. Restart context (split off)
+The special restart context stays as today (thread, title, kind). Giving the new lead Collin's
+recent messages, open cards and a "may already be done" warning moved to its own thread (D13).
 
 ### S7. Adoption (`live-restart.js`)
 - The final role-layer rebuild in the launch-dispatch commit (`settingsStore.roleLayers`,
@@ -236,9 +225,8 @@ npm --prefix viewer test -- test/assistant.test.js
 npm --prefix viewer test -- test/project-lead.test.js
 npm --prefix viewer test -- test/app-follow-up-recovery.test.js
 npm --prefix viewer test -- test/app-agents.test.js
-npm --prefix viewer test -- test/protocol-rules.test.js
 npm --prefix viewer test -- test/app-durable-lead-delivery.test.js
-bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js machine/test/assistant.test.js machine/test/project-lead.test.js
+bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js
 npm --prefix viewer run test:browser -- app-views.spec.js app-send-now.spec.js app-assistant-popup.spec.js app-project-lead.spec.js
 ```
 
@@ -261,9 +249,6 @@ New or extended tests must show:
   the stopped special filtering test (`app-restart-queue.test.js` ~:318) is changed to
   assert this; context, initialize, follow-through and auto_group entries are still dropped;
   silent and follow-recovery paths unchanged.
-- S6: the context actually submitted to the replacement (after the delivery-time rebuild)
-  carries `cards`, `recent_messages` and, when a message may have reached the old lead,
-  `may_have_reached_outgoing_lead`.
 - S5: a card answer pinned to the old lead whose receipt settles as unsent (`no_effect`/
   `unsent`) after adoption reaches the replacement; one whose receipt shows the old lead
   consumed it is not delivered again.
@@ -351,12 +336,14 @@ New or extended tests must show:
 
 | # | Lens | Finding | Severity | Verdict | Notes |
 |---|------|---------|----------|---------|-------|
-| R3-1 | intent | S6/D12 lose R1-8's warning: a request the stuck lead already accepted has left the queue, so `may_have_reached_outgoing_lead` is never set for it (`threads.js` `restartContextState`, `lead-input.js` `hasUnsettledCompletionHold`) | major | upheld | Pending: split offer for the restart-context part (see below) |
-| R3-2 | mechanics | Same as R3-1: accepted, interrupted request arrives in `recent_messages` without a warning after receipt settlement (`lead-input.js:645`, `sessions.js:1474`) | major | upheld | As R3-1 |
+| R3-1 | intent | S6/D12 lose R1-8's warning: a request the stuck lead already accepted has left the queue, so `may_have_reached_outgoing_lead` is never set for it (`threads.js` `restartContextState`, `lead-input.js` `hasUnsettledCompletionHold`) | major | upheld | Split off (D13) |
+| R3-2 | mechanics | Same as R3-1: accepted, interrupted request arrives in `recent_messages` without a warning after receipt settlement (`lead-input.js:645`, `sessions.js:1474`) | major | upheld | Split off (D13) |
 | R3-3 | mechanics | "Keep card answers in every caller" conflicts with preserving silent wakes | minor | upheld | S5: silent wake also keeps card answers |
 | R3-4 | mechanics | Late-receipt test must use an unsent receipt, not a consumed one | minor | upheld | S5 validation reworded |
 | R3-5 | intent | S1 pre-upgrade message given for every native source refusal; off/on stops all project leads | minor | upheld | S1 message hedged ("If it was started before the last update…") |
 | R3-6 | mechanics | Same as R3-5 | minor | upheld | As R3-5 |
 | R3-7 | mechanics | Validation omits durable-delivery and browser checks for the changed message route | minor | upheld | Added |
 
-**Pending review decision (round 3):** the restart context (S6) drew upheld major findings in rounds 1, 2 and 3 (R1-8, R2-7, R3-1), and no other part drew any in round 3, so a split offer is due: "Split it off" (S6 and its protocol edits move to a follow-up thread; the stopped special restart's context stays as today) or "Keep it here" (fix R3-1 by recording, at the confirmed stop, any user or card message the old lead had accepted but not finished and flagging it in `unacknowledged_messages` / `may_have_reached_outgoing_lead`). Card: 62d8b5f8-2704-45c6-804a-b565d0d2a05a (posted, awaiting answer)
+**Review decision (round 3), settled by D13:** the restart context (S6) drew upheld major findings in rounds 1, 2 and 3 (R1-8, R2-7, R3-1), and no other part drew any in round 3, so a split offer is due: "Split it off" (S6 and its protocol edits move to a follow-up thread; the stopped special restart's context stays as today) or "Keep it here" (fix R3-1 by recording, at the confirmed stop, any user or card message the old lead had accepted but not finished and flagging it in `unacknowledged_messages` / `may_have_reached_outgoing_lead`). Card: 62d8b5f8-2704-45c6-804a-b565d0d2a05a, answered Split it off.
+
+**Stub handoff (round 3 split):** title "Tell a restarted assistant or project lead what you last said", depends on this thread, group Assistant & project leads; summary as saved on the split card. Stub card: pending
