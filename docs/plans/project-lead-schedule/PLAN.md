@@ -308,6 +308,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | If a repeat runs while its Change form is open, and Collin then switches it to Once without changing the date, they get "time must be in the future" instead of the conflict choices | Rare path: needs a run to land during one edit, and that one change. Nothing typed is lost, and a new date saves | verification-7 |
 | The Change form's date and time boxes are the browser's own pickers, so they show a numeric date and small icons where the phone mockup draws plain text | Not a rare path: the lead decided the pickers stay. They work better on a phone, and the mockup's text stood in for those inputs | verification-7 |
 | If a scheduled run is cut off by a usage limit, and Collin then saves an idea whose hidden Board-placement turn is also cut off, that turn's "Continue." reply can show in chat | Rare path: needs two usage limits, the second in a placement turn before Collin writes again. The extra reply is harmless | verification-10 |
+| Edits typed into the Change form after pressing Save changes while the PATCH request is still in flight are discarded when the save succeeds and closes the form | Rare path: needs continuing to type into the form inside the sub-second window after pressing Save changes while the local PATCH is in flight | verification-14 |
 
 ## Check Once Built
 
@@ -703,3 +704,5 @@ anything a future session needs that fits nowhere above.
 - 2026-12-17 — Verification attempt 13 (on b0c4bce66): FAIL, one gap. A quiet run could still post a question card. It agreed with the thirteenth full run, the R12 fixes, the privacy judgment, D22, C1 to C3 and the mockups. REMEDIATION-13.md has the gap.
 - 2026-12-17 — Choice: R13, cards.js: a quiet run gets the same 403 for every card kind that the action dispatcher gives, `follow update turns are read-only`.
 - 2026-12-17 — R13 accepted (self-made, no worker diff): test 12 with R13 1 passes. On the old code it fails with 'Missing expected rejection'. The full run on cde2e1719 covers the rest.
+- 2026-12-17 — Fourteenth full run, on c80ae9eb4 (R13 code + guide remaps): passed under the full-run rule. All 3,608 browser tests and 3,444 viewer-node tests passed; its two machine failures (name-guard and service succession fence at :5113) are confirmed on main with the same error.
+- 2026-12-17 — Verification attempt 14 (gpt, wc-f26576802262-verifier-15, on 3de05e143): PASS after judging its one reported gap (typing into the Change form while Save changes PATCH is in flight) a rare path under realism.md and recording it in Accepted Risks. It agreed with the fourteenth full run, R13, guide remaps, D22, C1 to C3, repo law, and all four mockups.
