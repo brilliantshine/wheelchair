@@ -1,6 +1,6 @@
 ---
 slug: restart-special-leads
-status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
+status: implementing
 created: 2026-12-18
 ---
 
@@ -391,3 +391,5 @@ New or extended tests must show:
 ## Log
 
 - 2026-12-18 — Build started from the approved Spec. C1 belongs to T3 and will also be checked on the integrated build.
+
+- 2026-12-18 — Worker startup blocked by an unregistered clean checkout on `wc-cacb815bbfc5-w1`. Normal cleanup and worker replacement both refused. Asked the lead to clear the orphan before retrying.
