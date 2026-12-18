@@ -47,11 +47,11 @@ Every item was built in this run. Nothing was pre-existing.
 | S7 lines, unread dot, title link | this run, R9, R10 | `project-schedule.js:111-134`; `chat.js:526`; `compact.js:47,76`; `viewer/pages/nav.js:20-40`; `viewer/pages/assistant-popup.js:421` | publication 6; record R9 2; `app-assistant-popup.spec.js` 7; screen 8, T4 2, R10 2, R11 3 |
 | S7 status wording | this run | `project-follow-delivery.js:430,439,448` | delivery 10; screen |
 | S8 routes | this run | `routes.js:1601-1627` | routes (4 tests) |
-| S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-530`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
-| S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:269`, `:515-525`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
-| S8 an edit conflict keeps the other change | this run, R4 | `viewer/pages/project-schedule.js:176-187` | screen R4 1-2 |
-| S8 after a conflict, the form shows the current threads and handoffs | this run, R6 | `viewer/pages/project-schedule.js:374-393` | screen R6 1 |
-| S8 the list is current after leaving the form or prompt | this run, R7 | `viewer/pages/project-schedule.js:394-397`, `:424-427` | screen R7 2 |
+| S8 list, form, conflict, cancel, zones | this run | `viewer/pages/project-schedule.js:3-534`; `viewer/pages/thread.js:1501-1504`; `viewer/pages/assistant-popup.js:99-121` | screen |
+| S7-S8 list refreshes when a run settles; form names the zone once | this run, R3 | `project-schedule.js:129`; `viewer/pages/project-schedule.js:270`, `:519-529`; `viewer/pages/thread.js:2919`; `viewer/pages/assistant-popup.js:850` | screen R3 1-2 |
+| S8 an edit conflict keeps the other change | this run, R4 | `viewer/pages/project-schedule.js:177-188` | screen R4 1-2 |
+| S8 after a conflict, the form shows the current threads and handoffs | this run, R6 | `viewer/pages/project-schedule.js:378-397` | screen R6 1 |
+| S8 the list is current after leaving the form or prompt | this run, R7 | `viewer/pages/project-schedule.js:398-401`, `:428-431` | screen R7 2 |
 | S4 named threads checked with `policy.target` when saved | this run, R7, R8 | `project-lead-actions.js:357` | delegation R7 1, R8 2 |
 | S8 page header and lists on a phone | this run, R2 | `viewer/pages/project-schedule.css:43-55` | screen R2 1-4; `app-thread-header-menu.spec.js:272` |
 | S8 mockups | this run | same | captures compared with the four agreed mockups by the sub-lead |
@@ -627,3 +627,32 @@ $ node --test viewer/test/server-reset.test.js   (from the root)
 $ npm --prefix viewer run test:browser -- app-project-schedule.spec.js app-project-lead.spec.js app-assistant-popup.spec.js
   304 passed (5.7m)
 ```
+
+### Remediation 12
+
+Verification attempt 12 (gpt-6.2-sol, wc-f26576802262-verifier-13, on 84ec459ac) agreed with the twelfth full run, D22, C1 to C3 and the mockups. It failed the build with three gaps. `REMEDIATION-12.md` has each gap and the reasons.
+
+- The full thread list was said to show the Stop map. The real route already drops it: `serializeChatJson` (`viewer/app/chat-cache.js:37`) strips `PRIVATE_CHAT_KEYS`, which includes it since R11. R12 1 sends both thread-list routes through `routes.handle` after a Stop and checks this. That test also passes on the old code, so this item is not a fix.
+- After a focus redraw, the Change form lost a custom repeat. The draft now keeps its custom days (`viewer/pages/project-schedule.js:328-342`).
+- Rows named their zone against the hub. They now name it against the device (`viewer/pages/project-schedule.js:77-78`).
+
+```text
+$ npm --prefix viewer run test:browser -- test/app-project-schedule.spec.js
+  4 skipped
+  72 passed (58.6s)
+$ npm --prefix viewer test -- test/app-project-schedule.test.js test/app-project-delegation.test.js
+# tests 77
+# pass 77
+# fail 0
+
+On the old viewer/pages/project-schedule.js (84ec459ac), same spec, -g "R12|mixed zones":
+  4 failed
+    [chromium] R12 2. a redraw while another repeat is chosen keeps the custom days
+    [chromium] R12 3. ... rows name their zone against the device, not the hub
+    [firefox]  R12 2. ...
+    [firefox]  R12 3. ...
+  2 passed
+(log: /tmp/wc-f26576802262-evidence/r12-tests-on-old-code.log)
+```
+
+The R12 code is in 6c238ebf6, aa2633e40 and 0bf83634b. A full run on 0bf83634b follows below.
