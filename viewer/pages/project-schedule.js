@@ -74,7 +74,8 @@
         hour: 'numeric',
         minute: '2-digit',
       }).format(new Date(row.next_at));
-      return label + ', ' + time + (sameZone(z, zone) ? '' : ' ' + readableZone(z));
+      // A row names its zone whenever the viewing device is in another one (D6).
+      return label + ', ' + time + (sameZone(z, Intl.DateTimeFormat().resolvedOptions().timeZone) ? '' : ' ' + readableZone(z));
     }
     // Two names for one zone (US/Pacific, America/Los_Angeles) resolve to the same id here.
     function sameZone(a, b) {
@@ -324,18 +325,21 @@
           ['weekdays', 'Every weekday'],
           ['weekly', 'Every week on the chosen day'],
         ];
-        const kind = !e.days
-          ? 'once'
-          : e.days.length === 7
-            ? 'daily'
-            : [...e.days].sort((a, b) => a - b).join() === '1,2,3,4,5'
-              ? 'weekdays'
-              : e.days.length === 1
-                ? 'weekly'
-                : 'custom';
-        // Choosing another repeat and then this one again keeps the days it stood for.
-        const customDays = e.days;
-        if (kind === 'custom') presets.push(['custom', repeat(e.days)]);
+        const kindOf = (days) =>
+          !days
+            ? 'once'
+            : days.length === 7
+              ? 'daily'
+              : [...days].sort((a, b) => a - b).join() === '1,2,3,4,5'
+                ? 'weekdays'
+                : days.length === 1
+                  ? 'weekly'
+                  : 'custom';
+        const kind = kindOf(e.days);
+        // The draft keeps its custom days, so choosing another repeat, even across a redraw, can still go back to them.
+        if (kind === 'custom') e.customDays = e.days;
+        const customDays = e.customDays;
+        if (customDays) presets.push(['custom', repeat(customDays)]);
         for (const [v, label] of presets) {
           const o = el('option', '', label);
           o.value = v;
