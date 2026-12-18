@@ -137,12 +137,13 @@ function serve({ handle, config }) {
   const factory = connectors.machine(config.cli).native;
   delete config.toolFile;
   const toolKey = crypto.randomBytes(32).toString('hex');
-  let calls = 0;
+  let calls = 0, toolDescriptor = null;
   const reports = require('./report');
   if (require('./tools').streamProfile(config) && !factory.pilotLead) {
     const file = path.join(path.dirname(handle.socket), 'tools.json');
-    fs.writeFileSync(file, JSON.stringify({ launch: handle.launch, socket: handle.socket,
-      mode: config.agentTools, buildRepos: config.buildRepos, coordinatorShell: config.coordinatorShell, key: toolKey }), { mode: 0o600, flag: 'wx' });
+    toolDescriptor = JSON.stringify({ launch: handle.launch, socket: handle.socket,
+      mode: config.agentTools, buildRepos: config.buildRepos, coordinatorShell: config.coordinatorShell, key: toolKey });
+    fs.writeFileSync(file, toolDescriptor, { mode: 0o600, flag: 'wx' });
     config.toolFile = file;
     config.env.WHEELCHAIR_TOOL_FILE = file;
   }
@@ -186,7 +187,7 @@ function serve({ handle, config }) {
     try { journal.append('fault', { reason }); } catch { /* a failed journal already fences writes */ }
     stop();
   };
-  const server = net.createServer(socket => {
+  const serveConnection = socket => {
     socket.setTimeout(5000, () => socket.destroy());
     let used = false;
     lines(socket, request => {
@@ -277,12 +278,42 @@ function serve({ handle, config }) {
         if (journal.failed) stop();
       }
     }, () => socket.destroy());
-  });
+  };
+  let server = net.createServer(serveConnection), bound = false;
   server.maxConnections = 32;
   server.on('error', fail);
+  // A /tmp cleanup can delete the socket directory while the agent keeps
+  // running, leaving the machine unable to reach it. Recreate it in place.
+  const healer = setInterval(() => {
+    if (stopping || !bound) return;
+    try { healSocket(); } catch { /* retried on the next tick */ }
+  }, Number.isSafeInteger(config.socketHealMs) && config.socketHealMs > 0 ? config.socketHealMs : 15000);
+  healer.unref();
+  function healSocket() {
+    try { if (fs.lstatSync(handle.socket).isSocket()) return; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const dir = path.dirname(handle.socket);
+    try { fs.mkdirSync(dir, { mode: 0o700 }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const info = fs.lstatSync(dir);
+    if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077)) return;
+    if (config.toolFile) {
+      fs.writeFileSync(config.toolFile + '.tmp', toolDescriptor, { mode: 0o600 });
+      fs.renameSync(config.toolFile + '.tmp', config.toolFile);
+    }
+    // Closing a Unix socket server unlinks its path, so close the orphaned
+    // server before binding the replacement.
+    server.close();
+    fs.rmSync(handle.socket, { force: true });
+    server = net.createServer(serveConnection);
+    server.maxConnections = 32;
+    server.on('error', () => server.close());
+    server.listen(handle.socket);
+  }
   function finish(gone, code, signalName) {
     stopping = true;
     controls.abort();
+    clearInterval(healer);
     clearTimeout(startup);
     if (terminal != null) fs.closeSync(terminal);
     server.close();
@@ -347,7 +378,7 @@ function serve({ handle, config }) {
     child.once('spawn', () => {
       try {
         journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });
-        if (!server.listening) server.listen(handle.socket);
+        if (!bound) { bound = true; server.listen(handle.socket); }
         adapter.start(send, event => runtime.observe(event));
       } catch { fail(); }
     });
