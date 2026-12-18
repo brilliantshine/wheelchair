@@ -181,6 +181,7 @@ class Hub {
       ]));
     }, 2000);
     // Confirmed Archive cleanup: the indexed bucket holds only unfinished operations; each advance honours its own backoff.
+    this.scheduleTimer = setInterval(() => { if (this.closed) return; launch('schedulePromise', () => require('./project-schedule.js').tick(this)); }, 15000);
     this.archiveTimer = setInterval(() => { if (this.closed) return; launch('archivePromise', () => require('./archive-confirmed.js').tick(this)); }, this.archiveTickInterval ?? 2500);
     this.pollTimer = setInterval(() => {
       if (this.closed) return;
@@ -199,10 +200,12 @@ class Hub {
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
-    for (const timer of [this.asideTimer, this.archiveTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
+    for (const timer of [this.asideTimer, this.archiveTimer, this.scheduleTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
     await Promise.allSettled(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)));
     if (this.closed) return;
     launch('archivePromise', () => require('./archive-confirmed.js').tick(this));
+    // Skipped with nothing scheduled, so an idle hub's startup does no extra work.
+    if (this.threadWork.ids('project_schedule').length) launch('schedulePromise', () => require('./project-schedule.js').tick(this));
     launch('mergePollPromise', () => this.pollMerged());
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
@@ -225,14 +228,14 @@ class Hub {
 
   async close() {
     this.closed = true;
-    for (const field of ['asideTimer', 'archiveTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
+    for (const field of ['asideTimer', 'archiveTimer', 'scheduleTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
       clearTimeout(this[field]);
       this[field] = null;
     }
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();
-    await Promise.allSettled([...(this.deliveryJobs || []), this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await Promise.allSettled([...(this.deliveryJobs || []), this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, this.schedulePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     await require('./project-follow.js').whenIdle(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);

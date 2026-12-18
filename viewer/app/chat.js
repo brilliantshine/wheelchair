@@ -524,7 +524,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
       target_finish_label: entry.target_finish_label,
       summary: entry.summary,
       text: `Finished: ${entry.thread_title || 'Untitled thread'}${entry.target_finish_label ? ' — ' + entry.target_finish_label : ''}`,
-    }));
+    })).concat(require('./project-schedule.js').runLines(thread, hub.now?.() ?? Date.now()));
   }
   const parent = canUsePrefetched && prefetched.parent !== undefined
     ? prefetched.parent

@@ -256,7 +256,7 @@ async function projectPolicy(hub, source) {
   };
 }
 
-const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'follows', 'follow-history', 'delegations', 'board', 'memory']);
+const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'follows', 'follow-history', 'delegations', 'board', 'memory', 'schedules']);
 const DELEGATED_TURN_TARGET_ACTIONS = new Set([
   'message',
   'press',
@@ -292,6 +292,19 @@ function resolveFollowScope(thread, callingSession, submitId) {
  *   destId to perform target-lock admission and return a dispatch callback, then releases
  *   withThread(source.id) before invoking that callback for slow network dispatch.
  */
+function checkScope(scope, input) {
+  if (!scope.fenced) return;
+  if (scope.placing === true && input.action === 'board-move' && Array.isArray(input.moves)
+      && input.moves.length > 0 && input.moves.every(move => move?.if_auto === true)) return;
+  if (scope.mode !== 'delegated') throw appError(403, 'follow update turns are read-only');
+  if (scope.run && input.thread && scope.stoppedTargets.has(input.thread)) throw appError(409, 'Collin stopped this handoff');
+  if (scope.run?.quiet) throw appError(403, 'follow update turns are read-only');
+  if (scope.run && input.action === 'schedule-quiet') return;
+  if (input.action === 'refresh') return;
+  const targets = scope.run && ['delegate', 'open-stub'].includes(input.action) ? scope.namedTargets : scope.allowedTargets;
+  if ((!DELEGATED_TURN_TARGET_ACTIONS.has(input.action) && !(scope.run && input.action === 'delegate')) || !input.thread || !targets.has(input.thread)) throw appError(403, 'follow update turns may only act on the delegated thread');
+}
+
 async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = false } = {}) {
   let postDispatch = null;
   const result = await hub.withThread(source.id, async () => {
@@ -300,14 +313,7 @@ async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = fal
       throw appError(403, 'only a project lead may do that');
     }
     const scope = resolveFollowScope(current, input.calling_session, input.follow_update_submit_id);
-    if (scope.fenced) {
-      if (scope.mode !== 'delegated') {
-        throw appError(403, 'follow update turns are read-only');
-      }
-      if (!input.thread || !scope.allowedTargets.has(input.thread)) {
-        throw appError(403, 'follow update turns may only act on the delegated thread');
-      }
-    }
+    checkScope(scope, input);
     const out = await fn(input.thread, scope, current);
     if (releaseBeforeDispatch && typeof out === 'function') {
       postDispatch = out;
@@ -324,23 +330,34 @@ async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = fal
 async function runAction(hub, input, source) {
   const policy = await projectPolicy(hub, source);
   const { allowed, clean } = policy;
-  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery', 'schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (!READ_ONLY_ACTIONS.has(input.action)) {
     const current = await hub.threadSnapshot(source.id);
     if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
       throw appError(403, 'only a project lead may do that');
     }
     const scope = resolveFollowScope(current, input.calling_session, input.follow_update_submit_id);
-    if (scope.fenced) {
-      if (scope.mode !== 'delegated') {
-        throw appError(403, 'follow update turns are read-only');
-      }
-      if (input.action !== 'refresh') {
-        if (!DELEGATED_TURN_TARGET_ACTIONS.has(input.action) || !input.thread || !scope.allowedTargets.has(input.thread)) {
-          throw appError(403, 'follow update turns may only act on the delegated thread');
-        }
-      }
-    }
+    checkScope(scope, input);
+  }
+  if (['schedules', 'schedule-create', 'schedule-change', 'schedule-cancel', 'schedule-quiet'].includes(input.action)) {
+    const schedule = require('./project-schedule.js');
+    if (input.action === 'schedules') return { ok: true, ...await clean(await schedule.list(hub, source.id)) };
+    if (input.action === 'schedule-quiet') return hub.withThread(source.id, async () => {
+      const dest = await hub.thread(source.id);
+      const scope = resolveFollowScope(dest, input.calling_session, input.follow_update_submit_id);
+      checkScope(scope, input);
+      if (!scope.run || scope.run.must_report) throw appError(409, 'schedule cannot go quiet');
+      scope.run.quiet = true; require('./project-follow.js').authorizeFollowWrite(dest); await hub.save(dest);
+      return { ok: true };
+    });
+    const authorize = async dest => {
+      if (dest.sessions.filter(s => s.role === 'lead' && s.live).at(-1)?.name !== input.calling_session) throw appError(403, 'only a project lead may do that');
+      checkScope(resolveFollowScope(dest, input.calling_session, input.follow_update_submit_id), input);
+    };
+    for (const id of [input.schedule?.threads, input.schedule?.resume].flatMap(x => Array.isArray(x) ? x : []).map(x => x?.thread_id ?? x)) if (typeof id === 'string') await policy.target(id);
+    if (input.action === 'schedule-create') return schedule.create(hub, source.id, input.schedule, { authorize });
+    if (input.action === 'schedule-change') return schedule.change(hub, source.id, input.schedule_id, input.schedule, { authorize });
+    return schedule.cancel(hub, source.id, input.schedule_id, { handoffs: input.handoffs, authorize });
   }
   if (['delegate', 'stop-delegation', 'delegations'].includes(input.action)) {
     const projectDelegation = require('./project-delegation.js');
@@ -363,11 +380,18 @@ async function runAction(hub, input, source) {
     if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
     await policy.target(input.thread);
     if (input.action === 'delegate') {
+      const initialScope = resolveFollowScope(await hub.threadSnapshot(source.id), input.calling_session, input.follow_update_submit_id);
+      if (initialScope.run && [input.target_finish, input.target_finish_label, input.boundary_note].some(v => v !== undefined)) throw appError(400, 'a run cannot supply a finish');
       return projectDelegation.delegate(hub, source.id, input.thread, {
         target_finish: input.target_finish,
         target_finish_label: input.target_finish_label,
         boundary_note: input.boundary_note,
-        origin: 'chat',
+        origin: initialScope.run ? 'schedule' : 'chat',
+        schedule_id: initialScope.run?.schedule_id,
+        authorize: async dest => {
+          if (!dest?.project_lead || dest.sessions.filter(s => s.role === 'lead' && s.live).at(-1)?.name !== input.calling_session) throw appError(403, 'only a project lead may do that');
+          const scope = resolveFollowScope(dest, input.calling_session, input.follow_update_submit_id); checkScope(scope, input); return scope;
+        },
       });
     }
     const reason = input.reason ?? 'lead_stop';
@@ -382,14 +406,9 @@ async function runAction(hub, input, source) {
           throw appError(403, 'only a project lead may do that');
         }
         const scope = require('./project-follow-delivery.js').followTurnScope(dest, input.calling_session, input.follow_update_submit_id);
-        if (scope.fenced) {
-          if (scope.mode !== 'delegated') {
-            throw appError(403, 'follow update turns are read-only');
-          }
-          if (!scope.allowedTargets.has(input.thread) || !require('./project-delegation.js').activeDelegationFor(dest, input.thread, delegation?.delegation_id)) {
-            throw appError(403, 'follow update turns may only act on the delegated thread');
-          }
-        }
+        checkScope(scope, input);
+        if (scope.fenced && !require('./project-delegation.js').activeDelegationFor(dest, input.thread, delegation?.delegation_id)) throw appError(403, 'follow update turns may only act on the delegated thread');
+        return scope;
       },
     });
   }
@@ -480,7 +499,8 @@ async function runAction(hub, input, source) {
   if (input.action === 'open-stub') {
     if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
     await policy.target(input.thread);
-    return admitTarget(hub, source, input, async () => {
+    return admitTarget(hub, source, input, async (_id, scope, current) => {
+      if (scope.run) { scope.run.must_report = true; require('./project-follow.js').authorizeFollowWrite(current); await hub.save(current); }
       const existing = await hub.threadSnapshot(input.thread);
       if (existing?.package_of) throw appError(409, 'the coordinator opens this part');
       const result = await hub.openStub(input.thread, { start_now: Boolean(input.start_now) });
@@ -570,4 +590,4 @@ async function runPolicy(hub, input, policy) {
   };
   return require('./assistant-actions.js').run(hub, input, policy);
 }
-module.exports = { dispatch, projectPolicy, runPolicy, admitTarget };
+module.exports = { dispatch, projectPolicy, runPolicy, admitTarget, checkScope };

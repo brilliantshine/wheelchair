@@ -926,7 +926,7 @@ test('silent restart defers the divider until the next user message', async (t) 
   assert.ok(texts.indexOf('Project lead restarted · starting fresh') < texts.indexOf('resume'));
 });
 
-test('auto-group starts a new project lead and silently restarts a stopped lead', async (t) => {
+test('S3-10. auto-group starts and silently restarts through startLead and cleans up on failure', async (t) => {
   const c = await setup(); t.after(() => close(c)); await seed(c); await enableAndCreate(c);
   const hub = new Hub({ stateDir: c.state }); const pl = require('../app/project-lead.js');
   await require('../app/boards.js').createGroup(hub, { machine: 'hub', project, name: 'Ideas' });
@@ -945,6 +945,15 @@ test('auto-group starts a new project lead and silently restarts a stopped lead'
   assert.equal(first.silent_wake, true);
   assert.equal(saved.cards.find(item => item.title === 'Sessions ended').answered, true);
   assert.ok(!first.queue.some(item => item.source === 'context'));
+  await hub.withThread(leadId, async () => {
+    const current = await hub.thread(leadId), lead = current.sessions.at(-1);
+    lead.live = false; lead.queue = [{ source: 'user', text: 'keep' }, { source: 'app', text: 'discard', auto_group: true }];
+    current.queues[lead.name] = lead.queue; await hub.save(current);
+  });
+  t.mock.method(require('../app/threads.js'), 'restartLead', async () => { throw new Error('start failed'); });
+  const failed = await pl.requestAutoGroup(hub, stub);
+  assert.equal(failed.reason, 'start-failed');
+  assert.deepEqual((await hub.thread(leadId)).sessions.at(-1).queue.map(item => item.text), ['keep']);
 });
 
 test('idle auto-group submits the hidden prompt immediately without saved content', async () => {
@@ -3873,4 +3882,30 @@ test('a project lead saves the first receipt before startup and publishes a late
   const record = await savedLead(c, id);
   assert.deepEqual(record.sessions.at(-1).queue.map(item => item.id), [response.body.id]);
   assert.equal(record._queued_start, undefined);
+});
+
+test('schedule conflict responses include only cleaned schedule and handoff fields', async t => {
+  const c = await setup(); t.after(() => close(c));
+  await seed(c);
+  const outside = await seed(c, { project: '/tmp/other-private-project', title: 'Outside' });
+  const id = await enableAndCreate(c);
+  await post(c, `/threads/${id}/messages`, { text: 'warm up' });
+  const hub = new Hub({ stateDir: c.state }); t.after(() => hub.close()); await hub.state.init();
+  const leadName = (await hub.thread(id)).sessions.find(s => s.role === 'lead').name;
+  const routes = require('../app/routes.js'); const actions = require('../app/project-lead-actions.js');
+  const original = actions.dispatch;
+  actions.dispatch = async (_hub, body) => { throw Object.assign(new Error('changed'), { status: body.test_status || 409, schedule: { schedule_id: 'safe-id', instruction: `private ${outside.id}` }, handoffs: [{ thread_id: outside.id, title: '/tmp/other-private-project' }, { thread_id: 'safe-thread', title: 'Safe' }], hidden: 'must not escape' }); };
+  t.after(() => { actions.dispatch = original; });
+  const { Readable } = require('node:stream');
+  const send = async body => {
+    const request = Object.assign(Readable.from([Buffer.from(JSON.stringify({ ...body, calling_session: leadName }))]), { method: 'POST', url: '/wheelchair/api/machine/project-lead', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': c.machine.secret } });
+    const response = { status: 0, body: null, setHeader() {}, writeHead(status) { this.status = status; }, end(raw) { this.body = JSON.parse(raw); } };
+    await routes.handle(hub, request, response, new URL('http://localhost/wheelchair/api/machine/project-lead'), true); return response;
+  };
+  for (const action of ['schedule-change', 'schedule-cancel']) {
+    const result = await send({ action }); assert.equal(result.status, 409);
+    assert.deepEqual(result.body, { error: 'changed', schedule: { schedule_id: 'safe-id' }, handoffs: [{ thread_id: 'safe-thread', title: 'Safe' }] });
+  }
+  assert.deepEqual((await send({ action: 'schedule-change', test_status: 400 })).body, { error: 'changed' });
+  assert.deepEqual((await send({ action: 'delegate' })).body, { error: 'changed' });
 });

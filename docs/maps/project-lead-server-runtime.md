@@ -1,5 +1,7 @@
 # Map: Project Lead server runtime
 
+> Historical: covered files changed since the checked commit. Delegated follow turns and the current scheduling-related paths are rechecked in [project-lead-schedule MAP](../plans/project-lead-schedule/MAP.md); other claims below require rechecking. In particular, follow-update turns are no longer universally read-only.
+
 Checked against: `2265e1195339e4e425c2e4cf3ce7f60cf8015b8a` (origin/main, also this checkout). Files covered: `viewer/app/project-lead-actions.js`, `viewer/app/project-lead-fence.js`, `viewer/app/project-lead-memory.js`, `viewer/app/project-follow.js`, `viewer/app/project-follow-delivery.js`, `viewer/app/project-follow-recovery.js`, `viewer/app/assistant-actions.js`, `viewer/app/views.js`, `viewer/app/state.js`, `viewer/app/routes.js`, `viewer/app/project-lead.js`, `viewer/app/hub.js`, `viewer/app/sessions.js`, `viewer/app/chat.js`, `viewer/app/threads.js`, `viewer/app/wc.js`, `machine/service.js`.
 
 ```text

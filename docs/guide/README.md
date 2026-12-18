@@ -88,6 +88,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new) Covers the selected conversation’s unread dot.
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
 - [How do I see which threads a project lead follows, and what is Resume chat?](assistant-and-project-lead.md#how-do-i-see-which-threads-a-project-lead-follows-and-what-is-resume-chat)
+- [How do I schedule work for a project lead?](assistant-and-project-lead.md#how-do-i-schedule-work-for-a-project-lead) Includes editing, cancellation, missed and unconfirmed runs.
 - [How do I hand a thread to the project lead, and how do I stop it?](assistant-and-project-lead.md#how-do-i-hand-a-thread-to-the-project-lead-and-how-do-i-stop-it)
 - [What will and won't a project lead do on a handed-off thread?](assistant-and-project-lead.md#what-will-and-wont-a-project-lead-do-on-a-handed-off-thread)
 - [Can a project lead start its own research helpers?](assistant-and-project-lead.md#can-a-project-lead-start-its-own-research-helpers)

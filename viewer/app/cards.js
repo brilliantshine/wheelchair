@@ -332,6 +332,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         if (!['question', 'needs', 'resolve', 'retract'].includes(payload.kind)) {
           throw appError(409, 'a delegated follow-update turn may only post question, needs, resolve, or retract cards');
         }
+        // A scheduled run that went quiet changes nothing more, cards included (S4).
+        if (scope.run?.quiet) throw appError(403, 'follow update turns are read-only');
       }
     }
     if (comparisonWorker) delete input.comparison;
