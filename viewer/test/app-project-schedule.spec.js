@@ -152,7 +152,9 @@ test('mixed zones label the other schedule and its form without overflow on phon
   const otherName=await page.evaluate(z=>new Intl.DateTimeFormat('en-US',{timeZone:z,timeZoneName:'longGeneric'}).formatToParts(new Date()).find(p=>p.type==='timeZoneName')?.value || z,otherZone);
   const defaultName=await page.evaluate(z=>new Intl.DateTimeFormat('en-US',{timeZone:z,timeZoneName:'longGeneric'}).formatToParts(new Date()).find(p=>p.type==='timeZoneName')?.value || z,defaultZone);
   const rows=page.locator('#head .schedule-row');
-  await expect(rows.nth(0)).not.toContainText(defaultName); await expect(rows.nth(1)).toContainText(otherName);
+  const deviceZone=await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (deviceZone===defaultZone) await expect(rows.nth(0)).not.toContainText(defaultName); else await expect(rows.nth(0)).toContainText(defaultName);
+  await expect(rows.nth(1)).toContainText(otherName);
   const expectedTime=await page.evaluate(z=>new Intl.DateTimeFormat('en-US',{timeZone:z,hour:'numeric',minute:'2-digit'}).format(new Date('2099-01-05T14:00:00.000Z')),otherZone);
   await expect(rows.nth(1)).toContainText(expectedTime);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -406,6 +408,39 @@ test('R11 2. choosing another repeat and then the custom days again saves those 
   if ('days' in sent) expect(sent.days).toEqual([2, 4]);
   await expect(page.locator('#head .schedule-row')).toContainText('Tuesday, Thursday');
   expect((await api(ctx, endpoint())).body.schedules[0].days).toEqual([2, 4]);
+});
+
+test('R12 2. a redraw while another repeat is chosen keeps the custom days', async ({ page }) => {
+  await ctx.patch(lead, t => { t._project_schedules.s1.days = [2, 4]; });
+  await openThread(page); await edit(page);
+  const repeats = page.getByLabel('Repeats');
+  await expect(repeats).toHaveValue('custom');
+  await repeats.selectOption('daily');
+  const listed = page.waitForResponse(r => r.request().method() === 'GET' && r.url().includes('/project-lead-schedules'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await listed;
+  await expect(repeats).toHaveValue('daily');
+  await expect(repeats.locator('option[value="custom"]')).toHaveText('Tuesday, Thursday');
+  await repeats.selectOption('custom');
+  await page.getByLabel('What should the project lead do?').fill('Keep the days');
+  const req = requestBody(page); await page.getByRole('button', { name: 'Save changes' }).click();
+  const sent = (await req).postDataJSON();
+  if ('days' in sent) expect(sent.days).toEqual([2, 4]);
+  expect((await api(ctx, endpoint())).body.schedules[0].days).toEqual([2, 4]);
+});
+
+test.describe('R12 3. a device in another zone than the hub', () => {
+  test.use({ timezoneId: 'America/New_York' });
+  test('R12 3. rows name their zone against the device, not the hub', async ({ page }) => {
+    await ctx.patch(lead, t => { const s = t._project_schedules.s1; s.zone = 'America/New_York'; s.title = 'Eastern'; t._project_schedules.s2 = { ...s, schedule_id: 's2', title: 'Pacific', zone: 'America/Los_Angeles' }; });
+    await page.route('**/project-lead-schedules', async route => { const response = await route.fetch(); const json = await response.json(); await route.fulfill({ response, json: { ...json, zone: 'America/Los_Angeles' } }); });
+    await openThread(page); await page.locator('#head .schedule-toggle').click();
+    await expect(page.locator('#head .schedule-meta')).toContainText('Pacific Time');
+    const rows = page.locator('#head .schedule-row');
+    await expect(rows.filter({ hasText: 'Pacific' }).filter({ hasText: 'Pacific Time' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: 'Eastern' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: 'Eastern' })).not.toContainText('Eastern Time');
+  });
 });
 
 test.describe('R11 3. two names for one time zone', () => {
