@@ -2,7 +2,7 @@
 
 const fs = require('node:fs/promises');
 const connectors = require('../../connectors');
-const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
+const { FOLLOW_MARKER, stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
 const { internalEntry } = require('./follow-through-publication.js');
 const { publicChatAttachments } = require('./project-lead-attachments.js');
 
@@ -178,6 +178,21 @@ function firstGreater(n, time, stats) {
 }
 function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row); flatten(n.right, out); }
 
+// The stream adapters have isolated conversations with no manual input.
+// Their transcript turn IDs are unrelated to the runner's. Match visible
+// echoes only for presentation, never as proof of delivery or completion.
+function echoMode(cli) {
+  return connectors.manifest(cli) && connectors.hub(cli).nativeEcho;
+}
+function nativeDisplayKey(session, item, turn, provider) {
+  if (session?.transport !== 'native' || !item.text || item.card || item.attachments?.length) return null;
+  const mode = echoMode(session.cli);
+  if (!mode || (provider !== undefined && (connectors.hub(session.cli).nativeEchoProvider || connectors.manifest(session.cli).provider) !== provider)) return null;
+  if (mode === 'turn' && !turn) return null;
+  if (mode === 'stream') turn = null;
+  return JSON.stringify([session.name, turn, item.by || null, item.text]);
+}
+
 async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, sentEntries) {
   const finalizeRow = (item) => {
     const pub = stripPrivateChatFields(item);
@@ -187,19 +202,52 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
     return pub;
   };
   const entries = sentEntries || await sentInputs(hub, thread);
+  // The provider can write its echo seconds before the submit receipt.
+  // Keep the queue bubble until confirmation. A matching echo is display
+  // evidence only and must never retire the queue or acknowledge delivery.
+  const { nativeSending } = require('./lead-input');
+  const sending = new Map();
+  for (const session of thread.sessions || []) {
+    for (const entry of session.queue || []) {
+      if (!nativeSending(session, entry)) continue;
+      const { trailer } = splitFollowTrailer(entry._lead_input.text);
+      if (!trailer || trailer.slice(FOLLOW_MARKER.length).split('\n', 1)[0] !== 'ref: ' + entry.submit_id) continue;
+      const hash = followHash(trailer);
+      if (thread.follow_publication?.[hash]) sending.set(hash, session.name);
+    }
+  }
+  if (sending.size) transcriptItemsList = transcriptItemsList.filter(item => {
+    const hash = item._transcript_record?.publicationHash;
+    if (item.type !== 'human' || !hash || !item.session || sending.get(hash) !== item.session) return true;
+    sending.delete(hash);
+    return false;
+  });
   if (!entries.length) return transcriptItemsList.map(finalizeRow);
   const result = transcriptItemsList.slice();
+  // Codex steering can add several identical inputs to one turn. Consume
+  // transcript rows once, in order, within the confirmed session and turn.
+  const sessions = new Map((thread.sessions || []).map((s) => [s.name, s]));
+  const nativeTurns = new Map();
   const uuid = new Map(), offset = new Map(), ordinal = new Map(), legacy = new Map();
   for (let i = 0; i < result.length; i++) {
     const item = result[i], c = item._transcript_record;
     if (item.type !== 'human' || !c) continue;
+    const key = c.provider && nativeDisplayKey(sessions.get(item.session), item, c.turn_id, c.provider);
+    if (key) {
+      if (!nativeTurns.has(key)) nativeTurns.set(key, { rows: [], next: 0 });
+      const group = nativeTurns.get(key);
+      group.rows.push(i);
+      if (c.publicationHash) {
+        group.published ||= new Map();
+        group.published.set(c.publicationHash, i);
+      }
+    }
     if (typeof c.uuid === 'string' && c.uuid) add(uuid, c.uuid, i);
     if (Number.isInteger(c.offset)) add(offset, c.offset, i);
     if (Array.isArray(c.offsets)) for (const o of new Set(c.offsets)) if (Number.isInteger(o) && o !== c.offset) add(offset, o, i);
     if (Number.isInteger(c.ordinal)) add(ordinal, c.ordinal, i);
     if (c.legacy_submit_id && item.session) add(legacy, JSON.stringify([item.session, c.legacy_submit_id]), i);
   }
-  const sessions = new Map((thread.sessions || []).map((s) => [s.name, s]));
   const used = new Set(), gaps = Array.from({ length: result.length + 1 }, () => null);
   const prefix = []; let high = -Infinity;
   for (const item of result) { const t = Date.parse(item.at); if (Number.isFinite(t)) high = Math.max(high, t); prefix.push(high); }
@@ -224,6 +272,23 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
         if (stats) stats.receiptCandidates++;
         const item = result[i];
         if (!used.has(i) && (!entry.to || !item.session || item.session === entry.to) && matchTranscriptRecord(item, target)) { matched = i; break; }
+      }
+    }
+    if (!target && !entry._file_delivery && session?.transport === 'native' && session.session_instance
+        && (echoMode(session.cli) === 'turn' || entry.source === 'user')
+        && entry.receipt_binding?.session_instance === session.session_instance && bindingCompatibleWithSession(entry, session)
+        && row.text && !row.card && !row.attachments?.length) {
+      const key = nativeDisplayKey(session, row, entry.receipt_binding.native_turn_id);
+      const group = nativeTurns.get(key);
+      if (group) {
+        // Prefer the exact receipt over an earlier identical input.
+        const trailer = group.published && splitFollowTrailer(entry.text).trailer;
+        const exact = trailer ? group.published.get(followHash(trailer)) : undefined;
+        if (exact !== undefined && !used.has(exact)) matched = exact;
+        else {
+          while (group.next < group.rows.length && used.has(group.rows[group.next])) group.next++;
+          if (group.next < group.rows.length) matched = group.rows[group.next++];
+        }
       }
     }
     if (matched !== undefined) {

@@ -59,7 +59,7 @@ const COMPARISON_TMUX_INSTANCE = 'WHEELCHAIR_COMPARISON_INSTANCE';
 const COMPARISON_SCOPE_ENTERED = 'wheelchair entered tmux launch';
 const { planState } = require('./lib/plan-revision.js');
 const defaultAccount = cli => `default-${connectors.manifest(cli).provider}`;
-const { scrubOutput } = require('../connectors/common');
+const { scrubOutput, asyncStatus } = require('../connectors/common');
 const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1);
 const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connectors.machine(m.cli)]));
 function machineKeyedTools(session) { const adapter = adapters[session.cli]; return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper && adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session)); }
@@ -293,6 +293,8 @@ async function readJson(file, fallback) {
 function publicSession(record) {
   const copy = { ...record };
   delete copy.follow_update_recovery_stop;
+  if (copy.native_initial_pending && copy.status === 'ready') copy.status = 'starting';
+  delete copy.native_initial_pending;
   for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'legacy_submit_attempts', 'protected_submit', 'protected_submits', 'follow_updates', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
@@ -492,9 +494,10 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i];
     if (!key.startsWith('--')) die(`unknown argument ${key}`);
+    if (key.startsWith('--native') && Object.hasOwn(out, key.slice(2))) die('duplicate option ' + key);
     out[key.slice(2)] = argv[++i];
   }
-  return out;
+  return require('./lib/native/selection').startup(out);
 }
 function bodyOf(request) {
   return new Promise((resolve, reject) => {
@@ -570,6 +573,7 @@ class MachineService {
     this.sharedKeysLock = Promise.resolve();
     this.configPath = path.join(this.stateDir, 'machine.json');
     this.sessionsPath = path.join(this.stateDir, 'sessions.json');
+    this.nativeOwners = new (require('./lib/native/owners').NativeOwners)(this);
     this.config = {};
     this.signInGeneration = new SignInGeneration(this.stateDir);
     this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { scope: input => this.asideScope(input), gate: { enter: id => this.archiveConfirmed.enterAdmission(id), fenced: id => this.archiveFenced(id) }, admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
@@ -766,7 +770,7 @@ class MachineService {
     if (session.idle_start && this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
     if (session.idle_start && !session.succession_activated && this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.sessions?.[session.name] !== 'activated') throw Object.assign(new Error('succession candidate not activated'), { status: 409 });
     for (const attempt of this.successionAttempts?.values() || []) {
-      if (!attempt.aborted && attempt.thread_id === session.thread_id && attempt.sessions?.[session.name] === 'fenced') {
+      if (!attempt.aborted && attempt.thread_id === session.thread_id && ['fencing', 'fenced'].includes(attempt.sessions?.[session.name])) {
         throw Object.assign(new Error('succession fence'), { status: 409 });
       }
     }
@@ -793,6 +797,12 @@ class MachineService {
       const state = record?.aborted ? 'aborted' : record?.sessions?.[name] || 'none';
       if (input.action === 'status' || (record?.aborted && input.action === 'release')) return { state };
       if (record?.aborted && input.action !== 'abort') throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
+      const ensureRecord = () => {
+        if (record) return;
+        record = { thread_id: threadId, attempt_id: input.attempt_id, sessions: {} };
+        this.successionAttempts.set(key, record);
+        while (this.successionAttempts.size > 200) this.successionAttempts.delete(this.successionAttempts.keys().next().value);
+      };
       if (input.action === 'fence') {
         if (state === 'released' || state === 'activated') throw Object.assign(new Error('succession attempt released'), { status: 409 });
         if (!session) throw Object.assign(new Error('session not found'), { status: 404 });
@@ -800,20 +810,43 @@ class MachineService {
           const li = session.lead_input;
           const unsettled = leadInput.hasUnsettledLeadInput(session) || Object.values(li?.receipts || {}).some(r => r && (r.disposition === 'unknown' || (r.disposition === 'accepted' && !r.no_completion_due && !r.completion_applied)));
           if (unsettled || session.turn_active || li?.active_turn_id || session.managed_turn?.in_flight || this.submitting?.has(name) || this.pendingPastes?.get(name) || session.active_switch || session.compacting) return { state: 'busy', reason: 'lead input or turn unsettled' };
-          try { await this.assertProtectedIdle(session, adapters[session.cli]); } catch { return { state: 'busy', reason: 'session not idle' }; }
+          if (session.transport === 'native') {
+            // Abort is addressed to the candidate. Remember which runner to
+            // release even if the machine dies before the socket reply.
+            ensureRecord();
+            record.sessions[name] = 'fencing';
+            await this.persistSuccession();
+          }
+          try {
+            if (session.transport === 'native') await this.nativeOwners.succession(session, input.attempt_id, true);
+            else await this.assertProtectedIdle(session, adapters[session.cli]);
+          } catch (error) {
+            if (session.transport === 'native' && error.message === 'session busy') {
+              delete record.sessions[name];
+              await this.persistSuccession();
+            }
+            return { state: 'busy', reason: 'session not idle' };
+          }
           record = this.successionAttempts.get(key);
           if (record?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
           if (record?.sessions?.[name] === 'released') throw Object.assign(new Error('succession attempt released'), { status: 409 });
         }
       }
+      if (input.action === 'abort') {
+        for (const [predecessor, phase] of Object.entries(record?.sessions || {})) {
+          const prior = this.sessions[predecessor];
+          if (prior?.transport === 'native' && prior.thread_id === threadId && ['fencing', 'fenced'].includes(phase)) {
+            await this.nativeOwners.succession(prior, input.attempt_id, false);
+          }
+        }
+      }
+      if (session?.transport === 'native' && input.action === 'release') {
+        await this.nativeOwners.succession(session, input.attempt_id, false);
+      }
       if (input.action === 'activate' && (!session || !session.idle_start || session.restart_attempt !== input.attempt_id)) throw Object.assign(new Error('session is not the succession candidate'), { status: 409 });
       // Lock acquisition and the predecessor's idle probe can outlast fence admission.
       if (input.action !== 'abort') this.assertSuccessionOpen(threadId);
-      if (!record) {
-        record = { thread_id: threadId, attempt_id: input.attempt_id, sessions: {} };
-        this.successionAttempts.set(key, record);
-        while (this.successionAttempts.size > 200) this.successionAttempts.delete(this.successionAttempts.keys().next().value);
-      }
+      ensureRecord();
       if (input.action === 'abort') record.aborted = true;
       else record.sessions[name] = { fence: 'fenced', release: 'released', activate: 'activated' }[input.action];
       await this.persistSuccession();
@@ -1056,7 +1089,8 @@ class MachineService {
     try {
       return await openUploadSource({ sourcePath, stateDir: this.stateDir, image, maxBytes: UPLOAD_LIMIT,
         sessionRoots: roots, captureRecords: this.uploadCaptureSources(agent),
-        ...(agent.project_lead ? { allowedRoots: [agent.worktree] } : {}),
+        ...(agent.project_lead || agent.transport === 'native' ? { allowedRoots: [agent.worktree] } : {}),
+        allowCapturedImage: agent.transport === 'native' && agent.role === 'sub-lead' && !!agent.comparison_build,
         credentialPaths: credentials });
     } catch (error) {
       if (agent.project_lead) throw Object.assign(new Error('a project lead can only send files from its own folder'), { status: 403 });
@@ -1103,6 +1137,7 @@ class MachineService {
     const toolsDir = path.join(this.stateDir, 'project-tools');
     try { for (const name of await fsp.readdir(toolsDir)) if (name.endsWith('.tmp')) await fsp.unlink(path.join(toolsDir, name)).catch(error => this.log(error)); } catch (error) { if (error.code !== 'ENOENT') this.log(error); }
     this.config = await readJson(this.configPath, {});
+    this.options = require('./lib/native/selection').configured(this.config.native_runtime, this.options);
     this.config.host = this.options.host || this.config.host || maybeTailscaleIp();
     // Port 0 (any free port, used by tests) is a real choice, not a fallback to 7374.
     const given = value => value !== undefined && value !== null && value !== '';
@@ -1143,6 +1178,7 @@ class MachineService {
     this.archivingThreads = new Set(markers.archiving || []);
     this.archivedThreads = new Set(markers.archived || []);
     await this.writers.load();
+    this.nativeOwners.load();
     await this.archiveConfirmed.load();
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
@@ -1162,9 +1198,9 @@ class MachineService {
     this.tmpCleanupTimer.unref();
     await this.screens.startup();
     await this.win.startup();
-    this.winTimer = setInterval(() => this.win.sweep().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_WIN_SWEEP_MS || 60000));
+    this.winTimer = this.periodic(() => this.win.sweep(), Number(process.env.WHEELCHAIR_WIN_SWEEP_MS || 60000));
     this.winTimer.unref();
-    this.screenTimer = setInterval(() => this.screens.sweep().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_SCREEN_SWEEP_MS || 60000));
+    this.screenTimer = this.periodic(() => this.screens.sweep(), Number(process.env.WHEELCHAIR_SCREEN_SWEEP_MS || 60000));
     this.screenTimer.unref();
     await mkdir(path.join(this.stateDir, 'spool', 'cards'));
     await mkdir(path.join(this.stateDir, 'spool', 'events'));
@@ -1178,23 +1214,45 @@ class MachineService {
     }
     this.recoveringCompactions = false;
     await this.reconcileLostLeadPanes();
+    for (const session of Object.values(this.sessions)) {
+      if (session?.lead_input?.enrolled && session.status === 'stopped') {
+        await leadInput.recoverArchivedResult(this, session, adapters[session.cli]).catch(error => this.log(error));
+      }
+    }
     await this.leadTerminal.reconcileStartup();
     await this.recoverCompactions();
-    this.pollTimer = setInterval(() => this.pollReadiness().catch(error => this.log(error)), 2000);
+    this.pollTimer = this.periodic(() => this.pollReadiness(), 2000);
     this.pollTimer.unref();
-    this.stepsTimer = setInterval(() => {
+    this.stepsTimer = this.periodic(async () => {
       const live = this.liveTmux();
       if (live) {
-        this.pollSteps(live).catch(error => this.log(error));
-        this.pollInternalAgents(live).catch(error => this.log(error));
+        await Promise.all([this.pollSteps(live), this.pollInternalAgents(live), this.reconcileLostWorkers(live)]
+          .map(task => task.catch(error => this.log(error))));
       }
     }, 2000);
     this.stepsTimer.unref();
-    this.kimiTimer = setInterval(() => this.pollTurns().catch(error => this.log(error)), 1000);
+    this.nativeTimer = this.periodic(async () => {
+      const pilot = require('./lib/native/lead');
+      for (const owner of this.nativeOwners.owners.values()) {
+        if (owner.drained || owner.pumping || owner.retryAt > Date.now()
+            || !this.nativeOwners.matches(owner, this.sessions[owner.launch.name])) continue;
+        owner.pumping = pilot.pump(this, owner).then(() => {
+          owner.failures = Date.now() - owner.seen < 3000 ? 0 : (owner.failures || 0) + 1;
+        }).catch(error => {
+          owner.failures = (owner.failures || 0) + 1;
+          this.log(error);
+        }).finally(() => {
+          owner.retryAt = owner.failures ? Date.now() + Math.min(30000, 500 * 2 ** owner.failures) : 0;
+          owner.pumping = null;
+        });
+      }
+    }, 500);
+    this.nativeTimer.unref();
+    this.kimiTimer = this.periodic(() => this.pollTurns(), 1000);
     this.kimiTimer.unref();
     // Trust is the one startup screen where waiting two seconds makes a newly-created
     // worktree feel stalled. Stuck sessions and open prompts remain on pollTimer.
-    this.trustTimer = setInterval(() => this.pollTrust().catch(error => this.log(error)), 500);
+    this.trustTimer = this.periodic(() => this.pollTrust(), 500);
     this.trustTimer.unref();
     this.agyToolsTimer = setInterval(() => this.sweepAgyTools(), 60000);
     this.agyToolsTimer.unref();
@@ -1218,8 +1276,11 @@ class MachineService {
       const comparisonSources = Object.values(this.sessions).filter(s => s.comparison_build?.mode === 'comparison' && ['worker', 'verifier'].includes(s.role));
       const releasable = new Map();
       let observedExit = false;
-      if (live) for (const source of comparisonSources) {
-        if (live.has(source.name) || this.startingNames.has(source.name)) continue;
+      const exited = (s, panes) => s.transport === 'native'
+        ? (s.role === 'verifier' ? this.nativeOwners.confirmedVerifierExit(s) : this.nativeOwners.confirmedWorkerExit(s))
+        : panes && !panes.has(s.name);
+      for (const source of comparisonSources) {
+        if (!exited(source, live) || this.startingNames.has(source.name)) continue;
         if (this.archiveFenced(source.thread_id)) continue;
         if (!source.comparison_source_exit_ms && source.role === 'verifier') {
           source.comparison_source_exit_ms = Date.parse(source.stopped_at) || Date.now();
@@ -1228,7 +1289,16 @@ class MachineService {
         if (!await this.comparisonSourceHeld(source)) releasable.set(source.name, source.session_instance);
       }
       if (observedExit) await this.persistSessions();
-      this.tmpCleanup.sweep({ liveTmux: live, startingNames: new Set(this.startingNames.keys()), holdManaged: (key, directory) => {
+      // Native runners survive service restarts without a tmux pane. Keep
+      // scratch files until exit is known, including during socket failures.
+      const protectedNames = new Set(this.startingNames.keys());
+      for (const [name, owner] of this.nativeOwners.owners) {
+        if (!owner.stopped) protectedNames.add(name);
+      }
+      for (const session of Object.values(this.sessions)) {
+        if (session.transport === 'native' && !this.nativeOwners.owners.has(session.name)) protectedNames.add(session.name);
+      }
+      this.tmpCleanup.sweep({ liveTmux: live, startingNames: protectedNames, holdManaged: (key, directory) => {
         return comparisonSources.some(source => this.tmpCleanup.sessionDirKey(source.name) === key
           && this.tmpCleanup.sessionDir(source.name) === directory && (this.sessions[source.name] !== source || this.comparison.pendingRecovery(source.thread_id) || releasable.get(source.name) !== source.session_instance));
       } });
@@ -1236,7 +1306,7 @@ class MachineService {
         if (source.role !== 'verifier' || !source.created_worktree || source.worktree_removed || releasable.get(source.name) !== source.session_instance) continue;
         await this.withThreadLock(source.thread_id, () => this.withSessionLock(source.name, async () => {
           const active = this.liveTmux();
-          if (!active || active.has(source.name) || this.startingNames.has(source.name) || this.sessions[source.name] !== source || await this.comparisonSourceHeld(source)) return;
+          if (!exited(source, active) || this.startingNames.has(source.name) || this.sessions[source.name] !== source || await this.comparisonSourceHeld(source)) return;
           if (await this.removeVerifierCheckout(source)) { source.worktree_removed = true; await this.persistSessions(); }
         }));
       }
@@ -1252,6 +1322,7 @@ class MachineService {
     return session.role === 'verifier' && Date.now() < session.comparison_source_exit_ms + 86_400_000;
   }
   async removeVerifierCheckout(session) {
+    if (session.transport === 'native' && session.comparison_launch && !this.nativeOwners.confirmedVerifierExit(session)) return false;
     if (!session.created_worktree) return true;
     const members = session.repos ? Object.values(session.repos) : [{ path: session.worktree, worktree: session.worktree }];
     for (const member of members) {
@@ -1350,7 +1421,7 @@ class MachineService {
       }
     }
     for (const name of live || []) {
-      if (!name.startsWith('wc-') || name.startsWith('wc-login-') || this.sessions[name]) continue;
+      if (!name.startsWith('wc-') || name.startsWith('wc-login-') || this.sessions[name] || this.nativeOwners?.reserved(name)) continue;
       const parsed = /^wc-(.+?)-(sub-lead|lead|worker|reviewer|verifier|[a-z]+)(?:-\d+)?$/.exec(name);
       if (!parsed) continue;
       // An unrecorded drafting pane has no token and cannot report: end it so its start can be repeated.
@@ -1438,11 +1509,27 @@ class MachineService {
       return null;
     }
     const token = request.headers[TOKEN_HEADER] || (request.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    let startingBuild;
     const found = Object.values(this.sessions).find(session => {
       if (!session.token) return false; // a recovered session has no token and must not match an empty one
       const got = Buffer.from(token || ''); const expected = Buffer.from(session.token || '');
-      return got.length === expected.length && crypto.timingSafeEqual(got, expected) && this.hasManagedLaunch(session);
+      if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) return false;
+      if (session.transport === 'native' && session.comparison_launch) {
+        if (session.comparison_launch === 'starting') startingBuild = session;
+        if (session.status !== 'ready' || !this.nativeOwners.matches(this.nativeOwners.owners.get(session.name), session)) return false;
+      }
+      return this.hasManagedLaunch(session);
     });
+    // A provider may emit its first tool immediately after accepting the role.
+    // Join only this launch, then require the same current, admitted identity.
+    if (!found && startingBuild && (!sessionName || sessionName === startingBuild.name)) {
+      const pending = this.startingNames.get(startingBuild.name);
+      if (pending) await pending.catch(() => {});
+      else await require('./lib/native/build').recoverRole(this, startingBuild);
+      if (this.sessions[startingBuild.name] === startingBuild && startingBuild.status === 'ready'
+          && startingBuild.comparison_launch === 'started'
+          && this.nativeOwners.matches(this.nativeOwners.owners.get(startingBuild.name), startingBuild)) return startingBuild;
+    }
     if (!found || (sessionName && found.name !== sessionName)) throw Object.assign(new Error('session token required'), { status: 401 });
     return found;
   }
@@ -1451,6 +1538,9 @@ class MachineService {
     const target = input ? args.indexOf('-t') : -1;
     const name = target < 0 ? null : String(args[target + 1]).replace(/^=/, '').replace(/:.*$/, '');
     const session = name && (this.sessions[name] || this.startingMeta?.get(name));
+    if (session?.transport === 'native' || (name && this.nativeOwners?.reserved(name))) {
+      return { ok: false, status: 409, stdout: '', stderr: 'native session has no terminal' };
+    }
     // The confirmed fence and the terminal write are both synchronous. Detached
     // login panes have no managed thread and keep their own input path.
     if (session && this.archiveFenced(session.thread_id)) {
@@ -1486,15 +1576,17 @@ class MachineService {
     while (this.sessions[candidate]) candidate = `${base}-${++n}`;
     return candidate;
   }
+  checkoutKey(directory) {
+    try { return fs.realpathSync(directory); } catch { return path.resolve(directory); }
+  }
   // A replacement worker reuses a dead worker's worktree. It must be alone there: the hub's record
   // of who is dead can be wrong or missing (a queued start, a lost response), so this service, which
-  // sees every session, has the final say. A worker still in tmux, or tmux unknown, refuses.
+  // sees every session, has the final say. Each transport must prove the prior worker exited.
   refuseSharedWorktree(worktree, sessionName) {
-    // A worker recorded as stopped still counts: a failed kill-session records stopped too, so only
-    // tmux can say it is gone.
+    // A failed terminal kill may also record the session as stopped.
     const others = Object.values(this.sessions).filter(other => other.role === 'worker' && other.name !== sessionName
-      && other.worktree && path.resolve(other.worktree) === worktree);
-    const conflict = (this.startingWorktrees.has(worktree) && 'another start') || (() => {
+      && other.transport !== 'native' && other.worktree && this.checkoutKey(other.worktree) === worktree);
+    const conflict = (this.startingWorktrees.has(worktree) && 'another start') || this.nativeOwners?.workerConflict(worktree) || (() => {
       if (!others.length) return null;
       const live = this.liveTmux();
       if (!live) return 'tmux could not be checked';
@@ -1525,6 +1617,10 @@ class MachineService {
     });
   }
   async removePlanningCheckout(name) {
+    if (this.nativeOwners?.reserved(name)) {
+      const owner = this.nativeOwners.owners.get(name);
+      if (!owner?.planningAttempt || (await this.nativeOwners.inspect(owner.launch)).process !== 'stopped') return false;
+    }
     return planning.removeCheckout(this.stateDir, name, { run: commandAsync, inRepoQueue: this.inRepoQueue.bind(this) });
   }
   async sweepPlanningCheckouts() {
@@ -1544,10 +1640,21 @@ class MachineService {
     const other = item => item.thread_id !== threadId || item.attempt_id !== attemptId;
     const current = this.sessions[name], starting = this.startingMeta.get(name);
     if ([current, starting].some(item => item && (!planning.isPlanning(item) || other(item))) || (record && other(record))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+    const native = this.nativeOwners.reserved(name) || current?.transport === 'native';
+    const owner = this.nativeOwners.owners.get(name);
+    if (native && (!owner || owner.thread !== threadId || owner.planningAttempt !== attemptId
+        || (current && !this.nativeOwners.matches(owner, current)))) return { pending: true, state: 'unknown' };
     const key = this.retireKey(name, threadId, attemptId);
     if (!this.retiredRestarts.has(key)) this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: attemptId, retired_at: new Date().toISOString() });
     await this.ensureRetiredPersisted(key);
     const pending = state => ({ pending: true, state });
+    if (native) {
+      if (!await this.nativeOwners.stop(owner.launch)) return pending('running');
+      if (this.startingNames.has(name)) return pending('starting');
+      if (current && (await this.stop(name))?.pending) return pending('running');
+      if (!await this.removePlanningCheckout(name)) return pending('cleanup');
+      return { ok: true, state: 'retired' };
+    }
     this.tmux(['kill-session', '-t', `=${name}`]);
     // A start in progress sees the retirement and removes what it made.
     if (this.startingNames.has(name)) return pending('starting');
@@ -1697,6 +1804,8 @@ class MachineService {
           if (!detached && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
           if (pinned && (await run('-C', target, 'branch', '--show-current') || await run('-C', target, 'rev-parse', 'HEAD') !== pinned[repo.alias])) die('unexpected comparison verification checkout');
         } else {
+          if (input.restart_attempt && input.required_native_protocol === 1)
+            throw Object.assign(Error('native restart checkout missing'), { status: 409 });
           // A planning snapshot names commits this clone already holds, so it needs no fetch.
           const fetch = drafting ? { ok: true } : await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
           if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
@@ -1842,11 +1951,12 @@ class MachineService {
     return { comparison_build: structuredClone(build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}),
       ...(recovery ? { recovery_replaces: structuredClone(recovery) } : {}) };
   }
-  checkPlannedVerifier(input) {
+  checkPlannedVerifier(input, verifiedStarter = null) {
     if (input.role !== 'verifier' || input.comparison_build?.mode !== 'comparison') return;
     const starter = this.sessions[input.started_by];
     if (!starter || starter.thread_id !== input.thread_id || starter.role !== 'sub-lead' || starter.status !== 'ready'
-      || starter.archived_pending || starter.comparison_launch !== 'started' || !this.liveTmux()?.has(starter.name) || !this.comparisonPaneMatches(starter)
+      || starter.archived_pending || starter.comparison_launch !== 'started' || (starter.transport === 'native'
+        ? verifiedStarter !== starter : !this.liveTmux()?.has(starter.name) || !this.comparisonPaneMatches(starter))
       || !isDeepStrictEqual(starter.comparison_build, input.comparison_build)) die('invalid comparison verification starter');
     const current = input.comparison_report;
     const children = [...Object.values(this.sessions), ...this.startingMeta.values()].filter(s => s.role === 'verifier' && s.name !== input.name && s.thread_id === input.thread_id
@@ -1857,12 +1967,15 @@ class MachineService {
     if (children.some(s => s.comparison_omission?.round_id === current.round_id && s.comparison_omission?.slot === current.slot)) die('comparison verification slot is omitted');
     const slot = children.filter(s => s.comparison_report.slot === current.slot);
     const predecessor = slot.find(s => s.name === current.replaces);
+    if (predecessor?.transport === 'native' && !this.nativeOwners.confirmedVerifierExit(predecessor))
+      die('native verifier exit unconfirmed');
     if (input.recovery_replaces) {
       const binding = input.recovery_replaces.binding;
       const original = this.comparison.recoverySession(input.thread_id, binding);
-      const live = this.liveTmux();
+      const gone = original.transport === 'native' ? this.nativeOwners.confirmedVerifierExit(original)
+        : this.liveTmux()?.has(original.name) === false;
       const custody = this.comparison.recoveryCustodyReceipt(input.thread_id, binding);
-      if (original !== predecessor || !custody || !live || live.has(original.name) || this.startingNames.has(original.name)
+      if (original !== predecessor || !custody || !gone || this.startingNames.has(original.name)
         || original.comparison_launch !== 'started'
         || (custody.stop_required && !this.recoveryStopConfirmed(original, binding))) die('verifier custody or stop confirmation is pending');
     }
@@ -1909,6 +2022,7 @@ class MachineService {
     return { grant: structuredClone(grant), sources };
   }
   comparisonPaneMatches(record) {
+    if (record.transport === 'native') return false;
     if (!record.comparison_instance) return false;
     const marker = this.tmux(['show-environment', '-t', `=${record.name}`, COMPARISON_TMUX_INSTANCE]);
     return marker.ok && marker.stdout.trim() === `${COMPARISON_TMUX_INSTANCE}=${record.comparison_instance}`;
@@ -1936,7 +2050,13 @@ class MachineService {
       withSessionLock: (...args) => this.withSessionLock(...args),
     });
   }
-  comparisonLaunchState(record, live = this.liveTmux()) {
+  comparisonLaunchState(record, live) {
+    if (record.transport === 'native') {
+      if (record.recovery_replaces && readVerifierGate(verifierGatePath(this.stateDir, record)) === 'retired')
+        return record.verifier_replacement?.launch === 'refused' ? 'refused' : 'retired';
+      return record.comparison_launch === 'started' ? 'started' : 'starting';
+    }
+    if (live === undefined) live = this.liveTmux();
     if (record.recovery_replaces && record.comparison_instance) {
       const state = readVerifierGate(verifierGatePath(this.stateDir, record));
       if (state === 'admitted') return 'started';
@@ -1974,7 +2094,7 @@ class MachineService {
     if (!matches || (caller && record.started_by !== caller) || (callerInstance && record.started_by_instance !== callerInstance)) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
     if (record.comparison_launch === 'cancelled' || this.cancelledStarts.has(name)) throw Object.assign(new Error('session start was cancelled'), { status: 409 });
     if (record.recovery_replaces) return this.recoveryLaunchReceipt(record, this.comparisonLaunchState(record));
-    const state = pending ? 'starting' : ['prepared', 'starting'].includes(record.comparison_launch)
+    const state = pending || record.native_initial_pending ? 'starting' : ['prepared', 'starting'].includes(record.comparison_launch)
       ? this.comparisonLaunchState(record) : 'started';
     if (state === 'absent') throw Object.assign(new Error('start receipt not found'), { status: 404 });
     const result = { state, thread_id: threadId, role, name, attempt_id: attemptId };
@@ -1986,7 +2106,9 @@ class MachineService {
 
   recoveryLaunchReceipt(record, state) {
     return { state, thread_id: record.thread_id, role: 'verifier', name: record.name, attempt_id: record.attempt_id,
-      ...(state === 'started' ? { session_instance: record.session_instance, pane_generation: record.pane_generation } : {}) };
+      ...(state === 'started' ? { session_instance: record.session_instance, pane_generation: record.pane_generation } : {}),
+      ...(state === 'started' && record.transport === 'native' ? { transport: 'native', account: record.account,
+        native_runtime: record.native_runtime, native_initial: record.native_initial } : {}) };
   }
 
   async recordRecoveryRefusal(input, error) {
@@ -2032,20 +2154,19 @@ class MachineService {
     if (pool != null && !spec.pools.includes(pool)) die('invalid quota pool');
     const catalog = await this.modelCatalog(cli, dir);
     const row = catalog.models.find(item => item?.value === input.model || item?.id === input.model);
-    const signInRefusal = () => {
-      const login = adapters[cli].loginStatus(dir);
-      this.signInGeneration.observe(login.login_observation);
+    const signInRefusal = async () => {
+      const login = await this.observeSplitStatus(adapters[cli], dir);
       if (login.login_observation !== 'signed_in' || typeof input.sign_in_generation !== 'string' || input.sign_in_generation !== this.signInGeneration.generation) throw Object.assign(new Error('sign-in generation changed or is unknown'), { status: 409 });
     };
     // A confirmed omission from a fresh catalog is reported as such before family classification can hide it.
     if (pool && input.restart_attempt && catalog.state === 'known' && !row) {
-      if (pool !== spec.defaultPool) signInRefusal();
+      if (pool !== spec.defaultPool) await signInRefusal();
       throw Object.assign(new Error('model is unavailable on this machine'), { status: 409 });
     }
     const family = adapters[cli].poolForModel(input.model, row);
     if (!family || (pool && family !== pool) || (!pool && family !== spec.defaultPool)) throw Object.assign(new Error('model pool unavailable; upgrade or choose a supported model'), { status: 409 });
     if (pool && pool !== spec.defaultPool) {
-      signInRefusal();
+      await signInRefusal();
       if (catalog.state !== 'known' || !row || (input.effort && Array.isArray(row.efforts) && row.efforts.length && !row.efforts.includes(input.effort))) throw Object.assign(new Error('model availability is unknown or unavailable'), { status: 409 });
     }
   }
@@ -2082,7 +2203,8 @@ class MachineService {
         }
         const state = await this.verifierReplacement().retire(this.verifierLaunchIdentity(current));
         if (state === 'retired' && this.comparisonPaneMatches(current)) this.tmux(['kill-session', '-t', `=${name}`]);
-        return this.recoveryLaunchReceipt(current, state);
+        // The gate belongs to the runner. It still needs the role receipt.
+        return this.recoveryLaunchReceipt(current, current.transport === 'native' ? this.comparisonLaunchState(current) : state);
       }
       return await this.finishUnadmittedRetirement(name, threadId, attempt, pending, matches);
     } finally { done?.(); }
@@ -2115,6 +2237,12 @@ class MachineService {
   async start(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
     const comparison = this.comparisonInput(input);
+    // Obtain fresh evidence before the synchronous reservation checks. No
+    // await between checking for conflicting launches and reserving the name.
+    const parent = input.role === 'verifier' && comparison?.comparison_build?.mode === 'comparison'
+      ? this.sessions[input.started_by] : null;
+    const verifiedStarter = parent?.transport === 'native' && await require('./lib/native/build').alive(this, parent)
+      ? parent : null;
     if (Object.hasOwn(input, 'comparison_capture_grant') && (input.role !== 'sub-lead' || input.purpose || input.assistant || input.project_lead || input.prompt_role)) die('invalid comparison capture grant');
     if (Object.hasOwn(input, 'package_coordinator') && (typeof input.package_coordinator !== 'boolean'
       || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) die('invalid start body');
@@ -2145,11 +2273,24 @@ class MachineService {
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    if (restartAttempt && input.required_native_protocol === 1) require('./lib/native/selection').checkRestart(this, input);
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
     if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
     if (this.archiveFenced(input.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     if (drafting && (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id))) throw Object.assign(new Error('thread is archiving'), { status: 409 });
+    // A retried request may find a finished launch or join an in-flight
+    // start before preflight runs. Neither path may satisfy a native pin
+    // with a terminal process, even when the session name matches.
+    const admitted = item => {
+      if (input.required_native_protocol !== undefined && (input.required_native_protocol !== 1
+          || item.transport !== 'native' || item.native_runtime?.version !== 1
+          || item.thread_id !== input.thread_id || item.role !== input.role || item.cli !== input.cli
+          || item.token !== input.token)) {
+        throw Object.assign(new Error('required native launch identity mismatch'), { status: 409 });
+      }
+      return publicSession(item);
+    };
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
       if (!item || (!guard && !item.attempt_id && !item.restart_attempt)) return true;
@@ -2175,7 +2316,7 @@ class MachineService {
         || !isDeepStrictEqual(item.recovery_replaces, comparison.recovery_replaces)) throw Object.assign(new Error('comparison launch identity mismatch'), { status: 409 });
     };
     let prepared = null;
-    if (this.sessions[name] && (!this.startingNames.has(name) || !comparison)) {
+    if (this.sessions[name] && (!this.startingNames.has(name) || (!comparison && this.sessions[name].transport !== 'native'))) {
       const existing = this.sessions[name];
       checkComparison(existing);
       if (!sameKind(existing) || !sameAdmission(existing)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
@@ -2183,13 +2324,14 @@ class MachineService {
         && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       }
+      if (existing.native_initial_pending) throw Object.assign(new Error('native role input unconfirmed'), { status: 503, code: 'native_role_pending' });
       if (existing.comparison_launch === 'cancelled') throw Object.assign(new Error('session start was cancelled'), { status: 409 });
-      if (!['prepared', 'starting'].includes(existing.comparison_launch)) return publicSession(existing);
+      if (!['prepared', 'starting'].includes(existing.comparison_launch)) return admitted(existing);
       const state = this.comparisonLaunchState(existing);
       if (state === 'started') {
         this.confirmComparisonLaunch(existing);
         await this.persistSessions();
-        return publicSession(existing);
+        return admitted(existing);
       }
       if (state !== 'absent') throw Object.assign(new Error('comparison launch outcome is uncertain'), { status: 409 });
       prepared = existing;
@@ -2206,7 +2348,7 @@ class MachineService {
       }
       const started = await this.startingNames.get(name);
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
-      return publicSession(started);
+      return admitted(started);
     }
     if (comparison) {
       if (typeof input.expected_version !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(input.expected_version)) die('invalid expected_version');
@@ -2214,7 +2356,7 @@ class MachineService {
       if (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id)) {
         throw Object.assign(new Error('thread is archiving'), { status: 409 });
       }
-      this.checkPlannedVerifier(input);
+      this.checkPlannedVerifier(input, verifiedStarter);
     }
     this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
       effort: input.effort || null, quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
@@ -2228,12 +2370,14 @@ class MachineService {
     try {
       const started = await starting;
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
-      return publicSession(started);
+      return admitted(started);
     } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
   async startNamed(input, name, restartAttempt = null, prepared = null) {
+    if (this.nativeOwners?.reserved(name)) die('name belongs to a native session');
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
+    require('./lib/native/selection').preflight(this, input, adapter);
     await this.versionGate(input.cli);
     const account = input.account || { id: defaultAccount(input.cli), dir: null };
     if (!account || typeof account.id !== 'string') die('invalid account');
@@ -2249,7 +2393,7 @@ class MachineService {
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
     const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && input.project_lead_helper !== true && !input.worktree);
     const workerWorktree = prepared?.worktree || input.worktree;
-    const reserved = input.role === 'worker' && workerWorktree ? path.resolve(workerWorktree) : null;
+    const reserved = input.role === 'worker' && workerWorktree ? this.checkoutKey(workerWorktree) : null;
     if (reserved) this.refuseSharedWorktree(reserved, name);
     let created = null;
     try {
@@ -2270,7 +2414,12 @@ class MachineService {
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
-      if (planning.isPlanning(input) && !this.sessions[name]) await this.removePlanningCheckout(name).catch(cleanup => this.log(cleanup));
+      if (planning.isPlanning(input) && !this.sessions[name]) {
+        const owner = this.nativeOwners.owners.get(name);
+        if (owner?.planningAttempt === input.attempt_id && owner.thread === input.thread_id)
+          await this.nativeOwners.stop(owner.launch).catch(cleanup => this.log(cleanup));
+        await this.removePlanningCheckout(name).catch(cleanup => this.log(cleanup));
+      }
       const retired = planning.isPlanning(input) && this.isRetiredStart(name, input.thread_id, input.attempt_id);
       if (retired) throw Object.assign(new Error('planning start was retired'), { status: 409 });
       throw error;
@@ -2338,6 +2487,18 @@ class MachineService {
     };
     await this.admitSplit(input, dir, input.cli);
     checkCancelledOrRetired();
+    const selection = require('./lib/native/selection');
+    const profile = !prepared && selection.select(this, input, adapter, session, {
+      guarded, recovery, planning: planning.isPlanning(input), restartAttempt,
+      stoppedRestart: await selection.stoppedLeadRestart(this, input, session),
+    });
+    if ((input.required_native_protocol !== undefined && input.required_native_protocol !== 1)
+        || (!profile && (input.required_native_protocol === 1 || selection.required(this, input)))) {
+      throw Object.assign(new Error('required native launch unavailable'), { status: 409 });
+    }
+    if (profile) {
+      return await require('./lib/native/lead').start(this, session, input, adapter, promptPath, rolePrompt, profile);
+    }
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
     if (recovery) await this.verifierReplacement().prepare(recovery);
     const launch = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
@@ -2394,13 +2555,18 @@ class MachineService {
     else if (created.repos && input.role === 'worker' && input.worktree) this.transferWorkerWorktree(session);
     } catch (error) {
       if (this.cancelledStarts.has(name) && this.sessions[name] === session && session.comparison_launch) {
-        const live = this.liveTmux();
-        if (live && !live.has(name)) {
+        if (session.transport === 'native') {
+          await require('./lib/native/build').cancelStart(this, session);
+        } else if (this.liveTmux()?.has(name) === false) {
           session.comparison_launch = 'cancelled';
           session.status = 'stopped';
           session.stopped_at = new Date().toISOString();
           await this.persistSessions();
         }
+      }
+      if (session.native_initial_pending && this.sessions[name] === session && session.status === 'ready'
+          && (!error.status || error.status >= 500)) {
+        throw Object.assign(new Error('native role input unconfirmed'), { status: 503, code: 'native_role_pending' });
       }
       if (session.comparison_launch !== 'starting') {
         try { await this.win?.removeReady(name); } catch (cleanupError) { this.log(cleanupError); }
@@ -2413,7 +2579,8 @@ class MachineService {
     try {
       await fsp.appendFile(path.join(this.stateDir, 'session-ledger.jsonl'), `${json({ at: new Date().toISOString(), name, role: input.role, provider: connectors.manifest(input.cli).provider, model: input.model || null, account_dir: dir, cli_session_id: session.cli_session_id, thread_id: input.thread_id })}\n`);
     } catch (error) { console.error('session ledger append failed:', error.message); }
-    await this.checkReady(session);
+    // Succession requires its attempt-specific readiness before activation.
+    await this.checkReady(session, { deferReady: !session.restart_attempt && !session.idle_start });
     const fencedAtPublish = this.archiveFenced(input.thread_id);
     if (fencedAtPublish || this.isRetiredStart(name, input.thread_id, guard)) {
       this.tmux(['kill-session', '-t', `=${name}`]);
@@ -2433,6 +2600,14 @@ class MachineService {
   }
   async assertProtectedIdle(session, adapter) {
     const name = session.name;
+    if (session.transport === 'native') {
+      const handle = this.nativeOwners.owners.get(name);
+      if (!this.nativeOwners.matches(handle, session)
+          || !require('./lib/native/lifecycle').idle(await this.nativeOwners.inspect(handle.launch))) {
+        throw Object.assign(new Error('native session is not idle'), { status: 409 });
+      }
+      return;
+    }
     const busy = () => session.compacting || session.prompt_open || session.turn_active ||
       this.submitting?.has(name);
     if (busy()) {
@@ -2475,6 +2650,7 @@ class MachineService {
     return connectors.manifest(cli);
   }
   async switchSession(name, input) {
+    if (this.sessions[name]?.transport === 'native') die('native session switching unavailable');
     this.switchRequests ||= new Map();
     const previous = this.switchRequests.get(name) || Promise.resolve();
     const request = previous.catch(() => {}).then(() => this.withSessionLock(name, () => this.withHookLock(name, () => this.acceptSwitch(name, input))));
@@ -2969,9 +3145,12 @@ class MachineService {
     return adapters[session.cli]?.readyText(session, pane) || false;
   }
 
-  async emitEvent(event) {
-    const spool = await this.spool('events', event);
-    await this.drainSpool('events');
+  async emitEvent(event, { defer = false } = {}) {
+    const spool = await this.spool('events', event, { durable: defer });
+    // The hub can still hold the thread lock while waiting for the launch.
+    // Commit readiness locally before replying, then let the spool deliver it.
+    if (defer) setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
+    else await this.drainSpool('events');
     return spool;
   }
   async fatalKimi(session, reason) {
@@ -3053,6 +3232,38 @@ class MachineService {
   adapterFor(cli) { return adapters[cli] || null; }
   async bindTranscript(session) { return adapters[session.cli].bindTranscript.call(this, session); }
   async spoolWaiting(session) { return adapters[session.cli].spoolWaiting.call(this, session); }
+  // One invocation per timer. A slow scan must not accumulate queued passes.
+  periodic(task, interval) {
+    let running = false;
+    return setInterval(async () => {
+      if (running) return;
+      running = true;
+      try { await task(); } catch (error) { this.log(error); }
+      finally { running = false; }
+    }, interval);
+  }
+  async reconcileLostWorkers(live) {
+    if (!live) return;
+    // Comparison recovery owns its original report through the last Stop.
+    // Pane disappearance alone must not retire that delivery.
+    const eligible = s => s.transport !== 'native' && !s.comparison_build && !s.comparison_report
+      && !s.comparison_launch && s.role && s.role !== 'lead' && !s.name.startsWith('wc-login-')
+      && s.status === 'ready' && !s.end_reason && !s.active_switch && !isSessionEnrolled(s)
+      && !this.startingNames?.has(s.name) && !this.submitting?.has(s.name);
+    for (const s of Object.values(this.sessions)) {
+      // A busy session gets another chance on the next scan. Do not queue
+      // cleanup behind an in-flight submission or hook on an unrelated pass.
+      if (!eligible(s) || live.has(s.name) || this.submitQueues?.has(s.name) || this.hookLocks?.has(s.name)) continue;
+      const generation = s.pane_generation;
+      await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+        if (this.sessions[s.name] !== s || s.pane_generation !== generation || !eligible(s)) return;
+        const fresh = this.liveTmux();
+        if (!fresh || fresh.has(s.name)) return;
+        if (this.hasMessageStart(s)) await this.messageStartController().stop(s.session_instance);
+        await this.finalizeConfirmedStop(s, { lockHeld: true });
+      })).catch(error => this.log(error));
+    }
+  }
   async pollTurns() {
     for (const session of Object.values(this.sessions)) if (connectors.manifest(session.cli)?.stopWhenEnded && session.end_reason && session.status !== 'stopped') await this.stopFatal(session);
     for (const manifest of connectors.list()) if (adapters[manifest.cli].turnPoller) await adapters[manifest.cli].turnPoller.call(this, manifest.cli);
@@ -3138,7 +3349,7 @@ class MachineService {
     try { await reading; } finally { if (this.stepReads.get(session.name) === reading) this.stepReads.delete(session.name); }
     if (!spoolOnly) await this.drainSpool('events');
   }
-  async checkReady(session) {
+  async checkReady(session, { deferReady = false } = {}) {
     if (!this.hasManagedLaunch(session)) return false;
     this.readyChecks ||= new Set();
     if (this.readyChecks.has(session.name)) return false;
@@ -3227,7 +3438,7 @@ class MachineService {
           ...(session.hook_transport ? { hook_transport: session.hook_transport } : {}),
           ...(session.relaunched_at ? { project_tools: session.project_tools, created_at: session.created_at } : {}),
           ...(switchId ? { switch_id: switchId, model: session.model ?? null, effort: session.effort ?? null } : {}),
-        });
+        }, { defer: deferReady && !switchId });
         return true;
       }
     }
@@ -3254,7 +3465,7 @@ class MachineService {
   async pollReadiness() {
     this.idleSince ||= new Map();
     await this.sampleMessageStarts();
-    const watched = Object.values(this.sessions);
+    const watched = Object.values(this.sessions).filter(s => s.transport !== 'native');
     // A receipt can observe a finished transcript before the hub receives its completion.
     const mayNeedCompletion = s => s.turn_active || (isSessionEnrolled(s) &&
       Object.values(s.lead_input.receipts || {}).some(r => r?.disposition === 'accepted' && !r.completion && !r.no_completion_due));
@@ -3377,16 +3588,29 @@ class MachineService {
     }));
   }
   async buildImplicitSourceEvidence(session, turnId, adapter) {
-    const transcriptPath = session.source_transcript
-      || (typeof adapter?.findTranscript === 'function' ? await adapter.findTranscript(session, session.account_dir).catch(() => null) : null);
+    let transcriptPath = session.source_transcript;
+    if (!transcriptPath) {
+      try { transcriptPath = await adapter?.findTranscript?.(session, session.account_dir); } catch {}
+    }
     let transcriptMeta = null;
     if (transcriptPath) {
+      let file;
       try {
-        const stat = await fsp.stat(transcriptPath);
+        file = await fsp.open(transcriptPath, 'r');
+        const stat = await file.stat();
         if (stat.isFile()) {
-          const data = await fsp.readFile(transcriptPath);
-          const lastNl = data.lastIndexOf(0x0a);
-          const completeOffset = lastNl >= 0 ? lastNl + 1 : 0;
+          // A single unfinished JSONL row can span many blocks. Scan backwards
+          // from the same inode we statted, keeping only one block in memory.
+          const block = Buffer.allocUnsafe(Math.min(stat.size, 64 * 1024));
+          let completeOffset = 0;
+          for (let end = stat.size; end > 0;) {
+            const start = Math.max(0, end - block.length);
+            const { bytesRead } = await file.read(block, 0, end - start, start);
+            if (bytesRead !== end - start) throw new Error('transcript changed during read');
+            const newline = block.subarray(0, bytesRead).lastIndexOf(0x0a);
+            if (newline >= 0) { completeOffset = start + newline + 1; break; }
+            end = start;
+          }
           const matchingRec = Object.values(session.lead_input?.receipts || {}).find(
             r => r && (turnId ? String(r.turn_id) === String(turnId) : (r.disposition === 'accepted' && r.turn_state !== 'ended'))
           );
@@ -3399,7 +3623,7 @@ class MachineService {
             ...(matchingRec?.transcript_record?.uuid ? { last_user_uuid: matchingRec.transcript_record.uuid } : {}),
           };
         }
-      } catch {}
+      } catch {} finally { await file?.close().catch(() => {}); }
     }
     return {
       observed_at: new Date().toISOString(),
@@ -3484,7 +3708,7 @@ class MachineService {
     if (implicitToEmit) await this.emitEvent(implicitToEmit);
   }
   async reconcileLostLeadPanes() {
-    const candidates = Object.values(this.sessions).filter(s => s && s.role === 'lead' && !s.active_switch && (s.lead_input?.enrolled || leadInput.hasUnsettledLeadInput(s)));
+    const candidates = Object.values(this.sessions).filter(s => s && s.transport !== 'native' && s.role === 'lead' && !s.active_switch && (s.lead_input?.enrolled || leadInput.hasUnsettledLeadInput(s)));
     if (!candidates.length) return;
     const live = this.liveTmux();
     if (!live) return;
@@ -3657,7 +3881,7 @@ class MachineService {
         if (result.deferred) continue;
         if (result.consumed) await fsp.rm(path.join(dir, file), { force: true });
         else if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
-        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
+        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: result.event.delivery_id || deliveryId })}\n`);
       } catch (error) {
         if (!error.retryVerifierReport) await this.rejectSpool('events', file, error.message || String(error));
       }
@@ -3677,7 +3901,7 @@ class MachineService {
         if (result.deferred) continue;
         if (result.consumed) await fsp.rm(path.join(dir, file), { force: true });
         else if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
-        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
+        else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: result.event.delivery_id || deliveryId })}\n`);
       } catch (error) {
         if (!error.retryVerifierReport) await this.rejectSpool('events', file, error.message || String(error));
       }
@@ -3722,6 +3946,7 @@ class MachineService {
   }
   async compact(name) {
     const session = this.managed(name), adapter = adapters[session.cli];
+    if (session.transport === 'native') throw Object.assign(new Error('terminal compaction unavailable for native sessions'), { status: 409 });
     const generation = session.pane_generation || 1, instance = session.session_instance ?? null, takeover = JSON.stringify(session.typing_takeover ?? null);
     const check = () => {
       this.typing.assertUnattended(session);
@@ -4453,6 +4678,7 @@ class MachineService {
     if (restartContext && !submitId) die('submit_id required for restart_context');
     if (typeof submitId !== 'string' || !submitId) submitId = null;
     const session = this.managed(name), adapter = adapters[session.cli];
+    if (session.transport === 'native') die('use native lead input');
     const binding = submitBinding(session);
     const protectedSubmit = !allowStarting && isProtectedSubmit(session, adapter);
     let trackingId = submitId || crypto.randomUUID();
@@ -4460,19 +4686,20 @@ class MachineService {
     let physical, baseline, intent, prep, managedGeneration, guardedResume;
     let takeoverStamp, needsEmptyComposer = false, claimed = false;
     const stamp = () => session.typing_takeover?.stamp;
-    const assertLive = () => {
+    const assertLive = (admitting = false) => {
       if (this.sessions[name] !== session || !sameSubmitBinding(session, binding)) throw Object.assign(new Error('session is not ready'), { status: 409 });
+      // A fenced sender must not retry on a transient readiness change.
+      if (admitting && !allowStarting) this.assertSuccessionInput(session);
       if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
       if (this.protectedReadiness?.has(session) || session.active_switch || session.archived_pending ||
           !(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
         throw Object.assign(new Error('session is not ready'), { status: 409 });
     };
     const assertAdmitted = () => {
-      assertLive();
+      assertLive(true);
       this.assertSuccessionOpen(session.thread_id);
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
       if (!allowStarting) {
-        this.assertSuccessionInput(session);
         if (session.lead_input?.enrolled) throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
         if (leadInput.isFollowUpdateFenced(session, followUpdate && submitId ? { excludeId: submitId } : undefined)) throw Object.assign(new Error('session is fenced by follow update'), { status: 409 });
       }
@@ -5221,6 +5448,7 @@ class MachineService {
   }
 
   recoveryStopConfirmed(session, binding) {
+    if (session.transport === 'native' && !this.nativeOwners.confirmedVerifierExit(session)) return false;
     const saved = session.comparison_recovery_stop;
     return Boolean(saved && saved.instance === session.session_instance && saved.pane === session.comparison_instance
       && saved.pane_generation === session.pane_generation && isDeepStrictEqual(saved.binding, binding));
@@ -5232,15 +5460,25 @@ class MachineService {
       const session = this.comparison.recoverySession(threadId, binding);
       if (!this.comparison.recoveryCustodyReceipt(threadId, binding)) return { state: 'pending', pending: true };
       if (this.recoveryStopConfirmed(session, binding)) return { ok: true, state: 'stopped' };
-      const live = this.liveTmux();
-      if (!live || this.startingNames.has(name) || !session.comparison_instance || session.comparison_launch !== 'started') return { state: 'pending', pending: true };
-      if (live.has(name)) {
-        if (!this.comparisonPaneMatches(session)) return { state: 'pending', pending: true };
-        if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
-        this.tmux(['kill-session', '-t', `=${name}`]);
+      const pending = { state: 'pending', pending: true };
+      if (this.startingNames.has(name) || !session.comparison_instance || session.comparison_launch !== 'started') return pending;
+      if (session.transport === 'native') {
+        const owners = this.nativeOwners;
+        const owner = owners.owners.get(name);
+        if (!owners.matches(owner, session) || !await owners.stop(owner.launch)
+            || !owners.confirmedVerifierExit(session)) return pending;
+      } else {
+        const live = this.liveTmux();
+        if (!live) return pending;
+        if (live.has(name)) {
+          if (!this.comparisonPaneMatches(session)) return pending;
+          if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
+          this.tmux(['kill-session', '-t', `=${name}`]);
+        }
+        const fresh = this.liveTmux();
+        if (!fresh || fresh.has(name)) return pending;
       }
-      const fresh = this.liveTmux();
-      if (!fresh || fresh.has(name) || this.sessions[name] !== session || this.startingNames.has(name)) return { state: 'pending', pending: true };
+      if (this.sessions[name] !== session || this.startingNames.has(name)) return pending;
       await this.finalizeConfirmedStop(session);
       session.comparison_recovery_stop = { binding: structuredClone(binding), instance: session.session_instance,
         pane: session.comparison_instance, pane_generation: session.pane_generation };
@@ -5333,6 +5571,19 @@ class MachineService {
       return { pending: true, state: 'starting' };
     }
     const saved = this.sessions[name];
+    if (saved?.transport === 'native') {
+      return this.withSessionLock(name, async () => {
+        if (this.sessions[name] !== saved) throw Object.assign(Error('session changed before stop'), { status: 409 });
+        if (saved.comparison_launch && !this.nativeOwners.matches(this.nativeOwners.owners.get(name), saved))
+          return { pending: true, state: 'unknown' };
+        const stopped = await this.nativeOwners.stop({ version: saved.native_runtime.version, name,
+          instance: saved.session_instance, generation: saved.pane_generation });
+        if (!stopped) return { pending: true, state: 'unknown' };
+        if (saved.comparison_launch === 'starting') saved.comparison_launch = 'cancelled';
+        if (saved.status !== 'stopped') await this.finalizeConfirmedStop(saved);
+        if (planning.isPlanning(saved) && !await this.removePlanningCheckout(name)) return { pending: true, state: 'cleanup' };
+      });
+    }
     if (saved?.comparison_launch === 'cancelled') return;
     if (saved && ['prepared', 'starting'].includes(saved.comparison_launch)) {
       const state = this.comparisonLaunchState(saved);
@@ -5455,7 +5706,7 @@ class MachineService {
         if (restartAttempt && currentSession.restart_attempt !== restartAttempt) throw Object.assign(new Error('restart_attempt mismatch'), { status: 409 });
       }
       let hadLive = false;
-      if (!currentSession && !currentStarting) {
+      if (!currentSession && !currentStarting && !this.nativeOwners?.reserved(name)) {
         const live = this.liveTmux();
         hadLive = Boolean(live && live.has(name));
         if (hadLive && !(allowRetiredLive && restartAttempt && this.isRetiredStart(name, threadId, restartAttempt))) {
@@ -5465,11 +5716,20 @@ class MachineService {
       return { session: currentSession, starting: currentStarting, hadLive };
     };
     const { session } = validateTarget(true);
+    if (session?.transport === 'native' || this.nativeOwners?.reserved(name)) {
+      const done = requestUrl && action !== 'inspect' ? this.enterCleanup(requestUrl, threadId, { required: true }) : null;
+      try {
+        return await this.withSessionLock(name, () => {
+          validateTarget(true);
+          return require('./lib/native/lifecycle').restart(this, name, action, threadId, restartAttempt, publicSession);
+        });
+      } finally { done?.(); }
+    }
     if (action === 'inspect') {
       const retired = this.isDurablyRetired(name, threadId, restartAttempt);
       const retiring = this.isRetiredStart(name, threadId, restartAttempt);
-      const live = this.liveTmux();
       if (this.startingNames.has(name) && !session) return { state: 'starting' };
+      const live = this.liveTmux();
       if (session) {
         if (!live) return { state: 'unknown' };
         if (live.has(name)) {
@@ -5703,6 +5963,12 @@ class MachineService {
     }
     const sessions = Object.values(this.sessions).filter(session => !session.name.startsWith('wc-login-') && session.thread_id === threadId);
     const stopped = []; const pending = [];
+    // Include owners whose launch never made it into the session registry.
+    // An interrupt or process signal alone cannot authorize checkout removal.
+    if (this.nativeOwners && !await this.nativeOwners.stopThread(threadId)) {
+      return { pending: true, pending_sessions: sessions.filter(s => s.transport === 'native').map(s => s.name),
+        stopped, committed: [], removed: [], kept: [], aside_turns_stopped };
+    }
     // Confirm fatal stops before touching any other session or worktree. A retry can
     // then archive the entire thread without a partially processed checkout.
     for (const session of sessions.filter(session => session.end_reason && !session.archived_pending)) {
@@ -5717,7 +5983,7 @@ class MachineService {
     for (const session of sessions) {
       if (session.archived_pending || session.end_reason) continue;
       const result = await this.stop(session.name);
-      if (session.comparison_launch && result?.pending) pending.push(session);
+      if ((session.comparison_launch || session.transport === 'native') && result?.pending) pending.push(session);
       else stopped.push(session.name);
     }
     const bridge = this.win.archiveCheck(threadId);
@@ -5976,14 +6242,22 @@ class MachineService {
   }
   // The earliest unsent item for each thread across the ordinary card files and the journal. Order
   // is the stored time (file name or journal created_at), then journal before card, then identity.
-  async spoolHeads(kind, dir, skipped = new Set()) {
+  async spoolHeads(kind, dir, skipped = new Set(), index = new Map()) {
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
     const heads = new Map();
     for (const file of files) {
       if (skipped.has(file)) continue;
-      const payload = await readJson(path.join(dir, file), null);
-      if (!payload) continue;
-      const owner = this.spoolOwner(kind, payload);
+      // Share tiny routing records between workers for this pass only. The
+      // directory is listed again for new arrivals and dispatch reads the
+      // current payload. Never retain prompts, transcripts or card bodies.
+      if (!index.has(file)) index.set(file, readJson(path.join(dir, file), null).then(payload => {
+        if (!payload) { index.delete(file); return null; }
+        const { session, thread_id, prepared } = payload;
+        return { session, thread_id, prepared };
+      }));
+      const route = await index.get(file);
+      if (!route) continue;
+      const owner = this.spoolOwner(kind, route);
       if (!heads.has(owner)) heads.set(owner, { file, key: [Number(/^(\d{1,15})-/.exec(file)?.[1] ?? 0), 1, this.deliveryId(file)] });
     }
     if (kind === 'cards') {
@@ -6016,11 +6290,11 @@ class MachineService {
       }
       await this.legacySpoolRecovery;
     }
-    const active = this.spoolActive(kind), paused = new Set(), skipped = new Set();
+    const active = this.spoolActive(kind), paused = new Set(), skipped = new Set(), index = new Map();
     let starts = 0;
     const worker = async () => {
       while (starts < 32) {
-        const heads = await this.spoolHeads(kind, dir, skipped);
+        const heads = await this.spoolHeads(kind, dir, skipped, index);
         // Rotate through eligible threads by name so a thread with a long queue cannot keep the slot.
         const eligible = [...heads].filter(([owner]) => !paused.has(owner) && !active.has(owner)).sort(([a], [b]) => String(a ?? '').localeCompare(String(b ?? '')));
         if (!eligible.length || starts >= 32 || active.size >= 2) return;
@@ -6037,11 +6311,15 @@ class MachineService {
             if (result.body?.spooled || result.status < 200 || (result.status >= 300 && ![400, 403, 409, 422].includes(result.status))) paused.add(owner);
           } else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) {
             // Another pass may have removed its snapshot before this reservation.
-            const outcome = await this.drainSpoolNow(kind, head.file);
+            const outcome = await this.drainSpoolNow(kind, head.file, owner);
+            if (outcome === 'reroute') continue;
             if (outcome === 'skip') skipped.add(head.file);
             else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) paused.add(owner);
           }
-        } finally { active.delete(owner); }
+        } finally {
+          if (head.file) index.delete(head.file);
+          active.delete(owner);
+        }
       }
     };
     await Promise.all([worker(), worker()]);
@@ -6093,7 +6371,7 @@ class MachineService {
     inflight.set(id, relay);
     return relay;
   }
-  async drainSpoolNow(kind, onlyFile = null) {
+  async drainSpoolNow(kind, onlyFile = null, reservedOwner = undefined) {
     if (!this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json') && (!onlyFile || f === onlyFile)).sort();
@@ -6102,6 +6380,9 @@ class MachineService {
       const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
       const threadId = this.spoolOwner(kind, payload);
+      // A raw hook may have been prepared or its session replaced since
+      // scheduling. Reacquire the correct thread before doing any work.
+      if (reservedOwner !== undefined && threadId !== reservedOwner) return 'reroute';
       if (pausedThreads.has(threadId)) continue;
       if (!payload.delivery_id) {
         payload.delivery_id = this.deliveryId(file);
@@ -6115,7 +6396,8 @@ class MachineService {
           if (prepared.deferred) return 'skip';
           if (prepared.consumed) { await fsp.rm(path.join(dir, file), { force: true }); continue; }
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
-          payload = { ...prepared.event, delivery_id: payload.delivery_id };
+          // An earlier preparation for the same source already owns its ID.
+          payload = { ...prepared.event, delivery_id: prepared.event.delivery_id || payload.delivery_id };
         } catch (error) {
           if (error.retryVerifierReport) return 'skip';
           await this.rejectSpool(kind, file, error.message || String(error));
@@ -6393,6 +6675,7 @@ class MachineService {
 
   async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, rawFile = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
     const current = this.managed(session);
+    if (current.transport === 'native') return { ignored: true };
     const adapter = adapters[current.cli];
     const rawOrigin = event?.origin;
     const stampedOrigin = rawOrigin && typeof rawOrigin.account === 'string' && rawOrigin.account && Number.isInteger(rawOrigin.generation) && rawOrigin.generation >= 1 ? { account: rawOrigin.account, generation: rawOrigin.generation } : null;
@@ -6584,7 +6867,9 @@ class MachineService {
           turnEndedResult?.reading ? { ...event, reading: turnEndedResult.reading } : event, adapter, {
             receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId, initializeObservation,
             canStageInitialize: !lockHeld && !stoppedReconcile && !initializeObservation,
-            stoppedReconcile: lockHeld || stoppedReconcile,
+            // The second pass holds both locks. Reconcile a verified offline
+            // launch here so its original spool file owns the completion.
+            stoppedReconcile: lockHeld || stoppedReconcile || Boolean(verifiedRawLaunch && initializeObservation),
           })
         : null;
       if (liPrep?.ignored) {
@@ -6853,9 +7138,13 @@ class MachineService {
     const worker = this.sessions[workerName];
     if (!worker || worker.role !== 'worker' || worker.thread_id !== caller.thread_id) die('args[0] must name a worker session of this thread');
     if (!worker.created_worktree || worker.worktree_removed) die('worker has no removable worktree');
-    const live = worker.status === 'stopped' ? new Set() : this.liveTmux();
-    if (!live) die('tmux could not be checked; try again');
-    if (live.has(worker.name)) die('worker is still running');
+    if (worker.transport === 'native') {
+      if (!this.nativeOwners.confirmedWorkerExit(worker)) die('native worker exit unconfirmed');
+    } else if (worker.status !== 'stopped') {
+      const live = this.liveTmux();
+      if (!live) die('tmux could not be checked; try again');
+      if (live.has(worker.name)) die('worker is still running');
+    }
     if (caller.repos || worker.repos) {
       if (!caller.repos || !worker.repos) die('incompatible worker workspace');
       for (const [alias, member] of Object.entries(worker.repos)) {
@@ -6886,6 +7175,15 @@ class MachineService {
   async git(session, input) {
     if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
+    if (operation === 'authorize-coordinator-shell') return require('./lib/native/shell').authorize(this, session);
+    if (operation === 'worker-edit') return this.withThreadLock(session.thread_id, () =>
+      require('./lib/native/edit').edit(this, session, input, commandAsync, gitIdentityArgs));
+    if (operation === 'commit-document' || operation === 'read-document')
+      return this.withThreadLock(session.thread_id, () => require('./lib/native/documents').document(
+        this, session, input, commandAsync, gitIdentityArgs));
+    if (['read-worker-report', 'merge-worker', 'cleanup-worker'].includes(operation))
+      return this.withThreadLock(session.thread_id, () => require('./lib/native/integration').integrate(
+        this, session, input, commandAsync, gitIdentityArgs));
     const allowed = new Set(['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove']);
     if (!allowed.has(operation)) die('unsupported git operation');
     if (operation === 'commit' && (!Array.isArray(input.paths) || input.paths.length === 0)) throw Object.assign(new Error('commit requires explicit paths'), { status: 400 });
@@ -6915,25 +7213,28 @@ class MachineService {
     if (operation === 'pr') result = run('gh', ['pr', 'create', ...args]);
     if (result.ok && operation === 'commit' && session.role === 'sub-lead'
         && cwd === path.resolve(session.primary_worktree || session.worktree)) {
-      const paths = input.paths.map(item => path.relative(cwd, path.resolve(cwd, String(item))).split(path.sep).join('/'));
-      const plans = [...new Set(paths.filter(file => /^docs\/plans\/[^/]+\/PLAN\.md$/.test(file)))];
-      if (plans.length === 1) {
-        const plan = run('git', ['show', `HEAD:${plans[0]}`]);
-        const progress = plan.ok && buildProgress(plan.stdout);
-        if (progress === null) result.stderr += '\nBuild progress needs a valid Implementation Tasks table in PLAN.md.\n';
-        if (progress) {
-          try {
-            await this.spool('cards', { kind: 'progress', stage: 'build', ...progress, machines: [],
-              choice_waiting: false, session: session.name, thread_id: session.thread_id });
-            this.drainSpool('cards').catch(error => this.log(error));
-          } catch (error) {
-            // The commit already succeeded. Surface a delivery failure without inviting a retry of the commit.
-            result.stderr += `\nCould not queue build progress: ${error.message}\n`;
-          }
+      await this.publishCommittedProgress(session, cwd, input.paths, result);
+    }
+    return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
+  }
+  async publishCommittedProgress(session, cwd, files, result) {
+    const paths = files.map(item => path.relative(cwd, path.resolve(cwd, String(item))).split(path.sep).join('/'));
+    const plans = [...new Set(paths.filter(file => /^docs\/plans\/[^/]+\/PLAN\.md$/.test(file)))];
+    if (plans.length === 1) {
+      const plan = await commandAsync('git', ['show', `HEAD:${plans[0]}`], { cwd });
+      const progress = plan.ok && buildProgress(plan.stdout);
+      if (progress === null) result.stderr += '\nBuild progress needs a valid Implementation Tasks table in PLAN.md.\n';
+      if (progress) {
+        try {
+          await this.spool('cards', { kind: 'progress', stage: 'build', ...progress, machines: [],
+            choice_waiting: false, session: session.name, thread_id: session.thread_id });
+          this.drainSpool('cards').catch(error => this.log(error));
+        } catch (error) {
+          // The commit already succeeded. Surface a delivery failure without inviting a retry of the commit.
+          result.stderr += `\nCould not queue build progress: ${error.message}\n`;
         }
       }
     }
-    return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
   launchDiagnostic(hop, action, attempt, started, outcome, force = false) {
     const elapsed = Date.now() - started;
@@ -6947,6 +7248,12 @@ class MachineService {
     const started = Date.now();
     const until = launch ? Math.min(started + this.retryWindow, Number.isSafeInteger(deadline) ? deadline : Infinity) : started + this.retryWindow;
     const headers = { [HUB_HEADER]: await this.secret(), ...(launch ? { 'x-wheelchair-launch-deadline': String(until) } : {}) };
+    if (launch && agent.transport === 'native') {
+      if (!agent.session_instance || !this.nativeOwners.matches(this.nativeOwners.owners.get(agent.name), agent)) {
+        throw Object.assign(new Error('unverified native caller'), { status: 403 });
+      }
+      headers['x-wheelchair-native-caller'] = agent.session_instance;
+    }
     let diagnostics = 0;
     const problem = (time, outcome) => { if (diagnostics++ < 8) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, time, outcome, true); };
     while (true) {
@@ -7064,14 +7371,57 @@ class MachineService {
     const live = this.liveTmux();
     const others = [...(live || [])].filter(name => !name.startsWith('wc-login-') && !this.sessions[name]).map(name => ({ name, managed: false, running: true }));
     return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
-      && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(live ? { running: live.has(s.name) } : {}) })), ...others];
+      && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(s.transport === 'native' ? this.nativeOwners.running(s) : live ? { running: live.has(s.name) } : {}) })), ...others];
   }
-  status() {
-    const defaults = Object.fromEntries(Object.entries(adapters).map(([cli, adapter]) => [cli, adapter.loginStatus(null)]));
-    const splitProvider = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas);
-    if (splitProvider) this.signInGeneration.observe(defaults[splitProvider.cli]?.login_observation);
-    const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
-    const accounts = Object.entries(adapters).map(([cli, adapter]) => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
+  async observeSplitStatus(adapter, dir) {
+    const before = JSON.stringify(this.signInGeneration.data);
+    const login = await adapter.loginStatus(dir, asyncStatus);
+    if (before !== JSON.stringify(this.signInGeneration.data)) {
+      throw Object.assign(new Error('sign-in changed during probe'), { status: 409 });
+    }
+    this.signInGeneration.observe(login.login_observation);
+    return login;
+  }
+  async pollStatus() {
+    // Coalesce overlapping polls only. Never reuse a completed observation
+    // or apply one across a change in the sign-in generation or challenge.
+    const key = JSON.stringify(this.signInGeneration.data);
+    if (this.statusPoll?.key === key) return this.statusPoll.result;
+    const result = this.readStatus(key);
+    this.statusPoll = { key, result };
+    try { return await result; }
+    finally { if (this.statusPoll?.result === result) delete this.statusPoll; }
+  }
+  async readStatus(key) {
+    const inventory = this.statusInventory();
+    const defaults = {};
+    const named = [];
+    const probes = inventory.entries.slice();
+    const readNamed = async () => {
+      while (probes.length) {
+        const { id, cli, dir } = probes.shift();
+        try { named.push({ id, cli, ...await adapters[cli].loginStatus(dir, asyncStatus) }); }
+        catch { /* skip unreadable accounts as in status() */ }
+      }
+    };
+    await Promise.all([
+      ...Object.entries(adapters).map(async ([cli, adapter]) => { defaults[cli] = await adapter.loginStatus(null, asyncStatus); }),
+      readNamed(), readNamed(),
+    ]);
+    const statuses = Object.fromEntries(await Promise.all(connectors.list().map(async ({ cli, capabilities }) => {
+      if (capabilities.versionCheck) return [cli, this.cliStatus(cli, defaults[cli])];
+      const version = await commandAsync('sh', ['-c', `command -v ${cli}`], { timeout: 3000 });
+      const check = version.ok && await commandAsync(cli, ['--version'], { timeout: 5000 });
+      return [cli, this.cliStatus(cli, defaults[cli], version, check)];
+    })));
+    if (JSON.stringify(this.signInGeneration.data) !== key || !isDeepStrictEqual(inventory, this.statusInventory())) {
+      throw Object.assign(new Error('status changed during probe'), { status: 503 });
+    }
+    const order = new Map(inventory.entries.map(({ id }, index) => [id, index]));
+    named.sort((a, b) => order.get(a.id) - order.get(b.id));
+    return this.status(defaults, inventory, named, statuses);
+  }
+  statusInventory() {
     const root = path.join(os.homedir(), '.wheelchair', 'accounts');
     let folders = [];
     let inventoryComplete = false;
@@ -7086,12 +7436,30 @@ class MachineService {
     } catch (error) {
       if (error?.code === 'ENOENT') inventoryComplete = true;
     }
+    const entries = [];
     for (const folder of folders.filter(e => e.isDirectory())) {
-      try { const record = JSON.parse(fs.readFileSync(path.join(root, folder.name, 'wheelchair-account.json'), 'utf8')); if (record.id !== folder.name || !adapters[record.cli] || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(record.id)) continue; accounts.push({ id: record.id, cli: record.cli, ...adapters[record.cli].loginStatus(path.join(root, folder.name)) }); } catch {}
+      try {
+        const dir = path.join(root, folder.name);
+        const { id, cli } = JSON.parse(fs.readFileSync(path.join(dir, 'wheelchair-account.json'), 'utf8'));
+        if (id === folder.name && adapters[cli] && /^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) entries.push({ id, cli, dir });
+      } catch { /* not a configured account */ }
+    }
+    return { entries, inventoryComplete, slots };
+  }
+  status(defaults, inventory = this.statusInventory(), named, statuses) {
+    defaults ||= Object.fromEntries(Object.entries(adapters).map(([cli, adapter]) => [cli, adapter.loginStatus(null)]));
+    const splitProvider = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas);
+    if (splitProvider) this.signInGeneration.observe(defaults[splitProvider.cli]?.login_observation);
+    statuses ||= Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
+    const accounts = Object.keys(adapters).map(cli => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
+    const { entries, inventoryComplete, slots } = inventory;
+    if (named) accounts.push(...named);
+    else for (const { id, cli, dir } of entries) {
+      try { accounts.push({ id, cli, ...adapters[cli].loginStatus(dir) }); } catch { /* unreadable account */ }
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, ...require('./lib/native/selection').discovery(this), comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 2, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -7114,14 +7482,14 @@ class MachineService {
     if (status.problem) die(status.problem);
     return status;
   }
-  cliStatus(cli, login = adapters[cli].loginStatus(null)) {
+  cliStatus(cli, login = adapters[cli].loginStatus(null), version, check) {
     if (connectors.manifest(cli).capabilities.versionCheck) return adapters[cli].versionStatus(this, login);
-    const version = command('sh', ['-c', `command -v ${cli}`], {}, true);
+    version ||= command('sh', ['-c', `command -v ${cli}`], {}, true);
     if (!version.ok) {
       const missing = (version.status === 1 || version.status === 127) && !version.error && !version.signal;
       return { installed: false, logged_in: false, ...(missing ? { tool_observation: 'missing' } : {}) };
     }
-    const check = command(cli, ['--version'], {}, true);
+    check ||= command(cli, ['--version'], {}, true);
     const out = check.stdout.trim() || check.stderr.trim();
     const tool_observation = check.ok && !check.error && !check.signal ? adapters[cli].versionObservation?.(check) : undefined;
     return { installed: true, logged_in: login.logged_in, version: out, ...(tool_observation ? { tool_observation } : {}) };
@@ -7656,7 +8024,7 @@ class MachineService {
         if (!harnessInstall.start(provider)) return send(response, 409, { error: 'already installing' });
         return send(response, 202, { state: 'running' });
       }
-      if (request.method === 'GET' && url.pathname === '/v1/status') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.status()); }
+      if (request.method === 'GET' && url.pathname === '/v1/status') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, await this.pollStatus()); }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/unity-prep') {
         await this.authorize(request, 'hub');
         const input = await bodyOf(request);
@@ -7762,7 +8130,7 @@ class MachineService {
         const adapter = adapters[cli], dir = accountDir(input.dir, account);
         if ((!dir && account !== defaultAccount(cli)) || (dir && Object.keys(adapters).some(cli => account === defaultAccount(cli)))) die('invalid default account');
         if (input.split_quotas !== undefined && (input.split_quotas !== 1 || !adapters[cli]?.splitQuotas)) die('invalid split quotas request');
-        if (input.split_quotas === 1) this.signInGeneration.observe(adapter.loginStatus(dir).login_observation);
+        if (input.split_quotas === 1) await this.observeSplitStatus(adapter, dir);
         const generation = this.signInGeneration.generation;
         try {
           const parsed = await adapter.usageProbe(dir, { ...(input.split_quotas === 1 ? { split_quotas: 1 } : {}), cwd: this.stateDir, timeout: this.options.usageProbeTimeout ?? 30000, ...(this.options[`${cli}UsageUrl`] ? { url: this.options[`${cli}UsageUrl`] } : {}) });
@@ -7820,12 +8188,19 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request), { requestUrl: url })); }
-      if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+      if (request.method === 'GET' && url.pathname === '/v1/native/inventory') {
+        await this.authorize(request, 'hub');
+        const report = await require('./native-inventory').machineReport(this).catch(() => null);
+        return report ? send(response, 200, report) : send(response, 503, { error: 'inventory unavailable' });
+      }
+      if (request.method === 'POST' && ['/v1/sessions', '/v1/native/sessions'].includes(url.pathname)) {
         await this.authorize(request, 'hub');
         const started = Date.now();
         let input;
         try {
           input = await bodyOf(request);
+          if (url.pathname === '/v1/native/sessions' && input?.required_native_protocol !== 1)
+            throw Object.assign(Error('required native protocol missing or unsupported'), { status: 409 });
           this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
           const result = await this.start(input);
           this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
@@ -8000,9 +8375,34 @@ class MachineService {
         if (pathBits[3] === 'submit') return send(response, 200, await this.managedSubmit(name, input));
         if (pathBits[3] === 'recover') return send(response, 200, await this.managedRecover(name, input));
       }
+      if (pathBits[0] === 'v1' && pathBits[1] === 'native-helper-reviews' && pathBits.length === 3 && request.method === 'GET') {
+        await this.authorize(request, 'hub');
+        const thread = threadName(decodeURIComponent(pathBits[2]));
+        return send(response, 200, { pending: await this.nativeOwners.helperReviews(thread) });
+      }
       if (pathBits[0] === 'v1' && pathBits[1] === 'lead-input' && pathBits[2]) {
         await this.authorize(request, 'hub');
         const name = decodeURIComponent(pathBits[2]);
+        const owner = this.nativeOwners.owners.get(name);
+        if (this.nativeOwners.reserved(name) || this.sessions[name]?.transport === 'native') {
+          if (!owner?.account || !this.nativeOwners.matches(owner, this.sessions[name])) {
+            return send(response, 409, { error: 'unverified native session' });
+          }
+          const native = require('./lib/native/lead');
+          if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await native.status(this.nativeOwners, owner));
+          if (request.method === 'GET' && pathBits[3] === 'review' && pathBits.length === 4) {
+            const state = await this.nativeOwners.command(owner.launch, { op: 'review' });
+            return send(response, 200, { ...state, session_instance: owner.launch.instance, pane_generation: owner.launch.generation, account: owner.account });
+          }
+          if (request.method === 'POST' && pathBits[3] === 'consultation' && pathBits.length === 4) {
+            return send(response, 200, await native.consultation(this.nativeOwners, owner, await bodyOf(request)));
+          }
+          if (request.method === 'POST' && pathBits[3] === 'answer' && pathBits.length === 4) return send(response, 202, await native.answer(this.nativeOwners, owner, await bodyOf(request)));
+          if (request.method === 'POST' && pathBits[3] === 'interrupt' && pathBits.length === 4) return send(response, 200, await native.interrupt(this.nativeOwners, owner, await bodyOf(request)));
+          if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await native.submit(this.nativeOwners, owner, await bodyOf(request)));
+          if (request.method === 'GET' && pathBits[3] === 'receipts' && pathBits.length === 5) return send(response, 200, await native.receipt(this.nativeOwners, owner, decodeURIComponent(pathBits[4])));
+          return send(response, 409, { error: 'unsupported native operation' });
+        }
         if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await leadInput.getLeadInputStatus(this, name, { adapters, defaultAccount }));
         if (request.method === 'POST' && pathBits[3] === 'enroll' && pathBits.length === 4) return send(response, 200, await leadInput.enrollLeadInput(this, name, await bodyOf(request), { adapters, defaultAccount }));
         if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await leadInput.submitLeadInput(this, name, await bodyOf(request), { adapters, defaultAccount }));
@@ -8051,6 +8451,10 @@ class MachineService {
           return send(response, 200, { state: this.recoveryStopConfirmed(session, binding) ? 'stopped' : 'pending' });
         }
         if (input.action !== 'reconcile') die('invalid comparison recovery action');
+        if (session.transport === 'native') {
+          if (this.archiveInputClosed(owner)) return send(response, 200, { state: 'unresolved', reason: 'Original source is in Archive custody.' });
+          return send(response, 200, require('./lib/native/build').verifierReport(this, session));
+        }
         return send(response, 200, await this.verifierReports.reconcile(owner, binding));
       }
       if (request.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/comparisons/verifier-report', '/v1/comparisons/heads', '/v1/comparisons/abandon', '/v1/comparisons/omit'].includes(url.pathname)) {
@@ -8096,7 +8500,10 @@ class MachineService {
           const prepared = await this.withSessionLock(agent.name, async () => {
             const current = this.sessions[agent.name];
             if (!this.comparison?.journal || !current || current.session_instance !== agent.session_instance) throw Object.assign(new Error('comparison result intake unavailable'), { status: 503 });
-            return prepareWorkerResult(this.comparison.journal, current, input, { isLive: session => this.liveTmux()?.has(session.name) === true && this.comparisonPaneMatches(session) });
+            return prepareWorkerResult(this.comparison.journal, current, input, {
+              isLive: session => session.transport === 'native' ? require('./lib/native/build').alive(this, session)
+                : this.liveTmux()?.has(session.name) === true && this.comparisonPaneMatches(session),
+            });
           });
           relay.delivery_id = prepared.receipt.delivery_id;
           const result = await this.relayComparisonWorkerResult(prepared.relay);
@@ -8353,7 +8760,7 @@ class MachineService {
           ...(error.reason ? { reason: error.reason } : {}),
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
-          ...(['typing_paused', 'typing_draft'].includes(error.code) ? { code: error.code } : {}),
+          ...(['typing_paused', 'typing_draft', 'native_role_pending'].includes(error.code) ? { code: error.code } : {}),
           error: error.message || String(error),
         });
       }
@@ -8395,7 +8802,7 @@ class MachineService {
       for (const watcher of this.internalAgentWatchers.values()) closeDiscovery(watcher).catch(error => this.log(error));
       this.internalAgentWatchers.clear();
     });
-    this.server.once('close', () => { clearInterval(this.tmpCleanupTimer); clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
+    this.server.once('close', () => { clearInterval(this.tmpCleanupTimer); clearInterval(this.spoolTimer); clearInterval(this.pollTimer); clearInterval(this.stepsTimer); clearInterval(this.kimiTimer); clearInterval(this.nativeTimer); clearInterval(this.trustTimer); clearInterval(this.sudoTimer); clearInterval(this.commandTimer); clearInterval(this.screenTimer); clearInterval(this.winTimer); clearInterval(this.win.healthTimer); clearInterval(this.agyToolsTimer); clearInterval(this.copyHashesTimer); this.screens.stopTimers(); for (const name of this.compactionWatchers.keys()) this.stopCompactionWatcher(name); });
     process.stdout.write(`machine service listening on ${this.config.host}:${this.config.port}\n`);
     await this.drainSpool('events'); await this.drainSpool('cards');
   }

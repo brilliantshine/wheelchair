@@ -73,14 +73,30 @@ class MachineClient {
   async prepareCall(machineName, suffix, method, body, timeout = 5000) {
     const machine = await this.state.machine(machineName);
     const secret = await this.secret(machine);
+    // Old services ignore unknown JSON fields on /v1/sessions. A distinct
+    // path keeps a pinned launch from ever reaching their terminal launcher.
+    const native = method === 'POST' && suffix === '/v1/sessions'
+      && (machine.required_native_protocol !== undefined || body?.required_native_protocol !== undefined);
+    if (native) {
+      if ([machine.required_native_protocol, body?.required_native_protocol].some(v => v !== undefined && v !== 1))
+        throw appError(409, 'unsupported native session protocol');
+      body = { ...body, required_native_protocol: 1 };
+      suffix = '/v1/native/sessions';
+    }
     const url = this.url(machine, suffix);
     return async () => {
       const result = await requestJson(url, method, { 'x-wheelchair-machine-secret': secret }, body, timeout);
+      if (native && result.status === 404) throw appError(409, 'machine does not support required native sessions');
       if (result.status < 200 || result.status >= 300) {
         const error = appError(result.status || 502, result.body.error || 'machine refused request');
         if (typeof result.body.code === 'string') error.code = result.body.code;
         throw error;
       }
+      // A malformed success may have started a process. Keep it in the
+      // existing unanswered-start path, never a confirmed launch refusal.
+      if (native && (result.body?.transport !== 'native' || result.body.native_runtime?.version !== 1
+          || result.body.thread_id !== body.thread_id || result.body.role !== body.role || result.body.cli !== body.cli
+          || (body.name && result.body.name !== body.name))) throw Error('unconfirmed native launch');
       return result.body;
     };
   }

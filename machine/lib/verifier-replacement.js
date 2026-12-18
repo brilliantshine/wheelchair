@@ -36,7 +36,7 @@ function createVerifierReplacement({ sessions, stateDir, persistSessions, withTh
     return s.verifier_replacement;
   }
   return {
-    // Prepare and persist the saved identity before handing the path to tmux.
+    // Prepare and persist the saved identity before handing the path to the launcher.
     prepare(identity) { return locked(identity, async s => {
       if (state(s)) return state(s).launch;
       await save(s, { launch: 'prepared', stop: null });
@@ -47,7 +47,7 @@ function createVerifierReplacement({ sessions, stateDir, persistSessions, withTh
       await save(s, { launch: 'starting' });
       return 'starting';
     }); },
-    // Gate admission is written by the process inside tmux, never by the service.
+    // Gate admission is written by the native runner or terminal launcher.
     receipt(identity) { return locked(identity, async s => {
       const saved = state(s);
       if (!saved) return 'unknown';

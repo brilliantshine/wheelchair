@@ -79,6 +79,13 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
       changed = true;
     }
   };
+  const native = require('./native-activity').get(hub, thread, target, nowMs);
+  if (open?.stall_case === 'busy' && native && native.updated > Date.parse(open.created_at)
+      && nowMs - native.updated < thresholds.busyMs) {
+    resolveCard(open, 'app', 'Agent activity resumed');
+    open = null;
+    changed = true;
+  }
   if (open && (!head || (open.head_id && head.id !== open.head_id))) {
     resolveCard(open, 'app', 'Queue head resolved');
     open = null;
@@ -111,7 +118,8 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
 
   let body = null;
   if (kind === 'busy') {
-    const lastActivity = lastTranscriptActivityMs(target, nowMs);
+    const transcript = lastTranscriptActivityMs(target, nowMs);
+    const lastActivity = native ? Math.max(transcript || 0, native.updated) : transcript;
     const activitySince = lastActivity
       ?? (target._watchdog_stalled?.case === 'busy' && target._watchdog_stalled?.head_id === head.id
         ? target._watchdog_stalled.since
@@ -129,7 +137,9 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
       changed = true;
     }
     if (nowMs - activitySince >= thresholds.busyMs) {
-      body = `${target.name} has been busy for over 30 minutes with no transcript activity and ${target.queue.length} message(s) waiting.`;
+      body = target.transport === 'native'
+        ? `${target.name} has ${target.queue.length} queued message(s). No new output or agent activity for 30 minutes. A quiet command may still be running.`
+        : `${target.name} has been busy for over 30 minutes with no transcript activity and ${target.queue.length} message(s) waiting.`;
     }
   } else {
     if (!target._watchdog_stalled || target._watchdog_stalled.case !== kind || target._watchdog_stalled.head_id !== head.id) {

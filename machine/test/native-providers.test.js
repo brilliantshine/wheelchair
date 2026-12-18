@@ -1,0 +1,643 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const connectors = require('../../connectors');
+
+function fixture(cli, versionString) {
+  const config = { cli, versionString, sandbox: 'read-only', cwd: '/fixture',
+    ...(cli === 'pi' && { model: 'model', provider: 'provider', sessionDir: '/fixture' }) };
+  const factory = connectors.machine(cli).native;
+  assert.throws(() => factory({ ...config, versionString: 'unknown' }));
+  assert.throws(() => factory({ ...config, agentTools: 'lead' }));
+  const adapter = factory(config);
+  const events = [], packets = [];
+  const send = packet => packets.push(packet);
+  const receive = frame => adapter.receive(frame, send, event => events.push(event));
+  adapter.start(send);
+  return { adapter, events, packets, receive };
+}
+
+for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
+  test(cli + ' matches ACP terminal evidence and declines unsupported requests', () => {
+    const { adapter, events, packets, receive } = fixture(cli, version);
+    receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    assert.equal(events.shift().conversation, 'sid');
+    assert.ok(!adapter.capabilities.includes('steer'));
+    const input = () => adapter.encode({ op: 'submit', id: 'one', text: 'body' });
+    if (cli === 'kimi') {
+      receive({ id: input().id, error: { data: { code: 'turn.agent_busy' } } });
+      assert.equal(events.shift().outcome, 'refused');
+    }
+    const packet = input();
+    assert.throws(input, /busy/);
+    receive({ id: 12, method: 'session/request_permission', params: { sessionId: 'sid' } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    const update = sessionId => receive({ method: 'session/update', params: { sessionId,
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } } } });
+    update('foreign');
+    receive({ id: packet.id + 1, result: { stopReason: 'end_turn' } });
+    assert.equal(events.length, 0);
+    update('sid');
+    assert.equal(events.at(-1).submit, 'one');
+    assert.equal(adapter.encode({ op: 'interrupt', id: 'cancel' }).method, 'session/cancel');
+    assert.equal(events.length, 2);
+    receive({ id: packet.id, result: { stopReason: 'cancelled' } });
+    receive({ id: packet.id, result: { stopReason: 'end_turn' } });
+    assert.equal(events.at(-1).status, 'interrupted');
+    assert.equal(events.filter(e => e.type === 'settled').length, 1);
+    assert.doesNotMatch(JSON.stringify(events), /answer/);
+  });
+}
+
+test('Pi preserves streaming corrections and distinguishes handled input from a running turn', () => {
+  const { adapter, events, receive } = fixture('pi', '1.10.0');
+  receive({ type: 'response', id: 'init', success: true, data: { sessionId: adapter.argv.at(-1),
+    model: { id: 'model', provider: 'provider' } } });
+  function prompt(id, disposition, turn) {
+    const packet = adapter.encode({ op: turn ? 'steer' : 'submit', text: 'input', id, turn });
+    if (turn) assert.equal(packet.streamingBehavior, 'steer');
+    receive({ type: 'response', id: packet.id, success: true, data: { disposition } });
+    return events.at(-1).turn;
+  }
+  const turn = prompt('first', 'started');
+  assert.equal(prompt('second', 'queued', turn), turn);
+  assert.equal(events.at(-1).type, 'receipt');
+  receive({ type: 'agent_settled', aborted: true });
+  assert.equal(events.at(-1).status, 'interrupted');
+  prompt('third', 'handled');
+  assert.equal(events.at(-1).type, 'settled');
+});
+
+test('Claude requires matching UUIDs and handles two echoes before one result', () => {
+  const { adapter, events, receive } = fixture('claude', '2.1.348');
+  receive({ type: 'control_response', response: { request_id: 'init', subtype: 'success' } });
+  const session_id = events.shift().conversation;
+  const first = adapter.encode({ op: 'submit', id: 'first', text: 'repeat' });
+  receive({ ...first, uuid: 'foreign' });
+  assert.equal(events.length, 0);
+  receive(first);
+  const second = adapter.encode({ op: 'steer', id: 'second', text: 'repeat', turn: events[0].turn });
+  receive(second);
+  receive(second);
+  receive({ type: 'result', session_id, subtype: 'success', result: 'secret' });
+  assert.deepEqual(events.map(e => e.type), ['started', 'receipt', 'receipt', 'message', 'settled']);
+  assert.deepEqual(events.filter(e => e.type === 'receipt').map(e => e.transcript_record),
+    [first, second].map(({ uuid }) => ({ uuid, conversation_id: session_id })));
+  assert.doesNotMatch(JSON.stringify(events), /secret/);
+});
+
+for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
+  for (const permissionMode of ['auto', 'bypass']) test(cli + ' ACP scopes one-time approvals in ' + permissionMode, () => {
+    const adapter = connectors.machine(cli).native({ cli, versionString, permissionMode, sandbox: 'read-only', cwd: '/fixture',
+      agentTools: 'messaging', toolFile: '/private/tools.json' });
+    const packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const receive = frame => adapter.receive(frame, send, event => events.push(event));
+    adapter.start(send);
+    receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    assert.equal(packets.at(-1).params.mcpServers[0].name, 'wheelchair');
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    adapter.encode({ op: 'submit', id: 'ask', text: 'fixture' });
+    const args = { Arguments: {}, ServerName: 'wheelchair', ToolName: 'wheelchair_session_history' };
+    const tool = { toolCallId: 'call', ...(cli === 'kimi' ? { title: 'mcp__wheelchair__wheelchair_session_history' } :
+      { name: 'call_mcp_tool', args, rawInput: args }) };
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool, sessionUpdate: 'tool_call' } } });
+    const ask = (id, sessionId, toolCall) => receive({ id, method: 'session/request_permission',
+      params: { sessionId, toolCall, options: [{ kind: 'allow_always', optionId: 'always' }, { kind: 'allow_once', optionId: 'once' }] } });
+    ask(4, 'wrong', tool);
+    ask(5, 'sid', { ...tool, toolCallId: 'unknown' });
+    assert.deepEqual(packets.slice(-2).map(r => r.result.outcome.outcome), ['cancelled', 'cancelled']);
+    const changed = { ...args, Arguments: { text: 'changed' } };
+    ask(55, 'sid', { ...tool, args: changed, rawInput: changed });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    receive({ id: 56, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool,
+      options: [{ kind: 'allow_always', optionId: 'always' }] } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    ask(6, 'sid', tool);
+    assert.deepEqual(packets.at(-1).result.outcome, { outcome: 'selected', optionId: 'once' });
+    ask(7, 'sid', tool);
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    assert.equal(events.some(event => event.type === 'permission'), false);
+    const write = { ...args, ToolName: 'wheelchair_message' };
+    const message = { toolCallId: 'write', ...(cli === 'kimi' ? { title: 'mcp__wheelchair__wheelchair_message' } :
+      { name: 'call_mcp_tool', args: write, rawInput: write }) };
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...message, sessionUpdate: 'tool_call' } } });
+    ask(8, 'sid', message);
+    if (permissionMode === 'bypass') {
+      assert.deepEqual(packets.at(-1).result.outcome, { outcome: 'selected', optionId: 'once' });
+      assert.equal(events.some(event => event.type === 'permission'), false);
+      ask(9, 'sid', message);
+      assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+      return;
+    }
+    const { turn, permission } = events.at(-1);
+    assert.equal(adapter.review(permission).command, 'Wheelchair tool wheelchair_message()');
+    const input = { op: 'answer', id: 'reply', permission, turn, decision: 'allow' };
+    assert.throws(() => adapter.encode({ ...input, turn: 'wrong' }));
+    assert.deepEqual(adapter.encode(input), { jsonrpc: '2.0', id: 8, result: { outcome: { outcome: 'selected', optionId: 'once' } } });
+    assert.throws(() => adapter.encode(input));
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { toolCallId: 'write', sessionUpdate: 'tool_call_update' } } });
+    assert.equal(events.at(-1).submit, 'reply');
+  });
+}
+
+for (const [cli, version] of [['kimi', '2.10.1'], ['agy', '1.5.32']]) {
+  test(cli + ' separates progress before a tool from the final streamed answer', () => {
+    const { adapter, events, packets, receive } = fixture(cli, version);
+    receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    const packet = adapter.encode({ op: 'submit', id: 'one', text: 'fixture' });
+    const update = update => receive({ method: 'session/update', params: { sessionId: 'sid', update } });
+    const chunk = text => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+    chunk('Checking ');
+    chunk('the file.');
+    update({ sessionUpdate: 'tool_call', toolCallId: 'read' });
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'read' });
+    assert.equal(events.filter(e => e.type === 'settled').length, 0);
+    chunk('project');
+    chunk('-code');
+    receive({ id: packet.id, result: { stopReason: 'end_turn' } });
+    const hashes = ['Checking the file.', 'project-code'].map(text => require('node:crypto').createHash('sha256').update(text).digest('hex'));
+    const messages = events.filter(e => e.type === 'message');
+    assert.deepEqual(messages.map(e => !!e.progress), [true, false]);
+    assert.deepEqual(messages.map(e => e.digest), hashes);
+    assert.ok(messages.every(e => e.turn === events.at(-1).turn));
+    assert.equal(events.filter(e => e.type === 'settled').length, 1);
+    assert.doesNotMatch(JSON.stringify(events), /Checking|project-code/);
+  });
+}
+
+test('Pi leaves the default thinking level to the CLI and checks explicit levels at startup and resume', () => {
+  const { adapter } = fixture('pi', '1.10.0');
+  assert.ok(!adapter.argv.includes('--thinking'));
+  for (const conversation of [undefined, 'existing']) {
+    const instance = connectors.machine('pi').native({ versionString: '1.10.0', cwd: '/fixture',
+      sandbox: 'read-only', provider: 'openrouter', model: 'model', effort: 'low', conversation });
+    assert.equal(instance.argv[instance.argv.indexOf('--thinking') + 1], 'low');
+    const respond = thinkingLevel => instance.receive({ type: 'response', id: 'init', success: true,
+      data: { sessionId: instance.argv.at(-1), model: { provider: 'openrouter', id: 'model' }, thinkingLevel } },
+    () => {}, e => assert.equal(e.type, 'ready'));
+    assert.throws(() => respond('off'), /unexpected Pi effort/);
+    assert.throws(() => respond(undefined), /unexpected Pi effort/);
+    respond('low');
+  }
+});
+
+test('Claude binds typed authentication failures to one failed turn and ignores error prose', () => {
+  const { adapter, events, receive } = fixture('claude', '2.1.348');
+  receive({ type: 'control_response', response: { request_id: 'init', subtype: 'success' } });
+  const session_id = events.shift().conversation;
+  for (const id of ['denied', 'next']) {
+    receive(adapter.encode({ op: 'submit', id, text: 'fixture' }));
+    if (id === 'denied') receive({ type: 'assistant', session_id, error: 'authentication_failed' });
+    receive({ type: 'result', session_id, is_error: true, subtype: 'success', result: 'authentication_failed' });
+    assert.equal(events.at(-1).status, 'failed');
+    assert.equal(!!events.at(-1).authenticationFailed, id === 'denied');
+  }
+  assert.doesNotMatch(JSON.stringify(events), /authentication_failed/);
+});
+
+for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi', '1.10.0'], ['claude', '2.1.348']]) {
+  test(cli + ' scratch profiles bind the selected role to scoped tools without enabling writes or special roles', () => {
+    const adapter = connectors.machine(cli);
+    const { select } = require('../lib/native/selection');
+    const options = { nativePilotProject: '/scratch', nativePilotProviders: [cli], nativePilotChildren: true };
+    const service = { options, sessions: { parent: { thread_id: 't', transport: 'native' } } };
+    const config = { cli, versionString, sandbox: 'read-only', cwd: '/fixture', roleFile: '/prompt', toolFile: '/private/tools.json',
+      ...(cli === 'pi' && { model: 'model', sessionDir: '/fixture' }) };
+    for (const role of ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'researcher', 'verifier']) {
+      const input = { cli, role, thread_id: 't', project_dir: '/scratch', started_by: role === 'lead' ? undefined : 'parent' };
+      const profile = select(service, input, adapter, {}, {});
+      assert.equal(profile, role);
+      assert.ok(adapter.native({ ...config, role, agentTools: profile }));
+      const docs = { ...config, role, agentTools: role + '-docs' };
+      assert.throws(() => adapter.native(docs));
+      if (['lead', 'mapper', 'designer'].includes(role)) {
+        assert.ok(adapter.native({ ...docs, documentBinding: 'bound' }));
+        assert.throws(() => adapter.native({ ...docs, documentBinding: 'bound', role: 'worker' }));
+      } else assert.throws(() => adapter.native({ ...docs, documentBinding: 'bound' }));
+      assert.throws(() => adapter.native({ ...config, role, agentTools: profile, sandbox: 'workspace-write' }));
+      for (const change of [{ project_dir: '/elsewhere' }, { multi_repo: {} }, { assistant: true }]) {
+        assert.equal(select(service, { ...input, ...change }, adapter, {}, {}), null);
+      }
+      if (role !== 'lead') assert.equal(select(service, { ...input, thread_id: 'other' }, adapter, {}, {}), null);
+      for (const guard of ['guarded', 'recovery', 'planning']) assert.equal(select(service, input, adapter, {}, { [guard]: true }), null);
+    }
+    assert.throws(() => adapter.native({ ...config, role: 'worker', agentTools: 'lead' }));
+    assert.throws(() => adapter.native({ ...config, role: 'lead', agentTools: 'assistant' }));
+    const builder = { ...config, role: 'sub-lead', agentTools: 'build-integrator-docs',
+      documentBinding: 'plan', buildBinding: 'approval', buildRepos: ['main', 'other'] };
+    assert.ok(adapter.native(builder));
+    for (const change of [{ role: 'worker' }, { buildBinding: null }, { documentBinding: null },
+      { buildRepos: ['../outside'] }, { sandbox: 'workspace-write' }])
+      assert.throws(() => adapter.native({ ...builder, ...change }));
+    const buildOptions = { ...options, nativePilotBuilds: true, nativePilotWorkerWrites: true,
+      nativePilotBuildMerges: true, nativePilotDocuments: 'plan' };
+    const parent = { ...service.sessions.parent, role: 'lead', session_instance: 'original', worktree: '/scratch' };
+    const approved = { cli, role: 'sub-lead', project_dir: '/scratch', thread_id: 't', started_by: 'parent',
+      comparison_build: { mode: 'comparison' } };
+    const choose = (over, flags, bound) => select({ options: { ...buildOptions, ...flags }, sessions: { parent } },
+      { ...approved, ...over }, adapter, { started_by_instance: 'original', worktree: '/scratch', ...bound }, { guarded: true });
+    assert.equal(choose({}), 'sub-lead');
+    const replacement = { comparison_capture_grant: { thread_id: 't', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
+    const bound = { ...replacement, comparison_capture_sources: [{ name: 'wc-old', session_instance: 'old' }] };
+    assert.equal(choose(replacement, {}, bound), 'sub-lead');
+    assert.equal(choose(replacement, {}, replacement), null);
+    assert.equal(choose({ comparison_capture_grant: {} }, {}, bound), null);
+    if (process.platform === 'linux') {
+      const gate = { ...buildOptions, nativePilotSandbox: '/usr/bin/bwrap' };
+      const starter = { ...parent, role: 'sub-lead', comparison_launch: 'started', comparison_build: approved.comparison_build };
+      const verifier = { ...approved, role: 'verifier', comparison_report: { revision: 'a'.repeat(40) } };
+      const check = (flags, changes, launch) => select({ options: { ...gate, ...flags }, sessions: { parent: starter } },
+        { ...verifier, ...changes }, adapter,
+        { started_by_instance: 'original', worktree: '/verify', created_worktree: true, ...launch }, { guarded: true });
+      assert.equal(check(), 'verifier');
+      for (const flag of ['nativePilotProviders', 'nativePilotSandbox', 'nativePilotBuilds', 'nativePilotChildren'])
+        assert.equal(check({ [flag]: undefined }), null);
+      assert.equal(check({}, { role: 'worker' }), null);
+      const task = { role: 'worker', comparison_report: { task: 'one', acceptance_id: 'accepted' } };
+      const checkout = { codex_mode: 'sandboxed' };
+      assert.equal(check({}, task, checkout), 'build-worker');
+      assert.equal(check({}, task, { codex_mode: 'unrestricted' }), null);
+      assert.equal(check({ nativePilotWorkerWrites: false }, task, checkout), null);
+      assert.equal(check({ nativePilotSandbox: undefined }, task, checkout), null);
+      assert.equal(check({}, { ...task, comparison_report: { task: 'one' } }, checkout), null);
+      assert.equal(check({}, task, { ...checkout, worktree: parent.worktree }), null);
+      assert.equal(check({}, { multi_repo: {} }), null);
+      assert.equal(check({}, { comparison_report: {} }), null);
+      assert.equal(check({}, {}, { worktree: parent.worktree }), null);
+      assert.equal(check({}, {}, { created_worktree: false }), null);
+      assert.equal(check({}, {}, { started_by_instance: 'different' }), null);
+      const isolated = { ...config, role: 'verifier', agentTools: 'sandbox-verifier', buildBinding: 'approval',
+        check: { binary: gate.nativePilotSandbox, root: config.cwd, revision: verifier.comparison_report.revision } };
+      assert.ok(adapter.native(isolated));
+      const writer = { ...isolated, role: 'worker', agentTools: 'sandbox-worker',
+        check: { ...isolated.check, branch: 'work' } };
+      assert.ok(adapter.native(writer));
+      assert.throws(() => adapter.native({ ...writer, role: 'verifier' }));
+      assert.throws(() => adapter.native({ ...writer, check: isolated.check }));
+      assert.throws(() => adapter.native({ ...writer, sandbox: 'workspace-write' }));
+      assert.throws(() => adapter.native({ ...isolated, buildBinding: null }));
+    }
+    for (const change of [{ role: 'worker' }, { role: 'verifier' }, { comparison_capture_grant: {} }, { thread_id: 'other' }])
+      assert.equal(choose(change), null);
+    for (const flag of Object.keys(buildOptions)) assert.equal(choose({}, { [flag]: false }), null);
+    options.nativePilotSpecial = true;
+    for (const mode of ['assistant', 'project-lead']) {
+      const input = { cli, role: 'lead', [mode.replace('-', '_')]: true, project_dir: '/scratch' };
+      assert.equal(select(service, input, adapter, {}, {}), mode);
+      assert.equal(select({ ...service, options: { ...options, nativePilotProviders: [] } }, input, adapter, {}, {}), null);
+      const launch = { ...config, role: 'lead', agentTools: mode, specialRole: mode };
+      assert.ok(adapter.native(launch));
+      for (const change of [{ role: 'worker' }, { roleFile: null }, { agentTools: 'lead' }, { sandbox: 'workspace-write' }])
+        assert.throws(() => adapter.native({ ...launch, ...change }));
+    }
+  });
+}
+
+test('machine native pilot parses local options and refuses ambiguous scopes', () => {
+  const { startup } = require('../lib/native/selection');
+  const project = { nativePilotProject: __dirname };
+  const sandbox = { ...project, nativePilotProviders: 'pi', nativePilotBuilds: 'true', nativePilotChildren: 'true',
+    nativePilotSandbox: '/usr/bin/bwrap' };
+  if (process.platform === 'linux') assert.equal(startup({ ...sandbox }).nativePilotSandbox, sandbox.nativePilotSandbox);
+  for (const change of [{ nativePilotProviders: '' }, { nativePilotBuilds: 'false' }, { nativePilotSandbox: 'bwrap' }])
+    assert.throws(() => startup({ ...sandbox, ...change }));
+  assert.deepEqual(startup({ host: 'localhost' }), { host: 'localhost' });
+  assert.deepEqual(startup({ ...project, nativePilotProviders: 'claude,pi,pi', nativePilotChildren: 'false',
+    nativePilotWorkerWrites: 'false', nativePilotSpecial: 'false', nativeReadOnlyTools: 'true' }),
+  { ...project, nativePilotProviders: ['claude', 'pi'], nativePilotChildren: false, nativePilotWorkerWrites: false,
+    nativePilotSpecial: false, nativeReadOnlyTools: true });
+  const merges = { ...project, nativePilotBuildMerges: 'true', nativePilotChildren: 'true',
+    nativePilotWorkerWrites: 'true', nativePilotBuilds: 'true' };
+  assert.equal(startup({ ...merges }).nativePilotBuildMerges, true);
+  for (const flag of ['nativePilotWorkerWrites', 'nativePilotBuilds'])
+    assert.throws(() => startup({ ...merges, [flag]: 'false' }), /Worker merges/);
+  assert.throws(() => startup({ nativePilotSpecial: 'true' }));
+  for (const change of [{ nativePilotProject: '../project' }, { nativePilotProviders: 'claude,unknown' },
+    { nativePilotChildren: '1' }, { nativePilotSpecial: undefined }, { nativePilotWorkerWrites: 'true' },
+    { nativeHistoryProvider: 'pi,agy' }, { nativeMessagingProvider: ' ' }, { nativePilotSpecials: 'true' }])
+    assert.throws(() => startup({ ...project, ...change }));
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync(process.execPath, [require.resolve('../service'), '--nativePilotSpecial', 'true',
+    '--nativePilotSpecial', 'false'], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /duplicate option --nativePilotSpecial/);
+});
+
+test('multi-repository planning requires the complete local group and matching native parent', () => {
+  const { select, startup } = require('../lib/native/selection');
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const multi_repo = { primary: 'primary', id: 'm', repos };
+  const flags = { nativePilotProject: '/one', nativePilotChildren: 'true', nativePilotPlanning: 'true' };
+  for (const value of ['bad', '[]', '[{}]', JSON.stringify([...repos, { alias: 'x', path: '../x' }])])
+    assert.throws(() => startup({ ...flags, nativePilotMembers: value }));
+  const parent = { role: 'lead', thread_id: 't', transport: 'native', multi_repo };
+  const service = { options: startup({ ...flags }), sessions: { parent } };
+  const lead = { role: 'lead', thread_id: 't', cli: 'codex', project_dir: '/one', multi_repo };
+  const draft = { ...lead, role: 'sub-lead', purpose: 'planning', started_by: 'parent' };
+  const profile = (input, opts = {}) => select(service, input, connectors.machine(input.cli),
+    { created_worktree: true }, { planning: input.purpose === 'planning', ...opts });
+  assert.equal(profile(lead), null);
+  service.options = startup({ ...flags, nativePilotMembers: JSON.stringify(repos) });
+  assert.equal(profile(lead), 'lead');
+  assert.equal(profile(draft), 'planning');
+  const shared = { worktree: '/group', branch: 'wc/t', repos: Object.fromEntries(repos.map(r =>
+    [r.alias, { path: r.path, worktree: '/group/' + r.alias }])) };
+  Object.assign(parent, shared, { session_instance: 'parent-launch' });
+  for (const role of ['designer', 'mapper', 'researcher', 'reviewer']) {
+    const helper = changed => select(service, { ...lead, role, started_by: 'parent' }, connectors.machine('codex'),
+      { ...shared, started_by_instance: 'parent-launch', ...changed }, {});
+    assert.equal(helper({}), role);
+    assert.equal(helper({ started_by_instance: 'old-launch' }), null);
+    assert.equal(helper({ worktree: '/other' }), null);
+  }
+  const memberPaths = Object.fromEntries(repos.map(({ alias }) =>
+    [alias, { ...shared.repos[alias], branch: shared.branch }]));
+  for (const cli of ['pi', 'kimi', 'agy', 'claude']) {
+    const start = changes => select(service, { ...lead, cli }, connectors.machine(cli),
+      { ...shared, multi_repo, primary_worktree: '/group/primary', repos: memberPaths, ...changes }, {});
+    service.options.nativePilotProviders = [];
+    assert.equal(start({}), null);
+    service.options.nativePilotProviders = [cli];
+    assert.equal(start({}), 'lead');
+    for (const changes of [{ branch: 'other' }, { primary_worktree: '/group/other' },
+      { multi_repo: { ...multi_repo, id: 'another' } }, { repos: { primary: memberPaths.primary } },
+      { repos: { ...memberPaths, extra: memberPaths.primary } }]) assert.equal(start(changes), null);
+    service.options.nativePilotPlanning = false;
+    assert.equal(start({}), null);
+    service.options.nativePilotPlanning = true;
+  }
+  service.options.nativePilotProviders = ['pi'];
+  for (const role of ['researcher', 'reviewer', 'mapper', 'designer']) {
+    const helper = (changed, over = {}) => select(service, { ...lead, cli: 'pi', role, started_by: 'parent', ...over },
+      connectors.machine('pi'), { ...shared, started_by_instance: 'parent-launch', ...changed }, {});
+    const author = ['mapper', 'designer'].includes(role);
+    if (author) {
+      delete service.options.nativePilotDocuments;
+      assert.equal(helper({}), null);
+      service.options.nativePilotDocuments = 'example';
+    }
+    assert.equal(helper({}), role + (author ? '-docs-reader' : '-reader'));
+    assert.equal(helper({ started_by_instance: 'old-launch' }), null);
+    assert.equal(helper({ branch: 'other' }), null);
+    assert.equal(helper({ repos: { ...shared.repos, other: shared.repos.primary } }), null);
+    assert.equal(helper({}, { project_lead_helper: true }), null);
+  }
+  assert.equal(profile(lead, { restartAttempt: 'restart' }), null);
+  assert.equal(profile(draft, { guarded: true }), null);
+  for (const group of [undefined, { ...multi_repo, id: 'other' }, { ...multi_repo, primary: 'other' },
+    { ...multi_repo, repos: repos.slice(0, 1) }, { ...multi_repo, repos: [repos[0], { alias: 'other', path: '/three' }] }])
+    assert.equal(profile({ ...draft, multi_repo: group }), null);
+});
+
+test('Antigravity requires the exact model and effort advertised by ACP', () => {
+  const factory = connectors.machine('agy').native;
+  const config = { cli: 'agy', versionString: '1.6.0', sandbox: 'read-only', cwd: '/fixture', effort: 'high' };
+  const model = 'gemini-4-neon';
+  assert.throws(() => factory(config), /unsupported Antigravity effort/);
+  assert.throws(() => factory({ ...config, model: model + '-low' }), /conflicting/);
+  const select = (requested, available) => {
+    const adapter = factory({ ...config, model: requested });
+    const packets = [];
+    const send = packet => packets.push(packet);
+    const receive = result => adapter.receive({ id: packets.at(-1).id, result }, send, () => assert.fail('ready before model selection'));
+    adapter.start(send);
+    receive({ protocolVersion: 1 });
+    receive({ sessionId: 'fixture', models: { availableModels: available.map(modelId => ({ modelId })) } });
+    assert.equal(packets.at(-1).method, 'session/set_model');
+    assert.equal(packets.at(-1).params.modelId, model + '-high');
+  };
+  for (const requested of [model, model + '-high']) {
+    select(requested, [model, model + '-high']);
+    assert.throws(() => select(requested, [model, model + '-low']),
+      { code: 'NATIVE_MODEL_UNVERIFIED', message: /unverified ACP model/ });
+  }
+});
+
+test('Kimi waits for the exact ACP config option before accepting a pinned model', () => {
+  const model = 'kimi-code/k3.1-pro';
+  function open(conversation) {
+    const adapter = connectors.machine('kimi').native({ cli: 'kimi', model, conversation, versionString: '2.10.1',
+      sandbox: 'read-only', cwd: '/fixture' });
+    const packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const receive = result => adapter.receive({ id: packets.at(-1).id, result }, send, event => events.push(event));
+    adapter.start(send);
+    receive({ protocolVersion: 1 });
+    assert.equal(packets.at(-1).method, conversation ? 'session/load' : 'session/new');
+    return { packets, events, receive };
+  }
+  const option = currentValue => ({ type: 'select', id: 'model', category: 'model', currentValue,
+    options: [model, 'kimi-code/k3'].map(value => ({ value })) });
+  const selected = open();
+  selected.receive({ sessionId: 's', configOptions: [option(model)] });
+  assert.equal(selected.events[0].conversation, 's');
+  for (const confirmation of [model, 'kimi-code/k3', null]) {
+    const resumed = open('saved');
+    resumed.receive({ configOptions: [option('kimi-code/k3')] });
+    assert.deepEqual(resumed.packets.at(-1).params, { sessionId: 'saved', configId: 'model', value: model });
+    assert.equal(resumed.packets.at(-1).method, 'session/set_config_option');
+    assert.equal(resumed.events.length, 0);
+    const confirm = () => resumed.receive({ configOptions: confirmation ? [option(confirmation)] : [] });
+    if (confirmation !== model) assert.throws(confirm, /unverified/);
+    else { confirm(); assert.equal(resumed.events[0].conversation, 'saved'); }
+  }
+  for (const configOptions of [[{ ...option(model), options: [] }], [option(model), option(model)]])
+    assert.throws(() => open().receive({ sessionId: 's', configOptions }), /unverified/);
+});
+
+test('native Antigravity uses the exact local ACP transcript and rejects a linked file', t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = require('../../test-support/run-dir').makeTempSync('native-acp-');
+  t.mock.method(require('node:os'), 'homedir', () => root);
+  const adapter = connectors.machine('agy');
+  const id = require('node:crypto').randomUUID();
+  const session = { transport: 'native', agy_conversation_id: id };
+  const dir = path.join(root, '.gemini/antigravity-cli/brain', id, '.system_generated/logs');
+  const file = path.join(dir, 'transcript.jsonl');
+  assert.equal(adapter.findTranscript(session), null);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, '{}\n');
+  assert.equal(adapter.findTranscript(session), file);
+  assert.equal(adapter.findTranscript({ ...session, transport: 'legacy' }), null);
+  assert.equal(adapter.findTranscript({ ...session, agy_conversation_id: '../brain/' + id }), null);
+  fs.renameSync(file, file + '.other');
+  fs.symlinkSync(file + '.other', file);
+  assert.equal(adapter.findTranscript(session), null);
+});
+
+test('Pi only offers the original handoff tools during a private handoff', async t => {
+  const path = require('node:path');
+  const file = path.join(require('../../test-support/run-dir').makeTempSync('pi-tools-'), 'tools.json');
+  require('node:fs').writeFileSync(file, JSON.stringify({ mode: 'read' }));
+  const prior = process.env.WHEELCHAIR_TOOL_FILE;
+  process.env.WHEELCHAIR_TOOL_FILE = file;
+  t.after(() => {
+    if (prior === undefined) delete process.env.WHEELCHAIR_TOOL_FILE;
+    else process.env.WHEELCHAIR_TOOL_FILE = prior;
+  });
+  const register = (await import('../../connectors/pi/native-extension.mjs')).default;
+  let before, active = ['wheelchair_session_history', 'wheelchair_read_context', 'wheelchair_ack_context'];
+  register({
+    on(name, callback) { assert.equal(name, 'before_agent_start'); before = callback; },
+    getActiveTools() { return active; },
+    setActiveTools(next) { active = next; },
+    registerTool() {},
+  });
+  const original = [...active];
+  const role = { prompt: '[wc:role] Read private handoff abcd-1234 (100000 bytes)' };
+  before(role);
+  assert.deepEqual(active, original);
+  before({ prompt: 'ordinary user message' });
+  assert.deepEqual(active, ['wheelchair_session_history']);
+  before({});
+  assert.deepEqual(active, ['wheelchair_session_history']);
+  before(role);
+  assert.deepEqual(active, original);
+});
+
+test('strict enrollment follows native parents and keeps other projects outside the pilot', () => {
+  const { required, startup } = require('../lib/native/selection');
+  const service = { options: startup({ nativePilotProject: '/scratch', nativeRequired: 'true' }),
+    sessions: { parent: { thread_id: 'one', transport: 'native' } } };
+  assert.equal(required(service, { project_dir: '/scratch' }), true);
+  assert.equal(required(service, { project_dir: '/other' }), false);
+  assert.equal(required(service, { started_by: 'parent', thread_id: 'one' }), true);
+  assert.equal(required(service, { started_by: 'parent', thread_id: 'two' }), false);
+  assert.equal(required(service, { assistant: true }), false);
+  service.options.nativePilotSpecial = true;
+  assert.equal(required(service, { assistant: true }), true);
+  service.options.nativeRequired = false;
+  assert.equal(required(service, { project_dir: '/scratch' }), false);
+  Object.assign(service.sessions.parent, { role: 'lead', native_runtime: { version: 1, required: true } });
+  service.options = {};
+  const child = { role: 'researcher', started_by: 'parent', thread_id: 'one', cli: 'codex' };
+  assert.equal(required(service, child), true);
+  assert.equal(required(service, { ...child, thread_id: 'other' }), false);
+  assert.equal(required(service, { role: 'lead', thread_id: 'one', restart_attempt: 'replacement' }), true);
+  assert.equal(required(service, { role: 'lead', thread_id: 'two', restart_attempt: 'replacement' }), false);
+  assert.throws(() => require('../lib/native/selection').preflight(service, child, connectors.machine('codex')), { status: 409 });
+});
+
+test('the document pilot grants only role-specific paths and a single local plan', () => {
+  const { startup } = require('../lib/native/selection');
+  const { allowed } = require('../lib/native/documents');
+  const { available } = require('../lib/native/tools');
+  const options = { nativePilotProject: '/scratch', nativePilotDocuments: 'my-task' };
+  assert.throws(() => startup({ ...options }));
+  for (const name of ['../escape', '@other', '@thread/other', '@thread '])
+    assert.throws(() => startup({ ...options, nativePilotChildren: 'true', nativePilotDocuments: name }));
+  assert.equal(startup({ ...options, nativePilotChildren: 'true', nativePilotDocuments: '@thread' }).nativePilotDocuments, '@thread');
+  assert.equal(startup({ ...options, nativePilotChildren: 'true' }).nativePilotDocuments, 'my-task');
+  const paths = { lead: ['IDEA.md', 'PLAN.md'], 'sub-lead': ['PLAN.md', 'COMPLETION.md'],
+    mapper: ['MAP.md'], designer: ['artifacts/mockup-a-v2.html'], worker: [] };
+  for (const [role, permitted] of Object.entries(paths)) {
+    for (const name of [...Object.values(paths).flat(), '../other/PLAN.md', 'artifacts/mockup-a.js', 'MAP.md\n']) {
+      assert.equal(allowed(role, 'my-task', 'docs/plans/my-task/' + name), permitted.includes(name));
+      assert.equal(allowed(role, 'my-task', 'docs/plans/other/' + name), false);
+    }
+    assert.equal(allowed(role, 'my-task', 'docs/maps/queue.md'), role === 'mapper');
+    assert.equal(available(role).some(tool => tool.name === 'wheelchair_document'), false);
+    assert.equal(available(role).some(tool => tool.name === 'wheelchair_publish_mockups'), role === 'lead');
+  }
+});
+
+test('enrolled projects stay separate across native starts, descendants and restart discovery', () => {
+  const { startup, select, required, preflight, discovery } = require('../lib/native/selection');
+  for (const value of ['[', '[]', '["/one",42]', '["/one","../two"]', '["/one","/one/."]'])
+    assert.throws(() => startup({ nativePilotProject: value }));
+  const options = startup({ nativePilotProject: '["/one","/two projects"]', nativeRequired: 'true', nativePilotChildren: 'true' });
+  const adapter = connectors.machine('codex');
+  const input = { cli: 'codex', role: 'lead', thread_id: 't', project_dir: '/one' };
+  const parent = { ...input, name: 'p', native_project: '/one', transport: 'native', status: 'ready', session_instance: 'i' };
+  const owner = { launch: { name: 'p' }, restartProject: '/one' };
+  const service = { options, sessions: { p: parent }, nativeOwners: { owners: new Map([['p', owner]]), matches: () => true } };
+  for (const project_dir of ['/one', '/two projects', '/other', '/one/other']) {
+    const start = { ...input, project_dir };
+    const allowed = options.nativePilotProject.includes(project_dir);
+    assert.equal(required(service, start), allowed);
+    assert.equal(select(service, start, adapter, {}, {}), allowed ? 'lead' : null);
+    const child = { ...start, role: 'mapper', started_by: 'p' };
+    assert.equal(select(service, child, adapter, {}, {}), project_dir === '/one' ? 'mapper' : null);
+    if (project_dir !== '/one') assert.throws(() => preflight(service, child, adapter), /project changed/);
+    const restart = { ...start, restart_attempt: 'resume', worktree: '/work' };
+    assert.equal(select(service, restart, adapter, {}, { restartAttempt: true }), project_dir === '/one' ? 'lead' : null);
+    if (project_dir !== '/one') assert.throws(() => preflight(service, restart, adapter), /project changed/);
+  }
+  assert.deepEqual(discovery(service).native_restart_sessions, [{ name: 'p', instance: 'i' }]);
+  options.nativePilotProject = ['/two projects'];
+  assert.deepEqual(discovery(service).native_restart_sessions, []);
+  assert.equal(required(service, { ...input, started_by: 'p', role: 'mapper' }), true);
+});
+
+test('installed runtime policy fails closed and preserves local authorization boundaries', () => {
+  const { configured, required } = require('../lib/native/selection');
+  const base = { host: '127.0.0.1', port: 0 };
+  assert.equal(configured(undefined, base), base);
+  const policy = { protocol: 1, projects: ['/work/a', '/work/b/.'], additional_clis: ['pi', 'claude'],
+    children: true, documents: '@thread', special: false, builds: true, worker_writes: true, build_merges: true };
+  const options = configured(policy, base);
+  assert.deepEqual(options.nativePilotProject, ['/work/a', '/work/b']);
+  assert.deepEqual(options.nativePilotProviders, ['pi', 'claude']);
+  assert.equal(options.nativePilotSpecial, false);
+  assert.equal(options.nativePilotBuildMerges, true);
+  assert.equal(options.port, 0);
+  assert.equal(required({ options }, { project_dir: '/work/b' }), true);
+  assert.equal(required({ options }, { project_dir: '/work/c' }), false);
+  assert.equal(required({ options }, { assistant: true }), false);
+  for (const change of [{ protocol: 2 }, { projects: [] }, { projects: 'all' }, { projects: ['relative'] },
+    { projects: ['/a', '/a/.'] }, { special: 'false' }, { children: false }, { worker_writes: false },
+    { additional_clis: ['pi,claude'] }, { additional_clis: ['unknown'] }, { required: false }, { port: 1234 }])
+    assert.throws(() => configured({ ...policy, ...change }, base));
+  assert.throws(() => configured(policy, { nativePilotProject: '/elsewhere' }), /either/);
+  assert.throws(() => configured(null, base));
+});
+
+test('automatic Wheelchair calls cover scoped reads and internal receipts only', () => {
+  const { automaticTool } = require('../lib/native/tools');
+  for (const name of ['read_context', 'ack_context', 'leads', 'session_list', 'session_history', 'snapshot',
+    'read_document', 'worker_report', 'planning_read', 'verification_report', 'disposition',
+    'assistant_projects', 'assistant_threads', 'assistant_thread', 'project_lead_board', 'project_lead_follow_history'])
+    assert.equal(automaticTool('wheelchair_' + name), true, name);
+  for (const name of ['session_start', 'session_stop', 'assistant_press', 'assistant_archive', 'assistant_message',
+    'project_lead_delegate', 'project_lead_refresh', 'message', 'reach', 'check', 'edit', 'document', 'new_tool'])
+    assert.equal(automaticTool('wheelchair_' + name), false, name);
+});
+
+test('a detached ACP runner can finish a routine request after the machine upgrades', async () => {
+  const { pump } = require('../lib/native/lead');
+  const handle = { launch: { name: 'lead', instance: 'original', generation: 1 }, cli: 'agy', reviewPending: true };
+  const review = { kind: 'tool', permission: 'one', command: 'Wheelchair tool wheelchair_session_list()' };
+  const answers = [];
+  const service = { sessions: { lead: { status: 'ready' } }, nativeOwners: {
+    matches: () => true, relay: async () => {}, command: async (_, input) => {
+      if (input.op === 'review') return { review, work: 'blocked', turn: 'current' };
+      answers.push(input);
+      return { outcome: 'accepted' };
+    },
+  } };
+  await pump(service, handle);
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].permission, 'one');
+  assert.equal(answers[0].turn, 'current');
+  assert.equal(answers[0].decision, 'allow');
+  review.kind = 'command';
+  await pump(service, handle);
+  review.kind = 'tool';
+  review.command = 'Wheelchair tool wheelchair_message()';
+  await pump(service, handle);
+  assert.equal(answers.length, 1);
+  service.sessions.lead.permission_mode = 'bypass';
+  await pump(service, handle);
+  assert.equal(answers.length, 2);
+  review.command = 'shell wheelchair_message()';
+  await pump(service, handle);
+  review.command = 'Wheelchair tool wheelchair_leads()';
+  service.nativeOwners.matches = () => false;
+  await pump(service, handle);
+  assert.equal(answers.length, 2);
+});

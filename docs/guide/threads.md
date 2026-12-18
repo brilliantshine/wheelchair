@@ -9,6 +9,14 @@ A thread has its own worktree, a separate checkout of the project, and branch, a
 Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1656`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
+### Can my lead run the full test suite or open a pull request?
+
+On a trusted project enrolled for [coordinator shell access](../../machine/API.md), a thread lead or approved build coordinator in **Bypass** can use `wheelchair_shell` to run tests, Git and GitHub commands without asking for approval. Bash has your full local user permissions, including access outside the worktree. Helpers keep their existing restrictions. If the lead was already running when you enabled access, use **Restart lead** once to load the new tools.
+
+### How can I tell if an agent is still working?
+
+Check the working indicator or expand the agent list in the thread. The Agents page shows the same activity when you select the agent. A Wheelchair shell command shows elapsed time and when it last produced output. A quiet command can still be running. Projects that [report progress](../../machine/API.md) also show counts, such as **3/9 suites**. These counts track completion, including suites that failed.
+
 ### Where do built screen comparisons appear?
 
 They appear in the thread's chat as grouped Built and Mockup screens. Select a screen to inspect the pair; see [how to compare a built screen with its mockup](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup) for availability and older builds.
@@ -239,4 +247,26 @@ Source: `connectors/codex/machine.js:580`, `machine/lib/structured-turns.js:194`
 
 The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:5488`
+Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:5475`
+
+### Can I take control of a native agent?
+
+Native sessions use the provider’s CLI directly and have no tmux pane to attach to. Account login terminals still work as usual. The hub saves follow-ups while the agent is busy. A saved message can still be waiting for the provider. Codex can accept a correction during a turn. Claude can apply it on the next turn. Kimi and Antigravity queue it until the current request ends.
+
+You can inspect a running native agent even when the viewer is down. Run this on the agent machine from the Wheelchair checkout. Replace SESSION with the agent session name.
+
+```sh
+node machine/native-control.js inspect SESSION
+```
+
+Look at `activity.lastEvent` for the last event type and time. `activity.waits` lists current holds. A pending provider receipt means the CLI has yet to confirm an input. Sending another copy can duplicate it. Unacknowledged events are waiting for the machine to collect them. This count excludes messages still queued in the hub. Older runners can return `activity: null`.
+
+The Linux pilot supports a local Codex terminal on eligible sessions. If `activity.takeoverSupported` is true, wait for idle or settled work with no pending input, then run the following command.
+
+```sh
+node machine/native-control.js takeover SESSION
+```
+
+Wheelchair pauses delivery and closes its Codex process before opening the terminal on the same conversation. The terminal uses the original account and a read-only sandbox. Wheelchair tools may be unavailable during manual work. If Codex asks about project trust, decide in the terminal. After leaving the terminal, check the history and queued messages. Use the printed return command to resume. Codex can keep its writer lock for about a minute after exit. If the terminal closes unexpectedly, run inspect and use the current event number with `node machine/native-control.js return SESSION EVENT` only when the state is `manual_ended`.
+
+Source: [Local control](../../machine/native-control.js), [runner](../../machine/lib/native/runner.js)

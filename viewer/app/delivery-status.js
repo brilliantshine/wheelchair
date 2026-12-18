@@ -23,6 +23,9 @@ const ROSTER_INTERVAL_MS = 10_000;
 const STARTUP_GRACE_MS = 2 * ROSTER_INTERVAL_MS;
 // How long a reserved, unanswered input may wait before an otherwise deliverable head is called delayed.
 const RECEIPT_DEADLINE_MS = 10_000;
+// A native runner can be awaiting the first model event. Actual dispatch
+// errors still surface immediately, and the deadline runs from the first send.
+const NATIVE_RECEIPT_DEADLINE_MS = 30_000;
 const PROBE_DEADLINE_MS = 5_000;
 const MAX_PROOFS = 256;
 const TOKEN_PREFIX = 't1.';
@@ -258,7 +261,8 @@ function headEvidence(hub, target, head, at, options) {
   const reservedAt = ms(rec?.reserved_at) ?? ms(rec?.dispatched_at) ?? ms(head.at);
   const failedAt = ms(target.delivery_error?.at);
   if (failedAt !== null && reservedAt !== null && failedAt >= reservedAt) return { kind: 'failed', type, at: failedAt };
-  const deadline = options?.receiptDeadlineMs ?? hub?.deliveryReceiptDeadlineMs ?? RECEIPT_DEADLINE_MS;
+  const deadline = options?.receiptDeadlineMs ?? hub?.deliveryReceiptDeadlineMs
+    ?? (require('./lead-input').nativeSending(target, head) ? NATIVE_RECEIPT_DEADLINE_MS : RECEIPT_DEADLINE_MS);
   const dispatchedAt = ms(rec?.dispatched_at);
   if (rec && ['possible_dispatch', 'pending'].includes(rec.state) && dispatchedAt !== null && at - dispatchedAt >= deadline) {
     return { kind: 'elapsed', type, at: dispatchedAt };

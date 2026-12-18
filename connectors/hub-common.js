@@ -18,10 +18,20 @@ function splitFollowTrailer(text) {
   if (start < 0) return { text: value, trailer: null };
   const tail = value.slice(start);
   const style = tail.indexOf('\n\n[wc:style]\n');
-  return {
-    text: value.slice(0, start) + (style < 0 ? '' : tail.slice(style)),
-    trailer: (style < 0 ? tail : tail.slice(0, style)).trimEnd(),
-  };
+  const trailer = (style < 0 ? tail : tail.slice(0, style)).trimEnd();
+  const compact = /^ref: ([\w-]+)\nid: wcft-[a-f0-9]{32}\nproof: wcft-[a-f0-9]{32}\npolicy: ([a-f0-9]{64})$/.exec(trailer.slice(FOLLOW_MARKER.length));
+  let end = start;
+  if (compact) {
+    const marker = `\n\n[wc:receipt-policy ${compact[1]}]\n`;
+    end = value.lastIndexOf(marker, start);
+    if (end < 0 || followHash(value.slice(end + marker.length, start)) !== compact[2]) {
+      // A clipped transcript cannot reconstruct the human row. The durable
+      // sent entry supplies it, but only a registered receipt can hide it.
+      if (/\n<truncated \d+ bytes>\n/.test(value.slice(0, start))) return { text: '', trailer, truncated: true };
+      return { text: value, trailer: null };
+    }
+  }
+  return { text: value.slice(0, end) + (style < 0 ? '' : tail.slice(style)), trailer };
 }
 
 function followHash(trailer) {
@@ -63,7 +73,25 @@ function publication(human, thread) {
   const hash = split.trailer && followHash(split.trailer);
   const show = hash && thread?.follow_publication?.[hash];
   if (hash) thread?.collectPublication?.(hash, show);
-  return show ? { text: split.text, show } : { text: String(human || ''), show: null };
+  if (show) return { text: split.text, show, hash, truncated: split.truncated };
+  // Older transcripts may clip the policy inside the receipt. Redact only
+  // when both retained ends match the exact registered sent trailer.
+  // Never substitute it into the transcript that proves delivery.
+  if (split.trailer?.includes('<truncated ')) {
+    const ref = /^ref: ([\w-]+)\nid: wcft-[a-f0-9]{32}\nproof: wcft-[a-f0-9]{32}\n/.exec(split.trailer.slice(FOLLOW_MARKER.length));
+    const parts = split.trailer.split(/\n<truncated (\d+) bytes>\n/);
+    if (ref && parts.length === 3 && parts[2]) {
+      const original = splitFollowTrailer(thread?.sent?.find(entry => entry.submit_id === ref[1])?.text).trailer;
+      if (original?.startsWith(parts[0]) && original.endsWith(parts[2])
+          && Buffer.byteLength(original) === Buffer.byteLength(parts[0] + parts[2]) + Number(parts[1])) {
+        const key = followHash(original);
+        const visibility = thread.follow_publication?.[key];
+        thread.collectPublication?.(key, visibility);
+        if (visibility) return { text: split.text, show: visibility };
+      }
+    }
+  }
+  return { text: String(human || ''), show: null };
 }
 
 function redactTokens(text) {
@@ -264,11 +292,17 @@ function snapshotTurn(turn, thread) {
 function renderTurn(turn, thread) {
   thread?.collectTurn?.(turn);
   const published = publication(turn.human, thread);
+  // Keep the registered trailer identity private along with transcript coordinates.
+  const coord = published.hash && turn.coord ? { ...turn.coord, publicationHash: published.hash } : turn.coord;
+  if (published.truncated) {
+    turn.repliesHidden = published.show === 'private' || published.show === 'input' || Boolean(turn.after?.repliesHidden);
+    return turn.repliesHidden ? [] : publicReplies(turn.replies);
+  }
   // Publication rules remain authoritative even for a receipt-bound user message.
   const literal = (!published.show || published.show === 'chat' || published.show === 'input') && thread?.literalStructuredTurn?.(turn);
   if (literal) {
     turn.repliesHidden = published.show === 'input' || Boolean(turn.after?.repliesHidden);
-    return [attachTranscriptRecord({ type: 'human', text: literal.text, at: turn.at }, turn.coord),
+    return [attachTranscriptRecord({ type: 'human', text: literal.text, at: turn.at }, coord),
       ...(turn.repliesHidden ? [] : publicReplies(turn.replies))];
   }
   let humanText = stripStyleTrailer(published.text);
@@ -316,14 +350,14 @@ function renderTurn(turn, thread) {
       const human = bubble
         ? { type: 'human', text: `${label}: ${bubble}`, card: true, by, at: turn.at }
         : { type: 'human', text, by, at: turn.at };
-      return [attachTranscriptRecord(human, turn.coord), ...replies];
+      return [attachTranscriptRecord(human, coord), ...replies];
     }
   }
   const bubble = cardBubble(humanText);
   const human = bubble
     ? { type: 'human', text: bubble, card: true, at: turn.at }
     : { type: 'human', text: humanText, at: turn.at };
-  return [attachTranscriptRecord(human, turn.coord), ...replies];
+  return [attachTranscriptRecord(human, coord), ...replies];
 }
 
 

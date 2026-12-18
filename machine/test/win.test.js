@@ -240,6 +240,54 @@ test('archive waits once for a final sync and retains a failed copy', async () =
   assert.equal(fs.existsSync(path.dirname(info.copy_linux)), true);
 });
 
+test('a Windows copy waits for the exact native owner to exit even with no agent pane', async () => {
+  const { bridge, session, service, apps } = realFixture();
+  apps.sweep = async () => ({ copyKeys: [] });
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const info = await bridge.handle(session, { op: 'info', args: [] });
+  fs.writeFileSync(path.join(info.copy_linux, 'pending-edit'), 'windows');
+  const file = path.join(session.worktree, 'pending-edit');
+  service.liveTmux = () => new Set();
+  const native = { ...session, name: 'wc-next-lead', transport: 'native', session_instance: 'next', pane_generation: 2 };
+  service.sessions[native.name] = native;
+  const owners = service.nativeOwners = new (require('../lib/native/owners').NativeOwners)(service);
+  const owner = { launch: { name: native.name, instance: 'next', generation: 2 }, thread: native.thread_id, seen: Date.now() };
+  owners.owners.set(native.name, owner);
+  await bridge.sweep();
+  assert.equal(fs.existsSync(file), false);
+  owner.seen = 0;
+  native.status = 'stopped';
+  await bridge.sweep();
+  assert.equal(fs.existsSync(file), false);
+  assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
+  delete service.sessions[native.name];
+  await bridge.sweep();
+  assert.equal(fs.existsSync(file), false);
+  owner.thread = 'another-thread';
+  owner.workerCheckout = session.worktree;
+  await bridge.sweep();
+  assert.equal(fs.existsSync(file), false);
+  await bridge.onWorktreeRemoved(session, { kind: 'merge' });
+  assert.ok(fs.existsSync(path.join(info.copy_linux, 'pending-edit')));
+  owner.thread = native.thread_id;
+  delete owner.workerCheckout;
+  owners.owners.delete(native.name);
+  owners.invalid.add('unreadable-owner');
+  await bridge.sweep();
+  assert.equal(fs.existsSync(file), false);
+  assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
+  owners.invalid.clear();
+  owners.owners.set(native.name, owner);
+  service.sessions[native.name] = native;
+  owner.stopped = true;
+  owner.launch.generation = 1;
+  await bridge.sweep();
+  assert.equal(fs.existsSync(file), false);
+  owner.launch.generation = 2;
+  await bridge.sweep();
+  assert.equal(fs.readFileSync(file, 'utf8'), 'windows');
+});
+
 test('sweep reconciles a dead lead with no apps', async () => {
   const { bridge, session, service, apps } = realFixture();
   apps.sweep = async () => ({ copyKeys: [] });

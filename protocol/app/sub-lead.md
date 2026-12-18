@@ -375,8 +375,9 @@ already run, not a whole-suite run; elsewhere run the full validation):
    For unresolved reports and status checks, follow Unresolved comparison verifier reports below. Once every verifier has reported, seal and checkpoint the entire eligible roster in one
    `publish-comparisons` call, including no-evidence dispositions, before any batch delivery.
    Use the machine-authoritative round as cohort ID. A local receipt confirms enrollment only;
-   retry an uncertain receipt with the same checkpoint ID. This checkpoint does not wait for
-   media or hub delivery and does not change triage. For a pre-upgrade standalone build,
+   retry an uncertain receipt with the same checkpoint ID. If native publication reports
+   missing evidence, repair those entries with `intake-comparisons` as described in
+   `cards.md` and retry. The checkpoint does not wait for final delivery or change triage. For a pre-upgrade standalone build,
    post each reported screenshot as an `image` card with its named mockup instead. Then merge
    all their GAP lines into one list (duplicates merged) and judge each by `realism.md`, whether
    or not it starts `Rare path:`. Write each

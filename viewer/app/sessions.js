@@ -329,6 +329,13 @@ function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, roster_ready_pending, roster_startup_completion, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
+  delete value._native_stop;
+  delete value._native_build_limit;
+  delete value._native_verifier_turn;
+  if (session.transport === 'native') {
+    const key = require('./native-control').turnKey(session);
+    if (key) value.native_turn = { key, stopping: session._native_stop?.key === key };
+  }
   delete value._launch_binding;
   delete value._launch_failure;
   delete value._message_start;
@@ -338,7 +345,10 @@ function publicSession(session) {
   delete value._follow_update_turn;
   delete value._follow_update_detached;
   if (value.steps) value.steps = publicSteps(value.steps);
-  if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
+  if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(entry => {
+    const visible = publicQueueEntry(entry);
+    return leadInput.nativeSending(session, entry) ? { ...visible, native_sending: true } : visible;
+  });
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
   return value;
 }
@@ -537,6 +547,7 @@ async function admittedSplitReceipt(hub, machine, body) {
 function holdSplitStart(session, reason, wait = null) {
   Object.assign(session, { live: true, status: 'waiting', waiting_until: wait?.until || new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, error: reason });
   if (wait?.provider) session.waiting_provider = wait.provider;
+  else delete session.waiting_provider;
   setWaitDetail(session, wait);
   delete session.ended_at;
 }
@@ -627,6 +638,10 @@ async function projectLeadStart(hub, thread, start) {
   });
 }
 
+// A native runner may have accepted its initial prompt before the machine
+// could confirm the turn. Preserve the request, including its original token.
+const pendingNativeRole = error => error.status === 503 && error.code === 'native_role_pending';
+
 async function resumeUnanswered(hub, thread, session) {
   const pending = session.unanswered_start;
   if (splitStart(pending.body) && pending.input) return resumeSplitStart(hub, thread, session);
@@ -691,7 +706,7 @@ async function resumeUnanswered(hub, thread, session) {
     } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, pending.body));
   } catch (error) {
     session.error = error.message;
-    if (error.status && !build && !session._launch_binding) delete session.unanswered_start;
+    if (error.status && !pendingNativeRole(error) && !build && !session._launch_binding) delete session.unanswered_start;
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
   }
@@ -717,7 +732,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
     launch_confirmed: true,
     ready: started.status === 'ready',
     live: true,
-    first_message: pending.first_message,
+    first_message: (started.transport === 'native' && !!started.native_initial?.turn_id) || pending.first_message,
   });
   if (thread.project_lead) applyProjectLeadCapabilities(session, started);
   delete session.project_tools;
@@ -733,6 +748,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   refreshProjectTools(thread);
   if (session.live && quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
+  leadInput.adoptNativeLaunch(session, started);
   await hub.save(thread);
   if (session.role === 'lead' && thread.slug && primaryRepo(thread).worktree && hub.registerPlan) {
     try { await hub.registerPlan(path.join(primaryRepo(thread).worktree, 'docs', 'plans', thread.slug)); }
@@ -852,6 +868,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
 
 function buildStartBody(thread, session, placement, settings, input = {}) {
   const role = placement.role || session.role;
+  const parent = session.started_by && thread.sessions?.find(s => s.name === session.started_by);
   const isHelper = Boolean(thread.project_lead && role === 'researcher');
   const provider = placement.selection?.provider || placement.provider;
   const accountId = placement.selection?.account?.id || placement.account;
@@ -862,6 +879,12 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
   return {
     role,
     ...(role === 'lead' && thread.package ? { package_coordinator: true } : {}),
+    // Never take an existing document assignment from agent-supplied launch arguments.
+    ...(thread.slug && !thread.multi_repo && !thread.assistant && !thread.project_lead
+      && ['lead', 'sub-lead', 'mapper', 'designer'].includes(role)
+      && thread.sessions?.some(old => old.role === 'lead' && !old.live && old.transport !== 'native'
+        && old.worktree === thread.worktree && old.branch === thread.branch)
+      ? { resume_plan: thread.slug } : {}),
     cli,
     ...(connectors.byProvider(provider)?.settings?.compaction?.mode === 'launch' ? { compaction_limit: settings.compaction_limits?.[provider] ?? null } : {}),
     account: { id: accountId, dir: accountId === `default-${provider}` ? null : `~/.wheelchair/accounts/${accountId}` },
@@ -872,6 +895,7 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
     attempt_id: session.dispatch_attempt_id || session.attempt_id,
     ...(session.restart_attempt ? { restart_attempt: session.restart_attempt } : {}),
     started_by: session.started_by,
+    ...(parent?.transport === 'native' && parent.native_runtime?.required === true ? { required_native_protocol: 1 } : {}),
     ...sessionProject(thread, { helper: isHelper }),
     ...(isHelper
       ? { project_lead_helper: true, project_machine: thread.machine }
@@ -951,7 +975,7 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
   session._comparison_plan = plan;
 }
 
-async function startSession(hub, thread, input) {
+async function startSession(hub, thread, input, { backgroundLead = false } = {}) {
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
@@ -1124,7 +1148,6 @@ async function startSession(hub, thread, input) {
   if (selection.note) session.note = selection.note;
   delete session.pending_start; clearWait(session);
   const firstMessage = PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief);
-  let started;
   const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   if (binding) {
     if (session.dispatch_attempt_id) {
@@ -1182,11 +1205,44 @@ async function startSession(hub, thread, input) {
     return heldSplitStart(session);
   }
   const startObservedAt = Date.now();
+  const launch = () => binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody);
+  const context = { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt };
+  if (backgroundLead && thread.project_lead && role === 'lead' && !binding) {
+    // Start under the removal fence, then settle against the saved launch. Never
+    // overwrite a message, stop or machine event that arrived during the POST.
+    const pending = await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      await projectLead.checkCurrent(hub, thread);
+      return { result: launch().then(started => ({ started }), error => ({ error })) };
+    });
+    hub.trackDelivery(async () => {
+      const outcome = await pending.result;
+      const wake = await hub.withThread(thread.id, async () => {
+        const fresh = await hub.thread(thread.id);
+        const current = currentLiveLead(fresh);
+        if (fresh.archived || fresh.machine !== thread.machine || fresh.stop_pending
+            || current?.name !== session.name || current.token !== token
+            || current.status !== 'starting' || current.attempt_id !== session.attempt_id) return false;
+        try {
+          await finishStart(hub, fresh, current, context, outcome);
+          await projectLead.recordStart(hub, fresh.id, null);
+          return true;
+        } catch (error) {
+          await projectLead.recordStart(hub, fresh.id, error, { publish: true });
+          return false;
+        }
+      });
+      if (wake && !hub.closed) await wakeOrdinary(hub, thread.id, session.name);
+    });
+    return session;
+  }
+  const outcome = await projectLeadStart(hub, thread, launch).then(started => ({ started }), error => ({ error }));
+  return finishStart(hub, thread, session, context, outcome);
+}
+
+async function finishStart(hub, thread, session, context, { started, error }) {
+  const { split, startBody, input, firstMessage, resolved, sessionEffort, token, selection, role, startObservedAt } = context;
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
-  try {
-    started = await projectLeadStart(hub, thread, () => binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody));
-    if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
-  } catch (error) {
+  if (error) {
     if (session._launch_binding) {
       launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
     }
@@ -1201,7 +1257,7 @@ async function startSession(hub, thread, input) {
     // Leave no session claiming to be "starting" forever: record why it never started.
     Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     refreshProjectTools(thread);
-    if (!error.status || (session._launch_binding && error.status >= 500)) {
+    if (!error.status || pendingNativeRole(error) || (session._launch_binding && error.status >= 500)) {
       session.unanswered_start ||= { body: startBody, build_press: input.build_press, first_message: firstMessage };
       await hub.save(thread);
       throw appError(503, UNANSWERED);
@@ -1211,6 +1267,7 @@ async function startSession(hub, thread, input) {
     await hub.save(thread);
     throw error;
   }
+  if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   delete session.unanswered_start;
   applyProjectTools(thread, started);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue };
@@ -1224,9 +1281,9 @@ async function startSession(hub, thread, input) {
     launch_confirmed: true,
     ready: started.status === 'ready',
     live: true,
-    // The service types a first message itself (Codex's [wc:role] line, or a brief) once the
-    // session is ready; without one, a ready session is idle and may take the queue at once.
-    first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief),
+    // A native role turn can be active even when the terminal provider
+    // would have started idle with the role supplied on the command line.
+    first_message: (started.transport === 'native' && !!started.native_initial?.turn_id) || firstMessage,
   });
   if (thread.project_lead) applyProjectLeadCapabilities(session, started);
   delete session.project_tools;
@@ -1234,6 +1291,7 @@ async function startSession(hub, thread, input) {
   delete session.ended_at;
   if (quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
+  leadInput.adoptNativeLaunch(session, started);
   adoptLeadReceipt(thread, role, started);
   await hub.save(thread);
   if (role === 'lead' && thread.slug && thread.worktree && hub.registerPlan) {
@@ -1249,6 +1307,12 @@ async function deliverReport(hub, thread, target, payload) {
   if (!['reviewer', 'verifier', 'researcher'].includes(target.role) || !target.started_by || target.finished) return;
   const chat = require('./chat.js');
   let text = payload.structured_stop ? String(payload.verified_answer || '').trim() : connectors.manifest(target.cli)?.report?.useHookText !== false ? String(payload['last-assistant-message'] || payload.payload?.last_assistant_message || '').trim() : '';
+  if (target.transport === 'native') {
+    // Native report text is verified by the runner at settlement. Never fall
+    // back to the last transcript entry, which may be progress from another turn.
+    text = String(payload['last-assistant-message'] || '').trim();
+    if (!text || payload.native_outcome !== 'completed') return;
+  }
   if (!text && !payload.structured_stop && !require('./report-lookup.js').eligible(target, payload)) {
     const now = hub.reportNow || Date.now;
     const sleep = hub.reportSleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
@@ -1503,7 +1567,7 @@ function isCompacting(target) {
   return false;
 }
 function held(target) {
-  return Boolean(isCompacting(target) || target.switching || target.recovery || target.pending_submit_reconcile || target.permission_open || target.needs_open || target.restart_hold || target.retain_queue || leadInput.hasUnsettledCompletionHold(null, target) || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
+  return Boolean(target.native_limit || isCompacting(target) || target.switching || target.recovery || target.pending_submit_reconcile || target.permission_open || target.needs_open || target.restart_hold || target.retain_queue || leadInput.hasUnsettledCompletionHold(null, target) || Number.isInteger(target.awaiting_turn_end_seq) || (target.limited_until && Date.parse(target.limited_until) > Date.now()));
 }
 
 function isLegacyAmbiguousHead(head) {
@@ -1557,6 +1621,8 @@ function deliveryBlockReason(hub, thread, target, midTurn = false, ignoreLimit =
   if (!target.turn_ended && !midTurn) return 'turn_active';
   if (!midTurn && !head?.send_now_priority && target.prompt_hold) return 'prompt_hold';
   if (isCompacting(target)) return 'compacting';
+  if (target._native_stop) return 'stopping';
+  if (target.native_limit) return 'native_limit';
   if (target.switching) return 'switching';
   if (target.recovery) return 'recovery';
   if (target.pending_submit_reconcile) return 'pending_submit_reconcile';
@@ -1689,11 +1755,12 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   const sendNowMode = Boolean(midTurn || (next.send_now_priority && !target.turn_ended));
   let status = admissionStatus;
   if (sendNowMode && !status) {
-    status = await leadInput.fetchAdmissionStatus(hub, thread, target).catch(() => null);
+    status = split?.status ? split.status.value : await leadInput.fetchAdmissionStatus(hub, thread, target).catch(() => null);
     if (!status) return false;
   }
   if (status) {
     if (leadInput.hasIdentityDisagreement(target, status)) return false;
+    if (target.transport === 'native' && ['pausing', 'manual', 'manual_ended', 'starting'].includes(status.native_work)) return false;
     leadInput.syncAdmissionMetadata(target, status);
   }
 
@@ -1809,6 +1876,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     id: next.submit_id,
     text: next._lead_input.text,
     kind: next._lead_input.kind,
+    ...(target.transport === 'native' && next.restart_context ? { restart_context: true } : {}),
     pane_generation: next._lead_input.pane_generation,
     session_instance: next._lead_input.session_instance,
     account: next._lead_input.account,
@@ -1822,7 +1890,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   const route = `/v1/lead-input/${encodeURIComponent(target.name)}/submit`;
   // Ordinary queue wakes hand the machine call to the caller, which makes it after the thread lock is
   // released and settles the outcome under a fresh read (runSplitJob).
-  if (split && !initializing && !sendNowMode && !midTurn) {
+  if (split && !initializing) {
     const job = {
       threadId: thread.id,
       machine: thread.machine,
@@ -1830,7 +1898,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       name: target.name,
       route,
       body,
-      safeTypingRefusal,
+      safeTypingRefusal, sendNowMode,
       fence: {
         entry_id: next.id,
         state: next._lead_input.state,
@@ -1942,14 +2010,6 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       transcriptRecord: res.transcript_record || null,
       isRestartContext: Boolean(next.restart_context),
     });
-    if (next.peer) {
-      require('./peer-log.js').append(thread, {
-        at: new Date().toISOString(),
-        ...next.peer,
-        direction: 'received',
-        text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length),
-      });
-    }
     if (res.turn_state !== 'ended' && quiet.watched(target)) target.owes_reply = true;
     delete target.awaiting_answer;
     delete target.quiet_check_at;
@@ -2004,6 +2064,14 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     return false;
   }
 
+  if (disp === 'pending' && leadInput.nativeSending(target, next) && res.id === next.submit_id
+      && res.session_instance === target.session_instance && res.pane_generation === target.pane_generation
+      && res.account === target.account) {
+    next._lead_input.state = 'pending';
+    delete target.delivery_error;
+    await hub.save(thread);
+    return false;
+  }
   if (initializing && disp === 'pending') next._lead_input.state = 'pending';
   target.delivery_error = { text: res?.reason || 'delivery pending', at: new Date().toISOString() };
   await hub.save(thread);
@@ -2047,18 +2115,19 @@ async function runSplitJob(hub, job) {
     try { return { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
     catch (error) { return { error }; }
   };
-  let more = false;
+  let more = false, accepted = false;
   try {
     try {
       if (job.projectDispatch) {
-        outcome = await settingsStore.withProjectDispatch(hub, job.projectDispatch.machine, job.projectDispatch.project, async () => {
+        const started = await settingsStore.withProjectDispatch(hub, job.projectDispatch.machine, job.projectDispatch.project, async () => {
           const fresh = await hub.thread(job.threadId);
           if (!fresh.project_lead || fresh.machine !== job.projectDispatch.machine || fresh.project !== job.projectDispatch.project) {
             throw appError(409, 'project dispatch scope changed');
           }
           await projectLead.checkCurrent(hub, fresh);
-          return dispatch();
+          return { result: dispatch() };
         });
+        outcome = await started.result;
       } else outcome = await dispatch();
     } catch (error) { outcome = { error }; }
     await hub.withCoordinatedThread(job.threadId, async () => {
@@ -2069,18 +2138,49 @@ async function runSplitJob(hub, job) {
         if (!found) return;
         const applied = job.legacy
           ? await applyLegacyResult(hub, fresh, found.target, found.next, job.legacy.details, outcome, { split: true })
-          : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: false, safeTypingRefusal: job.safeTypingRefusal, ...outcome });
-        more = Boolean(found.target.queue?.length && (applied
+          : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: job.sendNowMode, safeTypingRefusal: job.safeTypingRefusal, ...outcome });
+        accepted = Boolean(applied);
+        more = Boolean(!job.manual && found.target.queue?.length && (applied
           || (found.next.source === 'follow_update' && found.target.queue[0] !== found.next)));
       } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
     });
   } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
   if (more && !hub.closed) setImmediate(() => { if (!hub.closed) wakeOrdinary(hub, job.threadId, job.name).catch(() => {}); });
   else if (!hub.closed) setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, job.threadId); });
+  return accepted;
 }
 
 // Deliver to a thread's sessions on a fresh read, keeping the machine call of an ordinary
 // submit outside the lock. Repeated wakes join the running pass, which goes round again once.
+function nativeCorrection(hub, thread, target) {
+  const hold = target.active_completion_hold;
+  if (target.transport !== 'native' || target.native_runtime?.version !== 1
+      || !target.native_runtime?.capabilities?.includes('steer')
+      || target._lead_input_enrollment?.state !== 'committed' || target.turn_ended !== false
+      || !hold?.turn_id || hold.initial_role || hold.session_instance !== target.session_instance || hold.pane_generation !== target.pane_generation
+      || currentLiveLead(thread)?.name !== target.name || target.prompt_hold || target._message_start
+      || splitState(hub).inflight.has(thread.id) || require('./live-restart.js').isSendNowBlocked(thread, target)
+      || require('./project-follow-delivery.js').blocksSendNow(thread, target)
+      || require('./typing-transfers.js').active(hub, thread.id, target.name)) return null;
+  const queue = target.queue || [];
+  if (queue.some(entry => entry.submit_id || entry._lead_input || entry.restart_context || entry.send_now_priority
+      || entry.source === 'initialize' || entry.source === 'context')) return null;
+  const entry = queue.find(item => item.source === 'user' && item.delivery_intent !== 'next');
+  if (entry?.delivery_intent !== 'direct' || !canDeliver(hub, thread, target, true, false, false, { head: entry })) return null;
+  return entry;
+}
+
+// The runner verifies the expected turn before writing. Only a committed native
+// session can use the hub's exact turn hold as admission evidence.
+async function steerNative(hub, thread, target, entry, split) {
+  const turn = target.active_completion_hold.turn_id;
+  target.queue.unshift(...target.queue.splice(target.queue.indexOf(entry), 1));
+  (thread.queues ||= {})[target.name] = target.queue;
+  return deliverEnrolled(hub, thread, target, entry, { midTurn: true, split, admissionStatus: {
+    turn_id: turn, session_instance: target.session_instance, pane_generation: target.pane_generation, account: target.account,
+  } });
+}
+
 function wakeOrdinary(hub, threadId, name) {
   const state = splitState(hub);
   const running = state.wakes.get(threadId);
@@ -2108,7 +2208,10 @@ function wakeOrdinary(hub, threadId, name) {
             if (current.archived) return;
             for (const wanted of names) {
               const recipient = current.sessions.find(item => item.name === wanted);
-              if (recipient) await deliver(hub, current, recipient, { split });
+              if (!recipient) continue;
+              const correction = nativeCorrection(hub, current, recipient);
+              if (correction) await steerNative(hub, current, recipient, correction, split);
+              else await deliver(hub, current, recipient, { split });
             }
           });
         } catch { /* the periodic retry reaches it again */ }
@@ -2459,7 +2562,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   }
   if (successionOnly || !canDeliver(hub, thread, target, midTurn)) return false;
   const pending = splitState(hub).inflight.get(thread.id);
-  if (!midTurn && next.source !== 'consultation' && pending && (split || pending.name === target.name)) return false;
+  if (next.source !== 'consultation' && pending && (split || pending.name === target.name)) return false;
   const transfers = require('./typing-transfers.js');
   const admission = transfers.admittedAttempt(thread, target, next);
   if (admission && transfers.needsHold(admission, await transfers.queryAttempt(hub, admission))) {
@@ -2485,7 +2588,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   let pinLegacy = false;
   if (next._lead_input?.protocol === 'enrolled') {
     if (!enrollable) return false;
-    const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
+    const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting, admission: split?.status });
     if (enrollment.mode !== 'enrolled') return false;
     return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null, split });
   }
@@ -2493,7 +2596,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     return false;
   }
   if (enrollable && next._lead_input?.protocol !== 'legacy') {
-    const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
+    const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting, admission: split?.status });
     if (enrollment.mode === 'pending' || enrollment.mode === 'deferred') {
       return false;
     }
@@ -2634,7 +2737,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     existingLegacyPin.dispatched_at = now;
     legacyTransitionToDispatch = true;
   }
-  const splitOrdinary = split && !midTurn && !next.send_now_priority && !next.restart_context
+  const splitOrdinary = split && (split.manual || (!midTurn && !next.send_now_priority)) && !next.restart_context
     && next.source !== 'consultation' && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name);
   if (reserveFileDelivery || (splitOrdinary && !hadSubmitId) || (marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
   const guard = managedEligible && target.managed_turn_guard
@@ -2942,7 +3045,7 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
 }
 
 function applyFirstDeliveryEffects(thread, target, next, ended, deliveredStyleVersion) {
-  if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
+  require('./peer-log.js').received(thread, next);
   if (!ended && quiet.watched(target)) target.owes_reply = true;
   if (target.role === 'designer' && target.finished && next.source === 'session') {
     const reopen = Object.hasOwn(next, DESIGNER_FEEDBACK_MARKER)
@@ -3094,7 +3197,57 @@ async function takeBack(hub, thread, { id, at, ack }) {
 // The user's "Send now" on one of their queued messages: it goes to the lead at once instead of
 // at the turn's end. Both CLIs take input typed mid-turn and read it at their next step, so
 // the message joins the running turn rather than interrupting it.
+// Save priority first. Status reads and submits run without the thread lock. Recheck
+// the exact queue head and launch on every re-entry, including after restart context.
+async function requestSendNow(hub, id, at, { background = false } = {}) {
+  const plan = await hub.withThread(id, async () => {
+    const thread = await hub.thread(id);
+    require('./handoff.js').refuseFrozen(hub, thread);
+    return prioritize(hub, thread, at);
+  });
+  if (!plan) return false;
+  const execute = async () => {
+    for (const entry of plan.entries) {
+      if (hub.closed) return false;
+      const split = { jobs: [], manual: true };
+      if (plan.enrollable) {
+        try { split.status = { value: await leadInput.fetchAdmissionStatus(hub, plan, plan) }; }
+        catch (error) { split.status = { error }; }
+      }
+      const result = await hub.withThread(id, async () => {
+        const thread = await hub.thread(id);
+        const lead = currentLiveLead(thread);
+        if (thread.archived || thread._archive_input_hold || require('./handoff.js').frozen(hub, thread)
+            || thread.machine !== plan.machine || !lead || lead.name !== plan.name
+            || lead.session_instance !== plan.session_instance || lead.pane_generation !== plan.pane_generation
+            || lead.restart_attempt !== plan.restart_attempt || lead.account !== plan.account
+            || lead.queue?.[0]?.id !== entry || splitState(hub).inflight.has(id)
+            || require('./live-restart.js').isSendNowBlocked(thread, lead)
+            || require('./project-follow-delivery.js').blocksSendNow(thread, lead)) return false;
+        return deliver(hub, thread, lead, { midTurn: true, split, expectedEntry: entry });
+      });
+      const job = split.jobs[0];
+      if (job) job.manual = true;
+      if (!(job ? await runSplitJob(hub, job) : result)) return false;
+    }
+    return true;
+  };
+  if (!background) return execute();
+  hub.trackDelivery(execute);
+  return { queued: true };
+}
+
+// For internal callers that already own the thread lock.
 async function sendNow(hub, thread, at) {
+  const plan = await prioritize(hub, thread, at);
+  if (!plan) return false;
+  for (const expectedEntry of plan.entries) {
+    if (!await deliver(hub, thread, currentLiveLead(thread), { midTurn: true, expectedEntry })) return false;
+  }
+  return true;
+}
+
+async function prioritize(hub, thread, at) {
   if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   if (require('./typing-transfers.js').matches(thread, '', at)) throw appError(409, 'this message may already have been sent to the lead');
   const lead = currentLiveLead(thread);
@@ -3118,6 +3271,7 @@ async function sendNow(hub, thread, at) {
   }
   const blockedForSendNow = Boolean(
     isCompacting(lead)
+    || lead.native_limit || lead._native_stop
     || lead.switching
     || lead.recovery
     || lead.pending_submit_reconcile
@@ -3130,6 +3284,7 @@ async function sendNow(hub, thread, at) {
     || (lead.limited_until && Date.parse(lead.limited_until) > Date.now()),
   );
   if (!lead.ready || blockedForSendNow) throw appError(409, 'the lead cannot take a message right now');
+  if (splitState(hub).inflight.has(thread.id)) return false;
   const targetEntry = lead.queue[index];
   targetEntry.send_now_priority = true;
   targetEntry.send_now_at ||= new Date().toISOString();
@@ -3141,18 +3296,16 @@ async function sendNow(hub, thread, at) {
     const [userMsg] = lead.queue.splice(index, 1);
     const [restartEntry] = lead.queue.splice(restartIndex, 1);
     lead.queue.unshift(restartEntry, userMsg);
-    thread.queues ||= {};
-    thread.queues[lead.name] = lead.queue;
-    await hub.save(thread);
-    if (!await deliver(hub, thread, lead, { midTurn: true })) return false;
-    return deliver(hub, thread, lead, { midTurn: true });
-  }
-  lead.queue.unshift(...lead.queue.splice(index, 1));
+  } else lead.queue.unshift(...lead.queue.splice(index, 1));
   thread.queues ||= {};
   thread.queues[lead.name] = lead.queue;
   await hub.save(thread);
-  // A failed submit leaves it first in the queue, so it still goes when the turn ends.
-  return deliver(hub, thread, lead, { midTurn: true });
+  return {
+    machine: thread.machine, name: lead.name, session_instance: lead.session_instance,
+    pane_generation: lead.pane_generation, restart_attempt: lead.restart_attempt, account: lead.account,
+    enrollable: leadInput.isEnrollableLead(thread, lead),
+    entries: lead.queue.slice(0, lead.queue.indexOf(targetEntry) + 1).map(item => item.id),
+  };
 }
 
 const CARRY_ON = '[wc:context switch] Your account hit its usage limit, so this conversation was moved to another account. Carry on from where you stopped.';
@@ -3276,6 +3429,28 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  // Startup notifications can outlive a confirmed stop in the machine spool.
+  if (payload.type === 'ready' && target.live === false && ['ended', 'stopped'].includes(target.status)
+      && !target.restart_hold && !target.switching) return { ok: true, ignored: 'session ended' };
+  if (payload.native_outcome && (target.transport !== 'native' || target.session_instance !== payload.session_instance
+      || target.pane_generation !== payload.pane_generation || target.account !== payload.account)) {
+    // A replacement can finish before the launch response. Keep its event
+    // in the durable machine spool until we can check the admitted identity.
+    if (!skipRecoveryStage && requiresRecoveryAuthority && target.comparison_report && !target.launch_confirmed
+        && thread.comparison_rounds?.some(r => r.slots.some(slot => slot._recovery?.state === 'pending'
+          && slot._recovery.child.name === target.name && slot._recovery.child.attempt_id === target.attempt_id)))
+      throw appError(503, 'waiting for native verifier launch receipt');
+    // A role can finish while the caller still has only a start reservation.
+    // Retry delivery after admission, when the exact instance can be checked.
+    if (!target.launch_confirmed && !target.session_instance && payload.account === target.account
+        && (target.status === 'starting' || target.unanswered_start?.body?.name === target.name))
+      throw appError(503, 'waiting for native launch receipt');
+    return { ok: true, ignored: 'stale native launch' };
+  }
+  if (target.transport === 'native' && target.role === 'verifier' && target.comparison_report
+      && payload.native_outcome === 'completed'
+      && (!target._native_verifier_turn || payload.receipt_turn_id !== target._native_verifier_turn))
+    return { ok: true, ignored: 'stale native verifier turn' };
   if (!skipRecoveryStage && target.comparison_report) {
     const slot = thread.comparison_rounds?.find(r => r.id === target.comparison_report.round_id)?.slots?.find(s => s.slot === target.comparison_report.slot);
     const entry = [slot?._recovery, ...(slot?._recovery_history || [])].find(r => r?.child.name === target.name && r.child.attempt_id === target.attempt_id);
@@ -3660,7 +3835,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
-    if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
+    if (target.role === 'lead' && (payload.native_limit || payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
+      // A failed turn consumed its submission. Preserve subsequent input and
+      // wait for the owner. No inferred reset time, account switch or resubmit.
+      if (!effectiveStaleTurnEnd && !stalePaneEvent && payload.receipt_turn_id
+          && (payload.receipt_turn_id === target.active_completion_hold?.turn_id || (receiptResult && skipFollowBoundary))) {
+        target.native_limit = payload.native_context_failed ? { context: true, at: receivedAt }
+          : { key: crypto.randomUUID(), at: receivedAt, ...(payload.native_auth_failed ? { authentication: true } : {}) };
+      }
+    } else if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {
         const starter = await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
         deliveryTargets.add(starter.name);
@@ -3802,6 +3985,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
   const appliedTurnEnd = !lateIdleEnd && !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || (type === 'limit-hit' && legacyCompletion) || appliedLimit);
+  // A native limit without a reset time is evidence for replacement placement
+  // only. Never manufacture an expiry or replay the failed submission.
+  if (appliedTurnEnd && !stalePaneEvent && payload.native_outcome && target.role === 'sub-lead' && target.comparison_build) {
+    if (payload.native_outcome === 'failed' && payload.native_limit === true) target._native_build_limit = target.account;
+    else if (payload.native_outcome === 'completed') delete target._native_build_limit;
+  }
+  if (appliedTurnEnd && payload.native_outcome && target._native_stop?.turn === payload.receipt_turn_id) {
+    delete target._native_stop;
+  }
   if (Number.isInteger(target.awaiting_turn_end_seq) && appliedTurnEnd && payload.turn_end_seq === target.awaiting_turn_end_seq) {
     delete target.awaiting_turn_end_seq;
     target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, payload.turn_end_seq);
@@ -3858,7 +4050,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       && !target.limited_until && !target.recovery) followThrough.wake(hub, thread);
   }
   let compact = false;
-  if ((!lateIdleEnd || hasContextTokens) && !effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !succession.blocksDelivery(thread, target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+  // runtimeCompact requires a terminal prompt. A native turn cannot
+  // release that hold through a pane-based compact-ended event.
+  if (target.transport !== 'native' && (!lateIdleEnd || hasContextTokens) && !effectiveStaleTurnEnd
+      && turnEnded && target.live && target.ready && target.turn_ended && !held(target)
+      && !succession.blocksDelivery(thread, target) && !target.finished
+      && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
     const settings = await settingsStore.load(hub);
     const limit = settings.compaction_limits?.[target.provider] ?? null;
     if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
@@ -4154,6 +4351,11 @@ async function settleRecovery(hub, prepared, receipt) {
   const reservation = slot?._recovery;
   const caller = thread.sessions.find(s => s.name === reservation?.child.started_by);
   if (!reservation || !exactRecoveryReceipt(prepared, receipt)) throw appError(409, 'recovery receipt mismatch');
+  if (receipt.transport === 'native' && (receipt.state !== 'started' || receipt.native_runtime?.version !== 1
+      || !receipt.session_instance || !Number.isSafeInteger(receipt.pane_generation)
+      || receipt.account !== thread.sessions.find(s => s.name === prepared.name)?.account
+      || !receipt.native_initial?.turn_id || receipt.native_initial.submit_id !== 'role-' + receipt.session_instance))
+    throw appError(409, 'native verifier receipt mismatch');
   const wasPending = reservation.state === 'pending';
   const entry = require('./comparison-replacement.js').settle(thread, caller, { binding: prepared.binding, child: reservation.child, receipt });
   const child = thread.sessions.find(s => s.name === prepared.name && s.attempt_id === prepared.attempt_id);
@@ -4163,6 +4365,11 @@ async function settleRecovery(hub, prepared, receipt) {
       if (typeof receipt.session_instance === 'string' && Number.isSafeInteger(receipt.pane_generation)) {
         child.session_instance = receipt.session_instance;
         child.pane_generation = receipt.pane_generation;
+      }
+      if (receipt.transport === 'native') {
+        child.status = 'ready';
+        child.ready = true;
+        leadInput.adoptNativeLaunch(child, receipt);
       }
       child.first_message = child.unanswered_start?.first_message === true;
       if (child.first_message && !child.turn_started_at) { child.turn_started_at = new Date().toISOString(); beginTurn(child, child.turn_started_at); }
@@ -4557,6 +4764,7 @@ function needsQueueRetry(thread) {
   if (!thread || !Array.isArray(thread.sessions)) return false;
   if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
+  if (thread._queued_start || thread._peer_outbox?.length) return true;
   if (require('./report-lookup.js').needsWork(thread)) return true;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
@@ -4723,6 +4931,7 @@ async function pollDead(hub) {
         for (const target of thread.sessions) {
           if (target.succession_candidate || succession.ownsStartup(thread, target) || hasUnansweredBuild(target)) continue;
           const remote = listed.find((item) => item.name === target.name);
+          require('./native-activity').remember(hub, thread, target, remote);
           if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
           if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
@@ -5213,13 +5422,15 @@ async function retryQueues(hub) {
       try {
         const snapshot = await readSnapshotForWork(hub, id);
         if (snapshot) await Promise.all([
+          require('./peer-log.js').retry(hub, snapshot),
           require('./report-lookup.js').retry(hub, id, snapshot, settleMatchedReport),
           retryVerifierRegistrations(hub, id, snapshot),
           closeComparisonAttempts(hub, id, snapshot),
           retryComparisonOmissions(hub, id, snapshot),
         ]);
         const lead = snapshot && currentLiveLead(snapshot);
-        if (lead?.ready && lead.turn_ended === false && lead.queue?.length) {
+        if (lead?._native_stop && !lead._native_stop.ack) require('./native-control').schedule(hub, id, lead._native_stop.id);
+        if (lead?.ready && lead.transport !== 'native' && lead.turn_ended === false && lead.queue?.length) {
           await require('./delivery-status.js').probeCompletionProof(hub, snapshot, lead);
         }
         if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
@@ -5230,6 +5441,7 @@ async function retryQueues(hub) {
           await hub.withCoordinatedThread(id, async () => {
             const thread = await readThreadForWork(hub, id);
             if (!thread || thread.archived) return;
+            if (thread._queued_start) return projectLead.startQueued(hub, thread);
             const pendingOrdinary = splitState(hub).inflight.get(id);
             const reconciled = await reconcileLeadThread(hub, thread, { pendingOrdinary });
             if (reconciled && thread.project_lead) followReconcileWake = true;
@@ -5256,7 +5468,9 @@ async function retryQueues(hub) {
                   && previous.limit_owned?.limited_until === target.limited_until;
                 if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
                 if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
-                if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
+                const correction = nativeCorrection(hub, thread, target);
+                if (correction) await steerNative(hub, thread, target, correction, split);
+                else if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
                   await deliver(hub, thread, target, { coordinated: true, split });
                 }
               }
@@ -5321,7 +5535,7 @@ module.exports = {
   splitTargetGate,
   admittedSplitReceipt,
   notifyEnded,
-  sendNow,
+  sendNow, requestSendNow,
   takeBack,
   isTakeBackableUserEntry,
   releaseLimits,

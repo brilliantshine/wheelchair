@@ -222,7 +222,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     const attachment = parseAttachment({ version: 1, entries: entries.map((item, i) => ({
       id: item.id ?? `legacy-${i + 1}`, screen: item.screen ?? `Screen ${i + 1}`,
       screenshot: item.screenshot ?? (item.path ? { path: item.path } : { unavailable: item.unavailable }),
-      device: item.device, state: item.state, mockup: item.mockup, observations: item.observations
+      device: item.device, state: item.state, ...(item.mockup !== undefined ? { mockup: item.mockup } : {}), observations: item.observations
     })) });
     const canonical = stable({ entries: attachment.entries, disposition: input.disposition || 'supplied' });
     if (r.legacy_canonical) { if (r.legacy_canonical !== canonical) throw new Error('legacy disposition conflict'); return receipt(r); }
@@ -236,7 +236,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     });
     return receipt(findReport(state, input.result_id));
   }
-  async function prepare({ result_id: resultId, entries }) {
+  async function prepare({ result_id: resultId, entries }, repairs, openRepair) {
     const report = findReport(state, resultId);
     if (report.checkpoint_id || report.abandoned) throw new Error('comparison preparation is closed');
     if (!Array.isArray(entries) || entries.length > 100) throw new Error('invalid comparison preparation');
@@ -251,7 +251,44 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       }
       prepared.set(entry.id, next);
     }
-    await mutate(next => { findReport(next, resultId).preparation = { entries: [...prepared.values()] }; });
+    // Store coordinator-supplied bytes before acknowledging. Keep the original
+    // report immutable and use a fresh reservation so prior cleanup cannot race it.
+    const staged = new Map();
+    try {
+      for (const [entryId, filename] of repairs || []) {
+        const item = report.entries.find(e => e.entry.id === entryId);
+        const invalid = () => Object.assign(Error('Supply a valid missing screenshot from your own worktree or session TMPDIR.'), { status: 422 });
+        if (!item || (item.state !== 'unavailable' && !item.repaired) || report.history_only) throw invalid();
+        let bytes, info;
+        try {
+          const handle = await openRepair(filename);
+          try { bytes = await readCapture(handle); } finally { await handle.close(); }
+          info = imageInfo(bytes);
+          if (!info.width || !info.height || info.width > 32768 || info.height > 32768) throw invalid();
+        } catch { throw invalid(); }
+        const digest = hash(bytes);
+        if (item.repaired && item.state !== 'unavailable') {
+          if (item.digest !== digest) throw invalid();
+          continue;
+        }
+        const reservation = id();
+        await fs.mkdir(stageDir, { recursive: true, mode: 0o700 });
+        staged.set(entryId, { reservation, repaired: true, state: 'pending', reason: null, digest,
+          basename: `0-wc-comparison-${reservation}.${info.extension}`, width: info.width, height: info.height });
+        await fs.writeFile(path.join(stageDir, reservation), bytes, { flag: 'wx', mode: 0o600 });
+      }
+      await mutate(next => {
+        const target = findReport(next, resultId);
+        target.preparation = { entries: [...prepared.values()] };
+        for (const item of target.entries) {
+          const repair = staged.get(item.entry.id);
+          if (repair) Object.assign(item, repair);
+        }
+      });
+    } catch (error) {
+      await Promise.all([...staged.values()].map(e => fs.rm(path.join(stageDir, e.reservation), { force: true })));
+      throw error;
+    }
     return { result_id: resultId, prepared: true };
   }
   function markAbandoned(report) {
@@ -369,6 +406,10 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       if (recovered) { await fs.rm(stage, { force: true }); return; }
       bytes = await fs.readFile(stage).catch(error => { if (error.code !== 'ENOENT') throw error; });
       if (bytes && hash(bytes) !== e.digest) bytes = null;
+    }
+    if (!bytes && e.repaired) {
+      await settleEntry(key, entryId, 'unavailable', 'replacement capture unavailable');
+      return;
     }
     if (!bytes) {
       try {
@@ -539,7 +580,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     intakeVerifier: input => serial(() => intake('verifier', input)),
     intakeLegacy: input => serial(() => intake(input.kind === 'worker' ? 'worker' : 'verifier', { ...input, attachment: null, reportText: null })),
     disposeLegacy: input => serial(() => disposeLegacy(input)),
-    prepare: input => serial(() => prepare(input)),
+    prepare: (input, repairs, openRepair) => serial(() => prepare(input, repairs, openRepair)),
     bindResult: input => serial(() => bindResult(input)),
     rejectWorkerResult: key => serial(() => rejectWorkerResult(key)),
     abandon: input => serial(() => abandon(input)),

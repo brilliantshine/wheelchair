@@ -1,0 +1,394 @@
+'use strict';
+
+const shellInstructions = '\n\nOn this trusted checkout use wheelchair_shell for shell commands, including Git, gh and full tests. '
+  + 'Use the existing wc.js and card.js commands for role operations without a dedicated tool. '
+  + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting.';
+
+// The existing authenticated lead-input API carries native launch identity in
+// session_instance and pane_generation. Terminal evidence never participates.
+const { setTimeout: delay } = require('node:timers/promises');
+const { digest, validId } = require('./journal');
+
+const refuse = (status, message) => Object.assign(Error(message), { status });
+function scope(handle) {
+  const { instance, generation } = handle.launch;
+  return { protocol: 1, session_instance: instance, pane_generation: generation, account: handle.account };
+}
+
+function deliveryId(handle, row) {
+  const hash = digest([handle.launch, row.seq]);
+  return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join('-');
+}
+
+function completion(handle, row) {
+  return {
+    ...scope(handle), delivery_id: deliveryId(handle, row), thread_id: handle.thread, session: handle.launch.name,
+    type: row.status === 'failed' ? 'turn-failed' : 'turn-ended',
+    ...(row.status === 'failed' ? { error: 'Native turn failed' } : {}),
+    ...(row.report && row.status === 'completed' ? { 'last-assistant-message': require('./report').read(handle, row) } : {}),
+    ...(row.missingReport ? { error: 'No verified final answer for this assignment' } : {}),
+    ...(row.missingContext ? { native_context_failed: true, error: 'The lead did not confirm the handoff' } : {}),
+    ...(row.authenticationFailed ? { native_auth_failed: true, error: 'Provider authentication failed' } : {}),
+    ...(row.limited ? { native_limit: true, error: 'The provider reported a usage limit' } : {}),
+    ...(row.status === 'interrupted' ? { interrupted: true } : {}),
+    ...(row.followId ? { follow_update: { submit_id: row.followId, state: 'consumed', turn_ended: true } } : {}),
+    native_outcome: row.status, receipt_turn_id: row.turn, observed_at: row.at,
+  };
+}
+
+async function status(owners, handle) {
+  if (owners.service?.sessions?.[handle.launch.name]?.native_initial_pending) throw refuse(503, 'native role input unconfirmed');
+  const state = await owners.inspect(handle.launch);
+  if (state.process !== 'running') throw refuse(503, 'native runner unavailable');
+  return { ...scope(handle), enrolled: true, enrollment_id: handle.launch.instance, turn_id: state.turn,
+    ...(require('./lifecycle').idle(state) ? { idle_boundary: digest([handle.launch, state.latest]) } : {}),
+    transport: 'native', native_work: state.work, native_runtime: { version: state.version, capabilities: state.capabilities } };
+}
+
+async function receipt(owners, handle, id, wait = false, timeout = 3000) {
+  const base = { ...scope(handle), id };
+  const deadline = Date.now() + (wait ? timeout : 0);
+  let interval = 25;
+  do {
+    const record = await owners.command(handle.launch, { op: 'receipt', id });
+    // Even an absent receipt cannot prove non-delivery while a request is in flight.
+    if (record?.follow) base.follow_update = { state: record.outcome === 'refused' ? 'no_effect' : 'uncertain', turn_ended: false };
+    if (record?.outcome === 'accepted') {
+      const state = await owners.command(handle.launch, { op: 'turn', turn: record.turn });
+      if (record.follow && ['started', 'settled'].includes(state?.type)) {
+        base.follow_update = { state: 'consumed', turn_ended: state.type === 'settled' };
+      }
+      const accepted = { ...base, disposition: 'accepted', turn_id: record.turn,
+        ...(record.transcript_record ? { transcript_record: record.transcript_record } : {}) };
+      if (state?.type === 'settled') return { ...accepted, turn_state: 'ended', completion: completion(handle, state) };
+      if (state?.type === 'started') return { ...accepted, turn_state: 'active' };
+    }
+    if (record?.outcome === 'refused') return { ...base, disposition: 'no_effect' };
+    if (Date.now() >= deadline) break;
+    await delay(Math.min(interval, Math.max(0, deadline - Date.now())));
+    interval = Math.min(250, interval * 2);
+  } while (true);
+  return { ...base, disposition: 'pending', reason: 'Waiting for native input evidence' };
+}
+
+async function submit(owners, handle, input, timeout, initial = false) {
+  const { launch } = handle;
+  if (!validId(input?.id) || typeof input.text !== 'string' || !input.text
+      || !['ordinary', 'send_now'].includes(input.intent)) throw refuse(400, 'invalid native input');
+  if (input.account !== handle.account || input.session_instance !== launch.instance
+      || input.pane_generation !== launch.generation) throw refuse(409, 'stale native launch');
+  const follow = input.kind === 'follow_update';
+  const project = owners.service?.sessions?.[launch.name];
+  if (project?.native_initial_pending && !initial) {
+    throw refuse(503, 'native role input unconfirmed');
+  }
+  if (follow && (!project?.project_lead || project.follow_update_protocol !== 2 || input.intent !== 'ordinary'
+      || input.text.split(/\r?\n/, 1)[0] !== '[wc:follow-update ' + input.id + ']'
+      || (input.follow_update_delegated !== undefined && typeof input.follow_update_delegated !== 'boolean'))) {
+    throw refuse(409, 'invalid follow update');
+  }
+  if (!follow && input.follow_update_delegated !== undefined) throw refuse(409, 'invalid follow authority');
+  const steering = input.intent === 'send_now';
+  if (steering && (!validId(input.turn_id) || input.kind !== 'user')) throw refuse(409, 'invalid steering target');
+  try {
+    const initialize = project?.idle_start && input.kind === 'initialize';
+    let text = input.text;
+    if (initialize) {
+      const adapter = require('../../../connectors').machine(project.cli);
+      const prompt = require('node:path').join(owners.service.stateDir, 'prompts', launch.name + '.md');
+      const role = await require('node:fs/promises').readFile(prompt, 'utf8');
+      if (digest(role) !== handle.roleDigest) throw refuse(409, 'native role changed');
+      const initial = { role: project.role, brief: text };
+      text = adapter.native.roleInput ? adapter.native.roleInput(initial, launch.name, role)
+        : adapter.firstMessage(initial, prompt, launch.name);
+      if (handle.coordinatorShell) text += shellInstructions;
+    }
+    await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text, initialize,
+      ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
+      ...(input.kind === 'consultation' ? { deadline: input.deadline } : {}),
+      context: !steering && (input.kind === 'initialize' || input.restart_context === true && input.kind !== 'user'),
+      ...(steering ? { turn: input.turn_id } : {}) });
+  } catch (error) {
+    if (['manual control', 'stale turn', 'turn unavailable', 'session busy', 'input pending'].includes(error.message)) {
+      return { ...scope(handle), id: input.id, disposition: 'no_effect', reason: error.message,
+        ...(follow ? { follow_update: { state: 'no_effect', turn_ended: false } } : {}) };
+    }
+    if (error.message === 'conflicting submit ID') throw refuse(409, error.message);
+    throw error;
+  }
+  // ACP confirms a prompt with the first model activity. Keep observing the
+  // original request below the hub's 10s deadline instead of waiting for a queue sweep.
+  const wait = input.kind === 'user' && require('../../../connectors').manifest(handle.cli)?.nativeAcp ? 8000 : undefined;
+  return receipt(owners, handle, input.id, true, timeout ?? wait);
+}
+
+async function consultation(owners, handle, input) {
+  const session = owners.service.sessions[handle.launch.name];
+  if (!session?.project_lead || !session.project_lead_consultation || session.status !== 'ready'
+      || !validId(input?.request_id) || !Number.isFinite(input.deadline) || Date.now() >= input.deadline
+      || input.mid_turn || session.follow_update_recovery_stop) throw refuse(409, 'consultation unavailable');
+  const result = await submit(owners, handle, {
+    id: 'consult-' + digest(input.request_id), account: input.account, pane_generation: input.pane_generation,
+    session_instance: input.session_instance, text: input.text, intent: 'ordinary', kind: 'consultation', deadline: input.deadline,
+  });
+  if (result.disposition !== 'accepted') throw refuse(409, 'consultation unconfirmed');
+  return { ok: true, request_id: input.request_id };
+}
+
+// A detached runner can outlive this upgrade. Its adapter already bound
+// the one-time permission to a scoped tool, call ID and exact active turn.
+// Match only the adapter's complete canonical tool label, never shell text.
+async function resolveRoutineReview(service, handle) {
+  const owners = service.nativeOwners;
+  const session = service.sessions[handle.launch.name];
+  if (!handle.reviewPending || handle.stopped || !owners.matches(handle, session)
+      || session.status !== 'ready' || !require('../../../connectors').manifest(handle.cli)?.nativeAcp) return;
+  const state = await owners.command(handle.launch, { op: 'review' });
+  const request = state.review;
+  if (state.work !== 'blocked' || request?.kind !== 'tool' || typeof request.command !== 'string') return;
+  const name = /^Wheelchair tool (wheelchair_[a-z_]+)\(\)$/.exec(request.command)?.[1];
+  if (!require('./tools').automaticTool(name, session.permission_mode) || service.sessions[handle.launch.name] !== session
+      || session.status !== 'ready' || handle.stopped) return;
+  await answer(owners, handle, { ...scope(handle), permission: request.permission, turn: state.turn, decision: 'allow' });
+}
+
+async function pump(service, handle) {
+  const owners = service.nativeOwners;
+  if (handle.buildBinding) {
+    const name = handle.launch.name;
+    if (service.startingNames.has(name)) return;
+    const session = service.sessions[name];
+    if (session?.status === 'stopping' && session.comparison_launch === 'starting') {
+      if ((await service.stop(name))?.pending) throw Error('native build cancellation pending');
+    }
+  }
+  // An early completion must not pass the cursor while the start response
+  // is unresolved. Check even when no new events arrived after a restart.
+  const current = service.sessions[handle.launch.name];
+  if (current?.native_initial_pending && current.status === 'ready'
+      && !await require('./build').recoverRole(service, current)) return;
+  let spooled = false;
+  await owners.relay(handle.launch, async event => {
+    // Persist admission before advancing the event cursor. A crash between
+    // provider acceptance and the start response must never resend the role.
+    if (handle.buildBinding && ['receipt', 'started', 'settled'].includes(event.type)) {
+      const session = service.sessions[handle.launch.name];
+      if (session?.comparison_launch === 'starting') await require('./build').recoverRole(service, session);
+    }
+    if (event.type !== 'settled') return;
+    await service.spool('events', { ...completion(handle, event), prepared: true }, { durable: true });
+    spooled = true;
+  });
+  if (spooled) await service.drainSpool('events');
+  const cursor = handle.confirmedCursor;
+  if (handle.reviewPending && (cursor === undefined || cursor !== handle.reviewedCursor)) {
+    await resolveRoutineReview(service, handle);
+    handle.reviewedCursor = cursor;
+  }
+}
+
+async function answer(owners, handle, input) {
+  if (!validId(input?.permission) || !validId(input.turn) || !['allow', 'deny'].includes(input.decision)
+      || input.account !== handle.account || input.session_instance !== handle.launch.instance
+      || input.pane_generation !== handle.launch.generation) throw refuse(409, 'stale native decision');
+  const id = 'approval-' + digest([handle.launch, input.permission]);
+  try {
+    const row = await owners.command(handle.launch, { op: 'answer', id, turn: input.turn,
+      permission: input.permission, decision: input.decision });
+    return { outcome: row.outcome };
+  } catch (error) {
+    if (['conflicting submit ID', 'stale permission', 'stale turn'].includes(error.message)) throw refuse(409, 'request no longer available');
+    throw error;
+  }
+}
+
+async function interrupt(owners, handle, input) {
+  if (!validId(input?.id) || !validId(input.turn) || input.account !== handle.account
+      || input.session_instance !== handle.launch.instance || input.pane_generation !== handle.launch.generation) {
+    throw refuse(409, 'stale interruption request');
+  }
+  const row = await owners.command(handle.launch, { op: 'interrupt', id: input.id, turn: input.turn });
+  return { id: row.submit, outcome: row.outcome };
+}
+
+// The pilot is enabled only in local machine configuration for enrolled
+// projects. HTTP clients never select the transport, executable or environment.
+async function start(service, session, input, adapter, promptPath, rolePrompt, agentTools) {
+  const { name, thread_id: thread, cli, model, effort, account, worktree } = session;
+  if (!input.assistant) session.native_project = input.project_dir;
+  const policy = require('./selection').required(service, input) ? { required: true } : {};
+  const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'XDG_RUNTIME_DIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
+  const tmp = service.tmpCleanup.ensureSessionDir(name);
+  Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
+  const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
+  const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
+    planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
+    restartProject: agentTools === 'lead' ? input.project_dir : undefined,
+    restartWorkspace: agentTools === 'lead' && session.multi_repo ? require('./selection').workspace(session) : undefined,
+    roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
+    permissionMode: session.permission_mode, idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
+    sandbox: ['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only',
+    reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'), agentTools,
+    instance: session.session_instance, generation: session.pane_generation, version: 1 };
+  if (agentTools === 'lead' && service.options.nativePilotChildren === true
+      && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';
+  if (!adapter.native.pilotLead) {
+    config.roleFile = promptPath;
+    if (agentTools.endsWith('-reader')) {
+      const parent = service.sessions[session.started_by];
+      config.sourceSnapshot = await require('./snapshot').pin(session, session.native_project);
+      if (service.sessions[session.started_by] !== parent || parent.session_instance !== session.started_by_instance
+          || parent.worktree !== session.worktree || parent.branch !== session.branch) throw refuse(409, 'reader parent changed');
+    }
+    if (config.planningAttempt) {
+      config.agentTools = 'planning-reader';
+      config.planningRevision = session.input_commit;
+      if (session.multi_repo) config.planningMembers = session.input_members;
+    }
+    if (input.assistant) config.specialRole = 'assistant';
+    else if (input.project_lead && !input.project_lead_helper) config.specialRole = 'project-lead';
+    config.executable = adapter.resolveCli?.() || cli;
+  }
+  let first = adapter.native.roleInput
+    ? adapter.native.roleInput(input, name, rolePrompt)
+    : adapter.firstMessage(input, promptPath, name) || (config.roleFile && '[wc:role] Read your supplied role instructions and acknowledge readiness.');
+  const documents = service.options.nativePilotDocuments && (adapter.native.pilotLead
+    || service.options.nativePilotProviders?.includes(cli));
+  if (documents && ['mapper', 'designer'].includes(input.role)
+      && (agentTools === input.role || agentTools === input.role + '-docs-reader')
+      && service.sessions[session.started_by]?.role === 'lead'
+      && service.sessions[session.started_by].worktree === session.worktree) {
+    session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
+    if (!config.sourceSnapshot) config.agentTools = input.role + '-docs';
+    first += '\n\nThe CLI is read-only. Use wheelchair_document to commit each document for plan ' + session.native_plan
+      + ' with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
+    if (input.role === 'designer') first += ' Return the ordered screen manifest through wheelchair_mockups. Use wheelchair_result only if blocked.';
+  }
+  if (config.sourceSnapshot) first += '\n\nUse wheelchair_snapshot to inspect committed files at the assigned revision. Start with page 0. Prefix paths with the repository alias in a group. Report unavailable evidence explicitly.'
+    + (session.native_plan ? ' Read sources before committing. After committing, use wheelchair_read_document for updated documents.'
+      + (input.role === 'mapper' ? ' Report through wheelchair_result.' : '') : ' Return your report as your last answer.');
+  if (config.agentTools === 'planning-reader') first += '\n\nRead the saved revision with wheelchair_snapshot. Read paths named in the assignment directly, starting on page 0. In a group, prefix paths with the repository alias.';
+  if (config.planningAttempt) first += '\n\nNative planning delivery uses wheelchair_planning_result for the single required card. Supply outcome, summary and report directly. The tool sets task to planning. The checkout is read-only. Do not invoke card.js or write a JSON file.';
+  if (documents
+      && (['lead', 'planning-lead'].includes(config.agentTools) || (agentTools === 'sub-lead' && session.comparison_launch))) {
+    session.native_plan = await require('./documents').launchPlan(service, session, input.resume_plan);
+    if (agentTools === 'lead') config.agentTools += '-docs';
+    if (session.native_plan === '@thread') first += '\n\nChoose a fresh kebab-case plan slug. Use wheelchair_read_document on docs/plans/<slug>/IDEA.md to get the current base. Commit IDEA.md first with wheelchair_document. That slug stays assigned to this thread. Read each document for its current base before writing.';
+    else first += '\n\nUse wheelchair_document for committed plan documents under docs/plans/' + session.native_plan
+      + '/ with the current full HEAD as base. Use wheelchair_read_document for the base and contents before each write.';
+  }
+  const owners = service.nativeOwners;
+  if (session.comparison_launch) {
+    if (!first || input.idle_start || session.comparison_launch !== 'prepared' || service.sessions[name] || service.cancelledStarts.has(name))
+      throw refuse(409, 'build launch changed');
+    if (['build-worker', 'verifier'].includes(agentTools) && !adapter.native.pilotLead) {
+      config.agentTools = 'sandbox-' + session.role;
+      config.sandbox = 'read-only';
+      config.check = await require('./check').prepare(session, session.native_project,
+        service.options.nativePilotSandbox);
+      if (session.repos) {
+        config.buildRepos = Object.keys(session.repos);
+        first += '\n\nEach checkout is under its repository alias: ' + config.buildRepos.join(', ') + '.';
+      }
+      if (agentTools === 'build-worker') {
+        session.native_edit_base = structuredClone(config.check.revision);
+        session.native_edit_project = session.native_project;
+        first += '\n\nUse wheelchair_edit to commit one text file at a time. Supply the full content and the current base. '
+          + 'Your starting base is ' + JSON.stringify(config.check.revision) + '. Each successful edit returns the new commit. '
+          + 'Only these edits persist. Use the latest commit for your next edit or report.';
+      }
+      first += '\n\nRun checks with wheelchair_check. Each command starts from a fresh isolated copy of the pinned commit. '
+        + 'No network, host files, previous revisions or installed project dependencies are available. State any gaps in your report.';
+    }
+    if (agentTools === 'build-worker' || agentTools === 'verifier') {
+      const parent = service.sessions[session.started_by];
+      if (!parent || parent.session_instance !== session.started_by_instance || !await require('./build').alive(service, parent)
+          || service.cancelledStarts.has(name) || service.archiveFenced(thread) || service.sessions[name])
+        throw refuse(409, 'build starter unavailable');
+      if (agentTools === 'verifier') first += '\n\nReturn the complete verification report as your final answer for this pinned revision. Do not post a card.';
+      else if (session.repos) {
+        config.buildRepos = Object.keys(session.repos);
+        first += '\n\nUse ' + (config.check ? 'wheelchair_edit' : 'wheelchair_git_commit')
+          + ' with a repository alias and paths relative to that checkout. ' +
+          'Submit wheelchair_build_result with every member HEAD in commits and the committed report as alias:path. ' +
+          'Use wheelchair_result only if blocked.';
+      } else first += '\n\nSubmit the committed report through wheelchair_build_result with your assigned task, summary, Git commit and report path. Use wheelchair_result only if blocked.';
+    }
+    if (agentTools === 'sub-lead') {
+      config.agentTools = 'build-lead';
+      if (service.options.nativePilotBuildMerges === true && session.comparison_build.mode === 'comparison') {
+        config.agentTools = 'build-integrator';
+        if (session.repos) config.buildRepos = Object.keys(session.repos);
+        first += '\n\nRead the accepted report with wheelchair_worker_report starting at page 0. Review all pages before merging. Use wheelchair_worker_merge with its exact commit for each repository. After stopping the worker use wheelchair_worker_cleanup.';
+      }
+      if (session.native_plan) config.agentTools += '-docs';
+      first += '\n\nUse wheelchair_build_progress to publish the complete task list before starting workers with wheelchair_worker_start. Use wheelchair_verification_open to pin the revision, then wheelchair_verifier_start for each selected slot.';
+    }
+    if (service.options.nativePilotBuildMerges === true && ['worker', 'sub-lead'].includes(session.role))
+      session.native_merge_branch = session.branch;
+    config.buildBinding = require('./build').binding(session);
+    if (!config.buildBinding) throw refuse(409, 'missing build binding');
+    if (session.recovery_replaces) {
+      config.verifierGate = require('../verifier-launch-gate').gatePath(service.stateDir, session);
+      session.verifier_replacement = { launch: 'prepared', stop: null };
+    }
+  }
+  if (session.native_plan) {
+    config.documentPlan = session.native_plan;
+    config.documentBinding = require('./documents').binding(session);
+    if (session.multi_repo) first += '\nUse the HEAD and relative document paths of the primary repository ' + session.multi_repo.primary + '.';
+  }
+  if (require('./shell').eligible(service.options, session)
+      && (agentTools === 'lead' || (agentTools === 'sub-lead' && config.buildBinding))) {
+    config.coordinatorShell = true;
+    config.reviewCommands = false;
+    if (first) first += shellInstructions;
+  }
+  // Reject incompatible CLI configurations before a durable launch reservation.
+  // Once published, a missing runner cannot prove the command never ran.
+  try { adapter.native(config); }
+  catch { throw refuse(422, `Unsupported native configuration for ${cli} ${versionString || '(unknown version)'}`); }
+  if (config.buildBinding) {
+    Object.assign(session, { transport: 'native', native_runtime: { version: 1, ...policy }, comparison_launch: 'starting' });
+    service.sessions[name] = session;
+    await service.persistSessions();
+    if (config.verifierGate) await service.verifierReplacement().enter(service.verifierLaunchIdentity(session));
+  }
+  const state = await owners.start(config, session);
+  const handle = owners.owner(config);
+  if (service.cancelledStarts.has(name) || service.archiveFenced(thread)
+      || (config.buildBinding && (state.buildBinding !== config.buildBinding || service.sessions[name] !== session
+        || service.closingThreads?.has(thread) || service.archivingThreads?.has(thread) || service.archivedThreads?.has(thread)))
+      || service.isRetiredStart(name, thread, session.restart_attempt || input.dispatch_attempt_id || input.attempt_id)) {
+    await owners.stop(handle.launch);
+    throw refuse(409, 'launch cancelled');
+  }
+  Object.assign(session, { status: 'ready', transport: 'native', native_runtime: {
+    version: state.version, capabilities: state.capabilities, versionString, ...policy,
+  }, ...adapter.nativeIdentity(state.conversation) });
+  if (input.project_lead && config.agentTools === 'project-lead') {
+    session.project_lead_consultation = true;
+    if (input.prompt_role === 'project-lead') session.follow_update_protocol = 2;
+  }
+  if (first && !input.idle_start && !config.buildBinding) session.native_initial_pending = true;
+  service.sessions[name] = session;
+  await service.persistSessions();
+  if (first && !input.idle_start) {
+    const result = await submit(owners, handle, { ...scope(handle), id: 'role-' + session.session_instance,
+      text: first, intent: 'ordinary', kind: 'initialize' }, 20000, true);
+    if (result.disposition !== 'accepted') throw refuse(503, 'native role input unconfirmed');
+    if (config.planningAttempt && service.isRetiredStart(name, thread, config.planningAttempt)) {
+      await owners.stop(handle.launch);
+      throw refuse(409, 'planning start retired');
+    }
+    if (service.sessions[name] !== session || session.status !== 'ready' || service.cancelledStarts.has(name)
+        || !owners.matches(handle, session) || service.archiveFenced(thread)) throw refuse(409, 'native launch changed');
+    if (config.buildBinding) service.confirmComparisonLaunch(session);
+    delete session.native_initial_pending;
+    session.native_initial = { submit_id: result.id, turn_id: result.turn_id };
+    await service.persistSessions();
+  }
+  return session;
+}
+
+module.exports = { deliveryId, start, status, receipt, submit, consultation, pump, interrupt, answer };

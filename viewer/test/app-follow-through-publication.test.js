@@ -641,6 +641,60 @@ test('durable sent projections strip trusted trailers and receipt metadata but p
   assert.match(serialized, /Original words/);
 });
 
+test('a middle-clipped request keeps its registered receipt and displays the durable input once', async () => {
+  const { mergeDurableSentItems } = require('../app/chat-sent.js');
+  for (const text of ['Save this idea', 'Long idea '.repeat(600).trim()]) {
+    for (const show of ['chat', 'private', 'replies', 'input']) {
+      const thread = {};
+      const prompt = pub.appendTrailer(thread, text, {
+        show, ref: 'request-1', compact: true, body: `id: ${record}\nproof: ${proof}\n${'private instructions '.repeat(240)}`,
+      });
+      const envelope = Buffer.from(`<USER_REQUEST>\n${prompt}\n</USER_REQUEST>`);
+      const clipped = envelope.subarray(0, 2048) + `\n<truncated ${envelope.length - 4096} bytes>\n` + envelope.subarray(-2048);
+      const raw = lines([{ type: 'USER_INPUT', content: clipped }, { type: 'PLANNER_RESPONSE', content: 'Saved.' }]);
+      const evidence = pub.transcriptEvidence('agy', raw, { thread, ref: proof });
+      assert.equal(evidence.seen, true);
+      assert.equal(evidence.public, ['chat', 'replies'].includes(show));
+      assert.equal(pub.transcriptEvidence('agy', raw.replace(proof, pub.newToken()), { thread, ref: record }).seen, false);
+      assert.equal(pub.transcriptEvidence('agy', write('agy', [[prompt.replace('private instructions', 'edited'), []]]), { thread, ref: proof }).seen, false);
+      const rows = await mergeDurableSentItems({}, thread, transcriptItems('agy', raw, thread, 'lead'), {}, [
+        { submit_id: 'request-1', to: 'lead', source: 'user', text: prompt, at: new Date(0).toISOString() },
+      ]);
+      assert.deepEqual(rows.map(row => row.text).sort(), [
+        ...(['chat', 'input'].includes(show) ? [text] : []), ...(evidence.public ? ['Saved.'] : []),
+      ].sort());
+    }
+  }
+});
+
+test('an old clipped receipt can be redacted from its registered original but cannot confirm delivery', () => {
+  const thread = {};
+  const prompt = pub.appendTrailer(thread, 'Old input', { show: 'chat', ref: 'old', body: `id: ${record}\nproof: ${proof}\npolicy abcdef last` });
+  const turns = [[prompt.replace('abcdef', '\n<truncated 6 bytes>\n'), ['Saved.']]];
+  thread.sent = [{ submit_id: 'old', text: prompt }];
+  assert.deepEqual(shown('agy', turns, thread), ['human:Old input', 'assistant:Saved.']);
+  assert.equal(pub.transcriptEvidence('agy', write('agy', turns), { thread, ref: proof }).seen, false);
+  assert.match(shown('agy', turns, { ...thread, follow_publication: {} })[0], /truncated/);
+});
+
+test('a native Claude answer needs the right session and published receipt for follow-through', () => {
+  const ref = pub.newToken();
+  const prompt = 'Status?\n\n[wc:follow-through]\nid: 1b4e28ba-2fa1-11d2-883f-0016d3cca427\nproof: ' + ref + '\nThis block is from the app.';
+  const thread = { sessions: [{ name: 'lead', cli: 'claude', transport: 'native', cli_session_id: 'c' }] };
+  const rows = WRITERS.claude([[prompt, [{ tool: 'mcp__wheelchair__wheelchair_disposition', input: { proof: ref } }, 'Ready']]]);
+  delete rows[0].origin;
+  Object.assign(rows[0], { entrypoint: 'sdk-cli', turnOrigin: 'sdk', rowSource: 'local',
+    promptSource: 'sdk', uuid: 'input', sessionId: 'c' });
+  const raw = lines(rows);
+  const evidence = sessionName => pub.transcriptEvidence('claude', raw, { ref, thread, sessionName });
+  assert.equal(evidence('lead').seen, false);
+  pub.recordTrailer(thread, prompt, 'chat');
+  assert.equal(evidence('other').seen, false);
+  assert.equal(evidence('lead').public, true);
+  assert.deepEqual(evidence('lead').replies.map(r => r.text), ['Ready']);
+  assert.deepEqual(transcriptItems('claude', raw, thread, 'lead').map(i => i.text), ['Status?', 'Ready']);
+});
+
 function scheduledFixture(id = 'run-one') {
   const run = { run_id: id, schedule_id: 'schedule-one', submit_id: 'submit-one', title: 'Check', instruction: 'Check progress', threads: [], state: 'running', due_at: '2026-12-15T17:00:00.000Z', sent_at: '2026-12-15T18:32:00.000Z', late: true, missed: 0, quiet: false };
   const thread = { _project_schedule_runs: { [id]: run }, _project_schedules: { 'schedule-one': { zone: 'America/Los_Angeles', status: 'active', next_at: null } } };

@@ -158,7 +158,6 @@ async function engineFixture(t, { provider = 'claude', capability = 1, alternate
         if (action === 'submit') {
           if (body.id === f.unreachableSubmitId) throw new Error('submit acknowledgement unavailable');
           f.inputs.push({ name, ...structuredClone(body) });
-          if (!info.receipts.has(body.id)) info.status.turn_id = `turn-${body.id}`;
           const result = await call(host, route, method, body, timeout);
           if (body.kind === 'initialize' && f.loseInitReply) {
             f.loseInitReply = false;
@@ -212,8 +211,9 @@ async function engineFixture(t, { provider = 'claude', capability = 1, alternate
   f.complete = async (name, changes = {}) => {
     const { status, receipts } = machine.leadInputs.get(name);
     const turnId = status.turn_id;
+    // Only the fake machine publishes the active turn and its receipt.
     const receipt = [...receipts.values()].find(item => item.turn_id === turnId);
-    assert.ok(receipt && turnId, `no active receipt for ${name}`);
+    assert.ok(turnId && receipt, `no active receipt for ${name}`);
     const event = { type: 'turn-ended', thread_id: 't1', session: name, pane_generation: 1,
       delivery_id: `completed-${turnId}`, receipt_turn_id: turnId, ...changes };
     Object.assign(receipt, { turn_state: 'ended', completion: event });

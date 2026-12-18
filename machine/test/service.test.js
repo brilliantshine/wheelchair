@@ -1742,6 +1742,10 @@ for (const source of ['raw spool', 'live hook']) {
       const line = (used, reset) => JSON.stringify({ timestamp: '2026-01-01T00:00:00Z', payload: { rate_limits: { primary: { used_percent: used, window_minutes: 300, resets_at: reset }, rate_limit_reached_type: 'primary' } } }) + '\n';
       await write(rollout, line(100, 2100000000));
       const event = { type: 'turn-ended', 'thread-id': 'abc', 'input-messages': ['[wc:role] hi'] };
+      // The outage is for Stop delivery. Initial readiness now drains after
+      // POST /sessions returns, so establish its delivery before the outage.
+      assert.ok(await waitFor(() => hub.calls.some(call => call.status === 200
+        && call.path.endsWith('/events') && JSON.parse(call.body).type === 'ready')));
       hub.setStatus(503);
       const dir = path.join(env.state, 'spool', 'events');
       if (source === 'raw spool') {
@@ -5110,7 +5114,9 @@ test('succession fence and terminal abort survive repeated requests', async () =
     const submit = { id: 'after-fence', text: 'hello', kind: 'user', intent: 'ordinary', account: session.account, pane_generation: 1, session_instance: session.session_instance };
     assert.equal((await api(env, 'POST', `/v1/lead-input/${started.name}/submit`, submit, hubHeader)).body.error, 'succession fence');
     assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/switch`, {}, hubHeader)).body.error, 'succession fence');
+    session.status = 'starting';
     assert.equal((await api(env, 'POST', `/v1/managed-turns/${started.name}/submit`, { text: 'hello', submit_id: 'managed' }, hubHeader)).body.error, 'succession fence');
+    session.status = 'ready';
     assert.equal((await api(env, 'POST', `/v1/sessions/${started.name}/compact`, {}, hubHeader)).body.error, 'succession fence');
     assert.equal((await api(env, 'POST', `/v1/lead-input/${started.name}/consultation`, { request_id: 'consult', text: 'hello', deadline: Date.now() + 5000, pane_generation: 1, session_instance: session.session_instance }, hubHeader)).body.error, 'succession fence');
     assert.equal(fenced.body.cards_pending, 0);
@@ -6860,4 +6866,77 @@ test('legacy verifier Stop exhaustion after a verifier stops relays one observat
     assert.equal(expired.phase, 'expired');
     assert.equal(expired.source, undefined);
   } finally { await env.close(); await hub.close(); }
+});
+
+test('launch replies before a same-thread ready callback can acquire the hub lock', { timeout: 15000 }, async () => {
+  const env = await service(await temp());
+  let release, started;
+  const pending = new Promise(resolve => { release = resolve; });
+  const attempted = new Promise(resolve => { started = resolve; });
+  const original = env.instance.drainSpool.bind(env.instance);
+  env.instance.drainSpool = async kind => {
+    if (kind !== 'events') return original(kind);
+    started();
+    await pending;
+  };
+  // Simulate the hub holding the thread lock until POST /sessions answers.
+  // The timer only bounds a regression that would otherwise deadlock teardown.
+  const fallback = setTimeout(release, 8000);
+  let released = false;
+  pending.then(() => { released = true; });
+  try {
+    const lead = await start(env);
+    assert.equal(lead.status, 'ready');
+    await attempted;
+    assert.equal(released, false, 'launch waited for its own event');
+    const dir = path.join(env.state, 'spool', 'events');
+    const files = (await fs.readdir(dir)).filter(file => file.endsWith('.json'));
+    const saved = await Promise.all(files.map(async file => JSON.parse(await fs.readFile(path.join(dir, file), 'utf8'))));
+    assert.equal(saved.filter(event => event.type === 'ready' && event.session === lead.name).length, 1);
+  } finally {
+    clearTimeout(fallback);
+    release();
+    await env.close();
+  }
+});
+
+test('one event spool pass reads each large payload once for scheduling and once for dispatch', async t => {
+  const stateDir = await temp();
+  const machine = new MachineService({ stateDir, win: noWsl });
+  machine.config = { hub_url: 'http://unused.invalid' };
+  machine.startingUp = false;
+  const dir = path.join(stateDir, 'spool', 'events');
+  await fs.mkdir(dir, { recursive: true });
+  const count = 27;
+  for (let i = 0; i < count; i++) await machine.spool('events',
+    { prepared: true, thread_id: 'test', order: i, text: 'x'.repeat(256 * 1024) });
+  const read = fs.readFile;
+  let reads = 0;
+  t.mock.method(fs, 'readFile', async (file, ...args) => {
+    if (typeof file === 'string' && path.dirname(file) === dir) reads++;
+    return read(file, ...args);
+  });
+  const sent = [];
+  machine.drainSpoolNow = async (kind, file) => {
+    const target = path.join(dir, file);
+    sent.push(JSON.parse(await fs.readFile(target, 'utf8')).order);
+    await fs.unlink(target);
+    if (sent.length === 2) await machine.spool(kind, { prepared: true, thread_id: 'test', order: count });
+  };
+  const start = performance.now();
+  await machine.drainSpool('events');
+  t.diagnostic(JSON.stringify({ files: sent.length, reads, elapsedMs: Math.round(performance.now() - start) }));
+  assert.deepEqual(sent, Array.from({ length: count + 1 }, (_, i) => i));
+  assert.equal(reads, 2 * sent.length);
+});
+
+test('an event with changed ownership cannot use the earlier thread reservation', async () => {
+  const stateDir = await temp();
+  const machine = new MachineService({ stateDir, win: noWsl });
+  machine.config = { hub_url: 'http://unused.invalid' };
+  const queued = await machine.spool('events', { prepared: true, thread_id: 'new' });
+  for (const old of [null, 'prior']) {
+    assert.equal(await machine.drainSpoolNow('events', path.basename(queued.file), old), 'reroute');
+    assert.deepEqual(JSON.parse(await fs.readFile(queued.file, 'utf8')), queued.payload);
+  }
 });

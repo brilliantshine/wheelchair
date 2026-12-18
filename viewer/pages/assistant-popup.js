@@ -793,8 +793,8 @@
     poll();
   }
 
-  async function post(path, body) {
-    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  async function post(path, body, headers = {}) {
+    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body || {}) });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) { const err = new Error(out.detail || out.error || 'http ' + res.status); err.status = res.status; throw err; }
     return out;
@@ -917,8 +917,8 @@
       const bubble = el('div', 'wc-asst-human wc-asst-pending', fromProjectLead && !structured ? String(rawWaiting).replace(/^\[wc:project-lead\]\s*/, '') : rawWaiting);
       if (fromProjectLead) bubble.prepend(el('span', 'wc-asst-tag', 'From your project lead'));
       if (q.terminal_transferred) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
-      else bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
-      if (!q.terminal_transferred && !d.thread.archived && q.source === 'user' && !q.by && (structured || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || '')))) {
+      else bubble.append(el('span', 'wc-asst-queued-tag', q.native_sending ? 'sending' : 'queued'));
+      if (!q.terminal_transferred && !q.native_sending && !d.thread.archived && q.source === 'user' && !q.by && (structured || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || '')))) {
         if (q.submit_id) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
         else {
           const key = q.id || q.at;
@@ -1064,7 +1064,7 @@
       if ((card.items || []).length) { const list = el('ul'); for (const item of card.items) list.append(el('li', '', item)); box.append(list); }
       if (card.resolved_by) box.append(el('p', '', card.resolved_note || (card.resolved_by === 'user' ? 'Dismissed' : 'Resolved')));
       if (card.system && !card.answered) {
-        if (card.session) { const a = el('a', '', 'Open terminal'); a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session); box.append(a); }
+        if (card.session && data.thread.sessions?.some(s => s.name === card.session && s.transport !== 'native')) { const a = el('a', '', 'Open terminal'); a.href = '/wheelchair/app/terminal?name=' + encodeURIComponent(card.session); box.append(a); }
         if (!card.blocking || card.auto_merge) { const dismiss = el('button', '', 'Dismiss'); dismiss.type = 'button'; dismiss.addEventListener('click', async () => {
           const targetThread = c.thread;
           dismiss.disabled = true; try { await post(T + '/cards/' + encodeURIComponent(card.id) + '/dismiss', {}); delete cardErrors[card.id]; }
@@ -1658,7 +1658,7 @@
           ? { text: capture.text, attachment_refs: attachmentRefs }
           : { text: capture.text };
         const seen = ((c.data && c.data.items) || []).filter((i) => humanMatchesText(i, capture.text, true)).length;
-        const out = await post(threadApi(c) + '/messages', payload);
+        const out = await window.wcSendMessage(post, threadApi(c) + '/messages', payload, 'popup');
         const receiptText = out && typeof out.original_text === 'string'
           ? out.original_text
           : (out && typeof out.text === 'string' ? out.text : null);
@@ -1677,7 +1677,7 @@
         c.startError = out.start_error || '';
         if (c === cur) sig = '';
         showError(c, '');
-        await poll(c);
+        void poll(c);
       } catch (e) {
         if (!gone && conversations[c.kind] === c && c.thread === targetThread) {
           showError(c, e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message);
@@ -1696,7 +1696,7 @@
     c.sending = true; send.disabled = true;
     try {
       const seen = (c.data.items || []).filter((i) => i.type === 'human' && i.text === text).length;
-      const out = await post(threadApi(c) + '/messages', { text });
+      const out = await window.wcSendMessage(post, threadApi(c) + '/messages', { text }, 'popup');
       // Queued even when the lead failed to start, so the draft goes either way.
       if (c !== cur) {
         if (c.draft === draft) { c.draft = ''; if (getDraft(c) === draft) setDraft(c, ''); }
@@ -1705,7 +1705,7 @@
       }
       if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
       c.pending.push({ text, seen, id: out && out.id || null, at: out && out.at || null }); c.startError = out.start_error || ''; if (c === cur) sig = ''; showError(c, '');
-      await poll(c);
+      void poll(c);
     } catch (e) {
       if (!gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Message not sent: ' + e.message);
     }

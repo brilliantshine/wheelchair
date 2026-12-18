@@ -86,4 +86,4 @@ function parseKimi(raw, thread, sessionName) { return appendChat(createChatState
 
 
 function readReport(raw, payload = {}) { return { text: kimiReport(raw, payload.turn_id), settled: true }; }
-module.exports = { parseChat: parseKimi, createChatState, appendChat, readReport };
+module.exports = { nativeEcho: 'stream', parseChat: parseKimi, createChatState, appendChat, readReport };

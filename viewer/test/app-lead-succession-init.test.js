@@ -123,8 +123,7 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
       }
       if (route.startsWith('/v1/lead-input/') && route.endsWith('/submit')) {
         f.submits.push({ name, ...structuredClone(body) });
-        const info = machine.leadInputs.get(name);
-        info.status.turn_id = `turn-${body.id}`;
+        // The machine publishes its turn and receipt in the same handler.
       }
       if (route.endsWith('/switch')) f.switches++;
       if (route === '/v1/archive') {
@@ -158,7 +157,8 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false, initia
       restart_attempt: op.launch_id, pane_generation: 1, session_instance: op.name });
     await until(async () => {
       await f.tick();
-      return f.submits.find(input => input.name === op.name && input.kind === 'initialize');
+      return f.submits.find(input => input.name === op.name && input.kind === 'initialize'
+        && machine.leadInputs.get(op.name)?.receipts.has(input.id));
     });
   };
   f.complete = async (name, extra = {}, { deliver = true } = {}) => {
@@ -389,7 +389,11 @@ for (const method of ['live', 'stopped']) {
     } else await f.hub.restartLead(threadId);
     const op = await f.waitLaunch();
     await f.ready(op);
-    const before = await f.saved();
+    // The fake machine observes dispatch before the hub saves acceptance.
+    const before = await until(async () => {
+      const saved = await f.saved();
+      return active(saved).init_gate.turn_id && saved;
+    });
     assert.equal(f.submits.length, 1);
     const workingId = active(before).init_gate.restart_entry.id;
     assert.deepEqual(active(before).queue, []);
@@ -649,4 +653,65 @@ test('project removal fences initialization after preparation and before submiss
   assert.equal(prepared, 1);
   assert.equal(f.submits.length, 0);
   assert.equal(active(await f.saved()).queue.some(entry => entry.source === 'initialize'), true);
+});
+
+test('native startup permits only handoff review for its exact turn while follow-ups stay held', async () => {
+  const control = require('../app/native-control');
+  const gate = { state: 'pending', activated_at: past, dispatched_at: past, turn_id: 't', submit_id: 's',
+    deadline_at: new Date(Date.now() + 120000).toISOString() };
+  const lead = { name: successor, role: 'lead', live: true, transport: 'native', turn_ended: false,
+    native_runtime: { version: 1, capabilities: ['answer'] }, account: 'a', session_instance: 'i', pane_generation: 1,
+    init_gate: gate, active_completion_hold: { session_instance: 'i', pane_generation: 1, turn_id: 't', submit_id: 's' } };
+  const thread = { id: threadId, active_lead: successor, sessions: [lead],
+    _gated_restart: { name: successor, phase: 'initializing' } };
+  const request = { kind: 'tool', command: 'Wheelchair tool wheelchair_read_context()', permission: 'p' };
+  const answers = [];
+  const hub = { thread: async () => thread, withThread: async (_, run) => run(),
+    call: async (_, route, method, body) => {
+      if (route.endsWith('/review')) return { turn: 't', session_instance: 'i', pane_generation: 1, account: 'a', review: request };
+      assert.ok(route.endsWith('/answer'));
+      answers.push(body);
+      return { outcome: 'accepted' };
+    } };
+  const review = input => control.review(hub, threadId, input);
+  const { key } = (await review()).review;
+  const allow = { key, decision: 'allow' };
+  for (const fields of [{ state: 'recovering' }, { stop_decision: true }, { turn_id: 'stale' },
+    { submit_id: 'other' }, { deadline_at: past }]) {
+    const before = { ...gate };
+    Object.assign(gate, fields);
+    await assert.rejects(review(allow), { status: 409 });
+    delete gate.stop_decision;
+    Object.assign(gate, before);
+  }
+  request.kind = 'command';
+  await assert.rejects(review(), { status: 409 });
+  request.kind = 'tool';
+  request.command = 'Wheelchair tool wheelchair_message()';
+  await assert.rejects(review(), { status: 409 });
+  request.command = 'Wheelchair tool wheelchair_ack_context()';
+  await assert.rejects(review(allow), { status: 409 });
+  await review({ key: (await review()).review.key, decision: 'allow' });
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0].turn, 't');
+  assert.equal(gate.state, 'pending');
+  assert.equal(require('../app/live-restart').isSendNowBlocked(thread, lead), true);
+
+  delete thread._gated_restart;
+  delete lead.init_gate;
+  lead.queue = [{ restart_context: true }];
+  const hold = lead.active_completion_hold;
+  hold.initial_role = true;
+  await assert.rejects(review(), { status: 409 });
+  hold.submit_id = 'role-i';
+  const first = await review();
+  assert.ok(first.review.key);
+  delete hold.initial_role;
+  hold.submit_id = 'context';
+  hold.is_restart_context = true;
+  lead.queue = [];
+  await assert.rejects(review({ ...allow, key: first.review.key }), { status: 409 });
+  assert.ok((await review()).review.key);
+  thread._live_restart = { state: 'pending' };
+  await assert.rejects(review(), { status: 409 });
 });

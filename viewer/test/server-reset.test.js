@@ -4,14 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const http = require('node:http');
-const { spawn, spawnSync } = require('node:child_process');
-const { makeDir, freePort, startServer } = require('./helpers/server');
-const { trackChild } = require('../../test-support/run-dir');
+const { spawnSync } = require('node:child_process');
+const { makeDir, startServer } = require('./helpers/server');
 
 async function fixture() {
   const root = await makeDir('reset-'), home = path.join(root, 'home'), state = path.join(root, 'state'), cache = path.join(root, 'cache');
   await Promise.all([home, state, cache].map(p => fs.mkdir(p)));
-  const port = await freePort();
   const machine = http.createServer((req, res) => {
     if (req.url.startsWith('/v1/projects?check=')) {
       if (machine.delay) return machine.delay(() => { res.end(JSON.stringify({ checked: { path: '/tmp/project', ok: true } })); });
@@ -20,16 +18,25 @@ async function fixture() {
     res.end('{}');
   });
   await new Promise(resolve => machine.listen(0, '127.0.0.1', resolve));
-  await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.address().port, secret: 'secret' } }));
-  const child = spawn(process.execPath, ['viewer/server.js', '--port', String(port), '--state-dir', state, '--cache-root', cache, '--allow-test-reset'], { env: { ...process.env, HOME: home, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: path.join(root, 'models') }, stdio: ['ignore', 'pipe', 'pipe'] });
-  trackChild(child);
-  await new Promise((resolve, reject) => { let err = ''; child.stderr.on('data', x => { err += x; }); child.stdout.once('data', resolve); child.once('exit', code => reject(new Error(`exit ${code}: ${err}`))); });
-  const token = (await fs.readFile(path.join(cache, '.token'), 'utf8')).trim(), origin = `http://127.0.0.1:${port}`;
+  let server;
+  try {
+    await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.address().port, secret: 'secret' } }));
+    server = await startServer({ stateDir: state, cacheRoot: cache, allowReset: true,
+      env: { HOME: home, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: path.join(root, 'models') } });
+  } catch (error) {
+    machine.close();
+    throw error;
+  }
+  const { child, token } = server;
+  const origin = new URL(server.url).origin;
   async function api(route, { method = 'GET', body, headers = {} } = {}) {
     const response = await fetch(`${origin}/wheelchair/api${route}${method === 'GET' ? `?token=${token}` : ''}`, { method, headers: { 'x-graph-token': token, origin, 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   }
-  async function stop() { if (child.exitCode === null) { const done = new Promise(resolve => child.once('exit', resolve)); child.kill('SIGTERM'); await done; } await new Promise(resolve => machine.close(resolve)); }
+  async function stop() {
+    try { await server.stop(); }
+    finally { await new Promise(resolve => machine.close(resolve)); }
+  }
   return { root, home, state, cache, child, machine, api, origin, token, stop };
 }
 
@@ -48,7 +55,7 @@ test('unsafe fixture roots are refused before creating user storage', async () =
   await fs.symlink(home, path.join(root, 'link'));
   const cases = [ ['--service', '--state-dir', state, '--cache-root', cache], ['--cache-root', cache], ['--state-dir', state], ['--state-dir', path.join(home, '.local/state/wheelchair'), '--cache-root', cache], ['--state-dir', home, '--cache-root', cache], ['--state-dir', path.join(root, 'link', '.local'), '--cache-root', cache], ['--state-dir', state, '--cache-root', path.join(home, '.cache/agent-graphs')], ['--state-dir', state, '--cache-root', path.join(state, 'nested')] ];
   for (const args of cases) {
-    const result = spawnSync(process.execPath, ['viewer/server.js', '--allow-test-reset', ...args], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 5000 });
+    const result = spawnSync(process.execPath, [path.resolve(__dirname, '../server.js'), '--allow-test-reset', ...args], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 5000 });
     assert.notEqual(result.status, 0, args.join(' ')); assert.match(result.stderr, /Refusing test reset/);
   }
   assert.deepEqual(await fs.readdir(home), []);

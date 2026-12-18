@@ -255,6 +255,12 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
 .card-stub { background: var(--panel); }
 
 /* ---- composer ---- */
+#native-status { margin-top: 12px; overflow-wrap: anywhere; }
+#native-review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+#native-review[hidden], #native-status[hidden] { display: none; }
+#native-review details[open] { width: 100%; min-width: 0; }
+#native-command { white-space: pre-wrap; overflow: auto; max-height: 12em; margin: 6px 0; }
+.native-actions { display: flex; gap: 8px; margin-left: auto; }
 #composer { position: sticky; bottom: 0; z-index: 8; padding: 14px 24px 18px; background: var(--bg); border-top: 1px solid var(--line); }
 /* The jumps float just above the composer. */
 .thread-jumps { position: absolute; right: 24px; bottom: calc(100% + 12px); display: flex; gap: 8px; }
@@ -275,7 +281,16 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
   outline: 0; font-size: 14px; min-height: 44px; }
 #composer textarea:focus-visible { outline: 0; }
 #composer .hint { grid-area: hint; font-size: 12px; color: var(--dim); }
-#composer #send { grid-area: btn; width: 36px; height: 36px; min-height: 36px; padding: 0; }
+#composer .send-actions { grid-area: btn; display: flex; align-items: center; gap: 6px; }
+#native-controls:not([hidden]) { display: flex; order: -1; gap: 4px; }
+#native-controls button { height: 36px; min-height: 36px; white-space: nowrap; }
+#native-controls svg { display: none; }
+@media (max-width: 899px) {
+  #native-controls button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+  #native-controls svg { display: block; }
+  #native-controls span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+#composer #send { width: 36px; height: 36px; min-height: 36px; padding: 0; }
 
 /* ---- right column: the files ---- */
 #files h3 { font-size: 13px; font-weight: 600; margin-bottom: 8px; }

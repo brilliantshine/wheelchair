@@ -91,6 +91,7 @@ esac
     const secret = 'integration-secret';
     const secretFile = path.join(root, 'secret');
     await fs.writeFile(secretFile, secret);
+    if (typeof machineConfig === 'function') machineConfig = machineConfig({ project, root });
     await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secretFile, host: '127.0.0.1', port, ...machineConfig }));
     instance = new MachineService({ stateDir: state, host: '127.0.0.1', port, handoffSettleMs: 0, pasteLandTimeoutMs: 500, pasteStableMs: 0, pastePollMs: 10, ...machineOptions });
     await instance.listen();

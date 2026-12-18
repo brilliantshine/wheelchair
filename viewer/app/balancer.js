@@ -269,6 +269,14 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const margin = {};
   const appendRequested = requestedKey && harnessEnabled(settings, requestedKey) && connectors.byProvider(physicalProviderFor(requestedKey))?.placement.appendWhenRequested && !order.includes(requestedKey);
   const candidates = explicitPool ? order.filter((entry) => entry === requestedKey) : (appendRequested ? [...order, requestedKey] : order);
+  // Prefer another eligible account for this build only. A CLI limit with
+  // no reset time must not permanently exclude the user's sole account.
+  const previous = role === 'sub-lead' && !constraints.purpose && !constraints.post_verify && !requestedKey
+    && thread.comparison_build && thread.sessions?.findLast(s => s.role === 'sub-lead' && s.status === 'stopped'
+      && !s.live && s.local_run_id === thread.local_run_id && s.comparison_build?.run_id === thread.comparison_build.run_id
+      && s.comparison_build?.approval_id === thread.comparison_build.approval_id);
+  const limited = previous && previous._native_build_limit === previous.account && previous.account;
+  let fallback;
   const configuredProviders = await configuredForSlot(hub, candidates, slot);
   const configuredCount = configuredProviders.length;
   const agyEntries = configuredProviders.filter(isAntigravityKey);
@@ -309,13 +317,18 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     } else {
       margin[p] = heldBack(settings, reserved, role, p, accounts, readings, now);
       const candidates = accounts.filter((a) => !constraints.excludeAccounts?.includes(a.id));
-      available[p] = usage.rank(candidates, readings, machines, settings, machineName, now, last).find((a) => a.next);
+      const rank = list => usage.rank(list, readings, machines, settings, machineName, now, last).find(a => a.next);
+      available[p] = rank(candidates);
+      if (limited && available[p]?.id === limited) available[p] = rank(candidates.filter(a => a.id !== limited)) || available[p];
+    }
+    if (limited && available[p]?.id === limited && (!isAntigravityKey(p) || poolForKey(p) === previous.quota_pool)) {
+      fallback = p;
     }
   }
   const normal = (exclude) => {
     let list = order.filter((p) => (!exclude || !matchesPhysicalProvider(p, exclude)) && !margin[p]);
     if (settings.save_for_leads && !['lead', 'sub-lead'].includes(role)) list = [...list.filter((p) => p !== reserved), ...list.filter((p) => p === reserved)];
-    return list.find((p) => available[p]);
+    return list.find(p => p !== fallback && available[p]) || list.find(p => available[p]);
   };
   let picked, note;
   if (requestedKey && !margin[requestedKey] && available[requestedKey]) picked = requestedKey;

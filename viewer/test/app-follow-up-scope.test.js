@@ -184,13 +184,27 @@ test('4 a repeat copies the exact fields and identity with its own decision, and
   refused(await f.offer({ option: 'yes', repeat: foreign.body.id }), /earlier question card in this thread/);
   // A pre-upgrade prose offer, a plain question and an addition have no verifiable proposal.
   const prose = await f.offer(open()); ok(prose);
-  await f.edit(s => { delete s.follow_through.find(item => item.offers?.[prose.body.id]).offers[prose.body.id].scope; });
-  refused(await f.offer({ option: 'yes', repeat: prose.body.id }), /verifiable follow-up scope/);
+  // Exercise the same admission function with a real delivered receipt.
+  // Keep simulated legacy damage local so concurrent hub saves cannot erase it.
+  const damagedRepeat = async (source, damage, reason) => {
+    const receipt = await f.record();
+    const snapshot = structuredClone(await f.read());
+    damage(snapshot);
+    const lead = snapshot.sessions.find(item => item.name === f.lead);
+    await assert.rejects(consent.prepareConsentCard(f.hub, snapshot, lead,
+      offerCard(receipt, { option: 'yes', repeat: source })), error => error.status === 422 && reason.test(error.message));
+  };
+  await damagedRepeat(prose.body.id, s => {
+    delete s.follow_through.find(item => item.offers?.[prose.body.id]).offers[prose.body.id].scope;
+  }, /verifiable follow-up scope/);
   const plain = await f.post({ kind: 'question', fits: 'x', question: 'Plain?', options: OPTIONS, leaning: 'yes', why: 'x' }); ok(plain);
   refused(await f.offer({ option: 'yes', repeat: plain.body.id }), /verifiable follow-up scope/);
   // Durable evidence that makes prior creation ambiguous blocks the actionable repeat, with the reason.
-  await f.edit(s => { s.follow_through.find(item => item.offers?.[first.body.id]).workflow = undefined; s.follow_through.push({ id: 'ambiguous', kind: 'card', card_id: first.body.id, state: 'confirmed', lead: f.lead, waits: [], workflow: { action: 'follow-up', start: { cards: 0, prs: [] } } }); });
-  refused(await f.offer({ option: 'yes', repeat: first.body.id }), /repeat blocked: .*without recording its result/);
+  await damagedRepeat(first.body.id, s => {
+    s.follow_through.find(item => item.offers?.[first.body.id]).workflow = undefined;
+    s.follow_through.push({ id: 'ambiguous', kind: 'card', card_id: first.body.id, state: 'confirmed',
+      lead: f.lead, waits: [], workflow: { action: 'follow-up', start: { cards: 0, prs: [] } } });
+  }, /repeat blocked: .*without recording its result/);
   assert.equal((await f.read()).cards.filter(item => item.kind === 'question' && item.follow_up_scope?.reuse).length, 1);
 }));
 
@@ -405,24 +419,28 @@ test('9 a brief quoting the trailer marker reaches the lead exactly while the pu
 
 // 10 ------------------------------------------------------------------------------------------------
 test('10 a scoped classification needs the context and receipt delivered with that answer', () => fixture(async f => {
-  const run = async (damage, label) => {
-    const q = await f.offer(open({ title: label })); ok(q);
-    ok(await f.type(q.body.id, 'Yes'));
-    const r = await f.deliver(`[card ${q.body.id}] answered:`);
-    if (damage) await f.edit(s => damage(follow.find(s, r.id), s.follow_through.find(item => item.offers?.[q.body.id]).offers[q.body.id]));
-    return { r, q };
+  const q = await f.offer(open()); ok(q);
+  ok(await f.type(q.body.id, 'Yes'));
+  const r = await f.deliver(`[card ${q.body.id}] answered:`);
+  // Keep the delivered receipt intact on disk. The server can save a queue
+  // update while a second Hub is trying to persist a damaged copy.
+  const delivered = await f.read();
+  const classify = async (damage, action = 'follow-up') => {
+    const s = structuredClone(delivered);
+    damage(follow.find(s, r.id), s.follow_through.find(item => item.offers?.[q.body.id]).offers[q.body.id]);
+    return consent.applyDisposition(f.hub, s, s.sessions.find(item => item.name === f.lead),
+      { kind: 'disposition', id: r.id, proof: r.proof, outcome: 'working', consent: action });
   };
-  const classify = ({ r }) => f.disposition(r, { outcome: 'working', consent: 'follow-up' });
-  refused(await classify(await run(record => { delete record.scope_context; }, 'missing')), /answer context/);
-  refused(await classify(await run(record => { record.scope_context.proof = 'someone-elses'; }, 'proof')), /answer context/);
-  refused(await classify(await run(record => { record.scope_context.option = 'no'; }, 'option')), /answer context/);
-  refused(await classify(await run(record => { record.scope_context.answer = 'different'; }, 'answer')), /answer context/);
-  refused(await classify(await run(record => { record.scope_context.digest = 'stale'; }, 'digest')), /answer context/);
-  refused(await classify(await run((record, offered) => { offered.scope.stub.title = 'edited'; }, 'scope')), /answer context/);
-  refused(await classify(await run(record => { record.proof = 'rotated-receipt'; }, 'rotated')), /answer context|delivery|proof/);
-  // The same card's other answers do not need a context.
-  const none = await run(record => { delete record.scope_context; }, 'none-ok');
-  ok(await f.disposition(none.r, { outcome: 'working', consent: 'none' }));
+  const reject = (damage, pattern = /answer context/) => assert.rejects(classify(damage),
+    error => [409, 422].includes(error.status) && pattern.test(error.message));
+  await reject(record => { delete record.scope_context; });
+  await reject(record => { record.scope_context.proof = 'someone-elses'; });
+  await reject(record => { record.scope_context.option = 'no'; });
+  await reject(record => { record.scope_context.answer = 'different'; });
+  await reject(record => { record.scope_context.digest = 'stale'; });
+  await reject((record, offered) => { offered.scope.stub.title = 'edited'; });
+  await reject(record => { record.proof = 'rotated-receipt'; }, /answer context|delivery|proof/);
+  await classify(record => { delete record.scope_context; }, 'none');
   assert.equal((await f.children()).length, 0);
 }));
 

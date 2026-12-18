@@ -209,3 +209,32 @@ test('hub repair evidence uses the active primary checkout and committed task ta
     }
   } finally { await new Promise(resolve => service.server.close(resolve)); }
 });
+
+test('native verifier shares only its exact starter’s revision folder', async () => {
+  const root = await makeTemp('comparison-folder-');
+  const revision = 'b'.repeat(40), build = { mode: 'comparison', approval_id: 'approval', run_id: 'run' };
+  const parent = { role: 'sub-lead', name: 'builder', thread_id: 'thread', transport: 'native', session_instance: 'owner', comparison_build: build };
+  const verifier = { role: 'verifier', name: 'verifier', thread_id: 'thread', transport: 'native', session_instance: 'child',
+    started_by: parent.name, started_by_instance: parent.session_instance, attempt_id: 'attempt', comparison_build: build,
+    comparison_report: { round_id: 'round', revision, slot: 1, slot_count: 1, pass: 1 } };
+  const sessionDir = name => path.join(root, 'tmp', name);
+  const service = { stateDir: root, sessions: { builder: parent, verifier }, tmpCleanup: { sessionDir },
+    config: {}, uploadCredentialPaths: () => [], closingThreads: new Set(), archivingThreads: new Set(), archivedThreads: new Set(),
+    withThreadLock: (_, fn) => fn() };
+  const { journal } = require('../lib/comparison-runtime').createComparisonRuntime(service, {});
+  const folder = path.join(sessionDir('builder'), 'wheelchair-comparisons');
+  const files = [path.join(folder, revision, 'good.png'), path.join(folder, 'a'.repeat(40), 'other.png'), path.join(sessionDir('builder'), 'private.png')];
+  for (const file of files) {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, png);
+  }
+  const link = path.join(folder, revision, 'link.png');
+  await fs.symlink(files[2], link);
+  files.push(link);
+  const scope = { thread_id: 'thread', local_run_id: 'run', reporter: verifier.name, started_by: parent.name,
+    attempt: 'attempt', build, revision, round_id: 'round', slot: 1, pass: 1 };
+  const entries = files.map((file, i) => ({ id: String(i), screen: 'Screen', screenshot: { path: file } }));
+  await journal.intakeVerifier({ scope, hiddenResultId: 'result', reportText: BEGIN + JSON.stringify({ version: 1, entries }) + END });
+  await journal.reconcile();
+  assert.deepEqual((await journal.status()).reports[0].entries.map(e => e.state), ['ready', 'unavailable', 'unavailable', 'unavailable']);
+});

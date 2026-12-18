@@ -180,9 +180,9 @@ async function status(hub, query) {
   };
 }
 
-async function message(hub, thread, text, attachments = []) {
+async function message(hub, thread, text, attachments = [], { remember: receipt, defer = false } = {}) {
   let queuedMessage;
-  const remember = item => { item.attachments = attachments; queuedMessage = item; };
+  const remember = item => { item.attachments = attachments; queuedMessage = item; receipt?.(item); };
   const { lead, first, held } = await settings.withProjectDispatch(hub, thread.machine, thread.project, async () => {
     await guard(hub, thread, { save: false });
     const followRecovery = require('./project-follow-recovery.js');
@@ -204,21 +204,43 @@ async function message(hub, thread, text, attachments = []) {
       lead = { name: sessions.newSessionName(thread, 'lead'), role: 'lead', token: require('node:crypto').randomBytes(32).toString('hex'), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [] };
       thread.sessions.push(lead);
     }
+    if (defer) thread._queued_start ||= { name: lead.name, first };
     await hub.enqueue(thread, lead.name, text, 'user', false, { deliver: false, onEnqueued: remember });
     return { lead, first };
   });
-  if (held) return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
+  if (held || defer) return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
+  return startMessage(hub, thread, lead, first, queuedMessage);
+}
+
+async function startQueued(hub, thread) {
+  const pending = thread._queued_start;
+  if (!pending || !thread.project_lead || thread.archived || require('./handoff.js').frozen(hub, thread)) return;
+  const lead = thread.sessions.findLast(item => item.role === 'lead');
+  const message = lead?.queue?.find(entry => entry.source === 'user');
+  const recovery = require('./project-follow-recovery.js');
+  if (recovery.hasPendingRecovery(thread) || recovery.hasUncertainFollowUpdate(thread)) return;
+  await guard(hub, thread);
+  delete thread._queued_start;
+  if (!message || thread.stop_pending || lead.name !== pending.name || thread.sessions.some(item => item.role === 'lead' && item.live)) {
+    return hub.save(thread);
+  }
+  return startMessage(hub, thread, lead, pending.first, message, true);
+}
+
+async function startMessage(hub, thread, lead, first, queuedMessage, publish = false) {
   try {
     if (first) {
-      const started = await require('./sessions.js').startSession(hub, thread, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
+      const started = await require('./sessions.js').startSession(hub, thread, { role: 'lead', brief: '', tier: 'top', _waiting: lead }, { backgroundLead: publish });
+      if (publish && started.status === 'starting') return;
       await hub.deliver(thread, started.name);
     } else await require('./threads.js').restartLead(hub, thread.id);
     await recordStart(hub, thread.id, null);
     return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
   } catch (error) {
     const current = await hub.thread(thread.id);
-    if (consolidateQueues(current)) await hub.save(current);
-    await recordStart(hub, thread.id, error);
+    if (publish) delete current._queued_start;
+    if (consolidateQueues(current) || publish) await hub.save(current);
+    await recordStart(hub, thread.id, error, { publish });
     return { queued: true, id: queuedMessage.id, at: queuedMessage.at, start_error: error.message };
   }
 }
@@ -529,4 +551,4 @@ async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { currentGeneration, checkCurrent, generationFor, recordStart, waitingStart, consolidateQueues, recover, scheduleRecovery, hasPendingUserDecision, startLead, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };
+module.exports = { startQueued, currentGeneration, checkCurrent, generationFor, recordStart, waitingStart, consolidateQueues, recover, scheduleRecovery, hasPendingUserDecision, startLead, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };

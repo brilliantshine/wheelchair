@@ -2561,7 +2561,12 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
     // A modified click leaves the popup alone and goes to the picture page in a new tab.
     const pictureUrl = new URL(await link.getAttribute('href'), ctx.server.url).href;
     const [tab] = await Promise.all([page.context().waitForEvent('page', { timeout: 10000 }), link.click({ modifiers: ['Control'] })]);
-    await tab.waitForURL(pictureUrl, { waitUntil: 'commit' }); await tab.close();
+    // Chromium can leave Playwright's cached tab URL empty after the
+    // navigation. Check the destination in the new document itself.
+    try {
+      await expect.poll(() => tab.evaluate(() => location.href).catch(error => error.message),
+        { timeout: 10000 }).toBe(pictureUrl);
+    } finally { await tab.close(); }
     await expect(o).toHaveCount(0);
   });
 

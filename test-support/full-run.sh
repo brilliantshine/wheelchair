@@ -100,6 +100,13 @@ fi
 export WHEELCHAIR_NODE_CONCURRENCY="$node_concurrency"
 
 names=(viewer-browser viewer-node machine test-support sensitivity codex install sudo-helper secret-helper)
+# Optional progress for a Wheelchair shell. The runner only sees counts.
+report_suite_progress() {
+  if [[ ${WHEELCHAIR_PROGRESS:-} == 1 ]]; then
+    printf '::wheelchair-progress::suites %s %s\n' "$1" "${#names[@]}" >&2
+  fi
+}
+report_suite_progress 0
 results=()
 times=()
 all_pass=0
@@ -125,6 +132,7 @@ run_suite() {
   wait "$current_pid"
   result=$?
   current_pid=
+  report_suite_progress "$index"
   results[$index]=$result
   times[$index]=$((SECONDS - start))
   printf '%s: exit %s seconds %s\n' "$name" "$result" "${times[$index]}"
@@ -151,6 +159,7 @@ rm -f "$log_dir/.browser-result.$$"
 # A browser job killed before it recorded its result counts as a failure.
 [[ $browser_result =~ ^[0-9]+$ ]] || browser_result=1
 [[ $browser_seconds =~ ^[0-9]+$ ]] || browser_seconds=0
+report_suite_progress "${#names[@]}"
 results[0]=$browser_result
 times[0]=$browser_seconds
 printf 'viewer-browser: exit %s seconds %s\n' "$browser_result" "$browser_seconds"

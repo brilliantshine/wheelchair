@@ -16,9 +16,11 @@ const PRIVATE_THREAD_FIELDS = new Set([
   '_archive_input_hold',
   '_gated_restart',
   '_receipt_transcript_records',
+  '_peer_outbox', '_peer_sequence', '_peer_received',
 ]);
 const PRIVATE_SESSION_FIELDS = new Set([
   '_lead_input_enrollment',
+  '_native_verifier_turn',
   'active_completion_hold',
   'legacy_completion_hold',
   'active_turns',
@@ -50,6 +52,7 @@ function manifestFor(target) {
 // on the legacy delivery path. `capabilities.spend` is uniquely true on that
 // connector manifest, avoiding literal tool names outside `connectors/`.
 function isEnrollableLead(thread, target) {
+  if (thread && target?.transport === 'native' && target.native_runtime?.version === 1) return true;
   if (!thread || !target || target.role !== 'lead') return false;
   const manifest = manifestFor(target);
   if (!manifest) return false;
@@ -86,6 +89,15 @@ function isPermanentNoEffect(receipt) {
     && (receipt.permanent_refusal === true
       || (receipt.disposition === 'no_effect' && receipt.permanent === true)),
   );
+}
+
+function nativeSending(session, entry) {
+  const rec = entry?._lead_input;
+  return session?.transport === 'native' && session.live && entry?.source === 'user'
+    && !!entry.submit_id && rec?.id === entry.submit_id && rec.session === session.name
+    && !!session.session_instance && rec.session_instance === session.session_instance
+    && rec.entry_id === entry.id && !isPermanentNoEffect(rec)
+    && ['possible_dispatch', 'pending', 'queued'].includes(rec.state);
 }
 
 function hasUnresolvedEntryReceipt(entry) {
@@ -195,6 +207,7 @@ function hasUnresolvedInputForSwitch(thread, session) {
 // Guard helper for Archive (wired by T6).
 function archiveBlockReason(thread) {
   if (!thread) return null;
+  if (thread._peer_outbox?.length) return 'A cross-thread message is still settling. Wait for delivery to settle.';
   if (thread._archive_input_hold) {
     return 'An archive cleanup is already in progress. Wait for it to finish before archiving again.';
   }
@@ -247,6 +260,7 @@ async function clearArchiveInputHold(hub, thread, holdId = null) {
 // Guard helper for Handoff (wired by T6).
 function handoffBlockReason(thread) {
   if (!thread) return null;
+  if (thread._peer_outbox?.length) return 'A cross-thread message is still settling. Wait for delivery to settle.';
   if (thread._archive_input_hold) return 'The lead is busy';
   for (const s of thread.sessions || []) {
     if (s.role !== 'lead') continue;
@@ -397,7 +411,7 @@ function replayPendingEnrollmentEvents(hub, thread, target, enrollment) {
   }
 }
 
-async function ensureEnrollment(hub, thread, target, { isCompacting = () => false } = {}) {
+async function ensureEnrollment(hub, thread, target, { isCompacting = () => false, admission } = {}) {
   if (!isEnrollableLead(thread, target)) {
     return { mode: 'legacy', reason: 'excluded' };
   }
@@ -410,7 +424,8 @@ async function ensureEnrollment(hub, thread, target, { isCompacting = () => fals
 
   let status;
   try {
-    status = await fetchAdmissionStatus(hub, thread, target);
+    if (admission?.error) throw admission.error;
+    status = admission ? admission.value : await fetchAdmissionStatus(hub, thread, target);
   } catch (error) {
     if (!hasPendingReservation && !hasEnrolledPinnedOp && isUnsupportedStatus(error)) {
       if (existing?.state !== 'unsupported') {
@@ -627,18 +642,20 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
     ? deliveredStyleVersion
     : (entry._lead_input?.style_version ?? undefined);
 
-  if (!alreadySent && entry.source !== 'consultation') {
+  if (!alreadySent && !entry.private_comparison_report && entry.source !== 'consultation') {
     thread.sent ||= [];
     const payloadText = submitted ?? entry._lead_input?.text ?? entry.text;
     const visibleText = stripStyleTrailer(payloadText);
     const account = target.account ?? entry._lead_input?.account ?? null;
     const binding = {
+      ...(target.transport === 'native' && turnId && connectors.manifest(target.cli) && connectors.hub(target.cli).nativeEcho === 'turn' ? { native_turn_id: turnId } : {}),
       ...(target.pane_generation != null ? { pane_generation: target.pane_generation } : {}),
       ...(target.session_instance != null ? { session_instance: target.session_instance } : {}),
       ...(target.cli_session_id ? { cli_session_id: target.cli_session_id } : {}),
       ...(target.codex_thread_id ? { codex_thread_id: target.codex_thread_id } : {}),
       ...(target.agy_conversation_id ? { agy_conversation_id: target.agy_conversation_id } : {}),
     };
+    require('./peer-log.js').received(thread, entry, at);
     thread.sent.push({
       to: target.name,
       text: payloadText,
@@ -690,7 +707,8 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   // The original submission still owns completion of a turn that took inline input.
   const existingTurnHold = resolvedTurnId && (target.active_turns?.[resolvedTurnId] ||
     (target.active_completion_hold?.turn_id === resolvedTurnId && target.active_completion_hold));
-  const keepExistingTurnHold = Number.isInteger(transcriptRecord?.inline_request_offset) && existingTurnHold;
+  const keepExistingTurnHold = existingTurnHold && (Number.isInteger(transcriptRecord?.inline_request_offset)
+    || (target.transport === 'native' && entry._lead_input?.intent === 'send_now'));
   if (!keepExistingTurnHold && (!isEnded || !completionApplied)) {
     const holdRecord = {
       submit_id: submitId || null,
@@ -833,7 +851,7 @@ function clearEntryReservation(entry, { preservePriority = false } = {}) {
 
 async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   if (require('./typing-transfers.js').active(hub, thread.id, target?.name)) return { changed: false, unresolved: true };
-  if (!target || target.role !== 'lead') return { changed: false, unresolved: false };
+  if (!target || (target.role !== 'lead' && target.transport !== 'native')) return { changed: false, unresolved: false };
   const queue = sessionQueue(thread, target);
   let changed = false;
   let unresolved = false;
@@ -1653,7 +1671,28 @@ function clearBufferedTakeoverCard(thread, target) {
   return cleared;
 }
 
+// A fresh idle replacement has a conversation and enrollment before it
+// receives its first turn. A regular launch also owns a role turn.
+function adoptNativeLaunch(session, started) {
+  if (started.transport !== 'native' || started.native_runtime?.version !== 1) return;
+  const { session_instance, pane_generation } = started;
+  Object.assign(session, { transport: 'native', native_runtime: started.native_runtime, session_instance, pane_generation });
+  if (started.codex_thread_id) session.codex_thread_id = started.codex_thread_id;
+  const scope = { session: session.name, session_instance, pane_generation };
+  session._lead_input_enrollment = { ...scope, state: 'committed', id: session_instance, protocol: 1, account: session.account };
+  delete session.native_initial;
+  // This binding outlives the transient completion hold, including after restart.
+  if (session.role === 'verifier' && session.comparison_report)
+    session._native_verifier_turn = started.native_initial?.turn_id || null;
+  if (!started.native_initial?.turn_id || session.turn_ended === true) return;
+  session.active_completion_hold = { ...scope, ...started.native_initial, initial_role: true, at: session.turn_started_at };
+  session.active_turns = { [started.native_initial.turn_id]: session.active_completion_hold };
+  session.turn_ended = false;
+}
+
 module.exports = {
+  nativeSending,
+  adoptNativeLaunch,
   ENTER_ONLY_FLAG,
   PRIVATE_THREAD_FIELDS,
   PRIVATE_SESSION_FIELDS,

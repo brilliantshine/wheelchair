@@ -1,0 +1,182 @@
+'use strict';
+
+// A session/update has no prompt ID. Never issue overlapping requests or
+// treat a chunk, a tool request, or a cancellation write as completion.
+module.exports = function acp(config, cli, versionString) {
+  const run = require('./native-stream')(config, versionString);
+  if (config.effort) throw Error('ACP effort not verified');
+  const unverified = (message = 'unverified ACP model') =>
+    Object.assign(Error(message), { code: 'NATIVE_MODEL_UNVERIFIED' });
+  const approvals = new Map();
+  const calls = new Map();
+  const tools = run.tools;
+  const fingerprint = tool => require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([tool?.args, tool?.rawInput])).digest('hex');
+  function scopedTool(tool) {
+    if (cli === 'kimi') return tools.find(name => tool?.title === 'mcp__wheelchair__' + name);
+    const args = tool?.args;
+    if (tool?.name !== 'call_mcp_tool' || !args || args.ServerName !== 'wheelchair'
+        || !tools.includes(args.ToolName) || JSON.stringify(args) !== JSON.stringify(tool.rawInput)
+        || (['wheelchair_session_list', 'wheelchair_session_history'].includes(args.ToolName) && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
+    return args.ToolName;
+  }
+  let next = 0, request, sid, active, cancellation, text = '';
+  const rpc = (method, params) => ({ jsonrpc: '2.0', method, params, id: ++next });
+  function init(send, method, params) {
+    request = rpc(method, params);
+    send(request);
+  }
+  function ready(emit) { emit({ type: 'ready', conversation: sid }); }
+  return {
+    versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [config.executable || cli, 'acp'],
+    start(send) {
+      init(send, 'initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'wheelchair', version: '1' } });
+    },
+    review(permission) {
+      const entry = approvals.get(permission);
+      return entry && { kind: 'tool', command: 'Wheelchair tool ' + entry.name + '()', cwd: config.cwd };
+    },
+    encode({ op, id, text, permission, decision, turn }) {
+      if (op === 'answer') {
+        const entry = approvals.get(permission);
+        if (!entry || !turn || turn !== run.turn) throw Error('stale permission');
+        approvals.delete(permission);
+        const outcome = decision === 'allow' ? { outcome: 'selected', optionId: entry.optionId } : { outcome: 'cancelled' };
+        entry.submit = id;
+        return { jsonrpc: '2.0', id: entry.id, result: { outcome } };
+      }
+      if (op === 'interrupt') {
+        cancellation = id;
+        return { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: sid } };
+      }
+      if (active) throw Error('session busy');
+      const packet = rpc('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text }] });
+      active = { submit: id, id: packet.id };
+      return packet;
+    },
+    receive(event, send, emit) {
+      const { id, method, params, result, error } = event;
+      if (method) {
+        if (id != null) {
+          const tool = params?.toolCall;
+          const name = scopedTool(tool);
+          const options = Array.isArray(params?.options) ? params.options : [];
+          const option = options.find(o => o?.kind === 'allow_once');
+          if (method === 'session/request_permission' && run.server && run.turn && params.sessionId === sid
+              && name && typeof option?.optionId === 'string' && option.optionId
+              && options.filter(o => o?.optionId === option.optionId).length === 1
+              && calls.get(tool.toolCallId)?.name === name
+              && calls.get(tool.toolCallId).input === fingerprint(tool) && !calls.get(tool.toolCallId).asked && approvals.size < 8) {
+            const permission = require('node:crypto').randomUUID();
+            const entry = calls.get(tool.toolCallId);
+            Object.assign(entry, { id, optionId: option.optionId, asked: true });
+            if (require('../machine/lib/native/tools').automaticTool(name, config.permissionMode)) {
+              send({ jsonrpc: '2.0', id, result: { outcome: { outcome: 'selected', optionId: option.optionId } } });
+              return;
+            }
+            approvals.set(permission, entry);
+            emit({ type: 'permission', turn: run.turn, permission });
+            return;
+          }
+          send({ jsonrpc: '2.0', id, ...(method === 'session/request_permission'
+            ? { result: { outcome: { outcome: 'cancelled' } } }
+            : { error: { code: -32601, message: 'Unsupported client request' } }) });
+        }
+        if (method !== 'session/update' || !active || params.sessionId !== sid) return;
+        const update = params.update;
+        if (update.sessionUpdate === 'tool_call' && update.toolCallId && !calls.has(update.toolCallId) && calls.size < 128) {
+          calls.set(update.toolCallId, { name: scopedTool(update), input: fingerprint(update) });
+        }
+        if (update.sessionUpdate === 'tool_call_update') {
+          const entry = calls.get(update.toolCallId);
+          if (entry?.submit) {
+            run.receipt(emit, entry.submit);
+            delete entry.submit;
+          }
+        }
+        if (!['agent_message_chunk', 'agent_thought_chunk', 'tool_call'].includes(update.sessionUpdate)) return;
+        if (!run.turn) {
+          run.begin(emit);
+          run.receipt(emit, active.submit);
+        }
+        // Text before a tool call belongs to the assistant's previous step.
+        // Keep it as separate evidence without treating it as a turn boundary.
+        if (update.sessionUpdate === 'tool_call' && text) {
+          run.message(emit, text, true);
+          text = '';
+        }
+        if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
+          text += update.content.text;
+          if (text.length > 1048576) throw Error('oversized ACP response');
+        }
+        return;
+      }
+      if (request && id === request.id) {
+        const stage = request.method;
+        request = null;
+        if ((error || !result) && ['session/set_model', 'session/set_config_option'].includes(stage)) throw unverified();
+        if (error || !result) throw Error('ACP startup failed');
+        if (stage === 'initialize') {
+          if (result.protocolVersion !== 1) throw Error('unsupported ACP version');
+          const resume = config.conversation;
+          return init(send, resume ? 'session/load' : 'session/new', {
+            cwd: config.cwd, mcpServers: run.server ? [{ name: 'wheelchair', ...run.server, env: [] }] : [], ...(resume ? { sessionId: resume } : {}),
+          });
+        }
+        if (stage === 'session/set_model') return ready(emit);
+        // Kimi reports the configured model as a select option. Require the
+        // updated option in the reply before admitting the first turn.
+        const choices = Array.isArray(result.configOptions)
+          ? result.configOptions.filter(option => option?.category === 'model') : [];
+        const choice = choices[0];
+        if (stage === 'session/set_config_option') {
+          if (choices.length !== 1 || choice.type !== 'select' || choice.id !== 'model'
+              || choice.currentValue !== config.model) throw unverified('unverified ACP model change');
+          return ready(emit);
+        }
+        sid = result.sessionId || config.conversation;
+        if (!sid || config.conversation && config.conversation !== sid) throw Error('unexpected ACP session');
+        if (cli === 'kimi' && config.model && choices.length) {
+          if (choices.length !== 1 || choice.id !== 'model' || choice.type !== 'select'
+              || !Array.isArray(choice.options) || !choice.options.some(item => item.value === config.model))
+            throw unverified();
+          if (choice.currentValue === config.model) return ready(emit);
+          return init(send, 'session/set_config_option', { sessionId: sid, configId: choice.id, value: config.model });
+        }
+        if (config.model && result.models?.currentModelId !== config.model) {
+          if (!result.models?.availableModels?.some(m => m.modelId === config.model)) throw unverified();
+          return init(send, 'session/set_model', { sessionId: sid, modelId: config.model });
+        }
+        return ready(emit);
+      }
+      if (!active || id !== active.id) return;
+      const { submit } = active;
+      active = null;
+      for (const entry of calls.values()) if (entry.submit) run.receipt(emit, entry.submit);
+      approvals.clear();
+      calls.clear();
+      if (error && !run.turn) {
+        if (cli === 'kimi' && error.data?.code === 'turn.agent_busy') return run.receipt(emit, submit, 'refused');
+        throw Error('unconfirmed ACP operation');
+      }
+      if (!error && typeof result?.stopReason !== 'string') throw Error('missing ACP stop reason');
+      if (!run.turn) {
+        run.begin(emit);
+        run.receipt(emit, submit);
+      }
+      const cancelled = result?.stopReason === 'cancelled';
+      if (cancellation && cancelled) run.receipt(emit, cancellation);
+      run.message(emit, text);
+      run.end(emit, cancelled ? 'interrupted' : result?.stopReason === 'end_turn' ? 'completed' : 'failed');
+      cancellation = null;
+      text = '';
+    },
+  };
+};
+
+// ACP has no system prompt file argument. The restricted tool profile can
+// read the current handoff, but cannot open arbitrary machine paths.
+module.exports.roleInput = function roleInput(input, name, rolePrompt) {
+  if (typeof rolePrompt !== 'string' || !rolePrompt.trim()) throw Error('missing native role instructions');
+  return `[wc:role] Role: ${input.role}\nSession: ${name}\n\n${rolePrompt}\n\n${input.brief || input.first_message || ''}`;
+};

@@ -58,8 +58,9 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
         record = { thread_id: thread, binding: structuredClone(binding), session_instance: session.session_instance, started_by_instance: session.started_by_instance, state: 'pending', sources: [] };
         write(file, record); // The hold precedes discovery and every source access.
       }
-      const live = service.liveTmux();
-      const stopRequired = !live || live.has(session.name) || Boolean(service.startingNames?.has(session.name))
+      const exited = session.transport === 'native' ? service.nativeOwners.confirmedVerifierExit(session)
+        : service.liveTmux()?.has(session.name) === false;
+      const stopRequired = !exited || Boolean(service.startingNames?.has(session.name))
         || session.status !== 'stopped' || session.stopped === false;
       if (stopRequired && !record.stop_required) {
         record.stop_required = true;

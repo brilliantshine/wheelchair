@@ -197,3 +197,24 @@ test('recorded input-only visibility keeps the literal body and hides its reply'
   const rows = renderTurn(turn, { literalStructuredTurn: () => ({ text: '[wc:role] literal' }), follow_publication: { [followHash(trailer)]: 'input' } });
   assert.deepEqual(rows.map(row => row.text), ['[wc:role] literal']);
 });
+
+test('Claude stream inputs group replies only in their native conversation', () => {
+  const parser = connectors.hub('claude');
+  const session = { name: 'lead', cli: 'claude', transport: 'native', cli_session_id: 'c' };
+  const thread = { sessions: [session] };
+  const input = (uuid, content) => ({ type: 'user', entrypoint: 'sdk-cli', turnOrigin: 'sdk', rowSource: 'local',
+    promptSource: 'sdk', uuid, sessionId: 'c', message: { role: 'user', content } });
+  const reply = content => ({ type: 'assistant', message: { role: 'assistant', content } });
+  const { raw } = jsonlWithOffsets([input('init', '[wc:role] private'), reply('hidden'),
+    input('a', 'hello'), reply('one'), input('b', 'hello'), reply('two')]);
+  const items = parser.parseChat(raw, thread, 'lead');
+  assert.deepEqual(items.map(i => i.text), ['hello', 'one', 'hello', 'two']);
+  assert.deepEqual(items.filter(i => i.type === 'human').map(i => i._transcript_record.uuid), ['a', 'b']);
+  for (const changes of [{ transport: 'tmux' }, { cli_session_id: 'other' }, { name: 'other' }])
+    assert.deepEqual(parser.parseChat(raw, { sessions: [{ ...session, ...changes }] }, 'lead'), []);
+  for (const changes of [{ rowSource: 'harness' }, { isMeta: true }, { isSidechain: true }, { isSynthetic: true },
+    { message: { role: 'user', content: [{ type: 'tool_result', content: 'private' }] } }]) {
+    const rows = jsonlWithOffsets([{ ...input('x', 'notice'), ...changes }, reply('hidden')]);
+    assert.deepEqual(parser.parseChat(rows.raw, thread, 'lead'), []);
+  }
+});

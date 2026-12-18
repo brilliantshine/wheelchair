@@ -295,16 +295,19 @@ async function findTranscript(session, dir, { strict = false } = {}) {
   }
   const run = (async () => {
     const root = path.join(home(dir), 'sessions');
+    const native = session.transport === 'native';
+    if (native && !session.kimi_session_id) return null;
     let inaccessible;
     const failed = error => { if (strict && error.code !== 'ENOENT') inaccessible ||= error; };
     const dirs = async p => fs.promises.readdir(p, { withFileTypes: true }).catch(error => { failed(error); return []; });
     for (const work of await dirs(root)) {
       if (!work.isDirectory()) continue;
       for (const id of await dirs(path.join(root, work.name))) {
-        if (!id.isDirectory()) continue;
+        if (!id.isDirectory() || (native && id.name !== session.kimi_session_id)) continue;
         const file = path.join(root, work.name, id.name, 'agents/main/wire.jsonl');
         let handle;
         try {
+          if (native && await fsp.realpath(file) !== path.join(await fsp.realpath(root), work.name, id.name, 'agents/main/wire.jsonl')) continue;
           handle = await fs.promises.open(file, 'r');
           const stat = await handle.stat();
           if (stat.mtimeMs < Date.parse(session.created_at)) continue;
@@ -319,7 +322,9 @@ async function findTranscript(session, dir, { strict = false } = {}) {
           }
           const prompt = rows.find(row => row.type === 'turn.prompt' && row.origin?.kind === 'user');
           const userText = prompt && userPromptText(prompt.input);
-          if (prompt && userText.startsWith('[wc:role]') && userText.split(/\r?\n/).includes(`Session: ${session.name}`) && !session.source_transcript) {
+          // Paged handoffs omit the session line. Only the exact ACP
+          // conversation directory can bind a native transcript.
+          if (prompt && userText.startsWith('[wc:role]') && (native || userText.split(/\r?\n/).includes(`Session: ${session.name}`)) && !session.source_transcript) {
             Object.assign(session, { source_transcript: file, kimi_session_id: id.name, kimi_log_id: { dev: stat.dev, ino: stat.ino } });
             return file;
           }
@@ -379,7 +384,7 @@ const poller = {
         : Object.values(this.sessions);
       for (const session of sessions) {
         const targetedStopped = Boolean(targetName && session.name === targetName && session.status === 'stopped');
-        if (session.cli !== cli) continue;
+        if (session.cli !== cli || session.transport === 'native') continue;
         if (!targetedStopped && session.status === 'stopped') continue;
         if (!targetedStopped && session.end_reason) { await this.stopFatal(session); continue; }
         if (!targetedStopped && session.status !== 'ready') continue;
@@ -475,6 +480,8 @@ const poller = {
   }
 };
 module.exports = {
+  native: require('./native'),
+  nativeIdentity: conversation => ({ kimi_session_id: conversation }),
   messageStartRecoverDraftMismatch: true,
   internalAgentSource,
   shellToolsOnly() { return true; },

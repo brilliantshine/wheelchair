@@ -134,3 +134,65 @@ test('a catalog-named opaque model that disappears is refused as unavailable bef
     for (const key of Object.keys(process.env)) if (!(key in old)) delete process.env[key]; Object.assign(process.env, old);
   }
 });
+
+test('a held model listing leaves the machine responsive to another HTTP request', async () => {
+  const root = makeTempSync('status-poll-');
+  const old = { ...process.env };
+  const machine = new MachineService({ stateDir: root });
+  machine.authorize = async () => {};
+  machine.liveTmux = () => new Set();
+  const server = require('node:http').createServer((req, res) => machine.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const request = route => fetch('http://127.0.0.1:' + server.address().port + route);
+  const pathIn = file => path.join(root, file);
+  try {
+    process.env.HOME = root;
+    process.env.PATH = root + ':/bin';
+    for (const cli of ['claude', 'codex', 'kimi', 'pi']) fs.writeFileSync(pathIn(cli), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    fs.writeFileSync(pathIn('agy'), `#!/bin/sh
+if [ "$1" = models ]; then
+  echo started >> "$HOME/probes"
+  i=0
+  while [ ! -e "$HOME/release" ] && [ "$i" -lt 150 ]; do sleep .02; i=$((i+1)); done
+  if [ ! -e "$HOME/release" ]; then touch "$HOME/blocked"; fi
+  printf 'gemini-test\\tTest\\n'
+else echo 1.0.0; fi
+`, { mode: 0o755 });
+    const poll = request('/v1/status');
+    const wait = require('node:timers/promises').setTimeout;
+    for (let n = 0; n < 300 && !fs.existsSync(pathIn('probes')); n++) await wait(10);
+    assert.ok(fs.existsSync(pathIn('probes')));
+    const concurrent = request('/v1/status');
+    const other = await request('/v1/sessions');
+    assert.equal(other.status, 200);
+    await other.text();
+    fs.writeFileSync(pathIn('release'), '');
+    for (const response of await Promise.all([poll, concurrent])) {
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).accounts.find(a => a.cli === 'agy').logged_in, true);
+    }
+    assert.equal(fs.existsSync(pathIn('blocked')), false, 'model listing blocked the HTTP loop');
+    assert.equal(fs.readFileSync(pathIn('probes'), 'utf8'), 'started\n');
+  } finally {
+    fs.writeFileSync(pathIn('release'), '');
+    process.env = old;
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('read-only status probes preserve signed-out results and reject an obsolete observation', async () => {
+  const { asyncStatus } = require('../../connectors/common');
+  const root = makeTempSync('status-probe-');
+  const machine = new MachineService({ stateDir: root });
+  const signedOut = await asyncStatus(process.execPath, ['-e', 'process.exitCode = 1'], {}, (_, result) =>
+    ({ logged_in: false, login_observation: result.status === 1 ? 'signed_out' : undefined }));
+  assert.deepEqual(signedOut, { logged_in: false, login_observation: 'signed_out' });
+  const deferred = Promise.withResolvers();
+  const observation = machine.observeSplitStatus({ loginStatus: () => deferred.promise }, null);
+  machine.signInGeneration.start();
+  const before = structuredClone(machine.signInGeneration.data);
+  deferred.resolve(signedOut);
+  await assert.rejects(observation, { status: 409 });
+  assert.deepEqual(machine.signInGeneration.data, before);
+});

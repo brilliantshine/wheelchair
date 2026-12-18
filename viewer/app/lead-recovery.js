@@ -373,6 +373,7 @@ function markSubmittedSent(thread, target, entry, at = new Date().toISOString())
       target.style_version = styleVer;
     }
     thread.sent ||= [];
+    require('./peer-log.js').received(thread, entry, at);
     thread.sent.push({
       to: target.name,
       text: renderedText,

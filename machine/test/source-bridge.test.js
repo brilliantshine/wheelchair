@@ -170,7 +170,9 @@ test('bridge stages and replays two identical Antigravity prompts where the firs
   const [staged] = readSpool(state);
   const first = staged.data;
   assert.equal(first.type, 'limit-hit');
-  assert.equal(first.last_user_input, prompt);
+  assert.equal(first.last_user_input, undefined);
+  assert.equal(first.payload.lastUserInput, undefined);
+  assert.equal(first.role_input, prompt.startsWith('[wc:role]'));
   assert.equal(first.source_evidence.transcript.last_user_offset, 0);
   const secondOffset = fs.statSync(transcript).size;
   const secondTurn = `agy:${conversation}:${secondOffset}`;

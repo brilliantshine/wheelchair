@@ -342,3 +342,14 @@ test('succession positions preserve handoffs, restart attribution and compact pr
   // Without handoff edges the root stays today's rule: the newest lead, live or not.
   assert.equal(fallback.session.name, 'dead');
 });
+
+test('identically named accounts show their provider independently of the selected model', () => {
+  const accounts = ['claude', 'gemini'].map(provider => ({ id: 'default-' + provider, provider, name: 'default' }));
+  const sessions = [
+    { name: 'lead', role: 'lead', live: true, account: 'default-claude' },
+    { name: 'check', role: 'verifier', started_by: 'lead', live: true, account: 'default-gemini', model: 'claude-opus-5-5' },
+  ];
+  const [tree] = buildAgents([{ id: 'a', title: 'T', sessions, cards: [] }], {}, accounts);
+  assert.equal(tree.session.account_name, 'default (claude)');
+  assert.equal(tree.children[0].account_name, 'default (gemini)');
+});

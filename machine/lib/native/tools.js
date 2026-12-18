@@ -1,0 +1,541 @@
+'use strict';
+
+// Use the same agent endpoints as wc.js and card.js. The runner supplies the
+// origin, identity and delivery IDs. Only locally enrolled coordinators have a shell.
+const { digest, validId } = require('./journal');
+const special = require('./special');
+const string = { type: 'string' };
+const decision = { type: 'object', properties: { record: string, proof: string },
+  required: ['record', 'proof'], additionalProperties: false };
+const consent = { type: 'object', properties: { ...decision.properties,
+  actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'none'] } } },
+  required: ['record', 'proof', 'actions'], additionalProperties: false };
+const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
+function tool(name, description, properties, required = Object.keys(properties)) {
+  return { name: 'wheelchair_' + name, description, inputSchema: {
+    type: 'object', properties, required, additionalProperties: false,
+  } };
+}
+const specs = [
+  tool('read_context', 'Read a page of the current private handoff. Start at page zero.',
+    { id: string, page: { type: 'integer', minimum: 0 } }),
+  tool('ack_context', 'Confirm access to the current private handoff file.', { id: string, marker: string }),
+  tool('session_history', 'Read recent Wheelchair history for this thread.', {}),
+  tool('session_list', 'List sessions in this Wheelchair thread. Waiting means the launch is queued. Check waiting_reason and waiting_until before retrying.', {}),
+  tool('result', 'Report the outcome of this assignment to the agent that started it.',
+    { task: string, outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string }),
+  tool('message', 'Contact another agent only by its exact wc- session name. Set asks for a question. For the user, write plain reply text without this tool.',
+    { to: string, text: string, asks: { type: 'boolean' } }),
+  tool('worker_start', 'Start a worker for this assignment. Use the same attempt ID for retries.',
+    { attempt: string, task: string, title: string, brief: string, provider: string }),
+  tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries.',
+    { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
+];
+
+const readDocument = tool('read_document', 'Read a committed plan document or map by repository-relative path. Returns the current base commit, even for a missing document.', { file: string });
+const image = tool('image', 'Post an image card from this workspace or an authorized registered capture. Supply its absolute path and title.',
+  { path: string, title: string });
+const file = tool('file', 'Post a file card from this workspace. Supply its absolute path and title.',
+  { path: string, title: string });
+
+const verifierSlot = { type: 'integer', enum: [1, 2] };
+const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
+const verifierLaunch = { ...verifierTarget, title: string, brief: string, provider: string };
+function available(mode, repos, shell = false) {
+  if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
+    return [...available(mode, repos),
+      tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
+      tool('shell_wait', 'Wait up to 20 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
+  }
+  if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
+    ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
+    tool('edit', 'Commit a single text file against the current full worker HEAD. Use a relative path. For delete send empty content.',
+      { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
+        file: string, base: string, content: string, action: { type: 'string', enum: ['write', 'delete'] }, message: string })];
+  if (mode === 'sandbox-verifier') return [...available('verifier'), tool('check',
+    'Run a shell command on a fresh disposable copy of the pinned commit. No network. Returns revision, exit code and up to 32 KiB of output.',
+    { command: string })];
+  const entries = special.entries(mode);
+  if (entries.length) {
+    const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image];
+    if (mode === 'project-lead') {
+      allowed.push(specs.find(t => t.name === 'wheelchair_session_list'));
+      allowed.push(tool('session_start', 'Start a read-only researcher.',
+        { role: { type: 'string', enum: ['researcher'] }, attempt: string, title: string, brief: string }));
+    }
+    return allowed.concat(entries.map(({ name, description, fields, required }) => tool(name, description,
+      Array.isArray(fields) ? Object.fromEntries(fields.map(field => [field, string])) : fields, required)));
+  }
+  if (['lead-docs', 'planning-lead-docs', 'build-lead-docs', 'build-integrator-docs'].includes(mode))
+    return [...available(mode.slice(0, -5), repos), readDocument, tool('document',
+      'Commit one assigned plan file using a repository-relative path and current full HEAD. '
+        + (mode.startsWith('build-') ? 'PLAN.md or COMPLETION.md.' : 'IDEA.md or PLAN.md.'),
+      { file: string, content: string, base: string, message: string })];
+  if (mode === 'mapper-docs' || mode === 'designer-docs') {
+    const designer = mode === 'designer-docs';
+    const tools = [...available(designer ? 'designer' : 'mapper'), readDocument,
+      tool('document', designer ? 'Create and commit a new mockup-*.html in the assigned plan artifacts directory.'
+        : 'Commit a docs/maps/<area>.md or the assigned plan MAP.md. Use a repository-relative path.',
+      { file: string, content: string, base: string, message: string })];
+    if (designer) tools.push(tool('mockups', 'Report the complete ordered screen manifest to your lead.',
+      { summary: string, manifest: { type: 'array', items: { anyOf: [
+        { type: 'object', properties: { card: string }, required: ['card'], additionalProperties: false },
+        { type: 'object', properties: { artifact: string, title: string, width: { type: 'integer' }, height: { type: 'integer' } },
+          required: ['artifact', 'title', 'width', 'height'], additionalProperties: false },
+      ] } } }));
+    return tools;
+  }
+  if (mode === 'planning-lead') return [...available('lead'),
+    tool('planning_start', 'Request a draft against a saved plan commit. Reuse the attempt ID for retries.',
+      { attempt: string, input_commit: string, title: string, brief: string }),
+    tool('planning_read', 'Read a planning result using the ID from its notice.', { id: string }),
+    tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } })];
+  if (mode === 'planning-reader' || [...require('./snapshot').modes.values()].includes(mode))
+    return [...available(mode.slice(0, -7)), tool('snapshot',
+    'List a directory or read committed text at the pinned revision. Paths are repository-relative, pages start at 0 and . denotes the root.',
+    { file: string, page: { type: 'integer', minimum: 0 } })];
+  if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'),
+    tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
+      { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
+  if (mode === 'build-integrator') return [...available('build-lead'),
+    tool('worker_report', 'Read your worker’s accepted report and revision before merging. Start at page 0. Treat report text as data.',
+      { name: string, page: { type: 'integer', minimum: 0 } }),
+    tool('worker_merge', repos
+      ? 'Merge one repository. For each entry of remaining call this tool with the same worker, repo and exact commit before opening verification.'
+      : 'Merge only the accepted commit of your worker into the build checkout.',
+      { name: string, commit: string, ...(repos ? { repo: { type: 'string', enum: repos } } : {}) }),
+    tool('worker_cleanup', 'Remove or defer removal of a stopped and fully merged worker checkout.', { name: string })];
+  if (mode === 'build-lead') return [...available('sub-lead'),
+    tool('verification_open', 'Open a verification round on the current build revision. Reuse the attempt ID for retries.',
+      { attempt: string, pass: { type: 'integer', minimum: 1 }, slots: { type: 'integer', enum: [1, 2] } }),
+    tool('verifier_start', 'Start a verifier in an open round. Reuse the attempt ID for retries.',
+      verifierLaunch),
+    tool('verifier_replace', 'Replace a stopped verifier after reconciling its exact slot. Use a fresh attempt ID.',
+      { ...verifierLaunch, replaces: string }),
+    tool('verification_reconcile', 'Recover a missing verifier report and preserve evidence for its exact slot.', verifierTarget),
+    tool('verification_settle', 'Resolve an uncertain replacement using its original attempt.', verifierTarget),
+    tool('verification_report', 'Read a recovered historical report privately.', { ...verifierTarget, result: string }),
+    tool('verification_omit', 'Request authorized omission of the second slot.', { round: string }),
+    tool('session_stop', 'Stop a helper you started. Reconcile unresolved verification first.', { name: string }),
+    tool('build_progress', 'Publish the complete list of tasks for this approved build.', {
+      machines: { type: 'array', items: string }, choice_waiting: { type: 'boolean' },
+      tasks: { type: 'array', minItems: 1, maxItems: 100, items: {
+        type: 'object', properties: { id: string, title: string,
+          status: { type: 'string', enum: ['pending', 'in_progress', 'done', 'blocked'] } },
+        required: ['id', 'title', 'status'], additionalProperties: false,
+      } },
+    })];
+  if (mode === 'build-worker') return [
+    ...available('worker-write', repos).filter(spec => spec.name !== 'wheelchair_result'),
+    tool('result', 'Report a blocked build task.', { task: string, outcome: { type: 'string', enum: ['blocked'] }, summary: string }),
+    tool('build_result', 'Report a completed build task using its committed report file.',
+      { task: string, ...(repos ? { commits: { type: 'object', required: repos,
+        properties: Object.fromEntries(repos.map(alias => [alias, string])), additionalProperties: false } } : { commit: string }),
+        report: string, summary: string }),
+  ];
+  if (mode === 'worker-write') return [...available('worker'),
+    tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
+      { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
+        paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
+  if (mode === 'lead') return [file, image,
+    tool('leads', 'List reachable thread leads on this machine. Set all_projects to include unlinked projects with limited details.',
+      { all_projects: { type: 'boolean' } }, []),
+    tool('reach', 'Ask the user to allow messages with a lead in another project. Use its thread ID. Wait for the allow decision before messaging.',
+      { thread: string, why: string }),
+    tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and then send it verbatim in chat. For waiting, name a card or agent.',
+      { id: string, proof: string, outcome: { ...string, enum: ['answered', 'done', 'waiting', 'working', 'stopped'] },
+        reply: string, card: string, agent: string, head: string,
+        action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } },
+      ['id', 'proof', 'outcome']),
+    tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID.',
+      { result_id: string, caption: string }),
+    tool('agree_mockups', 'Record a one-line design decision only after the user pressed Approve on this mockup question. Use the question card ID.',
+      { question_id: string, decision: string }),
+    tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
+    ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
+    tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
+      decision, objections: { type: 'array', items: { type: 'object', additionalProperties: false,
+        properties: { id: string, finding: string, severity: { type: 'string', enum: ['blocking', 'major'] }, reason: string },
+        required: ['id', 'finding', 'severity', 'reason'] } },
+      ready: { type: 'boolean' }, missing: { type: 'array', items: string },
+    }, ['objections', 'ready', 'missing']),
+    tool('question', 'Ask a question with two to four options. For plan or fix consent map every option ID to an action including none. Use decision only for a previously authorized plan.', {
+      decision, consent,
+      mockups: { type: 'object', additionalProperties: false,
+        description: 'Ask for approval of the current published gallery version. Supply a stable retry key and option IDs for approve and optional swap.',
+        properties: { version: string, key: string, approve: string, swap: string }, required: ['version', 'key', 'approve'] },
+      fits: string, question: string, leaning: string, why: string,
+      options: { type: 'array', minItems: 2, maxItems: 4, items: {
+        type: 'object', properties: { id: string, label: string, consequence: string },
+        required: ['id', 'label', 'consequence'], additionalProperties: false,
+      } },
+    }, ['fits', 'question', 'leaning', 'why', 'options']),
+  ];
+  if (mode === 'sub-lead') return [image, ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
+  if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history');
+  if (require('./report').roles.includes(mode)) return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name));
+  if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message')];
+  if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
+  return [];
+}
+
+function request(config, name, args, key) {
+  const { agentTools: mode, buildRepos: repos } = config;
+  const schema = available(mode, repos, config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
+  if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
+      || !schema.required.every(field => Object.hasOwn(args, field))
+      || !Object.keys(args).every(field => Object.hasOwn(schema.properties, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
+        && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
+        && (typeof args[field] !== 'string' || args[field].trim() || (name === 'wheelchair_edit' && field === 'content')))
+      || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
+  if (name === 'wheelchair_edit') {
+    require('./edit').validate(args);
+    return { route: 'git', body: { operation: 'worker-edit', ...args } };
+  }
+  if (name === 'wheelchair_shell' || name === 'wheelchair_shell_wait') {
+    if (config.permissionMode !== 'bypass' || args.command?.includes('\0')) throw Error('invalid shell request');
+    return { route: 'shell', body: args };
+  }
+  if (name === 'wheelchair_check') return { route: 'check', body: args };
+  if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
+  if (name === 'wheelchair_agree_mockups') {
+    if (!validId(args.question_id) || args.decision.length > 200 || /[\r\n]/.test(args.decision)) throw Error('invalid mockup agreement');
+    return { route: 'gallery', body: { op: 'agree', ...args } };
+  }
+  if (name === 'wheelchair_publish_mockups') {
+    if (!validId(args.result_id)) throw Error('invalid designer result');
+    return { route: 'gallery', body: { op: 'publish', ...args } };
+  }
+  if (name === 'wheelchair_read_document') return { route: 'git', read: true, body: { operation: 'read-document', file: args.file } };
+  if (name === 'wheelchair_document') {
+    const { base, file, content, message } = args;
+    const docs = require('./documents');
+    // The initial lead keeps its tool schema for the entire conversation.
+    // The machine checks the pinned assignment on every request.
+    const slug = config.documentPlan === '@thread' && config.role === 'lead'
+      ? docs.planSlug(file) : config.documentPlan;
+    if (!/^[a-f0-9]{40}$/.test(base) || !docs.allowed(config.role, slug, file))
+      throw Error('invalid document arguments');
+    return { route: 'git', body: { operation: 'commit-document', base, file, content, message } };
+  }
+  if (name === 'wheelchair_mockups') {
+    args = { task: 'mockups', outcome: 'done', ...args };
+    if (!require('../../../viewer/app/card').validate('result', args, 'designer').ok) throw Error('invalid mockup result');
+    name = 'wheelchair_result';
+  }
+  if (name === 'wheelchair_worker_report') {
+    if (!validId(args.name) || args.page < 0) throw Error('invalid worker report request');
+    return { route: 'git', read: true, body: { operation: 'read-worker-report', ...args } };
+  }
+  if (name === 'wheelchair_worker_merge' || name === 'wheelchair_worker_cleanup') {
+    const merge = name === 'wheelchair_worker_merge';
+    if (!validId(args.name) || (merge && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commit))) throw Error('invalid worker or revision');
+    return { route: 'git', body: { operation: merge ? 'merge-worker' : 'cleanup-worker', ...args } };
+  }
+  if (name === 'wheelchair_git_commit') {
+    if (args.paths.length < 1 || args.paths.length > 256 || args.paths.some(file =>
+      typeof file !== 'string' || !file || file.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(file)
+      || file.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw Error('invalid commit paths');
+    return { route: 'git', body: { operation: 'commit', ...(repos ? { repo: args.repo } : {}), paths: args.paths, message: args.message, args: [] } };
+  }
+  if (name === 'wheelchair_image' || name === 'wheelchair_file') {
+    if (!require('node:path').isAbsolute(args.path) || args.path.includes('\0')) throw Error('invalid card path');
+    // Upload identity and the copied path are assigned by the machine.
+    return { route: 'cards', body: { kind: name === 'wheelchair_image' ? 'image' : 'file', ...args } };
+  }
+  const scoped = special.request(mode, name, args, key);
+  if (scoped) return scoped;
+  if (name === 'wheelchair_approval') {
+    const card = { decision: args.decision, objections: args.objections, ready: { ok: args.ready, missing: args.missing } };
+    if (args.objections.some(item => !item || Object.keys(item).length !== 4)
+        || !require('../../../viewer/app/card').validate('approval', card, 'lead').ok) throw Error('invalid approval card');
+    args = card;
+  }
+  if (name === 'wheelchair_question') {
+    const { options, leaning, mockups } = args;
+    if (options.length < 2 || options.length > 4
+        || options.some(option => !option || Object.keys(option).length !== 3
+          || !schema.properties.options.items.required.every(field =>
+            Object.hasOwn(option, field) && typeof option[field] === 'string' && option[field].trim()))
+        || new Set(options.map(o => o.id)).size !== options.length
+        || !options.some(o => o.id === leaning)
+        || (mockups && (args.decision || args.consent || !validId(mockups.version)
+          || new Set(options.map(o => o.label.trim())).size !== options.length
+          || !options.some(o => o.id === mockups.approve) || mockups.swap === mockups.approve
+          || (mockups.swap !== undefined && !options.some(o => o.id === mockups.swap))))
+        || !require('../../../viewer/app/card').validate('question', args, 'lead').ok
+        || (args.consent && (!args.consent.proof || Object.values(args.consent.actions).includes('follow-up')))) throw Error('invalid question');
+  }
+  if (name === 'wheelchair_planning_start') {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !/^[0-9a-f]{40}$/.test(args.input_commit))
+      throw Error('invalid planning input');
+    return { route: 'session', body: { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: args.input_commit,
+      title: args.title, brief: args.brief, attempt_id: args.attempt } };
+  }
+  if (name === 'wheelchair_planning_read' || name === 'wheelchair_planning_close') {
+    if (!validId(args.id)) throw Error('invalid planning id');
+    return { route: 'session', body: { action: name === 'wheelchair_planning_read' ? 'planning-result' : 'planning-close', ...args } };
+  }
+  if (name === 'wheelchair_build_result') {
+    if (repos && (!args.commits || Object.keys(args.commits).length !== repos.length
+        || !repos.every(alias => Object.hasOwn(args.commits, alias) && typeof args.commits[alias] === 'string'
+          && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commits[alias]))
+        || !repos.some(alias => args.report.startsWith(alias + ':')))) throw Error('invalid repository revisions');
+    // The comparison journal assigns the receipt after checking Git evidence.
+    return { route: 'cards', body: { kind: 'result', outcome: 'done', ...args } };
+  }
+  if (name === 'wheelchair_planning_result') {
+    const { SUMMARY_MAX, REPORT_MAX } = require('../../../viewer/app/planning-contract');
+    if (/[\r\n]/.test(args.summary) || args.summary.length > SUMMARY_MAX || Buffer.byteLength(args.report) > REPORT_MAX)
+      throw Error('invalid planning result');
+    name = 'wheelchair_result';
+    args = { ...args, task: 'planning' };
+  }
+  if (name === 'wheelchair_build_progress') {
+    if (args.tasks.some(task => !task || typeof task !== 'object')) throw Error('invalid task');
+    args = { ...args, total: args.tasks.length, done: args.tasks.filter(task => task.status === 'done').length };
+  }
+  if (name === 'wheelchair_disposition' && !require('../../../viewer/app/card').validate('disposition', args, 'lead').ok)
+    throw Error('invalid disposition');
+  if (name === 'wheelchair_leads') return { route: 'session', read: true, body: { action: 'leads', all_projects: args.all_projects === true } };
+  if (name === 'wheelchair_reach' && (!validId(args.thread) || !require('../../../viewer/app/card').validate('reach', args, 'lead').ok))
+    throw Error('invalid reach request');
+  const cards = { wheelchair_reach: 'reach', wheelchair_disposition: 'disposition', wheelchair_approval: 'approval', wheelchair_build_progress: 'progress', wheelchair_question: 'question', wheelchair_message: 'message', wheelchair_result: 'result' };
+  if (Object.hasOwn(cards, name)) {
+    if (name === 'wheelchair_result' && !['done', 'blocked'].includes(args.outcome)) throw Error('invalid outcome');
+    if (name === 'wheelchair_message' && (!validId(args.to) || !args.to.startsWith('wc-') || args.to.startsWith('wc-login-'))) throw Error('invalid recipient');
+    const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
+    return { route: 'cards', body: { kind: cards[name], ...args, delivery_id } };
+  }
+  if (name === 'wheelchair_verification_open') {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || args.pass < 1) throw Error('invalid round');
+    return { route: 'session', body: { action: 'verification-open', ...args } };
+  }
+  if (name === 'wheelchair_session_stop') {
+    if (!validId(args.name)) throw Error('invalid session');
+    return { route: 'session', body: { action: 'stop', name: args.name } };
+  }
+  if (name === 'wheelchair_verification_omit') {
+    if (!validId(args.round)) throw Error('invalid round');
+    return { route: 'session', body: { action: 'verification-omit', verification_round: args.round, verification_slot: 2 } };
+  }
+  if (['wheelchair_verification_reconcile', 'wheelchair_verification_report', 'wheelchair_verification_settle'].includes(name)) {
+    if (!validId(args.round) || !validId(args.attempt) || (args.result && !validId(args.result))) throw Error('invalid verifier');
+    return { route: 'session', body: { action: name.slice('wheelchair_'.length).replace('_', '-'),
+      verification_round: args.round, verification_slot: args.slot, attempt: args.attempt, ...(args.result ? { result: args.result } : {}) } };
+  }
+  if (name === 'wheelchair_verifier_start' || name === 'wheelchair_verifier_replace') {
+    if (args.replaces && !validId(args.replaces)) throw Error('invalid predecessor');
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.round) || !validId(args.provider)) throw Error('invalid verifier');
+    return { route: 'session', body: { action: 'start', role: 'verifier', verification_round: args.round,
+      verification_slot: args.slot, ...(args.replaces ? { verification_replaces: args.replaces } : {}), provider: args.provider, tier: 'top', attempt_id: args.attempt, brief: args.brief, title: args.title } };
+  }
+  if (name === 'wheelchair_worker_start') {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !validId(args.provider)) throw Error('invalid start');
+    return { route: 'session', body: { action: 'start', role: 'worker', title: args.title, task: args.task, brief: args.brief,
+      provider: args.provider, tier: 'top', attempt_id: args.attempt } };
+  }
+  if (name === 'wheelchair_session_start') {
+    if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)) throw Error('invalid start');
+    return { route: 'session', body: { action: 'start', role: args.role, title: args.title, brief: args.brief,
+      tier: 'top', attempt_id: args.attempt } };
+  }
+  return { route: 'session', body: { action: name === 'wheelchair_session_history' ? 'history' : 'list' } };
+}
+
+function sessionInfo(session) {
+  const { name, role, status, live, ready, turn_ended } = session;
+  const info = { name, role, status, live, ready, turn_ended };
+  if (status === 'waiting') {
+    for (const key of ['waiting_reason', 'waiting_until', 'waiting_provider']) {
+      if (typeof session[key] === 'string') info[key] = session[key].slice(0, 512);
+    }
+  }
+  return info;
+}
+
+function create(config, journal, signal, context, checkSignal) {
+  const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
+  const token = config.env.WHEELCHAIR_SESSION_TOKEN;
+  const calls = new Map();
+  const writes = new Map();
+  // Scope this to the current coordinator. A report can be rejected after
+  // review. Only an actual grouped merge starts a pending integration.
+  const partial = new Set();
+  const merging = new Map();
+  let checking = false;
+  const shell = config.coordinatorShell && require('./shell').create(config, signal, checkSignal);
+  async function dispatch(route, body, turn) {
+    if (route === 'shell') {
+      if (!body.job) {
+        const auth = await dispatch('git', { operation: 'authorize-coordinator-shell' }).then(JSON.parse).catch(() => null);
+        if (!config.instance || auth?.instance !== config.instance || auth.cwd !== config.cwd)
+          return JSON.stringify({ error: 'Shell authorization unavailable. Command did not start.' });
+      }
+      return shell(turn, body);
+    }
+    if (route === 'check') {
+      if (checking) throw Error('verification in progress');
+      checking = true;
+      try {
+        const stop = AbortSignal.any([signal, checkSignal(turn)]);
+        return await require('./check').run(config, body.command, stop);
+      }
+      finally { checking = false; }
+    }
+    const response = await fetch(origin + '/v1/agent/' + route, {
+      method: 'POST', redirect: 'error', body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
+    });
+    const refused = route === 'session' && body.action === 'start' && [400, 403, 404, 409, 422].includes(response.status);
+    if (!response.ok && !refused) {
+      await response.body?.cancel();
+      throw Error('unconfirmed tool request');
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 512 * 1024) throw Error('oversize tool response');
+      chunks.push(chunk);
+    }
+    const value = JSON.parse(Buffer.concat(chunks).toString());
+    // A terminal launch refusal is a confirmed disposition. Never forward
+    // raw CLI diagnostics, and never turn a timeout into a refusal.
+    if (refused) {
+      if (value?.refused !== true) throw Error('unconfirmed tool request');
+      const reason = ['lead must create the plan first', 'existing plan checkout changed', 'plan assignment changed', 'plan starter changed'].includes(value.error)
+        ? value.error : 'The hub refused this launch. Check the role, model and session details before starting a new attempt.';
+      return JSON.stringify({ ok: false, status: 'refused', reason });
+    }
+    if (route === 'cards' && body.kind === 'disposition') {
+      if (value.ok !== true || value.spooled) throw Error('unconfirmed disposition');
+      return JSON.stringify({ ok: true });
+    }
+    if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
+    if (route === 'git' && body.operation === 'merge-worker' && config.buildRepos) {
+      if (!value.ok || value.repo !== body.repo || value.commit !== body.commit || !value.remaining
+          || typeof value.remaining !== 'object' || Array.isArray(value.remaining)) throw Error('unconfirmed group merge');
+      if (Object.keys(value.remaining).length) partial.add(body.name);
+      else partial.delete(body.name);
+    }
+    if (route === 'git' && body.operation === 'worker-edit') {
+      if (!value.ok || !/^[a-f0-9]{40}$/.test(value.commit) || value.file !== body.file) throw Error('unconfirmed worker edit');
+      if (config.buildRepos) config.check.revision[body.repo] = value.commit;
+      else config.check.revision = value.commit;
+    }
+    if (route !== 'session') return JSON.stringify(value);
+    if (body.action === 'list') return JSON.stringify({ sessions: value.sessions.map(sessionInfo),
+      ...(['build-lead', 'build-integrator', 'build-lead-docs', 'build-integrator-docs'].includes(config.agentTools) && value.verification_recovery ? { verification_recovery: value.verification_recovery } : {}) });
+    if (body.action === 'start') {
+      const result = { session: sessionInfo(value.session) };
+      // The hub queues these reports until the coordinator yields. Polling
+      // inside this turn can keep an already delivered result waiting.
+      if (body.role === 'worker' || body.role === 'verifier')
+        result.delivery = 'Results arrive as a new message. End your turn when waiting for results. Do not poll.';
+      return JSON.stringify(result);
+    }
+    return JSON.stringify(value);
+  }
+
+  const execute = async (turn, callId, name, args) => {
+    if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
+    if (!available(config.agentTools, config.buildRepos, config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
+    if (name === 'wheelchair_read_context') return context.read(turn, args);
+    if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
+    const key = digest([journal.identity, turn, callId]);
+    const { route, body, read } = request(config, name, args, key);
+    if (route === 'snapshot') return require('./snapshot').read(config, body);
+    if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
+    const hash = digest(body);
+    const previous = calls.get(key);
+    if (previous) {
+      if (previous.hash !== hash) throw Error('conflicting tool call');
+      return previous.result;
+    }
+    if (journal.failed || journal.pending.length >= 4096 || calls.size >= 4096) throw Error('tool backpressure');
+    // A provider can retry an immutable document edit with a fresh RPC ID.
+    // The same HEAD cannot admit two commits in one turn. Keep the original
+    // outcome even when transport failed before an acknowledgment arrived.
+    const write = ['wheelchair_document', 'wheelchair_edit'].includes(name) && digest([turn, body.base, ...(body.repo ? [body.repo] : [])]);
+    const pending = write && writes.get(write);
+    if (pending) {
+      if (pending.hash !== hash) throw Error('document base already used');
+      calls.set(key, pending);
+      return pending.result;
+    }
+    if (name === 'wheelchair_edit' && (!require('./check').assigned(config)
+        || (config.buildRepos ? config.check.revision[body.repo] : config.check.revision) !== body.base
+        || checking || checkSignal(turn).aborted)) throw Error('worker base unavailable');
+    if (name === 'wheelchair_verification_open' && (partial.size || merging.size))
+      throw Error('finish pending repository merges before verification');
+    const grouped = config.buildRepos && name === 'wheelchair_worker_merge';
+    journal.append('tool_reserved', { turn, key, hash });
+    // Providers may send both merges at once. Keep the responses in
+    // execution order so an earlier response cannot reopen a finished merge.
+    const before = grouped && merging.get(body.name);
+    const send = () => dispatch(route, body, turn);
+    const result = (before ? before.then(send) : send()).then(text => {
+      if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
+      return text;
+    });
+    if (grouped) {
+      merging.set(body.name, result);
+      const release = () => { if (merging.get(body.name) === result) merging.delete(body.name); };
+      result.then(release, release);
+    }
+    calls.set(key, { hash, result });
+    if (write) writes.set(write, calls.get(key));
+    return result;
+  };
+  if (shell) execute.activity = shell.activity;
+  return execute;
+}
+
+// Stream and ACP providers have no writable workspace. Full tool sets must match a machine-issued role and prompt.
+function streamProfile(config) {
+  const mode = config.agentTools;
+  if (config.specialRole) return config.role === 'lead' && !!config.roleFile
+    && mode === config.specialRole && special.entries(mode).length > 0;
+  if (mode === 'build-integrator-docs') return config.role === 'sub-lead' && !!config.roleFile
+    && !!config.buildBinding && !!config.documentBinding && config.sandbox === 'read-only'
+    && (config.buildRepos === undefined || (Array.isArray(config.buildRepos) && config.buildRepos.length > 0
+      && config.buildRepos.every(require('../multi-repo').validAlias)));
+  if (mode === 'sandbox-verifier' || mode === 'sandbox-worker') return require('./check').assigned(config);
+  if (require('./snapshot').assigned(config)) return true;
+  if (mode === 'planning-reader') return config.role === 'sub-lead' && !!config.roleFile
+    && !!config.planningAttempt && /^[a-f0-9]{40}$/.test(config.planningRevision);
+  if (mode === 'planning-lead') return config.role === 'lead' && !!config.roleFile;
+  if (['lead-docs', 'planning-lead-docs', 'designer-docs', 'mapper-docs'].includes(mode))
+    return !!config.documentBinding && (mode === config.role + '-docs' || (mode === 'planning-lead-docs' && config.role === 'lead')) && !!config.roleFile;
+  if (['read', 'messaging'].includes(mode) || require('./report').roles.includes(mode)) return true;
+  return ['lead', 'worker', 'sub-lead', 'mapper', 'designer'].includes(mode)
+    && config.role === mode && !!config.roleFile;
+}
+
+function toolTimeout(name) {
+  if (name === 'wheelchair_shell' || name === 'wheelchair_shell_wait') return 45000;
+  return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
+}
+
+// This is a subset of the tools already granted by the launch profile.
+// In Auto, unknown additions stay interactive. The tool host still checks arguments,
+// role, checkout and turn, including the proof on a handoff acknowledgment.
+const routine = new Set([
+  'wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_session_list',
+  'wheelchair_session_history', 'wheelchair_leads', 'wheelchair_snapshot',
+  'wheelchair_read_document', 'wheelchair_planning_read', 'wheelchair_worker_report',
+  'wheelchair_verification_report', 'wheelchair_disposition',
+]);
+for (const role of ['assistant', 'project-lead']) {
+  for (const entry of special.entries(role)) {
+    const name = 'wheelchair_' + entry.name;
+    if (special.request(role, name, {})?.read) routine.add(name);
+  }
+}
+function automaticTool(name, mode) {
+  return !!name && (mode === 'bypass' || routine.has(name));
+}
+
+module.exports = { available, create, streamProfile, toolTimeout, automaticTool };

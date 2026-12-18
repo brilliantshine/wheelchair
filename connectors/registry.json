@@ -396,6 +396,7 @@
       "typesRoleMessage": true,
       "singleAccount": true,
       "readOnlyHelper": false,
+      "nativeAcp": true,
       "capabilities": {
         "runtimeCompact": true,
         "usageProbe": true,
@@ -549,6 +550,7 @@
       "typesRoleMessage": true,
       "singleAccount": false,
       "readOnlyHelper": false,
+      "nativeAcp": true,
       "capabilities": {
         "runtimeCompact": false,
         "usageProbe": true,

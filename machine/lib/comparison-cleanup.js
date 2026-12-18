@@ -30,8 +30,12 @@ function createComparisonCleanup(service, command) {
   function check(job, target) {
     const worker = service.sessions[target.worker], caller = service.sessions[target.starter];
     if (!worker || !caller || worker.role !== 'worker' || caller.role !== 'sub-lead' || worker.name !== target.worker || caller.name !== target.starter || worker.session_instance !== target.worker_instance || caller.session_instance !== target.starter_instance || worker.started_by !== caller.name || worker.started_by_instance !== caller.session_instance || worker.thread_id !== target.thread_id || caller.thread_id !== target.thread_id || worker.status !== 'stopped' || !worker.created_worktree || job.id !== jobId(worker) || job.scope?.thread_id !== worker.thread_id || job.scope?.reporter !== worker.name || job.scope?.attempt !== worker.attempt_id || job.scope?.started_by !== caller.name || job.scope?.reporter_instance !== worker.session_instance || job.scope?.started_by_instance !== caller.session_instance || !same(job.scope?.build, worker.comparison_build) || !same(worker.comparison_build, caller.comparison_build) || job.scope?.local_run_id !== worker.comparison_build?.run_id || job.scope?.task !== worker.comparison_report?.task || job.scope?.acceptance_id !== worker.comparison_report?.acceptance_id) fail();
-    const live = service.liveTmux();
-    if (!live || live.has(worker.name)) fail();
+    if (worker.transport === 'native') {
+      if (!service.nativeOwners?.confirmedWorkerExit(worker)) fail();
+    } else {
+      const live = service.liveTmux();
+      if (!live || live.has(worker.name)) fail();
+    }
     if (!!worker.repos !== !!caller.repos) fail();
     let expected;
     if (worker.repos) {

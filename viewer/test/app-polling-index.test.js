@@ -448,6 +448,8 @@ async function deliveryFixture(t, { queue = ['first'], lead = {} } = {}) {
   hub.call = async (_machine, route, method, body) => {
     machine.calls.push({ method, route, body });
     if (method === 'POST' && route.includes('/lead-input/') && route.endsWith('/submit')) {
+      if (machine.mode === 'pending') return { protocol: 1, id: body.id, disposition: 'pending',
+        session_instance: body.session_instance, pane_generation: body.pane_generation, account: body.account };
       if (machine.mode === 'fail') throw Object.assign(new Error('machine busy'), { status: 500 });
       if (machine.mode === 'no_effect') return { protocol: 1, id: body.id, disposition: 'no_effect', reason: 'composer busy', permanent: false };
       machine.submits.push(body);
@@ -1049,4 +1051,37 @@ test('delivery status: a managed completion must carry the saved generation, and
   assert.equal(fx.target.turn_ended, true, 'the existing event path ended the turn');
   assert.equal(fx.project(), undefined);
   assert.equal(deliveryStatus.resolveRetry(fx.hub, fx.thread, shown.retry_token).reason, 'resolved');
+});
+
+test('large navigation polls negotiate gzip and preserve the public JSON', async () => {
+  const hub = { sessions: async () => [{ machine: 'hub', sessions: [], label: 'repeat'.repeat(2000) }] };
+  const fetchPoll = async encoding => {
+    let headers, body;
+    await handle(hub, { method: 'GET', headers: { 'accept-encoding': encoding } }, {
+      writeHead(status, h) { assert.equal(status, 200); headers = h; },
+      end(data) { body = data; },
+    }, new URL('http://localhost/wheelchair/api/sessions'), false);
+    assert.equal(headers.vary, 'Accept-Encoding');
+    return { headers, body };
+  };
+  const plain = await fetchPoll('gzip;q=0, *');
+  assert.equal(plain.headers['content-encoding'], undefined);
+  const zipped = await fetchPoll('br, gzip');
+  assert.equal(zipped.headers['content-encoding'], 'gzip');
+  assert.ok(zipped.body.length < plain.body.length);
+  assert.equal(require('node:zlib').gunzipSync(zipped.body).toString(), plain.body);
+});
+
+test('a native pending receipt is sending until the deadline, but a failed dispatch is immediately retryable', async t => {
+  const fx = await deliveryFixture(t, { lead: { transport: 'native', cli: 'agy', account: 'default-gemini' } });
+  fx.machine.mode = 'pending';
+  await fx.deliver();
+  const record = fx.target.queue[0]._lead_input;
+  assert.equal(record.state, 'pending');
+  assert.equal(fx.target.delivery_error, undefined);
+  const at = Date.parse(record.dispatched_at);
+  assert.equal(fx.project({ now: at + 12000 })?.retry_token, undefined);
+  assert.ok(fx.project({ now: at + 30000 })?.retry_token);
+  fx.target.delivery_error = { at: new Date(at + 100).toISOString(), text: 'machine unavailable' };
+  assert.ok(fx.project({ now: at + 101 })?.retry_token);
 });

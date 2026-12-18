@@ -578,3 +578,21 @@ test('Codex lead with turn_active false transitions from blocked prompt to ready
     assert.ok(unknownEvents.every(x => x.type === 'idle-blocked' && x.reason === 'unknown'));
   });
 });
+
+test('a confirmed missing worker stops producing idle events without silencing its live peer', async () => {
+  await withClock(async setClock => {
+    const { service, add, root } = await makeService();
+    const gone = add({ name: 'wc-t-worker-1' });
+    const live = add({ name: 'wc-t-worker-2' });
+    service.liveTmux = () => new Set([live.name]);
+    await service.pollReadiness();
+    await service.reconcileLostWorkers(service.liveTmux());
+    assert.equal(gone.status, 'stopped');
+    assert.equal(live.status, 'ready');
+    for (const now of [FIVE, 2 * FIVE]) {
+      setClock(now);
+      await service.pollReadiness();
+    }
+    assert.deepEqual((await spooled(root)).map(event => event.session), [live.name, live.name]);
+  });
+});

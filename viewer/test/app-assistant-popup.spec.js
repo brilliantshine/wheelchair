@@ -218,9 +218,12 @@ test.describe('assistant pop-up', () => {
   test('system needs, file, image and lesson cards retain their content and actions', async ({ page }) => {
     const id = await turnOn(page);
     await seedAssistant(id, [['assistant', 'Cards follow', OLD]]);
+    let paneName;
     await ctx.patch(id, (t) => {
+      paneName = t.sessions[0].name;
       t.cards.push(
-        { id: 'sys-needs', kind: 'needs', system: true, session: 'wc-demo-lead', blocking: false, title: 'Needs attention', body: 'Review this', items: ['First detail'], at: '2030-01-01T01:00:00.000Z' },
+        { id: 'unknown-session', kind: 'needs', system: true, session: 'wc-demo-missing', blocking: false, title: 'Missing session', body: 'Gone', at: '2030-01-01T00:50:00.000Z' },
+        { id: 'sys-needs', kind: 'needs', system: true, session: paneName, blocking: false, title: 'Needs attention', body: 'Review this', items: ['First detail'], at: '2030-01-01T01:00:00.000Z' },
         { id: 'file-card', kind: 'file', title: 'Notes', name: 'notes.txt', file: '123-notes.txt', size: 25, at: '2030-01-01T02:00:00.000Z' },
         { id: 'image-card', kind: 'image', title: 'Picture', file: '456-image.png', mockup: { graph: 'design', width: 390, height: 844 }, at: '2030-01-01T03:00:00.000Z' },
         { id: 'lesson-card', kind: 'lesson', action: 'add', for: 'worker', snapshot: { text: 'Use the log', provider: 'codex', project: '/tmp/project' }, why: 'It helps', at: '2030-01-01T04:00:00.000Z' }
@@ -231,7 +234,10 @@ test.describe('assistant pop-up', () => {
     const panel = page.locator('.wc-asst-panel');
     const needs = panel.locator('[data-card="sys-needs"]');
     await expect(needs).toContainText('First detail');
-    await expect(needs.getByRole('link', { name: 'Open terminal' })).toHaveAttribute('href', '/wheelchair/app/terminal?name=wc-demo-lead', { timeout: 15000 });
+    await expect(needs.getByRole('link', { name: 'Open terminal' })).toHaveAttribute('href', '/wheelchair/app/terminal?name=' + paneName, { timeout: 15000 });
+    const missing = panel.locator('[data-card="unknown-session"]');
+    await expect(missing).toBeVisible();
+    await expect(missing.getByRole('link', { name: 'Open terminal' })).toHaveCount(0);
     const file = panel.locator('[data-card="file-card"]');
     await expect(file).toContainText('25 B');
     await expect(file.getByRole('link', { name: 'Preview' })).toHaveAttribute('href', `/wheelchair/app/file?thread=${id}&file=123-notes.txt`);

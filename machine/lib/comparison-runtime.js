@@ -20,8 +20,12 @@ const exact = (value, fields) => value && typeof value === 'object' && !Array.is
 
 function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader }) {
   const sessions = () => Object.values(service.sessions);
-  const active = s => {
+  const active = async s => {
     const a = normalizeActiveAgent(s, sessions());
+    if (s.transport === 'native') {
+      if (!await require('./native/build').alive(service, s) || !equal(normalizeActiveAgent(s, sessions()), a)) fail();
+      return a;
+    }
     const live = service.liveTmux();
     if (!live || !live.has(s.name) || !service.comparisonPaneMatches(s)) fail();
     return a;
@@ -86,7 +90,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     }
   });
   const authority = {
-    agent: async s => active(s), currentAgent: async a => { try { return equal(active(service.sessions[a.session]), a); } catch { return false; } },
+    agent: async s => active(s), currentAgent: async a => { try { return equal(await active(service.sessions[a.session]), a); } catch { return false; } },
     report: async (a, id) => resolveReport(service.sessions[a.session], id, sessions(), await journal.status()),
     cohort: async (a, id) => resolveCohort(service.sessions[a.session], id, sessions(), await journal.status()),
     reportMatches: async (m, c) => { try { const s = service.sessions[m.scope.reporter]; const parent = service.sessions[s?.started_by]; if (!s || !parent || s.started_by_instance !== parent.session_instance) return false; const found = resolveReport(parent, m.result_id, sessions(), await journal.status()); return equal(found, m) && (!c || c.members.some(x => equal(x, m))); } catch { return false; } },
@@ -99,6 +103,20 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       if (scope.reporter_instance !== undefined && scope.reporter_instance !== s.session_instance) fail();
       if (scope.started_by_instance !== undefined && scope.started_by_instance !== s.started_by_instance) fail();
       const roots = [s.worktree, ...Object.values(s.repos || {}).map(r => r.worktree), service.tmpCleanup.sessionDir(s.name)].filter(p => typeof p === 'string' && path.isAbsolute(p));
+      // Coordinators can deliberately share captures with a restricted verifier.
+      // Only the exact parent instance and the pinned revision grant this directory.
+      const parent = service.sessions[s.started_by];
+      if (s.transport === 'native' && s.role === 'verifier' && parent?.transport === 'native'
+          && parent.role === 'sub-lead' && parent.thread_id === s.thread_id && parent.session_instance === s.started_by_instance
+          && equal(parent.comparison_build, s.comparison_build) && typeof scope.revision === 'string'
+          && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(scope.revision)) {
+        const tmp = service.tmpCleanup.sessionDir(parent.name);
+        if (tmp) {
+          const shared = path.join(tmp, 'wheelchair-comparisons', scope.revision);
+          const actual = await fs.realpath(shared).catch(() => null);
+          if (actual && actual === path.join(await fs.realpath(tmp), 'wheelchair-comparisons', scope.revision)) roots.push(shared);
+        }
+      }
       const captures = readCaptures(service.stateDir, s);
       return { sessionRoots: roots, allowedRoots: roots, allowedPaths: captures.map(c => c.path), capturePaths: captures.map(c => c.path), captureRecords: captures, protectedSources: [], credentialPaths: service.uploadCredentialPaths() };
       } catch (error) { if (error.status === 403) throw Object.assign(new Error('source refused'), { status: 422 }); throw error; }
@@ -117,6 +135,32 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       finally { scheduled = false; }
     });
   };
+  async function checkPairs(s, resultId, entries) {
+    try {
+      if (service.config.hub_url) {
+        const check = await requestJson(`${service.config.hub_url.replace(/\/$/, '')}/api/machine/comparison-check`, 'POST', { [hubHeader]: await service.secret() }, {
+          thread_id: s.thread_id, local_run_id: s.comparison_build.run_id, sharing_session: s.name, result_id: resultId, entries,
+        });
+        const body = check.status === 200 ? JSON.parse(check.body) : null;
+        if (body && Array.isArray(body.entries) && body.entries.length === entries.length) {
+          const states = ['withdrawn', 'available', 'unavailable', 'retryable', 'refused'];
+          if (body.entries.every((entry, i) => entry.id === entries[i].id && states.includes(entry.state))) return body.entries.map(({ id, state, member_id }) => ({
+            id, state, ...(typeof member_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(member_id) ? { member_id } : {}),
+          }));
+        }
+      }
+    } catch { /* Refuse publication until the hub can verify the pair. */ }
+    return entries.map(({ id }) => ({ id, state: 'retryable' }));
+  }
+  async function openRepair(s, sourcePath) {
+    const roots = [s.worktree, ...Object.values(s.repos || {}).map(r => r.worktree), service.tmpCleanup.sessionDir(s.name)]
+      .filter(p => typeof p === 'string' && path.isAbsolute(p));
+    const { handle } = await require('./upload-source').openUploadSource({
+      sourcePath, stateDir: service.stateDir, sessionRoots: roots, allowedRoots: roots,
+      credentialPaths: [service.config.secret_file, ...service.uploadCredentialPaths()].filter(Boolean), image: true,
+    });
+    return handle;
+  }
   return {
     journal, wake,
     recoverySession,
@@ -128,30 +172,32 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     },
     holdsAttempt: s => journal.holdsAttempt({ thread_id: s.thread_id, local_run_id: s.comparison_build?.run_id, reporter: s.name, attempt: s.attempt_id }),
     intake: async (s, body) => {
-      const result = await service.withThreadLock(s.thread_id, () => adapter.intake(s, body));
+      const result = await service.withThreadLock(s.thread_id, () => {
+        if (service.closingThreads.has(s.thread_id) || service.archiveFenced(s.thread_id)) fail();
+        return adapter.intake(s, body, s.transport === 'native' ? filename => openRepair(s, filename) : undefined);
+      });
       wake();
       const entries = (body.entries || []).filter(entry => entry?.id && Object.hasOwn(entry, 'mockup')).map(({ id, mockup }) => ({ id, mockup }));
       if (!entries.length) return result;
-      try {
-        if (service.config.hub_url) {
-          const check = await requestJson(`${service.config.hub_url.replace(/\/$/, '')}/api/machine/comparison-check`, 'POST', { [hubHeader]: await service.secret() }, {
-            thread_id: s.thread_id, local_run_id: s.comparison_build.run_id, sharing_session: s.name, result_id: result.result_id, entries,
-          });
-          const body = check.status === 200 ? JSON.parse(check.body) : null;
-          if (body && Array.isArray(body.entries) && body.entries.length === entries.length) {
-            const states = ['withdrawn', 'available', 'unavailable', 'retryable', 'refused'];
-            if (body.entries.every((entry, i) => entry.id === entries[i].id && states.includes(entry.state))) return { ...result, pairs: body.entries.map(({ id, state }) => ({ id, state })) };
-          }
-        }
-      } catch { /* Pair preflight is optional and cannot revoke preparation. */ }
-      return { ...result, pairs: entries.map(({ id }) => ({ id, state: 'retryable' })) };
+      return { ...result, pairs: await checkPairs(s, result.result_id, entries) };
     },
     status: (s, body) => adapter.status(s, body),
-    publish: async (s, body) => { const result = await service.withThreadLock(s.thread_id, () => { if (service.closingThreads.has(s.thread_id) || service.archivingThreads.has(s.thread_id) || service.archivedThreads.has(s.thread_id)) fail(); return adapter.publish(s, body); }); wake(); return result; },
+    publish: async (s, body) => {
+      try {
+        return await service.withThreadLock(s.thread_id, () => {
+          if (service.closingThreads.has(s.thread_id) || service.archiveFenced(s.thread_id)) fail();
+          return adapter.publish(s, body, s.transport === 'native' ? (id, entries) => checkPairs(s, id, entries) : undefined);
+        });
+      } finally { wake(); }
+    },
     checkpoint: body => { if (!exact(body, ['thread_id', 'local_run_id', 'checkpoint_id', 'result_id'])) fail(); return checkpointProof(journal, body); },
     verifierReport: async body => {
       if (!body || (body.history_only !== undefined && body.history_only !== true) || Object.keys(body).filter(k => k !== 'history_only').sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text' && k !== 'history_only')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
       const s = reporter(body); const scope = scopeFor(s); selected(s);
+      if (s.transport === 'native') {
+        const original = require('./native/build').verifierReport(service, s);
+        if (original.state !== 'found' || original.text !== body.report_text) fail();
+      }
       const state = await journal.status();
       if (!body.history_only && state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
       if ((state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
@@ -168,7 +214,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
         const scope1 = scopeFor(s1);
         if (scope1.round_id !== body.round_id || scope1.slot !== 1 || s1.comparison_report.slot_count !== 2) fail();
         const parent = service.sessions[s1.started_by];
-        const agent = active(parent);
+        const agent = await active(parent);
         if ([...(service.startingMeta?.values() || [])].some(m => m && m.role === 'verifier' && m.thread_id === body.thread_id && m.started_by === parent.name && m.started_by_instance === parent.session_instance && equal(m.comparison_build, agent.build) && m.comparison_report?.round_id === body.round_id && m.comparison_report?.slot === 2)) fail();
         if (sessions().some(s => s !== s1 && s.thread_id === body.thread_id && s.started_by === parent.name && equal(s.comparison_build, agent.build) && s.comparison_omission?.round_id === body.round_id)) fail();
         const live = service.liveTmux();
@@ -176,6 +222,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
         const slot2 = sessions().filter(p => p.role === 'verifier' && p.thread_id === body.thread_id && p.started_by === parent.name && p.started_by_instance === parent.session_instance && equal(p.comparison_build, agent.build) && p.comparison_report?.round_id === body.round_id && p.comparison_report?.slot === 2);
         for (const s2 of slot2) {
           if (['prepared', 'starting'].includes(s2.comparison_launch)) fail();
+          if (s2.transport === 'native' && !service.nativeOwners.confirmedVerifierExit(s2)) fail();
           if (s2.status !== 'stopped' || s2.stopped === false || s2.archived_pending || live.has(s2.name)) fail();
         }
         const state = await journal.status();
@@ -221,18 +268,22 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       const refuse = () => { throw Object.assign(new Error('repair task refused'), { status: 409 }); };
       const unavailable = () => { throw Object.assign(new Error('repair evidence unavailable'), { status: 503 }); };
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'build,slug,starter,starter_attempt,task,thread_id' || !['thread_id', 'starter', 'starter_attempt', 'task'].every(k => typeof body[k] === 'string' && body[k].length > 0 && body[k].length <= 128 && !/[\x00-\x1f\x7f]/.test(body[k])) || typeof body.slug !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(body.slug) || body.slug.includes('..')) refuse();
-      const checkStarter = () => {
+      const checkStarter = async () => {
         const s = service.sessions[body.starter];
         let a;
         try { a = normalizeActiveAgent(s, sessions()); } catch { refuse(); }
         if (a.thread_id !== body.thread_id || a.attempt !== body.starter_attempt || !equal(a.build, body.build)) refuse();
+        if (s.transport === 'native') {
+          if (!await require('./native/build').alive(service, s)) unavailable();
+          return s;
+        }
         let live;
         try { live = service.liveTmux(); } catch { unavailable(); }
         if (!live) unavailable();
         if (!live.has(s.name) || !service.comparisonPaneMatches(s)) refuse();
         return s;
       };
-      const s = checkStarter();
+      const s = await checkStarter();
       const root = s.primary_worktree || s.worktree;
       if (typeof root !== 'string' || !path.isAbsolute(root) || (s.repos && !Object.values(s.repos).some(r => r.worktree === root))) refuse();
       const file = `docs/plans/${body.slug}/PLAN.md`;
@@ -267,12 +318,12 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       if (state.head !== head || !state.revision) refuse();
       if ((await git('rev-parse', '--verify', 'HEAD^{commit}')).trim() !== head) unavailable();
       if (await git('status', '--porcelain', '--untracked-files=all', '--', file)) refuse();
-      checkStarter();
+      await checkStarter();
       return { head, revision: state.revision, status: 'verifying', task: body.task, task_status: task.status };
     },
     heads: async body => {
       if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id'])) fail();
-      const s = service.sessions[body.session]; const a = active(s);
+      const s = service.sessions[body.session]; const a = await active(s);
       if (a.thread_id !== body.thread_id || a.local_run_id !== body.local_run_id || a.attempt !== body.attempt_id) fail();
       const head = async repo => { if (typeof repo !== 'string' || !path.isAbsolute(repo)) fail(); const r = await commandAsync('git', ['-C', repo, 'rev-parse', '--verify', 'HEAD^{commit}'], { timeout: 15000 }); const sha = r.stdout.trim(); if (!r.ok || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha)) fail(); return sha; };
       if (!s.repos) return { revision: await head(s.worktree) };

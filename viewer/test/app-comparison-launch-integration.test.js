@@ -543,6 +543,10 @@ test('real launch admission and downstream start delays have separate diagnostic
   assert.ok(original?.launch_confirmed);
   const stopped = await agent({ action: 'stop', name: original.name });
   assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+  // A queued ready event may arrive after the stop acknowledgment.
+  const late = await machinePost(ctx, '/machine/events', { thread_id: ctx.seeded.threadId,
+    session: original.name, type: 'ready', pane_generation: original.pane_generation });
+  assert.ok(late.status >= 200 && late.status < 300, JSON.stringify(late.body));
   const replay = await agent(slow);
   assert.equal(replay.status, 200, JSON.stringify(replay.body));
   assert.equal(replay.body.duplicate, true);
@@ -725,3 +729,18 @@ test(`HTTP recovery settles staged early evidence after the exact receipt, ${ord
   else assert.equal(selected[0].payload.report_text, completion['last-assistant-message']);
 });
 }
+
+test('an overlapping start from another native caller instance cannot share the pending launch', async () => {
+  const { admit } = require('../app/launch-admission');
+  const { promise, resolve } = Promise.withResolvers();
+  const hub = { withThread: (_id, run) => promise.then(run) };
+  const start = nativeInstance => admit(hub, 'thread', { name: 'caller' }, {
+    action: 'start', role: 'worker', attempt_id: 'same-attempt',
+  }, { nativeInstance }, async () => 'original');
+  const accepted = start('original');
+  try {
+    assert.throws(() => start('replacement'), { status: 409 });
+    assert.throws(() => start(undefined), { status: 409 });
+  } finally { resolve(); }
+  assert.equal(await accepted, 'original');
+});
