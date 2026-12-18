@@ -63,7 +63,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Agents and models
 
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
-- [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes delivery-settlement waits.
+- [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes assistant and project lead popups and delivery-settlement waits.
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
 - [How does Antigravity use models and quotas?](agents-and-models.md#how-does-antigravity-use-models-and-quotas) Includes machine availability, separate quotas and unknown readings.
 - [What happens at an account usage limit, including GPT lead recovery after a Luna fallback?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit) Includes deferred live switches while delivery settles.

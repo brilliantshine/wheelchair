@@ -97,13 +97,17 @@ function sendConditionalChat(response, chatResponse) {
 async function handle(hub, request, response, url, machineAuthenticated) {
   const suffix = url.pathname.slice('/wheelchair/api/'.length);
   const bits = suffix.split('/').filter(Boolean);
+  let restartBody;
   if (bits[0] === 'settings' && bits[1] === 'theme') return require('./theme.js').handle(hub, request, response, url, bits, send);
   if (bits[0] === 'settings' && bits[1] === 'background') return require('./background.js').handle(hub, request, response, url, bits, send);
   if (bits[0] === 'threads' && bits[1] && bits[1] !== 'import') {
     const snapshot = await hub.threadSnapshot(bits[1]);
+    const specialRestart = request.method === 'POST' && bits.length === 3 && bits[2] === 'restart' && special(snapshot);
+    if (specialRestart) restartBody = await readBody(request);
+    const liveAttempt = specialRestart && restartBody && (Object.hasOwn(restartBody, 'expected_lead') || Object.hasOwn(restartBody, 'attempt_id'));
     const retiredRead = request.method === 'GET' && bits[2] !== 'memory' && snapshot.project_lead
       && ((snapshot.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, snapshot)).generation || await projectLead.deleted(hub, snapshot.project));
-    if (!retiredRead) await guard(hub, bits[1]);
+    if (!retiredRead && !liveAttempt) await guard(hub, bits[1]);
     await require('./follow-up-children.js').assertPublished(hub, snapshot);
   }
   if (request.method === 'POST' && bits[0] === 'threads' && bits[1] && bits[2] === 'uploads' && bits.length === 3) return upload(hub, request, response, url, bits[1]);
@@ -139,7 +143,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   }
   const write = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method);
   const typingWrite = request.method === 'POST' && bits.length === 3 && bits[0] === 'sessions' && bits[2] === 'typing';
-  const body = write ? await readBody(request, typingWrite ? 32768 : Infinity) : {};
+  const body = restartBody !== undefined ? restartBody : write ? await readBody(request, typingWrite ? 32768 : Infinity) : {};
   if (bits[0] === 'boards') {
     const boards = require('./boards.js');
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, await boards.getBoard(hub, { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') }));
@@ -1800,6 +1804,12 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'project-lead-resume-chat') {
     return send(response, 200, await require('./project-follow-recovery.js').resume(hub, id));
+  }
+  if (request.method === 'GET' && bits.length === 3 && bits[2] === 'restart') {
+    const thread = await hub.threadSnapshot(id);
+    await require('./follow-up-children.js').assertPublished(hub, thread);
+    response.setHeader('cache-control', 'no-store');
+    return send(response, 200, await require('./live-restart.js').publicRestartState(hub, thread));
   }
   if (request.method === 'POST' && bits[2] === 'restart') {
     if (body && (Object.hasOwn(body, 'expected_lead') || Object.hasOwn(body, 'attempt_id'))) {
