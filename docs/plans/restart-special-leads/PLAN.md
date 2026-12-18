@@ -377,3 +377,17 @@ New or extended tests must show:
 | R4-2 | intent | D13 does not supersede D8/D10/D12 context clauses | minor | upheld | Supersedes note added to D13 |
 | R4-3 | mechanics | Silent-wake fixture has an empty queue, cannot catch a dropped answer | minor | upheld | Fixture gains a queued card answer |
 | R4-4 | mechanics | Late-receipt test must reach final `unsent` | minor | upheld | Reworded |
+
+## Implementation Tasks
+
+| ID | Objective | Ownership | Lane | Validation | Status | Session |
+|----|-----------|-----------|------|------------|--------|---------|
+| T1 | tricky — Enable native restart for special leads | S9 machine. Own machine/lib/native and native machine test files. | Standard (Worker ladder) | `bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js` | pending | — |
+| T2 | tricky — Admit assistant and project lead restarts | S1–S2 and S9 hub transport. Own viewer/app/live-restart.js for this lane, project-lead eligibility helper only, Agents/polling eligibility and admission tests. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-native-special.test.js test/app-agents.test.js` | pending | — |
+| T3 | tricky — Queue messages and settle stopped lead work | S3–S5 and C1. Own viewer/app/{routes,project-lead,project-follow-delivery,threads,lead-input,sessions,live-restart}.js where needed after T2, and related tests. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/app-restart-queue.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js test/app-durable-lead-delivery.test.js` | pending | — |
+| T4 | tricky — Restore scheduled delivery after adoption | S7–S8. Own viewer/app/{live-restart,sessions}.js and adoption/follow tests after T3. | Standard (Worker ladder) | `npm --prefix viewer test -- test/app-live-restart.test.js test/project-lead.test.js test/app-follow-up-recovery.test.js` | pending | — |
+| T5 | Add Restart to the chat popup and guide | S10–S12. Own viewer/app/routes.js popup data after T3, viewer/pages/assistant-popup.js, targeted browser specs and guide. | Standard (Worker ladder) | `npm --prefix viewer test -- test/assistant.test.js test/app-agents.test.js && npm --prefix viewer run test:browser -- app-views.spec.js app-send-now.spec.js app-assistant-popup.spec.js app-project-lead.spec.js` | pending | — |
+
+## Log
+
+- 2026-12-18 — Build started from the approved Spec. C1 belongs to T3 and will also be checked on the integrated build.
