@@ -1,6 +1,6 @@
 ---
 slug: restart-special-leads
-status: draft   # draft | confirmed
+status: confirmed
 mode: two-part
 created: 2026-12-18
 ---
