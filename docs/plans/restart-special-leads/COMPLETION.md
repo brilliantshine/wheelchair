@@ -90,7 +90,7 @@ The focused C1 rerun also passed on the integrated build, as recorded above.
 
 ### Full run and later checks
 
-The lead owns the whole-suite full run before pushing, per the build brief. Independent verification is pending.
+The lead owns the whole-suite full run before pushing, per the build brief. Full independent runtime verification is blocked by the verifier environment. See Attempt 3.
 
 ## Known gaps / residual risks
 
@@ -114,10 +114,18 @@ The review found an S5 gap. An ordinary late native `no_effect` receipt can send
 
 R2 closed the required S5 gap. Machine finalization now validates the old native session instance and pane generation before reading the exact receipt. A refusal in that launch's journal is terminal and returns `unsent`; accepted or pending evidence keeps its existing disposition. The integrated regression uses the production native machine handler and retained journal, and checks that a refused card answer transfers once while accepted, uncertain and missing old receipts cause no resend.
 
-Trusted validation on accepted worker revision `40bfd9a848d48d2882bb35f78dd20e626453b092` passed all 77 targeted viewer tests and 106 targeted machine tests with the baseline optional bwrap skip. See `REMEDIATION-2.md` and `reports/R2.md`. The corrected integrated revision is entering its final targeted rerun and independent recheck.
+Trusted validation on accepted worker revision `40bfd9a848d48d2882bb35f78dd20e626453b092` passed all 77 targeted viewer tests and 106 targeted machine tests with the baseline optional bwrap skip. See `REMEDIATION-2.md` and `reports/R2.md`. The corrected integrated results are recorded below.
 
 ### Attempt 3
 
 The independent report at `ad965dc658228c710a3b3ded3014795b348f4402` found no further product gaps in S1–S5 or S7–S12. Both focused R2 regressions passed independently, including four native receipt outcomes in the viewer fixture. Additional standalone checks passed for live restart (80), restart queue (14), Agents (22), restart routing (22), native providers (29) and machine name guards (2).
 
 The report was `VERDICT: BLOCKED` for the full independent runtime gate. The runtime denied fixture Git and Node subprocesses with `EPERM`, and denied loopback listeners with `listen EPERM: operation not permitted 127.0.0.1`. C1 and the Chromium and Firefox stopped-recovery checks could not reach their assertions in that runtime. The native runner suite also hit a read-only `/tmp` and runner evidence timeouts. These setup errors are recorded separately from trusted runs. The requested alternate verifier provider fell back to GPT.
+
+### Final trusted targeted reruns
+
+The integrated source at `ad965dc658228c710a3b3ded3014795b348f4402` passed all 484 viewer Node tests in the targeted command above, and 106 machine tests with the baseline optional bwrap skip. The focused C1 command passed again. It ran the real scheduling and restart paths through the machine fixture, observed one stopped outcome and observed one paste across adoption and a later delivery pass.
+
+The combined four-spec browser command reported 453 passed, 30 skipped and one failure at `viewer/test/app-send-now.spec.js:643`. In Firefox the helper approval title stayed empty after reload for five seconds. The failing test stubs the native review route and does not use the changed receipt endpoint. The exact check passed three consecutive runs on the integrated source and three on the pre-build comparison `7eca611c3bcbddebe0944bc399a0f09647589c06`. The entire affected `app-send-now.spec.js` reran successfully in both engines with 46 passes. The single failure remains recorded as an intermittent timeout.
+
+All source work is merged, zero new rare paths were accepted and the plan remains at `status: verifying`. The unresolved gate is the independent verifier's ability to run the browser and C1 fixtures. The lead owns the separate whole-suite pre-push run.
