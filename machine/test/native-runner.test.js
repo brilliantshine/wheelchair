@@ -2823,3 +2823,97 @@ test('native project-lead and assistant tools cover full wc.js action and parame
   assert.deepEqual(calls.at(-1)[1], { action: 'consult', machine: 'hub', project: '/repo', text: 'Check status' });
   await assert.rejects(asst('t', 'a2b', 'wheelchair_assistant_consult', { text: 'Missing target' }), /consult requires/);
 });
+
+test('native card, gallery recovery, lesson and comparison tools enforce card.js validation and role scope', async t => {
+  const { available, create, automaticTool } = require('../lib/native/tools');
+  const leadNames = new Set(available('lead').map(s => s.name));
+  for (const name of ['wheelchair_command', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_permit',
+    'wheelchair_card', 'wheelchair_recover_mockups', 'wheelchair_restore_mockups', 'wheelchair_restore_baseline']) {
+    assert.ok(leadNames.has(name), 'lead missing ' + name);
+  }
+  for (const role of ['worker', 'mapper', 'sub-lead']) {
+    assert.ok(available(role).some(s => s.name === 'wheelchair_lesson'), role + ' missing wheelchair_lesson');
+    assert.ok(!available(role).some(s => ['wheelchair_command', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_card'].includes(s.name)));
+  }
+  assert.ok(!available('designer').some(s => s.name === 'wheelchair_lesson'));
+  for (const name of ['wheelchair_comparison_status', 'wheelchair_intake_comparisons', 'wheelchair_publish_comparisons']) {
+    assert.ok(available('build-lead').some(s => s.name === name), 'build-lead missing ' + name);
+    assert.ok(!leadNames.has(name));
+  }
+  assert.equal(automaticTool('wheelchair_comparison_status', 'auto'), true);
+  assert.equal(automaticTool('wheelchair_command', 'auto'), false);
+  assert.equal(automaticTool('wheelchair_sudo', 'auto'), false);
+  assert.equal(automaticTool('wheelchair_private_secret', 'auto'), false);
+
+  const journal = new Journal(makeTempSync('native-cards-parity-'), identity);
+  t.after(() => journal.close());
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    if (body.kind === 'needs' && body.title === 'Refuse me') {
+      return Response.json({ error: 'needs refused by hub' }, { status: 422 });
+    }
+    return Response.json({ id: 'card-1', ok: true, head: body.head, lesson: 'L123456' });
+  });
+  const lead = create({ role: 'lead', agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+  const sub = create({ role: 'sub-lead', agentTools: 'build-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+  const worker = create({ role: 'worker', agentTools: 'worker', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+
+  // command, sudo, private_secret, permit
+  await lead('t', 'cmd1', 'wheelchair_command', { command: 'npm test', does: 'Run tests', why: 'Verify fix' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/cards');
+  assert.equal(calls.at(-1).body.kind, 'command');
+  assert.equal(calls.at(-1).body.command, 'npm test');
+
+  await lead('t', 'sudo1', 'wheelchair_sudo', { command: 'apt-get update', does: 'Refresh package index', why: 'Install dependency' });
+  assert.equal(calls.at(-1).body.kind, 'sudo');
+
+  await lead('t', 'sec1', 'wheelchair_private_secret', { tool_id: 'stripe', revision: 'v1', why: 'Need API key for test' });
+  assert.equal(calls.at(-1).body.kind, 'private_secret');
+  await assert.rejects(lead('t', 'sec-bad', 'wheelchair_private_secret', { tool_id: 'stripe', revision: 'v1', why: 'See https://evil.example' }), /invalid private_secret/);
+
+  await lead('t', 'perm1', 'wheelchair_permit', { pr_url: 'https://github.com/o/r/pull/1', why: 'Push review fixes' });
+  assert.equal(calls.at(-1).body.kind, 'permit');
+
+  // wheelchair_card: done, stub, retract, needs refusal, forged delivery_id rejection
+  const sha = 'a'.repeat(40);
+  const doneRes = JSON.parse(await lead('t', 'done1', 'wheelchair_card', {
+    kind: 'done',
+    payload: { title: 'Shipped', can_do: ['View images'], left_as_is: ['Old flow'], pr_url: 'https://github.com/o/r/pull/2', head: sha },
+  }));
+  assert.equal(doneRes.head, sha);
+  assert.equal(calls.at(-1).body.kind, 'done');
+  await assert.rejects(lead('t', 'forged', 'wheelchair_card', { kind: 'title', payload: { title: 'Hi', delivery_id: 'forged' } }), /invalid title card/);
+  const refused = JSON.parse(await lead('t', 'refuse1', 'wheelchair_card', { kind: 'needs', payload: { title: 'Refuse me', body: 'Details' } }));
+  assert.deepEqual(refused, { ok: false, status: 'refused', reason: 'needs refused by hub' });
+
+  // question with follow-up consent requires follow_up object
+  const baseQ = { fits: 'Fits', question: 'Open follow-up?', leaning: 'a', why: 'Separate work',
+    options: [{ id: 'a', label: 'Open it', consequence: 'Creates stub' }, { id: 'b', label: 'Leave it', consequence: 'No change' }] };
+  await assert.rejects(lead('t', 'q-bad', 'wheelchair_question', { ...baseQ, consent: { record: 'r', proof: 'p', actions: { a: 'follow-up', b: 'none' } } }), /invalid question/);
+  await lead('t', 'q-ok', 'wheelchair_question', {
+    ...baseQ,
+    consent: { record: 'r', proof: 'p', actions: { a: 'follow-up', b: 'none' } },
+    follow_up: { option: 'a', open: { title: 'Follow-up', summary: 'Later work', depends_on_parent: false } },
+  });
+  assert.equal(calls.at(-1).body.follow_up.option, 'a');
+
+  // Gallery recovery tools
+  await lead('t', 'rec1', 'wheelchair_recover_mockups', { set: ['card-a', 'card-b'] });
+  assert.deepEqual(calls.at(-1).body, { op: 'recover', set: ['card-a', 'card-b'] });
+  await lead('t', 'res1', 'wheelchair_restore_mockups', { question_id: 'q-1' });
+  assert.deepEqual(calls.at(-1).body, { op: 'restore-agreed', question_id: 'q-1' });
+  await lead('t', 'base1', 'wheelchair_restore_baseline', { version_id: 'gv-1', group_id: 'g-1' });
+  assert.deepEqual(calls.at(-1).body, { op: 'restore-baseline', version_id: 'gv-1', group_id: 'g-1' });
+
+  // Worker lesson + sub-lead comparisons
+  const lres = JSON.parse(await worker('t', 'les1', 'wheelchair_lesson', { action: 'add', for: 'worker', why: 'Avoid drift', text: 'Run targeted tests first.' }));
+  assert.equal(lres.lesson, 'L123456');
+  await sub('t', 'cmp1', 'wheelchair_comparison_status', { cohort_id: 'coh-1' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/comparisons/status');
+  await sub('t', 'cmp2', 'wheelchair_intake_comparisons', { result_id: 'res-1', entries: [] });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/comparisons/intake');
+  await sub('t', 'cmp3', 'wheelchair_publish_comparisons', { checkpoint_id: 'cp-1', cohort_id: 'coh-1', reports: [{ result_id: 'res-1' }] });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/comparisons/publish');
+});
