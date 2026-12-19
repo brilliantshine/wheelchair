@@ -64,6 +64,11 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
       if (state?.type === 'started') return { ...accepted, turn_state: 'active' };
     }
     if (record?.outcome === 'refused') return { ...base, disposition: 'no_effect' };
+    if (!record) {
+      let stopped = false;
+      try { stopped = owners.saved(handle).process === 'stopped'; } catch {}
+      if (stopped) return { ...base, disposition: 'unsent' };
+    }
     if (Date.now() >= deadline) break;
     await delay(Math.min(interval, Math.max(0, deadline - Date.now())));
     interval = Math.min(250, interval * 2);
@@ -400,4 +405,13 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   return session;
 }
 
-module.exports = { deliveryId, start, status, receipt, submit, consultation, pump, interrupt, answer };
+async function finalizeReceipt(owners, handle, id, input = {}) {
+  if (input?.session_instance && input.session_instance !== handle.launch.instance) throw refuse(409, 'stale native launch');
+  if (input?.pane_generation !== undefined && input?.pane_generation !== null
+      && input.pane_generation !== handle.launch.generation) throw refuse(409, 'stale native launch');
+  const res = await receipt(owners, handle, id, false, 0);
+  if (res.disposition === 'no_effect') return { ...res, disposition: 'unsent' };
+  return res;
+}
+
+module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, consultation, pump, interrupt, answer };
