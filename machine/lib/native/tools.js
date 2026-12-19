@@ -28,8 +28,10 @@ const specs = [
     { to: string, text: string, asks: { type: 'boolean' } }),
   tool('worker_start', 'Start a worker for this assignment. Use the same attempt ID for retries.',
     { attempt: string, task: string, title: string, brief: string, provider: string }),
-  tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries.',
-    { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
+  tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries. Pass round (positive integer) for numbered plan reviews.',
+    { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string,
+      round: { type: 'integer', minimum: 1 } },
+    ['role', 'attempt', 'title', 'brief']),
 ];
 
 const readDocument = tool('read_document', 'Read a committed plan document or map by repository-relative path. Returns the current base commit, even for a missing document.', { file: string });
@@ -45,7 +47,7 @@ function available(mode, repos, shell = false) {
   if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
     return [...available(mode, repos),
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
-      tool('shell_wait', 'Wait up to 20 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
+      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
   }
   if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
     ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
@@ -77,7 +79,7 @@ function available(mode, repos, shell = false) {
       tool('document', designer ? 'Create and commit a new mockup-*.html in the assigned plan artifacts directory.'
         : 'Commit a docs/maps/<area>.md or the assigned plan MAP.md. Use a repository-relative path.',
       { file: string, content: string, base: string, message: string })];
-    if (designer) tools.push(tool('mockups', 'Report the complete ordered screen manifest to your lead.',
+    if (designer) tools.push(tool('mockups', 'Report the complete ordered screen manifest to your lead. For new files, artifact is the filename stem under artifacts/ without .html.',
       { summary: string, manifest: { type: 'array', items: { anyOf: [
         { type: 'object', properties: { card: string }, required: ['card'], additionalProperties: false },
         { type: 'object', properties: { artifact: string, title: string, width: { type: 'integer' }, height: { type: 'integer' } },
@@ -219,7 +221,11 @@ function request(config, name, args, key) {
     return { route: 'git', body: { operation: 'commit-document', base, file, content, message } };
   }
   if (name === 'wheelchair_mockups') {
-    args = { task: 'mockups', outcome: 'done', ...args };
+    const manifest = Array.isArray(args.manifest) ? args.manifest.map(entry => (
+      entry && typeof entry === 'object' && typeof entry.artifact === 'string'
+        ? { ...entry, artifact: entry.artifact.replace(/\.html$/i, '') } : entry
+    )) : args.manifest;
+    args = { task: 'mockups', outcome: 'done', ...args, manifest };
     if (!require('../../../viewer/app/card').validate('result', args, 'designer').ok) throw Error('invalid mockup result');
     name = 'wheelchair_result';
   }
@@ -336,9 +342,10 @@ function request(config, name, args, key) {
       provider: args.provider, tier: 'top', attempt_id: args.attempt } };
   }
   if (name === 'wheelchair_session_start') {
-    if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)) throw Error('invalid start');
+    if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)
+        || (args.round !== undefined && (args.role !== 'reviewer' || !Number.isSafeInteger(args.round) || args.round < 1))) throw Error('invalid start');
     return { route: 'session', body: { action: 'start', role: args.role, title: args.title, brief: args.brief,
-      tier: 'top', attempt_id: args.attempt } };
+      ...(args.round !== undefined ? { round: args.round } : {}), tier: 'top', attempt_id: args.attempt } };
   }
   return { route: 'session', body: { action: name === 'wheelchair_session_history' ? 'history' : 'list' } };
 }
@@ -389,7 +396,8 @@ function create(config, journal, signal, context, checkSignal) {
       signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
     });
     const refused = route === 'session' && body.action === 'start' && [400, 403, 404, 409, 422].includes(response.status);
-    if (!response.ok && !refused) {
+    const galleryRefused = route === 'gallery' && [400, 403, 404, 409, 422].includes(response.status);
+    if (!response.ok && !refused && !galleryRefused) {
       await response.body?.cancel();
       throw Error('unconfirmed tool request');
     }
@@ -401,6 +409,11 @@ function create(config, journal, signal, context, checkSignal) {
       chunks.push(chunk);
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (galleryRefused) {
+      const reason = typeof value?.error === 'string' && value.error.trim()
+        ? value.error.trim().slice(0, 512) : 'The hub refused this gallery request.';
+      return JSON.stringify({ ok: false, status: 'refused', reason });
+    }
     // A terminal launch refusal is a confirmed disposition. Never forward
     // raw CLI diagnostics, and never turn a timeout into a refusal.
     if (refused) {
@@ -515,7 +528,8 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  if (name === 'wheelchair_shell' || name === 'wheelchair_shell_wait') return 45000;
+  if (name === 'wheelchair_shell') return 45000;
+  if (name === 'wheelchair_shell_wait') return 95000;
   return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 

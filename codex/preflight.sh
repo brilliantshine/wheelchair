@@ -36,17 +36,24 @@ import base64, datetime, fcntl, json, os, sys, tempfile, urllib.error, urllib.pa
 TOKEN_URL = "https://auth.openai.com/oauth/token"
 CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"  # codex's public OAuth client
 
-auth_path, margin_hours = sys.argv[1], float(sys.argv[2])
-lock_fd = os.open(sys.argv[3], os.O_WRONLY | os.O_CREAT, 0o600)
-fcntl.flock(lock_fd, fcntl.LOCK_EX)
+auth_path, margin_hours, lock_path = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 
-try:
-    with open(auth_path) as f:
-        auth = json.load(f)
-except FileNotFoundError:
-    print(f"preflight: no {auth_path}; run codex login first", file=sys.stderr)
-    sys.exit(2)
+def jwt_exp(token):
+    payload = token.split(".")[1]
+    payload += "=" * (-len(payload) % 4)
+    return json.loads(base64.urlsafe_b64decode(payload))["exp"]
 
+def load_auth():
+    try:
+        with open(auth_path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        print(f"preflight: no {auth_path}; run codex login first", file=sys.stderr)
+        sys.exit(2)
+
+# Fast read-only check first so sandboxed/read-only workspaces pass without needing
+# write access to CODEX_HOME whenever the token already covers the margin.
+auth = load_auth()
 tokens = auth.get("tokens") or {}
 access = tokens.get("access_token")
 if not access:
@@ -54,10 +61,25 @@ if not access:
     print("preflight: no OAuth tokens (API-key auth?); nothing to do")
     sys.exit(0)
 
-def jwt_exp(token):
-    payload = token.split(".")[1]
-    payload += "=" * (-len(payload) % 4)
-    return json.loads(base64.urlsafe_b64decode(payload))["exp"]
+now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+remaining = jwt_exp(access) - now
+if remaining > margin_hours * 3600:
+    print(f"preflight: token fresh ({remaining / 3600:.0f}h remaining)")
+    sys.exit(0)
+
+try:
+    lock_fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+except OSError as e:
+    print(f"preflight: token needs refresh ({remaining / 3600:.1f}h remaining) but lock {lock_path} is not writable ({e}) — sequence lanes", file=sys.stderr)
+    sys.exit(1)
+fcntl.flock(lock_fd, fcntl.LOCK_EX)
+
+auth = load_auth()
+tokens = auth.get("tokens") or {}
+access = tokens.get("access_token")
+if not access:
+    print("preflight: no OAuth tokens (API-key auth?); nothing to do")
+    sys.exit(0)
 
 now = datetime.datetime.now(datetime.timezone.utc).timestamp()
 remaining = jwt_exp(access) - now

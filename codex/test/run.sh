@@ -751,6 +751,22 @@ assert 'preflight keeps exit 2 with a heads-up' bash -c '[[ $1 == 2 && $2 == *"h
 [[ $preflight_status == 2 ]] || printf 'exit-2 case got status %s, output:\n%s\n' "$preflight_status" "$preflight_output"
 wait "$stub_pid"
 
+mkdir -p "$case_dir/ro-codex-home"
+python3 - "$case_dir/ro-codex-home/auth.json" <<'PYFRESH'
+import base64, json, sys, time
+payload = base64.urlsafe_b64encode(json.dumps({"exp": int(time.time()) + 48 * 3600}).encode()).decode().rstrip("=")
+with open(sys.argv[1], "w") as f:
+    json.dump({"tokens": {"access_token": f"h.{payload}.s", "refresh_token": "fixture"}}, f)
+PYFRESH
+chmod 500 "$case_dir/ro-codex-home"
+set +e
+ro_output=$(CODEX_HOME="$case_dir/ro-codex-home" WHEELCHAIR_MODELS="$pins" WHEELCHAIR_MODELS_CACHE="$cache" "$case_dir/preflight/preflight-500.sh" 2>&1)
+ro_status=$?
+set -e
+chmod 700 "$case_dir/ro-codex-home"
+assert 'preflight succeeds on read-only CODEX_HOME when token is fresh' test "$ro_status" -eq 0
+assert 'preflight reports fresh token without creating lock on read-only CODEX_HOME' bash -c '[[ $1 == *"token fresh"* && ! -e "$2/.wheelchair-refresh.lock" ]]' _ "$ro_output" "$case_dir/ro-codex-home"
+
 new_case
 python3 - "$repo/connectors/registry.json" "$case_dir/registry.json" <<'PYREG'
 import copy, json, sys
