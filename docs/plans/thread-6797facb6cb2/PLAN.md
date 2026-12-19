@@ -10,15 +10,14 @@ Read IDEA.md for the confirmed goal and MAP.md for the delivery and runtime evid
 
 ## Open Questions
 
-No user decision is needed while the implementation approaches are being compared.
+### Q1. Agree the mockups
+
+Review the existing thread chat with the new lead status, message status, and recovery controls in place.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | A native shell job belongs to one turn and is stopped on abort | How to yield and resume the lead while retaining the exact work and its cancellation controls | Yes | Open |
-| W2 | Both user messages had steer receipts before the lead replied | Which event proves a public reply and which evidence can safely tie an unresolved message to a turn | Yes | Open |
-| W3 | Idle holds, dead leads, and quiet live leads need different recovery | What the existing retry, Stop and send, and restart routes can guarantee about preserved input and decisions | Yes | Open |
 
 ## Decision Log
 
@@ -26,27 +25,40 @@ No user decision is needed while the implementation approaches are being compare
 |---|----------|-----------|--------|
 | D1 | Use Thorough planning | The lead must be reachable in the normal wait case and recoverable when it cannot respond | user |
 | D2 | A prompt lead reply is the primary requirement | A worker can fail and the lead can handle it as long as the person can reach the lead | user |
-| D3 | Use the native full-suite wait as the acceptance fixture | Both status messages reached the same running lead turn, yet the lead continued timed shell polls for minutes | defaulted |
+| D3 | Use the native full-suite wait as the acceptance fixture | Both status messages reached the same lead turn. Repeated waits delayed the reply | defaulted |
+| D4 | Run the two managed commands under the current lead launch and yield the lead turn | Shorter waits still depend on busy steering. Carrying jobs across replacement needs independent checkout custody. Launch scope keeps the same process alive while the lead takes ordinary turns | adopted |
+| D5 | Show delivery, public reply, and activity using their own evidence | A receipt cannot establish what the model read or answered. A healthy silent job does not establish a failed lead | adopted |
+| D6 | Reuse keyed delivery and restart controls | Existing control fences preserve inputs and distinguish pending effects from confirmed outcomes | adopted |
+| D7 | Use existing command authorization and provider capabilities | Sandboxed Codex and multi-repo leads without command authority get helper yielding, status, and recovery. No new shell authority is needed for the observed failure | defaulted |
 
 ## Spec
 
 ### S1. Keep the lead available during managed waits
 
-Cover the thread lead waiting for full-run tests, the pull-request check, or a helper result. A newly received status question must get an opportunity for a public lead reply before another repeated wait. The reply must report what is known and what the lead is waiting for. The active test process or external check continues, and its eventual result still reaches the original workflow once. The lead may apply a correction or stop during the wait through the existing controls. Preserve the existing workflow checks before push or completion.
+- Give an eligible normal native lead typed start, read, and cancel operations for its own pre-push full test run and its PR-readiness poll. Use the current coordinator-shell checks for provider, local permission, enrollment, lead launch, checkout and branch. Allow one active managed command per lead launch. Use the existing full-run and PR wait entry points, exact commit and log identity, CI windows, coverage and verification gates. For helper results, yield after recording the expected attempt and use the existing result and failure notices. Keep general shell tools turn-scoped and preserve their current callers.
+- The machine owns command execution and disposition. The hub owns the wait record, input order, completion wake and chat status. Register the exact launch and origin turn in the hub before spawning. Reserve each command against its workflow attempt, checkout, revision and immutable arguments before spawn. Retry with the same identity returns the existing handle. A mismatched retry is rejected. Uncertain launch reconciles the original attempt before another launch is possible.
+- End the origin turn after registering and starting the job. Return job reads immediately. During handoff, queue user input for ordinary delivery and fence busy steering for that boundary. Reconcile any earlier reserved steering on its original launch. Preserve previously accepted input. After handoff settlement, deliver user inputs in order before an unreserved completion notice. A notice already reserved keeps its ordinary delivery order. Claude and Codex use ordinary input after settlement. Verify the typed tools are present on launch and resume before advertising managed commands.
+- Journal the terminal result and relay it using the native replay and event spool. The hub saves the terminal transition and one logical private wake together before acknowledgment, with stable identifiers across retries. Completion before handoff settlement waits. A result read is repeatable. Keep a result recoverable until the workflow records its checkpoint, including if the lead accepted the wake and its turn failed. The wake is evidence. Existing approval, Git, PR and verification checks still govern any next action.
+- Healthy turn completion and ordinary replies leave the same authorized job running. Stop and Stop and send retain their turn semantics. Provide a separate job-bound cancel for an active managed job, with durable intent and observed result. Serialize cancellation with completion. Reattach across hub or machine-service restart to the original owner or its journal. Lead replacement, runner loss, session stop and Archive retire the old continuation and cancel its local work. A replacement gets disposition and applicable result evidence in history only. Archive fences new starts and wakes and keeps cleanup pending until proved. Verify process-tree cleanup, including the separate full-run groups and their TERM grace period. Admit a managed command only where supervision can provide that evidence. A stopped PR poll leaves hosted CI running.
 
 ### S2. Show what Wheelchair knows in thread chat
 
-Use hub-owned evidence to distinguish a message still waiting for delivery, one the running lead accepted, one whose delivery is uncertain or blocked, and a confirmed public reply where the evidence supports the match. Keep that evidence separate from the lead's activity. Show a short description of known activity or a known delivery block, including a missing-contact state when current activity is unavailable. Do not treat a provider receipt, tool call, or unrelated helper's stall as a reply from the lead. Do not expose command text, private input, internal cards, or tool output.
+- The hub ties queued, sending or uncertain, and accepted states to the same user message ID and exact launch evidence. Equal text with different IDs stays distinct. Use the actual public transcript projection to prove a reply. Associate a reply with an individual input only when that exact turn and the public row are linked and the turn contains one uniquely bound input without a competing steer or private boundary. Where only the exact multi-input turn can be proved, report the reply at turn level. A receipt, tool event or settled turn alone is insufficient.
+- Use existing chat, activity and delivery projections. Keep lead-specific activity and message status distinct from helper warnings. Project confirmed current managed-job activity across idle and active turns using the launch identity and time-limited contact evidence. Show known waits or holds, last confirmed activity, and bounded verified progress where present. Show missing contact when current activity cannot be confirmed. Quiet output can be displayed for a confirmed running test job. Keep credentials, command text, tool output, private input and internal events out of public projections. Apply the same visibility and identity rules across initial rendering, refresh and compact chat.
 
 ### S3. Return control when a lead cannot reply
 
-Use the existing delivery and restart safeguards to show an appropriate action when the lead is blocked, unresponsive, or gone. A retry or restart must preserve pending messages, uncertain accepted messages, and recorded decisions without redelivering an accepted input or repeating its effects. Reconcile a concurrent reply or completion before attesting that recovery is needed. Unknown outcomes must remain visible as unknown. Helper failures remain the lead's responsibility.
+- A matching resumable native hold uses existing keyed Resume. A supported pending-delivery candidate uses the current Retry delivery token. An eligible busy turn offers its keyed Stop or Stop and send. A stuck or ended lead uses the appropriate existing confirmed Restart. Show pending and uncertain outcomes explicitly. Never infer death from quiet activity or missing contact.
+- Recheck live launch, turn, input and applicable reply or completion evidence before admitting recovery. Stale controls refresh without effect. Keep uncertain stop pending and reconcile it before releasing the queue. Preserve queued messages, uncertain attempted inputs, open cards and recorded decisions. Retry only proved-unsent or proved-no-effect input. Restart context explains any previously accepted or uncertain input and recorded decision without treating it as a new press. Reconcile prior effects through the existing receipt and relevant state before repeating any action. If reconciliation is inconclusive, surface that state and hold further effects.
+- No automatic restart or resend. The feature applies to ordinary threads using the built-in runtime. Providers and roles without the managed command grant retain existing execution paths.
 
-### Validation to refine with the implementation design
+### Validation
 
 - `node --test machine/test/native-runner.test.js machine/test/native-providers.test.js`
-- `npm --prefix viewer test -- test/app-chat-sent.test.js test/app-queue-watchdog.test.js test/app-live-restart.test.js test/app-restart-queue.test.js test/app-native-history.test.js`
-- Cover the normal full-suite wait with two user messages and a public status reply before command completion. Exercise a silent command, unsupported or uncertain steering, lead failure, and a reply arriving as recovery begins. Include a focused browser test for the actual thread chat behavior.
+- `npm --prefix viewer test -- test/app-native-pilot.test.js test/app-chat-sent.test.js test/app-native-history.test.js test/app-queue-watchdog.test.js test/app-live-restart.test.js test/app-restart-queue.test.js test/app-durable-lead-delivery.test.js test/app-archive-confirmed.test.js test/pr-wait.test.js`
+- `npm --prefix viewer run test:browser -- test/app-send-now.spec.js`
+- Acceptance fixture starts an authorized managed full run with a barrier. Settle the handoff and keep the same process running across two status questions sent through ordinary chat. Assert a useful public reply before releasing the command, one process start, one logical result and no premature push or done. Also send both questions during handoff and check FIFO before an unreserved wake. Use a bounded fixture deadline after the scripted provider is available.
+- Cover uncertain starts, duplicate terminal events, termination and reconnect, replacement and Archive, reply racing recovery, unavailable command authority, unsupported steering, equal messages, ambiguous reply attribution, hidden rows and refresh. Run the acceptance scenario on configured Claude and Codex where authorized. Exercise helper yielding on sandboxed Codex.
 
 ## Accepted Risks
 
@@ -66,4 +78,4 @@ Use the existing delivery and restart safeguards to show an appropriate action w
 
 ## Log
 
-The map was checked against the pinned local code. Its remote freshness check could not run because DNS resolution failed. It also identifies outstanding questions about public reply attribution and the scope of current recovery.
+The map was checked against pinned local code. Its remote freshness check could not run because DNS resolution failed. The design comparison checked the outstanding reply, wait and recovery paths against current source. Test and provider validation remain for the build.
