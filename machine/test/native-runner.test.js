@@ -2765,3 +2765,61 @@ test('wheelchair_read_attachment reads thread images, paged text and workspace i
   const mcpResult = await client.execute('wheelchair_read_attachment', { path: pngPath });
   assert.deepEqual(mcpResult, { content: bigContent });
 });
+
+test('native project-lead and assistant tools cover full wc.js action and parameter parity', async t => {
+  const { available, create, automaticTool } = require('../lib/native/tools');
+  const plNames = new Set(available('project-lead').map(s => s.name));
+  const asstNames = new Set(available('assistant').map(s => s.name));
+  for (const action of ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive',
+    'refresh', 'board', 'board_group', 'board_move', 'save_idea', 'consult_reply', 'follow', 'unfollow', 'follows',
+    'follow_history', 'delegate', 'stop_delegation', 'delegations', 'memory', 'memory_save', 'memory_correct',
+    'dismiss', 'open_stub', 'edit_stub', 'verification', 'live_restart', 'retry_delivery',
+    'schedules', 'schedule_create', 'schedule_change', 'schedule_cancel', 'schedule_quiet']) {
+    assert.ok(plNames.has('wheelchair_project_lead_' + action), 'missing project-lead tool: ' + action);
+  }
+  for (const action of ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']) {
+    assert.ok(asstNames.has('wheelchair_assistant_' + action), 'missing assistant tool: ' + action);
+  }
+  assert.equal(automaticTool('wheelchair_assistant_settings', 'auto'), true);
+  assert.equal(automaticTool('wheelchair_assistant_setting', 'auto'), false);
+  assert.equal(automaticTool('wheelchair_project_lead_memory_save', 'auto'), false);
+
+  const journal = new Journal(makeTempSync('native-special-parity-'), identity);
+  t.after(() => journal.close());
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push([url, body]);
+    if (body.action === 'edit-stub' && body.expected_title === 'stale') {
+      return Response.json({ error: 'this stub changed', conflict: true, title: 'Latest', context: 'Ctx' }, { status: 409 });
+    }
+    return Response.json({ ok: true });
+  });
+  const pl = create({ agentTools: 'project-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+  const asst = create({ agentTools: 'assistant', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+
+  await pl('t', 'c1', 'wheelchair_project_lead_board_group', { op: 'create', name: 'Backend' });
+  assert.deepEqual(calls.at(-1)[1], { action: 'board-group', op: 'create', name: 'Backend' });
+  await assert.rejects(pl('t', 'c1b', 'wheelchair_project_lead_board_group', { op: 'rename', name: 'X' }), /group/);
+
+  await pl('t', 'c2', 'wheelchair_project_lead_board_move', { moves: [{ thread: 'abc123456789', group: null, lane: 'later' }] });
+  assert.deepEqual(calls.at(-1)[1], { action: 'board-move', moves: [{ thread: 'abc123456789', group: null, lane: 'later' }] });
+
+  await pl('t', 'c3', 'wheelchair_project_lead_memory_save', { payload: { request_id: 'r1', category: 'fact', text: 'Uses SQLite', source: { type: 'repo', path: 'README.md' } } });
+  assert.equal(calls.at(-1)[1].action, 'memory-save');
+
+  await pl('t', 'c4', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Here is the file', operation_key: 'op-1', attachment_refs: ['ref-1'] });
+  assert.deepEqual(calls.at(-1)[1].attachment_refs, ['ref-1']);
+  await assert.rejects(pl('t', 'c4b', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Bad', attachment_refs: ['ref-1'] }), /operation_key/);
+
+  const conflict = JSON.parse(await pl('t', 'c5', 'wheelchair_project_lead_edit_stub', { thread: 'abc123456789', title: 'New', context: '', expected_title: 'stale' }));
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.title, 'Latest');
+
+  await asst('t', 'a1', 'wheelchair_assistant_settings', { include_history: true });
+  assert.deepEqual(calls.at(-1)[1], { action: 'settings', include_history: true });
+  await asst('t', 'a2', 'wheelchair_assistant_consult', { machine: 'hub', project: '/repo', text: 'Check status' });
+  assert.deepEqual(calls.at(-1)[1], { action: 'consult', machine: 'hub', project: '/repo', text: 'Check status' });
+  await assert.rejects(asst('t', 'a2b', 'wheelchair_assistant_consult', { text: 'Missing target' }), /consult requires/);
+});

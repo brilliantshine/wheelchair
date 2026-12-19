@@ -8723,20 +8723,35 @@ class MachineService {
         if (url.pathname === '/v1/agent/project-lead' && input.action === 'memory-correct') {
           delete input._memory_turn;
           const current = this.sessions[agent.name];
-          if (current === agent && agent.project_lead && agent.status === 'ready' && !agent.end_reason && agent.turn_active && !this.typing.isActive(agent)) {
+          if (current === agent && agent.project_lead && agent.status === 'ready' && !agent.end_reason) {
             const binding = submitBinding(agent);
             let proof = null;
-            if (agent.lead_input?.enrolled) {
-              let physical;
-              try { physical = this.legacySubmitPane(agent); } catch {}
-              const li = agent.lead_input;
-              const matches = Object.values(li.receipts || {}).filter(r => r && r.disposition === 'accepted' && r.turn_state === 'active' && !r.terminal_transferred && r.turn_id && r.turn_id === li.active_turn_id && r.session_instance === binding.session_instance && r.pane_generation === binding.pane_generation);
-              if (physical && matches.length === 1 && !agent.typing_takeover) proof = { submit_id: matches[0].id, turn_id: matches[0].turn_id };
-            } else {
-              const saved = agent.memory_active_submit;
-              let physical;
-              try { physical = this.legacySubmitPane(agent); } catch {}
-              if (saved && saved.turn_end_seq === (agent.turn_end_seq || 0) && saved.session_instance === binding.session_instance && saved.pane_generation === binding.pane_generation && saved.takeover === JSON.stringify(agent.typing_takeover ?? null) && physical && physical.target === saved.physical.target && physical.server === saved.physical.server) proof = { submit_id: saved.submit_id, turn_end_seq: saved.turn_end_seq, forwarded_turn_end_seq: saved.forwarded_turn_end_seq };
+            if (agent.transport === 'native' && this.nativeOwners) {
+              const owner = this.nativeOwners.owners.get(agent.name);
+              if (this.nativeOwners.matches(owner, agent) && !owner.stopped) {
+                try {
+                  const state = await this.nativeOwners.inspect(owner.launch);
+                  if (state.process === 'running' && state.work === 'active' && state.turn && !state.follow) {
+                    const saved = this.nativeOwners.saved(owner);
+                    const matches = [...saved.receipts.entries()]
+                      .filter(([, r]) => r && r.outcome === 'accepted' && r.op === 'submit' && r.turn === state.turn && !r.follow);
+                    if (matches.length === 1) proof = { submit_id: matches[0][0], turn_id: state.turn };
+                  }
+                } catch {}
+              }
+            } else if (agent.turn_active && !this.typing.isActive(agent)) {
+              if (agent.lead_input?.enrolled) {
+                let physical;
+                try { physical = this.legacySubmitPane(agent); } catch {}
+                const li = agent.lead_input;
+                const matches = Object.values(li.receipts || {}).filter(r => r && r.disposition === 'accepted' && r.turn_state === 'active' && !r.terminal_transferred && r.turn_id && r.turn_id === li.active_turn_id && r.session_instance === binding.session_instance && r.pane_generation === binding.pane_generation);
+                if (physical && matches.length === 1 && !agent.typing_takeover) proof = { submit_id: matches[0].id, turn_id: matches[0].turn_id };
+              } else {
+                const saved = agent.memory_active_submit;
+                let physical;
+                try { physical = this.legacySubmitPane(agent); } catch {}
+                if (saved && saved.turn_end_seq === (agent.turn_end_seq || 0) && saved.session_instance === binding.session_instance && saved.pane_generation === binding.pane_generation && saved.takeover === JSON.stringify(agent.typing_takeover ?? null) && physical && physical.target === saved.physical.target && physical.server === saved.physical.server) proof = { submit_id: saved.submit_id, turn_end_seq: saved.turn_end_seq, forwarded_turn_end_seq: saved.forwarded_turn_end_seq };
+              }
             }
             if (proof) input._memory_turn = { ...proof, ...binding, session: agent.name, active: true };
           }

@@ -186,14 +186,29 @@ function available(mode, repos, shell = false) {
   return [];
 }
 
+function schemaValueValid(prop, value) {
+  if (!prop) return false;
+  if (Array.isArray(prop.anyOf)) return prop.anyOf.some(branch => schemaValueValid(branch, value));
+  if (prop.type === 'null') return value === null;
+  if (prop.type === 'array') return Array.isArray(value);
+  if (prop.type === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (prop.type === 'integer') return Number.isSafeInteger(value);
+  if (prop.type === 'number') return typeof value === 'number' && Number.isFinite(value);
+  if (typeof value !== prop.type) return false;
+  if (prop.enum && !prop.enum.includes(value)) return false;
+  return true;
+}
+
 function request(config, name, args, key) {
   const { agentTools: mode, buildRepos: repos } = config;
   const schema = available(mode, repos, config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
+  const allowEmptyString = (field) => (name === 'wheelchair_edit' && field === 'content')
+    || (name === 'wheelchair_project_lead_edit_stub' && ['context', 'expected_text'].includes(field));
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || !schema.required.every(field => Object.hasOwn(args, field))
-      || !Object.keys(args).every(field => Object.hasOwn(schema.properties, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
-        && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
-        && (typeof args[field] !== 'string' || args[field].trim() || (name === 'wheelchair_edit' && field === 'content')))
+      || !Object.keys(args).every(field => Object.hasOwn(schema.properties, field)
+        && schemaValueValid(schema.properties[field], args[field])
+        && (typeof args[field] !== 'string' || args[field].trim() || allowEmptyString(field)))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
   if (name === 'wheelchair_edit') {
     require('./edit').validate(args);
@@ -399,15 +414,18 @@ function create(config, journal, signal, context, checkSignal) {
       }
       finally { checking = false; }
     }
+    const specialLong = ['project-lead', 'assistant'].includes(route)
+      && ['start', 'restart', 'live-restart', 'refresh', 'open-stub', 'archive', 'consult'].includes(body.action);
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : specialLong ? 60000 : route === 'gallery' ? 35000 : 10000)]),
     });
     const refused = route === 'session' && body.action === 'start' && [400, 403, 404, 409, 422].includes(response.status);
     const galleryRefused = route === 'gallery' && [400, 403, 404, 409, 422].includes(response.status);
     const attachmentRefused = route === 'attachment' && [400, 403, 404, 409, 422].includes(response.status);
-    if (!response.ok && !refused && !galleryRefused && !attachmentRefused) {
+    const specialRefused = ['project-lead', 'assistant'].includes(route) && [400, 404, 409, 422].includes(response.status);
+    if (!response.ok && !refused && !galleryRefused && !attachmentRefused && !specialRefused) {
       await response.body?.cancel();
       throw Error('unconfirmed tool request');
     }
@@ -420,6 +438,17 @@ function create(config, journal, signal, context, checkSignal) {
       chunks.push(chunk);
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (specialRefused) {
+      const reason = typeof value?.error === 'string' && value.error.trim()
+        ? value.error.trim().slice(0, 512) : 'Request refused.';
+      return JSON.stringify({
+        ok: false, status: 'refused', reason,
+        ...(value?.conflict === true ? {
+          conflict: true, title: value.title, context: value.context,
+          stub_text: value.stub_text, stub_attachments: value.stub_attachments, updated_at: value.updated_at,
+        } : {}),
+      });
+    }
     if (attachmentRefused) {
       const reason = typeof value?.error === 'string' && value.error.trim()
         ? value.error.trim().slice(0, 512) : 'Attachment unavailable.';
@@ -555,6 +584,7 @@ function streamProfile(config) {
 function toolTimeout(name) {
   if (name === 'wheelchair_shell') return 45000;
   if (name === 'wheelchair_shell_wait') return 95000;
+  if (/^wheelchair_(?:project_lead|assistant)_(?:start|restart|live_restart|refresh|open_stub|archive|consult)$/.test(name)) return 95000;
   return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
