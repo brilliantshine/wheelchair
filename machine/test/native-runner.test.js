@@ -2917,3 +2917,97 @@ test('native card, gallery recovery, lesson and comparison tools enforce card.js
   await sub('t', 'cmp3', 'wheelchair_publish_comparisons', { checkpoint_id: 'cp-1', cohort_id: 'coh-1', reports: [{ result_id: 'res-1' }] });
   assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/comparisons/publish');
 });
+
+test('native wc.js parity tools cover git, board, package, private_tool, project_tools, screen, win and planning_supersede', async t => {
+  const { available, create } = require('../lib/native/tools');
+  const leadNames = new Set(available('planning-lead').map(s => s.name));
+  for (const name of ['wheelchair_git', 'wheelchair_board', 'wheelchair_package', 'wheelchair_private_tool',
+    'wheelchair_project_tools', 'wheelchair_screen', 'wheelchair_win', 'wheelchair_planning_supersede']) {
+    assert.ok(leadNames.has(name), 'planning-lead missing ' + name);
+  }
+  const subNames = new Set(available('sub-lead').map(s => s.name));
+  for (const name of ['wheelchair_project_tools', 'wheelchair_screen', 'wheelchair_win']) {
+    assert.ok(subNames.has(name), 'sub-lead missing ' + name);
+  }
+  for (const name of ['wheelchair_git', 'wheelchair_board', 'wheelchair_package', 'wheelchair_private_tool']) {
+    assert.ok(!subNames.has(name), 'sub-lead should not have ' + name);
+  }
+  for (const role of ['project-lead', 'assistant', 'worker', 'researcher', 'reviewer', 'verifier']) {
+    assert.ok(!available(role).some(s => ['wheelchair_git', 'wheelchair_board', 'wheelchair_package', 'wheelchair_private_tool', 'wheelchair_screen', 'wheelchair_win'].includes(s.name)));
+  }
+
+  const journal = new Journal(makeTempSync('native-wc-parity-'), identity);
+  t.after(() => journal.close());
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    if (url.endsWith('/v1/agent/git') && body.operation === 'push') {
+      return Response.json({ error: 'permit card required' }, { status: 403 });
+    }
+    return Response.json({ ok: true });
+  });
+  const lead = create({ role: 'lead', agentTools: 'planning-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+
+  // git operations & validation
+  await lead('t', 'g1', 'wheelchair_git', { operation: 'commit', paths: ['README.md'], message: 'Update docs' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/git', body: { operation: 'commit', args: [], paths: ['README.md'], message: 'Update docs' } });
+  await assert.rejects(lead('t', 'g-bad', 'wheelchair_git', { operation: 'commit', paths: ['../escape'], message: 'Bad' }), /invalid commit paths/);
+  const pushRefused = JSON.parse(await lead('t', 'g-push', 'wheelchair_git', { operation: 'push', args: ['origin', 'wc/t'] }));
+  assert.deepEqual(pushRefused, { ok: false, status: 'refused', reason: 'permit card required' });
+
+  // board
+  await lead('t', 'b1', 'wheelchair_board', { action: 'groups' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/board', body: { action: 'groups' } });
+  await lead('t', 'b2', 'wheelchair_board', { action: 'place', group: 'Infra' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/board', body: { action: 'place', group: 'Infra' } });
+  await assert.rejects(lead('t', 'b-bad', 'wheelchair_board', { action: 'place' }), /requires group/);
+
+  // package
+  await lead('t', 'p1', 'wheelchair_package', { action: 'status' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/package', body: { action: 'status' } });
+  await lead('t', 'p2', 'wheelchair_package', { action: 'open', item: 'item-1' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/package', body: { action: 'open', item: 'item-1' } });
+  await lead('t', 'p3', 'wheelchair_package', { action: 'roadmap', roadmap: { items: [{ id: 'a' }] } });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/package', body: { items: [{ id: 'a' }], action: 'roadmap' } });
+
+  // private_tool
+  await lead('t', 'pt1', 'wheelchair_private_tool', { action: 'list' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/private-tool', body: { action: 'list' } });
+  await lead('t', 'pt2', 'wheelchair_private_tool', { action: 'call', tool_id: 'stripe', revision: 'v1', operation_id: 'charges', args: { limit: 1 } });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/private-tool');
+  assert.equal(calls.at(-1).body.operation_id, 'charges');
+  await assert.rejects(lead('t', 'pt-bad', 'wheelchair_private_tool', { action: 'call', tool_id: 'stripe' }), /requires tool_id/);
+
+  // project_tools, screen, win, planning_supersede
+  await lead('t', 't1', 'wheelchair_project_tools', { action: 'list' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/tools');
+  await lead('t', 't2', 'wheelchair_project_tools', { action: 'keys' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/tool-keys');
+  await lead('t', 't3', 'wheelchair_project_tools', { action: 'run', name: 'deploy', input: { env: 'dev' } });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/tools/run');
+  assert.equal(calls.at(-1).body.name, 'deploy');
+
+  await lead('t', 's1', 'wheelchair_screen', { op: 'status' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/screen', body: { op: 'status', args: [] } });
+  await lead('t', 'w1', 'wheelchair_win', { op: 'info' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/win', body: { op: 'info', args: [] } });
+  await lead('t', 'ps1', 'wheelchair_planning_supersede', { id: 'wc-t-sub-lead' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session', body: { action: 'planning-supersede', id: 'wc-t-sub-lead' } });
+
+  // MachineService.isAgentLive recognizes running native sessions without tmux
+  const { root, config } = prepare('normal');
+  const service = new MachineService({ stateDir: root });
+  await service.nativeOwners.start(config);
+  const handle = service.nativeOwners.owner(config);
+  t.after(() => until(() => service.nativeOwners.stopThread(config.thread)));
+  const session = {
+    name: config.name, role: 'lead', thread_id: config.thread, cli: config.cli, account: config.account,
+    status: 'ready', transport: 'native', session_instance: config.instance, pane_generation: config.generation,
+  };
+  service.sessions[config.name] = session;
+  assert.equal(service.isAgentLive(session), true);
+  assert.equal(service.liveNativeNames().has(config.name), true);
+  await until(() => service.nativeOwners.stop(handle.launch));
+  assert.equal(service.isAgentLive(session), false);
+});

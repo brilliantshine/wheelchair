@@ -62,7 +62,12 @@ const defaultAccount = cli => `default-${connectors.manifest(cli).provider}`;
 const { scrubOutput, asyncStatus } = require('../connectors/common');
 const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1);
 const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connectors.machine(m.cli)]));
-function machineKeyedTools(session) { const adapter = adapters[session.cli]; return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper && adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session)); }
+function machineKeyedTools(session) {
+  const adapter = adapters[session.cli];
+  return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper
+    && ((session.transport === 'native' && ['lead', 'sub-lead'].includes(session.role))
+      || (adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session))));
+}
 const { limitedUntil } = require('./lib/limits');
 const { AsideTurns } = require('./lib/aside-turns');
 const { SignInGeneration } = require('./lib/agy-sign-in');
@@ -1288,6 +1293,24 @@ class MachineService {
     if (/no server running|error connecting to .*\(No such file or directory\)/.test(ls.stderr)) return new Set();
     this.log(`tmux list-sessions failed: ${ls.stderr.trim() || `exit ${ls.status}`}`);
     return null;
+  }
+  isAgentLive(session, live = undefined) {
+    if (!session || session.ended_at || ['ended', 'stopped', 'failed'].includes(session.status)) return false;
+    if (session.transport === 'native') {
+      const owner = this.nativeOwners?.owners.get(session.name);
+      if (!this.nativeOwners?.matches(owner, session) || owner.stopped) return false;
+      try { if (this.nativeOwners.saved(owner).process === 'stopped') return false; } catch {}
+      return true;
+    }
+    const set = live === undefined ? this.liveTmux() : live;
+    return set === null ? null : set.has(session.name);
+  }
+  liveNativeNames() {
+    const names = new Set();
+    for (const session of Object.values(this.sessions || {})) {
+      if (session?.transport === 'native' && this.isAgentLive(session) === true) names.add(session.name);
+    }
+    return names;
   }
   async sweepTmp() {
     if (this.tmpSweeping) return;
@@ -8660,6 +8683,51 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/agent/win') { const agent = await this.authorize(request, 'agent'); if (agent.repos) return send(response, 422, { error: 'Windows bridge is not supported on multi-repo threads yet' }); return send(response, 200, await this.win.handle(agent, await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/screen') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.screens.handle(agent, await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/tools') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); return send(response, 200, { worktree: (agent.primary_worktree || agent.worktree), shared_copy: agent.shared_tools?.copy || null, keyed_unavailable: adapters[agent.cli].keyedToolsReason?.(agent) || null, keyed_run: machineKeyedTools(agent) ? 'machine' : 'local' }); }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/private-tool') {
+        const agent = await this.authorize(request, 'agent');
+        if (agent.role !== 'lead' || agent.project_lead || agent.assistant) throw Object.assign(new Error('only a thread lead may use private tools'), { status: 403 });
+        const input = await bodyOf(request);
+        const action = input?.action;
+        if (!['list', 'propose', 'call'].includes(action)) throw Object.assign(new Error('invalid private tool action'), { status: 400 });
+        const sock = privateSecret.defaultSocketPath();
+        let res;
+        if (action === 'list') {
+          try { res = await privateSecret.callBroker(sock, 'list', {}); }
+          catch (error) { return send(response, 503, { error: error.message || 'private secret service unavailable' }); }
+          if (!res.body?.ok) return send(response, 422, { error: res.body?.error || 'private-list failed' });
+          return send(response, 200, res.body);
+        }
+        if (action === 'propose') {
+          if (!privateSecret.isPlainObject(input.proposal)) throw Object.assign(new Error('proposal must be a JSON object'), { status: 400 });
+          if (Buffer.byteLength(JSON.stringify(input.proposal), 'utf8') > privateSecret.MAX_PROPOSAL_BYTES) throw Object.assign(new Error('proposal exceeds 64 KiB'), { status: 400 });
+          try { privateSecret.validateProposal(input.proposal); }
+          catch (error) { throw Object.assign(new Error(error.message || 'invalid proposal'), { status: 422 }); }
+          try { res = await privateSecret.callBroker(sock, 'propose', input.proposal); }
+          catch (error) { return send(response, 503, { error: error.message || 'private secret service unavailable' }); }
+          if (!res.body?.ok) return send(response, 422, { error: res.body?.error || 'private-propose failed' });
+          return send(response, 200, res.body);
+        }
+        const { tool_id: toolId, revision, operation_id: operationId } = input;
+        if (![toolId, revision, operationId].every(v => typeof v === 'string' && v.trim())) {
+          throw Object.assign(new Error('private-call requires tool_id, revision and operation_id'), { status: 400 });
+        }
+        let callArgs;
+        try { callArgs = privateSecret.validateCallArgs(input.args === undefined ? {} : input.args); }
+        catch (error) { throw Object.assign(new Error(error.message || 'invalid private-call args'), { status: 422 }); }
+        try {
+          res = await privateSecret.callBroker(sock, 'call', { tool_id: toolId, revision, operation_id: operationId, args: callArgs });
+        } catch (error) {
+          return send(response, 503, { ok: false, error: error.message || 'private-call failed', unknown_outcome: Boolean(error.unknown_outcome) });
+        }
+        const body = res.body || {};
+        if (!body.ok) return send(response, 422, { ok: false, error: body.error || 'private-call failed', ...(body.unknown_outcome ? { unknown_outcome: true } : {}) });
+        return send(response, 200, {
+          ok: true,
+          http_status: body.http_status,
+          data_available: body.data_available,
+          data: body.data_available ? (body.data ?? null) : null,
+        });
+      }
       if (request.method === 'POST' && url.pathname === '/v1/agent/tools/run') {
         const agent = await this.authorize(request, 'agent');
         const controller = new AbortController();
@@ -8670,8 +8738,8 @@ class MachineService {
         response.on('close', closed);
         try {
           const refuse = (status, error) => { if (!response.destroyed) send(response, status, { error }); };
-          const live = this.liveTmux();
-          if (agent.ended_at || ['ended', 'stopped', 'failed'].includes(agent.status) || !live?.has(agent.name)) return refuse(403, 'this session has ended');
+          const alive = this.isAgentLive(agent);
+          if (alive !== true) return refuse(403, 'this session has ended');
           if (!machineKeyedTools(agent)) return refuse(403, "this session can't run keyed tools through the machine");
           const input = await bodyOf(request);
           const object = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;

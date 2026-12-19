@@ -47,6 +47,14 @@ const lessonTool = tool('lesson', 'Add, replace or remove a Wheelchair lesson fo
     for: { ...string, enum: ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'] },
     why: string, text: string, lesson: string, only_ai: string, only_project: { type: 'boolean' } },
   ['action', 'for', 'why']);
+const projectToolsTool = tool('project_tools', 'Inspect project folder tools and key status (action: "list" or "keys") or run a keyed script tool through the machine (action: "run", name, input).',
+  { action: { ...string, enum: ['list', 'keys', 'run'] }, name: string, input: { type: 'object' } }, ['action']);
+const screenTool = tool('screen', 'Control a virtual display for GUI/browser testing (start, run, shot, windows, move, click, drag, type, key, focus, stop, status).',
+  { op: { ...string, enum: ['start', 'run', 'shot', 'windows', 'move', 'click', 'drag', 'type', 'key', 'focus', 'stop', 'status'] },
+    args: { type: 'array', items: string } }, ['op']);
+const winTool = tool('win', 'Use the WSL Windows bridge (info, sync, run, start, status, windows, shot, stop, path).',
+  { op: { ...string, enum: ['info', 'sync', 'run', 'start', 'status', 'windows', 'shot', 'stop', 'path'] },
+    args: { type: 'array', items: string } }, ['op']);
 
 const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
@@ -99,7 +107,8 @@ function available(mode, repos, shell = false) {
     tool('planning_start', 'Request a draft against a saved plan commit. Reuse the attempt ID for retries.',
       { attempt: string, input_commit: string, title: string, brief: string }),
     tool('planning_read', 'Read a planning result using the ID from its notice.', { id: string }),
-    tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } })];
+    tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } }),
+    tool('planning_supersede', 'Mark a planning draft session as superseded.', { id: string })];
   if (mode === 'planning-reader' || [...require('./snapshot').modes.values()].includes(mode))
     return [...available(mode.slice(0, -7)), tool('snapshot',
     'List a directory or read committed text at the pinned revision. Paths are repository-relative, pages start at 0 and . denotes the root.',
@@ -178,6 +187,21 @@ function available(mode, repos, shell = false) {
       { pr_url: string, why: string }),
     tool('card', 'Post a Wheelchair lead card (done, post_verify, package_done, idea, offer, deferred, needs, stub, progress, check, artifact, diagram, lesson, title, resolve, retract). Pass kind and the card JSON object in payload.',
       { kind: { ...string, enum: leadCardKinds }, payload: { type: 'object' } }),
+    tool('git', 'Run a Wheelchair-authorized Git or gh operation on this thread checkout (fetch, commit, merge, cherry-pick, revert, push, pr, worktree-remove). Pass paths and message for commit, args for other operations, and optional repo alias in multi-repo threads.',
+      { operation: { ...string, enum: ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'] },
+        repo: string, args: { type: 'array', items: string }, paths: { type: 'array', items: string }, message: string },
+      ['operation']),
+    tool('board', 'List project board groups (action: "groups") or place this thread in a board group (action: "place", group).',
+      { action: { ...string, enum: ['groups', 'place'] }, group: string }, ['action']),
+    tool('package', 'Manage a multi-thread package (status, roadmap, open, stop, thread, press, restart, archive).',
+      { action: { ...string, enum: ['status', 'roadmap', 'open', 'stop', 'thread', 'press', 'restart', 'archive'] },
+        roadmap: { type: 'object' }, item: string, thread: string, card: string, press_action: string, value: string },
+      ['action']),
+    tool('private_tool', 'List approved private-secret tools (action: "list"), propose a new private tool (action: "propose", proposal), or call an approved private tool operation (action: "call", tool_id, revision, operation_id, args?).',
+      { action: { ...string, enum: ['list', 'propose', 'call'] },
+        proposal: { type: 'object' }, tool_id: string, revision: string, operation_id: string, args: { type: 'object' } },
+      ['action']),
+    projectToolsTool, screenTool, winTool,
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
@@ -205,7 +229,7 @@ function available(mode, repos, shell = false) {
       } },
     }, ['fits', 'question', 'leaning', 'why', 'options']),
   ];
-  if (mode === 'sub-lead') return [image, readAttachment, lessonTool,
+  if (mode === 'sub-lead') return [image, readAttachment, lessonTool, projectToolsTool, screenTool, winTool,
     tool('comparison_status', 'Check comparison intake status by optional cohort_id or result_id.',
       { cohort_id: string, result_id: string }, []),
     tool('intake_comparisons', 'Register comparison screenshot entries for a worker/verifier result_id.',
@@ -327,6 +351,61 @@ function request(config, name, args, key) {
     if (!validId(args.name) || (merge && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commit))) throw Error('invalid worker or revision');
     return { route: 'git', body: { operation: merge ? 'merge-worker' : 'cleanup-worker', ...args } };
   }
+  if (name === 'wheelchair_git') {
+    const { operation, repo, args: gitArgs = [], paths = [], message } = args;
+    if (repo !== undefined && operation === 'worktree-remove') throw Error('invalid git repo');
+    if (repos && repo !== undefined && !repos.includes(repo)) throw Error('invalid git repo');
+    if (operation === 'commit') {
+      if (!Array.isArray(paths) || paths.length < 1 || paths.length > 256 || !message
+          || paths.some(f => typeof f !== 'string' || !f || f.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(f)
+            || f.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw Error('invalid commit paths');
+    }
+    if (!Array.isArray(gitArgs) || gitArgs.some(a => typeof a !== 'string')) throw Error('invalid git args');
+    return { route: 'git', read: operation === 'fetch', body: { operation, ...(repo !== undefined ? { repo } : {}), args: gitArgs, paths, ...(message !== undefined ? { message } : {}) } };
+  }
+  if (name === 'wheelchair_board') {
+    if (args.action === 'place' && !args.group) throw Error('board place requires group');
+    if (args.action === 'groups' && args.group !== undefined) throw Error('board groups takes no group');
+    return { route: 'board', read: args.action === 'groups', body: { action: args.action, ...(args.group !== undefined ? { group: args.group } : {}) } };
+  }
+  if (name === 'wheelchair_package') {
+    const { action } = args;
+    if (action === 'roadmap') {
+      if (!args.roadmap) throw Error('package roadmap requires roadmap object');
+      return { route: 'package', body: { ...args.roadmap, action } };
+    }
+    if (action === 'open') {
+      if (!args.item) throw Error('package open requires item');
+      return { route: 'package', body: { action, item: args.item } };
+    }
+    if (['thread', 'restart', 'archive'].includes(action)) {
+      if (!args.thread) throw Error('package ' + action + ' requires thread');
+      return { route: 'package', read: action === 'thread', body: { action, thread: args.thread } };
+    }
+    if (action === 'press') {
+      if (!args.thread || !args.card || !args.press_action) throw Error('package press requires thread, card and press_action');
+      return { route: 'package', body: { action, thread: args.thread, card: args.card, press_action: args.press_action, ...(args.value !== undefined ? { value: args.value } : {}) } };
+    }
+    return { route: 'package', read: action === 'status', body: { action } };
+  }
+  if (name === 'wheelchair_private_tool') {
+    if (args.action === 'propose' && !args.proposal) throw Error('private_tool propose requires proposal');
+    if (args.action === 'call' && (!args.tool_id || !args.revision || !args.operation_id)) throw Error('private_tool call requires tool_id, revision and operation_id');
+    return { route: 'private-tool', read: args.action === 'list', body: { ...args } };
+  }
+  if (name === 'wheelchair_project_tools') {
+    if (args.action === 'list') return { route: 'tools', read: true, body: {} };
+    if (args.action === 'keys') return { route: 'tool-keys', read: true, body: {} };
+    if (!args.name || !args.input) throw Error('project_tools run requires name and input');
+    return { route: 'tools/run', body: { name: args.name, input: args.input, env: { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin' } } };
+  }
+  if (name === 'wheelchair_screen' || name === 'wheelchair_win') {
+    const route = name === 'wheelchair_screen' ? 'screen' : 'win';
+    const opArgs = args.args || [];
+    if (!Array.isArray(opArgs) || opArgs.some(a => typeof a !== 'string')) throw Error('invalid ' + route + ' args');
+    const read = route === 'screen' ? ['status', 'windows'].includes(args.op) : ['info', 'status', 'windows', 'path'].includes(args.op);
+    return { route, read, body: { op: args.op, args: opArgs } };
+  }
   if (name === 'wheelchair_git_commit') {
     if (args.paths.length < 1 || args.paths.length > 256 || args.paths.some(file =>
       typeof file !== 'string' || !file || file.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(file)
@@ -383,9 +462,10 @@ function request(config, name, args, key) {
     return { route: 'session', body: { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: args.input_commit,
       title: args.title, brief: args.brief, attempt_id: args.attempt } };
   }
-  if (name === 'wheelchair_planning_read' || name === 'wheelchair_planning_close') {
+  if (name === 'wheelchair_planning_read' || name === 'wheelchair_planning_close' || name === 'wheelchair_planning_supersede') {
     if (!validId(args.id)) throw Error('invalid planning id');
-    return { route: 'session', body: { action: name === 'wheelchair_planning_read' ? 'planning-result' : 'planning-close', ...args } };
+    const action = name === 'wheelchair_planning_read' ? 'planning-result' : name === 'wheelchair_planning_close' ? 'planning-close' : 'planning-supersede';
+    return { route: 'session', body: { action, ...args } };
   }
   if (name === 'wheelchair_build_result') {
     if (repos && (!args.commits || Object.keys(args.commits).length !== repos.length
@@ -495,20 +575,23 @@ function create(config, journal, signal, context, checkSignal) {
       }
       finally { checking = false; }
     }
-    const specialLong = ['project-lead', 'assistant'].includes(route)
-      && ['start', 'restart', 'live-restart', 'refresh', 'open-stub', 'archive', 'consult'].includes(body.action);
+    const specialLong = ['project-lead', 'assistant', 'package'].includes(route)
+      && ['start', 'restart', 'live-restart', 'refresh', 'open-stub', 'open', 'archive', 'consult'].includes(body.action);
+    const ioLong = ['private-tool', 'tools/run', 'screen', 'win'].includes(route);
     const cardLong = route === 'cards' && ['sudo', 'private_secret', 'done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(body.kind);
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : specialLong ? 60000 : route === 'gallery' || route.startsWith('comparisons/') || cardLong ? 35000 : 10000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : specialLong || ioLong ? 60000 : route === 'gallery' || route.startsWith('comparisons/') || cardLong ? 35000 : 10000)]),
     });
     const refused = route === 'session' && body.action === 'start' && [400, 403, 404, 409, 422].includes(response.status);
     const galleryRefused = route === 'gallery' && [400, 403, 404, 409, 422].includes(response.status);
     const attachmentRefused = route === 'attachment' && [400, 403, 404, 409, 422].includes(response.status);
     const specialRefused = ['project-lead', 'assistant'].includes(route) && [400, 404, 409, 422].includes(response.status);
-    const cardOrCompareRefused = ((route === 'cards' && body.kind !== 'disposition') || route.startsWith('comparisons/'))
-      && [400, 404, 409, 422].includes(response.status);
+    const cardOrCompareRefused = ((route === 'cards' && body.kind !== 'disposition') || route.startsWith('comparisons/')
+      || (route === 'git' && ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'].includes(body.operation))
+      || ['board', 'package', 'private-tool', 'tools/run', 'screen', 'win'].includes(route))
+      && [400, 403, 404, 409, 422].includes(response.status);
     if (!response.ok && !refused && !galleryRefused && !attachmentRefused && !specialRefused && !cardOrCompareRefused) {
       await response.body?.cancel();
       throw Error('unconfirmed tool request');
@@ -680,7 +763,7 @@ function toolTimeout(name) {
   if (name === 'wheelchair_shell') return 45000;
   if (name === 'wheelchair_shell_wait') return 95000;
   if (/^wheelchair_(?:project_lead|assistant)_(?:start|restart|live_restart|refresh|open_stub|archive|consult)$/.test(name)) return 95000;
-  return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_recover_mockups', 'wheelchair_restore_mockups', 'wheelchair_restore_baseline', 'wheelchair_intake_comparisons', 'wheelchair_publish_comparisons', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_card', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
+  return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_git', 'wheelchair_package', 'wheelchair_private_tool', 'wheelchair_project_tools', 'wheelchair_screen', 'wheelchair_win', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_recover_mockups', 'wheelchair_restore_mockups', 'wheelchair_restore_baseline', 'wheelchair_intake_comparisons', 'wheelchair_publish_comparisons', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_card', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
 // This is a subset of the tools already granted by the launch profile.
