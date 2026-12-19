@@ -278,7 +278,7 @@ test('real launch preparation copies and resumes both providers without new work
       if (cli === 'codex') assert.ok(respawn.includes('WHEELCHAIR_PANE_GENERATION=2'));
       assert.ok(respawn.includes('chosen-model')); assert.ok(respawn.includes('high'));
       if (cli === 'claude') { assert.match(respawn, /'--resume' '[^']+'/); assert.doesNotMatch(respawn, /--session-id/); assert.match(respawn, /--permission-mode.*auto/); assert.equal(JSON.parse(await fs.readFile(path.join(f.env.state, 'settings', `${f.session.name}.json`), 'utf8')).enableAllProjectMcpServers, true); }
-      else { if (role === 'reviewer') assert.match(respawn, /'-s' 'read-only' '-a' 'never'/); else { assert.match(respawn, /--dangerously-bypass-approvals-and-sandbox/); assert.ok(respawn.includes('fixture')); } assert.match(respawn, /'resume' 'thread-one'\s*$/); }
+      else { assert.match(respawn, /--dangerously-bypass-approvals-and-sandbox/); if (role !== 'reviewer') assert.ok(respawn.includes('fixture')); assert.match(respawn, /'resume' 'thread-one'\s*$/); }
       await f.env.instance.checkReady(f.session); const afterReady = (await log(f.env)).slice(beforeLog.length); assert.doesNotMatch(afterReady, /load-buffer|paste-buffer/);
       assert.equal(worktreeList(), beforeWorktrees);
       const second = { ...f.input, switch_id: 'back', account: { id: cli === 'claude' ? 'default-claude' : 'default-gpt', dir: null } };

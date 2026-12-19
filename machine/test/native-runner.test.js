@@ -1446,13 +1446,14 @@ test('special lead tools enforce role, authority and identity before sending any
   assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /example.*synthetic/);
 });
 
-test('writable Codex workers require exact checkout and policy evidence before accepting input', () => {
+test('writable and unrestricted Codex sessions require exact checkout and policy evidence before accepting input', () => {
   const native = require('../../connectors/codex/native');
   const config = { model: 'test', cwd: '/fixture', sandbox: 'workspace-write', versionString: '0.178.0', agentTools: 'worker-write' };
   for (const change of [{ agentTools: 'worker' }, { agentTools: 'lead' }, { conversation: 'existing' },
-    { sandbox: 'read-only' }, { sandbox: 'danger-full-access' }, { reviewCommands: true }]) {
+    { sandbox: 'read-only' }, { reviewCommands: true }]) {
     assert.throws(() => native({ ...config, ...change }), /unsupported/);
   }
+  assert.throws(() => native({ ...config, sandbox: 'danger-full-access', reviewCommands: true }), /unsupported/);
   function start(change) {
     const adapter = native(config), packets = [], events = [];
     const send = packet => packets.push(packet);
@@ -1476,6 +1477,26 @@ test('writable Codex workers require exact checkout and policy evidence before a
     r => r.sandbox.excludeTmpdirEnvVar = false, r => r.sandbox.excludeSlashTmp = false,
     r => r.cwd = '/other', r => r.approvalPolicy = 'on-request']) assert.throws(() => start(change), /permissions/);
   start(() => {});
+
+  // Unrestricted Codex sessions (leads, workers, special leads) run with danger-full-access and approvalPolicy never.
+  for (const agentTools of ['lead', 'worker-write', 'build-worker', 'project-lead']) {
+    const ucfg = { model: 'test', cwd: '/fixture', sandbox: 'danger-full-access', reviewCommands: false, versionString: '0.178.0', agentTools };
+    const adapter = native(ucfg), packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const reply = result => adapter.receive({ id: packets.at(-1).id, result }, send, event => events.push(event));
+    adapter.start(send);
+    reply({});
+    const { params } = packets.at(-1);
+    assert.equal(params.sandbox, 'danger-full-access');
+    assert.equal(params.approvalPolicy, 'never');
+    assert.throws(() => reply({ model: 'test', thread: { id: 'test' }, cwd: ucfg.cwd, approvalPolicy: 'never', sandbox: { type: 'readOnly' } }), /permissions/);
+    const adapter2 = native(ucfg), packets2 = [], events2 = [];
+    adapter2.start(p => packets2.push(p));
+    adapter2.receive({ id: packets2.at(-1).id, result: {} }, p => packets2.push(p), e => events2.push(e));
+    adapter2.receive({ id: packets2.at(-1).id, result: { model: 'test', thread: { id: 'u1' }, cwd: ucfg.cwd, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } } }, p => packets2.push(p), e => events2.push(e));
+    assert.equal(events2.at(-1).type, 'ready');
+    assert.deepEqual(adapter2.manualArgv(), ['codex', '--dangerously-bypass-approvals-and-sandbox', '--model', 'test', 'resume', 'u1']);
+  }
 });
 
 test('only the writable worker can commit explicit relative paths through the machine', async t => {

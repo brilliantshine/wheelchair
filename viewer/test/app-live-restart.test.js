@@ -985,8 +985,8 @@ test('deterministic contention at final dispatch and durable adoption (settings 
 
     const restartP = api(hub, 'POST', '/threads/t-adopt-set/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-adopt-set' });
     await saveHit;
-    // Update settings BEFORE state.save enters withSettingsLock (it queues cleanly in settingsPath)
-    const updateP = settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
+    // Update settings BEFORE state.save enters withSettingsLock (disconnect project so shouldCommit refuses adoption)
+    const updateP = settingsStore.update(hub, (s) => { s.disconnected_projects = [{ machine: 'hub', path: t.project }]; });
     releaseSave();
     await withTimeout(updateP, 5000, 'settings update');
     const res = await withTimeout(restartP, 5000, 'adoption refusal');
@@ -1405,7 +1405,7 @@ test('R2: exact retirement only settles on retired confirmation; 401 and unknown
 
   const restartP = api(hub, 'POST', '/threads/t-r2/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r2' });
   await startEntered;
-  await settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
+  await settingsStore.update(hub, (s) => { s.disconnected_projects = [{ machine: 'hub', path: t.project }]; });
   resolveStart();
 
   const res = await withTimeout(restartP, 5000, 'r2 restart');
@@ -1444,6 +1444,7 @@ test('R2: exact retirement only settles on retired confirmation; 401 and unknown
   assert.equal(repSession.live, false);
   assert.equal(repSession.status, 'failed');
 
+  await settingsStore.update(hub, (s) => { s.disconnected_projects = []; });
   const stoppedRetry = await api(hub, 'POST', '/threads/t-r2/restart', {});
   assert.equal(stoppedRetry.status, 201);
   const afterRetry = await hub.thread('t-r2');
@@ -2327,48 +2328,28 @@ test('R13: inconclusive 401 inspect keeps exact replacement pending with holds a
   assert.equal(retired409, true);
 });
 
-test('R14: provider-scoped permission checks preserve adoption on unrelated setting flip, retire on selected setting change, and hold for read-only recovery', async () => {
+test('R14: global bypass/unrestricted permissions launch cleanly, retire stale legacy sandboxed launches, and keep provider-scoped checks', async () => {
   assert.equal(connectors.byProvider('gpt').settings.permissionMode, 'codex_mode');
   assert.equal(connectors.byProvider('claude').settings.permissionMode, 'permission_mode');
 
-  // Case A: unrelated Claude permission_mode flip during pending Codex launch preserves adoption
+  // Case A: Codex launch uses global bypass/unrestricted defaults and adopts cleanly
   {
     const { hub, machine } = await makeFixture();
     await settingsStore.update(hub, (s) => {
       s.lead_order = ['gpt', 'any'];
-      s.permission_mode = 'auto';
-      s.codex_mode = 'sandboxed';
     });
     const t = await seedLiveThread(hub, { id: 't-r14a', provider: 'gpt', cli: 'codex' });
-    t.sessions[0].queue = [{ id: 'q-r14a', text: 'deliver despite claude flip', source: 'user', at: '2026-01-01T00:00:01Z' }];
+    t.sessions[0].queue = [{ id: 'q-r14a', text: 'deliver unrestricted codex', source: 'user', at: '2026-01-01T00:00:01Z' }];
     t.queues['wc-t1-lead'] = t.sessions[0].queue;
     await hub.save(t);
 
-    let enteredSave, releaseSave;
-    const saveHit = withTimeout(new Promise((r) => { enteredSave = r; }), 5000, 'r14a adoption save');
-    const origSave = hub.state.save.bind(hub.state);
-    let intercepted = false;
-    hub.state.save = async (thread, options) => {
-      if (!intercepted && options?.shouldCommit && thread?._live_restart?.state === 'succeeded') {
-        intercepted = true;
-        enteredSave();
-        await withTimeout(new Promise((r) => { releaseSave = r; }), 5000, 'release r14a save');
-      }
-      return origSave(thread, options);
-    };
-
-    const restartP = api(hub, 'POST', '/threads/t-r14a/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r14a' });
-    await saveHit;
-    const updateP = settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
-    releaseSave();
-    await withTimeout(updateP, 5000, 'r14a claude setting update');
-    const res = await withTimeout(restartP, 5000, 'r14a adoption');
+    const res = await api(hub, 'POST', '/threads/t-r14a/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r14a' });
     assert.equal(res.body.state, 'succeeded');
     assert.equal(res.body.replacement, 'wc-t-r14a-lead');
     const startBody = machine.calls.find((c) => c.route === '/v1/sessions' && c.method === 'POST').body;
     assert.equal(startBody.cli, 'codex');
-    assert.equal(startBody.permission_mode, 'auto');
-    assert.equal(startBody.codex_mode, 'sandboxed');
+    assert.equal(startBody.permission_mode, 'bypass');
+    assert.equal(startBody.codex_mode, 'unrestricted');
     assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), false);
     const adoptedR14a = (await hub.thread('t-r14a')).sessions.find((s) => s.name === 'wc-t-r14a-lead');
     assert.equal(adoptedR14a.restart_hold, undefined);
@@ -2376,93 +2357,54 @@ test('R14: provider-scoped permission checks preserve adoption on unrelated sett
     assert.equal(adoptedR14a.queue.some((e) => e.id === 'q-r14a'), true);
   }
 
-  // Case B: changed selected Codex codex_mode before adoption retires
+  // Case B: stale persisted pending Codex launch with old sandboxed mode retires on reconciliation
   {
     const { hub, machine } = await makeFixture();
-    await settingsStore.update(hub, (s) => {
-      s.lead_order = ['gpt', 'any'];
-      s.permission_mode = 'auto';
-      s.codex_mode = 'sandboxed';
+    const now = new Date().toISOString();
+    await hub.save({
+      id: 't-r14b',
+      title: 'Stale Sandboxed Pending Codex',
+      machine: 'hub',
+      project: '/tmp/proj',
+      worktree: '/tmp/wt/t-r14b',
+      branch: 'wc/t-r14b',
+      default_branch: 'main',
+      provider: 'gpt',
+      cli: 'codex',
+      created_at: now,
+      user_at: now,
+      cards: [],
+      pinned: {},
+      sent: [],
+      queues: {
+        'wc-t-r14b-lead': [{ id: 'q-r14b', text: 'must not deliver', source: 'user', at: now }],
+      },
+      sessions: [
+        { name: 'wc-t1-lead', role: 'lead', cli: 'codex', provider: 'gpt', account: 'default-gpt', status: 'stopped', live: false, created_at: now, ended_at: now, queue: [] },
+        { name: 'wc-t-r14b-lead', role: 'lead', token: 'rep-tok-r14b', attempt_id: 'att-r14b', restart_attempt: 'att-r14b', restart_hold: true, cli: 'codex', provider: 'gpt', account: 'default-gpt', model: 'gpt-5.4', status: 'starting', live: true, created_at: now, queue: [{ id: 'q-r14b', text: 'must not deliver', source: 'user', at: now }] },
+      ],
+      _live_restart: {
+        attempt_id: 'att-r14b', expected_lead: 'wc-t1-lead', state: 'pending', phase: 'reconciling_launch',
+        stop_dispatched: true, launch_dispatched: true, replacement_name: 'wc-t-r14b-lead', replacement_token: 'rep-tok-r14b',
+        placement: { provider: 'gpt', account: 'default-gpt', cli: 'codex', model: 'gpt-5.4', effort: 'high' },
+        launch_permissions: { permission_mode: 'bypass', codex_mode: 'sandboxed' },
+      },
     });
-    const t = await seedLiveThread(hub, { id: 't-r14b', provider: 'gpt', cli: 'codex' });
-    t.sessions[0].queue = [{ id: 'q-r14b', text: 'must not deliver', source: 'user', at: '2026-01-01T00:00:01Z' }];
-    t.queues['wc-t1-lead'] = t.sessions[0].queue;
-    await hub.save(t);
+    machine.sessions.set('wc-t-r14b-lead', {
+      name: 'wc-t-r14b-lead', role: 'lead', thread_id: 't-r14b', restart_attempt: 'att-r14b',
+      cli: 'codex', account: 'default-gpt', model: 'gpt-5.4', status: 'ready', worktree: '/tmp/wt/t-r14b',
+    });
 
-    let enteredSave, releaseSave;
-    const saveHit = withTimeout(new Promise((r) => { enteredSave = r; }), 5000, 'r14b adoption save');
-    const origSave = hub.state.save.bind(hub.state);
-    let intercepted = false;
-    hub.state.save = async (thread, options) => {
-      if (!intercepted && options?.shouldCommit && thread?._live_restart?.state === 'succeeded') {
-        intercepted = true;
-        enteredSave();
-        await withTimeout(new Promise((r) => { releaseSave = r; }), 5000, 'release r14b save');
-      }
-      return origSave(thread, options);
-    };
-
-    const restartP = api(hub, 'POST', '/threads/t-r14b/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r14b' });
-    await saveHit;
-    const updateP = settingsStore.update(hub, (s) => { s.codex_mode = 'unrestricted'; });
-    releaseSave();
-    await withTimeout(updateP, 5000, 'r14b codex setting update');
-    const res = await withTimeout(restartP, 5000, 'r14b refusal');
-    assert.equal(res.body.state, 'failed');
-    assert.equal(res.body.recovery, true);
+    await liveRestart.reconcilePending(hub);
+    const cur = await hub.thread('t-r14b');
+    assert.equal(liveRestart.latestOutcome(cur).state, 'failed');
     assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), true);
     assert.equal(machine.calls.some((c) => c.route.endsWith('/submit')), false);
-    const after = await hub.thread('t-r14b');
-    assert.equal(after.sessions.find((s) => s.name === 'wc-t-r14b-lead').queue.some((e) => e.id === 'q-r14b'), true);
   }
 
-  // Case C: read-only recovery & saved pending operation preserve Codex adoption across unrelated Claude flip
+  // Case C: saved pending Codex operation with matching codex_mode adopts even if unrelated permission_mode differs
   {
     const { hub, machine } = await makeFixture();
-    await settingsStore.update(hub, (s) => {
-      s.lead_order = ['gpt', 'any'];
-      s.permission_mode = 'auto';
-      s.codex_mode = 'sandboxed';
-    });
-    const t = await seedLiveThread(hub, { id: 't-r14c', provider: 'gpt', cli: 'codex' });
-    t.sessions[0].queue = [{ id: 'q-r14c', text: 'recover codex after claude flip', source: 'user', at: '2026-01-01T00:00:01Z' }];
-    t.queues['wc-t1-lead'] = t.sessions[0].queue;
-    await hub.save(t);
-
-    let inspectCalls = 0;
-    machine.inspectHandler = (name, body) => {
-      inspectCalls++;
-      if (inspectCalls === 1) {
-        throw Object.assign(new Error('Unauthorized'), { status: 401 });
-      }
-      const entry = machine.sessions.get(name);
-      return { state: 'running', session: structuredClone({ ...entry, restart_attempt: body.restart_attempt }) };
-    };
-
-    const res = await api(hub, 'POST', '/threads/t-r14c/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r14c' });
-    assert.equal(res.status, 200);
-    assert.equal(res.body.state, 'pending');
-
-    await settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
-    await liveRestart.reconcilePending(hub);
-
-    const cur = await hub.thread('t-r14c');
-    assert.equal(liveRestart.latestOutcome(cur).state, 'succeeded');
-    assert.equal(liveRestart.latestOutcome(cur).replacement, 'wc-t-r14c-lead');
-    assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), false);
-    const adoptedR14c = cur.sessions.find((s) => s.name === 'wc-t-r14c-lead');
-    assert.equal(adoptedR14c.restart_hold, undefined);
-    assert.equal(adoptedR14c.queue.some((e) => e.restart_context === true), true);
-    assert.equal(adoptedR14c.queue.some((e) => e.id === 'q-r14c'), true);
-  }
-
-  // Case D: legacy/saved pending operation reconciles using provider-scoped permission check
-  {
-    const { hub, machine } = await makeFixture();
-    await settingsStore.update(hub, (s) => {
-      s.permission_mode = 'bypass';
-      s.codex_mode = 'sandboxed';
-    });
     const now = new Date().toISOString();
     await hub.save({
       id: 't-r14d',
@@ -2530,7 +2472,7 @@ test('R14: provider-scoped permission checks preserve adoption on unrelated sett
         },
         launch_permissions: {
           permission_mode: 'auto',
-          codex_mode: 'sandboxed',
+          codex_mode: 'unrestricted',
         },
       },
     });

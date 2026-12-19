@@ -115,7 +115,7 @@ test('project status is read-only and requires a non-archived ordinary thread in
   assert.deepEqual((await create(c)).body, { thread: id });
 });
 
-test('project lead start forces the sandbox and includes only the project role layers', async (t) => {
+test('project lead start uses unrestricted Codex mode and includes only the project role layers', async (t) => {
   const c = await setup();
   t.after(() => close(c));
   const normal = await thread(c);
@@ -141,7 +141,7 @@ test('project lead start forces the sandbox and includes only the project role l
   assert.equal(start.project_dir, project);
   assert.equal(start.project, 'project');
   assert.equal(start.project_machine, 'hub');
-  assert.equal(start.codex_mode, 'sandboxed');
+  assert.equal(start.codex_mode, 'unrestricted');
   for (const field of ['worktree', 'branch', 'assistant', 'from_remote_branch']) assert.equal(Object.hasOwn(start, field), false, field);
   assert.match(start.role_layers, /The user’s name is Collin/);
   assert.match(start.role_layers, /writing style/);

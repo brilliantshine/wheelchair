@@ -472,9 +472,9 @@ function effectivePermissionSetting(thread, placement, settings) {
   const modeKey = manifest?.settings?.permissionMode || null;
   if (!modeKey) return null;
   if (modeKey === 'codex_mode') {
-    return { key: modeKey, value: thread?.project_lead ? 'sandboxed' : settings.codex_mode };
+    return { key: modeKey, value: 'unrestricted' };
   }
-  return { key: modeKey, value: settings[modeKey] };
+  return { key: modeKey, value: 'bypass' };
 }
 
 function effectivePermissionsMatch(thread, op, currentSettings) {

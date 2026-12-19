@@ -77,7 +77,8 @@ function createMockGate(operationName, { timeoutMs = 5000 } = {}) {
 }
 
 const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
-const readyClaude = 'auto mode on\n❯ \n';
+const readyAuto = 'auto mode on\n❯ \n';
+const readyClaude = '⏵⏵ bypass permissions on (shift+tab to cycle)\n❯ \n';
 const trustDialog = 'Yes, I trust this folder\n❯ No, exit\n';
 const readyCodex = '› Ask Codex to do anything\n';
 
@@ -603,11 +604,11 @@ test('archive route refuses a session token', async () => {
 test('agent route refuses the machine secret', async () => {
   const env = await service(await temp()); try { await start(env); assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'idea' }, hubHeader)).status, 401); } finally { await env.close(); }
 });
-test('Claude command line has session, hooks, auto permission, and appended role prompt', async () => {
-  const env = await service(await temp(), { pane: trustDialog }); try { await start(env); const calls = await log(env); assert.match(calls, /'claude' '--session-id' .* '--settings' .* '--permission-mode' 'auto' '--append-system-prompt-file'/); assert.match(calls, /'WHEELCHAIR_MACHINE_ORIGIN=http:\/\/127\.0\.0\.1:\d+'/); const settings = await fs.readdir(path.join(env.state, 'settings')); const text = await fs.readFile(path.join(env.state, 'settings', settings[0]), 'utf8'); assert.match(text, /"Stop"/); assert.match(text, /"Notification"/); assert.match(text, /"cleanupPeriodDays":30/); assert.match(text, /"promptSuggestionEnabled":false/); } finally { await env.close(); }
+test('Claude command line has session, hooks, bypass permission, and appended role prompt', async () => {
+  const env = await service(await temp(), { pane: trustDialog }); try { await start(env); const calls = await log(env); assert.match(calls, /'claude' '--session-id' .* '--settings' .* '--permission-mode' 'bypassPermissions' '--append-system-prompt-file'/); assert.match(calls, /'WHEELCHAIR_MACHINE_ORIGIN=http:\/\/127\.0\.0\.1:\d+'/); const settings = await fs.readdir(path.join(env.state, 'settings')); const text = await fs.readFile(path.join(env.state, 'settings', settings[0]), 'utf8'); assert.match(text, /"Stop"/); assert.match(text, /"Notification"/); assert.match(text, /"cleanupPeriodDays":30/); assert.match(text, /"promptSuggestionEnabled":false/); } finally { await env.close(); }
 });
 test('Codex command line has session-name notify and inline projects trust', async () => {
-  const env = await service(await temp(), { pane: readyCodex }); try { await start(env, { cli: 'codex', role: 'worker', token: 'beta', brief: 'build it' }); const calls = await log(env); assert.match(calls, /'codex' '-s' 'workspace-write' '-a' 'never'/); assert.match(calls, /notify=\[.*"codex","wc-t-worker"\]/); assert.match(calls, /projects=\{.*trust_level/); assert.match(calls, /check_for_update_on_startup=false/); assert.match(calls, /\[wc:role\]/); } finally { await env.close(); }
+  const env = await service(await temp(), { pane: readyCodex }); try { await start(env, { cli: 'codex', role: 'worker', token: 'beta', brief: 'build it' }); const calls = await log(env); assert.match(calls, /'codex' '--dangerously-bypass-approvals-and-sandbox'/); assert.match(calls, /notify=\[.*"codex","wc-t-worker"\]/); assert.match(calls, /projects=\{.*trust_level/); assert.match(calls, /check_for_update_on_startup=false/); assert.match(calls, /\[wc:role\]/); } finally { await env.close(); }
 });
 test('Claude trust dialog is answered Down then Enter', async () => {
   const env = await service(await temp(), { pane: trustDialog }); try { await start(env); const calls = await log(env); assert.match(calls, /send-keys -t wc-t-lead Down/); assert.match(calls, /send-keys -t wc-t-lead Enter/); } finally { await env.close(); }
@@ -1332,21 +1333,23 @@ const bypassWarning = 'WARNING: Claude Code running in Bypass Permissions mode\n
 const argvOf = (env, name = 'wc-t-lead') => env.instance.sessions[name].command;
 const flagValue = (argv, flag) => argv[argv.indexOf(flag) + 1];
 
-test('permission_mode: auto by default and when named, bypass maps to bypassPermissions, anything else is refused', async () => {
+test('permission_mode: bypass by default and when named, auto maps to auto, anything else is refused', async () => {
   const env = await service(await temp()); try {
     await start(env, { thread_id: 'a', token: 'a' });
-    assert.equal(flagValue(argvOf(env, 'wc-a-lead'), '--permission-mode'), 'auto');
-    assert.equal(env.instance.sessions['wc-a-lead'].permission_mode, 'auto');
+    assert.equal(flagValue(argvOf(env, 'wc-a-lead'), '--permission-mode'), 'bypassPermissions');
+    assert.equal(env.instance.sessions['wc-a-lead'].permission_mode, 'bypass');
+    const defaultSettings = JSON.parse(await fs.readFile(path.join(env.state, 'settings', 'wc-a-lead.json'), 'utf8'));
+    assert.equal(defaultSettings.skipDangerousModePermissionPrompt, true);
+    env.fake.pane && await fs.writeFile(env.fake.pane, readyAuto);
     await start(env, { thread_id: 'b', token: 'b', permission_mode: 'auto' });
     assert.equal(flagValue(argvOf(env, 'wc-b-lead'), '--permission-mode'), 'auto');
+    assert.equal(env.instance.sessions['wc-b-lead'].permission_mode, 'auto');
+    const autoSettings = JSON.parse(await fs.readFile(path.join(env.state, 'settings', 'wc-b-lead.json'), 'utf8'));
+    assert.equal(autoSettings.skipDangerousModePermissionPrompt, undefined);
     env.fake.pane && await fs.writeFile(env.fake.pane, readyBypass);
     await start(env, { thread_id: 'c', token: 'c', permission_mode: 'bypass' });
     assert.equal(flagValue(argvOf(env, 'wc-c-lead'), '--permission-mode'), 'bypassPermissions');
     assert.equal(env.instance.sessions['wc-c-lead'].permission_mode, 'bypass');
-    const settings = JSON.parse(await fs.readFile(path.join(env.state, 'settings', 'wc-c-lead.json'), 'utf8'));
-    assert.equal(settings.skipDangerousModePermissionPrompt, true);
-    const autoSettings = JSON.parse(await fs.readFile(path.join(env.state, 'settings', 'wc-a-lead.json'), 'utf8'));
-    assert.equal(autoSettings.skipDangerousModePermissionPrompt, undefined);
     for (const bad of ['bypassPermissions', 'yolo', 5, '']) {
       const result = await api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 'd', token: 'd', worktree: env.state, permission_mode: bad }, hubHeader);
       assert.equal(result.status, 400, String(bad)); assert.match(result.body.error, /permission_mode/);
@@ -1356,25 +1359,27 @@ test('permission_mode: auto by default and when named, bypass maps to bypassPerm
 });
 test('permission_mode does not change Codex', async () => {
   const env = await service(await temp(), { pane: readyCodex }); try {
-    await start(env, { cli: 'codex', role: 'worker', token: 'beta', permission_mode: 'bypass', effort: 'max' });
+    await start(env, { cli: 'codex', role: 'worker', token: 'beta', permission_mode: 'bypass', codex_mode: 'sandboxed', effort: 'max' });
     const argv = argvOf(env, 'wc-t-worker');
     assert.deepEqual(argv.slice(0, 6), ['codex', '-s', 'workspace-write', '-a', 'never', '-c']);
     assert.ok(!argv.some(a => /bypass|--effort|--permission-mode/.test(a)));
   } finally { await env.close(); }
 });
-test('codex_mode: sandboxed by default, unrestricted drops the sandbox, reviewers stay read-only, anything else is refused', async () => {
+test('codex_mode: unrestricted by default for all roles, sandboxed isolates workers and keeps reviewers read-only, anything else is refused', async () => {
   const env = await service(await temp(), { pane: readyCodex }); try {
     await start(env, { cli: 'codex', role: 'worker', token: 'a', thread_id: 'a' });
-    assert.deepEqual(argvOf(env, 'wc-a-worker').slice(0, 7), ['codex', '-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true']);
-    assert.equal(env.instance.sessions['wc-a-worker'].codex_mode, 'sandboxed');
-    await start(env, { cli: 'codex', role: 'worker', token: 'b', thread_id: 'b', codex_mode: 'unrestricted' });
-    const free = argvOf(env, 'wc-b-worker');
+    const free = argvOf(env, 'wc-a-worker');
     assert.deepEqual(free.slice(0, 2), ['codex', '--dangerously-bypass-approvals-and-sandbox']);
     assert.ok(!free.includes('-s') && !free.includes('-a'));
     assert.ok(free.some(a => /^notify=/.test(a)) && free.some(a => /trust_level/.test(a)));
-    assert.equal(env.instance.sessions['wc-b-worker'].codex_mode, 'unrestricted');
+    assert.equal(env.instance.sessions['wc-a-worker'].codex_mode, 'unrestricted');
+    await start(env, { cli: 'codex', role: 'worker', token: 'b', thread_id: 'b', codex_mode: 'sandboxed' });
+    assert.deepEqual(argvOf(env, 'wc-b-worker').slice(0, 7), ['codex', '-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true']);
+    assert.equal(env.instance.sessions['wc-b-worker'].codex_mode, 'sandboxed');
     await start(env, { cli: 'codex', role: 'reviewer', token: 'c', thread_id: 'c', codex_mode: 'unrestricted' });
-    const reviewer = argvOf(env, 'wc-c-reviewer');
+    assert.deepEqual(argvOf(env, 'wc-c-reviewer').slice(0, 2), ['codex', '--dangerously-bypass-approvals-and-sandbox']);
+    await start(env, { cli: 'codex', role: 'reviewer', token: 'r', thread_id: 'r', codex_mode: 'sandboxed' });
+    const reviewer = argvOf(env, 'wc-r-reviewer');
     assert.deepEqual(reviewer.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
     assert.ok(!reviewer.includes('--dangerously-bypass-approvals-and-sandbox'));
     for (const bad of ['yolo', '', 1, null]) {
@@ -1408,9 +1413,9 @@ test('a bypass session is ready on the bypass status line, not on the auto one, 
   const env = await service(await temp(), { pane: readyBypass }); try {
     const bypass = await start(env, { thread_id: 'x', token: 'x', permission_mode: 'bypass' });
     assert.equal(bypass.status, 'ready');
-    const auto = await start(env, { thread_id: 'y', token: 'y' });
+    const auto = await start(env, { thread_id: 'y', token: 'y', permission_mode: 'auto' });
     assert.equal(auto.status, 'starting');
-    await fs.writeFile(env.fake.pane, readyClaude);
+    await fs.writeFile(env.fake.pane, readyAuto);
     const other = await start(env, { thread_id: 'z', token: 'z', permission_mode: 'bypass' });
     assert.equal(other.status, 'starting');
   } finally { await env.close(); }
@@ -1686,7 +1691,7 @@ test('default Claude start preserves complete command and settings', async () =>
     assert.equal(await fs.readFile(flagValue(session.command, '--append-system-prompt-file'), 'utf8'), 'Role: lead\nrole');
     const hook = `'${path.resolve(__dirname, '../hook.sh')}' claude 'wc-t-lead'`;
     const entry = [{ hooks: [{ type: 'command', command: hook }] }];
-    assert.deepEqual(JSON.parse(await fs.readFile(settingsPath, 'utf8')), { cleanupPeriodDays: 30, promptSuggestionEnabled: false, hooks: { Stop: entry, Notification: entry, StopFailure: entry, SubagentStart: entry, SubagentStop: entry, ...Object.fromEntries(['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].map(name => [name, [{ matcher: '*', hooks: [{ type: 'command', command: hook, async: true }] }]])) }, statusLine: { type: 'command', command: `'${path.resolve(__dirname, '../statusline.sh')}' claude 'wc-t-lead'` } });
+    assert.deepEqual(JSON.parse(await fs.readFile(settingsPath, 'utf8')), { cleanupPeriodDays: 30, promptSuggestionEnabled: false, skipDangerousModePermissionPrompt: true, hooks: { Stop: entry, Notification: entry, StopFailure: entry, SubagentStart: entry, SubagentStop: entry, ...Object.fromEntries(['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].map(name => [name, [{ matcher: '*', hooks: [{ type: 'command', command: hook, async: true }] }]])) }, statusLine: { type: 'command', command: `'${path.resolve(__dirname, '../statusline.sh')}' claude 'wc-t-lead'` } });
     const sessionTmpDir = env.instance.tmpCleanup.sessionDir('wc-t-lead');
     const expected = ['env', `PATH=${process.env.PATH || ''}`, 'WHEELCHAIR_LANE=1', 'WHEELCHAIR_SESSION_TOKEN=alpha', `WHEELCHAIR_STATE_DIR=${env.state}`, `WHEELCHAIR_MACHINE_ORIGIN=http://127.0.0.1:${env.instance.config.port}`, `TMPDIR=${sessionTmpDir}`, `CLAUDE_CODE_TMPDIR=${path.join(sessionTmpDir, 'claude-tmp')}`, ...session.command].map(x => `'${x}'`).join(' ');
     assert.ok((await log(env)).includes(`tmux new-session -d -s wc-t-lead -x 200 -y 50 -c ${session.worktree} ${expected}`));
@@ -2757,14 +2762,15 @@ test('researcher git and multi-repo Windows guards run before operations', async
   } finally { await env.close(); }
 });
 
-test('Codex researcher receives project tools and read-only terminal in both modes', async () => {
+test('Codex researcher receives project tools and follows codex_mode', async () => {
   const env = await service(await temp(), { pane: readyCodex }); try {
     for (const mode of ['sandboxed', 'unrestricted']) {
       const worktree = path.join(env.state, `research-${mode}`);
       await write(path.join(worktree, '.mcp.json'), JSON.stringify({ mcpServers: { local: { command: 'node' } } }));
       const session = await start(env, { cli: 'codex', role: 'researcher', thread_id: mode, token: mode, worktree, codex_mode: mode });
       const argv = argvOf(env, session.name);
-      assert.deepEqual(argv.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
+      if (mode === 'sandboxed') assert.deepEqual(argv.slice(0, 5), ['codex', '-s', 'read-only', '-a', 'never']);
+      else assert.deepEqual(argv.slice(0, 2), ['codex', '--dangerously-bypass-approvals-and-sandbox']);
       assert.ok(argv.includes('mcp_servers.project_local.command=<redacted>'));
       assert.equal(env.instance.sessions[session.name].codex_mode, mode);
     }
@@ -6938,5 +6944,52 @@ test('an event with changed ownership cannot use the earlier thread reservation'
   for (const old of [null, 'prior']) {
     assert.equal(await machine.drainSpoolNow('events', path.basename(queued.file), old), 'reroute');
     assert.deepEqual(JSON.parse(await fs.readFile(queued.file, 'utf8')), queued.payload);
+  }
+});
+
+test('failed worker launch removes its newly created orphan worktree and branch', async () => {
+  const root = await temp();
+  const repo = path.join(root, 'repo');
+  const origin = path.join(root, 'origin.git');
+  await fs.mkdir(repo, { recursive: true });
+  const git = args => {
+    const res = require('node:child_process').spawnSync('/usr/bin/git', args, { encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+    return res.stdout.trim();
+  };
+  git(['init', '--bare', origin]);
+  git(['init', '--initial-branch=main', repo]);
+  git(['-C', repo, 'config', 'user.name', 'Test']);
+  git(['-C', repo, 'config', 'user.email', 'test@example.test']);
+  await write(path.join(repo, 'README.md'), 'hello\n');
+  git(['-C', repo, 'add', '.']);
+  git(['-C', repo, 'commit', '-m', 'init']);
+  git(['-C', repo, 'remote', 'add', 'origin', origin]);
+  git(['-C', repo, 'push', '-u', 'origin', 'main']);
+
+  const env = await service(root, { realGit: true });
+  try {
+    const lead = await start(env, { cli: 'codex', role: 'lead', thread_id: 'orphan', token: 'lead-tok', project_dir: repo, project: 'repo' });
+    const workerBranch = 'wc/orphan/w-fail';
+    const workerWorktree = path.join(env.state, 'worktrees', 'repo', 'orphan-w-fail');
+    const result = await api(env, 'POST', '/v1/sessions', {
+      role: 'worker',
+      cli: 'codex',
+      thread_id: 'orphan',
+      token: 'worker-tok',
+      started_by: lead.name,
+      project_dir: repo,
+      project: 'repo',
+      branch: workerBranch,
+      from_branch: lead.branch,
+      worktree: workerWorktree,
+      required_native_protocol: 1,
+    }, hubHeader);
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    await assert.rejects(fs.stat(workerWorktree), { code: 'ENOENT' });
+    const branchCheck = require('node:child_process').spawnSync('/usr/bin/git', ['-C', repo, 'rev-parse', '--verify', `refs/heads/${workerBranch}`], { encoding: 'utf8' });
+    assert.notEqual(branchCheck.status, 0, 'orphan worker branch should be deleted');
+  } finally {
+    await env.close();
   }
 });

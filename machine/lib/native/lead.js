@@ -248,6 +248,7 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   const tmp = service.tmpCleanup.ensureSessionDir(name);
   Object.assign(env, Object.fromEntries(service.launchEnv(session, adapter, null, tmp)), { WHEELCHAIR_SESSION_TOKEN: session.token });
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
+  const unrestrictedCodex = Boolean(adapter.native.pilotLead && session.codex_mode === 'unrestricted');
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
     planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
     restartProject: ['lead', 'project-lead'].includes(agentTools) ? input.project_dir : undefined,
@@ -255,8 +256,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     restartWorkspace: agentTools === 'lead' && session.multi_repo ? require('./selection').workspace(session) : undefined,
     roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
     permissionMode: session.permission_mode, idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
-    sandbox: ['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only',
-    reviewCommands: Boolean(adapter.native.pilotLead && input.role === 'lead'), agentTools,
+    sandbox: unrestrictedCodex ? 'danger-full-access' : (['worker-write', 'build-worker'].includes(agentTools) ? 'workspace-write' : 'read-only'),
+    reviewCommands: Boolean(adapter.native.pilotLead && !unrestrictedCodex && input.role === 'lead'), agentTools,
     instance: session.session_instance, generation: session.pane_generation, version: 1 };
   if (agentTools === 'lead' && service.options.nativePilotChildren === true
       && service.options.nativePilotPlanning === true) config.agentTools = 'planning-lead';

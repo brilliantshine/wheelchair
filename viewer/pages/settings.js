@@ -13,7 +13,7 @@
     { key: 'usage', title: 'Usage and balancing', line: 'Usage and reserves', lede: 'What is left this week, and how agents share it.', blocks: ['usage', 'balancing', 'compaction'] },
     { key: 'models', title: 'Models', line: 'Agents, provider ladders, tiers and escalation', lede: 'Who runs what.', note: true, blocks: ['agents', 'ladders', 'tiers', 'escalation', 'assistants'] },
     { key: 'leads', title: 'Assistant and project leads', line: 'Personal assistant and project leads', lede: 'Turn on the assistants you can talk to across your work.', note: true, blocks: ['conversations'] },
-    { key: 'threads', title: 'Threads', line: 'Display, merging, folders and permissions', lede: 'Display, merging, folders and permissions for your threads.', note: true, blocks: ['thread-view', 'permission', 'lead-names'] },
+    { key: 'threads', title: 'Threads', line: 'Display, merging and folders', lede: 'Display, merging and folders for your threads.', note: true, blocks: ['thread-view', 'lead-names'] },
     { key: 'behavior', title: 'Agent behavior', line: 'Behavior templates and lessons learned', lede: 'How agents work, and what they have learned.', blocks: ['templates'] },
     { key: 'shared-tools', title: 'Shared tools', line: 'The project that holds tools for all your projects', lede: 'Choose the project that holds tools shared across your projects.', blocks: ['shared-tools'] },
     { key: 'updates', title: 'Updates', line: 'Auto-update, release channel and manual updates', lede: 'Keep wheelchair up to date on the hub machine.', note: true, blocks: ['updates'] },
@@ -262,7 +262,6 @@
       case 'assistants': return [d.models, d.provider_orders, d.lead_order, d.worker_order, d.other_agents, d.harnesses];
       case 'conversations': return [d.assistant, d.project_leads];
       case 'thread-view': return [d.tool_steps, d.command_expiry_minutes, d.auto_merge, d.auto_merge_delete_branch, d.default_project_folder];
-      case 'permission': return [d.permission_mode, d.codex_mode, d.aside_access];
       case 'lead-names': return [d.lead_name_list, d.lead_names];
       case 'templates': return [d.projects, d.multi_repo_projects, (d.templates || []).map(stripVolatileTemplate), d.lessons, d.lesson_history, d.lesson_waiting];
       case 'shared-tools': return [d.shared_tools_repo, d.saved_dirs];
@@ -1411,36 +1410,6 @@
         modeGroup('thread-view', 'auto_merge_delete_branch', 'Delete the branch after merging', [['off', 'Off'], ['on', 'On']], 'Saved')) : null,
       folderRow()));
     return view;
-  }
-
-  function renderPermission() {
-    const permissionNames = (mode) => {
-      const names = TOOLS.filter((t) => t.settings.permissionMode === mode).map((t) => t.settings.permissionName);
-      return names.length < 2 ? (names[0] || '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-    };
-    const permissionChoices = (mode) => (TOOLS.find((t) => t.settings.permissionMode === mode) || { settings: {} }).settings.permissionChoices || [];
-    const permissionModeName = permissionNames('permission_mode');
-    const codexModeName = permissionNames('codex_mode');
-    const claudeMode = modeGroup('permission', 'permission_mode', `${permissionModeName} permission mode`, permissionChoices('permission_mode'));
-    const codexMode = modeGroup('permission', 'codex_mode', `${codexModeName} permission mode`, permissionChoices('codex_mode'));
-    const asideMode = modeGroup('permission', 'aside_access', 'Aside access', [['read-only', 'Read-only'], ['full', 'Full']]);
-    const asideHint = data.aside_access === 'full'
-      ? 'Never asks, no sandbox: an aside can read anywhere, run commands and change files.'
-      : 'Reads files in the thread\'s worktree only. Runs no commands.';
-    const codexHint = data.codex_mode === 'unrestricted'
-      ? 'Never asks, no sandbox: it can change anything on the machine. Reviewers stay read-only.'
-      : 'Never asks: it can write only inside its worktree.';
-    return group('models', 'perm', 'Permission mode', rows(
-      h('div', { class: 'row-line' },
-        h('div', { class: 'what' }, h('span', { text: `${permissionModeName} sessions` }),
-          h('span', { class: 'hint', text: 'This also applies to native Antigravity sessions. Bypass lets agents use all Wheelchair tools granted to their role without asking.' })),
-        claudeMode),
-      h('div', { class: 'row-line' },
-        h('div', { class: 'what' }, h('span', { text: `${codexModeName} sessions` }), h('span', { class: 'hint', text: codexHint })),
-        codexMode),
-      h('div', { class: 'row-line' },
-        h('div', { class: 'what' }, h('span', { text: 'Asides' }), h('span', { class: 'hint', text: asideHint })),
-        asideMode)));
   }
 
   const renderLeadNames = () => group('models', 'names-heading', 'Lead names', rows(leadNamesRow()));
@@ -3874,7 +3843,7 @@
     usage: renderUsage, balancing: renderBalancing, compaction: renderCompaction,
     agents: renderAgents, ladders: renderLadders, tiers: renderTiers, escalation: renderEscalation, assistants: renderAssistants,
     conversations: renderConversations,
-    'thread-view': renderThreadView, permission: renderPermission, 'lead-names': renderLeadNames,
+    'thread-view': renderThreadView, 'lead-names': renderLeadNames,
     templates: renderTemplates, 'shared-tools': renderSharedTools, updates: renderUpdates,
   };
   const blockHost = (name) => panel.querySelector(`.block[data-block="${name}"]`);
