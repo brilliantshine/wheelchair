@@ -12,6 +12,46 @@ const { Runtime } = require('../lib/native/protocol');
 
 const identity = { version: 1, name: 'wc-example-lead', instance: 'one', generation: 1 };
 
+test('native receipt finalization requires exact scope and a terminal journal refusal', async t => {
+  const journal = new Journal(makeTempSync('native-finalize-'), identity);
+  t.after(() => journal.close());
+  const writes = [];
+  const runtime = new Runtime(journal, { capabilities: ['submit'], encode: value => value }, value => writes.push(value));
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  const submit = { op: 'submit', id: 'card-refused', text: '[card example] answered: yes' };
+  runtime.command(submit);
+  runtime.observe({ type: 'receipt', submit: submit.id, outcome: 'refused' });
+  runtime.observe({ type: 'receipt', submit: submit.id, outcome: 'accepted', turn: 'late' });
+  assert.equal(runtime.command(submit).outcome, 'refused');
+  assert.throws(() => runtime.command({ ...submit, text: 'different' }), /conflicting submit ID/);
+  assert.equal(writes.length, 1);
+
+  runtime.command({ ...submit, id: 'card-accepted' });
+  runtime.observe({ type: 'started', turn: 'accepted-turn' });
+  runtime.observe({ type: 'receipt', submit: 'card-accepted', outcome: 'accepted', turn: 'accepted-turn' });
+  const handle = { launch: identity, account: 'fixture' };
+  const owners = { command: async (launch, request) => {
+    assert.deepEqual(launch, identity);
+    return runtime.command(request);
+  } };
+  const lead = require('../lib/native/lead');
+  const scope = { session_instance: identity.instance, pane_generation: identity.generation };
+  const lookup = id => lead.receipt(owners, handle, id);
+  const finalize = (id, input = scope) => lead.finalizeReceipt(owners, handle, id, input);
+  const refused = await lookup(submit.id);
+  assert.equal(refused.disposition, 'no_effect');
+  assert.deepEqual(await finalize(submit.id), { ...refused, disposition: 'unsent', permanent: true });
+  assert.deepEqual(await finalize(submit.id), { ...refused, disposition: 'unsent', permanent: true });
+  for (const stale of [{}, { ...scope, session_instance: 'other' }, { ...scope, pane_generation: 2 }]) {
+    await assert.rejects(finalize(submit.id, stale), { status: 409 });
+  }
+  const accepted = await lookup('card-accepted');
+  assert.equal(accepted.disposition, 'accepted');
+  assert.deepEqual(await finalize('card-accepted'), accepted);
+  assert.deepEqual(await finalize('unknown'), await lookup('unknown'));
+  assert.equal((await finalize('unknown')).disposition, 'pending');
+});
+
 async function until(read) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
