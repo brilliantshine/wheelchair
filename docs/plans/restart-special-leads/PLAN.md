@@ -298,6 +298,7 @@ New or extended tests must show:
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | A follow dispatch already in flight when the stop is confirmed can be released as `unconfirmed` even if the machine refused it | Needs a sub-second race after `restart_hold`; outcome is one update reported as not confirmed | review-round-1 |
+| After merging main: a native receipt lookup that sees an ID as absent while the old runner is live, then sees the runner stopped after it accepted that ID, returns `unsent`, so a card answer could be delivered twice | Needs the runner to accept and stop inside one lookup window; the absent-on-stopped rule comes from main (#400) | lead-check |
 
 ## Check Once Built
 
