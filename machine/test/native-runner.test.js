@@ -2503,3 +2503,26 @@ test('stopped native runner finalizes session status on pump and allows stoppedL
   assert.equal(session.status, 'stopped');
   assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), true);
 });
+
+test('stopped native runner resolves absent receipt as unsent and finalizeReceipt enforces launch identity', async t => {
+  const { root, config } = prepare('normal');
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  const handle = owners.owner(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const native = require('../lib/native/lead');
+  const absentId = '11111111-2222-4333-8444-555555555555';
+  assert.equal((await native.receipt(owners, handle, absentId)).disposition, 'pending');
+  assert.equal((await native.finalizeReceipt(owners, handle, absentId, {
+    session_instance: handle.launch.instance, pane_generation: handle.launch.generation,
+  })).disposition, 'pending');
+  await until(() => owners.stop(config));
+  assert.equal((await native.receipt(owners, handle, absentId)).disposition, 'unsent');
+  assert.equal((await native.finalizeReceipt(owners, handle, absentId, {
+    session_instance: handle.launch.instance, pane_generation: handle.launch.generation,
+  })).disposition, 'unsent');
+  await assert.rejects(native.finalizeReceipt(owners, handle, absentId, {
+    session_instance: 'wrong-instance', pane_generation: handle.launch.generation,
+  }), { status: 409 });
+});

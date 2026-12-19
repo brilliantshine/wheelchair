@@ -8401,6 +8401,9 @@ class MachineService {
           if (request.method === 'POST' && pathBits[3] === 'interrupt' && pathBits.length === 4) return send(response, 200, await native.interrupt(this.nativeOwners, owner, await bodyOf(request)));
           if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await native.submit(this.nativeOwners, owner, await bodyOf(request)));
           if (request.method === 'GET' && pathBits[3] === 'receipts' && pathBits.length === 5) return send(response, 200, await native.receipt(this.nativeOwners, owner, decodeURIComponent(pathBits[4])));
+          if (request.method === 'POST' && pathBits[3] === 'receipts' && pathBits[5] === 'finalize' && pathBits.length === 6) {
+            return send(response, 200, await native.finalizeReceipt(this.nativeOwners, owner, decodeURIComponent(pathBits[4]), await bodyOf(request)));
+          }
           return send(response, 409, { error: 'unsupported native operation' });
         }
         if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await leadInput.getLeadInputStatus(this, name, { adapters, defaultAccount }));
