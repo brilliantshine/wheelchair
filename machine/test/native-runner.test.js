@@ -2469,3 +2469,37 @@ test('stopThread signals a runner whose temp socket directory was deleted', { sk
   assert.equal(await owners.stopThread(config.thread), true);
   assert.equal((await owners.inspect(config)).process, 'stopped');
 });
+
+test('stopped native runner finalizes session status on pump and allows stoppedLeadRestart', async t => {
+  const { root, config } = prepare('normal');
+  const project = path.join(root, 'project'), worktree = path.join(root, 'thread');
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
+  git('init', '-q', '-b', 'main', project);
+  git('-C', project, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
+  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/example', worktree);
+  config.cwd = worktree;
+  const service = new MachineService({ stateDir: root, nativePilotProject: [project] });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  const handle = owners.owner(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const session = service.sessions[config.name] = {
+    name: config.name, role: 'lead', cli: 'codex', thread_id: config.thread,
+    session_instance: config.instance, pane_generation: config.generation,
+    transport: 'native', native_project: project, status: 'ready', account: handle.account,
+    worktree, branch: 'wc/example',
+  };
+  const { stoppedLeadRestart } = require('../lib/native/selection');
+  const restartInput = {
+    thread_id: config.thread, role: 'lead', cli: 'codex', project_dir: project,
+    worktree, branch: 'wc/example', required_native_protocol: 1,
+  };
+  assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), false);
+  await until(() => owners.stop(config));
+  // Before pump flips session.status, confirmed runner exit already allows stoppedLeadRestart.
+  assert.equal(session.status, 'ready');
+  assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), true);
+  await require('../lib/native/lead').pump(service, handle);
+  assert.equal(session.status, 'stopped');
+  assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), true);
+});
