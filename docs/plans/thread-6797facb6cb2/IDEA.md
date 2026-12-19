@@ -1,6 +1,6 @@
 ---
 slug: thread-6797facb6cb2
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-18
 ---
