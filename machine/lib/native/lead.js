@@ -64,6 +64,11 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
       if (state?.type === 'started') return { ...accepted, turn_state: 'active' };
     }
     if (record?.outcome === 'refused') return { ...base, disposition: 'no_effect' };
+    if (!record) {
+      let stopped = false;
+      try { stopped = owners.saved(handle).process === 'stopped'; } catch {}
+      if (stopped) return { ...base, disposition: 'unsent' };
+    }
     if (Date.now() >= deadline) break;
     await delay(Math.min(interval, Math.max(0, deadline - Date.now())));
     interval = Math.min(250, interval * 2);
@@ -193,6 +198,15 @@ async function pump(service, handle) {
     spooled = true;
   });
   if (spooled) await service.drainSpool('events');
+  if (handle.stopped && handle.drained && typeof service.finalizeConfirmedStop === 'function'
+      && typeof service.withSessionLock === 'function' && !service.startingNames?.has(handle.launch.name)) {
+    await service.withSessionLock(handle.launch.name, async () => {
+      const session = service.sessions[handle.launch.name];
+      if (!session || session.status === 'stopped' || session.comparison_launch === 'starting'
+          || !owners.matches(handle, session)) return;
+      await service.finalizeConfirmedStop(session);
+    });
+  }
   const cursor = handle.confirmedCursor;
   if (handle.reviewPending && (cursor === undefined || cursor !== handle.reviewedCursor)) {
     await resolveRoutineReview(service, handle);

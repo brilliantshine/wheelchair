@@ -276,7 +276,7 @@ app uses to hide traffic the user did not write:
 A question message includes `[question <id>]` after its `[wc:from <session>]` marker. Use that id as `passes_on` when passing the question on. The id must name an asking message in the same thread.
 
 An uploaded file arrives in the user's message as a line `[attached: <absolute path>]`;
-the lead can open that path.
+use `wheelchair_read_attachment` (when available) or open that path to view images and read attached files.
 
 The press forms, in full:
 

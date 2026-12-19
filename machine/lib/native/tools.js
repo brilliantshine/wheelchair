@@ -28,11 +28,15 @@ const specs = [
     { to: string, text: string, asks: { type: 'boolean' } }),
   tool('worker_start', 'Start a worker for this assignment. Use the same attempt ID for retries.',
     { attempt: string, task: string, title: string, brief: string, provider: string }),
-  tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries.',
-    { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
+  tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries. Pass round (positive integer) for numbered plan reviews.',
+    { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string,
+      round: { type: 'integer', minimum: 1 } },
+    ['role', 'attempt', 'title', 'brief']),
 ];
 
 const readDocument = tool('read_document', 'Read a committed plan document or map by repository-relative path. Returns the current base commit, even for a missing document.', { file: string });
+const readAttachment = tool('read_attachment', 'Read or view an attached file or image for this thread (from [attached: <path>], thread uploads, or workspace images). Pass the absolute path or stored upload filename, and optional 0-based page for text files.',
+  { path: string, page: { type: 'integer', minimum: 0 } }, ['path']);
 const image = tool('image', 'Post an image card from this workspace or an authorized registered capture. Supply its absolute path and title.',
   { path: string, title: string });
 const file = tool('file', 'Post a file card from this workspace. Supply its absolute path and title.',
@@ -45,7 +49,7 @@ function available(mode, repos, shell = false) {
   if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
     return [...available(mode, repos),
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
-      tool('shell_wait', 'Wait up to 20 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
+      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
   }
   if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
     ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
@@ -57,7 +61,7 @@ function available(mode, repos, shell = false) {
     { command: string })];
   const entries = special.entries(mode);
   if (entries.length) {
-    const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image];
+    const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image, readAttachment];
     if (mode === 'project-lead') {
       allowed.push(specs.find(t => t.name === 'wheelchair_session_list'));
       allowed.push(tool('session_start', 'Start a read-only researcher.',
@@ -77,7 +81,7 @@ function available(mode, repos, shell = false) {
       tool('document', designer ? 'Create and commit a new mockup-*.html in the assigned plan artifacts directory.'
         : 'Commit a docs/maps/<area>.md or the assigned plan MAP.md. Use a repository-relative path.',
       { file: string, content: string, base: string, message: string })];
-    if (designer) tools.push(tool('mockups', 'Report the complete ordered screen manifest to your lead.',
+    if (designer) tools.push(tool('mockups', 'Report the complete ordered screen manifest to your lead. For new files, artifact is the filename stem under artifacts/ without .html.',
       { summary: string, manifest: { type: 'array', items: { anyOf: [
         { type: 'object', properties: { card: string }, required: ['card'], additionalProperties: false },
         { type: 'object', properties: { artifact: string, title: string, width: { type: 'integer' }, height: { type: 'integer' } },
@@ -94,7 +98,7 @@ function available(mode, repos, shell = false) {
     return [...available(mode.slice(0, -7)), tool('snapshot',
     'List a directory or read committed text at the pinned revision. Paths are repository-relative, pages start at 0 and . denotes the root.',
     { file: string, page: { type: 'integer', minimum: 0 } })];
-  if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'),
+  if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'), readAttachment,
     tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
       { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
   if (mode === 'build-integrator') return [...available('build-lead'),
@@ -137,7 +141,7 @@ function available(mode, repos, shell = false) {
     tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
       { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
         paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
-  if (mode === 'lead') return [file, image,
+  if (mode === 'lead') return [file, image, readAttachment,
     tool('leads', 'List reachable thread leads on this machine. Set all_projects to include unlinked projects with limited details.',
       { all_projects: { type: 'boolean' } }, []),
     tool('reach', 'Ask the user to allow messages with a lead in another project. Use its thread ID. Wait for the allow decision before messaging.',
@@ -171,9 +175,12 @@ function available(mode, repos, shell = false) {
       } },
     }, ['fits', 'question', 'leaning', 'why', 'options']),
   ];
-  if (mode === 'sub-lead') return [image, ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
-  if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history');
-  if (require('./report').roles.includes(mode)) return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name));
+  if (mode === 'sub-lead') return [image, readAttachment, ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
+  if (['worker', 'mapper', 'designer'].includes(mode)) return [readAttachment, ...specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history')];
+  if (require('./report').roles.includes(mode)) return [
+    ...specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name)),
+    ...(mode === 'researcher' ? [readAttachment] : []),
+  ];
   if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message')];
   if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
@@ -198,6 +205,10 @@ function request(config, name, args, key) {
   }
   if (name === 'wheelchair_check') return { route: 'check', body: args };
   if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
+  if (name === 'wheelchair_read_attachment') {
+    if (args.path.length > 4096 || /[\x00-\x1f]/.test(args.path)) throw Error('invalid attachment path');
+    return { route: 'attachment', read: true, body: { path: args.path, ...(args.page !== undefined ? { page: args.page } : {}) } };
+  }
   if (name === 'wheelchair_agree_mockups') {
     if (!validId(args.question_id) || args.decision.length > 200 || /[\r\n]/.test(args.decision)) throw Error('invalid mockup agreement');
     return { route: 'gallery', body: { op: 'agree', ...args } };
@@ -219,7 +230,11 @@ function request(config, name, args, key) {
     return { route: 'git', body: { operation: 'commit-document', base, file, content, message } };
   }
   if (name === 'wheelchair_mockups') {
-    args = { task: 'mockups', outcome: 'done', ...args };
+    const manifest = Array.isArray(args.manifest) ? args.manifest.map(entry => (
+      entry && typeof entry === 'object' && typeof entry.artifact === 'string'
+        ? { ...entry, artifact: entry.artifact.replace(/\.html$/i, '') } : entry
+    )) : args.manifest;
+    args = { task: 'mockups', outcome: 'done', ...args, manifest };
     if (!require('../../../viewer/app/card').validate('result', args, 'designer').ok) throw Error('invalid mockup result');
     name = 'wheelchair_result';
   }
@@ -336,9 +351,10 @@ function request(config, name, args, key) {
       provider: args.provider, tier: 'top', attempt_id: args.attempt } };
   }
   if (name === 'wheelchair_session_start') {
-    if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)) throw Error('invalid start');
+    if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)
+        || (args.round !== undefined && (args.role !== 'reviewer' || !Number.isSafeInteger(args.round) || args.round < 1))) throw Error('invalid start');
     return { route: 'session', body: { action: 'start', role: args.role, title: args.title, brief: args.brief,
-      tier: 'top', attempt_id: args.attempt } };
+      ...(args.round !== undefined ? { round: args.round } : {}), tier: 'top', attempt_id: args.attempt } };
   }
   return { route: 'session', body: { action: name === 'wheelchair_session_history' ? 'history' : 'list' } };
 }
@@ -389,18 +405,40 @@ function create(config, journal, signal, context, checkSignal) {
       signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
     });
     const refused = route === 'session' && body.action === 'start' && [400, 403, 404, 409, 422].includes(response.status);
-    if (!response.ok && !refused) {
+    const galleryRefused = route === 'gallery' && [400, 403, 404, 409, 422].includes(response.status);
+    const attachmentRefused = route === 'attachment' && [400, 403, 404, 409, 422].includes(response.status);
+    if (!response.ok && !refused && !galleryRefused && !attachmentRefused) {
       await response.body?.cancel();
       throw Error('unconfirmed tool request');
     }
+    const maxBytes = route === 'attachment' ? 8 * 1024 * 1024 : 512 * 1024;
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.length;
-      if (size > 512 * 1024) throw Error('oversize tool response');
+      if (size > maxBytes) throw Error('oversize tool response');
       chunks.push(chunk);
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (attachmentRefused) {
+      const reason = typeof value?.error === 'string' && value.error.trim()
+        ? value.error.trim().slice(0, 512) : 'Attachment unavailable.';
+      return JSON.stringify({ ok: false, status: 'refused', reason });
+    }
+    if (route === 'attachment' && value?.kind === 'image' && typeof value.data === 'string' && typeof value.mime_type === 'string') {
+      const { data, mime_type: mimeType, ...meta } = value;
+      return {
+        content: [
+          { type: 'text', text: JSON.stringify({ ...meta, mime_type: mimeType }) },
+          { type: 'image', data, mimeType },
+        ],
+      };
+    }
+    if (galleryRefused) {
+      const reason = typeof value?.error === 'string' && value.error.trim()
+        ? value.error.trim().slice(0, 512) : 'The hub refused this gallery request.';
+      return JSON.stringify({ ok: false, status: 'refused', reason });
+    }
     // A terminal launch refusal is a confirmed disposition. Never forward
     // raw CLI diagnostics, and never turn a timeout into a refusal.
     if (refused) {
@@ -515,7 +553,8 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  if (name === 'wheelchair_shell' || name === 'wheelchair_shell_wait') return 45000;
+  if (name === 'wheelchair_shell') return 45000;
+  if (name === 'wheelchair_shell_wait') return 95000;
   return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
@@ -525,8 +564,8 @@ function toolTimeout(name) {
 const routine = new Set([
   'wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_session_list',
   'wheelchair_session_history', 'wheelchair_leads', 'wheelchair_snapshot',
-  'wheelchair_read_document', 'wheelchair_planning_read', 'wheelchair_worker_report',
-  'wheelchair_verification_report', 'wheelchair_disposition',
+  'wheelchair_read_document', 'wheelchair_read_attachment', 'wheelchair_planning_read',
+  'wheelchair_worker_report', 'wheelchair_verification_report', 'wheelchair_disposition',
 ]);
 for (const role of ['assistant', 'project-lead']) {
   for (const entry of special.entries(role)) {

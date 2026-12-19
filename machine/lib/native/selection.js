@@ -99,9 +99,17 @@ async function stoppedLeadRestart(service, input, session) {
       || input.multi_repo || input.assistant || input.project_lead || input.project_lead_helper
       || !enrolled(service.options, input.project_dir) || session.branch !== 'wc/' + input.thread_id
       || session.worktree !== input.worktree || session.branch !== input.branch) return false;
+  const isStopped = s => {
+    if (s.status === 'stopped') return true;
+    if (s.transport !== 'native' || !service.nativeOwners) return false;
+    const owner = service.nativeOwners.owners.get(s.name);
+    if (!service.nativeOwners.matches(owner, s)) return false;
+    if (owner.stopped) return true;
+    try { return service.nativeOwners.saved(owner).process === 'stopped'; } catch { return false; }
+  };
   const matches = () => {
     const leads = Object.values(service.sessions).filter(s => s.role === 'lead' && s.thread_id === input.thread_id);
-    return leads.length > 0 && leads.every(s => s.status === 'stopped' && !s.multi_repo && !s.assistant && !s.project_lead
+    return leads.length > 0 && leads.every(s => isStopped(s) && !s.multi_repo && !s.assistant && !s.project_lead
       && (s.transport !== 'native' || sessionProject(service, s) === input.project_dir))
       && leads.some(s => s.worktree === session.worktree && s.branch === session.branch);
   };

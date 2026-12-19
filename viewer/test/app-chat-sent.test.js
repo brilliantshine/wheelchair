@@ -248,3 +248,25 @@ test('a native transcript echo waits for the bound queue receipt without hiding 
   assert.deepEqual(confirmed.map(row => row.queue_id), [undefined, 'q']);
   assert.doesNotMatch(JSON.stringify(confirmed), /publicationHash|wcft-|_transcript_record/);
 });
+
+test('Antigravity reconciles card echoes by press identity, including older inputs without receipts', async () => {
+  const session = { name: 'lead', session_instance: 'instance', transport: 'native', cli: 'agy' };
+  const thread = { sessions: [session] };
+  const { appendTrailer } = require('../app/follow-through-publication');
+  const choice = '[card first] picked: Confirm';
+  const tracked = appendTrailer(thread, choice, { ref: 'press', show: 'chat', compact: true,
+    body: 'id: wcft-' + 'a'.repeat(32) + '\nproof: wcft-' + 'b'.repeat(32) });
+  const legacy = '[card second] picked: Confirm';
+  const unmatched = '[card third] picked: Confirm';
+  const rows = require('../../connectors/agy/hub').parseChat([tracked, unmatched, legacy].map(content =>
+    JSON.stringify({ type: 'USER_INPUT', content })).join('\n'), thread, 'lead').map(row => ({ ...row, session: 'lead' }));
+  const entries = [tracked, legacy].map((text, i) => ({
+    text, source: 'card', to: 'lead', submit_id: 'press-' + i, receipt_binding: { session_instance: 'instance' },
+  }));
+
+  const result = await mergeDurableSentItems({}, thread, rows, undefined, entries);
+  assert.deepEqual(result.map(row => [row.text, row.submit_id]), [
+    ['Picked Confirm', 'press-0'], ['Picked Confirm', undefined], ['Picked Confirm', 'press-1'],
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /cardHash|publicationHash|wcft-|_transcript_record/);
+});

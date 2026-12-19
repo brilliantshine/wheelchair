@@ -300,10 +300,48 @@ class NativeOwners {
     return (await Promise.all(pending)).filter(Boolean);
   }
 
+  signalDeadSocketRunner(handle) {
+    if (process.platform !== 'linux') return false;
+    if (!handle.socket || fs.existsSync(path.dirname(handle.socket))) return false;
+    let saved;
+    try { saved = this.saved(handle); } catch { return false; }
+    if (saved.process === 'stopped') return false;
+    const launched = saved.events.find(event => event.type === 'launched');
+    const pid = launched?.runner;
+    if (!Number.isInteger(pid) || pid <= 1) return false;
+    const journalPath = path.join(handle.directory, 'events.jsonl');
+    let matched = false;
+    try {
+      for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) {
+        try {
+          if (fs.readlinkSync(`/proc/${pid}/fd/${fd}`) === journalPath) {
+            matched = true;
+            break;
+          }
+        } catch {}
+      }
+    } catch { return false; }
+    if (!matched) return false;
+    try { process.kill(pid, 'SIGTERM'); return true; }
+    catch { return false; }
+  }
+
   async stop(launch) {
     const handle = this.owner(launch);
     if (handle.stopped) return true;
-    await runner.call(handle, { op: 'stop' }, 500).catch(() => {});
+    let signaled = false;
+    try {
+      await runner.call(handle, { op: 'stop' }, 500);
+    } catch {
+      signaled = this.signalDeadSocketRunner(handle);
+    }
+    if (signaled) {
+      const deadline = Date.now() + 1000;
+      while (Date.now() < deadline) {
+        try { if (this.saved(handle).process === 'stopped') break; } catch {}
+        await delay(25);
+      }
+    }
     const stopped = (await this.inspect(handle.launch)).process === 'stopped';
     if (stopped) handle.stopped = true;
     return stopped;
