@@ -4173,21 +4173,23 @@ test('late native card receipts settle on the old launch before replacement deli
     journal.append('stopped');
     await sessions.reconcileLeadThread(hub, thread);
     await sessions.reconcileLeadThread(hub, thread);
-    const unresolved = outcome === 'uncertain' || outcome === 'unknown';
+    // A stopped runner with no journal record for the ID never received it, so it is unsent.
+    const migrates = outcome === 'refused' || outcome === 'unknown';
+    const unresolved = outcome === 'uncertain';
     assert.equal(leadInput.hasUnresolvedOtherLead(thread, next.name), unresolved);
     assert.deepEqual(old.queue.map(item => item.submit_id), unresolved ? [submitId] : []);
-    assert.deepEqual(next.queue.map(item => item.id), outcome === 'refused' ? [entry.id] : []);
+    assert.deepEqual(next.queue.map(item => item.id), migrates ? [entry.id] : []);
     assert.deepEqual(thread.sent.map(item => [item.to, item.submit_id]),
       outcome === 'accepted' ? [[old.name, submitId]] : []);
-    if (outcome === 'refused') {
+    if (migrates) {
       assert.equal(next.queue[0].submit_id, undefined);
       assert.match(next.queue[0].text, /decision:.*Pick one/);
     }
     await hub.save(thread);
     await hub.retryQueues();
     await hub.retryQueues();
-    assert.equal(writes.length, outcome === 'refused' ? 1 : 0);
-    if (outcome === 'refused') {
+    assert.equal(writes.length, migrates ? 1 : 0);
+    if (migrates) {
       assert.notEqual(writes[0].id, submitId);
       assert.match(writes[0].text, /answered: yes/);
     }
