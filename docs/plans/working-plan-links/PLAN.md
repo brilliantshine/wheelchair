@@ -74,6 +74,17 @@ None.
 | Mechanics | minor | Remote discovery can leave a first click in a missing state. | upheld | Offer retry and cover a remote thread without a saved slug. |
 | Mechanics | minor | The browser matrix omits the supported line suffix. | upheld | Click a suffixed link and verify the named document. |
 
+### Round 2 — 2026-12-18
+
+**Lanes:** pending.
+
+**Input:** `ff3274879b6b8a3aeb89dbfe74625157d3bc3a1a`. **State:** reserved.
+
+**Changed since Round 1:** Primary multi-repo path binding, missing remote slug retry, suffixed link coverage, and corrected Node test paths.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
