@@ -1,6 +1,6 @@
 ---
 slug: restart-special-leads
-status: verifying
+status: done
 created: 2026-12-18
 ---
 
