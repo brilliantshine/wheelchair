@@ -51,28 +51,15 @@ def load_auth():
         print(f"preflight: no {auth_path}; run codex login first", file=sys.stderr)
         sys.exit(2)
 
-# Fast read-only check first so sandboxed/read-only workspaces pass without needing
-# write access to CODEX_HOME whenever the token already covers the margin.
-auth = load_auth()
-tokens = auth.get("tokens") or {}
-access = tokens.get("access_token")
-if not access:
-    # API-key auth has no refresh token and no race.
-    print("preflight: no OAuth tokens (API-key auth?); nothing to do")
-    sys.exit(0)
-
-now = datetime.datetime.now(datetime.timezone.utc).timestamp()
-remaining = jwt_exp(access) - now
-if remaining > margin_hours * 3600:
-    print(f"preflight: token fresh ({remaining / 3600:.0f}h remaining)")
-    sys.exit(0)
-
+# Try the normal lockfile path first; if CODEX_HOME is read-only (e.g. sandboxed
+# workspaces), still succeed read-only when auth needs no refresh.
+lock_fd = None
+lock_err = None
 try:
     lock_fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+    fcntl.flock(lock_fd, fcntl.LOCK_EX)
 except OSError as e:
-    print(f"preflight: token needs refresh ({remaining / 3600:.1f}h remaining) but lock {lock_path} is not writable ({e}) — sequence lanes", file=sys.stderr)
-    sys.exit(1)
-fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    lock_err = e
 
 auth = load_auth()
 tokens = auth.get("tokens") or {}
@@ -86,6 +73,10 @@ remaining = jwt_exp(access) - now
 if remaining > margin_hours * 3600:
     print(f"preflight: token fresh ({remaining / 3600:.0f}h remaining)")
     sys.exit(0)
+
+if lock_fd is None:
+    print(f"preflight: token needs refresh ({remaining / 3600:.1f}h remaining) but lock {lock_path} is not writable ({lock_err}) — sequence lanes", file=sys.stderr)
+    sys.exit(1)
 
 # Refresh. The refresh token is single-use: never retried with the same value, and the
 # result is persisted before this process exits (and before the lock

@@ -1208,7 +1208,10 @@ test('only completed, current final answers can become native reports and replay
   const reports = require('../lib/native/report');
   const { available } = require('../lib/native/tools');
   for (const role of reports.roles) {
-    assert.deepEqual(available(role).map(tool => tool.name), ['wheelchair_read_context', 'wheelchair_ack_context']);
+    assert.deepEqual(available(role).map(tool => tool.name), [
+      'wheelchair_read_context', 'wheelchair_ack_context',
+      ...(role === 'researcher' ? ['wheelchair_read_attachment'] : []),
+    ]);
   }
   const journal = new Journal(directory, identity);
   t.after(() => journal.close());
@@ -1871,7 +1874,9 @@ test('native helpers see committed sources only in the enrolled lead repositorie
     const agentTools = role + '-reader';
     assert.ok(assigned({ ...config, role, agentTools }));
     assert.deepEqual(available(agentTools).map(t => t.name).sort(), [
-      'wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_snapshot']);
+      'wheelchair_ack_context',
+      ...(role === 'researcher' ? ['wheelchair_read_attachment'] : []),
+      'wheelchair_read_context', 'wheelchair_snapshot']);
     for (const alias of ['main', 'other']) {
       const response = JSON.parse(await read({ ...config, role, agentTools }, { file: alias + '/text', page: 0 }));
       assert.equal(response.content, alias);
@@ -2525,4 +2530,158 @@ test('stopped native runner resolves absent receipt as unsent and finalizeReceip
   await assert.rejects(native.finalizeReceipt(owners, handle, absentId, {
     session_instance: 'wrong-instance', pane_generation: handle.launch.generation,
   }), { status: 409 });
+});
+
+test('wheelchair_read_attachment reads thread images, paged text and workspace images with strict scope across providers', async t => {
+  const { readAttachment, detectImageMime } = require('../lib/native/attachments');
+  const { available, create, automaticTool } = require('../lib/native/tools');
+  const root = makeTempSync('native-attach-');
+  const worktree = path.join(root, 'wt');
+  const uploads = path.join(root, 'uploads', 't1');
+  const kept = path.join(root, 'kept', 't1');
+  const otherUploads = path.join(root, 'uploads', 't2');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(uploads, { recursive: true });
+  fs.mkdirSync(kept, { recursive: true });
+  fs.mkdirSync(otherUploads, { recursive: true });
+
+  // Valid minimal PNG header + payload, and JPEG header
+  const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+  const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
+  const pngPath = path.join(uploads, '1-screen.png');
+  const keptTxtPath = path.join(kept, '2-notes.txt');
+  const longText = 'A'.repeat(20000);
+  const binPath = path.join(uploads, '3-data.bin');
+  const otherPath = path.join(otherUploads, '1-other.png');
+  const wtImg = path.join(worktree, 'shot.jpg');
+  const wtTxt = path.join(worktree, 'secret.txt');
+  const symPath = path.join(uploads, '4-link.png');
+  fs.writeFileSync(pngPath, pngBytes);
+  fs.writeFileSync(keptTxtPath, longText);
+  fs.writeFileSync(binPath, Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]));
+  fs.writeFileSync(otherPath, pngBytes);
+  fs.writeFileSync(wtImg, jpgBytes);
+  fs.writeFileSync(wtTxt, 'not-an-image');
+  fs.symlinkSync(pngPath, symPath);
+
+  assert.equal(detectImageMime(pngBytes), 'image/png');
+  assert.equal(detectImageMime(jpgBytes), 'image/jpeg');
+  for (const mode of ['lead', 'planning-lead', 'lead-docs', 'project-lead', 'assistant', 'sub-lead', 'designer', 'mapper', 'researcher', 'planning']) {
+    assert.ok(available(mode).some(spec => spec.name === 'wheelchair_read_attachment'), mode + ' should include wheelchair_read_attachment');
+  }
+  assert.equal(automaticTool('wheelchair_read_attachment', 'auto'), true);
+
+  let authorizedStubPaths = [];
+  const service = new MachineService({ stateDir: root });
+  service.authorizeSpecialAttachment = async (agent, tid, canonical) => {
+    if (!authorizedStubPaths.includes(canonical)) throw Object.assign(Error('attachment not listed on stub'), { status: 403 });
+  };
+  const lead = { name: 'wc-t1-lead', role: 'lead', thread_id: 't1', worktree, transport: 'native' };
+  const researcher = { name: 'wc-t1-researcher', role: 'researcher', thread_id: 't1', worktree, transport: 'native' };
+  const projectLead = { name: 'wc-t1-lead', role: 'lead', project_lead: true, thread_id: 't1', worktree, transport: 'native' };
+
+  // Image by absolute path and by bare stored filename
+  const imgByPath = await readAttachment(service, lead, { path: pngPath });
+  assert.equal(imgByPath.kind, 'image');
+  assert.equal(imgByPath.mime_type, 'image/png');
+  assert.equal(imgByPath.data, pngBytes.toString('base64'));
+  const imgByName = await readAttachment(service, researcher, { path: '1-screen.png' });
+  assert.equal(imgByName.kind, 'image');
+  assert.equal(imgByName.data, pngBytes.toString('base64'));
+
+  // Paged text from kept/
+  const p0 = await readAttachment(service, lead, { path: '2-notes.txt', page: 0 });
+  assert.equal(p0.kind, 'text');
+  assert.equal(p0.pages, 2);
+  assert.equal(p0.content.length, 16384);
+  const p1 = await readAttachment(service, lead, { path: keptTxtPath, page: 1 });
+  assert.equal(p1.content.length, 20000 - 16384);
+  await assert.rejects(readAttachment(service, lead, { path: '2-notes.txt', page: 2 }), { status: 400 });
+
+  // Binary metadata (non-UTF8)
+  const bin = await readAttachment(service, lead, { path: binPath });
+  assert.equal(bin.kind, 'binary');
+  assert.equal(bin.bytes, 6);
+
+  // Symlink refused, cross-thread refused for ordinary lead
+  await assert.rejects(readAttachment(service, lead, { path: symPath }), { status: 422 });
+  await assert.rejects(readAttachment(service, lead, { path: otherPath }), { status: 403 });
+
+  // Project lead requires hub authorization for another thread's attachment
+  await assert.rejects(readAttachment(service, projectLead, { path: otherPath }), { status: 403 });
+  authorizedStubPaths = [path.resolve(otherPath)];
+  const stubImg = await readAttachment(service, projectLead, { path: otherPath });
+  assert.equal(stubImg.kind, 'image');
+  assert.equal(stubImg.data, pngBytes.toString('base64'));
+
+  // Workspace image allowed for ordinary lead, rejected for non-image and rejected for researcher/project-lead
+  const wsImg = await readAttachment(service, lead, { path: wtImg });
+  assert.equal(wsImg.kind, 'image');
+  assert.equal(wsImg.mime_type, 'image/jpeg');
+  await assert.rejects(readAttachment(service, lead, { path: wtTxt }), { status: 422 });
+  await assert.rejects(readAttachment(service, researcher, { path: wtImg }), { status: 403 });
+  await assert.rejects(readAttachment(service, projectLead, { path: wtImg }), { status: 403 });
+
+  // tools.js returns multimodal content for images and refused JSON for 404
+  const journal = new Journal(makeTempSync('attach-tools-'), identity);
+  t.after(() => journal.close());
+  const runTool = create({
+    agentTools: 'lead',
+    env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' },
+  }, journal, new AbortController().signal);
+  t.mock.method(global, 'fetch', async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.path === 'missing') return Response.json({ error: 'attachment not found' }, { status: 404 });
+    return Response.json(imgByPath, { status: 200 });
+  });
+  const multimodal = await runTool('turn-1', 'call-1', 'wheelchair_read_attachment', { path: pngPath });
+  assert.equal(Array.isArray(multimodal.content), true);
+  assert.equal(multimodal.content[0].type, 'text');
+  assert.equal(multimodal.content[1].type, 'image');
+  assert.equal(multimodal.content[1].mimeType, 'image/png');
+  assert.equal(multimodal.content[1].data, pngBytes.toString('base64'));
+  const refused = JSON.parse(await runTool('turn-1', 'call-2', 'wheelchair_read_attachment', { path: 'missing' }));
+  assert.equal(refused.ok, false);
+  assert.equal(refused.status, 'refused');
+  assert.equal(refused.reason, 'attachment not found');
+
+  // Codex native adapter converts multimodal content into inputText + inputImage
+  const sent = [];
+  const codex = require('../../connectors/codex/native')({
+    model: 'test', cwd: worktree, sandbox: 'read-only', versionString: '0.178.0', agentTools: 'lead',
+  });
+  const emit = () => {};
+  const send = packet => sent.push(packet);
+  codex.start(send);
+  codex.receive({ id: sent.at(-1).id, result: {} }, send, emit);
+  codex.receive({ id: sent.at(-1).id, result: { thread: { id: 'thr-1' }, model: 'test' } }, send, emit);
+  codex.receive({ method: 'turn/started', params: { threadId: 'thr-1', turn: { id: 'turn-1' } } }, send, emit);
+  await codex.receive({
+    id: 99, method: 'item/tool/call',
+    params: { threadId: 'thr-1', turnId: 'turn-1', callId: 'c1', tool: 'wheelchair_read_attachment', arguments: { path: pngPath } },
+  }, send, emit, async () => multimodal);
+  const reply = sent.find(p => p.id === 99);
+  assert.equal(reply.result.success, true);
+  assert.equal(reply.result.contentItems[0].type, 'inputText');
+  assert.equal(reply.result.contentItems[1].type, 'inputImage');
+  assert.equal(reply.result.contentItems[1].imageUrl, 'data:image/png;base64,' + pngBytes.toString('base64'));
+
+  // tool-client.js preserves multimodal content over the runner socket even above 1 MiB
+  const net = require('node:net');
+  const sockDir = makeTempSync('attach-sock-');
+  const sockPath = path.join(sockDir, 'rpc');
+  const toolFile = path.join(sockDir, 'tools.json');
+  const bigB64 = 'A'.repeat(1_600_000);
+  const bigContent = [{ type: 'text', text: '{"kind":"image"}' }, { type: 'image', data: bigB64, mimeType: 'image/png' }];
+  const srv = net.createServer(sock => {
+    require('../lib/native/runner').lines(sock, () => {
+      sock.end(JSON.stringify({ value: { content: bigContent } }) + '\n');
+    }, () => sock.destroy());
+  });
+  await new Promise(resolve => srv.listen(sockPath, resolve));
+  t.after(() => srv.close());
+  fs.writeFileSync(toolFile, JSON.stringify({ launch: identity, socket: sockPath, mode: 'lead', key: 'k' }));
+  const client = require('../lib/native/tool-client').connect(toolFile);
+  const mcpResult = await client.execute('wheelchair_read_attachment', { path: pngPath });
+  assert.deepEqual(mcpResult, { content: bigContent });
 });

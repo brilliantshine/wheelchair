@@ -10,7 +10,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const ATTEMPT = /^[A-Za-z0-9._-]{1,128}$/;
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const PLAN_STATUSES = ['planning', 'ready-for-review'];
-const AGENT_ROUTES = new Set(['/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/tools', '/v1/agent/tools/run', '/v1/agent/tool-keys']);
+const AGENT_ROUTES = new Set(['/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment', '/v1/agent/tools', '/v1/agent/tools/run', '/v1/agent/tool-keys']);
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);

@@ -32,7 +32,7 @@ if (!argv.includes('--strict-mcp-config') || value('--tools') !== '' || !fs.stat
 const session_id = value('--session-id');
 const entry = JSON.parse(value('--mcp-config')).mcpServers.wheelchair;
 const tool = require(entry.args[0]).connect(entry.args[1]);
-const reporter = tool.tools.length === 2 && tool.tools.every(t => t.name.endsWith('_context'));
+const reporter = tool.tools.length <= 3 && tool.tools.every(t => t.name.endsWith('_context') || t.name === 'wheelchair_read_attachment');
 if (process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(2);
 if (!reporter && tool.tools.some(t => t.name === 'wheelchair_message') !== ${messaging}) process.exit(2);
 if (tool.tools.some(t => t.name === 'wheelchair_session_start') !== (${full} && !reporter)) process.exit(2);

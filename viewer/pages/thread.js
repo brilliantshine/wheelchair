@@ -6599,6 +6599,7 @@
           'Wheelchair tool wheelchair_session_history()': 'Allow the agent to read recent history in this thread?',
           'Wheelchair tool wheelchair_read_context()': 'Allow the agent to read a page of its handoff?',
           'Wheelchair tool wheelchair_ack_context()': 'Allow the agent to confirm it received its handoff?',
+          'Wheelchair tool wheelchair_read_attachment()': 'Allow the agent to read an attached file or image in this thread?',
         };
         const title = tool && Object.hasOwn(titles, review.command) && titles[review.command];
         $('native-review-title').textContent = title || (tool ? 'Allow this Wheelchair tool once?' : 'Allow this command outside the read-only sandbox?');

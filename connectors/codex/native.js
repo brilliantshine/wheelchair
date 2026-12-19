@@ -65,13 +65,18 @@ module.exports = function native(config) {
       if (method) {
         if (id != null) {
           if (method === 'item/tool/call' && tools.length) {
-            const reply = (success, text) => send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } });
+            const toContentItems = value => (value && typeof value === 'object' && Array.isArray(value.content))
+              ? value.content.map(item => item.type === 'image'
+                ? { type: 'inputImage', imageUrl: `data:${item.mimeType};base64,${item.data}` }
+                : { type: 'inputText', text: item.text })
+              : [{ type: 'inputText', text: value }];
+            const reply = (success, value) => send({ id, result: { success, contentItems: toContentItems(value) } });
             const args = params?.arguments;
             if (!agentTool || inFlight >= 4 || !active || params?.turnId !== active || params.threadId !== thread
                 || params.namespace != null || !tools.some(t => t.name === params.tool)) return reply(false, 'Tool unavailable for this request');
             inFlight++;
-            return agentTool(active, params.callId, params.tool, args).then(text => {
-              if (active === params.turnId) reply(true, text);
+            return agentTool(active, params.callId, params.tool, args).then(value => {
+              if (active === params.turnId) reply(true, value);
               else reply(false, 'Turn ended');
             }, () => reply(false, 'Wheelchair could not confirm this operation. Check history before repeating it.'))
               .finally(() => { inFlight--; });

@@ -1097,6 +1097,27 @@ class MachineService {
       throw Object.assign(new Error(image ? 'source refused' : 'file is inside the wheelchair state folder'), { status: 422 });
     }
   }
+  async authorizeSpecialAttachment(agent, targetThreadId, canonicalPath) {
+    if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
+    const relayPath = agent.project_lead ? 'project-lead' : 'assistant';
+    let relay;
+    try {
+      relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${relayPath}`, 'POST',
+        { [HUB_HEADER]: await this.secret() }, { action: 'thread', thread: targetThreadId, calling_session: agent.name }, 10000);
+    } catch {
+      throw Object.assign(new Error('hub unavailable'), { status: 503 });
+    }
+    if (relay.status !== 200) throw Object.assign(new Error('attachment not authorized'), { status: 403 });
+    let parsed;
+    try { parsed = JSON.parse(relay.body || '{}'); } catch { throw Object.assign(new Error('hub returned invalid JSON'), { status: 502 }); }
+    if (parsed.stub === true) {
+      const allowed = Array.isArray(parsed.attachments) && parsed.attachments.some(p => typeof p === 'string' && path.resolve(p) === canonicalPath);
+      if (!allowed) throw Object.assign(new Error('attachment not listed on stub'), { status: 403 });
+    }
+  }
+  async readAttachment(agent, input) {
+    return require('./lib/native/attachments').readAttachment(this, agent, input);
+  }
   async copyCardSource(agent, input, image) {
     return this.withThreadLock(agent.thread_id, async () => {
       const current = this.sessions[agent.name];
@@ -8467,9 +8488,13 @@ class MachineService {
       }
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
-        if (agent.project_lead_helper && url.pathname !== '/v1/agent/hooks') throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
-        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+        if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
+        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {
+        const agent = await this.authorize(request, 'agent');
+        return send(response, 200, await this.readAttachment(agent, await bodyOf(request)));
       }
       if (request.method === 'POST' && ['/v1/agent/comparisons/intake', '/v1/agent/comparisons/status', '/v1/agent/comparisons/publish'].includes(url.pathname)) {
         const agent = await this.authorize(request, 'agent');
