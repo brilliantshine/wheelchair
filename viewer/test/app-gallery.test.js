@@ -622,3 +622,23 @@ test('CLI builds the baseline restore request', () => {
   assert.deepEqual(galleryInput('restore-baseline', 'gv-1', ['--group', 'ga-1']), {op: 'restore-baseline', version_id: 'gv-1', group_id: 'ga-1'});
   assert.throws(() => galleryInput('restore-baseline', 'gv-1', ['--bogus', 'x']), /usage/);
 });
+test('publish normalizes trailing .html on manifest artifact names and accepts notes under either key', async () => {
+  const calls = [];
+  const hub = {client: {call: async (_m, _p, _meth, body) => { calls.push(body.files); return {ok: true}; }}};
+  const t = {
+    id: 't1', machine: 'm1', slug: 'demo', project: '/p', worktree: '/work',
+    sessions: [
+      {name: 'lead', role: 'lead', live: true},
+      {name: 'designer', role: 'designer', started_by: 'lead'},
+    ],
+    cards: [{
+      id: 'res-html', kind: 'result', session: 'designer', task: 'mockups', outcome: 'done',
+      manifest: [{artifact: 'mockup-home.html', title: 'Home', width: 390, height: 844}],
+    }],
+  };
+  const out = await gallery.accept(hub, t, {session: 'lead', op: 'publish', result_id: 'res-html', caption: 'Screens', notes: {'mockup-home.html': 'Updated layout'}});
+  assert.equal(out.members.length, 1);
+  assert.deepEqual(calls, [['artifacts/mockup-home.html']]);
+  assert.equal(t.cards.find(c => c.id === out.members[0]).artifact, 'mockup-home');
+  assert.equal(t.gallery.replies[0].notes[out.members[0]], 'Updated layout');
+});

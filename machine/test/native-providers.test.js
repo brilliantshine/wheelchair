@@ -641,3 +641,14 @@ test('a detached ACP runner can finish a routine request after the machine upgra
   await pump(service, handle);
   assert.equal(answers.length, 2);
 });
+
+test('Antigravity native adapter accepts 1.6.x patch updates and rejects unsupported versions', () => {
+  const factory = connectors.machine('agy').native;
+  const base = { cli: 'agy', sandbox: 'read-only', cwd: '/fixture' };
+  for (const versionString of ['1.5.31', '1.5.32', '1.6.0', '1.6.1', '1.6.9']) {
+    assert.equal(factory({ ...base, versionString }).versionString, versionString);
+  }
+  for (const versionString of ['1.5.30', '1.7.0', '2.0.0', 'unknown']) {
+    assert.throws(() => factory({ ...base, versionString }), /unsupported native configuration/);
+  }
+});

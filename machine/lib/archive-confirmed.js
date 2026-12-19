@@ -418,8 +418,10 @@ class ArchiveConfirmed {
     const stopped = new Set(record.stopped_sessions);
     // Fatal stops first so a retry sees the same order as legacy Archive.
     const order = [...sessions.filter(session => session.end_reason), ...sessions.filter(session => !session.end_reason)];
+    const planning = require('./planning');
     for (const session of order) {
       if (session.archived_pending && session.status === 'stopped') { stopped.add(session.name); continue; }
+      if (stopped.has(session.name) && session.status === 'stopped' && !session.end_reason && !planning.isPlanning(session)) continue;
       let result;
       try { result = await service.stop(session.name); } catch (error) { result = { pending: true, error: error.message }; }
       if (result?.pending) pending.push(item('session_stop', 'A session has not confirmed its stop', session.name));

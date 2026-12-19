@@ -49,9 +49,9 @@ function create(config, signal, turnSignal) {
     kill('SIGTERM');
     job.timer = setTimeout(() => kill('SIGKILL'), 3000);
   };
-  async function poll(job) {
+  async function poll(job, waitMs) {
     let timer;
-    try { await Promise.race([job.done, new Promise(resolve => { timer = setTimeout(resolve, 20000); })]); }
+    try { await Promise.race([job.done, new Promise(resolve => { timer = setTimeout(resolve, waitMs); })]); }
     finally { clearTimeout(timer); }
     const output = job.output.toString().replaceAll(config.env.WHEELCHAIR_SESSION_TOKEN, '[redacted]');
     return JSON.stringify({ job: job.id, running: !job.finished, exit: job.exit, signal: job.signal, output, truncated: job.truncated });
@@ -62,7 +62,7 @@ function create(config, signal, turnSignal) {
     if (args.job) {
       const job = jobs.get(args.job);
       if (!job || job.turn !== turn) throw Error('unknown shell job');
-      return poll(job);
+      return poll(job, 60000);
     }
     if ([...jobs.values()].filter(j => !j.finished).length >= 4) return JSON.stringify({ error: 'Wait for a running command first.' });
     if (jobs.size >= 16) jobs.delete([...jobs.values()].find(j => j.finished).id);
@@ -104,7 +104,7 @@ function create(config, signal, turnSignal) {
         resolve();
       });
     });
-    return poll(job);
+    return poll(job, 20000);
   };
   run.activity = turn => {
     const active = [...jobs.values()].filter(j => !j.finished && j.turn === turn);

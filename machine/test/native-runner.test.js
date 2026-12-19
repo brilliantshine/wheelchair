@@ -2409,3 +2409,63 @@ test('Antigravity confirms slow user input without another submit after three se
   assert.equal(response.turn_id, 'slow');
   assert.equal(sends, 1);
 });
+
+test('wheelchair_session_start forwards optional round for reviewers only and gallery refusals return the hub error', async t => {
+  const { create } = require('../lib/native/tools');
+  const cwd = makeTempSync('native-tools-round-');
+  const journal = new Journal(cwd, identity);
+  t.after(() => journal.close());
+  const stop = new AbortController();
+  const requests = [];
+  const config = { instance: identity.instance, cwd, role: 'lead', agentTools: 'lead', permissionMode: 'bypass',
+    env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } };
+  const run = create(config, journal, stop.signal, null, () => stop.signal);
+  t.mock.method(global, 'fetch', async (url, req) => {
+    const body = JSON.parse(req.body);
+    requests.push({ url, body });
+    if (url.endsWith('/v1/agent/gallery')) return Response.json({ error: 'mockup file check failed: missing' }, { status: 422 });
+    return Response.json({ session: { name: 'wc-t-reviewer', role: 'reviewer', status: 'ready', live: true, ready: true, turn_ended: false } });
+  });
+  await assert.rejects(run('turn', 'bad-role', 'wheelchair_session_start', { role: 'mapper', round: 1, attempt: 'm1', title: 'm', brief: 'b' }), /invalid start/);
+  await assert.rejects(run('turn', 'bad-round', 'wheelchair_session_start', { role: 'reviewer', round: 0, attempt: 'r0', title: 'r', brief: 'b' }), /invalid start/);
+  const started = JSON.parse(await run('turn', 'ok-round', 'wheelchair_session_start', { role: 'reviewer', round: 2, attempt: 'r2', title: 'Review round 2', brief: 'Check plan' }));
+  assert.equal(started.session.name, 'wc-t-reviewer');
+  assert.equal(requests[0].body.round, 2);
+  const refused = JSON.parse(await run('turn', 'pub', 'wheelchair_publish_mockups', { result_id: '4571a009-3ec6-dfbf-19db-f0f5540c6396', caption: 'Screens' }));
+  assert.deepEqual(refused, { ok: false, status: 'refused', reason: 'mockup file check failed: missing' });
+});
+
+test('wheelchair_mockups normalizes trailing .html extensions on artifact names', async t => {
+  const { create } = require('../lib/native/tools');
+  const cwd = makeTempSync('native-tools-mockups-');
+  const journal = new Journal(cwd, identity);
+  t.after(() => journal.close());
+  const stop = new AbortController();
+  const requests = [];
+  const config = { instance: identity.instance, cwd, role: 'designer', agentTools: 'designer-docs', permissionMode: 'bypass',
+    env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } };
+  const run = create(config, journal, stop.signal, null, () => stop.signal);
+  t.mock.method(global, 'fetch', async (url, req) => {
+    requests.push(JSON.parse(req.body));
+    return Response.json({ id: 'card-1', spooled: false });
+  });
+  await run('turn', 'm1', 'wheelchair_mockups', {
+    summary: 'Two screens',
+    manifest: [{ artifact: 'mockup-home.html', title: 'Home', width: 390, height: 844 }],
+  });
+  assert.equal(requests[0].manifest[0].artifact, 'mockup-home');
+});
+
+test('stopThread signals a runner whose temp socket directory was deleted', { skip: process.platform !== 'linux' }, async t => {
+  const { root, config } = prepare('normal');
+  config.socketHealMs = 60000;
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  const handle = owners.owner(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  fs.rmSync(path.dirname(handle.socket), { recursive: true, force: true });
+  assert.equal(fs.existsSync(path.dirname(handle.socket)), false);
+  assert.equal(await owners.stopThread(config.thread), true);
+  assert.equal((await owners.inspect(config)).process, 'stopped');
+});
