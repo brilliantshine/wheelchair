@@ -391,6 +391,8 @@ New or extended tests must show:
 | T7 | tricky — Hold special lead messages and test card migration | S3 and live/late S5 checks. Own the POST messages handler in routes.js, project-lead.js start guards, app-restart-routing and app-durable-lead-delivery tests. | Heavy GPT (gpt-6.2-sol) | `npm --prefix viewer test -- test/app-restart-routing.test.js test/app-durable-lead-delivery.test.js test/app-restart-queue.test.js test/project-lead.test.js` | done | `wc-cacb815bbfc5-worker-20` |
 | R1 | Separate live restart controls from stopped recovery banner | Verification 1 browser regression. Own popup markup and CSS, preserving existing popup and project-lead browser assertions. | Standard GPT (gpt-6.1-terra) | `npm --prefix viewer run test:browser -- app-project-lead.spec.js --grep 'recovery start error shows'` plus popup regressions | done | `wc-cacb815bbfc5-worker-21` |
 
+| R2 | Settle a late native refusal and migrate its card answer once | Verification 2, S5. Own the native lead input receipt contract and the targeted native receipt and durable card-delivery regressions. | Heavy GPT (gpt-6.2-sol) | `bash machine/test/run.sh machine/test/native-providers.test.js machine/test/native-runner.test.js` and `npm --prefix viewer test -- test/app-durable-lead-delivery.test.js test/app-native-special.test.js` | pending | — |
+
 ## Log
 
 - 2026-12-18 — Build started from the approved Spec. C1 belongs to T3 and will also be checked on the integrated build.
