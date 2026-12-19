@@ -180,6 +180,15 @@ async function pump(service, handle) {
     spooled = true;
   });
   if (spooled) await service.drainSpool('events');
+  if (handle.stopped && handle.drained && typeof service.finalizeConfirmedStop === 'function'
+      && typeof service.withSessionLock === 'function' && !service.startingNames?.has(handle.launch.name)) {
+    await service.withSessionLock(handle.launch.name, async () => {
+      const session = service.sessions[handle.launch.name];
+      if (!session || session.status === 'stopped' || session.comparison_launch === 'starting'
+          || !owners.matches(handle, session)) return;
+      await service.finalizeConfirmedStop(session);
+    });
+  }
   const cursor = handle.confirmedCursor;
   if (handle.reviewPending && (cursor === undefined || cursor !== handle.reviewedCursor)) {
     await resolveRoutineReview(service, handle);
