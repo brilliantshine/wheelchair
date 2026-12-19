@@ -2,16 +2,20 @@
 
 // Fixed agent endpoints with a closed schema per operation. The machine and
 // hub still authenticate the session and enforce follow and project scope.
-const shared = {
-  threads: ['List current threads.', []],
-  thread: ['Read recent messages and cards from a thread.', ['thread']],
-  message: ['Send a message to the lead of a thread.', ['thread', 'text']],
-  press: ['Choose a pending card action.', ['thread', 'card', 'press_action']],
-  restart: ['Request a thread restart.', ['thread']],
-  archive: ['Archive a thread.', ['thread']],
-};
 const string = { type: 'string' };
+const bool = { type: 'boolean' };
+const nonNegInt = { type: 'integer', minimum: 0 };
 const ids = { type: 'array', items: string };
+const obj = { type: 'object' };
+
+const shared = {
+  threads: ['List current threads.', { archived: bool }, []],
+  thread: ['Read recent messages and cards from a thread.', { thread: string }, ['thread']],
+  press: ['Choose a pending card action.', { thread: string, card: string, press_action: string, value: string }, ['thread', 'card', 'press_action']],
+  restart: ['Request a thread restart.', { thread: string }, ['thread']],
+  archive: ['Archive a thread.', { thread: string }, ['thread']],
+};
+
 const schedule = {
   title: string, instruction: string, time: { type: 'string', description: 'HH:MM in the schedule zone' },
   date: { type: 'string', description: 'YYYY-MM-DD' }, zone: { type: 'string', description: 'IANA time zone' },
@@ -21,50 +25,88 @@ const schedule = {
     properties: { thread_id: string, target_finish: string, target_finish_label: string, boundary_note: string },
     required: ['thread_id', 'target_finish'] } },
 };
+
+const boardMoveItem = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    thread: string,
+    lane: string,
+    group: { anyOf: [{ type: 'null' }, string] },
+    if_auto: bool,
+  },
+  required: ['thread'],
+};
+
 const profiles = {
   assistant: {
     ...shared,
-    projects: ['List registered projects and machines.', []],
-    start: ['Start a thread in a registered project.', ['machine', 'project', 'message']],
-    consult: ['Send a consultation to a project lead.', ['thread', 'text']],
+    message: ['Send a message to the lead of a thread.', { thread: string, text: string }, ['thread', 'text']],
+    projects: ['List registered projects and machines.', {}, []],
+    start: ['Start a thread in a registered project.',
+      { machine: string, project: string, message: string, title: string }, ['machine', 'project', 'message']],
+    consult: ['Send a consultation to a project lead (by thread ID, or by machine and project).',
+      { thread: string, machine: string, project: string, text: string }, ['text']],
+    settings: ['Read current Wheelchair settings.', { include_history: bool }, []],
+    setting: ['Change a Wheelchair setting target with a JSON payload.', { target: string, payload: obj }, ['target', 'payload']],
   },
   'project-lead': {
     ...shared,
-    start: ['Start a thread in this project.', ['message']],
-    board: ['Read this project board.', []],
-    attachments: ['List current project lead attachments.', []],
-    handoffs: ['List project lead handoffs.', []],
-    memory: ['Read project memory.', []],
-    follows: ['List thread follows.', []],
-    'follow-history': ['Read the follow history of a thread.', ['thread']],
-    follow: ['Follow a thread.', ['thread']],
-    unfollow: ['Unfollow a thread.', ['thread']],
-    'consult-reply': ['Respond to a consultation.', ['request_id', 'text']],
-    delegations: ['Read current delegations.', []],
-    delegate: ['Delegate work with its finish condition. During a scheduled run omit target_finish to use the named handoff.', ['thread', 'target_finish'], ['thread']],
-    'open-stub': ['Open a saved idea in this project.', ['thread']],
-    schedules: ['List active schedules, revisions, handoffs and hub time zone.', []],
+    message: ['Send a message to the lead of a thread. For file handoffs supply both operation_key and attachment_refs.',
+      { thread: string, text: string, operation_key: string, attachment_refs: ids }, ['thread', 'text']],
+    start: ['Start a thread in this project.',
+      { message: string, title: string, verification: string, group: string }, ['message']],
+    board: ['Read this project board.', {}, []],
+    'board-group': ['Create, rename or delete a project board group.',
+      { op: { type: 'string', enum: ['create', 'rename', 'delete'] }, group: string, name: string }, ['op']],
+    'board-move': ['Move one or more threads between board lanes or groups. Use group: null to ungroup; set if_auto only for auto-placing an ungrouped stub.',
+      { moves: { type: 'array', minItems: 1, items: boardMoveItem } }, ['moves']],
+    'save-idea': ['Save a new idea/stub in this project without starting a lead.',
+      { message: string, title: string, lane: string, group: string, verification: string }, ['message']],
+    attachments: ['List current project lead attachments.', { cursor: string }, []],
+    handoffs: ['List project lead handoffs.', { cursor: string }, []],
+    memory: ['Read or search project memory.', { query: string, cursor: string }, []],
+    'memory-save': ['Save a new project memory entry using a unique request_id.', { payload: obj }, ['payload']],
+    'memory-correct': ['Correct an existing project memory entry during the user turn that corrected it.', { payload: obj }, ['payload']],
+    follows: ['List thread follows.', {}, []],
+    'follow-history': ['Read the follow history of a thread (or all threads if thread is omitted).', { thread: string }, []],
+    follow: ['Follow a thread.', { thread: string, expected_generation: nonNegInt, operation_id: string }, ['thread']],
+    unfollow: ['Unfollow a thread.', { thread: string, expected_generation: nonNegInt, operation_id: string }, ['thread']],
+    'consult-reply': ['Respond to a consultation.', { request_id: string, text: string }, ['request_id', 'text']],
+    delegations: ['Read current delegations.', {}, []],
+    delegate: ['Delegate work with its finish condition. During a scheduled run omit target_finish to use the named handoff.',
+      { thread: string, target_finish: string, target_finish_label: string, boundary_note: string }, ['thread']],
+    'stop-delegation': ['Stop delegating on a thread.', { thread: string, reason: string, summary: string }, ['thread', 'reason']],
+    dismiss: ['Dismiss an open needs card on a thread.', { thread: string, card: string }, ['thread', 'card']],
+    'open-stub': ['Open a saved idea in this project.', { thread: string, start_now: bool }, ['thread']],
+    'edit-stub': ['Edit an unopened stub title and context while preserving uploaded attachments.',
+      { thread: string, title: string, context: string, expected_title: string, expected_text: string }, ['thread', 'title', 'context']],
+    verification: ['Change the verification level of a thread.', { thread: string, level: string }, ['thread', 'level']],
+    'live-restart': ['Request a live restart of a running thread lead.',
+      { thread: string, expected_lead: string, attempt_id: string }, ['thread']],
+    'retry-delivery': ['Retry stalled message delivery on a thread.', { thread: string, token: string }, ['thread']],
+    schedules: ['List active schedules, revisions, handoffs and hub time zone.', {}, []],
     'schedule-create': ['Create a schedule agreed with the user.', {
       schedule: { type: 'object', additionalProperties: false, properties: schedule, required: ['title', 'instruction', 'time'] },
-    }],
+    }, ['schedule']],
     'schedule-change': ['Update a schedule using its current revision and only the changed fields.', {
       schedule_id: string, schedule: { type: 'object', additionalProperties: false,
         properties: { ...schedule, revision: string, resume: ids }, required: ['revision'] },
-    }],
+    }, ['schedule_id', 'schedule']],
     'schedule-cancel': ['Cancel a schedule and its active handoffs. Supply the agreed delegation IDs, or [] for none.',
-      { schedule_id: string, handoffs: ids }],
-    'schedule-quiet': ['Mark a scheduled run with nothing to report. Call last, before ending the turn.', []],
-    'stop-delegation': ['Stop delegating on a thread.', ['thread', 'reason']],
-    refresh: ['Refresh the project checkout.', []],
+      { schedule_id: string, handoffs: ids }, ['schedule_id', 'handoffs']],
+    'schedule-quiet': ['Mark a scheduled run with nothing to report. Call last, before ending the turn.', {}, []],
+    refresh: ['Refresh the project checkout.', {}, []],
   },
 };
-const reads = new Set(['threads', 'thread', 'projects', 'board', 'attachments', 'handoffs', 'memory',
+
+const reads = new Set(['threads', 'thread', 'projects', 'settings', 'board', 'attachments', 'handoffs', 'memory',
   'follows', 'follow-history', 'delegations', 'schedules']);
 
 function entries(mode) {
   if (!Object.hasOwn(profiles, mode)) return [];
   return Object.entries(profiles[mode]).map(([action, [description, fields, required]]) => ({
-    action, name: mode.replace('-', '_') + '_' + action.replace('-', '_'), description, fields, required,
+    action, name: mode.replace(/-/g, '_') + '_' + action.replace(/-/g, '_'), description, fields, required,
   }));
 }
 
@@ -72,8 +114,32 @@ function request(mode, name, args, key) {
   const entry = entries(mode).find(item => 'wheelchair_' + item.name === name);
   if (!entry) return null;
   const { action } = entry;
+  if (key !== undefined) {
+    if (mode === 'assistant' && action === 'consult') {
+      const hasThread = typeof args.thread === 'string';
+      const hasTarget = typeof args.machine === 'string' && typeof args.project === 'string';
+      const partialTarget = (args.machine !== undefined) !== (args.project !== undefined);
+      if (partialTarget || hasThread === hasTarget) throw Error('consult requires thread or machine and project');
+    }
+    if (mode === 'project-lead' && action === 'message') {
+      const hasKey = args.operation_key !== undefined;
+      const hasRefs = args.attachment_refs !== undefined;
+      if (hasKey !== hasRefs || (hasRefs && (!Array.isArray(args.attachment_refs) || !args.attachment_refs.length))) {
+        throw Error('handoff requires both operation_key and non-empty attachment_refs');
+      }
+    }
+    if (mode === 'project-lead' && action === 'board-group') {
+      if (args.op !== 'create' && !args.group) throw Error('board-group requires group');
+      if (args.op !== 'delete' && !args.name) throw Error('board-group requires name');
+    }
+    if (mode === 'project-lead' && action === 'board-move') {
+      if (!Array.isArray(args.moves) || !args.moves.length || args.moves.some(m => !m || typeof m !== 'object' || Array.isArray(m) || typeof m.thread !== 'string' || !m.thread.trim())) {
+        throw Error('board-move requires non-empty moves array');
+      }
+    }
+  }
   const body = { ...args, action };
-  if (['follow', 'unfollow'].includes(action)) body.operation_id = key;
+  if (['follow', 'unfollow'].includes(action) && !body.operation_id) body.operation_id = key;
   return { route: mode, body, read: reads.has(action) };
 }
 

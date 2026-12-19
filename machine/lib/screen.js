@@ -125,7 +125,8 @@ class ScreenManager {
   async teardown(screen) { const slice = this.slice(screen); this.reset(screen); await this.gracefulSlice(slice); }
   async sweep() {
     const live = this.service.liveTmux();
-    if (live !== null) for (const screen of [...this.screens.values()]) if (!live.has(screen.name)) await this.teardown(screen);
+    const nativeLive = this.service.liveNativeNames?.() || new Set();
+    if (live !== null) for (const screen of [...this.screens.values()]) if (!live.has(screen.name) && !nativeLive.has(screen.name)) await this.teardown(screen);
     const result = await this.ctl(['list-units', LIVE_UNIT_STATES, `${this.prefix}-*`]); if (!result.ok) return;
     const held = new Set([...this.screens.values()].map(s => this.slice(s)));
     const names = new Set((result.stdout.match(/wcscreen-[A-Za-z0-9_.-]+\.slice/g) || []).filter(n => n.startsWith(`${this.prefix}-`) && /g\d+\.slice$/.test(n)));
@@ -135,8 +136,9 @@ class ScreenManager {
     const current = this.service.sessions[session.name];
     if (!current || current !== session || current.status === 'stopped' || this.service.archivingThreads.has(session.thread_id) || this.service.archivedThreads?.has(session.thread_id) || this.service.closingThreads.has(session.thread_id)) throw error(409, 'session stopped or thread archived');
     if (checkTmux) {
-      const live = this.service.liveTmux(); if (live === null) throw error(422, 'could not check the session; try again');
-      if (!live.has(session.name)) { this.killSession(session.name); throw error(409, 'session is not running'); }
+      const alive = this.service.isAgentLive ? this.service.isAgentLive(session) : (() => { const live = this.service.liveTmux(); return live === null ? null : live.has(session.name); })();
+      if (alive === null) throw error(422, 'could not check the session; try again');
+      if (!alive) { this.killSession(session.name); throw error(409, 'session is not running'); }
     }
   }
   fence(session, screen, generation) {
