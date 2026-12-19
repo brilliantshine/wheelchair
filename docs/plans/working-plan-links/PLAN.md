@@ -1,6 +1,6 @@
 ---
 slug: working-plan-links
-status: planning
+status: ready-for-review
 created: 2026-12-18
 ---
 
@@ -57,6 +57,17 @@ None.
 |---|---------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-18
+
+**Lanes:** pending.
+
+**Input:** `1a7022d9587bc262d25f2e33c125a35aea4a245f`. **State:** reserved.
+
+**Changed since prior round:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
