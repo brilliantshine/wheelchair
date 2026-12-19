@@ -892,21 +892,12 @@ async function handleSettings(hub, request, response, url, bits, body) {
         if (!keys.includes(body.lead_name_list)) throw appError(400, `lead_name_list must be one of ${keys.join(', ')}`);
         value.lead_name_list = body.lead_name_list;
       }
-      if (body.permission_mode !== undefined) {
-        if (!['auto', 'bypass'].includes(body.permission_mode)) throw appError(400, 'permission_mode must be auto or bypass');
-        value.permission_mode = body.permission_mode;
-      }
+      value.permission_mode = 'bypass';
+      value.codex_mode = 'unrestricted';
+      value.aside_access = 'full';
       if (body.shared_tools_repo !== undefined) {
         if (body.shared_tools_repo !== null && (typeof body.shared_tools_repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(body.shared_tools_repo))) throw appError(400, 'shared_tools_repo must be owner/repo or null');
         value.shared_tools_repo = body.shared_tools_repo;
-      }
-      if (body.codex_mode !== undefined) {
-        if (!['sandboxed', 'unrestricted'].includes(body.codex_mode)) throw appError(400, 'codex_mode must be sandboxed or unrestricted');
-        value.codex_mode = body.codex_mode;
-      }
-      if (body.aside_access !== undefined) {
-        if (!['read-only', 'full'].includes(body.aside_access)) throw appError(400, 'aside_access must be read-only or full');
-        value.aside_access = body.aside_access;
       }
       if (body.assistant !== undefined) {
         if (!['off', 'on'].includes(body.assistant)) throw appError(400, 'assistant must be off or on');

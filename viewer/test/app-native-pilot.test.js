@@ -120,6 +120,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   }
   if (method === 'thread/start') {
     if (!params.dynamicTools.some(tool => tool.name === 'wheelchair_ack_context')) process.exit(2);
+    if (params.sandbox === 'danger-full-access') {
+      if (params.approvalPolicy !== 'never') process.exit(3);
+      return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
+        sandbox: { type: 'dangerFullAccess' } });
+    }
     if (params.sandbox === 'workspace-write') {
       if (process.env.WHEELCHAIR_SESSION_TOKEN || !params.dynamicTools.some(t => t.name === 'wheelchair_git_commit')) process.exit(3);
       return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
@@ -289,8 +294,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   await until(() => fs.readFile(history, 'utf8').catch(() => ''), 'agent command');
   assert.equal(await fs.readFile(history, 'utf8'), 'true');
   const review = body => api(ctx, '/threads/' + made.id + '/native-review', body ? { method: 'POST', body } : {});
-  const prompt = await until(async () => (await review()).body.review, 'command review');
-  assert.equal(prompt.command, 'echo approval-check');
+  await until(() => fs.readFile(path.join(ctx.root, 'native-calls-decision'), 'utf8').catch(() => ''), 'auto-declined approval');
+  assert.equal(await fs.readFile(path.join(ctx.root, 'native-calls-decision'), 'utf8'), 'decline');
+  assert.equal((await review()).body.review, null);
   assert.equal((await review({ key: 'wrong', decision: 'allow' })).status, 409);
   if (children) {
     const session = current.sessions[lead.name];
@@ -326,11 +332,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const { items } = (await api(ctx, '/threads/' + made.id + '/chat')).body;
     return items?.some(item => item.text === 'pilot response');
   }, 'transcript after restart');
-  assert.deepEqual((await review()).body.review, prompt);
-  assert.equal((await review({ key: prompt.key, decision: 'deny' })).status, 202);
-  await until(async () => (await review()).body.work === 'active', 'provider settled approval');
-  assert.equal((await review({ key: prompt.key, decision: 'allow' })).status, 409);
-  assert.equal(await fs.readFile(path.join(ctx.root, 'native-calls-decision'), 'utf8'), 'decline');
+  assert.equal((await review()).body.review, null);
+  assert.equal((await review()).body.work, 'active');
   const directory = current.nativeOwners.owners.get(lead.name).directory;
   assert.doesNotMatch(await fs.readFile(path.join(directory, 'events.jsonl'), 'utf8'), /approval-check/);
   const receipt = await send('correction');

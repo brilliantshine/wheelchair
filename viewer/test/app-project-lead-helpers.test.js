@@ -105,7 +105,7 @@ test('1. project lead starts a researcher; body has project_lead_helper, no work
   assert.equal(body.project_lead_helper, true);
   assert.equal(body.project_machine, 'hub');
   assert.equal(body.project_dir, PROJECT);
-  assert.equal(body.codex_mode, 'sandboxed');
+  assert.equal(body.codex_mode, 'unrestricted');
   for (const forbidden of ['project_lead', 'prompt_role', 'worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools']) {
     assert.equal(Object.hasOwn(body, forbidden), false, `expected ${forbidden} to be omitted`);
   }

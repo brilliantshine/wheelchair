@@ -260,7 +260,7 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
       const task = { role: 'worker', comparison_report: { task: 'one', acceptance_id: 'accepted' } };
       const checkout = { codex_mode: 'sandboxed' };
       assert.equal(check({}, task, checkout), 'build-worker');
-      assert.equal(check({}, task, { codex_mode: 'unrestricted' }), null);
+      assert.equal(check({}, task, { codex_mode: 'unrestricted' }), 'build-worker');
       assert.equal(check({ nativePilotWorkerWrites: false }, task, checkout), null);
       assert.equal(check({ nativePilotSandbox: undefined }, task, checkout), null);
       assert.equal(check({}, { ...task, comparison_report: { task: 'one' } }, checkout), null);

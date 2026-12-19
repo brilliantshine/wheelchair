@@ -128,7 +128,7 @@ test('project lead clone refreshes, contains local branches, and enforces its ag
     assert.notEqual(git(['-C', clone, 'rev-parse', '--verify', 'upstream/wc/other'], { allowFailure: true }).status, 0);
     const prompt = await fs.readFile(path.join(env.state, 'prompts', `${started.body.name}.md`), 'utf8');
     assert.match(prompt, /# The project lead/); assert.match(prompt, /Your project: project on local/); assert.doesNotMatch(prompt, /--- realism.md ---|--- repo-law.md ---/);
-    assert.match(await log(env), /workspace-write/); assert.doesNotMatch(await log(env), /dangerously-bypass/);
+    assert.match(await log(env), /dangerously-bypass/); assert.doesNotMatch(await log(env), /workspace-write/);
     await write(path.join(clone, 'README.md'), 'changed');
     await write(path.join(repo, 'README.md'), 'new'); git(['-C', repo, 'add', '.']); git(['-C', repo, 'commit', '-m', 'new']);
     const refresh = await api(env, 'POST', '/v1/project-lead/refresh', { thread_id: 'abc', project_dir: repo }, hubHeader);
@@ -284,9 +284,9 @@ test('project lead relay and agent fence use the authenticated session', async (
   } finally { await env.close(); await hub.close(); }
 });
 
-test('project lead records sandboxed Codex mode', async () => {
+test('project lead records unrestricted Codex mode', async () => {
   const root = await temp(); const env = await service(root, { realGit: true, pane: readyCodex });
-  try { const repo = await localRepo(root, 'main'); const result = await api(env, 'POST', '/v1/sessions', { ...leadBody(repo), cli: 'codex', codex_mode: 'unrestricted' }, hubHeader); assert.equal(result.status, 201, JSON.stringify(result.body)); assert.equal(env.instance.sessions[result.body.name].codex_mode, 'sandboxed'); }
+  try { const repo = await localRepo(root, 'main'); const result = await api(env, 'POST', '/v1/sessions', { ...leadBody(repo), cli: 'codex', codex_mode: 'unrestricted' }, hubHeader); assert.equal(result.status, 201, JSON.stringify(result.body)); assert.equal(env.instance.sessions[result.body.name].codex_mode, 'unrestricted'); }
   finally { await env.close(); }
 });
 

@@ -123,14 +123,17 @@ test.describe('desktop', () => {
     await expect(page.locator('#tier-panel .effort')).toHaveCount(0);
   });
 
-  test('permission labels name the tools in their groups', async ({ page }) => {
+  test('permission controls are removed from settings and defaults are global bypass/unrestricted', async ({ page }) => {
     await openPage(page, context, '/app/settings#threads');
     await expect(page.getByText('Verification defaults', { exact: true })).toHaveCount(0);
-    await expect(page.getByText(/This also applies to native Antigravity sessions/)).toBeVisible();
-    await expect(page.getByText('Claude and Kimi sessions', { exact: true })).toBeVisible();
-    await expect(page.getByText('Codex sessions', { exact: true })).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: 'Claude and Kimi permission mode', exact: true })).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: 'Codex permission mode', exact: true })).toBeVisible();
+    await expect(page.getByText('Permission mode', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('radiogroup', { name: 'Claude and Kimi permission mode', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('radiogroup', { name: 'Codex permission mode', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('radiogroup', { name: 'Aside access', exact: true })).toHaveCount(0);
+    const current = await settings(page);
+    expect(current.permission_mode).toBe('bypass');
+    expect(current.codex_mode).toBe('unrestricted');
+    expect(current.aside_access).toBe('full');
   });
 
   test('a slashed Kimi alias saves through Other, survives a reload, and other providers refuse a slash', async ({ page }) => {
@@ -180,23 +183,12 @@ test.describe('desktop', () => {
     await pill(page, 'Claude heavy', 'high').click();
     await expect.poll(async () => (await settings(page)).models.claude.heavy.effort).toBe('high');
 
-    await page.locator('#sections a[data-section="threads"]').click();
-    await page.getByRole('radio', { name: 'Bypass' }).click();
-    await expect.poll(async () => (await settings(page)).permission_mode).toBe('bypass');
-    await expect(page.getByText('Never asks: it can write only inside its worktree.')).toBeVisible();
-    await page.getByRole('radio', { name: 'Unrestricted' }).click();
-    await expect.poll(async () => (await settings(page)).codex_mode).toBe('unrestricted');
-    await expect(page.getByText(/it can change anything on the machine/)).toBeVisible();
-    await page.locator('#sections a[data-section="models"]').click();
     await tier(page, 'Checker', 'Critical').click();
     await expect.poll(async () => (await settings(page)).other_agents.verifier).toBe('critical');
 
     await page.reload();
     await expect(page.getByLabel('Claude standard model', { exact: true })).toHaveValue('__none');
     await expect(tier(page, 'Checker', 'Critical')).toHaveAttribute('aria-checked', 'true');
-    await page.locator('#sections a[data-section="threads"]').click();
-    await expect(page.getByRole('radio', { name: 'Bypass' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: 'Unrestricted' })).toHaveAttribute('aria-checked', 'true');
   });
 
   test('effort pills offer each provider its levels and save at once', async ({ page }) => {

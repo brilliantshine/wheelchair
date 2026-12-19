@@ -61,8 +61,7 @@ test('aside turns fork, resume, save before ack, and retry failures', async () =
   try {
     await asides.pump(hub, thread.id);
     let current = (await hub.thread(thread.id)).asides[0];
-    assert.equal(posts[0].mode, 'fork'); assert.equal(posts[0].from, 'parent'); assert.ok(posts[0].style); assert.equal(posts[0].access, 'read-only');
-    await settings.update(hub, (value) => { value.aside_access = 'full'; });
+    assert.equal(posts[0].mode, 'fork'); assert.equal(posts[0].from, 'parent'); assert.ok(posts[0].style); assert.equal(posts[0].access, 'full');
     modelPrefix = 'changed';
     turns.set(current.turn.id, { state: 'ok', reply: 'answer', conversation_id: 'fork' });
     await asides.pump(hub, thread.id);
@@ -179,10 +178,6 @@ test('routes anchor lead messages, expose summaries, hand off and archive', asyn
     assert.equal((await request('POST', '/asides', { ...data, message_id: 'worker#0' })).status, 400);
     let before = await hub.thread('routes');
     before.sessions[0].provider = 'gemini'; before.sessions[0].cli_session_id = null; before.sessions[0].agy_conversation_id = 'agy-parent'; await hub.save(before);
-    const unavailable = await request('POST', '/asides', data);
-    assert.equal(unavailable.status, 400);
-    assert.equal(unavailable.error, 'Side conversations on Antigravity require Full access in Settings');
-    await settings.update(hub, value => { value.aside_access = 'full'; });
     const agyAside = await request('POST', '/asides', data); assert.equal(agyAside.status, 201); assert.equal(agyAside.body.fork_parent, 'agy-parent'); assert.equal(agyAside.body.seed_context, undefined);
     before = await hub.thread('routes'); before.asides[0].seed_context = 'private context'; await hub.save(before);
     assert.equal((await request('GET', `/asides/${agyAside.body.id}`)).body.seed_context, undefined);
@@ -610,30 +605,26 @@ test('seed context retains parsed main-thread messages through the anchor within
   assert.ok(oversized.startsWith('[...earlier conversation omitted...]\n\n')); assert.equal(oversized.length, 16000); assert.ok(oversized.endsWith('z'.repeat(100)));
 });
 
-test('full access gates new turns but preserves accepted turns and refreshes dispatch access', async () => {
+test('Antigravity asides always dispatch with full access and seed context on fork only', async () => {
   const dir = await makeTemp('wc-asides-agy-'); const hub = new Hub({ stateDir: dir, codeVersion: 'test' }); await hub.state.init();
   const message = { kind: 'start', text: 'question' };
   const aside = { id: 'a', anchor: { quote: 'anchor' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [message], turn: null, history: [], failed: null, seed_context: 'User:\nhello' };
   await hub.save({ id: 'agy', project: '/tmp/repo', worktree: '/tmp/repo', machine: 'hub', sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
-  let posts = [], result = null, flip = false;
+  let posts = [], result = null;
   hub.call = async (_, route, method, body) => {
     if (route === '/v1/status') return { version: 'test', split_quotas: 1, sign_in_generation: 'generation', agy: { installed: true, logged_in: true } };
     if (route === '/v1/model-catalog') return { state: 'known', models: [{ value: 'gemini-3.8-flash', label: 'Gemini Flash', efforts: ['medium'], pool: 'gemini' }] };
     if (route.endsWith('/retire-if-unadmitted')) return { state: 'retired' };
-    if (method === 'GET') { if (flip) await settings.update(hub, s => { s.aside_access = 'full'; }); if (result) return result; const e = new Error('missing'); e.status = 404; throw e; }
+    if (method === 'GET') { if (result) return result; const e = new Error('missing'); e.status = 404; throw e; }
     if (route === '/v1/aside-turns' && method === 'POST') { posts.push(body); return {}; } return {};
   };
   try {
-    await asides.pump(hub, 'agy'); let a = (await hub.thread('agy')).asides[0]; assert.deepEqual(a.pending, [message]); assert.match(a.failed, /require Full access/); assert.equal(posts.length, 0);
-    let t = await hub.thread('agy'); a = t.asides[0]; a.failed = null; a.pending = []; a.turn = { id: 'turn', state: 'dispatching', message, model: 'gemini-3.8-flash', quota_pool: 'gemini', sign_in_generation: 'generation' }; await hub.save(t);
-    await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.deepEqual(a.pending, [message]); assert.equal(a.turn, null); assert.equal(posts.length, 0);
-    t = await hub.thread('agy'); a = t.asides[0]; a.failed = null; a.pending = []; a.turn = { id: 'turn2', state: 'dispatching', message, model: 'gemini-3.8-flash', quota_pool: 'gemini', sign_in_generation: 'generation' }; await hub.save(t);
-    flip = true; await asides.pump(hub, 'agy'); flip = false; assert.equal(posts[0].access, 'full'); assert.equal(posts[0].mode, 'fork'); assert.match(posts[0].prompt, /^\[Main thread context/);
-    await settings.update(hub, s => { s.aside_access = 'read-only'; }); result = { state: 'ok', reply: 'answer', conversation_id: 'fork' };
-    await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.equal(a.history[0].reply, 'answer'); assert.equal(posts.length, 1);
-    t = await hub.thread('agy'); t.asides[0].pending.push({ kind: 'ask', text: 'again' }); await hub.save(t); await settings.update(hub, s => { s.aside_access = 'full'; }); result = null;
-    await asides.pump(hub, 'agy'); assert.equal(posts[1].mode, 'resume'); assert.doesNotMatch(posts[1].prompt, /Main thread context/);
-    t = await hub.thread('agy'); t.asides[0].turn.state = 'dispatching'; await hub.save(t); await settings.update(hub, s => { s.aside_access = 'read-only'; }); result = { state: 'running' }; await asides.pump(hub, 'agy');
+    await asides.pump(hub, 'agy');
+    assert.equal(posts.length, 1); assert.equal(posts[0].access, 'full'); assert.equal(posts[0].mode, 'fork'); assert.match(posts[0].prompt, /^\[Main thread context/);
+    result = { state: 'ok', reply: 'answer', conversation_id: 'fork' };
+    await asides.pump(hub, 'agy'); let a = (await hub.thread('agy')).asides[0]; assert.equal(a.history[0].reply, 'answer');
+    let t = await hub.thread('agy'); t.asides[0].pending.push({ kind: 'ask', text: 'again' }); await hub.save(t); result = null;
+    await asides.pump(hub, 'agy'); assert.equal(posts[1].access, 'full'); assert.equal(posts[1].mode, 'resume'); assert.doesNotMatch(posts[1].prompt, /Main thread context/);
     result = { state: 'ok', reply: 'second', conversation_id: 'fork' }; await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.equal(a.history[1].reply, 'second'); assert.equal(posts.length, 2);
   } finally { usage.clearCache(hub); }
 });

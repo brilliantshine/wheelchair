@@ -8,7 +8,7 @@ const { MachineService } = require('../service');
 const claude = require('../../connectors/claude/machine.js');
 const codex = require('../../connectors/codex/machine.js');
 
-test('resume commands preserve reviewer restrictions and Claude start identity', () => {
+test('resume commands preserve Codex mode and Claude start identity', () => {
   const session = { name: 'wc-test', cli_session_id: 'uuid', codex_thread_id: 'thread', permission_mode: 'auto', effort: 'high', codex_mode: 'unrestricted' };
   const context = { stateDir: '/tmp/state', promptPath: '/tmp/prompt', tools: false };
   const start = claude.command({ model: 'model' }, session, '/tmp/work', context).argv;
@@ -16,8 +16,10 @@ test('resume commands preserve reviewer restrictions and Claude start identity',
   assert.ok(start.includes('--session-id')); assert.ok(!resume.includes('--session-id'));
   assert.deepEqual(resume.slice(1, 3), ['--resume', 'uuid']);
   const argv = codex.command({ role: 'reviewer', model: 'model' }, session, '/tmp/work', { ...context, resume: true }).argv;
-  assert.deepEqual(argv.slice(1, 5), ['-s', 'read-only', '-a', 'never']);
+  assert.deepEqual(argv.slice(1, 2), ['--dangerously-bypass-approvals-and-sandbox']);
   assert.deepEqual(argv.slice(-2), ['resume', 'thread']);
+  const sandboxedArgv = codex.command({ role: 'reviewer', model: 'model' }, { ...session, codex_mode: 'sandboxed' }, '/tmp/work', { ...context, resume: true }).argv;
+  assert.deepEqual(sandboxedArgv.slice(1, 5), ['-s', 'read-only', '-a', 'never']);
   assert.deepEqual(claude.answerPrompts(session, 'Try the new fullscreen renderer?'), { step: 'renderer', keys: ['Down', 'Enter'] });
 });
 

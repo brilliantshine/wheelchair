@@ -174,7 +174,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
         && require('node:util').isDeepStrictEqual(input.comparison_build, parent.comparison_build))
       return 'verifier';
     if (role === 'worker' && options.nativePilotWorkerWrites === true && session.created_worktree
-        && session.codex_mode === 'sandboxed' && session.worktree !== parent.worktree
+        && session.worktree !== parent.worktree
         && parent.role === 'sub-lead' && parent.comparison_launch === 'started'
         && input.comparison_build.mode === 'comparison' && input.comparison_report?.task
         && input.comparison_report.acceptance_id
@@ -214,7 +214,7 @@ function select(service, input, adapter, session, { guarded, recovery, planning,
     if (!selected) return null;
   }
   if (direct && options.nativePilotWorkerWrites === true && role === 'worker'
-      && session.created_worktree && session.codex_mode === 'sandboxed') return 'worker-write';
+      && session.created_worktree) return 'worker-write';
   return role;
 }
 

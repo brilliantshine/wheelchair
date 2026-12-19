@@ -452,7 +452,7 @@ module.exports = {
   },
   readSteps: require('./steps').readLines,
   stepsReady: session => !!session.codex_thread_id,
-  sandboxed: session => session.project_lead || session.codex_mode !== 'unrestricted',
+  sandboxed: session => session.codex_mode !== 'unrestricted',
   sandboxWrap: command => ['codex', 'sandbox', '-c', 'sandbox_mode="workspace-write"', '-c', 'sandbox_workspace_write.network_access=true', '--', ...command],
   sandboxWrapTool: (command, { worktree, toolDir }) => ['codex', 'sandbox', '-P', 'wc', '-C', worktree, '-c', `permissions.wc.filesystem={"/"="read",${tomlString(worktree)}="write","/tmp"="write"}`, '-c', 'permissions.wc.network.enabled=true', '-c', `projects={${tomlString(worktree)}={trust_level="trusted"}}`, '--', '/bin/sh', '-c', 'cd "$1" && shift && exec "$@"', '--', toolDir, ...command],
   projectToolReason(name, entry) { const reason = codexEntryReason(name, entry); return reason ? `on Codex: ${reason}` : null; },
@@ -576,7 +576,11 @@ module.exports = {
   command(input, session, worktree, context) {
     const trust = projectTrust(session, worktree);
     const notify = `notify=[${JSON.stringify(path.join(c.root, 'machine', 'hook.sh'))},"codex",${JSON.stringify(session.name)}]`;
-    const access = ['reviewer', 'researcher'].includes(input.role) ? ['-s', 'read-only', '-a', 'never'] : session.codex_mode === 'unrestricted' && !session.project_lead ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true'];
+    const access = session.codex_mode === 'unrestricted'
+      ? ['--dangerously-bypass-approvals-and-sandbox']
+      : ['reviewer', 'researcher'].includes(input.role)
+        ? ['-s', 'read-only', '-a', 'never']
+        : ['-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=true'];
     // No startup update menu: it waits for a keypress no one sends (the tmux pane is unattended).
     const stop = context?.stopLaunch;
     const hookArgs = stop?.mode === 'structured-stop' ? stop.args : stop?.mode === 'legacy' ? ['-c', notify] : [];

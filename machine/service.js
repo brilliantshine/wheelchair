@@ -474,9 +474,9 @@ function composeRolePrompt(input) {
 // Validates the optional start fields; returns the normalised ones.
 function startOptions(input) {
   if (input.shared_tools !== undefined && (!input.shared_tools || typeof input.shared_tools !== 'object' || Array.isArray(input.shared_tools) || Object.keys(input.shared_tools).some(key => !['repo', 'candidates'].includes(key)) || typeof input.shared_tools.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.shared_tools.repo) || !Array.isArray(input.shared_tools.candidates) || !input.shared_tools.candidates.every(p => typeof p === 'string' && path.isAbsolute(p)))) die('invalid shared_tools');
-  const mode = input.permission_mode === undefined || input.permission_mode === null ? 'auto' : input.permission_mode;
+  const mode = input.permission_mode === undefined || input.permission_mode === null ? 'bypass' : input.permission_mode;
   if (!Object.hasOwn(PERMISSION_MODES, mode)) die('permission_mode must be auto or bypass');
-  const codexMode = input.codex_mode === undefined ? 'sandboxed' : input.codex_mode;
+  const codexMode = input.codex_mode === undefined ? 'unrestricted' : input.codex_mode;
   if (!CODEX_MODES.includes(codexMode)) die('codex_mode must be sandboxed or unrestricted');
   if (input.effort !== undefined && input.effort !== null && !EFFORTS.includes(input.effort)) die(`effort must be one of ${EFFORTS.join(', ')}`);
   if (input.role_layers !== undefined && input.role_layers !== null && typeof input.role_layers !== 'string') die('role_layers must be text');
@@ -2296,7 +2296,7 @@ class MachineService {
       threadName(input.thread_id);
     }
     if (Object.hasOwn(input, 'project_lead_helper')) {
-      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || input.codex_mode !== 'sandboxed' || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) die('invalid start body');
+      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || (input.codex_mode !== undefined && !CODEX_MODES.includes(input.codex_mode)) || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) die('invalid start body');
       if (input.project_dir !== undefined && (typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid start body');
       if (input.multi_repo !== undefined) this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id));
       else if (typeof input.project_dir === 'string') this.projectLead().folder(path.resolve(input.project_dir), threadName(input.thread_id));
@@ -2458,6 +2458,12 @@ class MachineService {
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
+      if (createdWorktree && created?.worktree && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
+        await this.inRepoQueue(input.project_dir, async () => {
+          await commandAsync('git', ['-C', input.project_dir, 'worktree', 'remove', '--force', created.worktree]);
+          if (input.role === 'worker' && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
+        }).catch(cleanup => this.log(cleanup));
+      }
       if (planning.isPlanning(input) && !this.sessions[name]) {
         const owner = this.nativeOwners.owners.get(name);
         if (owner?.planningAttempt === input.attempt_id && owner.thread === input.thread_id)
@@ -2487,7 +2493,7 @@ class MachineService {
     const worktree = created.worktree;
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const captureGrant = prepared ? (prepared.comparison_capture_grant ? { grant: prepared.comparison_capture_grant, sources: prepared.comparison_capture_sources } : null) : this.validateCaptureGrant(input, worktree);
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: (input.project_lead === true || input.project_lead_helper === true) ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: prepared?.session_instance || crypto.randomUUID(),
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: prepared?.session_instance || crypto.randomUUID(),
       ...(captureGrant ? { comparison_capture_grant: captureGrant.grant, comparison_capture_sources: captureGrant.sources } : {}),
       quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
       ...(input.dispatch_attempt_id ? { dispatch_attempt_id: input.dispatch_attempt_id } : {}),
