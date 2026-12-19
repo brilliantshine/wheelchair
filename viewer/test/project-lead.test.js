@@ -227,16 +227,16 @@ test('features and peer discovery exclude project leads but Needs you keeps thei
   assert.ok(!(await api(c, '/new-thread')).body.previous.includes(project));
 });
 
-test('restart drops old card messages and renders the project lead fresh-context line', async (t) => {
+test('restart keeps card answers and renders the project lead fresh-context line', async (t) => {
   const c = await setup();
   t.after(() => close(c));
   await thread(c);
   const id = await enableAndCreate(c);
   await edit(c, id, (record) => {
     record.sessions.push({ name: `wc-${id}-lead`, role: 'lead', live: false, queue: [
-      { text: 'Waiting user message', source: 'user' }, { text: 'Old card answer', source: 'card' },
+      { text: 'Waiting user message', source: 'user' }, { text: '[card answered] answered: Yes', source: 'card' },
     ] });
-    record.cards.push({ id: 'q', kind: 'question', answered: false }, { id: 'n', kind: 'needs', answered: false });
+    record.cards.push({ id: 'answered', kind: 'question', question: 'Continue?', answered: true, answered_action: 'answered', answered_value: 'Yes' }, { id: 'q', kind: 'question', answered: false }, { id: 'n', kind: 'needs', answered: false });
     record.sent.push({ text: 'Old history', source: 'user' });
   });
   assert.equal((await preferences(c, { provider_orders: { 'project-lead': ['gpt'] } })).status, 200);
@@ -246,10 +246,10 @@ test('restart drops old card messages and renders the project lead fresh-context
   assert.equal(saved.provider, 'gpt'); assert.equal(saved.cli, 'codex');
   const queue = saved.sessions.at(-1).queue;
   assert.ok(queue.some((message) => message.text === 'Waiting user message'));
-  assert.ok(!queue.some((message) => message.source === 'card'));
+  assert.match(queue.find((message) => message.source === 'card').text, /decision:.*Continue/);
   const context = queue.find((message) => message.source === 'context')?.text;
   assert.equal(context, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: id, title: 'project lead', project_lead: true })}`);
-  for (const old of saved.cards.filter((item) => ['q', 'n'].includes(item.id))) assert.equal(old.retracted_note, 'The project lead restarted');
+  for (const old of saved.cards.filter((item) => ['q', 'n'].includes(item.id))) assert.equal(old.retracted_at, undefined);
   const { renderTurn } = require('../../connectors/hub-common.js');
   assert.equal(renderTurn({ human: context, replies: [] }, saved)[0].text, 'Project lead restarted · starting fresh');
 });
@@ -2322,7 +2322,7 @@ test('sign-in requests: (12) project-lead restart preserves new waiting request 
   }));
   await hub.restartLead(id);
   const stored = await savedLead(c, id);
-  assert.equal(stored.cards.find(x => x.id === 'old-pl-need').retracted_note, 'The project lead restarted');
+  assert.equal(stored.cards.find(x => x.id === 'old-pl-need').retracted_at, undefined);
   const req = stored.sessions.at(-1).sign_in_request;
   assert.ok(req?.card_id);
   const newCard = stored.cards.find(x => x.id === req.card_id);
@@ -3689,7 +3689,7 @@ test('Codex receipt publishes wrapper-shaped file turns and excludes adjacent in
   }
 });
 
-test('regression: normal restart retracts open cards and ordinary silent auto-group stays intact alongside followUpdateRecovery', async (t) => {
+test('regression: special restart keeps open cards and silent wake keeps card answers', async (t) => {
   const c = await setup();
   t.after(() => close(c));
   await seed(c);
@@ -3699,7 +3699,8 @@ test('regression: normal restart retracts open cards and ordinary silent auto-gr
   t.after(() => hub.close());
 
   await edit(c, id, (record) => {
-    record.sessions = [{ name: `wc-${id}-lead`, role: 'lead', cli: 'codex', provider: 'gpt', live: false, status: 'ended', queue: [] }];
+    record.sessions = [{ name: `wc-${id}-lead`, role: 'lead', cli: 'codex', provider: 'gpt', live: false, status: 'ended', queue: [{ id: 'answer', source: 'card', text: '[card answered] picked: A', at: new Date().toISOString() }] }];
+    record.cards.push({ id: 'answered', kind: 'question', question: 'Saved choice?', answered: true, answered_action: 'picked', answered_value: 'A' });
     record.cards.push({ id: 'q-normal', kind: 'question', title: 'Normal card', options: [{ id: 'a', label: 'A' }], answered: false });
     record.cards.push({ id: 'n-normal', kind: 'needs', title: 'Normal needs', answered: false });
   });
@@ -3710,14 +3711,16 @@ test('regression: normal restart retracts open cards and ordinary silent auto-gr
   let record = await hub.thread(id);
   assert.equal(record.cards.find((cardItem) => cardItem.id === 'q-normal').retracted_at, undefined);
 
-  // 2. Ordinary manual restart still retracts open cards and enqueues restart context.
+  assert.match(record.sessions.at(-1).queue.find((entry) => entry.id === 'answer').text, /decision:.*Saved choice/);
+
+  // 2. Manual restart keeps open cards and enqueues restart context.
   await edit(c, id, (th) => {
     for (const s of th.sessions) { s.live = false; s.status = 'stopped'; delete s.silent_wake; }
   });
   await hub.restartLead(id);
   record = await hub.thread(id);
-  assert.ok(record.cards.find((cardItem) => cardItem.id === 'q-normal').retracted_at);
-  assert.ok(record.cards.find((cardItem) => cardItem.id === 'n-normal').retracted_at);
+  assert.equal(record.cards.find((cardItem) => cardItem.id === 'q-normal').retracted_at, undefined);
+  assert.equal(record.cards.find((cardItem) => cardItem.id === 'n-normal').retracted_at, undefined);
   assert.equal(record.sessions.at(-1).silent_wake, undefined);
   const manualEntries = [...(record.sessions.at(-1).queue || []), ...(record.sent || [])];
   assert.equal(manualEntries.some((m) => m.restart_context === true || (m.source === 'context' && /\[wc:context restart\]/.test(m.text || ''))), true);

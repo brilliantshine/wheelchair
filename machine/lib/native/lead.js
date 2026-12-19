@@ -76,6 +76,19 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
   return { ...base, disposition: 'pending', reason: 'Waiting for native input evidence' };
 }
 
+async function finalizeReceipt(owners, handle, id, input) {
+  if (!validId(id)) throw refuse(400, 'invalid native submit ID');
+  if (input?.session_instance !== handle.launch.instance
+      || input?.pane_generation !== handle.launch.generation) throw refuse(409, 'stale native launch');
+  const current = await receipt(owners, handle, id);
+  // A refused journal receipt already fences reuse of this ID. Missing or
+  // uncertain receipts have no such proof, even after the runner stops.
+  if (current.disposition === 'no_effect') {
+    return { ...current, disposition: 'unsent', permanent: true };
+  }
+  return current;
+}
+
 async function submit(owners, handle, input, timeout, initial = false) {
   const { launch } = handle;
   if (!validId(input?.id) || typeof input.text !== 'string' || !input.text
@@ -237,7 +250,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   const versionString = service.cliStatus(cli, {}).version?.match(/(?:^|\s)(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
   const config = { name, thread, role: session.role, restartAttempt: session.restart_attempt,
     planningAttempt: agentTools === 'planning' ? input.attempt_id : undefined,
-    restartProject: agentTools === 'lead' ? input.project_dir : undefined,
+    restartProject: ['lead', 'project-lead'].includes(agentTools) ? input.project_dir : undefined,
+    restartSpecial: ['assistant', 'project-lead'].includes(agentTools) ? agentTools : undefined,
     restartWorkspace: agentTools === 'lead' && session.multi_repo ? require('./selection').workspace(session) : undefined,
     roleDigest: input.idle_start ? digest(rolePrompt) : undefined,
     permissionMode: session.permission_mode, idleStart: !!input.idle_start, cli, model, effort, account, versionString, cwd: worktree, env,
@@ -403,15 +417,6 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     await service.persistSessions();
   }
   return session;
-}
-
-async function finalizeReceipt(owners, handle, id, input = {}) {
-  if (input?.session_instance && input.session_instance !== handle.launch.instance) throw refuse(409, 'stale native launch');
-  if (input?.pane_generation !== undefined && input?.pane_generation !== null
-      && input.pane_generation !== handle.launch.generation) throw refuse(409, 'stale native launch');
-  const res = await receipt(owners, handle, id, false, 0);
-  if (res.disposition === 'no_effect') return { ...res, disposition: 'unsent' };
-  return res;
 }
 
 module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, consultation, pump, interrupt, answer };

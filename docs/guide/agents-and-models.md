@@ -10,15 +10,15 @@ Source: `protocol/app/lead.md:3`, `protocol/app/sub-lead.md:4`, `protocol/app/wo
 
 ### How do I restart a live lead?
 
-On **Agents**, select an eligible live work-thread lead and press **Restart lead** near **Open terminal**. Eligible leads are live root leads with a launched session and a recorded checkout. Leads waiting for an account slot, assistant and project lead conversations, archived or handed-off threads, and other agent roles do not show **Restart lead**.
+On **Agents**, select an eligible live lead and press **Restart lead** near **Open terminal**. For a running assistant or project lead, you can use **Agents** or press **Restart** in that conversation's chat popup. Eligibility requires a live root lead with a launched session. An ordinary work-thread lead also needs a recorded checkout. Leads waiting for an account slot, archived or handed-off threads, and other agent roles do not show **Restart lead**.
 
-**Confirm restart** ends the current turn and starts a fresh lead in the same thread. It keeps the conversation, queued messages, and saved work. **Cancel** leaves the lead running. While the restart is in progress, repeat submission is disabled and **Agents** shows **Restarting lead…**. If the outgoing lead still has an unresolved delivery or an unsettled accepted turn, the replacement keeps the queued messages and waits for the original machine to settle that delivery and any turn completion or usage limits before sending later messages.
+**Confirm restart** ends the current turn and starts a fresh lead in the same thread. It keeps the conversation, queued messages, and saved work. **Cancel** leaves the lead running. While the restart is in progress, repeat submission is disabled. **Agents** shows progress, and the chat popup shows **Restarting…** and tells you that messages will queue until the new lead is ready. If the outgoing lead still has an unresolved delivery or an unsettled accepted turn, the replacement keeps the queued messages and waits for the original machine to settle that delivery and any turn completion or usage limits before sending later messages.
 
-On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, the error stays visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery.
+On success, **Agents** refreshes and selects the replacement lead (or shows it waiting for an account slot), keeping any selection change you made while waiting. On refusal or failure, **Agents** keeps the error visible in the tab that started the restart, even after reloading it. If the old lead has already stopped and no replacement started, **Open thread to restart** opens the thread page for the existing stopped-lead recovery. The chat popup shows the refusal or failure where you started the restart.
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:596-606`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:47`, `viewer/app/API.md:258`, `protocol/app/lead.md:1624`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`, `viewer/app/live-restart.js:42-54`, `viewer/app/live-restart.js:250`, `viewer/app/live-restart.js:769-782`, `viewer/app/succession.js:971-979`, `viewer/app/succession.js:1161-1187`
+Source: `viewer/pages/agents.js:561-572`, `viewer/pages/agents.js:588-619`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:637-673`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1139-1153`, `viewer/pages/assistant-popup.js:1201-1231`, `viewer/app/routes.js:1808-1812`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:52`, `viewer/app/API.md:314`
 
 ### Which AI providers can I use?
 
@@ -94,10 +94,10 @@ Open **Agents** and select a lead to see its tree. Wheelchair shows native subag
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to include finished Internal agents. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:387`, `connectors/codex/machine.js:229`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:141`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:310`, `viewer/pages/agents.js:324`, `viewer/pages/agents.js:485`
+Source: `connectors/claude/machine.js:387`, `connectors/codex/machine.js:229`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:142`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:310`, `viewer/pages/agents.js:324`, `viewer/pages/agents.js:485`
 
 ### Where can I see archived packages?
 
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
-Source: `viewer/app/agents.js:176`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:297`, `viewer/pages/agents.js:418`, `viewer/pages/agents.js:478`, `viewer/app/agents.js:79`, `viewer/app/agents.js:101`
+Source: `viewer/app/agents.js:177`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:297`, `viewer/pages/agents.js:418`, `viewer/pages/agents.js:478`, `viewer/app/agents.js:80`, `viewer/app/agents.js:102`

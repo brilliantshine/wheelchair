@@ -41,6 +41,113 @@ test.describe('assistant pop-up', () => {
     await ctx.timedTranscript(id, [['human', 'hello', '2025-12-31T00:00:00.000Z'], ...lines]);
   };
 
+  test('chat shows new replies while a restart state read is held', async ({ page }) => {
+    const id = await turnOn(page);
+    await seedAssistant(id, [['assistant', 'Reply before the hold', OLD]]);
+    let hold = false;
+    let heldReads = 0;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(`**/api/threads/${id}/restart`, async route => {
+      if (hold && route.request().method() === 'GET') {
+        heldReads++;
+        await held;
+      }
+      await route.continue();
+    });
+    try {
+      await page.goto(`${ctx.server.url}/app/threads`);
+      await page.locator('.wc-asst-float').click();
+      const panel = page.locator('.wc-asst-panel');
+      await expect(panel).toContainText('Reply before the hold');
+      hold = true;
+      await expect.poll(() => heldReads, { timeout: 5000 }).toBe(1);
+      await seedAssistant(id, [
+        ['assistant', 'Reply before the hold', OLD],
+        ['assistant', 'Reply during the hold', NEW],
+      ]);
+      await expect(panel).toContainText('Reply during the hold', { timeout: 8000 });
+      expect(heldReads).toBe(1);
+    } finally {
+      hold = false;
+      release();
+    }
+  });
+
+  test('live restart confirms, retries a lost reply, and displays pending and refusal', async ({ page }) => {
+    const id = await turnOn(page);
+    const attempts = [];
+    let mode = 'lost';
+    let outcome = null;
+    await page.route(`**/api/threads/${id}/restart`, async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { restart_eligible: true, restart: outcome } });
+      attempts.push(route.request().postDataJSON());
+      if (mode === 'lost') { mode = 'pending'; return route.abort(); }
+      if (mode === 'pending') {
+        const { attempt_id, expected_lead } = attempts.at(-1);
+        return route.fulfill({ json: { state: 'pending', attempt_id, expected_lead } });
+      }
+      return route.fulfill({ status: 409, json: { error: 'app-error', detail: 'Restart refused' } });
+    });
+    await page.goto(`${ctx.server.url}/app/threads`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    await panel.getByRole('button', { name: 'Restart', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Confirm restart' })).toBeVisible();
+    await panel.getByRole('button', { name: 'Confirm restart' }).click();
+    await expect(panel).toContainText('Restarting…');
+    await expect(panel).toContainText('Message will queue until the new lead is ready');
+    await expect.poll(() => attempts.length).toBeGreaterThanOrEqual(2);
+    expect(attempts[0]).toEqual(attempts[1]);
+    expect(attempts[0].expected_lead).toBeTruthy();
+    outcome = { attempt_id: attempts[0].attempt_id, expected_lead: attempts[0].expected_lead, state: 'failed', error: 'Restart failed' };
+    mode = 'refuse';
+    await expect(panel).toContainText('Restart failed');
+    await panel.getByRole('button', { name: 'Restart', exact: true }).click();
+    await panel.getByRole('button', { name: 'Confirm restart' }).click();
+    await expect(panel).toContainText('Restart refused');
+    expect(attempts[2].expected_lead).toBe(attempts[0].expected_lead);
+    expect(attempts[2].attempt_id).not.toBe(attempts[0].attempt_id);
+  });
+
+  test('project lead popup offers live restart and stopped restart keeps its old request', async ({ page }) => {
+    await setting(page, 'off');
+    await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) }); });
+    const made = await ctx.make({ cli: 'claude' });
+    const leadId = await page.evaluate(async () => {
+      const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/project' }) });
+      return (await res.json()).thread;
+    });
+    const source = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${made.id}.json`), 'utf8')).sessions[0];
+    const leadName = `wc-${leadId}-lead`;
+    await ctx.patch(leadId, t => { t.sessions = [{ ...source, name: leadName, live: true }]; });
+    let live = true;
+    const posts = [];
+    await page.route(`**/api/threads/${leadId}/chat**`, async route => {
+      const { response, json: data } = await fetchUnconditionalChat(route);
+      data.thread.sessions = [{ name: leadName, role: 'lead', live }];
+      await fulfillChatJson(route, response, data);
+    });
+    await page.route(`**/api/threads/${leadId}/restart`, async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { restart_eligible: live, restart: null } });
+      posts.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { error: 'app-error', detail: 'Restart refused' } });
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    await panel.getByRole('button', { name: 'Restart', exact: true }).click();
+    await panel.getByRole('button', { name: 'Confirm restart' }).click();
+    await expect(panel).toContainText('Restart refused');
+    expect(posts[0].expected_lead).toBe(leadName);
+    expect(posts[0].attempt_id).toBeTruthy();
+    live = false;
+    await expect(panel).toContainText("The project lead isn't running");
+    await panel.getByRole('button', { name: 'Restart', exact: true }).click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1]).toEqual({});
+  });
+
   test('button shows on a project thread page, not on the assistant thread page; off adds nothing', async ({ page }) => {
     const id = await turnOn(page);
     await projectPage(page);

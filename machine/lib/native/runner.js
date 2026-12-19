@@ -82,7 +82,7 @@ function launch(root, config) {
   try { socketDir = fs.mkdtempSync(path.join(base, 'wc-')); }
   catch (error) { fs.rmdirSync(staging); throw error; }
   const handle = { launch, documentBinding: config.documentBinding, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
-    coordinatorShell: config.coordinatorShell, restartProject: config.restartProject, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
+    coordinatorShell: config.coordinatorShell, restartProject: config.restartProject, restartSpecial: config.restartSpecial, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {

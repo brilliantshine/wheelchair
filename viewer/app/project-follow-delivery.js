@@ -214,7 +214,7 @@ function settleScheduleTurn(thread, turn, at) {
   return changed;
 }
 
-function normalizeEvidence(raw, target, submitId, entry = null) {
+function normalizeEvidence(raw, target, submitId, entry = null, { stopped = false } = {}) {
   const ev = raw?.follow_update ?? raw?.submission?.follow_update ?? null;
   if (!ev || typeof ev !== 'object') return null;
   if (!['consumed', 'no_effect', 'uncertain'].includes(ev.state)) return null;
@@ -244,7 +244,9 @@ function normalizeEvidence(raw, target, submitId, entry = null) {
   if (!Number.isInteger(actualPaneGen) || actualPaneGen !== expectedPaneGen) return null;
   if (typeof actualAccount !== 'string' || !actualAccount || actualAccount !== expectedAccount) return null;
 
-  const endReason = ev.turn_ended ? turnEndReason(raw?.completion) : null;
+  const endReason = ev.turn_ended
+    ? (turnEndReason(raw?.completion) || ((stopped || target?.restart_hold === true) && !raw?.completion && raw?.no_completion_due === true ? 'stopped' : null))
+    : null;
   return { state: ev.state, turn_ended: ev.turn_ended, ...(endReason ? { end_reason: endReason } : {}) };
 }
 
@@ -982,7 +984,7 @@ async function queryEntryStatus(hub, thread, target, entry) {
   return hub.call(thread.machine, `/v1/lead-input/${encoded}/receipts/${submitId}`, 'GET');
 }
 
-async function reconcileEntry(hub, thread, target, entry) {
+async function reconcileEntry(hub, thread, target, entry, { stopped = false } = {}) {
   if (!entry?.submit_id || !isFollowUpdateEntry(entry)) return { changed: false, unresolved: false, outcome: 'none' };
   // A dispatch can be waiting for project admission or the machine's reply. It still
   // owns this attempt, so a status lookup cannot settle or change its reservation.
@@ -1000,7 +1002,7 @@ async function reconcileEntry(hub, thread, target, entry) {
     // Only the machine's current exact receipt can distinguish it from a refusal.
     try {
       const lookup = await queryEntryStatus(hub, thread, target, entry);
-      const evidence = normalizeEvidence(lookup, target, entry.submit_id, entry);
+      const evidence = normalizeEvidence(lookup, target, entry.submit_id, entry, { stopped });
       if (lookup?.disposition === 'unsent' && evidence?.state === 'no_effect') {
         clearNoEffect(hub, thread, target, entry);
         return { changed: true, unresolved: false, outcome: 'no_effect' };
@@ -1018,7 +1020,7 @@ async function reconcileEntry(hub, thread, target, entry) {
     const changed = markUncertain(hub, thread, target, entry, error?.message || 'follow update receipt lookup failed');
     return { changed, unresolved: true, outcome: 'uncertain' };
   }
-  const evidence = normalizeEvidence(lookup, target, entry.submit_id, entry);
+  const evidence = normalizeEvidence(lookup, target, entry.submit_id, entry, { stopped });
   if (evidence?.state === 'consumed') {
     applyConsumed(hub, thread, target, entry, evidence);
     return { changed: true, unresolved: false, outcome: 'consumed', turn_ended: evidence.turn_ended };
@@ -1034,7 +1036,7 @@ async function reconcileEntry(hub, thread, target, entry) {
       const changed = markUncertain(hub, thread, target, entry, error?.message || 'follow update finalization failed');
       return { changed, unresolved: true, outcome: 'uncertain' };
     }
-    const finalEvidence = normalizeEvidence(finalized, target, entry.submit_id, entry);
+    const finalEvidence = normalizeEvidence(finalized, target, entry.submit_id, entry, { stopped });
     if (finalEvidence?.state === 'consumed') {
       applyConsumed(hub, thread, target, entry, finalEvidence);
       return { changed: true, unresolved: false, outcome: 'consumed', turn_ended: finalEvidence.turn_ended };
@@ -1066,7 +1068,7 @@ async function reconcileEntry(hub, thread, target, entry) {
   return { changed, unresolved: true, outcome: 'uncertain' };
 }
 
-async function reconcileActiveTurn(hub, thread, target) {
+async function reconcileActiveTurn(hub, thread, target, { stopped = false } = {}) {
   const turn = target?._follow_update_turn;
   if (!target?.live || !turn || turn.state !== 'active' || !turn.submit_id) return false;
   const syntheticEntry = {
@@ -1086,7 +1088,7 @@ async function reconcileActiveTurn(hub, thread, target) {
   } catch {
     return false;
   }
-  const evidence = normalizeEvidence(lookup, target, turn.submit_id, syntheticEntry);
+  const evidence = normalizeEvidence(lookup, target, turn.submit_id, syntheticEntry, { stopped });
   if (evidence?.state === 'consumed' && evidence.turn_ended === true) {
     const at = new Date(hub?.now?.() ?? Date.now()).toISOString();
     const sessionsMod = require('./sessions.js');
@@ -1165,6 +1167,39 @@ function releaseUncertainForReplacement(thread, sessionName = null, submitId = n
     }
   }
   return changed;
+}
+
+// Called only after the machine confirms the exact outgoing lead has stopped.
+async function settleStoppedLead(hub, thread, target) {
+  if (!thread?.project_lead || !target) return;
+  const at = new Date(hub.now()).toISOString();
+  for (const entry of [...sessionQueue(thread, target)]) {
+    if (!isFollowUpdateEntry(entry) || !entry.submit_id) continue;
+    await reconcileEntry(hub, thread, target, entry, { stopped: true });
+  }
+  // Reconcile while the target is still live so consumed receipts install their
+  // completion hold. A receipt for that exact turn can already prove its end.
+  await reconcileActiveTurn(hub, thread, target, { stopped: true });
+  const turn = target._follow_update_turn;
+  if (turn?.state === 'active') {
+    turn.state = 'ended';
+    turn.end_reason ||= 'stopped';
+    settleScheduleTurn(thread, turn, at);
+    require('./lead-input.js').clearCompletionHold(target, { submitId: turn.submit_id });
+    if (target.legacy_completion_hold?.submit_id === turn.submit_id) delete target.legacy_completion_hold;
+  }
+  target.live = false;
+  for (const entry of [...sessionQueue(thread, target)]) {
+    if (isFollowUpdateEntry(entry) && entry.submit_id) {
+      releaseUncertainForReplacement(thread, target.name, entry.submit_id, hub.now());
+    }
+  }
+  for (const run of Object.values(thread._project_schedule_runs || {})) {
+    if (run.session === target.name && run.state === 'running'
+        && projectSchedule.settleInPlace(thread, run.run_id, 'interrupted', at)) {
+      getFollowModule(hub)?.authorizeFollowWrite(thread);
+    }
+  }
 }
 
 async function runSchedule(hub, threadId) {
@@ -1384,6 +1419,7 @@ module.exports = {
   reconcileAttempt,
   reconcileEntry,
   reconcileActiveTurn,
+  settleStoppedLead,
   releaseUncertainForReplacement,
   blocksSendNow,
   blocksDelivery,

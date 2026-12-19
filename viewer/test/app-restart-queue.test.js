@@ -315,7 +315,7 @@ test('(2) context priority across retry, late merge, prepends, lost ack, and spe
   assert.equal(target.queue[0].restart_context, true);
   assert.equal(target.queue[1].text, 'Carry on.');
 
-  // Special thread stopped restart preserves special filtering (drops card/auto_group)
+  // Special thread stopped restart keeps card answers and drops auto_group
   await settings.update(hub, (v) => { v.assistant = 'on'; });
   const specialThread = {
     id: 't-pl',
@@ -336,7 +336,7 @@ test('(2) context priority across retry, late merge, prepends, lost ack, and spe
         ],
       },
     ],
-    cards: [],
+    cards: [{ id: 'x', kind: 'question', question: 'Choose?', answered: true, answered_action: 'picked', answered_value: 'a' }, { id: 'open', kind: 'question', question: 'Open?', answered: false }],
     pinned: {},
     queues: {},
   };
@@ -344,7 +344,9 @@ test('(2) context priority across retry, late merge, prepends, lost ack, and spe
   const newSpecialLead = await hub.restartLead('t-pl');
   const savedSpecial = await hub.thread('t-pl');
   const plNew = savedSpecial.sessions.find((s) => s.name === newSpecialLead.name);
-  assert.equal(plNew.queue.some((e) => e.id === 'c1' || e.id === 'ag1'), false);
+  assert.match(plNew.queue.find((e) => e.id === 'c1').text, /decision:.*Choose/);
+  assert.equal(plNew.queue.some((e) => e.id === 'ag1'), false);
+  assert.equal(savedSpecial.cards.find((c) => c.id === 'open').retracted_at, undefined);
   assert.equal(plNew.queue.some((e) => e.id === 'u1'), true);
 });
 
