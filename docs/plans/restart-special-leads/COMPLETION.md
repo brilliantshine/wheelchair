@@ -115,3 +115,9 @@ The review found an S5 gap. An ordinary late native `no_effect` receipt can send
 R2 closed the required S5 gap. Machine finalization now validates the old native session instance and pane generation before reading the exact receipt. A refusal in that launch's journal is terminal and returns `unsent`; accepted or pending evidence keeps its existing disposition. The integrated regression uses the production native machine handler and retained journal, and checks that a refused card answer transfers once while accepted, uncertain and missing old receipts cause no resend.
 
 Trusted validation on accepted worker revision `40bfd9a848d48d2882bb35f78dd20e626453b092` passed all 77 targeted viewer tests and 106 targeted machine tests with the baseline optional bwrap skip. See `REMEDIATION-2.md` and `reports/R2.md`. The corrected integrated revision is entering its final targeted rerun and independent recheck.
+
+### Attempt 3
+
+The independent report at `ad965dc658228c710a3b3ded3014795b348f4402` found no further product gaps in S1–S5 or S7–S12. Both focused R2 regressions passed independently, including four native receipt outcomes in the viewer fixture. Additional standalone checks passed for live restart (80), restart queue (14), Agents (22), restart routing (22), native providers (29) and machine name guards (2).
+
+The report was `VERDICT: BLOCKED` for the full independent runtime gate. The runtime denied fixture Git and Node subprocesses with `EPERM`, and denied loopback listeners with `listen EPERM: operation not permitted 127.0.0.1`. C1 and the Chromium and Firefox stopped-recovery checks could not reach their assertions in that runtime. The native runner suite also hit a read-only `/tmp` and runner evidence timeouts. These setup errors are recorded separately from trusted runs. The requested alternate verifier provider fell back to GPT.
