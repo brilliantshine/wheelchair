@@ -71,6 +71,19 @@ async function receipt(owners, handle, id, wait = false, timeout = 3000) {
   return { ...base, disposition: 'pending', reason: 'Waiting for native input evidence' };
 }
 
+async function finalizeReceipt(owners, handle, id, input) {
+  if (!validId(id)) throw refuse(400, 'invalid native submit ID');
+  if (input?.session_instance !== handle.launch.instance
+      || input?.pane_generation !== handle.launch.generation) throw refuse(409, 'stale native launch');
+  const current = await receipt(owners, handle, id);
+  // A refused journal receipt already fences reuse of this ID. Missing or
+  // uncertain receipts have no such proof, even after the runner stops.
+  if (current.disposition === 'no_effect') {
+    return { ...current, disposition: 'unsent', permanent: true };
+  }
+  return current;
+}
+
 async function submit(owners, handle, input, timeout, initial = false) {
   const { launch } = handle;
   if (!validId(input?.id) || typeof input.text !== 'string' || !input.text
@@ -392,4 +405,4 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   return session;
 }
 
-module.exports = { deliveryId, start, status, receipt, submit, consultation, pump, interrupt, answer };
+module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, consultation, pump, interrupt, answer };

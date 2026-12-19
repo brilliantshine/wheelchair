@@ -4096,6 +4096,104 @@ test('settled old special card answers transfer once, accepted answers never tra
   });
 });
 
+test('late native card receipts settle on the old launch before replacement delivery', { timeout: 20000 }, async t => {
+  const { Readable } = require('node:stream');
+  const { MachineService } = require('../../machine/service.js');
+  const { Journal } = require('../../machine/lib/native/journal');
+  const { Runtime } = require('../../machine/lib/native/protocol');
+  const sessions = require('../app/sessions.js');
+  for (const outcome of ['refused', 'accepted', 'uncertain', 'unknown']) await t.test(outcome, async t => {
+    const root = makeTempSync('late-native-card-');
+    const hub = new Hub({ stateDir: path.join(root, 'hub'), queueRetryInterval: 60000 });
+    t.after(() => hub.close());
+    const old = { name: 'wc-t1-lead', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude',
+      live: false, status: 'stopped', transport: 'native', session_instance: 'inst-original', pane_generation: 1 };
+    const submitId = 'old-card-submit';
+    const answer = '[card answer] answered: yes';
+    const scope = { session_instance: old.session_instance, pane_generation: old.pane_generation };
+    const entry = { id: 'card-entry', at: new Date().toISOString(), source: 'card', text: answer, submit_id: submitId,
+      _lead_input: { ...scope, id: submitId, session: old.name, protocol: 'enrolled', state: 'reserved', text: answer } };
+    old.queue = [entry];
+    const next = { ...old, name: 'replacement', live: true, ready: true, turn_ended: true,
+      status: 'ready', transport: 'tmux', queue: [], session_instance: 'inst-replacement' };
+    const thread = { id: 't1', machine: 'hub', assistant: true, active_lead: next.name, sent: [],
+      cards: [{ id: 'answer', kind: 'question', question: 'Pick one', answered_action: 'answer', answered_value: 'yes' }],
+      sessions: [old, next], queues: { [old.name]: old.queue, [next.name]: next.queue } };
+
+    // Route old receipt requests to the real machine, with a disconnected owner
+    // recovering what the original Runtime persisted before it stopped.
+    const directory = fs.mkdtempSync(path.join(root, 'old-native-'));
+    const launch = { version: 1, name: old.name, instance: scope.session_instance, generation: scope.pane_generation };
+    const journal = new Journal(directory, launch);
+    t.after(() => journal.close());
+    const runtime = new Runtime(journal, { capabilities: ['submit'], encode: value => value }, () => {});
+    runtime.observe({ type: 'ready', conversation: 'old-native' });
+    if (outcome !== 'unknown') runtime.command({ op: 'submit', id: submitId, text: answer });
+    const machine = new MachineService({ stateDir: directory });
+    const secret = 'fixture-machine-secret';
+    machine.config.secret_file = path.join(directory, 'secret');
+    fs.writeFileSync(machine.config.secret_file, secret);
+    machine.nativeOwners.owners.set(old.name, {
+      launch, directory, thread: thread.id, account: old.account, socket: path.join(directory, 'disconnected'),
+    });
+    machine.sessions[old.name] = { ...old, thread_id: thread.id };
+    const writes = [];
+    const oldReceipts = `/v1/lead-input/${old.name}/receipts/`;
+    const nextInput = `/v1/lead-input/${next.name}`;
+    hub.call = async (_machine, route, method, body) => {
+      if (route.startsWith(oldReceipts)) {
+        const request = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+        Object.assign(request, { url: route, method, headers: { 'x-wheelchair-machine-secret': secret } });
+        let status, result;
+        await machine.handle(request, {
+          writeHead(code) { status = code; },
+          end(data) { result = JSON.parse(data); },
+        });
+        if (status !== 200) throw Object.assign(new Error(result.error), { status });
+        return result;
+      }
+      if (route === nextInput) return { protocol: 1, enrolled: true, enrollment_id: next.session_instance,
+        session_instance: next.session_instance, pane_generation: next.pane_generation, account: next.account, idle_boundary: 'idle' };
+      if (route === nextInput + '/submit' && method === 'POST') {
+        writes.push(body);
+        return { disposition: 'accepted', turn_id: 'replacement-turn', turn_state: 'active' };
+      }
+      throw Object.assign(new Error('not found'), { status: 404 });
+    };
+    await hub.save(thread);
+    await sessions.reconcileLeadThread(hub, thread);
+    assert.deepEqual(old.queue.map(item => item.submit_id), [submitId]);
+    assert.equal(next.queue.length, 0);
+
+    if (outcome === 'accepted') runtime.observe({ type: 'started', turn: 'old-turn' });
+    if (outcome === 'refused' || outcome === 'accepted') {
+      runtime.observe({ type: 'receipt', submit: submitId, outcome, ...(outcome === 'accepted' ? { turn: 'old-turn' } : {}) });
+    }
+    if (outcome === 'accepted') runtime.observe({ type: 'settled', turn: 'old-turn', status: 'completed' });
+    journal.append('stopped');
+    await sessions.reconcileLeadThread(hub, thread);
+    await sessions.reconcileLeadThread(hub, thread);
+    const unresolved = outcome === 'uncertain' || outcome === 'unknown';
+    assert.equal(leadInput.hasUnresolvedOtherLead(thread, next.name), unresolved);
+    assert.deepEqual(old.queue.map(item => item.submit_id), unresolved ? [submitId] : []);
+    assert.deepEqual(next.queue.map(item => item.id), outcome === 'refused' ? [entry.id] : []);
+    assert.deepEqual(thread.sent.map(item => [item.to, item.submit_id]),
+      outcome === 'accepted' ? [[old.name, submitId]] : []);
+    if (outcome === 'refused') {
+      assert.equal(next.queue[0].submit_id, undefined);
+      assert.match(next.queue[0].text, /decision:.*Pick one/);
+    }
+    await hub.save(thread);
+    await hub.retryQueues();
+    await hub.retryQueues();
+    assert.equal(writes.length, outcome === 'refused' ? 1 : 0);
+    if (outcome === 'refused') {
+      assert.notEqual(writes[0].id, submitId);
+      assert.match(writes[0].text, /answered: yes/);
+    }
+  });
+});
+
 test('pending restart takes precedence over uncertain project follow recovery', { timeout: 20000 }, async t => {
   const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
   t.after(() => h.close());
