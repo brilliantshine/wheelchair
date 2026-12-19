@@ -37,7 +37,7 @@ None.
 
 - Preserve canonical document URLs. In main thread chat and the assistant or project lead popups, handle links to the three supported files in either `docs/plans/<slug>/<name>` (with optional leading `./`) or an absolute Wheelchair worktree path in the single-repository layout `/wc/<thread-id>/docs/plans/<slug>/<name>` or multi-repository layout `/workspaces/<thread-id>/<primary-alias>/docs/plans/<slug>/<name>`. Support the corresponding locally rendered Codex file link when it includes a numeric line suffix. Open the named document as a whole. For the absolute form, recognize the complete structure and validate the worktree prefix and slug against the target thread's trusted metadata before navigating.
 - Resolve repository-relative links against the conversation that owns the message, including in the popup. Require an exact slug match. For absolute worktree links, use the embedded thread ID only as a candidate, then require an exact match against that thread's recorded primary worktree and plan slug. Use verified retained original worktree identity for archived or moved threads where it exists. A secondary checkout alias cannot bind even when its contents use the same slug. Insufficient or mismatched identity produces an unavailable result. Never search for a slug across other threads or switch to the currently displayed thread as a fallback.
-- Route legacy links through an authenticated app path. Resolve from existing hub thread records and then navigate to the canonical document page. Use its existing read path for local, remote and archived contents and its existing missing-document state when a bound document is unavailable. If the target thread exists but its slug has yet to be discovered, show the unavailable state with a retry action on the link's destination. Retry rechecks fresh thread metadata and reruns the same binding and read without requiring the conversation to be reopened. For a canonical link use the existing chat lookup to trigger normal remote discovery. For a legacy link with a verified candidate worktree but no slug, use the same discovery path without treating missing metadata as a match. Treat the supplied path solely as text for matching, never as a filesystem path, Git argument, or machine-service instruction. Keep the normal thread and document access checks on both resolution and read.
+- Route legacy links through an authenticated app path. Resolve from existing hub thread records and then navigate to the canonical document page. Use its existing read path for local, remote and archived contents and its existing missing-document state when a bound document is unavailable. If the target thread exists but its slug has yet to be discovered, show the unavailable state with a retry action on the link's destination. Retry rechecks fresh thread metadata and reruns the same binding and read without requiring the conversation to be reopened. For a canonical link use the existing chat lookup to trigger normal remote discovery. For an absolute legacy link with a verified candidate worktree but no slug, use the same discovery path. For a repository-relative link, use the authenticated conversation owner to trigger that discovery. Keep the exact slug check in both cases. Treat the supplied path solely as text for matching, never as a filesystem path, Git argument, or machine-service instruction. Keep the normal thread and document access checks on both resolution and read.
 - A recognizable legacy link that cannot be confidently bound opens a page showing that the document is unavailable. Keep the message wording and link label intact. Leave ordinary web and app links working. Keep the renderer's existing unsafe URL handling. Require exact path segments with the existing slug and document allowlists, reject traversal and ambiguous path encodings for resolution, and preserve visible-text extraction and stored chat Markdown. Generic file links, attachments and links inside an open document keep their existing behavior.
 - The reported path shape is `/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc/6797facb6cb2/docs/plans/thread-6797facb6cb2/PLAN.md`. Reproduce it in a fixture with its own corresponding thread record and saved draft plus a different current thread. Clicking “draft plan” must show that draft.
 
@@ -56,6 +56,7 @@ None.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Hold remote discovery pending, open a repository-relative link in a standalone tab, and see Retry. Release discovery and click Retry there. The intended document opens without reopening the conversation. | 2 |
 
 ## Review Rounds
 
@@ -76,14 +77,17 @@ None.
 
 ### Round 2 — 2026-12-18
 
-**Lanes:** pending.
+**Lanes:** One reviewer, intent and mechanics. Cross-family: no.
 
-**Input:** `ff3274879b6b8a3aeb89dbfe74625157d3bc3a1a`. **State:** reserved.
+**Input:** `ff3274879b6b8a3aeb89dbfe74625157d3bc3a1a`. **Outcome:** clean.
 
 **Changed since Round 1:** Primary multi-repo path binding, missing remote slug retry, suffixed link coverage, and corrected Node test paths.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+
+| Mechanics | minor | Repository-relative retries lacked a discovery trigger. | upheld | Trigger discovery through the authenticated conversation owner. |
+| Mechanics | minor | Browser behavior for pending discovery needs an interaction check. | check-once-built | Check the standalone tab and successful Retry. |
 
 ## Prior Work
 
