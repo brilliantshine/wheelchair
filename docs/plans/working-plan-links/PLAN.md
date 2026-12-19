@@ -1,6 +1,6 @@
 ---
 slug: working-plan-links
-status: ready-for-review
+status: approved
 created: 2026-12-18
 ---
 
@@ -27,6 +27,22 @@ None.
 | 4 | Include legacy paths into the primary checkout of multi-repository threads. | These threads already have the same plan documents, with a different checkout layout. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[Reader opens a document link in chat] --> B{Does the link already name the thread and document?}
+  B -- Yes --> D[Open the thread document page]
+  B -- Legacy path --> C{Can Wheelchair match it to one thread?}
+  C -- Yes --> D
+  C -- No --> E[Show that the document is unavailable]
+  C -- Discovery pending --> F[Offer Retry]
+  F --> C
+  D --> G{Is the document available?}
+  G -- Yes --> H[Show the document]
+  G -- Missing --> E
+  G -- Discovery pending --> I[Offer Retry]
+  I --> D
+```
 
 ### 1. Give agents a stable chat link
 
