@@ -1042,17 +1042,16 @@ function syncRecoveryNotice(thread) {
     }
   }
   if (closed || gate.state !== 'recovering' || gate.notice_id) return;
-  const recoveryReason = gate.failure;
   const recoverySentences = {
     handoff_write_failed: 'The handoff file could not be saved.', handoff_invalid: 'The handoff file could not be saved.',
     missing: 'The handoff file was missing.', handoff_missing: 'The handoff file was missing.',
     unreadable: 'The handoff file was unreadable.', changed: 'The handoff file changed.', handoff_changed: 'The handoff file changed.',
     unread: 'The lead did not read the handoff file.',
   };
-  const detail = recoverySentences[recoveryReason];
+  const detail = recoverySentences[gate.failure];
   const card = addCard(thread, {
     kind: 'needs', reason: 'initialization_recovery', title: 'The new lead could not finish starting',
-    body: `Queued work is held until the lead finishes starting.${detail ? ` ${detail}` : ''}`, 
+    body: `Queued work is held until the lead finishes starting.${detail ? ` ${detail}` : ''}`,
     init_submit_id: gate.submit_id,
   }, { system: true, session: lead.name });
   gate.notice_id = card.id;
