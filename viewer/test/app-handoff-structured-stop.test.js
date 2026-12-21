@@ -19,19 +19,20 @@ async function freePort() {
   const p = s.address().port; await new Promise(r => s.close(r)); return p;
 }
 
-async function setup(t, { gated }) {
+async function setup(t, { gated, typing = false }) {
   const root = await makeTemp('handoff-structured-stop-'), state = path.join(root, 'state'), port = await freePort();
   await fs.mkdir(state, { recursive: true }); await fs.writeFile(path.join(root, 'secret'), 's\n', { mode: 0o600 });
   await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: path.join(root, 'secret'), host: '127.0.0.1', port }));
   const m = new MachineService({ win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname }, stateDir: state, host: '127.0.0.1', port, pasteSettleMs: 0, submitVerifyTimeoutMs: 20, submitVerifyPollMs: 5 });
-  m.typing = { assertUnattended() {}, hasTakenOver: () => false, isActive: () => false };
+  if (!typing) m.typing = { assertUnattended() {}, hasTakenOver: () => false, isActive: () => false };
   const env = { root, state, m, typed: [], pane: '› Ask Codex to do anything\n' };
   m.pane = () => env.pane; m.liveTmux = () => new Set([name]);
   m.tmux = (a, o) => {
     if (a[0] === 'load-buffer') env.typed.push(o.input);
     if (a[0] === 'paste-buffer') env.pane = '› [Pasted Content 1]\n';
     if (a[0] === 'send-keys' && a.includes('Enter')) env.pane = '› Ask Codex to do anything\n';
-    return { ok: true, status: 0, stdout: '', stderr: '' };
+    if (a[0] === 'send-keys' && a.includes('C-u')) env.pane = '› Ask Codex to do anything\n';
+    return { ok: true, status: 0, stdout: a[0] === 'display-message' ? `${name}\t2468\t@17\t%1\t0\n` : '', stderr: '' };
   };
   await m.listen();
   t.after(() => new Promise(r => m.server.close(r)));
@@ -76,21 +77,22 @@ async function submitAndStop(env, { kind, text, read, stopTurn = 'turn-1' }) {
 }
 
 // Hub side: a lead holding the entry (gate or hold) plus one waiting message. `order` is how the machine's answer reaches the hub.
-async function hubRun(t, env, { kind, text, order, event, events = [], cli = 'codex' }) {
+async function hubRun(t, env, { kind, text, order, event, events = [], cli = 'codex', idle = false, file = true, held = true, during = null, lookupFails = null }) {
   const hub = new Hub({ stateDir: path.join(env.root, 'hub') }); await hub.state.init();
   t.after(() => { hub.closed = true; for (const k of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[k]); });
   const gated = kind === 'initialize';
   const entry = { id: 'h1', source: gated ? 'initialize' : 'context', text, at: new Date().toISOString(), submit_id: 'h1',
-    _lead_input: { protocol: 'enrolled', id: 'h1', state: 'possible_dispatch', session_instance: 'inst-1', pane_generation: 1, account: `default-${cli}`, kind, handoff: 1 } };
+    _lead_input: { protocol: 'enrolled', id: 'h1', state: 'possible_dispatch', session_instance: 'inst-1', pane_generation: 1, account: `default-${cli}`, kind, ...(file ? { handoff: 1 } : {}) } };
   const waiting = { id: 'w', source: 'user', text: 'waiting', at: new Date().toISOString() };
   await hub.save({ id: 't', title: 'T', machine: 'hub', project: '/tmp/project', cli, provider: cli, active_lead: name, cards: [], pinned: {}, sent: [], delivered_ids: [], queues: {},
-    sessions: [{ name, role: 'lead', live: true, ready: true, status: 'ready', turn_ended: false, session_instance: 'inst-1', pane_generation: 1, account: `default-${cli}`, restart_attempt: 'ra', ...(cli === 'codex' ? { hook_transport: 'structured-stop' } : {}),
+    sessions: [{ name, role: 'lead', live: true, ready: true, status: 'ready', turn_ended: idle, session_instance: 'inst-1', pane_generation: 1, account: `default-${cli}`, restart_attempt: 'ra', ...(cli === 'codex' ? { hook_transport: 'structured-stop' } : {}),
       _lead_input_enrollment: { state: 'committed', id: 'e', session_instance: 'inst-1', pane_generation: 1 },
-      ...(gated ? { init_gate: { submit_id: 'h1', state: 'pending', dispatched_at: new Date().toISOString(), deadline_at: new Date(Date.now() + 60000).toISOString(), handoff: true } } : { handoff_hold: 'h1' }),
-      queue: [entry, waiting] }] });
+      ...(gated ? { init_gate: { submit_id: 'h1', state: 'pending', dispatched_at: new Date().toISOString(), deadline_at: new Date(Date.now() + 60000).toISOString(), handoff: true } } : (file ? { handoff_hold: 'h1' } : {})),
+      queue: held ? [entry, waiting] : [waiting] }] });
   const delivered = [];
   hub.call = async (_m, route, method, body) => {
     if (method === 'POST' && body?.kind === 'user') delivered.push(body.id);
+    if (lookupFails && method === 'GET' && route.includes('/receipts/')) throw lookupFails;
     const r = await env.api(method, route, body);
     if (r.status >= 400) throw Object.assign(new Error(r.body.error), { status: r.status });
     return r.body;
@@ -99,7 +101,10 @@ async function hubRun(t, env, { kind, text, order, event, events = [], cli = 'co
   if (order === 'event-without-handoff') { const { handoff, ...bare } = event; await sessions.event(hub, { ...bare, thread_id: 't' }, new Date().toISOString(), { deliver: false }); }
   const forward = async () => { for (const own of events.splice(0)) await sessions.event(hub, { ...own, thread_id: 't' }, new Date().toISOString(), { deliver: false }); };
   // The machine's own readiness check runs too: it settles a turn end it had to keep back.
-  for (let i = 0; i < (order === 'machine-events' ? 12 : 6); i++) { if (order === 'machine-events') await env.m.pollReadiness(); await forward(); await sessions.retryQueues(hub); await sleep(100); }
+  const sweep = async n => { for (let i = 0; i < n; i++) { if (order === 'machine-events') await env.m.pollReadiness(); await forward(); await sessions.retryQueues(hub); await sleep(100); } };
+  // `during` runs between two halves of one hub's life: what the hub holds while the lead's turn is still running.
+  if (during) { await sweep(3); const mid = await hub.thread('t'); await during({ lead: mid.sessions[0], cards: mid.cards, delivered }); }
+  await sweep(order === 'machine-events' ? 12 : 6);
   const th = await hub.thread('t');
   return { lead: th.sessions[0], cards: th.cards, delivered };
 }
@@ -269,5 +274,139 @@ for (const read of [true, false]) {
     assert.equal(s.lead_input.receipts.h1.turn_id, 'u1');
     if (read) assert.notEqual(lead.init_gate?.state, 'recovering');
     else { assert.equal(lead.init_gate?.state, 'recovering'); assert.ok(cards.some(card => card.reason === 'initialization_recovery')); assert.deepEqual(delivered, []); }
+  });
+}
+
+// The user takes over the lead's terminal after the machine pasted the pointer: the real typing calls and
+// the machine's own receipts. The hold must never outlive its message, so every case ends with the recovery
+// card or with the waiting message free, never both and never neither.
+async function takeOver(env, key) {
+  const type = async body => (await env.m.typing.execute(name, { view: 'v1', generation: 'g1', session_instance: 'inst-1', pane_generation: 1, ...body })).typing;
+  let typing = env.m.typing.metadata(env.s);
+  typing = await type({ op: 'acquire', epoch: typing.epoch, revision: typing.revision });
+  typing = await type({ op: 'batch', epoch: typing.epoch, revision: typing.revision, seq: 1, entries: [{ key }] });
+  await type({ op: 'release', epoch: typing.epoch, revision: typing.revision });
+}
+function ends(lead, cards, delivered) {
+  const card = lead.init_gate?.state === 'recovering' && cards.some(c => c.reason === 'initialization_recovery');
+  const free = lead.handoff_hold === undefined && lead.init_gate?.state !== 'recovering' && lead.queue.filter(q => q.id === 'w').length + new Set(delivered).size === 1;
+  assert.notEqual(card, free, `exactly one of the card (${card}) and the free waiting message (${free}), hold ${lead.handoff_hold}, gate ${lead.init_gate?.state}`);
+  return { card, free };
+}
+async function takeoverRun(t, { key, file = true, route = 'hook', buffered = false }) {
+  const env = await setup(t, { gated: false, typing: true }), { m, s } = env, events = [];
+  if (route === 'hook') s.hook_transport = undefined;
+  takeEvents(m, events);
+  const text = '[wc:context restart] Thread state:\n' + JSON.stringify({ thread: 't', blob: 'x'.repeat(file ? 17 * 1024 : 10) });
+  const sub = await env.api('POST', `/v1/lead-input/${name}/submit`, { id: 'h1', kind: 'context', text, intent: 'ordinary', ...(file ? { handoff: 1 } : {}), account: 'default-codex', session_instance: 'inst-1', pane_generation: 1 });
+  assert.equal(sub.status, 200);
+  assert.equal(s.lead_input.receipts.h1.disposition, 'pending');
+  // The machine pasted the pointer but never pressed Enter (the lead was busy); the user's Enter submits it.
+  if (buffered) Object.assign(s.lead_input.receipts.h1, { disposition: 'buffered', enter_attempted: false });
+  await takeOver(env, key);
+  assert.equal(s.lead_input.receipts.h1.terminal_transferred, true, 'the user took custody of the pending message');
+  const typed = env.typed.at(-1), at = new Date(Date.now() + 100).toISOString();
+  const write = rows => fs.appendFile(env.file, rows.map(x => JSON.stringify({ timestamp: at, ...x })).join('\n') + '\n');
+  const started = [{ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }, { type: 'event_msg', payload: { type: 'user_message', message: typed } }];
+  const ended = [{ type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1', last_agent_message: 'ready' } }];
+  const readFile = async () => (await env.api('POST', '/v1/agent/handoff', { id: /handoff-read ([0-9a-f-]{36})/.exec(typed)[1] }, { 'x-wheelchair-session-token': 'tok-1' }));
+  return { env, text, events, write, started, ended, readFile, file, route, typed, hub: opts => hubRun(t, env, { kind: 'context', text, order: 'machine-events', events, file, idle: true, ...opts }) };
+}
+const finishTurn = async run => {
+  const { env, events, write, ended, route, typed } = run;
+  await write(ended);
+  if (route === 'hook') await env.m.hook(name, { type: 'turn-ended', 'thread-id': tid, 'turn-id': 'turn-1', 'input-messages': [typed] });
+  else { await env.m.spool('structured-hooks', { session: name, origin: { account: 'default-codex', generation: 1 }, payload: { session_id: tid, turn_id: 'turn-1', transcript_path: env.file } }); for (let i = 0; i < 4; i++) await env.m.pollStructuredHooks(); }
+  for (const { event } of Object.values(env.s.structured_completions || {})) events.push(event);
+};
+
+test('takeover, the user clears the draft: no turn runs, the recovery card appears', async t => {
+  const run = await takeoverRun(t, { key: 'C-u' });
+  const { lead, cards, delivered } = await run.hub();
+  assert.deepEqual(ends(lead, cards, delivered), { card: true, free: false });
+  assert.deepEqual(delivered, []);
+});
+
+for (const route of ['hook', 'structured']) {
+  test(`takeover, the user presses Enter and the lead does not read the file (${route}): the recovery card appears`, async t => {
+    const run = await takeoverRun(t, { key: 'Enter', route });
+    await run.write(run.started); await finishTurn(run);
+    const { lead, cards, delivered } = await run.hub();
+    assert.deepEqual(ends(lead, cards, delivered), { card: true, free: false });
+    assert.deepEqual(delivered, []);
+  });
+
+  test(`takeover, the user presses Enter and the lead reads the file in that turn (${route}): the hold clears, no card`, async t => {
+    const run = await takeoverRun(t, { key: 'Enter', route });
+    await run.write(run.started);
+    const { lead, cards, delivered } = await run.hub({ during: async mid => {
+      // The turn is running: nothing is decided, even though the hub last saw the lead idle.
+      assert.equal(mid.lead.handoff_hold, 'h1', 'waits for the running turn');
+      assert.equal(mid.lead.init_gate, undefined);
+      assert.deepEqual(mid.cards, []);
+      assert.deepEqual(mid.delivered, []);
+      assert.equal((await run.readFile()).status, 200, 'the machine accepts the read after a takeover');
+      await finishTurn(run);
+    } });
+    assert.deepEqual(ends(lead, cards, delivered), { card: false, free: true });
+    assert.deepEqual(cards, []);
+  });
+}
+
+test('takeover of a buffered pointer, the user presses Enter and the lead reads the file: the machine accepts the read', async t => {
+  const run = await takeoverRun(t, { key: 'Enter', buffered: true });
+  await run.write(run.started);
+  assert.equal(run.env.s.lead_input.receipts.h1.enter_attempted, false);
+  const read = await run.readFile();
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal(run.env.s.lead_input.receipts.h1.handoff.confirmed_at !== null, true);
+  await finishTurn(run);
+  const { lead, cards, delivered } = await run.hub();
+  assert.deepEqual(ends(lead, cards, delivered), { card: false, free: true });
+});
+
+test('control: without a takeover the machine still refuses a read before it pressed Enter', async t => {
+  const env = await setup(t, { gated: false });
+  const text = '[wc:context restart] Thread state:\n' + JSON.stringify({ thread: 't', blob: 'x'.repeat(17 * 1024) });
+  assert.equal((await env.api('POST', `/v1/lead-input/${name}/submit`, { id: 'h1', kind: 'context', text, intent: 'ordinary', handoff: 1, account: 'default-codex', session_instance: 'inst-1', pane_generation: 1 })).status, 200);
+  Object.assign(env.s.lead_input.receipts.h1, { disposition: 'buffered', enter_attempted: false });
+  const read = await env.api('POST', '/v1/agent/handoff', { id: /handoff-read ([0-9a-f-]{36})/.exec(env.typed.at(-1))[1] }, { 'x-wheelchair-session-token': 'tok-1' });
+  assert.equal(read.status, 409);
+  assert.equal(read.body.error, 'handoff is not available for this turn');
+});
+
+test('the machine receipt is absent: the hold recovers with the card', async t => {
+  const env = await setup(t, { gated: false });
+  const text = '[wc:context restart] Thread state:\n' + JSON.stringify({ thread: 't', blob: 'x'.repeat(17 * 1024) });
+  const { lead, cards, delivered } = await hubRun(t, env, { kind: 'context', text, order: 'sweep-only', idle: true, held: false });
+  assert.deepEqual(ends(lead, cards, delivered), { card: true, free: false });
+  assert.deepEqual(delivered, []);
+});
+
+test('the receipt lookup fails for good (the machine no longer knows the session): the hold recovers with the card', async t => {
+  const env = await setup(t, { gated: false });
+  const text = '[wc:context restart] Thread state:\n' + JSON.stringify({ thread: 't', blob: 'x'.repeat(17 * 1024) });
+  const { lead, cards, delivered } = await hubRun(t, env, { kind: 'context', text, order: 'sweep-only', idle: true, lookupFails: Object.assign(new Error('not found'), { status: 404 }) });
+  assert.deepEqual(ends(lead, cards, delivered), { card: true, free: false });
+});
+
+test('the receipt lookup fails for now (the machine cannot be reached): the hold keeps waiting', async t => {
+  const env = await setup(t, { gated: false });
+  const text = '[wc:context restart] Thread state:\n' + JSON.stringify({ thread: 't', blob: 'x'.repeat(17 * 1024) });
+  const { lead, cards, delivered } = await hubRun(t, env, { kind: 'context', text, order: 'sweep-only', idle: true, lookupFails: new Error('fetch failed') });
+  assert.equal(lead.handoff_hold, 'h1');
+  assert.equal(lead.init_gate, undefined);
+  assert.deepEqual(cards, []);
+  assert.deepEqual(delivered, []);
+  assert.equal(lead.queue.filter(q => q.id === 'w').length, 1, 'the waiting message is still queued');
+});
+
+for (const key of ['C-u', 'Enter']) {
+  test(`control: a small restart message without a file, user takes over with ${key}: the waiting message is free`, async t => {
+    const run = await takeoverRun(t, { key, file: false });
+    if (key === 'Enter') { await run.write(run.started); await finishTurn(run); }
+    const { lead, cards, delivered } = await run.hub();
+    assert.deepEqual(ends(lead, cards, delivered), { card: false, free: true });
+    assert.deepEqual(cards, []);
   });
 }

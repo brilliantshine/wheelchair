@@ -8574,7 +8574,8 @@ class MachineService {
             const data = JSON.parse(await handoffFile.readContents(receipt.handoff));
             return { wc_private_handoff: true, essentials: data.essentials };
           }
-          if (!receipt.enter_attempted) throw Object.assign(new Error('handoff is not available for this turn'), { status: 409 });
+          // After a takeover the user's Enter, which the receipt cannot record, submitted the pointer.
+          if (!receipt.enter_attempted && !receipt.terminal_transferred) throw Object.assign(new Error('handoff is not available for this turn'), { status: 409 });
           const data = JSON.parse(await handoffFile.readContents(receipt.handoff));
           receipt.handoff.confirmed_at ||= new Date().toISOString(); await this.persistSessions();
           return { wc_private_handoff: true, essentials: data.essentials };
