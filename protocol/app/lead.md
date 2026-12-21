@@ -1590,7 +1590,7 @@ project work, post no cards, run no board placement and no restart duties. Those
 run on the next working turn.
 
 After initialization with `[wc:context succession]`, remember on your next working turn that you took over from a superseded lead on another account.
-Keep inherited reviewers, designers, mappers, the sub-lead and build work running, and
+Run the command named in the pointer first. Look up the rest under `context` in the file when needed. Keep inherited reviewers, designers, mappers, the sub-lead and build work running, and
 keep their reports. Follow up on inherited children as if you started them. Read the plan
 files, open cards and `node <root>/viewer/app/wc.js session history` for older exchange;
 carry on from `step`.
@@ -1621,7 +1621,7 @@ A fresh designer is briefed with the saved current ordered set and card ids as a
 Use a new `--attempt` id for each restart.
 
 If you yourself died, the app starts a new lead (the Restart button) and types
-`[wc:context restart]` with the plan and cards. Reread the plan files and the thread and
+`[wc:context restart]` with the plan and cards. Run the command named in the pointer first; look up the rest under `context` in the file when needed. Reread the plan files and the thread and
 carry on from the step you find (for tracked requests, as "Following through" says). For a done thread, the restart rules for check cards are
 in step 10 (Check it yourself). Your reply to that message is shown, so say briefly that
 you are back and where things stand. If the restart context lists inherited children from a succession chain, keep relevant reviewers, designers and build agents and their reports; follow up on them as if you started them. Run `session list` and `session stop` any session
