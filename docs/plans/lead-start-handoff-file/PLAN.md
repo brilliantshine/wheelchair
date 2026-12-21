@@ -257,7 +257,7 @@ The final report lists changed files, tests and results, measured pointer and no
 | T4 | Chat privacy, labels and lead rules (Spec 7, 8) | connectors/hub-common.js, protocol/app/{lead,cards}.md, chat tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-3 | app-chat suite | done |
 | T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard | | the script itself | pending |
 | T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | | guide checks | pending |
-| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort high (gpt-6-luna) | wc-ddcc3cfa3989-worker-7 | succession, restart, queue suites | in_progress |
+| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | in_progress |
 
 ## Log
 
@@ -277,3 +277,4 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: Told the lead that the canonical clone holds an uncommitted 02:25 workaround in viewer/app/succession.js. Not touched.
 - 2026-12-21: T3 accepted (band: self): 106 pass in the two succession suites, with three checks that the tests fail when the product line is removed. Account succession is covered clause by clause; gated restart through Keep going (flag, hold, open on read). The stale attempt against a newer lead is left to T7.
 - 2026-12-21: Choice: T3, app-machine.js: the fake machine's handoff support is off unless a test asks for it.
+- 2026-12-21: T7 attempt 1 (wc-ddcc3cfa3989-worker-7, 55e76018e) not accepted (band: self): suites pass, but automatic project-lead recovery runs before the hold is looked up, a hold can stay for ever after the hub ends a turn from an idle report, an unread start-up gains an extra restart message on retry, and most end-to-end tests are missing. Same branch, brief rewritten, one effort step to xhigh.
