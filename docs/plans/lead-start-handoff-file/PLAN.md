@@ -253,13 +253,15 @@ The final report lists changed files, tests and results, measured pointer and no
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Machine: write the handoff file, type the pointer, `handoff-read` route and command (Spec 1-4) | machine/lib/handoff-file.js, machine/lib/lead-input.js, machine/service.js, viewer/app/wc.js, machine docs and tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker | file, receipts, read command suites | in_progress |
 | T2 | Machine: read state on every completion route, cleanup sweep, finish-signal size test (Spec 5, 6; C1), after T1 | machine/lib/lead-input.js, machine/lib/structured-turns.js, machine/service.js, machine docs and tests | standard | | completion, cleanup, char-hook suites | pending |
-| T3 | Hub: negotiate the flag, gate, hold, recovery reasons (Spec 1, 5; C3, C4) tricky | viewer/app/{lead-input,sessions,succession,threads}.js and hub tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-2 | succession, restart, queue suites | in_progress |
+| T3 | Hub: negotiate the flag for start-up messages, gate, recovery reasons (Spec 1, 5) tricky | viewer/app/{lead-input,sessions,succession}.js and hub tests | standard (gpt-6-luna) | | succession, restart, queue suites | pending |
 | T4 | Chat privacy, labels and lead rules (Spec 7, 8) | connectors/hub-common.js, protocol/app/{lead,cards}.md, chat tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-3 | app-chat suite | in_progress |
 | T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard | | the script itself | pending |
-| T6 | User guide and Source lines (Spec 8), after T2 and T3 | docs/guide/ | standard | | guide checks | pending |
+| T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | | guide checks | pending |
+| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard | | succession, restart, queue suites | pending |
 
 ## Log
 
 - 2026-12-21: Checked other threads for overlap. None.
 - 2026-12-21, after round 3: split offered and declined (decision 20).
 - 2026-12-21: Build started. Six tasks; T1, T3 and T4 run side by side, then T2 and T5, then T6. C1 is owned by T2, C2 by T5, C3 and C4 by T3.
+- 2026-12-21: T3 attempt 1 (wc-ddcc3cfa3989-worker-2, d250079d3) not accepted (band: self): partial, no tests, and the gate check sat before the existing checks. Brief rewritten and split: T3 keeps start-up messages, new T7 takes the hold with C3 and C4. No tier or effort step.
