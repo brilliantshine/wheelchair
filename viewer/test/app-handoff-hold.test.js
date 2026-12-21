@@ -361,6 +361,41 @@ test('live ended holds retry incomplete and failed receipt lookups without conve
   }
 });
 
+test('a live held turn whose receipt says it ended recovers or releases without a saved completion', async t => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: await makeDir('handoff-ended-no-completion-') });
+  await hub.state.init();
+  t.after(() => { hub.closed = true; for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+
+  // Every non-read end state, plus read, with the receipt ended and carrying no completion.
+  for (const state of ['read', 'unread', 'missing', 'unreadable', 'changed']) {
+    const id = `ended-${state}`, heldId = `held-${state}`;
+    const waiting = { id: `waiting-${state}`, source: 'user', text: `queued ${state}` };
+    await hub.save({ id, title: id, machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex', active_lead: 'lead',
+      sessions: [{ name: 'lead', role: 'lead', live: true, ready: true, status: 'running', turn_ended: true, handoff_hold: heldId,
+        pane_generation: 1, session_instance: 'instance', _lead_input_enrollment: { state: 'committed', id: 'enroll' }, queue: [waiting] }],
+      queues: { lead: [waiting] }, cards: [], pinned: {}, sent: [], delivered_ids: [] });
+    const submits = [];
+    hub.call = async (_machine, route, method, body) => {
+      if (route.endsWith(`/receipts/${heldId}`) && method === 'GET') return { id: heldId, disposition: 'accepted', turn_state: 'ended', handoff: { id: heldId, state } };
+      if (route === '/v1/lead-input/lead' && method === 'GET') return { protocol: 1, enrolled: true, enrollment_id: 'enroll', handoff: 1,
+        session_instance: 'instance', pane_generation: 1, idle_boundary: 'idle', account: 'default-codex', turn_id: null };
+      if (route.endsWith('/submit') && method === 'POST') { submits.push(body); return { disposition: 'accepted', id: body.id, turn_id: 'next', turn_state: 'running' }; }
+      return {};
+    };
+    await sessions.retryQueues(hub);
+    const saved = await hub.thread(id);
+    if (state === 'read') {
+      assert.equal(saved.sessions[0].handoff_hold, undefined, 'read clears the hold');
+    } else {
+      assert.equal(saved.sessions[0].init_gate?.state, 'recovering', `${state} converts the hold`);
+      assert.equal(submits.length, 0, `${state} sends nothing`);
+      assert.ok(saved.cards.find(card => card.reason === 'initialization_recovery'), `${state} shows the recovery card`);
+    }
+  }
+});
+
 test('a dead pane receipt reporting read clears the hold and applies its saved completion', async (t) => {
   const { makeDir } = require('./helpers/server.js');
   const { Hub } = require('../app/hub.js');

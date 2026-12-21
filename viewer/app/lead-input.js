@@ -873,7 +873,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       }
       else if (permanentHandoffRefusal) {
         changed = require('./succession.js').recoverHandoffHold(target, heldId, receipt.reason) || changed;
-      } else if (state && (!target.live || target.switching || receipt.completion)) {
+      } else if (state && (!target.live || target.switching || receipt.completion || receipt.turn_state === 'ended')) {
         if (receipt.completion && helpers.applyCompletion) {
           await helpers.applyCompletion(hub, thread, target, receipt.completion, heldId);
         }
