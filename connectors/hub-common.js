@@ -104,7 +104,7 @@ const PLANNING_CALL = /\bwc\.js(?:[\\"',\s]|(?<=\\)[nrt])+session(?:[\\"',\s]|(?
 const PRIVATE_PLANNING_RESULT = 'wc_private_planning_result';
 const PLANNING_OUTPUT = new RegExp('"' + PRIVATE_PLANNING_RESULT + /\\?"\s*:\s*true\b/.source);
 const HANDOFF_CALL = /\bwc\.js(?:[\\"',\s]|(?<=\\)[nrt])+session(?:[\\"',\s]|(?<=\\)[nrt])+handoff-read\b|(?:^|[\\/])handoffs[\\/]([^\\/\s"']+)[\\/]([0-9a-f-]{36})\.json\b/i;
-const HANDOFF_OUTPUT = /"wc_private_handoff"\s*:\s*true\b/;
+const HANDOFF_OUTPUT = /"wc_private_handoff\\?"\s*:\s*true\b/;
 
 function callText(value) { return typeof value === 'string' ? value : JSON.stringify(value ?? ''); }
 
