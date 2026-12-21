@@ -2737,8 +2737,9 @@ test('keeps handoff reads and file paths out of every provider tool step', () =>
   const path = '/tmp/wheelchair/handoffs/wc-test-lead/01234567-89ab-cdef-0123-456789abcdef.json';
   const output = JSON.stringify({ wc_private_handoff: true, essentials: { title: 'PRIVATE-HANDOFF' } });
   for (const [cli, p] of Object.entries(providers)) {
-    for (const input of [command, `cat ${path}`]) {
-      const rows = [...p.start, p.call('h1', input), p.result('h1', output), p.call('o', 'ls /tmp'), p.result('o', 'ordinary-output')];
+    for (const [input, result] of [[command, output], [`cat ${path}`, output],
+      ['./helper', JSON.stringify(JSON.parse(output), null, 2)], ['./helper', JSON.stringify({ stdout: output })]]) {
+      const rows = [...p.start, p.call('h1', input), p.result('h1', result), p.call('o', 'ls /tmp'), p.result('o', 'ordinary-output')];
       for (const items of [transcriptItems(cli, lines(rows), {}), ...chunked(cli, rows)]) {
         assert.doesNotMatch(JSON.stringify(items), /PRIVATE-HANDOFF|handoff-read|wc-test-lead/, cli);
       }
