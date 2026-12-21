@@ -1,6 +1,6 @@
 ---
 slug: full-run-time-limits
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-21
 ---
 
@@ -33,6 +33,19 @@ created: 2026-12-21
 | 10 | If viewer-browser alone is over 75%, split its slowest spec files verbatim; otherwise report. | Gives the build an allowed fix for the browser suite. | review-round-1 |
 
 ## Spec
+
+### Flow
+
+The full run after this change: every suite alone, one after another, browser last.
+
+```mermaid
+flowchart LR
+  L[flock queue] --> N[viewer-node<br/>6 workers on 12 cores]
+  N --> M[machine<br/>split service tests]
+  M --> T[test-support, sensitivity,<br/>codex, install, helpers]
+  T --> B[viewer-browser<br/>alone, 6 workers]
+  B --> S[summary.txt<br/>each suite at most 75% of its limit]
+```
 
 ### Goal and acceptance
 
