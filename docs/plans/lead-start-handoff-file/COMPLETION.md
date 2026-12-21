@@ -75,7 +75,7 @@ not ok 117 - Codex structured startup completion after dropped ready releases ex
 # tests 368  # pass 367  # fail 1
 ```
 
-The first is a 200 ms timing test: it passes alone and fails under load on both this commit and the base (confirmed by a verifier with the same error). The second is a timeout ("current hub roster-ready proof"). It did not come back in 9 runs alone or 6 runs of its whole file, and neither did the base copy under the same load.
+The first is a 200 ms timing test: it fails now and then, mostly under load, on both this commit and the base (confirmed by three verifiers with the same error; `machine/hook.sh` is unchanged). The second is a timeout ("current hub roster-ready proof"). It did not come back in 9 runs alone or 6 runs of its whole file, and neither did the base copy under the same load.
 
 `node test-support/real-tool-handoff.js`:
 
@@ -134,3 +134,7 @@ verifier's script, file read: event handoff read, hub gate open (event first; no
 ```
 
 The whole-suite results above are from before this fix; the full run covers it.
+
+### Remediation 2
+
+One new gap, in REMEDIATION-2.md. Fix in progress as R2.
