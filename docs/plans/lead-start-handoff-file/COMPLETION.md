@@ -48,7 +48,7 @@ All code below is from this run. Nothing in Prior Work was pre-existing.
 | Typed start-up text with the tool's role line, largest of four tools (kimi), same at 168.52 KiB and 1 MiB | 924 |
 | Restart or import pointer | 603 |
 | Pointer in the real-tool check (long path) | 680 |
-| Largest Codex finish argument with the pointer, 1 MiB context, real Codex | 965 |
+| Largest Codex finish argument with the pointer, 1 MiB context, real Codex (varies with the checkout path) | 965 to 976 |
 | `handoff-read` output at its fullest in that check | 24,410 |
 
 ## Deviations from plan
@@ -106,16 +106,51 @@ Failures, compared with the base commit `63d567e950d4a333dd1a1dceb07f3e3bb7fc600
 | viewer app-hub "a verifier report from its transcript…", app-native-pilot "scratch thread creates a native lead…" | pass on both when run again; failed once under load |
 | viewer app-handoff-restart "held peer messages follow context…" | failed once, then passed 21 runs; cause not found |
 
-The browser suite has not been run by the sub-lead on this build yet; it is part of the full run below.
+The browser suite is part of the full run below.
 
 ### Full run and later checks
 
-Pending: started after the verifiers pass.
+Tested commit: `6c4d64754e990dee5d1c82503b2460061db95b7c`, the one the last verifiers checked. `bash test-support/full-run.sh`:
+
+```text
+commit 6c4d64754e990dee5d1c82503b2460061db95b7c
+suite viewer-browser exit 1 seconds 2720
+suite viewer-node exit 124 seconds 903
+suite machine exit 124 seconds 1216
+suite test-support exit 1 seconds 318
+suite sensitivity exit 0 seconds 13
+suite codex exit 0 seconds 65
+suite install exit 0 seconds 202
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 36
+```
+
+**This single run is not complete.** Its viewer Node and machine suites hit the runner's time limits (exit 124) while the browser suite ran beside them. Both were then run whole on the same commit with the runner's own commands, without the browser suite; both finished within the normal limits:
+
+```text
+suite viewer-node exit 1 seconds 761    # tests 3680  # pass 3657  # fail 23
+suite machine exit 1 seconds 885        # tests 1990  # pass 1982  # fail 7
+```
+
+Failures also on the base commit `63d567e95` (same tests, run there):
+
+- machine, 7: comparison-launch 3, folder-tools-launch 3, planning-sub-lead native drafter 1.
+- viewer Node, 23: app-planning-remote-single 16, app-comparison-publication-integration 4, app-planning-approval S1, app-planning-experience S4, and app-follow-through-r19-check "multi-repo head change refuses Check before stub". The last is a race in the test: under load it failed 2 of 96 here and 1 of 96 on the base, both `202 !== 422` at line 179.
+- viewer browser, 8: app-settings:781, background-settings-surfaces:124 (desktop and phone) and browser:2158 (2-minute timeout), each in Chromium and Firefox.
+
+Failures under load that passed when run again on the same commit:
+
+- viewer browser, 5: app-mockups:1276 (3), app-project-board:389 and :405. 40 of 40 pass when repeated five times, here and on the base.
+- test-support, 6 (full-run 4, supervised-run 2): the whole suite then passed 116 of 116.
+- machine, the timing failures of the first run (char-hook, folder-tools-launch 389, pi-turns, screen, server-lines, service): all pass in the complete run.
+- viewer Node, app-hub "a verifier report from its transcript...": passes in the complete run.
+
+Browser totals: 3,479 passed, 13 failed (above), 61 skipped, 162 did not run. The 162 follow app-settings:781 in a file that stops at its first failure, on the base too. Run without that test, the file passes here: 246 passed, 2 skipped.
 
 ## Known gaps / residual risks
 
 - Codex 0.172 or later was tested with a simulated Codex only.
-- One rare path is accepted (PLAN.md, Accepted Risks): a sub-second race after a terminal takeover can show a recovery card that was not needed.
+- Two rare paths are accepted (PLAN.md, Accepted Risks), both after typing over a large restart message within seconds of it: a recovery card that was not needed, and on a Claude lead interrupted with Esc no recovery card, only the stalled-queue card after 3 minutes.
 - Antigravity and Kimi: the full 24 KiB output is not proven to arrive uncut.
 - Existing Codex fixtures write transcript files into the real `~/.codex/sessions/2026/12/06/`. That was so before this change.
 - The canonical clone holds an uncommitted workaround in `viewer/app/succession.js` for one thread. It can block updating that clone and should go once this change is installed.
