@@ -26,12 +26,15 @@ messages stay stuck. Trying again sends the same large message and fails the sam
   of saved state.
 - The new lead receives everything the old way gave it, with nothing cut or merged.
 - Messages waiting during the change arrive afterwards, in order, exactly once.
-- Waiting messages are released only after the new lead has really read the file.
+- Waiting messages are released only after the new lead has opened the complete file and
+  read the essentials in it: the current step, open cards and recent messages. The rest
+  stays in the file for the lead to look up.
 - If the file cannot be written or read, the user sees a specific reason, their messages
   stay waiting, and they can try again.
 - A thread already stuck this way can be freed with the existing Stop and restart action
   once the fix is installed.
-- The private files disappear when they are no longer needed, including after a crash.
+- The private files disappear once the lead they were made for has ended, including after
+  a crash.
 
 ## Not doing
 
