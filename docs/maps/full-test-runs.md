@@ -1,23 +1,34 @@
 # Map: full test runs
 
-Checked against: `5740e2dca` (origin/main)
-Files covered: `test-support/full-run.sh`, `test-support/browser-workers.js`, `test-support/node-concurrency.js`, `test-support/pick-tests.js`, `test-support/test-map.json`, `test-support/test/full-run.test.js`, `test-support/test/browser-workers.test.js`, `machine/test/run.sh`, `viewer/playwright.config.js`, `protocol/app/lead.md`, `protocol/app/sub-lead.md`, `protocol/app/verifier.md`, `protocol/app/worker.md`, `AGENTS.md`, `CONTRIBUTING.md`.
+Checked against: `63d567e950d4a333dd1a1dceb07f3e3bb7fc6009` (`origin/main`)
+Files covered: `test-support/full-run.sh`, `test-support/supervised-run.js`, `test-support/supervised-watchdog.js`, `test-support/detached-preload.js`, `test-support/browser-workers.js`, `test-support/node-concurrency.js`, `test-support/viewer-node-run.js`, `test-support/viewer-browser-run.js`, `test-support/pick-tests.js`, `test-support/test-map.json`, `machine/test/run.sh`, `viewer/package.json`, `viewer/playwright.config.js`, `AGENTS.md`.
 
 ## Flow
 
-In full verification the verifiers go first. After they pass, the starter runs the full run on that commit unless it is covered (`protocol/app/sub-lead.md:333-335,353-366`; `protocol/app/lead.md:184-190`). Covered means it passed a full run, or it descends from such a commit and the picker selects nothing in between (`protocol/app/lead.md:204-207`). Verifiers run Spec commands and individually picked test files, and skip suites the picker selects whole (`protocol/app/verifier.md:49-60`). Workers never run the full run (`protocol/app/worker.md:51-53`).
+A full run refuses dirty tracked changes before and after waiting on a machine-wide `flock` lock (`test-support/full-run.sh:26-29,65-91`). It computes `node_concurrency` once (`WHEELCHAIR_NODE_CONCURRENCY` if positive integer, else `node test-support/node-concurrency.js`) and exports it (`test-support/full-run.sh:95-100`). It starts `viewer-browser` in the background in its own process group (`set -m`, `:33,115-120`), then runs eight suites sequentially inside `run_suite` (`:122-151`): `viewer-node` (900 s), `machine` (1200 s), `test-support` (600 s), `sensitivity`, `codex`, `install`, `sudo-helper`, `secret-helper` (600 s each). It waits for `viewer-browser` (3600 s), then writes `summary.txt` in fixed order with `commit <sha>` and `suite <name> exit <n> seconds <s>` (`:152-167`). Optional `WHEELCHAIR_PROGRESS=1` emits `::wheelchair-progress::suites <done> <total>` to stderr (`:103-109,135,162`).
 
 ```text
-commit -> verifier (Spec commands, picked test files)
-       -> pass -> covered? -- yes --> push
-                     | no
-                 full run -> lock -> browser + other suites -> summary.txt -> push
+full-run.sh -> dirty check -> flock wait -> dirty check -> record HEAD
+            -> export WHEELCHAIR_FULL_RUN=1, WHEELCHAIR_NODE_CONCURRENCY
+            +-> [bg] supervised-run (3600 s) -> viewer-browser-run.js -> Playwright (workers from browser-workers.js)
+            +-> [fg, serial]
+                  1. supervised-run (900 s)  -> node --test --test-concurrency=N viewer/test/*.test.js
+                  2. supervised-run (1200 s) -> bash machine/test/run.sh (inherits WHEELCHAIR_NODE_CONCURRENCY)
+                  3. supervised-run (600 s)  -> node --test --test-concurrency=N test-support/test/*.test.js
+                  4..8. sensitivity, codex, install, sudo-helper, secret-helper (600 s each)
+            -> wait viewer-browser -> summary.txt
 ```
 
-The runner refuses tracked changes before and after admission (`test-support/full-run.sh:26-29,87-90`). With `flock` it queues on a machine-wide lock and records holder PID and commit; without it, it runs unlocked (`test-support/full-run.sh:66-94`). Browser tests run beside the other eight suites, which run one after another, each under `supervised-run.js` (`test-support/full-run.sh:109,123,139-146`). `summary.txt` holds HEAD and each suite's exit and duration (`test-support/full-run.sh:159-163`). `TERM`/`HUP`/`INT` stop both process groups and write no summary (`test-support/full-run.sh:36-64`). Fixtures cover dirty trees, locking, signals and no-flock operation (`test-support/test/full-run.test.js:161-298`).
+`supervised-run.js` spawns `supervised-watchdog.js` detached with an IPC channel and optional lock fd (`test-support/supervised-run.js:126-143`). The watchdog injects `test-support/detached-preload.js` via `NODE_OPTIONS` into the supervised suite process tree (`test-support/supervised-watchdog.js:207`), which re-injects itself on `fork` (`test-support/detached-preload.js:348`). Any `spawn`/`fork` with `detached: true` is gated through a `/bin/sh` poll loop (`GATE_POLL_MS = 20`, `/bin/sleep 0.02`, `:11-13,44`) and an anchor `/bin/sh` process with synchronous group identity acquisition (`:76-89`).
 
-The picker diffs base and head (both sides of a rename), reads the map at head, selects tests by name, import and map, and fans out shared directories (`test-support/pick-tests.js:76-115`). Unmapped docs and Markdown skip the fallbacks, so they select nothing (`test-support/pick-tests.js:119-123`). Map entries still apply to them: `protocol/**` and several shared directories select every suite (`test-support/test-map.json:14-27,49-146`).
+Concurrency is chosen independently for browser and Node:
+- `test-support/node-concurrency.js:5-7`: `override` if matching `/^[1-9]\d*$/`, else `Math.min(6, Math.max(2, Math.floor(cpus / 3)))` (`4` on 12 cores, `5` on 16 cores).
+- `test-support/browser-workers.js:7-13,56-80`: non-full runs get `2`; full runs get `Math.max(2, Math.floor(Math.min(6, Math.floor(cpus / 2)) / (others + 1)))`, where `others` counts live PIDs registered under `/tmp/wheelchair-browser-tests-<uid>`. On 12 cores: `6` alone, `3` with one other live full run, `2` with two or more.
+- `machine/test/run.sh:5-27` recomputes `node_concurrency` via `node-concurrency.js` (inheriting `WHEELCHAIR_NODE_CONCURRENCY` when set) and skips re-wrapping in `supervised-run.js` when `WHEELCHAIR_SUPERVISED_LABEL == machine`.
+- `viewer/package.json:7-8` runs `viewer-node-run.js` and `viewer-browser-run.js`, both of which skip re-wrapping when their matching `WHEELCHAIR_SUPERVISED_LABEL` is set (`test-support/viewer-node-run.js:56-72`, `test-support/viewer-browser-run.js:14-33`). `full-run.sh:146` invokes `node --test` directly for `viewer-node` (bypassing `viewer-node-run.js`).
 
-Concurrency is bounded separately for browser and Node (`viewer/playwright.config.js:7-18`, `test-support/browser-workers.js:7-12`, `test-support/node-concurrency.js:5-8`, `machine/test/run.sh:13-27`). Chromium runs every spec, Firefox a subset (`viewer/playwright.config.js:16-18`).
+The picker (`test-support/pick-tests.js:76-180`) supports `--base`, `--full`, and `--reuse --base <T> --head <candidate> --json`. Reuse checks ancestry, plain modes (`000000`/`100644`), and a prose allowlist (`README`/`AGENTS`/`CONTRIBUTING.md`, `docs/**/*.md`, `protocol/**/*.md`) with exclusions (`test`/`tests`/`fixtures`/`samples`/`artifacts`/`graphs`, `machine/API.md`, and six data `PLAN.md` files, `:34-46`), returning only `reader: true` entries from `test-support/test-map.json` (`:102-108`). Non-reuse picker commands wrap `viewer-node`, `machine`, and `test-support` targets in `supervised-run.js` (`:7-10,169-170`).
 
-Not checked: every picker map entry, runtime performance, or unrelated role gates.
+`TERM`/`HUP`/`INT` triggers `stop_run`, which signals both process groups, waits up to 45 s, sends `KILL`, waits up to 2 s, and exits 1 without writing `summary.txt` (`test-support/full-run.sh:36-63`).
+
+Not checked: `protocol/app/*.md` role gate text, `CONTRIBUTING.md`, `test-support/test/full-run.test.js` and `test-support/test/browser-workers.test.js` bodies, `supervised-registry.js`, `process-ownership.js`, and runtime profiling of `supervised-watchdog.js`/`detached-preload.js`.
