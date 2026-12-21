@@ -31,6 +31,42 @@ test('handoff hold blocks later delivery and Send now head but exempts its own s
   assert.equal(sessions.deliveryBlockReason({}, thread, target, true), null);
 });
 
+test('oversized restart and import reservations save their hold before submit and resend with the handoff flag', async (t) => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const dir = await makeDir('handoff-reservation-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  for (const kind of ['restart', 'import']) {
+    const id = `reservation-${kind}`;
+    let dispatchResolve;
+    let request;
+    hub.call = async (_machine, route, method, body) => {
+      request = { route, method, body };
+      return new Promise((resolve) => { dispatchResolve = resolve; });
+    };
+    const text = `[wc:context ${kind}] Thread state:\n${JSON.stringify({ import: kind === 'import' ? { package: 'package-context' } : undefined })}${'x'.repeat(17 * 1024)}`;
+    const entry = { id: `entry-${kind}`, source: 'context', text, restart_context: true, at: new Date().toISOString() };
+    const target = { name: 'lead', role: 'lead', cli: 'codex', provider: 'codex', transport: 'enrolled',
+      live: true, ready: true, turn_ended: true, queue: [entry], _lead_input_enrollment: { state: 'committed', id: 'enrollment' } };
+    const thread = { id, title: id, machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex', active_lead: 'lead',
+      sessions: [target], queues: { lead: target.queue }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+    await hub.save(thread);
+    const dispatch = sessions.deliverEnrolled(hub, thread, target, entry, { admissionStatus: {
+      protocol: 1, enrolled: true, enrollment_id: 'enrollment', handoff: 1,
+    } });
+    while (!request) await new Promise((resolve) => setImmediate(resolve));
+    const saved = await hub.thread(id);
+    assert.equal(saved.sessions[0].handoff_hold, entry.submit_id);
+    assert.equal(saved.sessions[0].queue[0]._lead_input.handoff, 1);
+    assert.equal(request.body.handoff, 1);
+    assert.equal(request.body.id, entry.submit_id);
+    dispatchResolve({ id: entry.submit_id, disposition: 'queued' });
+    await dispatch;
+  }
+});
+
 test('clearing a reservation clears only its matching hold and refusal converts the matching hold', () => {
   const lead = { role: 'lead', handoff_hold: 'old-submit' };
   const old = { submit_id: 'old-submit', _lead_input: { id: 'old-submit' } };
@@ -145,4 +181,29 @@ test('C4: project lead with unread handoff and waiting messages does not auto-re
   assert.equal(saved.sessions[0].init_gate.state, 'recovering');
   assert.ok(saved.cards.some((card) => card.reason === 'initialization_recovery' && card.init_submit_id === 'submit-3'));
   assert.equal(saved.lead_start_error, undefined);
+});
+
+test('recovery retry uses a fresh working entry and preserves the import package line', async (t) => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const dir = await makeDir('handoff-retry-context-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  t.after(() => { hub.closed = true; for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  const refused = { id: 'old-context', source: 'context', text: '[wc:context import] refused', submit_id: 'old-submit',
+    _lead_input: { id: 'old-submit', permanent_refusal: true, reason: 'handoff_missing' } };
+  const lead = { name: 'lead', role: 'lead', live: false, ready: false, status: 'ended', queue: [refused],
+    init_gate: { submit_id: 'old-submit', state: 'recovering', failure: 'handoff_missing' } };
+  const thread = { id: 'handoff-retry', title: 'Imported thread', machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex',
+    active_lead: 'lead', imported: { at: '2026-01-01T00:00:00.000Z', history: [] }, package_of: 'package',
+    package_of_info: { title: 'Package title', item_title: 'Member', scope: 'Member scope' },
+    sessions: [lead], queues: { lead: lead.queue }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+  await hub.save(thread);
+  const current = await hub.thread(thread.id);
+  const result = await succession.requestGatedRestart(hub, current, current.sessions[0], { recovery: true, by: 'user' });
+  const saved = await hub.thread(thread.id);
+  assert.equal(result.restart_entry.id === 'old-context', false);
+  assert.match(result.restart_entry.text, /^\[wc:context import\]/);
+  assert.match(result.restart_entry.text, /Part of package Package title; your part: Member — Member scope/);
+  assert.equal(saved.queues.lead.some((entry) => entry.id === 'old-context'), false);
 });

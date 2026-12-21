@@ -5556,6 +5556,7 @@ module.exports = {
   ALLOWED_START,
   SESSION_ROLES,
   deliver,
+  deliverEnrolled,
   deliverInitialization,
   retryOrdinaryHead,
   retryRosterReadiness,
