@@ -31,32 +31,20 @@ fi
 rm -f "$log_dir/summary.txt"
 export WHEELCHAIR_FULL_RUN=1
 set -m
-browser_pid=
 current_pid=
 stop_run() {
   trap - TERM HUP INT
-  [[ -z $browser_pid ]] || kill -TERM -- "-$browser_pid" 2>/dev/null
   [[ -z $current_pid ]] || kill -TERM -- "-$current_pid" 2>/dev/null
-  local deadline pid alive
+  local deadline
   deadline=$((SECONDS + 45))
-  while :; do
-    alive=0
-    for pid in "$browser_pid" "$current_pid"; do
-      if [[ -n $pid ]] && kill -0 -- "-$pid" 2>/dev/null; then alive=1; fi
-    done
-    (( alive && SECONDS < deadline )) || break
+  while [[ -n $current_pid ]] && kill -0 -- "-$current_pid" 2>/dev/null && (( SECONDS < deadline )); do
     sleep 0.1
   done
-  for pid in "$browser_pid" "$current_pid"; do
-    if [[ -n $pid ]] && kill -0 -- "-$pid" 2>/dev/null; then kill -KILL -- "-$pid" 2>/dev/null; fi
-  done
+  if [[ -n $current_pid ]] && kill -0 -- "-$current_pid" 2>/dev/null; then
+    kill -KILL -- "-$current_pid" 2>/dev/null
+  fi
   deadline=$((SECONDS + 2))
-  while :; do
-    alive=0
-    for pid in "$browser_pid" "$current_pid"; do
-      if [[ -n $pid ]] && kill -0 -- "-$pid" 2>/dev/null; then alive=1; fi
-    done
-    (( alive && SECONDS < deadline )) || break
+  while [[ -n $current_pid ]] && kill -0 -- "-$current_pid" 2>/dev/null && (( SECONDS < deadline )); do
     sleep 0.1
   done
   exit 1
@@ -107,17 +95,10 @@ report_suite_progress() {
   fi
 }
 report_suite_progress 0
+completed=0
 results=()
 times=()
 all_pass=0
-
-# Record the browser's elapsed time in its own job so it is measured at completion.
-( start=$SECONDS
-  node "$script_dir/supervised-run.js" --timeout-ms 3600000 --label viewer-browser --owner-pid "$$" "${lock_args[@]}" -- npm --prefix viewer run test:browser < /dev/null > "$log_dir/viewer-browser.log" 2>&1
-  result=$?
-  printf '%s %s\n' "$result" "$((SECONDS - start))" > "$log_dir/.browser-result.$$"
-) &
-browser_pid=$!
 
 run_suite() {
   local index=$1 name=$2 timeout_ms=$3 start result
@@ -132,7 +113,8 @@ run_suite() {
   wait "$current_pid"
   result=$?
   current_pid=
-  report_suite_progress "$index"
+  completed=$((completed + 1))
+  report_suite_progress "$completed"
   results[$index]=$result
   times[$index]=$((SECONDS - start))
   printf '%s: exit %s seconds %s\n' "$name" "$result" "${times[$index]}"
@@ -152,18 +134,7 @@ run_suite 5 codex 600000 bash codex/test/run.sh
 run_suite 6 install 600000 bash install/test/run.sh
 run_suite 7 sudo-helper 600000 bash -c "$(helper_cmd sudo-helper)"
 run_suite 8 secret-helper 600000 bash -c "$(helper_cmd secret-helper)"
-wait "$browser_pid"
-browser_pid=
-read -r browser_result browser_seconds < "$log_dir/.browser-result.$$" 2>/dev/null
-rm -f "$log_dir/.browser-result.$$"
-# A browser job killed before it recorded its result counts as a failure.
-[[ $browser_result =~ ^[0-9]+$ ]] || browser_result=1
-[[ $browser_seconds =~ ^[0-9]+$ ]] || browser_seconds=0
-report_suite_progress "${#names[@]}"
-results[0]=$browser_result
-times[0]=$browser_seconds
-printf 'viewer-browser: exit %s seconds %s\n' "$browser_result" "$browser_seconds"
-if [[ $browser_result -ne 0 ]]; then all_pass=1; fi
+run_suite 0 viewer-browser 3600000 npm --prefix viewer run test:browser
 
 printf 'commit %s\n' "$commit" > "$log_dir/summary.txt"
 for i in "${!names[@]}"; do
