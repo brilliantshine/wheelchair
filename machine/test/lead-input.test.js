@@ -329,14 +329,17 @@ test('C1: a structured Stop before the receipt has a turn id reports the read on
     const session = seedLead(env);
     const accepted = { disposition: 'accepted', turn_state: 'active', account: 'default-claude', pane_generation: 1 };
     session.lead_input = { enrolled: true, receipts: {
-      c1: { ...accepted, id: 'c1', turn_id: null, handoff: { id: 'file-uuid', file: '/unused-after-read', digest: '', confirmed_at: new Date().toISOString() } },
+      c1: { ...accepted, disposition: 'pending', turn_state: undefined, id: 'c1', turn_id: null, text: 'pointer', boundary: { unbound: true }, handoff: { id: 'file-uuid', file: '/unused-after-read', digest: '', confirmed_at: new Date().toISOString() } },
       other: { ...accepted, id: 'other', turn_id: 'turn-other' },
     } };
     const { c1, other } = session.lead_input.receipts;
     const { prepareStructuredCompletion } = require('../lib/structured-turns');
     const stop = turn_id => prepareStructuredCompletion(env.instance, session,
       { session_id: 'thread-c1', turn_id, file: '/tmp/c1.jsonl', outcome: 'success', answer: 'done' },
-      { adapter: {}, defaultAccount: () => 'default-claude' });
+      { adapter, defaultAccount: () => 'default-claude' });
+    const seen = [];
+    // The adapter binds a boundary it is given; the receipt's own must stay untouched.
+    const adapter = { leadInputEvidence: async (sess, receipt) => { seen.push({ sess, receipt }); receipt.boundary.unbound = false; return { disposition: 'accepted', turn_id: 'turn-c1' }; } };
 
     const unrelated = await stop('turn-other');
     assert.equal(unrelated.handoff, undefined);
@@ -346,11 +349,14 @@ test('C1: a structured Stop before the receipt has a turn id reports the read on
 
     const event = await stop('turn-c1');
     assert.deepEqual(event.handoff, { id: 'c1', state: 'read' });
-    assert.deepEqual(c1.completion.handoff, event.handoff);
+    assert.equal(seen.at(-1).sess.codex_thread_id, 'thread-c1');
+    assert.equal(seen.at(-1).sess.source_transcript, '/tmp/c1.jsonl');
+    assert.equal(c1.boundary.unbound, true, 'the receipt\'s own boundary is not mutated');
+    assert.equal(c1.disposition, 'pending', 'the receipt poll, not the Stop, accepts it');
     assert.equal((await stop('turn-c1')).delivery_id, event.delivery_id);
 
     // Receipt poll: a receipt that learns its turn afterwards takes the same saved completion.
-    Object.assign(c1, { turn_id: 'turn-c1', turn_state: 'active' }); delete c1.completion;
+    Object.assign(c1, { disposition: 'accepted', turn_id: 'turn-c1', turn_state: 'active' }); delete c1.completion;
     session.hook_transport = 'structured-stop';
     const lookup = await api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/c1');
     assert.equal(lookup.body.completion.delivery_id, event.delivery_id);
