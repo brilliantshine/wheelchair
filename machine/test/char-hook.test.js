@@ -43,6 +43,23 @@ test('Codex hook takes the last argument while stdin remains open', async () => 
   const [event] = events(state); assert.equal(event.type, 'turn-ended'); assert.equal(event.session, 'wc-codex'); assert.equal(event['last-assistant-message'], 'answer');
 });
 
+test('Codex finish argument built from a 1 MiB handoff runs, and the old inline text cannot start', { skip: process.platform !== 'linux' }, async () => {
+  const { state, env } = setup();
+  const { writeHandoff } = require('../lib/handoff-file');
+  const inline = `[wc:init]\n[wc:context succession]\n${JSON.stringify({ thread: 't', title: 'Lead', payload: `PRIVATE_CONTEXT${'x'.repeat(1024 * 1024)}` })}`;
+  const { handoff } = await writeHandoff(state, 'wc-codex', inline);
+  const finish = text => {
+    const argument = JSON.stringify({ type: 'agent-turn-complete', 'turn-id': 'turn-1', 'input-messages': [text], 'last-assistant-message': 'done' });
+    return { argument, result: spawnSync(hook, ['codex', 'wc-codex', argument], { env, input: '', timeout: 5000 }) };
+  };
+  const short = finish(handoff.prompt);
+  assert.equal(short.result.status, 0);
+  assert.ok(Buffer.byteLength(short.argument) < 8192, `${Buffer.byteLength(short.argument)} bytes`);
+  assert.equal(short.argument.includes('PRIVATE_CONTEXT'), false);
+  assert.equal(events(state).length, 1);
+  assert.equal(finish(inline).result.error?.code, 'E2BIG');
+  assert.equal(events(state).length, 1);
+});
 test('bridge attaches allowlisted hook_timing for Codex agent-turn-complete and Claude Stop and StopFailure', () => {
   const { state, env } = setup();
   const cases = [
