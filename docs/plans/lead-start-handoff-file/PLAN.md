@@ -258,7 +258,7 @@ The final report lists changed files, tests and results, measured pointer and no
 | T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-10 | the script itself | done |
 | T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | wc-ddcc3cfa3989-worker-11 | guide checks | done |
 | T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | done |
-| R1 | Remediation 1: a structured Stop that arrives while the handoff receipt is still pending (REMEDIATION-1.md) | machine/lib/structured-turns.js, machine/lib/lead-input.js, their tests, viewer/test/app-handoff-structured-stop.test.js | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-13 | REMEDIATION-1.md commands | in_progress |
+| R1 | Remediation 1: a structured Stop that arrives while the handoff receipt is still pending (REMEDIATION-1.md) | machine/lib/structured-turns.js, machine/lib/lead-input.js, their tests, viewer/test/app-handoff-structured-stop.test.js | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-13 | REMEDIATION-1.md commands | done |
 
 ## Log
 
@@ -299,3 +299,6 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: Integrated check added by me in viewer/test/app-codex-missed-turn-end.test.js: real hub and real machine, a restart over 16 KiB left unread, the recovery card, Keep going, both files read, the waiting message sent once.
 - 2026-12-21: Verification attempt 1 on 30397b741: wc-ddcc3cfa3989-verifier (claude) FAIL, one gap (C1 on Codex 0.172 or later); wc-ddcc3cfa3989-verifier-2 (gemini, GPT was unavailable) PASS. The gap is normal use, reproduced by me, and goes to R1. No rare paths.
 - 2026-12-21: R1 went to wc-ddcc3cfa3989-worker-13 on Claude. GPT is at its usage limit until 10:35 UTC, and the faulty rule was the sub-lead's own (Claude) change.
+- 2026-12-21: R1 accepted (band: bigger-scout): wc-ddcc3cfa3989-worker-13, d5b495c05. Both commands re-run by me (117 and 102 pass); the verifier's script opens the gate with the event first, with no event, and with a 900 ms deadline. The scout asked whether a signal without the read state could be applied first and its corrected copy dropped as a duplicate: the hub defers such a signal until the message is settled, and once the turn is known the machine already includes the state.
+- 2026-12-21: Choice: R1, matching: any unfinished handoff receipt without a turn id is checked against the transcript, whatever its status, except one refused with no effect.
+- 2026-12-21: Choice: R1, late attach: the receipt keeps a copy of the completion with the read state; the shared one is not changed.
