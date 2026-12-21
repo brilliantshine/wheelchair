@@ -72,7 +72,7 @@ test('oversized restart and import reservations save their hold before submit an
 });
 
 test('clearing a reservation clears only its matching hold and refusal converts the matching hold', () => {
-  const lead = { role: 'lead', handoff_hold: 'old-submit' };
+  const lead = { name: 'lead', role: 'lead', handoff_hold: 'old-submit' };
   const old = { submit_id: 'old-submit', _lead_input: { id: 'old-submit' } };
   leadInput.clearEntryReservation(old, { lead });
   assert.equal(lead.handoff_hold, undefined);
@@ -83,6 +83,9 @@ test('clearing a reservation clears only its matching hold and refusal converts 
   assert.equal(succession.recoverHandoffHold(lead, 'new-submit', 'handoff_missing'), true);
   assert.equal(lead.handoff_hold, undefined);
   assert.deepEqual(lead.init_gate, { submit_id: 'new-submit', state: 'recovering', failure: 'handoff_missing' });
+  const thread = { active_lead: 'lead', sessions: [lead], cards: [] };
+  succession.syncRecoveryNotice(thread);
+  assert.match(thread.cards[0].body, /handoff file was missing/i);
 });
 
 test('turn events settle only the exact handoff id: absent is inert, read releases, and unread recovers', async (t) => {
