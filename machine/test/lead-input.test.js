@@ -125,6 +125,7 @@ test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fe
     assert.equal(st0.body.protocol, 1);
     assert.equal(st0.body.enrolled, false);
     assert.equal(st0.body.session_instance, 'inst-1');
+    assert.equal(st0.body.handoff, 1);
 
     // Legacy prompt open blocks enrollment until cleared & acknowledged
     await env.instance.hook('wc-t-lead', { type: 'prompt', notification_type: 'permission_prompt' });
@@ -163,15 +164,18 @@ test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fe
     const enrolled = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
     assert.equal(enrolled.status, 200);
     assert.equal(enrolled.body.enrolled, true);
+    assert.equal(enrolled.body.handoff, 1);
 
     // Re-querying enrollment with same id succeeds even if prompt_open is true
     env.instance.sessions['wc-t-lead'].prompt_open = true;
     const reEnroll = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
     assert.equal(reEnroll.status, 200);
     assert.equal(reEnroll.body.enrolled, true);
+    assert.equal(reEnroll.body.handoff, 1);
     const stEnrolled = await api(env, 'GET', '/v1/lead-input/wc-t-lead');
     assert.equal(stEnrolled.body.enrolled, true);
     assert.equal(stEnrolled.body.enrollment_id, 'e1');
+    assert.equal(stEnrolled.body.handoff, 1);
     env.instance.sessions['wc-t-lead'].prompt_open = false;
 
     // Legacy submit routes are fenced after enrollment, while read-only lookup remains available
@@ -193,6 +197,44 @@ test('enrollment, Pi/non-lead exclusion, legacy prompt gate, and legacy write fe
   } finally {
     await env.close();
   }
+});
+
+test('handoff read is session-token local, confirms the receipt, and refuses unknown ids', async () => {
+  const root = await makeTemp('lead-input-handoff-');
+  const env = await setupService(root);
+  try {
+    const session = seedLead(env);
+    const helper = require('../lib/handoff-file');
+    const saved = await helper.writeHandoff(env.state, session.name, '[wc:context restart]\n{"thread":"t","slug":"plan"}', 'submit-handoff');
+    session.lead_input = { receipts: { 'submit-handoff': { id: 'submit-handoff', session_instance: session.session_instance, pane_generation: 1, enter_attempted: true, handoff: saved.handoff } } };
+    const headers = { 'x-wheelchair-session-token': 'tok-1' };
+    const result = await api(env, 'POST', '/v1/agent/handoff', { id: saved.handoff.id }, headers);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.wc_private_handoff, true);
+    assert.equal(result.body.essentials.slug, 'plan');
+    assert.ok(session.lead_input.receipts['submit-handoff'].handoff.confirmed_at);
+    const unknown = await api(env, 'POST', '/v1/agent/handoff', { id: '123e4567-e89b-42d3-a456-426614174000' }, headers);
+    assert.equal(unknown.status, 409);
+  } finally { await env.close(); }
+});
+
+test('handoff submit rejects non-context input permanently without typing it', async () => {
+  const root = await makeTemp('lead-input-handoff-refusal-');
+  const env = await setupService(root);
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'handoff-enroll' });
+    const before = env.tmuxCalls.length;
+    const result = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'invalid-handoff', text: 'do not type', kind: 'context', intent: 'ordinary', handoff: 1,
+      pane_generation: 1, session_instance: session.session_instance, account: session.account,
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.disposition, 'no_effect');
+    assert.equal(result.body.permanent, true);
+    assert.equal(result.body.reason, 'handoff_invalid');
+    assert.equal(env.tmuxCalls.length, before);
+  } finally { await env.close(); }
 });
 
 test('receipts: command refusal, buffered Enter-only retry, send_now->ordinary retry, and finalize fence', async () => {
