@@ -273,3 +273,5 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: T3 attempt 2 (wc-ddcc3cfa3989-worker-4, b53345e10): product code read in full (band: self) and merged; I removed its Pi check (a guard test forbids it outside connectors/, and Pi never enrolls) and kept the flag off native leads. Not accepted yet: most integration tests were missing. Attempt 3 is tests only, one effort step to high.
 - 2026-12-21: Choice: T3, sessions.js: excluded Pi by CLI and provider name (removed, see above).
 - 2026-12-21: T7 starts at effort high because the hold part of T3 attempt 1 came back undone at medium.
+- 2026-12-21: Viewer Node suite run on the merged build (T3 code, T4). Failures were the four known app-comparison-publication-integration tests, plus app-planning-remote-single (12), app-planning-experience (1) and app-planning-approval (1). app-planning-remote-single was sampled with one test and fails the same way on base; the other two are still to be compared at the full run.
+- 2026-12-21: Told the lead that the canonical clone holds an uncommitted 02:25 workaround in viewer/app/succession.js. Not touched.
