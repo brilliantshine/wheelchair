@@ -1,6 +1,6 @@
 ---
 slug: lead-start-handoff-file
-status: implementing
+status: verifying
 created: 2026-12-21
 ---
 
@@ -256,7 +256,7 @@ The final report lists changed files, tests and results, measured pointer and no
 | T3 | Hub: negotiate the flag for start-up messages, gate, recovery reasons (Spec 1, 5) tricky | viewer/app/{lead-input,sessions,succession}.js and hub tests | standard, effort high (gpt-6-luna) | wc-ddcc3cfa3989-worker-6 | succession, restart, queue suites | done |
 | T4 | Chat privacy, labels and lead rules (Spec 7, 8) | connectors/hub-common.js, protocol/app/{lead,cards}.md, chat tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-3 | app-chat suite | done |
 | T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-10 | the script itself | done |
-| T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | wc-ddcc3cfa3989-worker-11 | guide checks | in_progress |
+| T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | wc-ddcc3cfa3989-worker-11 | guide checks | done |
 | T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | done |
 
 ## Log
@@ -293,3 +293,6 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: T7 accepted (band: self): wc-ddcc3cfa3989-worker-8, second attempt at xhigh, 66b0ef109. Read in full; the four faults that sent the first attempt back are fixed and each has a test. Both validation halves re-run by me: 123 pass and 110 of 111. The one failure ("held peer messages follow context in normal and imported restart") did not come back in 5 more runs of the same files or 15 of that test alone; cause not found, watched for in the full run.
 - 2026-12-21: Choice: T7, project-lead recovery: automatic recovery also waits when the ended lead's start-up gate is already recovering, whatever the reason, because its recovery card is then open.
 - 2026-12-21: Choice: T7, receipt lookup: on a live lead whose turn has ended, an unread state without a completion, or a failed lookup, is asked again by the next sweep and changes nothing.
+- 2026-12-21: T6 accepted (band: scout, read by me): wc-ddcc3cfa3989-worker-11, 1cbd3c93a. I rewrote its new paragraph: it said threads stuck before the update show the new reasons, which they do not. Every moved Source line checked by script against the base.
+- 2026-12-21: Choice: T6, guide: the reasons are listed in the restart answer, with no new index line.
+- 2026-12-21: Integrated check added by me in viewer/test/app-codex-missed-turn-end.test.js: real hub and real machine, a restart over 16 KiB left unread, the recovery card, Keep going, both files read, the waiting message sent once.
