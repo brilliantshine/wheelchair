@@ -41,6 +41,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 16 | Supersedes 11's size: essentials are at most 24 KiB, include every small part of the saved state, and list what else to look up | Tools cut command output near 30,000 characters; a fixed short list left out facts a restarted lead acts on | review-round-1 |
 | 17 | Handoff reads are hidden from chat and activity | Same rule as private planning reports (`connectors/hub-common.js:101-115`) | review-round-1 |
 | 18 | Leads on OpenRouter (Pi) keep today's delivery | They are outside this delivery route and never get the gated start. Their finish signal arrives on standard input (`connectors/pi/manifest.js:113-115`), so the size limit cannot affect them | review-round-1 |
+| 19 | A restarted lead that has not run the read command when its turn ends for any reason goes to the recovery card, with no automatic resume | Resuming needed exceptions to the hold and to the pane check for a rare moment, before the lead's first command. The gated start already treats a limit this way | review-round-3 |
 
 ## Spec
 
@@ -91,10 +92,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - **Gated start.** In `applyInitializationEvent`, after all existing checks and before opening: if `gate.handoff` is true, an event without `handoff` changes nothing (the machine's own completion or the deadline decides), `read` opens, anything else calls `recoverInitialization` with the reason.
 - **Restart or import message.** `handoff_hold` blocks every other entry: add it to `deliveryBlockReason` for ordinary and mid-turn (Send now) delivery, and to `held()` for idle and compaction checks. The entry whose submit id equals the hold is exempt, so its own buffered or uncertain resends still work. Unlike a closed gate, the hold does not restrict the lead's own cards or child sessions, because this is a working turn.
   - It follows the reservation: whenever that entry's reservation is cleared (temporary refusal, finalized unsent, any other `clearEntryReservation`), the hold is cleared in the same save. The entry stays first in the queue, and its next reservation sets a new hold with the new submit id.
-  - The machine reports the read state as `handoff: { id: <submit id>, state }` on this submission's completion and, until the read has been reported or a turn has ended normally without it, on every later completion of the session. Completions for `initialize` use the same shape.
-  - Event with `read` for the held id: clear the hold, then today's rules. Event without `handoff` for the held id: change nothing.
-  - Not read, and the turn hit a usage limit or was stopped by the app to switch account: keep the hold and let today's automatic resume run. The resumed turn can still run the command, and its completion settles the hold.
-  - Not read, and the turn ended normally, failed or was interrupted by the user; or the submit got a permanent `handoff_*` refusal: replace the hold with `init_gate = { submit_id, state: 'recovering', failure }`. This holds the queue and shows the existing recovery card.
+  - The machine reports the read state as `handoff: { id: <submit id>, state }` on this submission's completion only. Completions for `initialize` use the same shape.
+  - Event with `read` for the held id: clear the hold, then today's rules, including usage limits and interruptions. Event without `handoff` for the held id: change nothing.
+  - Not read, however the turn ended (normally, failed, interrupted, usage limit, or stopped for an account switch), or the submit got a permanent `handoff_*` refusal: replace the hold with `init_gate = { submit_id, state: 'recovering', failure }` in the same save. This holds the queue and shows the existing recovery card. The closed gate already stops the app from queueing an automatic resume (`viewer/app/sessions.js:3784,3819`); apply the hold before those checks so the same applies here.
 - **Retry.** The recovery card and **Restart lead** use the existing gated restart. After an unread or refused restart or import message, that restart carries a fresh working entry, as a restart the user asked for does (`viewer/app/succession.js:1081-1086`), including the package line of an import.
 - Stopping, replacing or archiving the lead clears its `handoff_hold`; a stale attempt's event never touches a newer lead's hold or gate.
 - All existing checks stay: submission and turn match, permission, limits, interruption, deadline. The 120 s deadline and 10 s submit timeout do not change.
@@ -135,7 +135,7 @@ Follow existing fixtures; use temporary state folders only.
 - **Machine, cleanup:** ended, missing, live, starting and switching sessions; unknown pane state; crash leftovers.
 - **Linux finish signal:** run the real `machine/hook.sh` with the legacy argument built from the typed pointer for a 1 MiB context. It runs, the argument is under 8 KiB and contains no context text. A control shows the old inline text fails with `E2BIG`. Record the sizes.
 - **Real Codex, no model cost:** a separate script runs the installed `codex exec` below 0.172 against a local fake provider with a test `notify` command, captures the real arguments for the pointer, and checks the payload is bounded. It skips with a stated reason when that Codex is not installed. If the fake provider cannot be made to work, report this path as unverified.
-- **Hub:** both gated paths open only on `read`; an ordinary restart and an import over 16 KiB hold later messages until `read`, block Send now too, allow that message's own resend, follow a cleared reservation to the new submission, survive a usage limit before the read and settle on the resumed turn, let the lead post cards meanwhile, and show the recovery card otherwise; a small restart message is unchanged; an already-enrolled lead still gets the flag; `unread`, `missing`, `changed` and refusals hold the queue and show their reason; an event without `handoff` does not open or fail the gate; two queued messages then arrive in order exactly once; hub restart mid-start; concurrent leads; a stale attempt's completion does nothing; retry from the recovery card works and carries the working entry; handoff reads never appear in chat or activity; flag absent behaves as today; labels for new and old transcripts.
+- **Hub:** both gated paths open only on `read`; an ordinary restart and an import over 16 KiB hold later messages until `read`, block Send now too, allow that message's own resend, follow a cleared reservation to the new submission, show the recovery card after a usage limit or account switch before the read, let the lead post cards meanwhile, and show the recovery card otherwise; a small restart message is unchanged; an already-enrolled lead still gets the flag; `unread`, `missing`, `changed` and refusals hold the queue and show their reason; an event without `handoff` does not open or fail the gate; two queued messages then arrive in order exactly once; hub restart mid-start; concurrent leads; a stale attempt's completion does nothing; retry from the recovery card works and carries the working entry; handoff reads never appear in chat or activity; flag absent behaves as today; labels for new and old transcripts.
 - Existing succession, restart, queue, chat and lead-input tests pass without longer timeouts.
 
 ### Validation commands
@@ -201,14 +201,17 @@ The final report lists changed files, tests and results, measured pointer and no
 
 ### Round 3 — 2026-12-21
 
-**Lanes:** two reviewers, one per lens.
+**Lanes:** claude (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `647c44468447e0dd316185149838ff4ceba66208`. **State:** reserved.
+**Input:** `647c44468447e0dd316185149838ff4ceba66208`. **Outcome:** unclean.
 
 **Changed since Round 2:** diff `92b70c997..647c44468` of PLAN.md. Spec 5: where the hold blocks, its exemption, how it follows the reservation, the `handoff: { id, state }` shape on completions, and what happens on limits, failures and interruptions. Spec 4: when a read still counts. Spec 2: ids wording. Hub tests; C2 added.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | The hold blocks the automatic resume it relies on | upheld | Removed the resume path; decision 19 |
+| mechanics | blocking | Same, for Continue and account switch | upheld | Same |
+| mechanics | blocking | A switched pane cannot confirm | upheld | Moot: a switch before the read goes to recovery |
 
 ## Implementation Tasks
 
@@ -218,3 +221,4 @@ The final report lists changed files, tests and results, measured pointer and no
 ## Log
 
 - 2026-12-21: Checked other threads for overlap. None.
+- 2026-12-21, after round 3: PENDING DECISION, split offer. The part about restart and import messages outside the gated start (`handoff_hold`) drew upheld blocking or major findings in rounds 1, 2 and 3; nothing else did in round 3. Card: (recorded once posted).
