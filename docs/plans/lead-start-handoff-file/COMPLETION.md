@@ -1,7 +1,7 @@
 ---
 slug: lead-start-handoff-file
 date: 2026-12-21
-implemented-by: standard (gpt-6-luna) workers, standard (claude-sonnet-5-5) for R1; sub-lead (claude-opus-5-5) fixes after review
+implemented-by: standard (gpt-6-luna) workers, standard (claude-sonnet-5-5) for R1 and R2; sub-lead (claude-opus-5-5) fixes after review
 verified-by: []
 ---
 
@@ -137,4 +137,13 @@ The whole-suite results above are from before this fix; the full run covers it.
 
 ### Remediation 2
 
-One new gap, in REMEDIATION-2.md. Fix in progress as R2.
+One new gap, in REMEDIATION-2.md: on the older Codex hook, an unread restart message whose turn ended before its receipt had a turn id left `handoff_hold` set with no card. Fixed as R2 (claude-sonnet-5-5) in `viewer/app/lead-input.js:876`: a receipt whose turn has ended recovers even when no completion was saved with it.
+
+`viewer/test/app-handoff-structured-stop.test.js` now runs the real machine and hub over message (new lead, large restart), route (older hook, structured Stop), timing (receipt bound, receipt pending, end before the prompt is in the transcript), end (normal, usage limit) and read or unread, plus a Claude lead. Without the fix exactly the four unread restart cases on the older hook fail. `viewer/test/app-codex-missed-turn-end.test.js` runs the late case through the card and **Keep going**.
+
+```text
+machine: lead-input, handoff-file, lead-delivery-integration, codex-stop-completion, codex-missed-turn-end
+# tests 117  # pass 117  # fail 0
+viewer: handoff-structured-stop, handoff-hold, succession-init, codex-missed-turn-end, restart-queue, durable-lead-delivery, handoff-restart
+# tests 237  # pass 237  # fail 0
+```
