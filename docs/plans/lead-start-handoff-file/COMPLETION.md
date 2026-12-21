@@ -36,7 +36,7 @@ All code below is from this run. Nothing in Prior Work was pre-existing.
 
 | # | Result |
 |---|--------|
-| C1 | Pass. Machine: the C1 test in `machine/test/lead-input.test.js` (state `read` on the saved and returned event, one completion on replay, and another message's Stop never taken). Hub: held messages leave once, in order (`app-restart-queue.test.js`). The two halves run together in `app-codex-missed-turn-end.test.js`, but through the ordinary Codex finish hook, not a structured Stop. |
+| C1 | **Failed verification 1** on Codex 0.172 or later; see Remediation 1. Before it: Machine: the C1 test in `machine/test/lead-input.test.js` (state `read` on the saved and returned event, one completion on replay, and another message's Stop never taken). Hub: held messages leave once, in order (`app-restart-queue.test.js`). The two halves run together in `app-codex-missed-turn-end.test.js`, but through the ordinary Codex finish hook, not a structured Stop. |
 | C2 | Pass for Codex 0.169.1 and Claude Code 2.1.353: all 24,410 bytes reach the next model request. **Not verified** for Antigravity (installed, no local endpoint tried) and Kimi (not installed). |
 | C3 | Pass: `app-handoff-hold.test.js`, "C3: unread account switch receipt recovers before the new pane ready event can resume". |
 | C4 | Pass: `app-handoff-hold.test.js`, "C4: project lead with unread handoff and waiting messages does not auto-restart after pane loss", through `pollDead` and the queue sweep. |
@@ -75,7 +75,7 @@ not ok 117 - Codex structured startup completion after dropped ready releases ex
 # tests 368  # pass 367  # fail 1
 ```
 
-The first fails the same way on the base commit. The second is a timeout ("current hub roster-ready proof"). It did not come back in 9 runs alone or 6 runs of its whole file, and neither did the base copy under the same load.
+The first is a 200 ms timing test: it passes alone and fails under load on both this commit and the base (confirmed by a verifier with the same error). The second is a timeout ("current hub roster-ready proof"). It did not come back in 9 runs alone or 6 runs of its whole file, and neither did the base copy under the same load.
 
 `node test-support/real-tool-handoff.js`:
 
@@ -120,4 +120,6 @@ Pending: started after the verifiers pass.
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1
+
+One gap, in REMEDIATION-1.md. Fix in progress as R1.
