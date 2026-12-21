@@ -1735,14 +1735,14 @@ function publishSubmission(thread, target, entry, record, text, show) {
   return followThrough.publish(thread, target, entry, record, text, { show });
 }
 
-function handoffForReservation(entry, status) {
-  return entry.source === 'initialize' && status?.handoff === 1 ? { handoff: 1 } : {};
+// Native transport carries its own private context, so it never uses the machine's handoff file.
+function usesHandoff(target, entry) {
+  return target.transport !== 'native' && entry.source === 'initialize';
 }
 
 async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null } = {}) {
   const initializing = next.source === 'initialize';
-  const needsHandoffStatus = initializing && target.transport !== 'native' && target.cli !== 'pi' && target.provider !== 'pi' && !next._lead_input;
-  if (needsHandoffStatus && !admissionStatus) {
+  if (!admissionStatus && !next._lead_input && usesHandoff(target, next)) {
     admissionStatus = await leadInput.fetchAdmissionStatus(hub, thread, target).catch(() => null);
     if (!admissionStatus) return false;
   }
@@ -1837,7 +1837,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       pane_generation: target.pane_generation ?? null,
       account: target.account ?? null,
       kind: next.source,
-      ...handoffForReservation(next, admissionStatus),
+      ...(usesHandoff(target, next) && admissionStatus?.handoff === 1 ? { handoff: 1 } : {}),
       initial_intent: submitIntent,
       intent: submitIntent,
       ...(isFollowUpdate
