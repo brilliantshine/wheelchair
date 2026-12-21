@@ -146,6 +146,17 @@ The final report lists changed files, tests and results, measured pointer and no
 
 ## Review Rounds
 
+### Round 1 — 2026-12-21
+
+**Lanes:** two reviewers, one per lens.
+
+**Input:** `e7e3709eb7c6ca62c2d3e5c257149424d0d9b8ee`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
