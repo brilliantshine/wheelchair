@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { chooseConcurrency } = require('../node-concurrency');
@@ -61,14 +62,35 @@ function makeViewerFixture(t) {
 
 test('CPU counts and overrides', () => {
   for (const [cpus, expected] of [[1, 2], [2, 2], [4, 2], [8, 2], [12, 4], [16, 5], [24, 6], [32, 6]]) assert.equal(chooseConcurrency({ cpus }), expected);
-  for (const override of ['1', '7', '123']) assert.equal(chooseConcurrency({ cpus: 16, override }), Number(override));
-  for (const override of ['', '0', '-1', '01', '2.5', 'a', ' 3']) assert.equal(chooseConcurrency({ cpus: 16, override }), 5);
+  for (const [cpus, expected] of [[1, 2], [2, 2], [4, 2], [8, 2], [12, 4], [16, 5], [24, 6], [32, 6]]) assert.equal(chooseConcurrency({ cpus, full: false }), expected);
+  for (const [cpus, expected] of [[1, 2], [2, 2], [4, 2], [6, 3], [8, 4], [10, 5], [12, 6], [16, 6], [24, 6], [32, 6]]) assert.equal(chooseConcurrency({ cpus, full: true }), expected);
+  for (const override of ['1', '7', '123']) {
+    assert.equal(chooseConcurrency({ cpus: 16, override }), Number(override));
+    assert.equal(chooseConcurrency({ cpus: 16, override, full: true }), Number(override));
+  }
+  for (const override of ['', '0', '-1', '01', '2.5', 'a', ' 3']) {
+    assert.equal(chooseConcurrency({ cpus: 16, override }), 5);
+    assert.equal(chooseConcurrency({ cpus: 12, override, full: true }), 6);
+  }
 });
 
 test('CLI reads environment override', () => {
   const result = spawnSync(process.execPath, [require.resolve('../node-concurrency')], { env: { ...process.env, WHEELCHAIR_NODE_CONCURRENCY: '4' }, encoding: 'utf8' });
   assert.equal(result.status, 0);
   assert.equal(result.stdout, '4\n');
+  const fullOverride = spawnSync(process.execPath, [require.resolve('../node-concurrency')], { env: { ...process.env, WHEELCHAIR_FULL_RUN: '1', WHEELCHAIR_NODE_CONCURRENCY: '4' }, encoding: 'utf8' });
+  assert.equal(fullOverride.status, 0);
+  assert.equal(fullOverride.stdout, '4\n');
+  const baseEnv = { ...process.env };
+  delete baseEnv.WHEELCHAIR_NODE_CONCURRENCY;
+  delete baseEnv.WHEELCHAIR_FULL_RUN;
+  const cpus = os.cpus().length;
+  const normalRes = spawnSync(process.execPath, [require.resolve('../node-concurrency')], { env: baseEnv, encoding: 'utf8' });
+  assert.equal(normalRes.status, 0);
+  assert.equal(normalRes.stdout, `${Math.min(6, Math.max(2, Math.floor(cpus / 3)))}\n`);
+  const fullRes = spawnSync(process.execPath, [require.resolve('../node-concurrency')], { env: { ...baseEnv, WHEELCHAIR_FULL_RUN: '1' }, encoding: 'utf8' });
+  assert.equal(fullRes.status, 0);
+  assert.equal(fullRes.stdout, `${Math.min(6, Math.max(2, Math.floor(cpus / 2)))}\n`);
 });
 
 test('viewer scripts exec supervised wrappers', () => {

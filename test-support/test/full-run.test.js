@@ -53,11 +53,6 @@ case "$0 $*" in
 esac
 if (: <&9) 2>/dev/null; then printf '%s fd9-open\\n' "$name" >> "$EVENTS"; fi
 stop_stub() {
-  if [[ $name == viewer-browser ]]; then
-    deadline=$((SECONDS + 5))
-    while ! grep -q '^viewer-node stopped ' "$EVENTS" && (( SECONDS < deadline )); do sleep 0.1; done
-    sleep 1
-  fi
   printf '%s stopped %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"
   exit 143
 }
@@ -136,7 +131,7 @@ for (const failure of ['', 'machine', 'viewer-browser', 'secret-helper']) {
       }
     }
     const stamp = (name, event) => BigInt(e.find(x => x[0] === name && x[1] === event)[2]);
-    assert.ok(stamp('viewer-browser', 'start') < stamp('machine', 'end') && stamp('machine', 'start') < stamp('viewer-browser', 'end'));
+    assert.ok(stamp('secret-helper', 'end') < stamp('viewer-browser', 'start'), 'viewer-browser must start after secret-helper ends');
     for (const name of names) assert.match(result.output, new RegExp(`${name}: exit \\d+ seconds \\d+`));
   });
 }
@@ -147,18 +142,15 @@ for (const signal of ['TERM', 'HUP']) {
     const ownership = loadOwnership(f.dir);
     Object.assign(f.env, { BROWSER_SLEEP: '20', OTHER_SLEEP: '20' });
     const { child, done } = run(f);
-    await until(() => events(f).includes('viewer-browser start') && events(f).includes('viewer-node start'), done);
+    await until(() => events(f).includes('viewer-node start'), done);
     child.kill(`SIG${signal}`);
     const result = await done;
     assert.notEqual(result.code, 0);
-    assert.match(events(f), /viewer-browser stopped/);
     assert.match(events(f), /viewer-node stopped/);
     assert.ok(!fs.existsSync(path.join(f.log, 'summary.txt')));
-    for (const name of ['viewer-browser', 'viewer-node']) {
-      const start = events(f).trim().split('\n').map(line => line.split(' ')).find(x => x[0] === name && x[1] === 'start');
-      assert.ok(start, `${name} start recorded`);
-      assert.ok(ownership.isStopped(Number(start[3])), `${name} pid ${start[3]} should be stopped`);
-    }
+    const start = events(f).trim().split('\n').map(line => line.split(' ')).find(x => x[0] === 'viewer-node' && x[1] === 'start');
+    assert.ok(start, 'viewer-node start recorded');
+    assert.ok(ownership.isStopped(Number(start[3])), `viewer-node pid ${start[3]} should be stopped`);
   });
 }
 
@@ -179,7 +171,7 @@ async function queued(t, normal = false) {
   Object.assign(f.env, normal ? { BROWSER_SLEEP: '2', OTHER_SLEEP: '0.3' } : { BROWSER_SLEEP: '20', OTHER_SLEEP: '20' });
   const first = run(f, { detached: true });
   t.after(() => { try { process.kill(-first.child.pid, 'SIGKILL'); } catch {} });
-  await until(() => events(f).includes('viewer-browser start') && events(f).includes('viewer-node start'), first.done);
+  await until(() => events(f).includes('viewer-node start'), first.done);
   const g = second(f);
   Object.assign(g.env, { BROWSER_SLEEP: '0.1', OTHER_SLEEP: '0.1' });
   const waiter = run(g);
@@ -218,9 +210,7 @@ test('active INT stops both suites before waiter starts', async t => {
   await q.first.done;
   assert.equal((await q.waiter.done).code, 0);
   const stamp = (e, name, action) => BigInt(e.split('\n').find(x => x.startsWith(`${name} ${action} `)).split(' ')[2]);
-  for (const name of ['viewer-browser', 'viewer-node']) {
-    assert.ok(stamp(events(q.f), name, 'stopped') < stamp(events(q.g), 'viewer-node', 'start'));
-  }
+  assert.ok(stamp(events(q.f), 'viewer-node', 'stopped') < stamp(events(q.g), 'viewer-node', 'start'));
 });
 
 test('killing holder releases lock after supervised cleanup', async t => {
@@ -302,19 +292,46 @@ wait $!
 test('holder SIGKILL retains lock until browser and fixture watchdog detached payload exit', async t => {
   if (!hasFlock) { t.skip('flock unavailable'); return; }
   const f = fixture(t);
+  f.env.WHEELCHAIR_SUPERVISED_GRACE_MS = '10000';
   const ownership = loadOwnership(f.dir);
-  const browserChildFile = path.join(f.dir, 'browser-child.json');
-  const browserWatchdogFile = path.join(f.dir, 'browser-watchdog.json');
+  const suiteChildFile = path.join(f.dir, 'suite-child.json');
+  const suiteChildTermFile = path.join(f.dir, 'suite-child-term');
+  const suiteReleaseFile = path.join(f.dir, 'release-suite-child');
+  const suiteWatchdogFile = path.join(f.dir, 'suite-watchdog.json');
   const fixturePayloadFile = path.join(f.dir, 'fixture-payload.json');
+  const fixturePayloadTermFile = path.join(f.dir, 'fixture-payload-term');
   const fixtureWatchdogFile = path.join(f.dir, 'fixture-watchdog.json');
   const releaseFile = path.join(f.dir, 'release-fixture');
+
+  const suiteChildScript = path.join(f.dir, 'suite-child.js');
+  fs.writeFileSync(suiteChildScript, `
+const fs = require('node:fs');
+const ownership = require(${JSON.stringify(path.join(f.dir, 'test-support/process-ownership'))});
+let releasing = false;
+process.on('SIGTERM', () => {
+  releasing = true;
+  fs.writeFileSync(${JSON.stringify(suiteChildTermFile)}, '1');
+});
+fs.writeFileSync(${JSON.stringify(suiteChildFile)}, JSON.stringify(ownership.captureIdentity(process.pid, { group: true })));
+const deadline = Date.now() + 15000;
+const timer = setInterval(() => {
+  if ((releasing && fs.existsSync(${JSON.stringify(suiteReleaseFile)})) || Date.now() >= deadline) {
+    clearInterval(timer);
+    fs.appendFileSync(process.env.EVENTS, 'suite-child end ' + (BigInt(Date.now()) * 1000000n) + '\\n');
+    process.exit(0);
+  }
+}, 50);
+`);
 
   const payloadScript = path.join(f.dir, 'fixture-payload.js');
   fs.writeFileSync(payloadScript, `
 const fs = require('node:fs');
 const ownership = require(${JSON.stringify(path.join(f.dir, 'test-support/process-ownership'))});
 let releasing = false;
-process.on('SIGTERM', () => { releasing = true; });
+process.on('SIGTERM', () => {
+  releasing = true;
+  fs.writeFileSync(${JSON.stringify(fixturePayloadTermFile)}, '1');
+});
 fs.writeFileSync(${JSON.stringify(fixturePayloadFile)}, JSON.stringify(ownership.captureIdentity(process.pid, { group: true })));
 const deadline = Date.now() + 15000;
 const timer = setInterval(() => {
@@ -341,30 +358,28 @@ registry.registerGroup(process.env.WHEELCHAIR_SUPERVISED_REGISTRY, child.pid, { 
 setInterval(() => {}, 1000);
 `);
 
+  const suiteDriverScript = path.join(f.dir, 'suite-driver.js');
+  fs.writeFileSync(suiteDriverScript, `
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+const registry = require('./test-support/supervised-registry');
+const ownership = require('./test-support/process-ownership');
+const meta = registry.readMeta(process.env.WHEELCHAIR_SUPERVISED_REGISTRY);
+if (meta && meta.watchdogPid) {
+  fs.writeFileSync(${JSON.stringify(suiteWatchdogFile)}, JSON.stringify(ownership.captureIdentity(meta.watchdogPid, { group: false })));
+}
+spawn(process.execPath, [${JSON.stringify(suiteChildScript)}], { detached: true, stdio: 'ignore' });
+const nested = spawn(
+  process.execPath,
+  [${JSON.stringify(path.join(f.dir, 'test-support/supervised-run.js'))}, '--timeout-ms', '30000', '--grace-ms', '10000', '--label', 'fixture-watchdog', '--', process.execPath, ${JSON.stringify(driverScript)}],
+  { env: { ...process.env, WHEELCHAIR_SUPERVISED_WATCHDOG: 'fixture' }, stdio: 'inherit' }
+);
+nested.on('exit', code => process.exit(code ?? 1));
+`);
+
   fs.writeFileSync(path.join(f.dir, 'bin/npm'), `#!/bin/bash
-if [[ $WAITER_FAST == 1 ]]; then
-  printf 'viewer-browser start %s %s %s\\n' "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"
-  exit 0
-fi
-trap 'exit 0' TERM HUP
-"${process.execPath}" -e '
-  const fs = require("node:fs");
-  const registry = require(process.argv[1]);
-  const ownership = require(process.argv[2]);
-  const meta = registry.readMeta(process.env.WHEELCHAIR_SUPERVISED_REGISTRY);
-  if (meta && meta.watchdogPid) {
-    fs.writeFileSync(process.argv[3], JSON.stringify(ownership.captureIdentity(meta.watchdogPid, { group: false })));
-  }
-' ${JSON.stringify(path.join(f.dir, 'test-support/supervised-registry'))} ${JSON.stringify(path.join(f.dir, 'test-support/process-ownership'))} ${JSON.stringify(browserWatchdogFile)}
-sleep 20 &
-child_pid=$!
-"${process.execPath}" -e '
-  const fs = require("node:fs");
-  const ownership = require(process.argv[1]);
-  fs.writeFileSync(process.argv[2], JSON.stringify(ownership.captureIdentity(Number(process.argv[3]), { group: false })));
-' ${JSON.stringify(path.join(f.dir, 'test-support/process-ownership'))} ${JSON.stringify(browserChildFile)} "$child_pid"
 printf 'viewer-browser start %s %s %s\\n' "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"
-wait "$child_pid"
+exit 0
 `, { mode: 0o755 });
 
   fs.writeFileSync(path.join(f.dir, 'bin/node'), `#!/bin/bash
@@ -379,8 +394,7 @@ case "$0 $*" in
   *viewer/test*) printf 'viewer-node start %s %s\\n' "$(date +%s%N)" "$$" >> "$EVENTS"; exit 0;;
   *test-support/test*)
     printf 'test-support start %s %s\\n' "$(date +%s%N)" "$$" >> "$EVENTS"
-    WHEELCHAIR_SUPERVISED_WATCHDOG=fixture "${process.execPath}" "${path.join(f.dir, 'test-support/supervised-run.js')}" --timeout-ms 30000 --grace-ms 10000 --label fixture-watchdog -- "${process.execPath}" ${JSON.stringify(driverScript)}
-    exit $?
+    exec "${process.execPath}" ${JSON.stringify(suiteDriverScript)}
     ;;
 esac
 `, { mode: 0o755 });
@@ -395,20 +409,21 @@ exit 0
 
   const first = run(f, { detached: true });
   t.after(() => {
+    try { fs.writeFileSync(suiteReleaseFile, '1'); } catch {}
     try { fs.writeFileSync(releaseFile, '1'); } catch {}
     try { process.kill(-first.child.pid, 'SIGKILL'); } catch {}
   });
 
   await until(
-    () => fs.existsSync(browserChildFile) && fs.existsSync(browserWatchdogFile) && fs.existsSync(fixturePayloadFile) && fs.existsSync(fixtureWatchdogFile),
+    () => fs.existsSync(suiteChildFile) && fs.existsSync(suiteWatchdogFile) && fs.existsSync(fixturePayloadFile) && fs.existsSync(fixtureWatchdogFile),
     first.done,
     15000
   );
-  const browserChild = JSON.parse(fs.readFileSync(browserChildFile, 'utf8'));
-  const browserWatchdog = JSON.parse(fs.readFileSync(browserWatchdogFile, 'utf8'));
+  const suiteChild = JSON.parse(fs.readFileSync(suiteChildFile, 'utf8'));
+  const suiteWatchdog = JSON.parse(fs.readFileSync(suiteWatchdogFile, 'utf8'));
   const fixturePayload = JSON.parse(fs.readFileSync(fixturePayloadFile, 'utf8'));
   const fixtureWatchdog = JSON.parse(fs.readFileSync(fixtureWatchdogFile, 'utf8'));
-  assert.ok(ownership.verifyIdentity(browserChild) && ownership.verifyIdentity(browserWatchdog));
+  assert.ok(ownership.verifyIdentity(suiteChild) && ownership.verifyIdentity(suiteWatchdog));
   assert.ok(ownership.verifyIdentity(fixturePayload) && ownership.verifyIdentity(fixtureWatchdog));
 
   const g = second(f);
@@ -422,23 +437,30 @@ exit 0
   first.child.kill('SIGKILL');
   await first.done;
 
-  // Wait until BOTH browser child AND browser watchdog have exited (proving browser lock share is released).
+  // Wait until the watchdog has detected owner-lost and signaled both payloads.
   await until(
-    () => ownership.isStopped(browserChild.pid) && !ownership.verifyIdentity(browserWatchdog),
+    () => fs.existsSync(suiteChildTermFile) && fs.existsSync(fixturePayloadTermFile),
     null,
     10000
   );
-  await new Promise(r => setTimeout(r, 400));
+  assert.ok(ownership.verifyIdentity(suiteChild), 'suite detached child should still be alive before release');
   assert.ok(ownership.verifyIdentity(fixturePayload), 'fixture payload should still be alive before release');
-  assert.equal(events(g), '', 'waiter must remain blocked while fixture watchdog holds lock');
+  assert.equal(events(g), '', 'waiter must remain blocked while both payloads hold lock');
 
-  // Release fixture payload and verify waiter completes with healthy stubs after both watchdogs and payloads exit.
+  // Release the supervised detached child first; waiter must stay blocked while fixture payload lives.
+  fs.writeFileSync(suiteReleaseFile, '1');
+  await until(() => ownership.isStopped(suiteChild.pid), null, 10000);
+  assert.ok(ownership.verifyIdentity(fixturePayload), 'fixture payload should still be alive before release');
+  assert.ok(ownership.verifyIdentity(suiteWatchdog), 'suite watchdog should still be alive while fixture payload lives');
+  assert.equal(events(g), '', 'waiter must remain blocked while fixture watchdog payload holds lock');
+
+  // Release fixture payload and verify waiter completes after both watchdogs and payloads exit.
   fs.writeFileSync(releaseFile, '1');
   const waiterRes = await waiter.done;
   assert.equal(waiterRes.code, 0, waiterRes.output);
   assert.ok(fs.existsSync(path.join(g.log, 'summary.txt')));
-  assert.ok(ownership.isStopped(browserChild.pid), 'browser child must be gone');
-  assert.ok(!ownership.verifyIdentity(browserWatchdog), 'browser watchdog must be gone');
+  assert.ok(ownership.isStopped(suiteChild.pid), 'suite detached child must be gone');
+  assert.ok(!ownership.verifyIdentity(suiteWatchdog), 'suite watchdog must be gone');
   assert.ok(!ownership.verifyIdentity(fixtureWatchdog), 'fixture watchdog must be gone');
   assert.ok(!ownership.verifyIdentity(fixturePayload), 'fixture payload must be gone');
 });
