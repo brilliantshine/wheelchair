@@ -46,7 +46,8 @@ headroom stands in for "repeatably" (one full run is enough). A Node suite over 
 for the build to fix within this Spec by splitting the next slowest serial file the same way
 as S3. If `viewer-browser` is over 75%, split its slowest spec files the same way (tests
 moved verbatim, names kept, `viewer/test/firefox-specs.js` updated so every moved Firefox
-test still runs in Firefox); if that is not enough, report it to the lead.
+test still runs in Firefox, and S3's reference updates and grep check applied to the old spec
+names); if that is not enough, report it to the lead.
 
 Non-goals: raising limits; re-running failed tests; fixing failures that also fail on the
 base commit when run alone (for example `app-planning-remote-single`, the comparison and
@@ -136,7 +137,8 @@ their save-and-restore and stay in a file with the tests they shared state with.
 helper that builds paths from `__dirname` (for example `noWsl` at `service.test.js:3`) must
 still resolve to the same directory as before (`machine/test/`, `viewer/test/`).
 
-Update every reference to the old paths outside `docs/plans/` (history is not edited):
+Update every reference to the old paths outside `docs/plans/` and `docs/proposals/` (history
+is not edited):
 
 - `test-support/test-map.json`: each entry listing an old file lists all of its new files
   instead (today `:15` for `project-lead.test.js`, `:28` and `:352` for `service.test.js`);
@@ -145,7 +147,7 @@ Update every reference to the old paths outside `docs/plans/` (history is not ed
 - routers: `machine/AGENTS.md:10` and any other `AGENTS.md` line naming an old file;
 - the comment in `viewer/test/app-accounts.spec.js:6`, and `docs/maps/`.
 
-Find them with `git grep -n -e app-hub.test.js -e project-lead.test.js -e service.test.js -- ':!docs/plans'`;
+Find them with `git grep -n -e app-hub.test.js -e project-lead.test.js -e service.test.js -- ':!docs/plans' ':!docs/proposals'`;
 after the change that command prints nothing except unrelated files such as
 `machine/test/project-lead.test.js` (a different file, not split).
 
@@ -224,7 +226,7 @@ None (no visible change).
 
 **Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
 
-**Input:** `7c7fa326d`. **State:** reserved.
+**Input:** `7c7fa326d`. **Outcome:** clean (2 minor upheld and fixed).
 
 **Changed since Round 1:** Acceptance (headroom stands in for repeatability; browser over
 75% fallback); S1 (progress count, Node concurrency in full runs, stop_stub, holder-SIGKILL
@@ -234,6 +236,8 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Browser split fallback names only firefox-specs.js | upheld | Fallback applies S3's reference updates and grep to old spec names |
+| mechanics | minor | Grep check hits docs/proposals history | upheld | docs/proposals excluded like docs/plans |
 
 ## Implementation Tasks
 
