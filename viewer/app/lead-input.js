@@ -865,7 +865,16 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       const state = receipt?.handoff?.id === heldId ? receipt.handoff.state : null;
       const permanentHandoffRefusal = receipt?.disposition === 'no_effect' && receipt.permanent === true
         && String(receipt.reason || '').startsWith('handoff_');
-      if (state === 'read') {
+      // No completion will ever come for a message the user took over in the terminal (the machine binds no
+      // turn to it) or one the machine has no record of and the queue holds no entry to finalize. A turn the
+      // user started is waited for; the hub's idle flag does not see it, the machine's turn does.
+      const stranded = receipt?.terminal_transferred === true
+        || (receipt?.disposition === 'absent' && !queue.some(entry => entry.submit_id === heldId));
+      const running = stranded && target.live && !target.switching
+        && (await fetchAdmissionStatus(hub, thread, target))?.turn_id != null;
+      if (running) {
+        // Wait for that turn to end.
+      } else if (state === 'read') {
         if (target.handoff_hold === heldId) { delete target.handoff_hold; changed = true; }
         if (receipt.completion && helpers.applyCompletion) {
           await helpers.applyCompletion(hub, thread, target, receipt.completion, heldId);
@@ -873,16 +882,17 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       }
       else if (permanentHandoffRefusal) {
         changed = require('./succession.js').recoverHandoffHold(target, heldId, receipt.reason) || changed;
-      } else if (state && (!target.live || target.switching || receipt.completion || receipt.turn_state === 'ended')) {
+      } else if (stranded || (state && (!target.live || target.switching || receipt.completion || receipt.turn_state === 'ended'))) {
         if (receipt.completion && helpers.applyCompletion) {
           await helpers.applyCompletion(hub, thread, target, receipt.completion, heldId);
         }
         if (target.handoff_hold === heldId) {
-          changed = require('./succession.js').recoverHandoffHold(target, heldId, state) || changed;
+          changed = require('./succession.js').recoverHandoffHold(target, heldId, state || 'unread') || changed;
         } else changed = true;
       }
-    } catch {
-      if (!target.live || target.switching) {
+    } catch (error) {
+      // A lookup that cannot succeed (the session or its receipt route is gone) is final; a network or server error is retried.
+      if (!target.live || target.switching || [404, 409, 501].includes(error?.status)) {
         changed = require('./succession.js').recoverHandoffHold(target, heldId, 'unread') || changed;
       }
     }
