@@ -339,6 +339,39 @@ test('handoff file is deferred across three refusals, then one successful attemp
   } finally { adapter.leadInputComposer = oldComposer; adapter.leadInputBoundary = oldBoundary; await env.close(); }
 });
 
+test('a handoff that cannot be saved, or is gone or changed on retry, is refused for good with nothing typed', async () => {
+  const adapter = connectors.machine('claude'); const oldComposer = adapter.leadInputComposer; const oldBoundary = adapter.leadInputBoundary;
+  adapter.leadInputComposer = () => ({ focused: true, empty: true });
+  adapter.leadInputBoundary = () => ({ kind: 'file', offset: 0, dev: 1, ino: 1, cli_session_id: 'test' });
+  try {
+    for (const reason of ['handoff_write_failed', 'handoff_missing', 'handoff_changed']) {
+      const env = await setupService(await makeTemp('lead-input-handoff-gone-'));
+      try {
+        const session = seedLead(env);
+        await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'handoff-gone' });
+        const body = { id: 'gone', text: '[wc:context restart]\n{"thread":"t","payload":"private context"}', kind: 'context', intent: 'ordinary', handoff: 1,
+          pane_generation: 1, session_instance: session.session_instance, account: session.account };
+        const submit = () => api(env, 'POST', `/v1/lead-input/${session.name}/submit`, body);
+        if (reason === 'handoff_write_failed') await fs.writeFile(path.join(env.state, 'handoffs'), 'not a folder');
+        else {
+          env.setPasteFail(true); await submit(); env.setPasteFail(false);
+          const { file } = session.lead_input.receipts.gone.handoff;
+          if (reason === 'handoff_missing') await fs.unlink(file); else await fs.writeFile(file, 'changed');
+        }
+        const before = env.tmuxCalls.filter(call => ['load-buffer', 'paste-buffer', 'send-keys'].includes(call.args[0])).length;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const refused = await submit();
+          assert.equal(refused.body.disposition, 'no_effect', reason);
+          assert.equal(refused.body.permanent, true, reason);
+          assert.equal(refused.body.reason, reason);
+        }
+        assert.equal(env.tmuxCalls.filter(call => ['load-buffer', 'paste-buffer', 'send-keys'].includes(call.args[0])).length, before, `${reason} types nothing`);
+        assert.ok(!env.tmuxCalls.some(call => String(call.input || '').includes('private context')), 'the full text is never typed');
+      } finally { await env.close(); }
+    }
+  } finally { adapter.leadInputComposer = oldComposer; adapter.leadInputBoundary = oldBoundary; }
+});
+
 test('handoff buffered retry after service restart reuses the persisted file and prompt', async () => {
   const root = await makeTemp('lead-input-handoff-restart-'); let env = await setupService(root);
   const adapter = connectors.machine('claude'); const oldComposer = adapter.leadInputComposer; const oldBoundary = adapter.leadInputBoundary;
