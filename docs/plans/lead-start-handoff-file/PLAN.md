@@ -252,10 +252,10 @@ The final report lists changed files, tests and results, measured pointer and no
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Machine: write the handoff file, type the pointer, `handoff-read` route and command (Spec 1-4) | machine/lib/handoff-file.js, machine/lib/lead-input.js, machine/service.js, viewer/app/wc.js, machine docs and tests | standard, effort high (gpt-6-luna) | wc-ddcc3cfa3989-worker-5 | file, receipts, read command suites | done |
-| T2 | Machine: read state on every completion route, cleanup sweep, finish-signal size test (Spec 5, 6; C1), after T1 | machine/lib/lead-input.js, machine/lib/structured-turns.js, machine/service.js, machine docs and tests | standard | | completion, cleanup, char-hook suites | pending |
+| T2 | Machine: read state on every completion route, cleanup sweep, finish-signal size test (Spec 5, 6; C1), after T1 | machine/lib/lead-input.js, machine/lib/structured-turns.js, machine/service.js, machine docs and tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-9 | completion, cleanup, char-hook suites | in_progress |
 | T3 | Hub: negotiate the flag for start-up messages, gate, recovery reasons (Spec 1, 5) tricky | viewer/app/{lead-input,sessions,succession}.js and hub tests | standard, effort high (gpt-6-luna) | wc-ddcc3cfa3989-worker-6 | succession, restart, queue suites | done |
 | T4 | Chat privacy, labels and lead rules (Spec 7, 8) | connectors/hub-common.js, protocol/app/{lead,cards}.md, chat tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-3 | app-chat suite | done |
-| T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard | | the script itself | pending |
+| T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-10 | the script itself | in_progress |
 | T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | | guide checks | pending |
 | T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | in_progress |
 
