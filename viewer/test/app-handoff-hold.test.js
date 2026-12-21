@@ -38,7 +38,11 @@ test('oversized restart and import reservations save their hold before submit an
   const hub = new Hub({ stateDir: dir });
   await hub.state.init();
   t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
-  for (const kind of ['restart', 'import']) {
+  for (const { kind, large, flag } of [
+    { kind: 'restart', large: true, flag: true },
+    { kind: 'import', large: true, flag: true },
+    { kind: 'restart', large: false, flag: false },
+  ]) {
     const id = `reservation-${kind}`;
     let dispatchResolve;
     let request;
@@ -46,7 +50,7 @@ test('oversized restart and import reservations save their hold before submit an
       request = { route, method, body };
       return new Promise((resolve) => { dispatchResolve = resolve; });
     };
-    const text = `[wc:context ${kind}] Thread state:\n${JSON.stringify({ import: kind === 'import' ? { package: 'package-context' } : undefined })}${'x'.repeat(17 * 1024)}`;
+    const text = `[wc:context ${kind}] Thread state:\n${JSON.stringify({ import: kind === 'import' ? { package: 'package-context' } : undefined })}${'x'.repeat(large ? 17 * 1024 : 10)}`;
     const entry = { id: `entry-${kind}`, source: 'context', text, restart_context: true, at: new Date().toISOString() };
     const target = { name: 'lead', role: 'lead', cli: 'codex', provider: 'codex', transport: 'enrolled',
       live: true, ready: true, turn_ended: true, queue: [entry], _lead_input_enrollment: { state: 'committed', id: 'enrollment' } };
@@ -54,13 +58,13 @@ test('oversized restart and import reservations save their hold before submit an
       sessions: [target], queues: { lead: target.queue }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
     await hub.save(thread);
     const dispatch = sessions.deliverEnrolled(hub, thread, target, entry, { admissionStatus: {
-      protocol: 1, enrolled: true, enrollment_id: 'enrollment', handoff: 1,
+      protocol: 1, enrolled: true, enrollment_id: 'enrollment', ...(flag ? { handoff: 1 } : {}),
     } });
     while (!request) await new Promise((resolve) => setImmediate(resolve));
     const saved = await hub.thread(id);
-    assert.equal(saved.sessions[0].handoff_hold, entry.submit_id);
-    assert.equal(saved.sessions[0].queue[0]._lead_input.handoff, 1);
-    assert.equal(request.body.handoff, 1);
+    assert.equal(saved.sessions[0].handoff_hold, flag ? entry.submit_id : undefined);
+    assert.equal(saved.sessions[0].queue[0]._lead_input.handoff, flag ? 1 : undefined);
+    assert.equal(request.body.handoff, flag ? 1 : undefined);
     assert.equal(request.body.id, entry.submit_id);
     dispatchResolve({ id: entry.submit_id, disposition: 'queued' });
     await dispatch;
