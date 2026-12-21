@@ -1,5 +1,5 @@
 'use strict';
-// A fresh Codex lead reports turn ends by structured Stop while its handoff receipt is still pending:
+// How a lead's turn end meets its handoff receipt, above all when the receipt is still pending:
 // real MachineService, real Codex adapter, real hub, fake tmux and transcript.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -76,15 +76,15 @@ async function submitAndStop(env, { kind, text, read, stopTurn = 'turn-1' }) {
 }
 
 // Hub side: a lead holding the entry (gate or hold) plus one waiting message. `order` is how the machine's answer reaches the hub.
-async function hubRun(t, env, { kind, text, order, event }) {
+async function hubRun(t, env, { kind, text, order, event, events = [], cli = 'codex' }) {
   const hub = new Hub({ stateDir: path.join(env.root, 'hub') }); await hub.state.init();
   t.after(() => { hub.closed = true; for (const k of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[k]); });
   const gated = kind === 'initialize';
   const entry = { id: 'h1', source: gated ? 'initialize' : 'context', text, at: new Date().toISOString(), submit_id: 'h1',
-    _lead_input: { protocol: 'enrolled', id: 'h1', state: 'possible_dispatch', session_instance: 'inst-1', pane_generation: 1, account: 'default-codex', kind, handoff: 1 } };
+    _lead_input: { protocol: 'enrolled', id: 'h1', state: 'possible_dispatch', session_instance: 'inst-1', pane_generation: 1, account: `default-${cli}`, kind, handoff: 1 } };
   const waiting = { id: 'w', source: 'user', text: 'waiting', at: new Date().toISOString() };
-  await hub.save({ id: 't', title: 'T', machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex', active_lead: name, cards: [], pinned: {}, sent: [], delivered_ids: [], queues: {},
-    sessions: [{ name, role: 'lead', live: true, ready: true, status: 'ready', turn_ended: false, session_instance: 'inst-1', pane_generation: 1, account: 'default-codex', restart_attempt: 'ra', hook_transport: 'structured-stop',
+  await hub.save({ id: 't', title: 'T', machine: 'hub', project: '/tmp/project', cli, provider: cli, active_lead: name, cards: [], pinned: {}, sent: [], delivered_ids: [], queues: {},
+    sessions: [{ name, role: 'lead', live: true, ready: true, status: 'ready', turn_ended: false, session_instance: 'inst-1', pane_generation: 1, account: `default-${cli}`, restart_attempt: 'ra', ...(cli === 'codex' ? { hook_transport: 'structured-stop' } : {}),
       _lead_input_enrollment: { state: 'committed', id: 'e', session_instance: 'inst-1', pane_generation: 1 },
       ...(gated ? { init_gate: { submit_id: 'h1', state: 'pending', dispatched_at: new Date().toISOString(), deadline_at: new Date(Date.now() + 60000).toISOString(), handoff: true } } : { handoff_hold: 'h1' }),
       queue: [entry, waiting] }] });
@@ -97,7 +97,9 @@ async function hubRun(t, env, { kind, text, order, event }) {
   };
   if (order === 'event-first') await sessions.event(hub, { ...event, thread_id: 't' }, new Date().toISOString(), { deliver: false });
   if (order === 'event-without-handoff') { const { handoff, ...bare } = event; await sessions.event(hub, { ...bare, thread_id: 't' }, new Date().toISOString(), { deliver: false }); }
-  for (let i = 0; i < 6; i++) { await sessions.retryQueues(hub); await sleep(100); }
+  const forward = async () => { for (const own of events.splice(0)) await sessions.event(hub, { ...own, thread_id: 't' }, new Date().toISOString(), { deliver: false }); };
+  // The machine's own readiness check runs too: it settles a turn end it had to keep back.
+  for (let i = 0; i < (order === 'machine-events' ? 12 : 6); i++) { if (order === 'machine-events') await env.m.pollReadiness(); await forward(); await sessions.retryQueues(hub); await sleep(100); }
   const th = await hub.thread('t');
   return { lead: th.sessions[0], cards: th.cards, delivered };
 }
@@ -168,3 +170,104 @@ test('a Stop from another turn never settles the handoff receipt', async (t) => 
   assert.ok(!receipt.completion);
   assert.equal(receipt.handoff.state, undefined);
 });
+
+// Every way the older notify hook and the structured Stop can meet a handoff receipt. The events are the machine's own.
+function takeEvents(m, events) {
+  const spool = m.spool.bind(m);
+  m.idleTurnGraceMs = 200;
+  m.emitEvent = async event => { events.push(event); };
+  m.spool = async (kind, body, ...rest) => { if (kind !== 'events') return spool(kind, body, ...rest); events.push(body); };
+}
+async function finishAndSettle(t, { route, kind, timing, read, limited }) {
+  const gated = kind === 'initialize';
+  const env = await setup(t, { gated }), { m, s } = env;
+  if (route === 'hook') s.hook_transport = undefined;
+  const events = [];
+  takeEvents(m, events);
+  const text = gated ? gatedText : '[wc:context restart] Thread state:\n' + JSON.stringify({ thread: 't', blob: 'x'.repeat(17 * 1024) });
+  const sub = await env.api('POST', `/v1/lead-input/${name}/submit`, { id: 'h1', kind, text, intent: 'ordinary', handoff: 1, account: 'default-codex', session_instance: 'inst-1', pane_generation: 1 });
+  assert.equal(sub.status, 200);
+  const typed = env.typed.at(-1), at = new Date(Date.now() + 100).toISOString();
+  if (gated) s.startup_role_marker = `[wc:role] Role: lead\nRead ${path.join(env.state, 'prompts', name + '.md')} before responding:`;
+  if (read) assert.equal((await env.api('POST', '/v1/agent/handoff', { id: /handoff-read ([0-9a-f-]{36})/.exec(typed)[1] }, { 'x-wheelchair-session-token': 'tok-1' })).status, 200);
+  const write = rows => fs.appendFile(env.file, rows.map(x => JSON.stringify({ timestamp: at, ...x })).join('\n') + '\n');
+  // Codex creates its transcript before the first turn runs.
+  if (gated) await write([{ type: 'session_meta', payload: { id: tid, cwd: env.root } }]);
+  const started = [{ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }, { type: 'event_msg', payload: { type: 'user_message', message: typed } }];
+  const ended = [...(limited ? [{ type: 'event_msg', payload: { type: 'token_count', rate_limits: { limit_id: 'codex', rate_limit_reached_type: 'rate_limit_reached', primary: { used_percent: 100, window_minutes: 300, resets_at: Math.floor(Date.now() / 1000) + 3600 } } } }] : []),
+    { type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1', last_agent_message: 'ready' } }];
+  const stop = async () => {
+    if (route === 'hook') return m.hook(name, { type: 'turn-ended', 'thread-id': tid, 'turn-id': 'turn-1', 'input-messages': [typed] });
+    await m.spool('structured-hooks', { session: name, origin: { account: 'default-codex', generation: 1 }, payload: { session_id: tid, turn_id: 'turn-1', transcript_path: env.file } });
+    for (let i = 0; i < 4; i++) await m.pollStructuredHooks();
+  };
+  const receipt = s.lead_input.receipts.h1;
+  if (timing === 'bound') {
+    await write(started);
+    if (gated) Object.assign(s, { codex_thread_id: tid, source_transcript: env.file });
+    await env.api('GET', `/v1/lead-input/${name}/receipts/h1`);
+    assert.equal(receipt.turn_id, 'turn-1');
+    await write(ended); await stop();
+  } else {
+    assert.equal(receipt.turn_id ?? null, null, 'the end arrives while the receipt has no turn');
+    if (timing === 'early') await stop();
+    await write([...started, ...ended]);
+    if (timing === 'pending') await stop();
+  }
+  for (const { event } of Object.values(s.structured_completions || {})) events.push(event);
+  const result = await hubRun(t, env, { kind, text, order: 'machine-events', events });
+  return result;
+}
+
+for (const route of ['hook', 'structured']) for (const kind of ['initialize', 'context']) for (const timing of ['bound', 'pending', 'early']) for (const limited of [false, true]) for (const read of [true, false]) {
+  // A structured Stop is only used once its turn is in the transcript, so it is never early.
+  if (route === 'structured' && timing === 'early') continue;
+  test(`${route} ${kind} ${timing} ${limited ? 'limited' : 'normal'} ${read ? 'read' : 'unread'}`, async t => {
+    const { lead, cards, delivered } = await finishAndSettle(t, { route, kind, timing, read, limited });
+    const waiting = lead.queue.filter(item => item.id === 'w').length;
+    assert.equal(waiting + new Set(delivered).size, 1, 'the waiting message is kept or sent, never lost');
+    assert.ok(delivered.length <= 1, 'sent at most once');
+    assert.equal(lead.handoff_hold, undefined, 'no hold is left behind');
+    if (read && !limited) {
+      assert.notEqual(lead.init_gate?.state ?? 'open', 'recovering');
+      assert.notEqual(lead.init_gate?.state ?? 'open', 'pending');
+    } else if (!read) {
+      assert.equal(lead.init_gate?.state, 'recovering');
+      assert.ok(cards.some(card => card.reason === 'initialization_recovery'));
+      assert.deepEqual(delivered, []);
+    }
+  });
+}
+
+for (const read of [true, false]) {
+  test(`Claude lead, restart message pending ${read ? 'read' : 'unread'}`, async t => {
+    const env = await setup(t, { gated: false }), { m, s } = env, events = [], sid = '0b7f3c52-1111-4222-8333-444455556666', line = '─'.repeat(24);
+    const accountDir = path.join(env.root, 'claude'), file = path.join(accountDir, 'projects', env.root.replace(/[^A-Za-z0-9]/g, '-'), `${sid}.jsonl`);
+    const row = x => JSON.stringify({ sessionId: sid, cwd: env.root, timestamp: new Date().toISOString(), ...x }) + '\n';
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, row({ type: 'user', uuid: 'u0', origin: { kind: 'human' }, message: { role: 'user', content: 'earlier' } }) + row({ type: 'assistant', uuid: 'a0', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] } }));
+    for (const key of ['codex_thread_id', 'source_transcript', 'hook_transport']) delete s[key];
+    Object.assign(s, { cli: 'claude', account: 'default-claude', account_dir: accountDir, cli_session_id: sid });
+    env.pane = `${line}\n❯ \n${line}\nauto mode on\n`;
+    m.tmux = (a, o) => {
+      if (a[0] === 'load-buffer') env.typed.push(o.input);
+      if (a[0] === 'paste-buffer') env.pane = `${line}\n❯ [Pasted text #1 +1 lines]\n${line}\nauto mode on\n`;
+      if (a[0] === 'send-keys' && a.includes('Enter')) env.pane = `${line}\n❯ \n${line}\nauto mode on\n`;
+      return { ok: true, status: 0, stdout: '', stderr: '' };
+    };
+    takeEvents(m, events);
+    const text = '[wc:context restart] Thread state:\n' + JSON.stringify({ thread: 't', blob: 'x'.repeat(17 * 1024) });
+    const sub = await env.api('POST', `/v1/lead-input/${name}/submit`, { id: 'h1', kind: 'context', text, intent: 'ordinary', handoff: 1, account: 'default-claude', session_instance: 'inst-1', pane_generation: 1 });
+    assert.equal(sub.status, 200, JSON.stringify(sub.body));
+    const typed = env.typed.at(-1);
+    assert.equal(s.lead_input.receipts.h1.turn_id ?? null, null);
+    if (read) assert.equal((await env.api('POST', '/v1/agent/handoff', { id: /handoff-read ([0-9a-f-]{36})/.exec(typed)[1] }, { 'x-wheelchair-session-token': 'tok-1' })).status, 200);
+    await fs.appendFile(file, row({ type: 'user', uuid: 'u1', origin: { kind: 'human' }, message: { role: 'user', content: typed } }) + row({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] } }) + row({ type: 'system', subtype: 'turn_duration' }));
+    await m.hook(name, { type: 'turn-ended', session_id: sid, transcript_path: file, source_evidence: await m.buildImplicitSourceEvidence(s, null, require('../../connectors').machine('claude')) });
+    const { lead, cards, delivered } = await hubRun(t, env, { kind: 'context', text, order: 'machine-events', events, cli: 'claude' });
+    assert.equal(lead.handoff_hold, undefined);
+    assert.equal(s.lead_input.receipts.h1.turn_id, 'u1');
+    if (read) assert.notEqual(lead.init_gate?.state, 'recovering');
+    else { assert.equal(lead.init_gate?.state, 'recovering'); assert.ok(cards.some(card => card.reason === 'initialization_recovery')); assert.deepEqual(delivered, []); }
+  });
+}
