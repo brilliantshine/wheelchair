@@ -20,7 +20,9 @@ Thread ddcc3cfa3989 is waiting on this.
 
 ## What good looks like
 
-- A full run on a 12-core machine finishes with every suite inside its limit, repeatably.
+- A full run on a 12-core machine finishes with every suite inside its limit, repeatably, with
+  enough room that a few more weeks of new tests don't push it back over.
+- Tests that fail only because the machine is busy no longer fail in a full run.
 - Every test that ran before still runs and checks the same things.
 
 ## Not doing
