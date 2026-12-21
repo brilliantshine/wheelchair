@@ -214,6 +214,17 @@ The final report lists changed files, tests and results, measured pointer and no
 | mechanics | blocking | Same, for Continue and account switch | upheld | Same |
 | mechanics | blocking | A switched pane cannot confirm | upheld | Moot: a switch before the read goes to recovery |
 
+### Round 4 — 2026-12-21
+
+**Lanes:** two reviewers, one per lens.
+
+**Input:** `8033d236b80241796a8307a5574f8bae4b44494a`. **State:** reserved.
+
+**Changed since Round 3:** diff `647c44468..8033d236b` of PLAN.md. Spec 5: a lead that has not read its file when the turn ends for any reason goes to recovery, with no automatic resume, so the exception for resume messages and the wider completion marking are gone. Decisions 19 and 20. Hub test wording.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
