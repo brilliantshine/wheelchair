@@ -235,50 +235,126 @@ test('handoff read is session-token local, confirms the receipt, and refuses unk
   } finally { await env.close(); }
 });
 
-test('handoff cleanup sweep removes ended folders and stale orphans while preserving live, starting, switching, and unknown-pane state', async () => {
+test('handoff cleanup removes ended folders and old leftovers, and keeps live, starting, switching and unknown state', async () => {
   const root = await makeTemp('lead-input-handoff-cleanup-');
   const env = await setupService(root);
+  const exists = file => fs.lstat(file).then(() => true, () => false);
+  const old = new Date(Date.now() - 700_000);
+  const folder = async (name, files = ['x.json']) => {
+    const dir = path.join(env.state, 'handoffs', name);
+    await fs.mkdir(dir, { recursive: true });
+    for (const file of files) { await fs.writeFile(path.join(dir, file), '{}'); await fs.utimes(path.join(dir, file), old, old); }
+    return dir;
+  };
   try {
-    const live = seedLead(env); live.status = 'ready';
-    const ended = { name: 'wc-ended-handoff', status: 'ended', ended_at: new Date().toISOString() };
-    env.instance.sessions[ended.name] = ended;
-    const makeDir = async name => { const dir = path.join(env.state, 'handoffs', name); await fs.mkdir(dir, { recursive: true }); return dir; };
-    const endedDir = await makeDir(ended.name); await fs.writeFile(path.join(endedDir, 'x.json'), '{}');
-    const liveDir = await makeDir(live.name);
-    const old = new Date(Date.now() - 700_000); await fs.writeFile(path.join(liveDir, 'orphan.json'), '{}'); await fs.utimes(path.join(liveDir, 'orphan.json'), old, old);
-    await fs.writeFile(path.join(liveDir, 'owned.json'), '{}'); await fs.utimes(path.join(liveDir, 'owned.json'), old, old);
+    const live = seedLead(env);
+    const liveDir = await folder(live.name, ['orphan.json', '.crash.tmp', 'owned.json']);
+    await fs.writeFile(path.join(liveDir, 'new.json'), '{}');
     live.lead_input = { receipts: { sub: { handoff: { file: path.join(liveDir, 'owned.json') } } } };
-    await env.instance.sweepHandoffs(new Set([live.name]));
-    assert.equal(await fs.stat(endedDir).then(() => true, () => false), false);
-    assert.equal(await fs.stat(path.join(liveDir, 'orphan.json')).then(() => true, () => false), false);
-    assert.equal(await fs.stat(path.join(liveDir, 'owned.json')).then(() => true, () => false), true);
-    const unknownDir = await makeDir('wc-unknown-pane'); await fs.writeFile(path.join(unknownDir, 'orphan.json'), '{}');
+    const ended = { status: 'ended', ended_at: new Date().toISOString() };
+    for (const name of ['wc-ended', 'wc-pane', 'wc-starting']) env.instance.sessions[name] = { name, ...ended };
+    env.instance.sessions['wc-switching'] = { name: 'wc-switching', status: 'switching' };
+    env.instance.startingNames.set('wc-starting', true);
+    const gone = [await folder('wc-ended'), await folder('wc-no-record')];
+    const kept = [await folder('wc-pane', []), await folder('wc-starting', []), await folder('wc-switching', [])];
+    const outside = path.join(root, 'outside');
+    await fs.mkdir(outside); await fs.writeFile(path.join(outside, 'keep.json'), '{}'); await fs.utimes(path.join(outside, 'keep.json'), old, old);
+    await fs.symlink(outside, path.join(env.state, 'handoffs', 'wc-link'));
+
     await env.instance.sweepHandoffs(null);
-    assert.equal(await fs.stat(path.join(unknownDir, 'orphan.json')).then(() => true, () => false), true);
+    for (const dir of [...gone, ...kept, path.join(liveDir, 'orphan.json')]) assert.equal(await exists(dir), true, `unknown panes: ${dir}`);
+
+    const logs = [];
+    env.instance.log = message => logs.push(String(message));
+    const panes = new Set([live.name, 'wc-pane']);
+    const rm = fs.rm;
+    fs.rm = async (target, options) => { if (target === gone[0]) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return rm(target, options); };
+    try { await env.instance.sweepHandoffs(panes); } finally { fs.rm = rm; }
+    assert.equal(await exists(gone[0]), true);
+    assert.deepEqual(logs, ['handoff cleanup failed wc-ended: EBUSY']);
+    await env.instance.sweepHandoffs(panes);
+    for (const dir of gone) assert.equal(await exists(dir), false, dir);
+    for (const dir of kept) assert.equal(await exists(dir), true, dir);
+    assert.deepEqual((await fs.readdir(liveDir)).sort(), ['new.json', 'owned.json']);
+    assert.equal(await exists(path.join(outside, 'keep.json')), true);
+
+    await rm(path.join(env.state, 'handoffs'), { recursive: true });
+    await fs.mkdir(path.join(outside, 'wc-ended'));
+    await fs.symlink(outside, path.join(env.state, 'handoffs'));
+    await env.instance.sweepHandoffs(panes);
+    assert.equal(await exists(path.join(outside, 'wc-ended')), true);
   } finally { await env.close(); }
 });
 
-test('C1: lead reads its handoff, then structured Stop before receipt turn id saves and sends read exactly once', async () => {
+test('each handoff read state reaches the hook completion once, and a duplicate or late completion cannot change it', async () => {
+  const root = await makeTemp('lead-input-handoff-states-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const original = adapter.leadInputCompletion;
+  adapter.leadInputCompletion = (_session, event) => ({ disposition: 'complete', turn_id: event.turn_id });
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e' });
+    const { writeHandoff } = require('../lib/handoff-file');
+    const spoil = {
+      read: receipt => { receipt.handoff.confirmed_at = new Date().toISOString(); },
+      unread: () => {},
+      missing: receipt => fs.rm(receipt.handoff.file),
+      changed: receipt => fs.appendFile(receipt.handoff.file, 'x'),
+      unreadable: async receipt => { await fs.rm(receipt.handoff.file); await fs.mkdir(receipt.handoff.file); },
+    };
+    for (const [state, prepare] of Object.entries(spoil)) {
+      const { handoff } = await writeHandoff(env.state, session.name, '[wc:context restart]\n{"thread":"t"}');
+      const receipt = session.lead_input.receipts[state] = { id: state, kind: 'context', session_instance: 'inst-1', pane_generation: 1,
+        account: 'default-claude', disposition: 'accepted', turn_id: `turn-${state}`, turn_state: 'active', handoff };
+      await prepare(receipt);
+      const event = { type: 'turn-ended', turn_id: receipt.turn_id };
+      await env.instance.hook(session.name, { ...event, source_id: `one-${state}` });
+      assert.deepEqual(receipt.completion.handoff, { id: state, state });
+      const first = receipt.completion.delivery_id;
+      await env.instance.hook(session.name, { ...event, source_id: `one-${state}` });
+      assert.equal(receipt.completion.delivery_id, first, 'a duplicate keeps the saved completion');
+      receipt.handoff.confirmed_at = state === 'read' ? null : new Date().toISOString();
+      await env.instance.hook(session.name, { ...event, source_id: `late-${state}` });
+      assert.deepEqual(receipt.completion.handoff, { id: state, state });
+      const lookup = await api(env, 'GET', `/v1/lead-input/wc-t-lead/receipts/${state}`);
+      assert.deepEqual(lookup.body.handoff, { id: state, state });
+    }
+  } finally { adapter.leadInputCompletion = original; await env.close(); }
+});
+
+test('C1: a structured Stop before the receipt has a turn id reports the read once, and never takes another message\'s turn', async () => {
   const env = await setupService(await makeTemp('lead-input-handoff-c1-'));
   try {
     const session = seedLead(env);
-    session.lead_input = { enrolled: true, receipts: { c1: {
-      id: 'c1', disposition: 'accepted', turn_id: null, turn_state: 'active', account: 'default-claude',
-      pane_generation: 1, handoff: { id: 'file-uuid', file: '/missing-is-irrelevant-after-read', digest: '', confirmed_at: new Date().toISOString() },
-    } } };
-    const structured = require('../lib/structured-turns');
-    const evidence = { session_id: 'thread-c1', turn_id: 'turn-c1', file: '/tmp/c1.jsonl', outcome: 'success', answer: 'done' };
-    const event = await structured.prepareStructuredCompletion(env.instance, session, evidence, {
-      adapter: {}, defaultAccount: () => 'default-claude',
-    });
+    const accepted = { disposition: 'accepted', turn_state: 'active', account: 'default-claude', pane_generation: 1 };
+    session.lead_input = { enrolled: true, receipts: {
+      c1: { ...accepted, id: 'c1', turn_id: null, handoff: { id: 'file-uuid', file: '/unused-after-read', digest: '', confirmed_at: new Date().toISOString() } },
+      other: { ...accepted, id: 'other', turn_id: 'turn-other' },
+    } };
+    const { c1, other } = session.lead_input.receipts;
+    const { prepareStructuredCompletion } = require('../lib/structured-turns');
+    const stop = turn_id => prepareStructuredCompletion(env.instance, session,
+      { session_id: 'thread-c1', turn_id, file: '/tmp/c1.jsonl', outcome: 'success', answer: 'done' },
+      { adapter: {}, defaultAccount: () => 'default-claude' });
+
+    const unrelated = await stop('turn-other');
+    assert.equal(unrelated.handoff, undefined);
+    assert.equal(other.completion.delivery_id, unrelated.delivery_id);
+    assert.equal(c1.completion, undefined);
+    assert.equal(c1.handoff.state, undefined);
+
+    const event = await stop('turn-c1');
     assert.deepEqual(event.handoff, { id: 'c1', state: 'read' });
-    assert.deepEqual(session.lead_input.receipts.c1.completion.handoff, event.handoff);
-    const replay = await structured.prepareStructuredCompletion(env.instance, session, evidence, {
-      adapter: {}, defaultAccount: () => 'default-claude',
-    });
-    assert.equal(replay.delivery_id, event.delivery_id);
-    assert.deepEqual(replay.handoff, { id: 'c1', state: 'read' });
-    assert.equal(session.lead_input.receipts.c1.handoff.state, 'read');
+    assert.deepEqual(c1.completion.handoff, event.handoff);
+    assert.equal((await stop('turn-c1')).delivery_id, event.delivery_id);
+
+    // Receipt poll: a receipt that learns its turn afterwards takes the same saved completion.
+    Object.assign(c1, { turn_id: 'turn-c1', turn_state: 'active' }); delete c1.completion;
+    session.hook_transport = 'structured-stop';
+    const lookup = await api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/c1');
+    assert.equal(lookup.body.completion.delivery_id, event.delivery_id);
+    assert.deepEqual(lookup.body.completion.handoff, { id: 'c1', state: 'read' });
   } finally { await env.close(); }
 });
 
