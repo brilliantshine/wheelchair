@@ -1,6 +1,6 @@
 ---
 slug: lead-start-handoff-file
-status: ready-for-review
+status: approved
 created: 2026-12-21
 ---
 
@@ -45,6 +45,23 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 20 | Restart and import messages outside the gated start stay in this plan | User's answer to the split offer, card `b1bb84ad-5bae-47d8-91a3-77dfff2452d1`, after round 3 | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[Hub has a start-up, restart or import message] --> B{Machine supports files, and<br/>start-up or over 16 KiB?}
+  B -- no --> Z[Type it in full, as today]
+  B -- yes --> C[Hub holds waiting messages]
+  C --> D[Machine writes the private file]
+  D -- fails --> R[Recovery card with the reason<br/>messages stay held]
+  D -- saved --> E[Machine types the short pointer]
+  E --> F[Lead runs handoff-read<br/>essentials printed, read recorded]
+  F --> G[Turn ends, machine reports the read state]
+  E -- command never succeeds --> G
+  G -- read --> H[Hub releases waiting messages in order]
+  G -- not read --> R
+  R -- Keep going or Restart lead --> A
+  H --> S[File removed after the lead has ended]
+```
 
 ### Terms
 
@@ -95,7 +112,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - It follows the reservation: whenever that entry's reservation is cleared (temporary refusal, finalized unsent, any other `clearEntryReservation`), the hold is cleared in the same save. The entry stays first in the queue, and its next reservation sets a new hold with the new submit id.
   - The machine reports the read state as `handoff: { id: <submit id>, state }` on this submission's completion only. Completions for `initialize` use the same shape.
   - Event with `read` for the held id: clear the hold, then today's rules, including usage limits and interruptions. Event without `handoff` for the held id: change nothing.
-  - Not read, however the turn ended (normally, failed, interrupted, usage limit, or stopped for an account switch), or the submit got a permanent `handoff_*` refusal: replace the hold with `init_gate = { submit_id, state: 'recovering', failure }` in the same save. This holds the queue and shows the existing recovery card. The closed gate already stops the app from queueing an automatic resume (`viewer/app/sessions.js:3784,3819`); apply the hold before those checks so the same applies here. An account switch or lost pane that ends the turn without a completion counts as not read.
+  - Not read, however the turn ended (normally, failed, interrupted, usage limit, or stopped for an account switch), or the submit got a permanent `handoff_*` refusal: replace the hold with `init_gate = { submit_id, state: 'recovering', failure }` in the same save. This holds the queue and shows the existing recovery card. The closed gate already stops the app from queueing an automatic resume (`viewer/app/sessions.js:3784,3819`); apply the hold before those checks so the same applies here. Receipt lookups also return the read state. When an account switch or lost pane ends the turn without a completion, the hub uses that state: `read` clears the hold and today's handling follows; otherwise, or if it cannot be looked up, it counts as not read.
 - **Retry.** The recovery card and **Restart lead** use the existing gated restart. After an unread or refused restart or import message, that restart carries a fresh working entry, as a restart the user asked for does (`viewer/app/succession.js:1081-1086`), including the package line of an import.
 - Stopping, replacing or archiving the lead clears its `handoff_hold`; a stale attempt's event never touches a newer lead's hold or gate.
 - All existing checks stay: submission and turn match, permission, limits, interruption, deadline. The 120 s deadline and 10 s submit timeout do not change.
@@ -136,7 +153,7 @@ Follow existing fixtures; use temporary state folders only.
 - **Machine, cleanup:** ended, missing, live, starting and switching sessions; unknown pane state; crash leftovers.
 - **Linux finish signal:** run the real `machine/hook.sh` with the legacy argument built from the typed pointer for a 1 MiB context. It runs, the argument is under 8 KiB and contains no context text. A control shows the old inline text fails with `E2BIG`. Record the sizes.
 - **Real Codex, no model cost:** a separate script runs the installed `codex exec` below 0.172 against a local fake provider with a test `notify` command, captures the real arguments for the pointer, and checks the payload is bounded. It skips with a stated reason when that Codex is not installed. If the fake provider cannot be made to work, report this path as unverified.
-- **Hub:** both gated paths open only on `read`; an ordinary restart and an import over 16 KiB hold later messages until `read`, block Send now too, allow that message's own resend, follow a cleared reservation to the new submission, show the recovery card after a usage limit or account switch before the read, let the lead post cards meanwhile, and show the recovery card otherwise; a small restart message is unchanged; an already-enrolled lead still gets the flag; `unread`, `missing`, `changed` and refusals hold the queue and show their reason; an event without `handoff` does not open or fail the gate; two queued messages then arrive in order exactly once; hub restart mid-start; concurrent leads; a stale attempt's completion does nothing; retry from the recovery card works and carries the working entry; handoff reads never appear in chat or activity; flag absent behaves as today; labels for new and old transcripts.
+- **Hub:** both gated paths open only on `read`; an ordinary restart and an import over 16 KiB hold later messages until `read`, block Send now too, allow that message's own resend, follow a cleared reservation to the new submission, show the recovery card after a usage limit or account switch before the read, keep today's ended-lead card when a lead that had read its file crashes, let the lead post cards meanwhile, and show the recovery card otherwise; a small restart message is unchanged; an already-enrolled lead still gets the flag; `unread`, `missing`, `changed` and refusals hold the queue and show their reason; an event without `handoff` does not open or fail the gate; two queued messages then arrive in order exactly once; hub restart mid-start; concurrent leads; a stale attempt's completion does nothing; retry from the recovery card works and carries the working entry; handoff reads never appear in chat or activity; flag absent behaves as today; labels for new and old transcripts.
 - Existing succession, restart, queue, chat and lead-input tests pass without longer timeouts.
 
 ### Validation commands
@@ -160,6 +177,8 @@ The final report lists changed files, tests and results, measured pointer and no
 |---|---------------|-------|
 | C1 | A lead reads its handoff, then its structured Stop arrives before the receipt has a turn id. The completion saved and sent says state `read`, and the queue is released exactly once | 1 |
 | C2 | On each installed tool, including Codex, a lead runs `handoff-read` with essentials at the full 24 KiB. The whole output reaches it uncut, or it reads the rest before its turn ends | 2 |
+| C3 | An account switch ends an unread handoff without a completion: the recovery card appears and the new pane's ready event does not queue an automatic resume | 4 |
+| C4 | A project lead with a handoff file loses its pane before reading it while messages wait: the recovery card stays open and automatic project-lead recovery waits for the user | 4 |
 
 ## Review Rounds
 
@@ -216,14 +235,17 @@ The final report lists changed files, tests and results, measured pointer and no
 
 ### Round 4 — 2026-12-21
 
-**Lanes:** two reviewers, one per lens.
+**Lanes:** claude (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `8033d236b80241796a8307a5574f8bae4b44494a`. **State:** reserved.
+**Input:** `8033d236b80241796a8307a5574f8bae4b44494a`. **Outcome:** clean.
 
 **Changed since Round 3:** diff `647c44468..8033d236b` of PLAN.md. Spec 5: a lead that has not read its file when the turn ends for any reason goes to recovery, with no automatic resume, so the exception for resume messages and the wider completion marking are gone. Decisions 19 and 20. Hub test wording.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | A lead that read its file, then crashed, would be reported as not having read it | upheld | Spec 5: use the receipt's read state |
+| mechanics | minor | Account switch before the read, with no completion | check-once-built | C3 |
+| mechanics | minor | Project lead lost before the read | check-once-built | C4 |
 
 ## Implementation Tasks
 
