@@ -8518,8 +8518,30 @@ class MachineService {
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
-        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment', '/v1/agent/handoff'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/handoff') {
+        const agent = await this.authorize(request, 'agent');
+        const input = await bodyOf(request);
+        if (agent.role !== 'lead' || typeof input?.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.id)) throw Object.assign(new Error('unknown handoff id'), { status: 409 });
+        return send(response, 200, await this.withSessionLock(agent.name, () => this.withHookLock(agent.name, async () => {
+          const session = this.managed(agent.name);
+          const receipt = Object.values(session.lead_input?.receipts || {}).find(rec => rec?.handoff?.id === input.id);
+          if (!receipt || receipt.session_instance !== agent.session_instance || receipt.pane_generation !== (session.pane_generation || 1)) throw Object.assign(new Error('unknown handoff id'), { status: 409 });
+          const handoffFile = require('./lib/handoff-file');
+          const fileState = await handoffFile.checkHandoff(receipt.handoff);
+          if (fileState === 'missing' || fileState === 'unreadable') throw Object.assign(new Error('handoff file is missing or unreadable'), { status: 409 });
+          if (fileState === 'changed') throw Object.assign(new Error('handoff file changed'), { status: 409 });
+          if (receipt.handoff.state) {
+            const data = JSON.parse(await handoffFile.readContents(receipt.handoff));
+            return { wc_private_handoff: true, essentials: data.essentials };
+          }
+          if (!receipt.enter_attempted) throw Object.assign(new Error('handoff is not available for this turn'), { status: 409 });
+          const data = JSON.parse(await handoffFile.readContents(receipt.handoff));
+          receipt.handoff.confirmed_at ||= new Date().toISOString(); await this.persistSessions();
+          return { wc_private_handoff: true, essentials: data.essentials };
+        })));
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {
         const agent = await this.authorize(request, 'agent');

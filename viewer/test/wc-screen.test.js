@@ -5,7 +5,14 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const cli = path.resolve(__dirname, '../app/wc.js');
-const { screenRequest } = require('../app/wc.js');
+const { screenRequest, sessionRequest } = require('../app/wc.js');
+
+test('session handoff-read uses the local agent handoff route', () => {
+  assert.deepEqual(sessionRequest('handoff-read', ['123e4567-e89b-42d3-a456-426614174000']), {
+    path: '/handoff', body: { id: '123e4567-e89b-42d3-a456-426614174000' },
+  });
+  assert.throws(() => sessionRequest('handoff-read', ['../outside']), /usage: session handoff-read/);
+});
 
 const cases = [
   ['start', ['--size', '800x600']],
