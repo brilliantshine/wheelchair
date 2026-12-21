@@ -892,7 +892,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       }
     } catch (error) {
       // A lookup that cannot succeed (the session or its receipt route is gone) is final; a network or server error is retried.
-      if (!target.live || target.switching || [404, 409, 501].includes(error?.status)) {
+      if (!target.live || target.switching || [404, 501].includes(error?.status)) {
         changed = require('./succession.js').recoverHandoffHold(target, heldId, 'unread') || changed;
       }
     }
