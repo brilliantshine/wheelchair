@@ -107,12 +107,18 @@ test('turn events settle only the exact handoff id: absent is inert, read releas
   assert.equal((await hub.thread(thread.id)).sessions[0].handoff_hold, 'submit-1');
   await send({ id: 'stale-submit', state: 'unread' });
   assert.equal((await hub.thread(thread.id)).sessions[0].handoff_hold, 'submit-1');
-  await send({ id: 'submit-1', state: 'unread' });
-  const recovering = (await hub.thread(thread.id)).sessions[0];
-  assert.equal(recovering.handoff_hold, undefined);
-  assert.equal(recovering.init_gate.submit_id, 'submit-1');
-  assert.equal(recovering.init_gate.state, 'recovering');
-  assert.equal(recovering.init_gate.failure, 'unread');
+  for (const state of ['unread', 'missing', 'unreadable', 'changed']) {
+    const current = await hub.thread(thread.id);
+    current.sessions[0].handoff_hold = 'submit-1';
+    delete current.sessions[0].init_gate;
+    await hub.save(current);
+    await send({ id: 'submit-1', state });
+    const recovering = (await hub.thread(thread.id)).sessions[0];
+    assert.equal(recovering.handoff_hold, undefined);
+    assert.equal(recovering.init_gate.submit_id, 'submit-1');
+    assert.equal(recovering.init_gate.state, 'recovering');
+    assert.equal(recovering.init_gate.failure, state);
+  }
   const current = await hub.thread(thread.id);
   delete current.sessions[0].init_gate;
   current.sessions[0].handoff_hold = 'submit-1';
