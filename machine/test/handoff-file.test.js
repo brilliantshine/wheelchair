@@ -109,3 +109,75 @@ test('context marker, supplementary code point cut, title caps and hostile state
     }
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+// Shapes as viewer/app/succession.js handoffContext and viewer/app/threads.js restartContextState write them.
+function realContext(bytes, { gated }) {
+  const card = i => ({ id: `card-${i}`, kind: i % 3 ? 'progress' : 'needs', title: `Card ${i} "quoted" 🙂`, body: 'é'.repeat(300), answered: i % 2 ? 'yes' : null });
+  const context = {
+    thread: 't1', title: 'A long thread', slug: 'plan', by: 'assistant',
+    ...(gated ? { step: 'implementing', plan_files: ['docs/plans/plan/PLAN.md'], predecessor: { name: 'wc-old-lead' } } : {}),
+    recent_messages: Array.from({ length: 20 }, (_, i) => ({ id: `message-${i}`, at: `2026-12-21T00:00:${i}`, text: `${i} ${'🙂 word '.repeat(400)}` })),
+    children: Array.from({ length: 6 }, (_, i) => ({ name: `wc-t1-worker-${i}`, role: 'worker', status: 'ready' })),
+    unacknowledged_messages: [{ id: 'u1', text: 'waiting' }], pinned: { offer: 'card-1' }, gallery: [], card_kinds: { needs: 1 },
+    cards: [],
+  };
+  while (Buffer.byteLength(JSON.stringify(context.cards)) < bytes) for (let i = 0; i < 50; i++) context.cards.push(card(context.cards.length));
+  if (gated) context.open_cards = context.cards.filter(item => !item.answered);
+  return context;
+}
+
+test('real contexts fill the essentials: newest messages and cards stay, and look_up names top-level keys', async () => {
+  const root = await makeTemp('handoff state ');
+  try {
+    for (const bytes of [2000, 172564, 1024 * 1024]) for (const [marker, gated, tail] of [
+      ['[wc:init]\n[wc:context succession]', true, ''], ['[wc:init]\n[wc:context restart]', true, ''],
+      ['[wc:context restart] Thread state:', false, ''], ['[wc:context import] Thread state:', false, '\nPart of package P; your part: I — scope'],
+    ]) {
+      const context = realContext(bytes, { gated });
+      const started = performance.now();
+      handoff.buildEssentials(context);
+      assert.ok(performance.now() - started < 1000, 'essentials are quick to build');
+      const { handoff: saved } = await handoff.writeHandoff(root, 'wc-real', `${marker}\n${JSON.stringify(context)}${tail}`);
+      const { essentials, context: kept } = JSON.parse(await fs.readFile(saved.file, 'utf8'));
+      assert.deepEqual(kept, context);
+      const size = Buffer.byteLength(`${JSON.stringify({ wc_private_handoff: true, essentials }, null, 2)}\n`);
+      assert.ok(size <= 24 * 1024, String(size));
+      assert.equal(essentials.recent_messages.at(-1).id, 'message-19');
+      const open = context.cards.filter(item => !item.answered);
+      assert.equal(essentials.open_cards.at(-1).id, open.at(-1).id);
+      assert.equal(essentials.open_cards.length + (essentials.left_out?.open_cards || 0), open.length);
+      assert.equal(essentials.recent_messages.length + (essentials.left_out?.recent_messages || 0), 20);
+      if (bytes > 2000) assert.ok(size > 22 * 1024, `only ${size} bytes used`);
+      assert.deepEqual(essentials.children, context.children);
+      for (const key of ['cards', 'pinned', 'gallery', 'card_kinds', 'recent_messages']) assert.ok(essentials.look_up.includes(key), key);
+      for (const key of essentials.look_up) assert.ok(key === 'open_cards' || Object.hasOwn(context, key), key);
+      if (tail) assert.ok(saved.prompt.endsWith(tail));
+      assert.equal(saved.prompt.startsWith(marker), true);
+    }
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('essentials stay bounded with a thousand keys, one huge object and thousands of numbers', () => {
+  for (const context of [
+    Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`k${i}`, 'v'.repeat(20)])),
+    { slug: 'plan', state: Object.fromEntries(Array.from({ length: 20000 }, (_, i) => [`k${i}`, i])) },
+    { slug: 'plan', numbers: Array.from({ length: 20000 }, (_, i) => i) },
+  ]) {
+    const essentials = handoff.buildEssentials(context);
+    assert.ok(Buffer.byteLength(`${JSON.stringify({ wc_private_handoff: true, essentials }, null, 2)}\n`) <= 24 * 1024);
+    for (const key of Object.keys(context)) assert.ok(Object.hasOwn(essentials, key) || essentials.look_up.includes(key), key);
+  }
+});
+
+test('a symlinked session folder is refused and a failed write leaves no file', async () => {
+  const root = await makeTemp('handoff state ');
+  try {
+    await fs.mkdir(path.join(root, 'handoffs'), { mode: 0o700 }); await fs.mkdir(path.join(root, 'elsewhere'));
+    await fs.symlink(path.join(root, 'elsewhere'), path.join(root, 'handoffs', 'wc-link'));
+    await assert.rejects(handoff.writeHandoff(root, 'wc-link', '[wc:context restart]\n{}'), /handoff_write_failed/);
+    assert.deepEqual(await fs.readdir(path.join(root, 'elsewhere')), []);
+    const rename = fs.rename; fs.rename = async () => { throw new Error('disk'); };
+    try { await assert.rejects(handoff.writeHandoff(root, 'wc-disk', '[wc:context restart]\n{}'), /disk/); } finally { fs.rename = rename; }
+    assert.deepEqual(await fs.readdir(path.join(root, 'handoffs', 'wc-disk')), []);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
