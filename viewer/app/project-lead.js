@@ -347,6 +347,7 @@ async function recover(hub, threadId) {
     // A live lead includes one still waiting for a slot: its start is pending, not failed.
     // Only a lead the poll ended counts; a stopped or failed one is not an unexpected exit.
     if (!leads.length || leads.some((item) => item.live) || leads.at(-1).status !== 'ended') return { started: false, reason: 'not-eligible' };
+    if (leads.at(-1).init_gate?.state === 'recovering') return { started: false, reason: 'handoff-recovery' };
     const fresh = leads.filter((item) => !item.live).flatMap((item) => item.queue || []).filter((item) => item.source === 'user' && item.recovery_attempted !== true);
     if (!fresh.length) return { started: false, reason: 'no-new-user-message' };
     // Record the attempt before the machine call, so a crash or failure never repeats it.
