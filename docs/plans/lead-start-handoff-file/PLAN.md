@@ -199,6 +199,17 @@ The final report lists changed files, tests and results, measured pointer and no
 | mechanics | major | A cleared reservation strands the hold | upheld | Spec 5: hold follows the reservation |
 | mechanics | minor | Ids kept versus entries dropped | upheld | Spec 2 reworded |
 
+### Round 3 — 2026-12-21
+
+**Lanes:** two reviewers, one per lens.
+
+**Input:** `647c44468447e0dd316185149838ff4ceba66208`. **State:** reserved.
+
+**Changed since Round 2:** diff `92b70c997..647c44468` of PLAN.md. Spec 5: where the hold blocks, its exemption, how it follows the reservation, the `handoff: { id, state }` shape on completions, and what happens on limits, failures and interruptions. Spec 4: when a read still counts. Spec 2: ids wording. Hub tests; C2 added.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
