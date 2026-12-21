@@ -2010,6 +2010,11 @@ test('initialization renders succession and restart contexts without the marker'
   assert.deepEqual(succession, [{ type: 'context', text: 'Lead took over from old-lead (account change)', context: 'succession', at: 'now' }, ...replies]);
   const restart = renderTurn({ human: '[wc:init]\n[wc:context restart]\n{}', replies, at: 'now' }, {});
   assert.deepEqual(restart, [{ type: 'context', text: 'Lead restarted', context: 'restart', at: 'now' }, ...replies]);
+  const pointer = JSON.stringify({ thread: 't1', title: 'lead', predecessor: { name: 'new-lead' } });
+  const successionPointer = renderTurn({ human: `[wc:context succession]\n${pointer}\nRead the context file.\n\n[wc:style]\nbrief`, replies, at: 'now' }, {});
+  assert.match(successionPointer[0].text, /new-lead/);
+  const restartPointer = renderTurn({ human: `[wc:context restart] Thread state:\n${JSON.stringify({ thread: 't1', title: 'lead', assistant: true })}\n[wc:context] /handoffs/t1/file.json`, replies, at: 'now' }, {});
+  assert.equal(restartPointer[0].text, 'Assistant restarted · starting fresh');
 });
 
 test('compact projection pages visible rows in renderer order and preserves metadata', () => {
@@ -2724,6 +2729,30 @@ test('keeps tool steps that only mention the planning-result command in their ou
   const items = transcriptItems('claude', lines([...p.start, p.call('c1', 'cat protocol/app/lead.md'),
     p.result('c1', 'node <root>/viewer/app/wc.js session planning-result <id>')]), {});
   assert.equal(items.filter((item) => item.type === 'tool').length, 1);
+});
+
+test('keeps handoff reads and file paths out of every provider tool step', () => {
+  const { providers } = planningLookup;
+  const command = 'node /opt/wheelchair/viewer/app/wc.js session handoff-read 01234567-89ab-cdef-0123-456789abcdef';
+  const path = '/tmp/wheelchair/handoffs/wc-test-lead/01234567-89ab-cdef-0123-456789abcdef.json';
+  const output = JSON.stringify({ wc_private_handoff: true, essentials: { title: 'PRIVATE-HANDOFF' } });
+  for (const [cli, p] of Object.entries(providers)) {
+    for (const input of [command, `cat ${path}`]) {
+      const rows = [...p.start, p.call('h1', input), p.result('h1', output), p.call('o', 'ls /tmp'), p.result('o', 'ordinary-output')];
+      for (const items of [transcriptItems(cli, lines(rows), {}), ...chunked(cli, rows)]) {
+        assert.doesNotMatch(JSON.stringify(items), /PRIVATE-HANDOFF|handoff-read|wc-test-lead/, cli);
+      }
+    }
+  }
+});
+
+test('keeps an ordinary mention of handoff-read visible', () => {
+  const { providers } = planningLookup;
+  const p = providers.claude;
+  const items = transcriptItems('claude', lines([...p.start, p.call('c1', 'cat protocol/app/cards.md'),
+    p.result('c1', 'Run wc.js session handoff-read <id> when you need the private context.')]), {});
+  assert.equal(items.filter((item) => item.type === 'tool').length, 1);
+  assert.match(items.find((item) => item.type === 'tool').detail, /handoff-read/);
 });
 
 test('keeps a saved planning report out of tool steps that repeat its text', () => {
