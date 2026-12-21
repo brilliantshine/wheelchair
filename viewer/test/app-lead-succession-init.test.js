@@ -715,3 +715,33 @@ test('native startup permits only handoff review for its exact turn while follow
   thread._live_restart = { state: 'pending' };
   await assert.rejects(review(), { status: 409 });
 });
+
+test('handoff gated initialization opens only for matching read and reports recovery reasons', () => {
+  const handoffStates = ['unread', 'missing', 'unreadable', 'changed', 'handoff_invalid', 'handoff_write_failed', 'handoff_missing', 'handoff_changed'];
+  const make = () => ({ archived: false, sessions: [], cards: [], active_lead: 'lead', queues: {} });
+  const completion = (handoff, type = 'turn-ended') => ({ type, receipt_turn_id: 'turn', submission: { id: 'submit' }, handoff });
+  for (const state of handoffStates) {
+    const thread = make(); const lead = { name: 'lead', init_gate: { state: 'pending', handoff: true, submit_id: 'submit', turn_id: 'turn' }, queue: [] };
+    thread.sessions.push(lead);
+    succession.applyInitializationEvent(thread, lead, completion({ id: 'submit', state }), { appliedTurnEnd: true });
+    assert.equal(lead.init_gate.state, 'recovering', state);
+    succession.syncRecoveryNotice(thread);
+    assert.match(thread.cards.at(-1).body, state === 'unread' ? /lead did not read/ : state.includes('missing') ? /file was missing/ : state.includes('changed') ? /file changed/ : state === 'unreadable' ? /file was unreadable/ : /could not be saved/);
+  }
+  const thread = make(); const lead = { name: 'lead', init_gate: { state: 'pending', handoff: true, submit_id: 'submit', turn_id: 'turn' }, queue: [] }; thread.sessions.push(lead);
+  succession.applyInitializationEvent(thread, lead, completion(null), { appliedTurnEnd: true });
+  assert.equal(lead.init_gate.state, 'pending');
+  succession.applyInitializationEvent(thread, lead, completion({ id: 'old', state: 'read' }), { appliedTurnEnd: true });
+  assert.equal(lead.init_gate.state, 'pending');
+  succession.applyInitializationEvent(thread, lead, completion({ id: 'submit', state: 'read' }), { appliedTurnEnd: true });
+  assert.equal(lead.init_gate.state, 'open');
+});
+
+test('handoff gate keeps existing permission, limit and deadline checks ahead of the handoff marker', () => {
+  for (const [patch, failure] of [[{ permission_open: true }, 'initialization needs permission'], [{}, 'initialization hit an account limit'], [{ init_gate: { state: 'pending', handoff: true, submit_id: 'submit', turn_id: 'turn', deadline_at: past } }, 'initialization deadline expired']]) {
+    const lead = { name: 'lead', limited_until: patch.permission_open ? null : new Date(Date.now() + 60_000).toISOString(), init_gate: { state: 'pending', handoff: true, submit_id: 'submit', turn_id: 'turn', deadline_at: future() }, queue: [], ...patch };
+    const thread = { archived: false, sessions: [lead], cards: [], active_lead: 'lead', queues: {} };
+    succession.applyInitializationEvent(thread, lead, { type: 'turn-ended', receipt_turn_id: 'turn', submission: { id: 'submit' } }, { appliedTurnEnd: true, held: failure === 'initialization hit an account limit' });
+    assert.equal(lead.init_gate.failure, failure);
+  }
+});

@@ -1029,7 +1029,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     }
 
     if (disp === 'no_effect' && lookup.permanent === true) {
-      if (initializing) require('./succession.js').recoverInitialization(target, 'initialization input was refused');
+      if (initializing) require('./succession.js').recoverInitialization(target, lookup.reason || 'initialization input was refused');
       entry._lead_input = {
         ...(rec || { id: entry.submit_id }),
         state: 'no_effect',
