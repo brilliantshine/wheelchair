@@ -525,7 +525,7 @@ async function reconcileReady(hub, thread, target, outcome, helpers = {}) {
   const effort = attempt ? attempt.effort : (rec ? rec.effort : (target.effort ?? null));
   const sourceGeneration = attempt?.source_generation ?? target.switching?.source_generation ?? rec?.source_generation ?? null;
   const reassess = Boolean(rec?.reassess_destination);
-  const suppressCarryOn = helpers.suppressCarryOn || target.limit_resume === false;
+  const suppressCarryOn = helpers.suppressCarryOn || target.limit_resume === false || require('./succession.js').gateClosed(target);
 
   target.completed_switch_ids = [...target.completed_switch_ids, switchId].slice(-20);
 

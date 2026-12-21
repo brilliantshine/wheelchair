@@ -3774,7 +3774,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       if (leadRecovery.confirmDestinationFromEvidence(thread, target, ev)) {
         if (target.last_switch?.needs_carry_on) {
           delete target.last_switch.needs_carry_on;
-          await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
+          if (!succession.gateClosed(target)) await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
         }
         deliveryTargets.add(target.name);
       } else if (!target.recovery && ev.effort && ev.model === target.model) {
@@ -3920,7 +3920,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       if (target.role === 'lead') followThrough.wake(hub, thread);
     }
     if (target.switching && (target.switching.protected || target.recovery?.attempt?.id === target.switching.id)) {
-      await leadRecovery.reconcileReady(hub, thread, target, payload, { applyProjectTools, enqueue, suppressCarryOn: releaseCompletedLimit });
+      await leadRecovery.reconcileReady(hub, thread, target, payload, { applyProjectTools, enqueue, suppressCarryOn: releaseCompletedLimit || succession.gateClosed(target) });
     } else {
       applyProjectTools(thread, payload);
       if (target.switching) {
@@ -3940,7 +3940,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         };
         if (leadRecovery.isProtectedLead(target)) target.last_switch = ls;
         if (target.switching.downgrade_evidence && !ls.confirmed && leadRecovery.isProtectedLead(target)) {
-          if (!releaseCompletedLimit) ls.needs_carry_on = true;
+          if (!releaseCompletedLimit && !succession.gateClosed(target)) ls.needs_carry_on = true;
           await leadRecovery.beginHold(hub, thread, target, {
             source: null,
             since: receivedAt,
@@ -3951,7 +3951,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           });
           delete target.switching;
         } else {
-          if (!releaseCompletedLimit) await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
+          if (!releaseCompletedLimit && !succession.gateClosed(target)) await enqueue(hub, thread, target.name, CARRY_ON, 'app', true, { save: false, deliver: false });
           delete target.switching;
         }
       }

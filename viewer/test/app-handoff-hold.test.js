@@ -142,7 +142,9 @@ test('turn events settle only the exact handoff id: absent is inert, read releas
   assert.equal(limitedRecovery.queue.some((entry) => entry.text === 'Continue.'), false);
 });
 
-test('C3: unread account switch receipt recovers before the new pane ready event can resume', async (t) => {
+const appQueued = (lead) => lead.queue.filter((entry) => entry.source === 'app');
+
+async function c3Switch(t, { id, state, protectedSwitch = false }) {
   const { makeDir } = require('./helpers/server.js');
   const { Hub } = require('../app/hub.js');
   const dir = await makeDir('handoff-account-switch-');
@@ -151,20 +153,52 @@ test('C3: unread account switch receipt recovers before the new pane ready event
   t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
   const lead = { name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, status: 'running',
     account: 'next-account', session_instance: 'instance', pane_generation: 2, handoff_hold: 'submit-2',
-    switching: { id: 'switch-1', from: 'old-account', to: 'next-account' }, queue: [] };
-  const thread = { id: 'switch-handoff', title: 'Switch handoff', machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex',
+    switching: { id: 'switch-1', from: 'old-account', to: 'next-account', ...(protectedSwitch ? { protected: true } : {}) }, queue: [],
+    ...(protectedSwitch ? { provider: 'gpt', model: 'gpt-5.5', effort: 'high' } : {}) };
+  const thread = { id, title: 'Switch handoff', machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex',
     active_lead: 'lead', sessions: [lead], queues: { lead: [] }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
   await hub.save(thread);
-  hub.call = async (_machine, route, method) => {
-    assert.match(route, /receipts\/submit-2$/); assert.equal(method, 'GET');
-    return { disposition: 'accepted', handoff: { id: 'submit-2', state: 'unread' } };
-  };
+  hub.call = async () => ({ disposition: 'accepted', handoff: { id: 'submit-2', state } });
   await sessions.event(hub, { thread_id: thread.id, session: lead.name, type: 'ready', switch_id: 'switch-1',
-    account: 'next-account', session_instance: 'instance', pane_generation: 2 }, new Date().toISOString(), { thread: await hub.thread(thread.id), deliver: false });
+    account: 'next-account', session_instance: 'instance', pane_generation: 2, model: lead.model, effort: lead.effort }, new Date().toISOString(), { thread: await hub.thread(thread.id), deliver: false });
+  return hub.thread(thread.id);
+}
+
+for (const protectedSwitch of [false, true]) {
+  test(`C3: unread account switch receipt recovers and queues no resume (${protectedSwitch ? 'protected' : 'ordinary'})`, async (t) => {
+    const saved = await c3Switch(t, { id: `switch-handoff-${protectedSwitch}`, state: 'unread', protectedSwitch });
+    const lead = saved.sessions[0];
+    assert.equal(lead.init_gate?.state, 'recovering');
+    assert.equal(lead.init_gate?.submit_id, 'submit-2');
+    assert.ok(saved.cards.some((card) => card.reason === 'initialization_recovery'));
+    assert.deepEqual(appQueued(lead), []);
+  });
+}
+
+test('C3: a read handoff still queues the resume after an account switch', async (t) => {
+  const saved = await c3Switch(t, { id: 'switch-handoff-read', state: 'read' });
+  assert.equal(saved.sessions[0].init_gate, undefined);
+  assert.equal(appQueued(saved.sessions[0]).length, 1);
+});
+
+test('C3: needs_carry_on is dropped, not queued, while the gate is closed', async (t) => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: await makeDir('handoff-carry-on-') });
+  await hub.state.init();
+  t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  const lead = { name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, status: 'running', provider: 'gpt', model: 'gpt-5.5', effort: 'high',
+    account: 'next-account', session_instance: 'instance', pane_generation: 2, queue: [],
+    init_gate: { state: 'recovering', submit_id: 'submit-2' },
+    recovery: { reassess_destination: true, effort: 'high' }, last_switch: { id: 'switch-1', needs_carry_on: true } };
+  const thread = { id: 'carry-on-gated', title: 'Carry on', machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex',
+    active_lead: 'lead', sessions: [lead], queues: { lead: [] }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+  await hub.save(thread);
+  await sessions.event(hub, { thread_id: thread.id, session: lead.name, type: 'turn-ended', account: 'next-account', pane_generation: 2,
+    model_evidence: { account: 'next-account', generation: 2, model: 'gpt-5.5', effort: 'high' } }, new Date().toISOString(), { thread: await hub.thread(thread.id), deliver: false });
   const saved = (await hub.thread(thread.id)).sessions[0];
-  assert.equal(saved.init_gate?.state, 'recovering');
-  assert.equal(saved.init_gate?.submit_id, 'submit-2');
-  assert.equal(saved.queue.some((entry) => entry.text === 'Continue.'), false);
+  assert.equal(saved.last_switch?.needs_carry_on, undefined);
+  assert.deepEqual(appQueued(saved), []);
 });
 
 test('C4: project lead with unread handoff and waiting messages does not auto-restart after pane loss', async (t) => {
