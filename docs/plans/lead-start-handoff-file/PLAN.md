@@ -176,6 +176,17 @@ The final report lists changed files, tests and results, measured pointer and no
 | mechanics | minor | Enrolled leads return no admission status | upheld | Spec 1: fetch it |
 | mechanics | minor | Structured Stop before the receipt is bound | check-once-built | C1; Spec 5 names the rule |
 
+### Round 2 — 2026-12-21
+
+**Lanes:** two reviewers, one per lens.
+
+**Input:** `92b70c9977f54d75f5939c77739b6e25b7949369`. **State:** reserved.
+
+**Changed since Round 1:** diff `e7e3709eb..92b70c997` of PLAN.md. Spec 1-5 rewritten: the hub decides when a file is used and fetches the flag; large ordinary restart and import messages are confirmed and hold the queue (`handoff_hold`); the command prints the essentials and there is no code; essentials contents and 24 KiB limit; all failures reach the recovery card. Spec 7: handoff reads are private. Tests to match; C1 added.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
