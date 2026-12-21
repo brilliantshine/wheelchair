@@ -1735,8 +1735,17 @@ function publishSubmission(thread, target, entry, record, text, show) {
   return followThrough.publish(thread, target, entry, record, text, { show });
 }
 
+function handoffForReservation(entry, status) {
+  return entry.source === 'initialize' && status?.handoff === 1 ? { handoff: 1 } : {};
+}
+
 async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null } = {}) {
   const initializing = next.source === 'initialize';
+  const needsHandoffStatus = initializing && target.transport !== 'native' && target.cli !== 'pi' && target.provider !== 'pi' && !next._lead_input;
+  if (needsHandoffStatus && !admissionStatus) {
+    admissionStatus = await leadInput.fetchAdmissionStatus(hub, thread, target).catch(() => null);
+    if (!admissionStatus) return false;
+  }
   const pending = splitState(hub).inflight.get(thread.id);
   if (!initializing && !midTurn && !(next.send_now_priority && !target.turn_ended)
       && pending && (split || pending.name === target.name)) return false;
@@ -1828,6 +1837,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       pane_generation: target.pane_generation ?? null,
       account: target.account ?? null,
       kind: next.source,
+      ...handoffForReservation(next, admissionStatus),
       initial_intent: submitIntent,
       intent: submitIntent,
       ...(isFollowUpdate
@@ -1856,7 +1866,10 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     next._lead_input.dispatched_at ||= now;
   }
 
-  if (initializing) target.init_gate.dispatched_at ||= now;
+  if (initializing) {
+    target.init_gate.dispatched_at ||= now;
+    if (next._lead_input?.handoff === 1) target.init_gate.handoff = true;
+  }
   if (initializing) {
     const saved = await hub.save(thread, { shouldCommit: (_settings, previous) => {
       const current = previous?.sessions.find(session => session.name === target.name && session.restart_attempt === target.restart_attempt);
@@ -1881,6 +1894,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     session_instance: next._lead_input.session_instance,
     account: next._lead_input.account,
     intent: submitIntent,
+    ...(next._lead_input.handoff === 1 ? { handoff: 1 } : {}),
     ...(next._lead_input.follow_update_delegated ? { follow_update_delegated: true } : {}),
     ...(next._lead_input.turn_id ? { turn_id: next._lead_input.turn_id } : {}),
     ...(next._lead_input.idle_boundary ? { idle_boundary: next._lead_input.idle_boundary } : {}),
@@ -2047,7 +2061,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       next._lead_input.permanent_refusal = true;
       next._lead_input.reason = res.reason || 'refused';
       target.delivery_error = { text: next._lead_input.reason, at: new Date().toISOString() };
-      if (initializing) succession.recoverInitialization(target, 'initialization input was refused');
+      if (initializing) succession.recoverInitialization(target, res.reason || 'initialization input was refused');
     } else {
       if (initializing) next._lead_input.state = 'no_effect';
       else leadInput.clearEntryReservation(next, { preservePriority: Boolean(next.send_now_priority) });
