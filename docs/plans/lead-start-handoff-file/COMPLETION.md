@@ -147,6 +147,24 @@ Failures under load that passed when run again on the same commit:
 
 Browser totals: 3,479 passed, 13 failed (above), 61 skipped, 162 did not run. The 162 follow app-settings:781 in a file that stops at its first failure, on the base too. Run without that test, the file passes here: 246 passed, 2 skipped.
 
+### Two more full runs, by the lead
+
+Tested commit: `5ae128f8aa243357b8256ba570cd9a2e4655b5da` (the commit above plus `docs/plans` files). `test-support/full-run.sh` with 4 browser workers, then also with `WHEELCHAIR_NODE_CONCURRENCY=6`. **Neither is complete:** viewer Node hit its 900-second limit both times.
+
+```text
+                 run 1             run 2
+viewer-browser   exit 1    2725    exit 1    2856
+viewer-node      exit 124   902    exit 124   901
+machine          exit 1    1161    exit 1    1027
+test-support     exit 1     256    exit 1     273
+the other five   exit 0            exit 0
+```
+
+- When run 2 was cut off, only `app-hub.test.js` and `project-lead.test.js` were still running. The complete viewer Node run on `6c4d64754`, without the browser suite, is above.
+- The change is not slower in the tests compared side by side with the base: 18 `app-hub` tests 33.2 s on both, `app-durable-lead-delivery` 11.9 s and 11.8 s, `app-switch` 6.0 s on both.
+- Failures not listed above, run again alone here: machine pi-turns 140, screen 349, server-lines 127, service 263 (2), viewer app-codex-missed-turn-end 2018, browser app-project-board:410 (10 of 10) and the whole test-support suite (116 of 116) all pass. machine char-hook `bridge_started_at` fails alone on both commits.
+- Run 1 only, not run again alone: machine service 4897 and Firefox app-project-lead:164. Both passed in run 2.
+
 ## Known gaps / residual risks
 
 - Codex 0.172 or later was tested with a simulated Codex only.
