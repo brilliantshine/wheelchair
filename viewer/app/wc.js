@@ -452,7 +452,7 @@ async function main(argv) {
   if (group === 'session' && operation === 'handoff-read') {
     const response = JSON.parse(result.output);
     if (response.wc_private_handoff !== true || !Object.hasOwn(response, 'essentials')) throw new Error('invalid handoff response');
-    process.stdout.write(`${JSON.stringify(response.essentials, null, 2)}\n`); return;
+    process.stdout.write(`${JSON.stringify(response, null, 2)}\n`); return;
   }
   if (group === 'win' && operation === 'info') {
     const response = JSON.parse(result.output);
