@@ -29,6 +29,8 @@ created: 2026-12-21
 | 6 | Run `viewer-browser` last, alone, after every other suite, instead of beside them. | Limits are per suite; without the browser beside them viewer-node took 761 s and machine 885 s. The whole run may get somewhat longer. Supersedes `faster-full-runs` D2. | user |
 | 7 | Also split `machine/test/service.test.js` (238 serial tests). | Alone, machine takes 885 s against a 900 s target (75% of 1200 s); its largest serial file is the likely straggler. | defaulted |
 | 8 | Reusing one server per Node test file (`allowReset`) and a near-limit warning in the summary are deferred. | Not needed for the run to finish once the browser is out of the way and the big files are split; hardening for the follow-up. | defaulted |
+| 9 | In a full run, Node suites use `min(6, max(2, floor(cpus/2)))` concurrency. | With the browser out of the way, that is the same peak load the browser alone uses. | review-round-1 |
+| 10 | If viewer-browser alone is over 75%, split its slowest spec files verbatim; otherwise report. | Gives the build an allowed fix for the browser suite. | review-round-1 |
 
 ## Spec
 
@@ -39,9 +41,12 @@ inside its existing limit (viewer-browser 3600 s, viewer-node 900 s, machine 120
 600 s), and each suite's `seconds` in `summary.txt` is at most 75% of its limit (D2). No
 limit changes. No test is removed, skipped or changed in what it asserts; every test that
 ran before still runs (same test names and count per suite; moved tests keep their names).
-The 75% check is read from the `summary.txt` of the full run that covers the push; a suite
-over 75% is a gap for the build to fix within this Spec (for example by splitting the next
-slowest serial file the same way as S3).
+The 75% check is read from the `summary.txt` of the full run that covers the push; the 25%
+headroom stands in for "repeatably" (one full run is enough). A Node suite over 75% is a gap
+for the build to fix within this Spec by splitting the next slowest serial file the same way
+as S3. If `viewer-browser` is over 75%, split its slowest spec files the same way (tests
+moved verbatim, names kept, `viewer/test/firefox-specs.js` updated so every moved Firefox
+test still runs in Firefox); if that is not enough, report it to the lead.
 
 Non-goals: raising limits; re-running failed tests; fixing failures that also fail on the
 base commit when run alone (for example `app-planning-remote-single`, the comparison and
@@ -56,7 +61,8 @@ query or test picker decide coverage.
 in the foreground through `supervised-run.js` with its current limit and label. Nothing runs
 beside another suite. Everything else stays: the dirty-tree refusals, the `flock` queue and
 holder line, `WHEELCHAIR_FULL_RUN=1`, `WHEELCHAIR_NODE_CONCURRENCY` choice, the progress
-lines (`::wheelchair-progress::suites <done> 9`, counting up as each suite ends), the per
+lines (`::wheelchair-progress::suites <done> 9`, counting 1..9 in run order as each suite
+ends, kept separate from the `summary.txt` index where `viewer-browser` stays at 0), the per
 suite `printf` line, a failing suite not stopping later ones, the exit code, and the
 `summary.txt` format and line order (`viewer-browser` first, as today).
 
@@ -65,30 +71,47 @@ suite `printf` line, a failing suite not stopping later ones, the exit code, and
   the background browser job go away.
 - `browser-workers.js` is unchanged; because no other suite of this run is live, a lone full
   run gets `min(6, floor(cpus/2))` workers (6 on 12 cores).
+- Node concurrency in a full run matches that peak: `test-support/node-concurrency.js` returns
+  `min(6, max(2, floor(cpus/2)))` when `WHEELCHAIR_FULL_RUN=1` (6 on 12 cores), and keeps
+  `min(6, max(2, floor(cpus/3)))` otherwise. A positive-integer `WHEELCHAIR_NODE_CONCURRENCY`
+  still overrides both. Update `test-support/test/node-concurrency.test.js` for both cases.
 - Update `test-support/test/full-run.test.js`: the overlap assertion (`:139`) becomes
   "viewer-browser starts after secret-helper ends"; signal and lock tests that wait for both
   `viewer-browser start` and `viewer-node start` wait for the running suite instead and
-  still assert it is stopped and no summary is written. The holder-SIGKILL test keeps
-  asserting the lock is held until supervised payloads exit.
+  still assert it is stopped and no summary is written. The fixture's `stop_stub`
+  (`:56-61`) no longer makes `viewer-browser` wait for `viewer-node stopped`.
+- The holder-SIGKILL test (`:302`) can no longer have the browser and `test-support`
+  payloads alive together. Rewrite it with the holder killed while one suite runs, that
+  suite's stub starting both a supervised detached child and the fixture watchdog payload;
+  it still asserts the lock is held until both payloads have exited and released after.
 - Update `docs/maps/full-test-runs.md:8` (it says the browser starts in the background).
 
-Validation: `node --test test-support/test/full-run.test.js test-support/test/browser-workers.test.js`.
+Validation: `node --test test-support/test/full-run.test.js test-support/test/browser-workers.test.js test-support/test/node-concurrency.test.js`.
 
 ### S2. Cheaper supervised process start
 
-`test-support/detached-preload.js` gates each `detached: true` spawn/fork until the
-supervisor registers its process group; the gate polls for a file every 20 ms through
-`/bin/sleep` in a shell loop (`GATE_SCRIPT`, `GATE_SHELL_SCRIPT`) or `Atomics.wait` in a
-fork. Reduce the cost each gated start adds, keeping its guarantees: the child runs no
-payload before its group is registered; it exits 1 if not released within 2 s; anchors and
-group identity work as today; orphan cleanup after a holder SIGKILL still works.
+In a supervised run every `detached: true` spawn/fork is held at a gate until the supervisor
+has registered its process group. The gates poll for a file:
 
-- First measure: write the median added latency per gated spawn (before and after) and
-  machine-suite seconds run alone (before and after) into the build report.
-- Allowed approaches include releasing the gate by an event instead of polling (for example
-  the parent writing to an inherited pipe the gate blocks on) or a much shorter first poll;
-  the choice is the worker's, recorded in the report with the numbers. If no approach cuts
-  the cost without weakening a guarantee, say so with the numbers and leave it.
+- the hot path, `ANCHOR_GATE_PREFIX` (used by `ANCHOR_GATE_SCRIPT` and
+  `ANCHOR_GATE_ARGV0_SCRIPT`) in `test-support/process-ownership.js:11-13`, run through
+  `:364,369`: a shell loop of `/bin/sleep 0.02`, giving up after 250 tries (about 5 s);
+- `acquireAnchoredGroupSync` in `process-ownership.js` (around `:409-419`), which waits for
+  the anchor file with `sleepSync(10)`;
+- `detached-preload.js`: `GATE_SCRIPT` (only for child watchdogs) and the fork gate
+  (`Atomics.wait` every 20 ms, 2 s limit). `GATE_SHELL_SCRIPT` is unused.
+
+Reduce the time each gated start adds, keeping every guarantee: the child runs no payload
+before its group is registered; each gate keeps its current give-up time (about 5 s for the
+anchor gate, 2 s for the fork and watchdog gates) and its current action on giving up;
+anchors and group identity work as today; orphan cleanup after a holder SIGKILL still works.
+
+- First measure: the median time per gated spawn and the machine suite run alone, before and
+  after, written into the build report.
+- The approach is the worker's (for example releasing the gate by an event such as an
+  inherited pipe the gate blocks on, or polling fast at first and slower later), recorded
+  with the numbers. If nothing cuts the cost without weakening a guarantee, report that with
+  the numbers and leave the gates as they are.
 - Existing tests in `test-support/test/supervised-run.test.js` and
   `test-support/test/under-load.test.js` keep passing unchanged in what they assert.
 
@@ -98,7 +121,7 @@ Validation: `node --test test-support/test/supervised-run.test.js test-support/t
 
 Node runs test files in parallel but the tests inside a file one after another. Split:
 
-- `viewer/test/app-hub.test.js` (222 tests) into files named `viewer/test/app-hub-<section>.test.js`;
+- `viewer/test/app-hub.test.js` (221 `test()` calls plus one 3-case loop at `:1013-1021`: 224 tests run) into files named `viewer/test/app-hub-<section>.test.js`;
 - `viewer/test/project-lead.test.js` (119 tests) into `viewer/test/project-lead-<section>.test.js`;
 - `machine/test/service.test.js` (238 tests) into `machine/test/service-<section>.test.js`.
 
@@ -109,24 +132,34 @@ the only edits are imports. File-local helpers used by more than one new file mo
 `machine/test/helpers/service.js` (create these); a helper used by one new file stays in it.
 Tests that change process globals (`app-hub.test.js` `process.env.PATH` at `:919-927` and
 `global.setInterval` at `:4196-4338`; any in `service.test.js` that edit `process.env`) keep
-their save-and-restore and stay in a file with the tests they shared state with.
+their save-and-restore and stay in a file with the tests they shared state with. A moved
+helper that builds paths from `__dirname` (for example `noWsl` at `service.test.js:3`) must
+still resolve to the same directory as before (`machine/test/`, `viewer/test/`).
 
-Update every reference to the old paths: `test-support/test-map.json` (`service.test.js` at
-`:28` and `:352` becomes every `service-*.test.js` file it now covers), the comment in
-`viewer/test/app-accounts.spec.js:6`, and maps. `docs/plans/` history is not edited.
+Update every reference to the old paths outside `docs/plans/` (history is not edited):
+
+- `test-support/test-map.json`: each entry listing an old file lists all of its new files
+  instead (today `:15` for `project-lead.test.js`, `:28` and `:352` for `service.test.js`);
+- `test-support/test/pick-tests.test.js` expectations that name `machine/test/service.test.js`
+  (`:170`, `:188`, `:202`) name the new files instead; nothing else in them changes;
+- routers: `machine/AGENTS.md:10` and any other `AGENTS.md` line naming an old file;
+- the comment in `viewer/test/app-accounts.spec.js:6`, and `docs/maps/`.
+
+Find them with `git grep -n -e app-hub.test.js -e project-lead.test.js -e service.test.js -- ':!docs/plans'`;
+after the change that command prints nothing except unrelated files such as
+`machine/test/project-lead.test.js` (a different file, not split).
 
 Check of no loss: the build report lists, for each original file, its test count and the
 sorted test names, and the same for the union of its new files; they must be identical
-(`node --test --test-reporter=tap <files>` lines `ok|not ok N - <name>`; compare
-`HEAD~` vs new).
+(`node --test --test-reporter=tap <files>` lines `ok|not ok N - <name>`), comparing the
+original files at the branch's merge-base with `main` (checked out into a temporary
+directory) against the new files at the build's commit.
 
 Validation:
 `node --test --test-concurrency=4 viewer/test/app-hub-*.test.js`;
 `node --test --test-concurrency=4 viewer/test/project-lead-*.test.js`;
 `node --test --test-concurrency=4 machine/test/service-*.test.js`;
-`node --test test-support/test/pick-tests.test.js`;
-`node test-support/pick-tests.js --base <base> --json` lists the new machine service files
-for a change to `machine/lib/archive-confirmed.js`.
+`node --test test-support/test/pick-tests.test.js`.
 
 ### S4. Load-only failures
 
@@ -167,9 +200,37 @@ None (no visible change).
 
 **Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
 
-**Input:** `aa5bd8947`. **State:** reserved.
+**Input:** `aa5bd8947`. **Outcome:** unclean (3 blocking, 2 major upheld).
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Node concurrency left at its side-by-side value | upheld | S1: full-run Node concurrency `min(6,max(2,floor(cpus/2)))`; D9 |
+| intent | minor | No allowed fix if viewer-browser is over 75% | upheld | Acceptance: split slowest spec files verbatim, else report; D10 |
+| intent | minor | "Repeatably" vs one summary | upheld | Acceptance: headroom stands in for repeatability |
+| mechanics | blocking | test-map.json:15 names project-lead.test.js | upheld | S3: every test-map entry naming an old file lists its new files |
+| mechanics | blocking | pick-tests.test.js:170,188,202 hardcode service.test.js; :352 ambiguous | upheld | S3: update those expectations; each entry lists all new files |
+| mechanics | blocking | Holder-SIGKILL test needs browser and test-support payloads together | upheld | S1: rewritten around one running suite with child + watchdog payload |
+| mechanics | major | machine/AGENTS.md:10 names service.test.js | upheld | S3: routers and a git grep check |
+| mechanics | major | S2 points at the wrong gate and wrong timeout | upheld | S2 rewritten: anchor gate in process-ownership.js (5 s), sleepSync(10), fork/watchdog gates (2 s); timeouts kept |
+| mechanics | minor | Progress count shares summary index | upheld | S1: progress counts in run order, summary index unchanged |
+| mechanics | minor | stop_stub waits for viewer-node stopped | upheld | S1: named |
+| mechanics | minor | No-loss check vs HEAD~; 224 not 222 | upheld | S3: compare against merge-base checkout; count corrected |
+| mechanics | minor | pick-tests --base check needs an unmodified file change | upheld | S3: command dropped; pick-tests.test.js covers it |
+| intent (aside) | minor | Moving `noWsl` changes `__dirname` | upheld | S3: `__dirname` paths resolve to the same dir |
+
+### Round 2 — 2026-12-21
+
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
+
+**Input:** `SPEC2`. **State:** reserved.
+
+**Changed since Round 1:** Acceptance (headroom stands in for repeatability; browser over
+75% fallback); S1 (progress count, Node concurrency in full runs, stop_stub, holder-SIGKILL
+test rewrite); S2 rewritten (real gates and their timeouts); S3 (224 tests, `__dirname`
+paths, test-map entries, pick-tests.test.js expectations, routers and grep check, no-loss
+check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
@@ -180,3 +241,4 @@ None (no visible change).
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
