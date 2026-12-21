@@ -165,6 +165,21 @@ the other five   exit 0            exit 0
 - Failures not listed above, run again alone here: machine pi-turns 140, screen 349, server-lines 127, service 263 (2), viewer app-codex-missed-turn-end 2018, browser app-project-board:410 (10 of 10) and the whole test-support suite (116 of 116) all pass. machine char-hook `bridge_started_at` fails alone on both commits.
 - Run 1 only, not run again alone: machine service 4897 and Firefox app-project-lead:164. Both passed in run 2.
 
+### A third full run, by the lead
+
+Tested commit: `aeaa7265452c1342f817480f3b2f41429869060e` (only `docs/plans` files differ from the verified commit), on a quiet machine with 3 browser workers. **Not complete:** two suites hit their limits.
+
+```text
+viewer-browser   exit 1    3361
+viewer-node      exit 124   902   (2,848 results reported; four files active, later files not reached)
+machine          exit 124  1208   (1,785 results reported; cut off in try.test.js)
+test-support     exit 1     260
+the other five   exit 0
+```
+
+- New failures: machine service "manual Typing" (managed-turn) and three "confirmed Archive orders successor initialization" cases, and viewer app-native-special (Codex). Run again without the full load, the service cases pass 4 of 4 times on this branch and on the base, and app-native-special passes once on each. They have not been reproduced on the base under full load.
+- The test-support failures (9, 10, 11, 102) are in tests that check timing or overlap. They were not run again alone after this run; that suite passed alone after run 2.
+
 ## Known gaps / residual risks
 
 - Codex 0.172 or later was tested with a simulated Codex only.
