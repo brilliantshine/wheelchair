@@ -256,8 +256,8 @@ The final report lists changed files, tests and results, measured pointer and no
 | T3 | Hub: negotiate the flag for start-up messages, gate, recovery reasons (Spec 1, 5) tricky | viewer/app/{lead-input,sessions,succession}.js and hub tests | standard, effort high (gpt-6-luna) | wc-ddcc3cfa3989-worker-6 | succession, restart, queue suites | done |
 | T4 | Chat privacy, labels and lead rules (Spec 7, 8) | connectors/hub-common.js, protocol/app/{lead,cards}.md, chat tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-3 | app-chat suite | done |
 | T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-10 | the script itself | done |
-| T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | | guide checks | pending |
-| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | in_progress |
+| T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | wc-ddcc3cfa3989-worker-11 | guide checks | in_progress |
+| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | done |
 
 ## Log
 
@@ -290,3 +290,6 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: Choice: T2, cleanup: files no receipt names wait ten minutes before removal; files a receipt names stay whatever their age.
 - 2026-12-21: Choice: T2, cleanup: a folder with no session record is kept while a pane of that name is live or starting (mine; the Spec says remove when there is no record).
 - 2026-12-21: C1 machine half checked by the C1 test in machine/test/lead-input.test.js (state read saved and sent, one completion). The single queue release is the hub half, checked on the integrated build.
+- 2026-12-21: T7 accepted (band: self): wc-ddcc3cfa3989-worker-8, second attempt at xhigh, 66b0ef109. Read in full; the four faults that sent the first attempt back are fixed and each has a test. Both validation halves re-run by me: 123 pass and 110 of 111. The one failure ("held peer messages follow context in normal and imported restart") did not come back in 5 more runs of the same files or 15 of that test alone; cause not found, watched for in the full run.
+- 2026-12-21: Choice: T7, project-lead recovery: automatic recovery also waits when the ended lead's start-up gate is already recovering, whatever the reason, because its recovery card is then open.
+- 2026-12-21: Choice: T7, receipt lookup: on a live lead whose turn has ended, an unread state without a completion, or a failed lookup, is asked again by the next sweep and changes nothing.
