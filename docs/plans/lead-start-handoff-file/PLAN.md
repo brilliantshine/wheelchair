@@ -221,4 +221,4 @@ The final report lists changed files, tests and results, measured pointer and no
 ## Log
 
 - 2026-12-21: Checked other threads for overlap. None.
-- 2026-12-21, after round 3: PENDING DECISION, split offer. The part about restart and import messages outside the gated start (`handoff_hold`) drew upheld blocking or major findings in rounds 1, 2 and 3; nothing else did in round 3. Card: (recorded once posted).
+- 2026-12-21, after round 3: PENDING DECISION, split offer. The part about restart and import messages outside the gated start (`handoff_hold`) drew upheld blocking or major findings in rounds 1, 2 and 3; nothing else did in round 3. Card: `b1bb84ad-5bae-47d8-91a3-77dfff2452d1`.
