@@ -858,22 +858,33 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   let changed = false;
   let unresolved = false;
 
-  if (target.role === 'lead' && target.handoff_hold && (!target.live || target.switching)) {
+  if (target.role === 'lead' && target.handoff_hold && (!target.live || target.switching || target.turn_ended)) {
+    const heldId = target.handoff_hold;
     try {
-      const receipt = await queryReceipt(hub, thread, target, target.handoff_hold);
-      const state = receipt?.handoff?.id === target.handoff_hold ? receipt.handoff.state : null;
+      const receipt = await queryReceipt(hub, thread, target, heldId);
+      const state = receipt?.handoff?.id === heldId ? receipt.handoff.state : null;
+      const permanentHandoffRefusal = receipt?.disposition === 'no_effect' && receipt.permanent === true
+        && String(receipt.reason || '').startsWith('handoff_');
       if (state === 'read') {
-        const heldId = target.handoff_hold;
-        delete target.handoff_hold; changed = true;
+        if (target.handoff_hold === heldId) { delete target.handoff_hold; changed = true; }
         if (receipt.completion && helpers.applyCompletion) {
           await helpers.applyCompletion(hub, thread, target, receipt.completion, heldId);
         }
       }
-      else if (state || (receipt?.disposition === 'no_effect' && receipt.permanent === true)) {
-        changed = require('./succession.js').recoverHandoffHold(target, target.handoff_hold, state || receipt.reason || 'unread') || changed;
+      else if (permanentHandoffRefusal) {
+        changed = require('./succession.js').recoverHandoffHold(target, heldId, receipt.reason) || changed;
+      } else if (state && (!target.live || target.switching || receipt.completion)) {
+        if (receipt.completion && helpers.applyCompletion) {
+          await helpers.applyCompletion(hub, thread, target, receipt.completion, heldId);
+        }
+        if (target.handoff_hold === heldId) {
+          changed = require('./succession.js').recoverHandoffHold(target, heldId, state) || changed;
+        } else changed = true;
       }
     } catch {
-      changed = require('./succession.js').recoverHandoffHold(target, target.handoff_hold, 'unread') || changed;
+      if (!target.live || target.switching) {
+        changed = require('./succession.js').recoverHandoffHold(target, heldId, 'unread') || changed;
+      }
     }
   }
 

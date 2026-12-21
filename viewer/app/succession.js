@@ -1098,6 +1098,7 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     thread._live_restart_history = history.slice(-20);
   }
   const handoffRecovery = lead.init_gate?.state === 'recovering'
+    && lead.init_gate.handoff !== true
     && (String(lead.init_gate.failure || '').startsWith('handoff_')
       || ['unread', 'missing', 'unreadable', 'changed'].includes(lead.init_gate.failure));
   if (handoffRecovery) {

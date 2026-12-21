@@ -170,39 +170,195 @@ test('C3: unread account switch receipt recovers before the new pane ready event
 test('C4: project lead with unread handoff and waiting messages does not auto-restart after pane loss', async (t) => {
   const { makeDir } = require('./helpers/server.js');
   const { Hub } = require('../app/hub.js');
+  const threads = require('../app/threads.js');
   const projectLead = require('../app/project-lead.js');
-  const leadInput = require('../app/lead-input.js');
-  const succession = require('../app/succession.js');
+  const settings = require('../app/settings.js');
   const dir = await makeDir('handoff-project-recovery-');
   const hub = new Hub({ stateDir: dir });
   await hub.state.init();
+  await settings.update(hub, value => { value.project_leads = 'on'; });
   t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
   const thread = { id: 'project-handoff', title: 'Project handoff', machine: 'hub', project: '/tmp/project', project_lead: true,
-    cli: 'codex', provider: 'codex', active_lead: 'lead', sessions: [{ name: 'lead', role: 'lead', live: false, ready: false,
-      status: 'ended', handoff_hold: 'submit-3', queue: [{ id: 'waiting', source: 'user', text: 'waiting message' }] }],
+    cli: 'codex', provider: 'codex', active_lead: 'lead', sessions: [{ name: 'lead', role: 'lead', live: true, ready: true,
+      status: 'running', pane_generation: 1, turn_ended: true, handoff_hold: 'submit-3', queue: [{ id: 'waiting', source: 'user', text: 'waiting message' }] }],
     queues: { lead: [{ id: 'waiting', source: 'user', text: 'waiting message' }] }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
   await hub.save(thread);
   hub.call = async (_machine, route, method) => {
+    if (route === '/v1/sessions' && method === 'GET') return [];
     assert.match(route, /receipts\/submit-3$/); assert.equal(method, 'GET');
     return { disposition: 'accepted', handoff: { id: 'submit-3', state: 'unread' } };
   };
-  const current = await hub.thread(thread.id);
-  const lead = current.sessions[0];
-  await leadInput.reconcileSessionReceipts(hub, current, lead);
-  succession.syncRecoveryNotice(current);
-  await hub.save(current);
-  const held = await hub.thread(thread.id);
-  assert.equal(held.project_lead, true);
-  assert.equal(held.sessions[0].status, 'ended');
-  assert.equal(held.sessions[0].init_gate.state, 'recovering');
-  const result = await projectLead.recover(hub, thread.id);
+  const originalRestart = threads.restartLead;
+  let restartCalls = 0;
+  threads.restartLead = async () => { restartCalls++; return { name: 'replacement', status: 'ready' }; };
+  t.after(() => { threads.restartLead = originalRestart; });
+
+  await sessions.pollDead(hub);
+  await projectLead.whenIdle(hub);
+  const ended = await hub.thread(thread.id);
+  assert.equal(ended.sessions[0].status, 'ended');
+  assert.equal(ended.sessions[0].handoff_hold, 'submit-3');
+  assert.equal(restartCalls, 0, 'pane-loss recovery waits for receipt reconciliation');
+
+  await sessions.retryQueues(hub);
+  await projectLead.whenIdle(hub);
   const saved = await hub.thread(thread.id);
-  assert.equal(result.started, false);
+  assert.equal(saved.project_lead, true);
   assert.equal(saved.sessions.length, 1);
   assert.equal(saved.sessions[0].queue[0].text, 'waiting message');
   assert.equal(saved.sessions[0].init_gate.state, 'recovering');
   assert.ok(saved.cards.some((card) => card.reason === 'initialization_recovery' && card.init_submit_id === 'submit-3'));
+  assert.equal(restartCalls, 0, 'the unread handoff leaves the decision to its recovery card');
   assert.equal(saved.lead_start_error, undefined);
+});
+
+test('a lost project-lead pane resumes automatic recovery only after the sweep confirms read', async t => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const threads = require('../app/threads.js');
+  const projectLead = require('../app/project-lead.js');
+  const settings = require('../app/settings.js');
+  const dir = await makeDir('handoff-project-read-recovery-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  await settings.update(hub, value => { value.project_leads = 'on'; });
+  t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  await hub.save({ id: 'project-read', title: 'Project read', machine: 'hub', project: '/tmp/project', project_lead: true,
+    cli: 'codex', provider: 'codex', active_lead: 'lead', sessions: [{ name: 'lead', role: 'lead', live: true, ready: true,
+      status: 'running', pane_generation: 1, turn_ended: true, handoff_hold: 'submit-read',
+      queue: [{ id: 'waiting-read', source: 'user', text: 'waiting after read' }] }],
+    queues: { lead: [{ id: 'waiting-read', source: 'user', text: 'waiting after read' }] }, cards: [], pinned: {}, sent: [], delivered_ids: [] });
+  hub.call = async (_machine, route, method) => {
+    if (route === '/v1/sessions' && method === 'GET') return [];
+    if (route.endsWith('/receipts/submit-read') && method === 'GET') return { disposition: 'accepted', handoff: { id: 'submit-read', state: 'read' } };
+    return {};
+  };
+  const originalRestart = threads.restartLead;
+  let restartCalls = 0;
+  threads.restartLead = async () => { restartCalls++; return { name: 'replacement', status: 'ready' }; };
+  t.after(() => { threads.restartLead = originalRestart; });
+
+  await sessions.pollDead(hub);
+  await projectLead.whenIdle(hub);
+  assert.equal(restartCalls, 0, 'the first recovery waits while the receipt is unresolved');
+  await sessions.retryQueues(hub);
+  await projectLead.whenIdle(hub);
+  const saved = await hub.thread('project-read');
+  assert.equal(saved.sessions[0].handoff_hold, undefined);
+  assert.equal(saved.sessions[0].init_gate?.state, undefined);
+  assert.equal(restartCalls, 1, 'a read receipt restores the ordinary automatic recovery');
+});
+
+test('handoff holds keep the periodic queue sweep scheduled for dead, switching and ended turns', () => {
+  for (const target of [
+    { role: 'lead', live: false, status: 'ended', handoff_hold: 'submit' },
+    { role: 'lead', live: true, status: 'running', switching: { id: 'switch' }, handoff_hold: 'submit' },
+    { role: 'lead', live: true, status: 'running', turn_ended: true, handoff_hold: 'submit' },
+  ]) {
+    assert.equal(sessions.needsQueueRetry({ sessions: [target], cards: [] }), true, JSON.stringify(target));
+  }
+});
+
+test('idle end without handoff is reconciled by the queue sweep from the held receipt', async t => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const dir = await makeDir('handoff-idle-receipt-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+
+  for (const state of ['read', 'unread']) {
+    const id = `idle-${state}`;
+    const heldId = `held-${state}`;
+    const waiting = { id: `waiting-${state}`, source: 'user', text: `queued ${state}`, at: new Date().toISOString() };
+    await hub.save({
+      id, title: id, machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex', active_lead: 'lead',
+      sessions: [{ name: 'lead', role: 'lead', live: true, ready: true, status: 'running', account: 'default-codex',
+        session_instance: 'instance', pane_generation: 1, turn_ended: false, active_submit_id: heldId, handoff_hold: heldId,
+        queue: [waiting], _lead_input_enrollment: { state: 'committed', id: 'enroll' } }],
+      queues: { lead: [waiting] }, cards: [], pinned: {}, sent: [], delivered_ids: [],
+    });
+    const submitCalls = [];
+    hub.call = async (_machine, route, method, body) => {
+      if (route.endsWith(`/receipts/${heldId}`) && method === 'GET') return {
+        disposition: 'accepted', handoff: { id: heldId, state }, completion: {
+          type: 'turn-ended', thread_id: id, session: 'lead', pane_generation: 1,
+          receipt_turn_id: `turn-${state}`, submission: { id: heldId, state: 'done' },
+          handoff: { id: heldId, state }, delivery_id: `idle-end-${state}`,
+        },
+      };
+      if (route === '/v1/lead-input/lead' && method === 'GET') return {
+        protocol: 1, enrolled: true, enrollment_id: 'enroll', handoff: 1,
+        session_instance: 'instance', pane_generation: 1, idle_boundary: 'idle', account: 'default-codex', turn_id: null,
+      };
+      if (route.endsWith('/submit') && method === 'POST') {
+        submitCalls.push(structuredClone(body));
+        return { disposition: 'accepted', id: body.id, turn_id: `next-${state}`, turn_state: 'running' };
+      }
+      return {};
+    };
+    const current = await hub.thread(id);
+    await sessions.event(hub, { type: 'idle', thread_id: id, session: 'lead', pane_generation: 1,
+      sampled_at: new Date().toISOString(), delivery_id: `idle-report-${state}`, submission: { id: heldId, state: 'done' } },
+    new Date().toISOString(), { thread: current, deliver: false });
+    let saved = await hub.thread(id);
+    assert.equal(saved.sessions[0].turn_ended, true, 'the idle report ends the turn without a handoff marker');
+    assert.equal(saved.sessions[0].handoff_hold, heldId);
+
+    await sessions.event(hub, { type: 'turn-ended', thread_id: id, session: 'lead', pane_generation: 1,
+      receipt_turn_id: `turn-${state}`, submission: { id: heldId, state: 'done' },
+      handoff: { id: heldId, state }, delivery_id: `idle-report-${state}` },
+    new Date().toISOString(), { thread: await hub.thread(id), deliver: false });
+    assert.equal((await hub.thread(id)).sessions[0].handoff_hold, heldId, 'the duplicate completion cannot settle the hold');
+
+    await sessions.retryQueues(hub);
+    saved = await hub.thread(id);
+    if (state === 'read') {
+      assert.equal(saved.sessions[0].handoff_hold, undefined);
+      assert.deepEqual(submitCalls.map(call => call.text.split('\n\n[wc:follow-through]\n')[0]), [`queued ${state}`]);
+      await sessions.retryQueues(hub);
+      assert.equal(submitCalls.length, 1, 'the released queue entry is submitted once');
+    } else {
+      assert.equal(saved.sessions[0].init_gate?.state, 'recovering');
+      assert.equal(submitCalls.length, 0, 'an unread receipt converts the hold before queued work can submit');
+      assert.match(saved.cards.find(card => card.reason === 'initialization_recovery')?.body || '', /did not read the handoff file/i);
+    }
+  }
+});
+
+test('live ended holds retry incomplete and failed receipt lookups without conversion', async t => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const dir = await makeDir('handoff-live-receipt-retry-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  t.after(() => { hub.closed = true; for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+
+  for (const outcome of ['incomplete-unread', 'failed-lookup']) {
+    const id = `live-retry-${outcome}`;
+    const heldId = `held-${outcome}`;
+    const waiting = { id: `waiting-${outcome}`, source: 'user', text: `queued ${outcome}` };
+    await hub.save({ id, title: id, machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex', active_lead: 'lead',
+      sessions: [{ name: 'lead', role: 'lead', live: true, ready: true, status: 'running', turn_ended: true,
+        handoff_hold: heldId, pane_generation: 1, session_instance: 'instance', _lead_input_enrollment: { state: 'committed', id: 'enroll' }, queue: [waiting] }],
+      queues: { lead: [waiting] }, cards: [], pinned: {}, sent: [], delivered_ids: [] });
+    let receiptCalls = 0;
+    hub.call = async (_machine, route, method) => {
+      if (route.endsWith(`/receipts/${heldId}`) && method === 'GET') {
+        receiptCalls++;
+        if (outcome === 'failed-lookup') throw Object.assign(new Error('temporary receipt lookup failure'), { status: 503 });
+        return { id: heldId, disposition: 'accepted', handoff: { id: heldId, state: 'unread' } };
+      }
+      return {};
+    };
+    await sessions.retryQueues(hub);
+    await sessions.retryQueues(hub);
+    const saved = await hub.thread(id);
+    assert.equal(receiptCalls, 2, `${outcome} is asked again by the next queue sweep`);
+    assert.equal(saved.sessions[0].handoff_hold, heldId);
+    assert.equal(saved.sessions[0].init_gate, undefined);
+    assert.deepEqual(saved.sessions[0].queue, [waiting]);
+  }
 });
 
 test('a dead pane receipt reporting read clears the hold and applies its saved completion', async (t) => {
@@ -251,4 +407,123 @@ test('recovery retry uses a fresh working entry and preserves the import package
   assert.match(result.restart_entry.text, /^\[wc:context import\]/);
   assert.match(result.restart_entry.text, /Part of package Package title; your part: Member — Member scope/);
   assert.equal(saved.queues.lead.some((entry) => entry.id === 'old-context'), false);
+});
+
+test('Keep going preserves account-succession restart ownership and gated restart ownership', async t => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const dir = await makeDir('handoff-recovery-gate-kind-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  t.after(() => { hub.closed = true; for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+
+  const make = async (id, restartEntry) => {
+    const lead = { name: 'lead', role: 'lead', live: false, ready: false, status: 'ended', queue: [],
+      init_gate: { submit_id: `init-${id}`, state: 'recovering', failure: 'unread', handoff: true,
+        ...(restartEntry ? { restart_entry: restartEntry } : {}) } };
+    const thread = { id, title: id, machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex', active_lead: 'lead',
+      sessions: [lead], queues: { lead: [] }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+    await hub.save(thread);
+    return hub.thread(id);
+  };
+
+  const successionThread = await make('succession-retry');
+  const successionLead = successionThread.sessions[0];
+  const successionRequest = await succession.requestGatedRestart(hub, successionThread, successionLead, { recovery: true, by: 'user' });
+  assert.equal(successionRequest.restart_entry, undefined, 'unread account succession does not add a restart message');
+
+  const ownedEntry = { id: 'owned-restart', source: 'context', restart_context: true, text: '[wc:context restart] exact prior request', at: new Date().toISOString() };
+  const gatedThread = await make('gated-retry', ownedEntry);
+  const gatedLead = gatedThread.sessions[0];
+  const gatedRequest = await succession.requestGatedRestart(hub, gatedThread, gatedLead, { recovery: true, by: 'user' });
+  assert.deepEqual(gatedRequest.restart_entry, ownedEntry, 'unread gated restart keeps its own restart_entry');
+});
+
+test('stale completion ids and pane generations leave a newer handoff hold and gate unchanged through event()', async t => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const dir = await makeDir('handoff-stale-completion-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  const baseLead = { name: 'lead', role: 'lead', live: true, ready: true, status: 'running', turn_ended: false,
+    pane_generation: 2, handoff_hold: 'new-submit', queue: [],
+    init_gate: { submit_id: 'new-submit', state: 'pending', handoff: true, turn_id: 'new-turn' } };
+  await hub.save({ id: 'stale-handoff', title: 'Stale handoff', machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex',
+    active_lead: 'lead', sessions: [baseLead], queues: { lead: [] }, cards: [], pinned: {}, sent: [], delivered_ids: [] });
+
+  await sessions.event(hub, { type: 'turn-ended', thread_id: 'stale-handoff', session: 'lead', pane_generation: 2,
+    submission: { id: 'old-submit', state: 'done' }, handoff: { id: 'old-submit', state: 'unread' }, delivery_id: 'old-submit-event' },
+  new Date().toISOString(), { deliver: false });
+  let saved = (await hub.thread('stale-handoff')).sessions[0];
+  assert.equal(saved.handoff_hold, 'new-submit');
+  assert.deepEqual(saved.init_gate, baseLead.init_gate);
+
+  await sessions.event(hub, { type: 'turn-ended', thread_id: 'stale-handoff', session: 'lead', pane_generation: 1,
+    submission: { id: 'new-submit', state: 'done' }, handoff: { id: 'new-submit', state: 'unread' }, delivery_id: 'old-pane-event' },
+  new Date().toISOString(), { deliver: false });
+  saved = (await hub.thread('stale-handoff')).sessions[0];
+  assert.equal(saved.handoff_hold, 'new-submit');
+  assert.deepEqual(saved.init_gate, baseLead.init_gate);
+});
+
+test('stopping a lead clears its handoff hold through the session API', async t => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const dir = await makeDir('handoff-stop-hold-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  t.after(() => { hub.closed = true; for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  const thread = { id: 'handoff-stop', title: 'Stop hold', machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex', active_lead: 'held-lead',
+    sessions: [
+      { name: 'starter', role: 'lead', live: true, ready: true, status: 'running', session_instance: 'starter-instance', queue: [] },
+      { name: 'held-lead', role: 'lead', live: true, ready: true, status: 'running', started_by: 'starter', handoff_hold: 'held-submit', queue: [] },
+    ], queues: { starter: [], 'held-lead': [] }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+  await hub.save(thread);
+  hub.call = async (_machine, route, method) => {
+    assert.equal(route, '/v1/sessions/held-lead');
+    assert.equal(method, 'DELETE');
+    return { ok: true };
+  };
+
+  await hub.sessionRequest({ calling_session: 'starter', action: 'stop', name: 'held-lead' });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.sessions.find(session => session.name === 'held-lead').status, 'stopped');
+  assert.equal(saved.sessions.find(session => session.name === 'held-lead').handoff_hold, undefined);
+});
+
+test('a read handoff followed by pane loss keeps the ordinary ended-lead card', async t => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const sessionsThreads = require('../app/threads.js');
+  const projectLead = require('../app/project-lead.js');
+  const settings = require('../app/settings.js');
+  const dir = await makeDir('handoff-read-then-crash-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  await settings.update(hub, value => { value.project_leads = 'on'; });
+  t.after(() => { hub.closed = true; for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  const thread = { id: 'read-then-crash', title: 'Read then crash', machine: 'hub', project: '/tmp/project', project_lead: true,
+    cli: 'codex', provider: 'codex', active_lead: 'lead', sessions: [{ name: 'lead', role: 'lead', live: true, ready: true,
+      status: 'running', pane_generation: 1, turn_ended: false, handoff_hold: 'read-before-crash',
+      queue: [{ id: 'crash-waiter', source: 'user', text: 'waiting for recovery' }] }],
+    queues: { lead: [{ id: 'crash-waiter', source: 'user', text: 'waiting for recovery' }] }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+  await hub.save(thread);
+  hub.call = async (_machine, route, method) => {
+    if (route === '/v1/sessions' && method === 'GET') return [];
+    return {};
+  };
+  const originalRestart = sessionsThreads.restartLead;
+  sessionsThreads.restartLead = async () => ({ name: 'replacement', status: 'ready' });
+  t.after(() => { sessionsThreads.restartLead = originalRestart; });
+
+  await sessions.event(hub, { type: 'turn-ended', thread_id: thread.id, session: 'lead', pane_generation: 1,
+    submission: { id: 'read-before-crash', state: 'done' }, handoff: { id: 'read-before-crash', state: 'read' },
+    delivery_id: 'read-before-crash-event' }, new Date().toISOString(), { deliver: false });
+  assert.equal((await hub.thread(thread.id)).sessions[0].handoff_hold, undefined);
+  await sessions.pollDead(hub);
+  await projectLead.whenIdle(hub);
+  const saved = await hub.thread(thread.id);
+  assert.ok(saved.cards.some(card => card.reason === 'sessions_ended' && card.title === 'Sessions ended'));
+  assert.equal(saved.cards.some(card => card.reason === 'initialization_recovery'), false);
 });

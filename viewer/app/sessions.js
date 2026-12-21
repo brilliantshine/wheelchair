@@ -3719,9 +3719,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const mismatchedReadingAccount = Boolean((payload.reading?.account || (structured && payload.account)) && target.account && (payload.reading?.account || payload.account) !== target.account);
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (structured && (payload.owns_turn === false || stalePaneEvent || mismatchedReadingAccount || (isValidGeneration(payload.generation) && isValidGeneration(target.managed_turn_generation) && payload.generation !== target.managed_turn_generation))) || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
+  let endedLeadHandoffRead = false;
   if (target.role === 'lead' && target.handoff_hold && !stalePaneEvent
       && payload.handoff?.id === target.handoff_hold) {
-    if (payload.handoff.state === 'read') delete target.handoff_hold;
+    if (payload.handoff.state === 'read') {
+      delete target.handoff_hold;
+      endedLeadHandoffRead = !target.live && target.status === 'ended';
+    }
     else succession.recoverHandoffHold(target, payload.handoff.id, payload.handoff.state || 'unread');
   }
   let reportWork;
@@ -4076,7 +4080,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   const wasInitializing = succession.gateClosed(target);
   succession.applyInitializationEvent(thread, target, payload, {
-    appliedTurnEnd, receiptSubmitId,
+    appliedTurnEnd: appliedTurnEnd && !stalePaneEvent, receiptSubmitId,
     held: !staleOrMismatchedLimit && (Date.parse(limit) > Date.now() || type === 'limit-hit' || (appliedTurnEnd && appliedLimit)),
   });
   const followEndReason = type === 'turn-failed' ? 'failed'
@@ -4151,6 +4155,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   if (resumeExpiredLimit) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
   await hub.save(thread);
+  if (endedLeadHandoffRead) projectLead.scheduleRecovery(hub, thread.id);
   if (shouldDeliver && thread.project_lead && (appliedTurnEnd || type === 'ready' || type === 'prompt-cleared' || type === 'permission-cleared')) {
     setImmediate(() => { if (!hub.closed) require('./project-follow-delivery.js').schedule(hub, thread.id); });
   }
@@ -4828,6 +4833,7 @@ function needsQueueRetry(thread) {
     if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
     if (target.role === 'lead' && (
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
+      || (target.handoff_hold && (!target.live || target.switching || target.turn_ended))
       || target.deferred_switch || (!target.live && leadInput.hasInheritedPermissionHold(thread, target))
       || target._follow_update_turn?.state === 'active'
       || target._follow_update_detached?.some(leadInput.hasUnresolvedEntryReceipt)
@@ -5200,6 +5206,7 @@ async function retirementFenced(hub, thread) {
 async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
+  let endedLeadHandoffRead = false;
   const retirementFence = await retirementFenced(hub, thread);
   const applyCompletion = async (h, t, target, completion, receiptSubmitId = null) => {
     return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, receiptSubmitId });
@@ -5228,6 +5235,7 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
       }
       if (leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
     }
+    const heldBeforeReceiptReconcile = target.role === 'lead' ? target.handoff_hold : null;
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion: applyReceiptCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {
@@ -5244,6 +5252,12 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
       },
     });
     if (res.changed) changed = true;
+    if (heldBeforeReceiptReconcile && target.handoff_hold !== heldBeforeReceiptReconcile && !target.live
+        && target.status === 'ended' && target.init_gate?.state !== 'recovering'
+    ) {
+      endedLeadHandoffRead = true;
+      changed = true;
+    }
 
     if (!target.live && target.active_submit_id && await leadRecovery.refreshActiveSubmit(hub, thread, target)) {
       changed = true;
@@ -5307,6 +5321,7 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   if (planning.adopt(hub, thread)) changed = true;
 
   if (changed) await hub.save(thread);
+  if (endedLeadHandoffRead) projectLead.scheduleRecovery(hub, thread.id);
   return changed;
 }
 
