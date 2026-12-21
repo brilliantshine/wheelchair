@@ -2011,6 +2011,86 @@ test('real hub and machine: an unread large restart holds the waiting message, a
   assert.equal(leadIn(state).init_gate.state, 'open');
 });
 
+test('real hub and machine: an unread large restart whose turn ends while the receipt is still unbound shows the recovery card and sends nothing', { timeout: 90_000 }, async t => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  t.after(() => h.close());
+  const { threadId, leadName } = await startBoundCodexThread(h);
+  const stored = async () => JSON.parse(await fsp.readFile(path.join(h.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+  await h.runWithStoppedHub(async (hub) => {
+    const state = await hub.thread(threadId);
+    for (let i = 0; i < 20; i++) state.sent.push({ id: `old-${i}`, source: 'user', text: `SAVED_STATE ${i} ${'word '.repeat(2000)}`, at: new Date().toISOString(), to: leadName });
+    await hub.save(state);
+  });
+  const status = h.machine.status;
+  h.machine.status = () => ({ ...status(), live_restart: 1, lead_input_protocol: 1, lead_succession: 1 });
+
+  const buffers = new Map(), inputs = [], ok = { ok: true, status: 0, stdout: '', stderr: '' };
+  let current, rollout, draft;
+  h.setTmuxHandler((args, opts) => {
+    if (args[0] === 'load-buffer') buffers.set(args[args.indexOf('-b') + 1], opts?.input);
+    if (!current || targetSession(args[args.indexOf('-t') + 1]) !== current) return undefined;
+    if (args[0] === 'paste-buffer') { draft = buffers.get(args[args.indexOf('-b') + 1]); h.panes.set(current, draftPane(draft)); return ok; }
+    if (args[0] !== 'send-keys' || args.at(-1) !== 'Enter' || draft === undefined) return undefined;
+    const turn = `large-restart-${inputs.length}`;
+    inputs.push({ turn, text: draft });
+    // The prompt reaches the transcript late: the end below arrives before the receipt is bound.
+    draft = undefined;
+    h.panes.set(current, WORKING_PANE);
+    return ok;
+  });
+  const adopt = async (previous, { idle = false } = {}) => {
+    const name = await waitFor(async () => (await stored()).sessions.find((item) => item.role === 'lead' && item.live && !previous.includes(item.name))?.name,
+      { timeoutMs: 15_000, label: 'replacement lead' });
+    rollout = rolloutPath(h.accountDir, name);
+    await waitFor(() => h.machine.sessions[name], { timeoutMs: 10_000, label: 'replacement on the machine' });
+    h.machine.sessions[name].account_dir = h.accountDir;
+    appendRollout(rollout, [{ type: 'session_meta', payload: { id: name } },
+      ...(idle ? [] : [taskStartedRow('role'), userMessageRow('role', '[wc:role] Role: lead'), taskCompleteRow('role')])]);
+    current = name;
+    h.panes.set(name, IDLE_PANE);
+    await h.machine.pollReadiness();
+    // A gated replacement starts idle: its first turn is the pointer, not a role turn.
+    if (!idle) await h.machine.hook(name, { type: 'turn-ended', 'thread-id': name, 'input-messages': ['[wc:role] Role: lead'] });
+    return name;
+  };
+  const finish = async ({ turn, text }) => {
+    appendRollout(rollout, [taskCompleteRow(turn)]);
+    h.panes.set(current, IDLE_PANE);
+    await h.machine.hook(current, { type: 'turn-ended', 'thread-id': current, 'turn-id': turn, 'input-messages': [text] });
+  };
+  const pointer = async (index, marker) => {
+    const input = await waitFor(() => inputs[index], { timeoutMs: 15_000, label: `pointer ${index + 1}` });
+    assert.match(input.text, marker);
+    assert.ok(Buffer.byteLength(input.text) < 4096, `${Buffer.byteLength(input.text)} bytes`);
+    assert.equal(input.text.includes('SAVED_STATE'), false);
+    return { ...input, id: /session handoff-read ([0-9a-f-]{36})/.exec(input.text)[1] };
+  };
+  const read = async (id) => {
+    const response = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/agent/handoff`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': h.machine.sessions[current].token }, body: JSON.stringify({ id }),
+    });
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    return body;
+  };
+  const leadIn = (state) => state.sessions.find((session) => session.name === current);
+
+  const restarted = await h.api(`/threads/${threadId}/restart`, { method: 'POST', body: { expected_lead: leadName, attempt_id: 'large-restart' } });
+  assert.equal(restarted.status, 200, JSON.stringify(restarted.body));
+  await adopt([leadName]);
+  const unread = await pointer(0, /^\[wc:context restart\]/);
+  await sendUserMessage(h, threadId, 'WAITING_MESSAGE');
+  assert.ok(leadIn(await stored()).handoff_hold);
+  appendRollout(rollout, [taskCompleteRow(unread.turn)]);
+  h.panes.set(current, IDLE_PANE);
+  await h.machine.hook(current, { type: 'turn-ended', 'thread-id': current, 'input-messages': [unread.text] });
+  appendRollout(rollout, [taskStartedRow(unread.turn), userMessageRow(unread.turn, unread.text), taskCompleteRow(unread.turn)]);
+  const card = await waitFor(async () => (await stored()).cards.find((item) => item.reason === 'initialization_recovery' && !item.answered), { timeoutMs: 20_000, label: 'recovery card' });
+  assert.match(card.body, /The lead did not read the handoff file\./);
+  assert.equal(inputs.length, 1, 'the waiting message stays back');
+
+});
+
 test('Codex structured startup completion after dropped ready releases exact first input', { timeout: 40000 }, async t => {
   const shim = path.join(PROCESS_SHIMS.binDir, 'codex');
   const original = fs.readFileSync(shim);
