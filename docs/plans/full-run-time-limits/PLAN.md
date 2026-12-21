@@ -224,7 +224,7 @@ None (no visible change).
 
 **Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
 
-**Input:** `SPEC2`. **State:** reserved.
+**Input:** `7c7fa326d`. **State:** reserved.
 
 **Changed since Round 1:** Acceptance (headroom stands in for repeatability; browser over
 75% fallback); S1 (progress count, Node concurrency in full runs, stop_stub, holder-SIGKILL
