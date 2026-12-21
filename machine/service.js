@@ -8530,7 +8530,6 @@ class MachineService {
           const receipt = Object.values(session.lead_input?.receipts || {}).find(rec => rec?.handoff?.id === input.id);
           if (!receipt || receipt.session_instance !== agent.session_instance || receipt.pane_generation !== (session.pane_generation || 1)) throw Object.assign(new Error('unknown handoff id'), { status: 409 });
           const handoffFile = require('./lib/handoff-file');
-          const state = await handoffFile.readState(receipt);
           const fileState = await handoffFile.checkHandoff(receipt.handoff);
           if (fileState === 'missing' || fileState === 'unreadable') throw Object.assign(new Error('handoff file is missing or unreadable'), { status: 409 });
           if (fileState === 'changed') throw Object.assign(new Error('handoff file changed'), { status: 409 });
