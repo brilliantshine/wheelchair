@@ -102,9 +102,10 @@ test('turn events settle only the exact handoff id: absent is inert, read releas
     queues: { lead: [] }, cards: [], pinned: {}, sent: [], delivered_ids: [],
   };
   await hub.save(thread);
-  const send = async (handoff) => sessions.event(hub, {
-    thread_id: thread.id, session: 'lead', type: 'turn-failed', error: 'test interruption', interrupted: true,
+  const send = async (handoff, type = 'turn-failed') => sessions.event(hub, {
+    thread_id: thread.id, session: 'lead', type, error: 'test interruption', interrupted: true,
     pane_generation: 1, submission: { id: 'submit-1', state: 'aborted' }, ...(handoff ? { handoff } : {}),
+    ...(type === 'limit-hit' ? { limited_until: new Date(Date.now() - 1000).toISOString() } : {}),
   }, new Date().toISOString(), { thread: await hub.thread(thread.id), deliver: false });
   await send(null);
   assert.equal((await hub.thread(thread.id)).sessions[0].handoff_hold, 'submit-1');
@@ -131,6 +132,14 @@ test('turn events settle only the exact handoff id: absent is inert, read releas
   const read = (await hub.thread(thread.id)).sessions[0];
   assert.equal(read.handoff_hold, undefined);
   assert.equal(read.init_gate, undefined);
+  const limited = await hub.thread(thread.id);
+  limited.sessions[0].handoff_hold = 'submit-1';
+  limited.sessions[0].turn_ended = false;
+  await hub.save(limited);
+  await send({ id: 'submit-1', state: 'unread' }, 'limit-hit');
+  const limitedRecovery = (await hub.thread(thread.id)).sessions[0];
+  assert.equal(limitedRecovery.init_gate?.state, 'recovering');
+  assert.equal(limitedRecovery.queue.some((entry) => entry.text === 'Continue.'), false);
 });
 
 test('C3: unread account switch receipt recovers before the new pane ready event can resume', async (t) => {
@@ -194,6 +203,29 @@ test('C4: project lead with unread handoff and waiting messages does not auto-re
   assert.equal(saved.sessions[0].init_gate.state, 'recovering');
   assert.ok(saved.cards.some((card) => card.reason === 'initialization_recovery' && card.init_submit_id === 'submit-3'));
   assert.equal(saved.lead_start_error, undefined);
+});
+
+test('a dead pane receipt reporting read clears the hold and applies its saved completion', async (t) => {
+  const { makeDir } = require('./helpers/server.js');
+  const { Hub } = require('../app/hub.js');
+  const dir = await makeDir('handoff-read-receipt-');
+  const hub = new Hub({ stateDir: dir });
+  await hub.state.init();
+  t.after(() => { for (const key of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'usageTimer', 'usageStartTimer']) clearTimeout(hub[key]); });
+  const thread = { id: 'read-receipt', title: 'Read receipt', machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'codex',
+    active_lead: 'lead', sessions: [{ name: 'lead', role: 'lead', live: false, ready: false, status: 'ended', handoff_hold: 'submit-4',
+      pane_generation: 1, queue: [] }], queues: { lead: [] }, cards: [], pinned: {}, sent: [], delivered_ids: [] };
+  await hub.save(thread);
+  let appliedCompletion;
+  hub.call = async () => ({ disposition: 'accepted', handoff: { id: 'submit-4', state: 'read' }, completion: { type: 'turn-ended', handoff: { id: 'submit-4', state: 'read' } } });
+  const current = await hub.thread(thread.id);
+  const result = await leadInput.reconcileSessionReceipts(hub, current, current.sessions[0], {
+    applyCompletion: async (_hub, _thread, _lead, completion, submitId) => { appliedCompletion = { completion, submitId }; },
+  });
+  assert.equal(current.sessions[0].handoff_hold, undefined);
+  assert.equal(result.changed, true);
+  assert.equal(appliedCompletion.submitId, 'submit-4');
+  assert.deepEqual(appliedCompletion.completion.handoff, { id: 'submit-4', state: 'read' });
 });
 
 test('recovery retry uses a fresh working entry and preserves the import package line', async (t) => {
