@@ -260,8 +260,8 @@ The final report lists changed files, tests and results, measured pointer and no
 | T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | done |
 | R1 | Remediation 1: a structured Stop that arrives while the handoff receipt is still pending (REMEDIATION-1.md) | machine/lib/structured-turns.js, machine/lib/lead-input.js, their tests, viewer/test/app-handoff-structured-stop.test.js | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-13 | REMEDIATION-1.md commands | done |
 | R2 | Remediation 2: an unread restart message whose turn ends while its receipt is pending must show the recovery card (REMEDIATION-2.md) | viewer/app/lead-input.js, its tests; machine/lib/lead-input.js only if proven needed | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-14 | REMEDIATION-2.md commands | done |
-| R3 | Remediation 3, gap A: no automatic resume while the start-up gate is closed (REMEDIATION-3.md) | viewer/app/sessions.js (resume lines), lead-recovery.js, app-handoff-hold.test.js | standard | | REMEDIATION-3.md, R3 commands | pending |
-| R4 | Remediation 3, gap B: the hold never outlives its message (REMEDIATION-3.md) tricky | viewer/app/lead-input.js, typing-transfers.js, app-handoff-structured-stop.test.js; machine only if proven needed | standard, effort xhigh | | REMEDIATION-3.md, R4 commands | pending |
+| R3 | Remediation 3, gap A: no automatic resume while the start-up gate is closed (REMEDIATION-3.md) | viewer/app/sessions.js (resume lines), lead-recovery.js, app-handoff-hold.test.js | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-15 | REMEDIATION-3.md, R3 commands | in_progress |
+| R4 | Remediation 3, gap B: the hold never outlives its message (REMEDIATION-3.md) tricky | viewer/app/lead-input.js, typing-transfers.js, app-handoff-structured-stop.test.js; machine only if proven needed | standard, effort xhigh (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-16 | REMEDIATION-3.md, R4 commands | in_progress |
 
 ## Log
 
