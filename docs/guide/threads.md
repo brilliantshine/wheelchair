@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1656`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1693`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
 ### Can my lead run the full test suite or open a pull request?
@@ -71,13 +71,13 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. Other waiting messages can resume in order after Typing ends, once the terminal is ready and its composer is positively empty.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1467-1476`, `viewer/app/sessions.js:1526-1569`, `viewer/app/sessions.js:1691-1714`, `viewer/app/sessions.js:3097-3158`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3196-3209`, `machine/lib/lead-input.js:413-417`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1467-1476`, `viewer/app/sessions.js:1526-1569`, `viewer/app/sessions.js:1692-1715`, `viewer/app/sessions.js:3118-3179`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3196-3209`, `machine/lib/lead-input.js:415-419`
 
 ### What does the queue delivery status mean?
 
 The queue status can say the lead is starting or working, or that delivery is delayed. When **Retry delivery** is available, select it to ask Wheelchair to recheck and retry the current delivery. The status refreshes afterward, including if the delivery already resolved. Permission prompts, account limits, review holds and intentionally buffered messages can still hold a queue; check their explanations before acting. Typing pauses queued chat; after Typing ends, a draft or an unknown composer state keeps it waiting until the ready composer is empty. Queued messages remain available for **Take back** when eligible. A message retained as **may already be sent** after terminal takeover has no **Send now**, **Retry delivery** or **Take back** action.
 
-Source: `viewer/pages/thread.js:6344-6352`, `viewer/pages/thread.js:7131-7164`, `viewer/pages/thread.js:3417-3483`, `viewer/pages/thread.js:3196-3209`, `machine/lib/lead-input.js:413-417`
+Source: `viewer/pages/thread.js:6344-6352`, `viewer/pages/thread.js:7131-7164`, `viewer/pages/thread.js:3417-3483`, `viewer/pages/thread.js:3196-3209`, `machine/lib/lead-input.js:415-419`
 
 ### Can I take back a queued message?
 
@@ -87,7 +87,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:3196-3209`, `viewer/app/sessions.js:3048-3063`, `viewer/app/sessions.js:3068`, `viewer/pages/thread.js:3393`, `viewer/pages/thread.js:3396-3398`, `viewer/pages/thread.js:3403`, `viewer/pages/thread.js:3405`, `viewer/pages/thread.js:6650-6662`, `viewer/pages/thread.js:6849-6863`, `viewer/pages/assistant-popup.js:1290`, `viewer/pages/assistant-popup.js:1292`, `viewer/pages/thread.js:3476`, `viewer/pages/assistant-popup.js:1379`, `viewer/pages/thread.js:3200`, `viewer/pages/assistant-popup.js:927`
+Source: `viewer/pages/thread.js:3196-3209`, `viewer/app/sessions.js:3069-3084`, `viewer/app/sessions.js:3089`, `viewer/pages/thread.js:3393`, `viewer/pages/thread.js:3396-3398`, `viewer/pages/thread.js:3403`, `viewer/pages/thread.js:3405`, `viewer/pages/thread.js:6650-6662`, `viewer/pages/thread.js:6849-6863`, `viewer/pages/assistant-popup.js:1290`, `viewer/pages/assistant-popup.js:1292`, `viewer/pages/thread.js:3476`, `viewer/pages/assistant-popup.js:1379`, `viewer/pages/thread.js:3200`, `viewer/pages/assistant-popup.js:927`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -103,7 +103,7 @@ For other holds, respond to a prompt or clear or send unfinished text that belon
 
 Separately, a queue watchdog posts **Queued messages are stalled** when a queued message waits with nothing moving it: after about 3 minutes if the agent is idle or its session ended (leads keep their existing ended-session card), or after about 30 minutes if the agent is busy with no new transcript activity (healthy long turns making progress are not flagged). Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. If you dismiss it for an ended session, it stays dismissed for that message; a new one appears only if a different message becomes first in that session's queue.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3332`, `machine/service.js:3364`, `viewer/app/sessions.js:3321-3322`, `viewer/app/delivery-checks.js:70`, `viewer/app/delivery-checks.js:161-173`, `viewer/app/delivery-checks.js:182-185`, `viewer/app/delivery-checks.js:188-190`, `viewer/app/sessions.js:1505-1506`, `viewer/app/sessions.js:1545`, `viewer/app/sessions.js:1558`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3369`, `machine/service.js:3401`, `viewer/app/sessions.js:3343-3344`, `viewer/app/delivery-checks.js:70`, `viewer/app/delivery-checks.js:161-173`, `viewer/app/delivery-checks.js:182-185`, `viewer/app/delivery-checks.js:188-190`, `viewer/app/sessions.js:1505-1506`, `viewer/app/sessions.js:1545`, `viewer/app/sessions.js:1558`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1541-1562`
 
 ### What if an agent may have missed a message?
 
@@ -115,7 +115,7 @@ Open the named agent from **Agents** and inspect its screen. Clear a prompt or u
 
 The existing **An agent is stuck on its screen** card can appear before any message is sent when the screen cannot accept it; follow its instructions and the [quiet-screen guidance](#what-if-a-quiet-agent-does-not-get-my-queued-messages). If a missed-message alert replaces it, follow the missed-message card instead.
 
-Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:550`, `viewer/app/sessions.js:2268-2282`, `viewer/app/sessions.js:2313-2350`, `viewer/app/sessions.js:2366-2400`, `viewer/app/message-start.js:71-170`, `viewer/app/message-start.js:203-244`, `viewer/app/delivery-checks.js:154-173`, `machine/lib/message-start.js:262-300`
+Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:550`, `viewer/app/sessions.js:2289-2303`, `viewer/app/sessions.js:2334-2371`, `viewer/app/sessions.js:2387-2421`, `viewer/app/message-start.js:71-170`, `viewer/app/message-start.js:203-244`, `viewer/app/delivery-checks.js:154-173`, `machine/lib/message-start.js:262-300`
 
 ### How do I copy a code block from chat?
 
@@ -211,7 +211,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:2610`, `viewer/app/threads.js:765`, `viewer/app/threads.js:767`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1722`, `viewer/pages/thread.js:2355`, `viewer/pages/thread.js:1468`, `viewer/pages/thread.js:3219`
+Source: `viewer/pages/thread.js:2610`, `viewer/app/threads.js:769`, `viewer/app/threads.js:771`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1722`, `viewer/pages/thread.js:2355`, `viewer/pages/thread.js:1468`, `viewer/pages/thread.js:3219`
 
 ### What if the lead ends a turn before finishing my request?
 
@@ -240,14 +240,14 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:580`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1582`, `viewer/app/sessions.js:1629`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2610`
+Source: `connectors/codex/machine.js:580`, `machine/lib/structured-turns.js:208`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1582`, `viewer/app/sessions.js:1630`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2610`
 
 
 ### What if the new lead cannot finish starting?
 
 The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:5475`
+Source: `viewer/app/succession.js:1026-1042`, `viewer/pages/thread.js:5475`
 
 ### Can I take control of a native agent?
 
