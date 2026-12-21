@@ -2077,7 +2077,8 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
     const activeReceipts = Object.values(li.receipts || {}).filter(r => r && !r.terminal_transferred && r.disposition === 'accepted' && r.turn_state !== 'ended');
     if (activeReceipts.length === 1) matchedReceipts = [activeReceipts[0]];
   }
-  const matchedReceipt = matchedReceipts[0] || null;
+  const matchedReceipt = matchedReceipts.find(receipt => receipt?.handoff) || matchedReceipts[0] || null;
+  for (const receipt of matchedReceipts) if (receipt?.handoff) receipt.handoff.state ||= handoffFile.readState(receipt);
 
   const anchorRaw = event.observed_at || event.source_evidence?.observed_at || comp?.observed_at || receivedAt;
   const anchorParsed = typeof anchorRaw === 'string' ? Date.parse(anchorRaw) : anchorRaw;
@@ -2096,6 +2097,7 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   const extra = {};
   if (matchedReceipt) {
     extra.receipt_turn_id = matchedReceipt.turn_id || compTurnId;
+    if (matchedReceipt.handoff) extra.handoff = { id: matchedReceipt.id, state: matchedReceipt.handoff.state };
   } else if (compTurnId) {
     extra.receipt_turn_id = compTurnId;
   }

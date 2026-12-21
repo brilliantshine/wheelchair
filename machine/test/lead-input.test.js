@@ -235,6 +235,53 @@ test('handoff read is session-token local, confirms the receipt, and refuses unk
   } finally { await env.close(); }
 });
 
+test('handoff cleanup sweep removes ended folders and stale orphans while preserving live, starting, switching, and unknown-pane state', async () => {
+  const root = await makeTemp('lead-input-handoff-cleanup-');
+  const env = await setupService(root);
+  try {
+    const live = seedLead(env); live.status = 'ready';
+    const ended = { name: 'wc-ended-handoff', status: 'ended', ended_at: new Date().toISOString() };
+    env.instance.sessions[ended.name] = ended;
+    const makeDir = async name => { const dir = path.join(env.state, 'handoffs', name); await fs.mkdir(dir, { recursive: true }); return dir; };
+    const endedDir = await makeDir(ended.name); await fs.writeFile(path.join(endedDir, 'x.json'), '{}');
+    const liveDir = await makeDir(live.name);
+    const old = new Date(Date.now() - 700_000); await fs.writeFile(path.join(liveDir, 'orphan.json'), '{}'); await fs.utimes(path.join(liveDir, 'orphan.json'), old, old);
+    await fs.writeFile(path.join(liveDir, 'owned.json'), '{}'); await fs.utimes(path.join(liveDir, 'owned.json'), old, old);
+    live.lead_input = { receipts: { sub: { handoff: { file: path.join(liveDir, 'owned.json') } } } };
+    await env.instance.sweepHandoffs(new Set([live.name]));
+    assert.equal(await fs.stat(endedDir).then(() => true, () => false), false);
+    assert.equal(await fs.stat(path.join(liveDir, 'orphan.json')).then(() => true, () => false), false);
+    assert.equal(await fs.stat(path.join(liveDir, 'owned.json')).then(() => true, () => false), true);
+    const unknownDir = await makeDir('wc-unknown-pane'); await fs.writeFile(path.join(unknownDir, 'orphan.json'), '{}');
+    await env.instance.sweepHandoffs(null);
+    assert.equal(await fs.stat(path.join(unknownDir, 'orphan.json')).then(() => true, () => false), true);
+  } finally { await env.close(); }
+});
+
+test('C1: lead reads its handoff, then structured Stop before receipt turn id saves and sends read exactly once', async () => {
+  const env = await setupService(await makeTemp('lead-input-handoff-c1-'));
+  try {
+    const session = seedLead(env);
+    session.lead_input = { enrolled: true, receipts: { c1: {
+      id: 'c1', disposition: 'accepted', turn_id: null, turn_state: 'active', account: 'default-claude',
+      pane_generation: 1, handoff: { id: 'file-uuid', file: '/missing-is-irrelevant-after-read', digest: '', confirmed_at: new Date().toISOString() },
+    } } };
+    const structured = require('../lib/structured-turns');
+    const evidence = { session_id: 'thread-c1', turn_id: 'turn-c1', file: '/tmp/c1.jsonl', outcome: 'success', answer: 'done' };
+    const event = await structured.prepareStructuredCompletion(env.instance, session, evidence, {
+      adapter: {}, defaultAccount: () => 'default-claude',
+    });
+    assert.deepEqual(event.handoff, { id: 'c1', state: 'read' });
+    assert.deepEqual(session.lead_input.receipts.c1.completion.handoff, event.handoff);
+    const replay = await structured.prepareStructuredCompletion(env.instance, session, evidence, {
+      adapter: {}, defaultAccount: () => 'default-claude',
+    });
+    assert.equal(replay.delivery_id, event.delivery_id);
+    assert.deepEqual(replay.handoff, { id: 'c1', state: 'read' });
+    assert.equal(session.lead_input.receipts.c1.handoff.state, 'read');
+  } finally { await env.close(); }
+});
+
 test('handoff read refuses symlinked, changed, missing and unreadable files', async () => {
   const root = await makeTemp('lead-input-handoff-file-refusals-'); const env = await setupService(root);
   try {

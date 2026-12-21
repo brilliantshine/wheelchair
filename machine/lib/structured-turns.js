@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { recordSuppressedTurnId, hasActiveManagedState } = require('./managed-turns.js');
+const handoffFile = require('./handoff-file');
 
 const INTAKE_LIMIT = 64;
 const OBSERVATIONS_PER_PANE = 2;
@@ -101,6 +102,16 @@ async function prepareStructuredCompletion(service, session, evidence, {
     }
   }
   const submitId = await matchedSubmission(session, adapter, evidence, managed, owns, samePane);
+  const receiptState = session.lead_input;
+  let handoffReceipt = null;
+  if (receiptState?.enrolled) {
+    const candidates = Object.values(receiptState.receipts || {}).filter(receipt => receipt?.handoff
+      && receipt.disposition === 'accepted' && !receipt.completion && !receipt.no_completion_due
+      && receipt.account === origin.account && receipt.pane_generation === origin.generation
+      && (receipt.turn_id === evidence.turn_id || receipt.turn_id == null));
+    if (candidates.length === 1) handoffReceipt = candidates[0];
+  }
+  if (handoffReceipt) handoffReceipt.handoff.state ||= handoffFile.readState(handoffReceipt);
   const deliveryId = crypto.randomUUID();
   const turnEndSeq = session.turn_end_seq = (session.turn_end_seq || 0) + 1;
   const submission = submitId ? { id: submitId, state: evidence.outcome === 'success' ? 'done' : 'aborted' } : null;
@@ -122,12 +133,12 @@ async function prepareStructuredCompletion(service, session, evidence, {
     ...(model ? { model_evidence: { ...model, account: origin.account, generation: origin.generation, ...(pane.effort ? { launch_effort: pane.effort } : {}) } } : {}),
     ...(managed ? { generation: managed.generation } : {}),
     ...(submission ? { submission } : {}),
+    ...(handoffReceipt ? { handoff: { id: handoffReceipt.id, state: handoffReceipt.handoff.state } } : {}),
   };
-  const receiptState = session.lead_input;
   if (receiptState?.enrolled) {
     event.receipt_turn_id = evidence.turn_id;
     for (const receipt of Object.values(receiptState.receipts || {})) {
-      if (receipt.disposition === 'accepted' && receipt.turn_id === evidence.turn_id
+      if (receipt.disposition === 'accepted' && (receipt.turn_id === evidence.turn_id || receipt === handoffReceipt)
           && receipt.account === origin.account && receipt.pane_generation === origin.generation) {
         receipt.turn_state = 'ended';
         receipt.completion = event;

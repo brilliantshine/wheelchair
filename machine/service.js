@@ -1317,6 +1317,7 @@ class MachineService {
     this.tmpSweeping = true;
     try {
       const live = this.liveTmux();
+      await this.sweepHandoffs(live);
       const comparisonSources = Object.values(this.sessions).filter(s => s.comparison_build?.mode === 'comparison' && ['worker', 'verifier'].includes(s.role));
       const releasable = new Map();
       let observedExit = false;
@@ -1364,6 +1365,42 @@ class MachineService {
     const disposition = await this.comparison.journal.sourceDisposition(scope);
     if (disposition !== 'unregistered') return disposition === 'held';
     return session.role === 'verifier' && Date.now() < session.comparison_source_exit_ms + 86_400_000;
+  }
+  async sweepHandoffs(live) {
+    if (live === null) return;
+    const root = path.join(this.stateDir, 'handoffs');
+    let rootStat;
+    try { rootStat = await fsp.lstat(root); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return;
+    const now = Date.now();
+    const names = await fsp.readdir(root).catch(() => []);
+    for (const name of names) {
+      if (!/^[A-Za-z0-9._-]+$/.test(name)) continue;
+      const dir = path.join(root, name);
+      let st;
+      try { st = await fsp.lstat(dir); } catch { continue; }
+      if (st.isSymbolicLink() || !st.isDirectory()) continue;
+      const session = this.sessions[name];
+      const active = session && (session.transport === 'native'
+        ? this.isAgentLive(session) === true
+        : live.has(name) || this.startingNames.has(name) || session.status === 'switching');
+      if (!session || (!active && (session.ended_at || ['ended', 'stopped', 'failed'].includes(session.status)))) {
+        await fsp.rm(dir, { recursive: true, force: true }).catch(error => this.log(`handoff cleanup failed ${name}: ${error.code || error.message}`));
+        continue;
+      }
+      if (!active) continue;
+      const named = new Set(Object.values(session.lead_input?.receipts || {}).map(r => r?.handoff?.file && path.basename(r.handoff.file)).filter(Boolean));
+      for (const file of await fsp.readdir(dir).catch(() => [])) {
+        const full = path.join(dir, file);
+        let item;
+        try { item = await fsp.lstat(full); } catch { continue; }
+        if (!item.isFile() && !item.isSymbolicLink()) continue;
+        const stale = now - item.mtimeMs > 600_000;
+        if (stale && (file.startsWith('.') || !named.has(file))) {
+          await fsp.unlink(full).catch(error => { if (error.code !== 'ENOENT') this.log(`handoff cleanup failed ${file}: ${error.code || error.message}`); });
+        }
+      }
+    }
   }
   async removeVerifierCheckout(session) {
     if (session.transport === 'native' && session.comparison_launch && !this.nativeOwners.confirmedVerifierExit(session)) return false;

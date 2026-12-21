@@ -7,8 +7,9 @@ handoff file and types a pointer. Receipt responses for those submissions includ
 `unreadable`, or `changed`. Agents call `POST /v1/agent/handoff` with `{id}` using their
 session token to read and confirm the essentials from their own receipt. This route is
 machine-local and never relays the file or request to the hub.
-The `handoff` state is also attached to forwarded turn-completion events and their saved
-receipt completion payloads.
+The `handoff: { id, state }` state is attached to forwarded turn-completion events and their
+saved receipt completion payloads. `id` is the submission id; receipt lookups also return
+the same handoff object for submissions with a handoff.
 
 The hub calls every `/v1/*` route with `X-Wheelchair-Machine-Secret`, whose value is the
 contents of `machine.json`'s `secret_file`. Agents call only `/v1/agent/*`, with
