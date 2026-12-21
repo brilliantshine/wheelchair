@@ -258,6 +258,7 @@ The final report lists changed files, tests and results, measured pointer and no
 | T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-10 | the script itself | done |
 | T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | wc-ddcc3cfa3989-worker-11 | guide checks | done |
 | T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | done |
+| R1 | Remediation 1: a structured Stop that arrives while the handoff receipt is still pending (REMEDIATION-1.md) | machine/lib/structured-turns.js, machine/lib/lead-input.js, their tests, viewer/test/app-handoff-structured-stop.test.js | standard (gpt-6-luna) | | REMEDIATION-1.md commands | pending |
 
 ## Log
 
@@ -296,3 +297,4 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: T6 accepted (band: scout, read by me): wc-ddcc3cfa3989-worker-11, 1cbd3c93a. I rewrote its new paragraph: it said threads stuck before the update show the new reasons, which they do not. Every moved Source line checked by script against the base.
 - 2026-12-21: Choice: T6, guide: the reasons are listed in the restart answer, with no new index line.
 - 2026-12-21: Integrated check added by me in viewer/test/app-codex-missed-turn-end.test.js: real hub and real machine, a restart over 16 KiB left unread, the recovery card, Keep going, both files read, the waiting message sent once.
+- 2026-12-21: Verification attempt 1 on 30397b741: wc-ddcc3cfa3989-verifier (claude) FAIL, one gap (C1 on Codex 0.172 or later); wc-ddcc3cfa3989-verifier-2 (gemini, GPT was unavailable) PASS. The gap is normal use, reproduced by me, and goes to R1. No rare paths.
