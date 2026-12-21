@@ -458,6 +458,8 @@ test('enrolled completion atomic snapshot, delayed predecessor non-invalidation,
     await env.instance.hook('wc-t-lead', { type: 'turn-ended', source_id: 'src-old-1', turn_id: 'turn-old' });
     assert.equal(sess.turn_end_seq, seqBefore);
 
+    sess.lead_input.receipts['rec-new'].handoff = { id: 'file-new', file: `${root}/gone.json`, digest: '0'.repeat(64), confirmed_at: new Date().toISOString() };
+
     // Repeated positive idle observations under grace populate candidate-specific state.stable_idle_turn_id
     const seenStableIdle = [];
     compResult = { disposition: 'pending', turn_id: 'turn-new' };
@@ -481,6 +483,7 @@ test('enrolled completion atomic snapshot, delayed predecessor non-invalidation,
     await env.instance.pollReadiness();
     assert.equal(sess.lead_input.receipts['rec-new'].turn_state, 'ended');
     assert.equal(sess.lead_input.pending_candidates['src-idle-1'], undefined);
+    assert.deepEqual(sess.lead_input.receipts['rec-new'].completion.handoff, { id: 'rec-new', state: 'read' });
     assert.equal(seenStableIdle.includes('turn-new'), true);
   } finally {
     adapter.leadInputCompletion = origComp;
