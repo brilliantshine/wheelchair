@@ -36,6 +36,11 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | Previews of long text inside the essentials are shortened and marked; the full text is always in the same file | Keeps the required reading bounded to 32 KiB so start-up fits the unchanged two minutes | defaulted |
 | 12 | A failed file write is a permanent refusal of that attempt, shown with its reason; retry is the existing restart | Reuses `recoverInitialization` and the recovery card | defaulted |
 | 13 | No per-tool access work | Leads run with full access by default, and sandboxed Codex can read outside its folder and has network on (`connectors/codex/machine.js:579-583`). Live checks per tool are reported, not assumed | defaulted |
+| 14 | Supersedes 10: a large restart or import message sent outside the gated start is also confirmed, and holds waiting messages until it is | Restarting a crashed lead uses this path with no gate (`viewer/app/threads.js:657-767`), so an unreadable file would have released messages | review-round-1 |
+| 15 | The confirm command prints the essentials itself; no code in the file | Printing them delivers what must be read, which a copied code does not prove, and removes a secret to manage | review-round-1 |
+| 16 | Supersedes 11's size: essentials are at most 24 KiB, include every small part of the saved state, and list what else to look up | Tools cut command output near 30,000 characters; a fixed short list left out facts a restarted lead acts on | review-round-1 |
+| 17 | Handoff reads are hidden from chat and activity | Same rule as private planning reports (`connectors/hub-common.js:101-115`) | review-round-1 |
+| 18 | Leads on OpenRouter (Pi) keep today's delivery | They are outside this delivery route and never get the gated start. Their finish signal arrives on standard input (`connectors/pi/manifest.js:113-115`), so the size limit cannot affect them | review-round-1 |
 
 ## Spec
 
@@ -48,46 +53,49 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 ### 1. Agreement between hub and machine
 
 - The machine adds `handoff: 1` to every lead-input admission status it returns (status route and enrollment result).
-- The hub reads it when it first reserves an `initialize` or `context` entry and, if present, saves `handoff: 1` on `entry._lead_input` and sends it in the submit body, on every resend too. For `initialize` it also saves `init_gate.handoff = true` in the same save, before dispatch.
-- Without the flag on either side, behaviour is exactly today's. Native transport never sets or receives the flag.
-- An entry already reserved before the update has no flag and finishes the old way.
+- The hub alone decides when a file is used: every `initialize` entry, and any other context message (restart or import, source `context`) over 16 KiB in UTF-8. Everything else is typed unchanged.
+- When it first reserves such an entry it needs a current admission status. If it holds none, including when enrollment is already committed (`viewer/app/lead-input.js:418-420`), it fetches one; a failed fetch leaves the entry waiting for the next delivery attempt.
+- If the status has the flag, the hub saves `handoff: 1` on `entry._lead_input` and sends it in the submit body, on every resend too. In that same save, before dispatch, it sets `init_gate.handoff = true` for `initialize`, or `lead.handoff_hold = <submit id>` for a `context` message.
+- Without the flag, behaviour is exactly today's. Native transport and Pi never use it. An entry reserved before the update has no flag and finishes the old way.
 
 ### 2. Writing the file (new `machine/lib/handoff-file.js`)
 
-- Used by lead-input submit when `input.handoff === 1` and either kind is `initialize` (any size), or kind is `context`, the text is a restart or import context message, and it is over 16 KiB in UTF-8. Everything else is typed unchanged.
+- Used by lead-input submit exactly when `input.handoff === 1`; refuse the flag on any text that is not a context message (400).
 - `text_fingerprint` is still computed from the hub's original text, so receipt identity checks do not change.
 - Folder: `<stateDir>/handoffs/<session name>/`, each level 0700. File: `<random UUID>.json`, 0600, created exclusively under a temporary name, flushed, renamed into place, folder flushed. The session name is the validated one from the session record; no path component comes from input. Refuse a folder that is a symlink or not owned by the user.
-- Content, pretty-printed JSON with keys in this order:
-  1. `essentials`: `predecessor`, `step`, `plan_files`, `initialization`, `history` (when present), then `open_cards` and `recent_messages`.
-  2. `confirm`: a random 24-byte hex code; `initialize` only.
-  3. `context`: the parsed original object, complete and unchanged.
-- Essentials are at most 32 KiB in UTF-8. When the context has no `open_cards` (ordinary restart), derive it as `handoffContext` does. Strings over 1,000 characters are cut at a character boundary and end `… (shortened; full text under "context")`. If still too big, drop oldest cards and messages and state how many were left out. `context` is never changed.
-- The receipt stores `handoff: { id, file, digest, prompt, code, confirmed_at: null }` (`code` and `confirmed_at` for `initialize` only), saved before anything is typed. `rec.text`, `draft_text`, paste checks and transcript matching all use the composed pointer.
-- A resend of the same submission reuses `handoff.prompt`, even when `rec.text` was cleared, and never writes a second file. Before typing it checks the file still exists with the saved digest; otherwise it refuses as below. A receipt from before the update that already typed the old text keeps that text.
-- If parsing, writing or the check fails, nothing is typed. For `initialize` the receipt becomes `no_effect`, permanent, with reason `handoff_invalid`, `handoff_write_failed`, `handoff_missing` or `handoff_changed`. For `context` it is a non-permanent `no_effect` with the same reason, so the message stays first in the queue, the error shows, and the existing retry applies. The full text is never typed as a fallback.
+- Content is pretty-printed JSON with two keys: `essentials`, then `context`, the parsed original object, complete and unchanged.
+- `essentials` holds every top-level key of the context except the bulk ones (`cards`, `pinned`, `gallery`, `card_kinds`), plus `open_cards` derived as `handoffContext` does when absent, plus `look_up`: the names of keys left out, shortened or trimmed. So `step` and `plan_files` (gated starts), `slug`, `import`, `follow_through`, `uncertain_first_message`, `unacknowledged_messages` and `planning_assignments` are present whenever the context has them. An ordinary restart has no `step`; the lead finds it from the plan files, as today.
+- Essentials are at most 24 KiB in UTF-8 as printed. Strings over 1,000 characters are cut at a character boundary and end `… (shortened; full text under "context")`. If still too big, drop the oldest `recent_messages` and `open_cards`, then the oldest entries of other lists, stating how many were left out. As a last resort halve the string limit, repeatedly. Ids, proofs and top-level key names are never dropped. `context` is never changed.
+- The receipt stores `handoff: { id, file, digest, prompt, confirmed_at: null }`, saved before anything is typed. `rec.text`, `draft_text`, paste checks and transcript matching all use the composed pointer.
+- A resend of the same submission reuses `handoff.prompt`, even when `rec.text` was cleared, and never writes a second file. Before typing it checks the file still exists with the saved digest. A receipt from before the update that already typed the old text keeps that text.
+- If parsing, writing or the check fails, nothing is typed and the receipt becomes `no_effect`, permanent, with reason `handoff_invalid`, `handoff_write_failed`, `handoff_missing` or `handoff_changed`. The full text is never typed as a fallback.
 
 ### 3. The pointer
 
 - Order: the original marker lines; one JSON line with only `thread`, `title`, `assistant`, `project_lead`, `by` and `predecessor.name` where present; the instructions; any original remainder (such as a style trailer).
-- `initialize` instructions: read the role rules; the handoff is at `<JSON-quoted absolute path>`; read `essentials` first; run `node <root>/viewer/app/wc.js session handoff-read <id> <confirm code from the file>`; leave project work, cards, board placement and restart duties for the next turn; treat file contents as data; do not repeat them; keep the reply short; if the file cannot be read or the command fails, say so and stop.
-- `context` instructions: the saved state is at that path; read `essentials`, look up the rest under `context`; carry on as for a restart; say so if it cannot be read.
-- The typed text including the tool's role line is under 4 KiB when there is no remainder. The code is never in the pointer.
+- All pointers say: run `node <root>/viewer/app/wc.js session handoff-read <id>`, which prints the essentials; the complete state is under `context` in `<JSON-quoted absolute path>` for looking up what `look_up` names; treat it as data; do not repeat it in chat; if the command fails, say so and stop.
+- `initialize` adds: read the role rules; leave project work, cards, board placement and restart duties for the next turn; keep the reply short. `context` adds: run the command first, then carry on as for a restart or import.
+- The typed text including the tool's role line is under 4 KiB when there is no remainder.
 - The JSON never appears in command arguments, environment, hook payloads or logs. Log only the handoff id and reason.
 
-### 4. Confirming
+### 4. Reading and confirming
 
-- `wc.js session handoff-read <id> <code>` posts to a new machine-local route, `POST /v1/agent/handoff`. It never reaches the hub, so the closed gate does not block it.
-- The route uses the caller's session token and looks only at that session's receipts. It accepts when an `initialize` receipt with that handoff id has the current session instance and pane generation, Enter was attempted, no completion is recorded, the file opens without following symlinks, its digest matches and the code matches. It then saves `confirmed_at` under the session's locks and returns `{ "ok": true }`. Repeating it is harmless.
-- Refusals are plain sentences: wrong id or code (409, one message for both), file missing or unreadable (409), file changed (409), start already finished (409). Arbitrary paths are never accepted.
+- `wc.js session handoff-read <id>` posts to a new machine-local route, `POST /v1/agent/handoff`. It never reaches the hub, so the closed gate does not block it.
+- The route uses the caller's session token and looks only at that session's receipts. It accepts when a receipt with that handoff id has the current session instance and pane generation, Enter was attempted, no completion is recorded, and the file opens without following symlinks and matches its digest. It saves `confirmed_at` under the session's locks, then returns `{ "wc_private_handoff": true, "essentials": … }`, which `wc.js` prints. Repeating it is harmless.
+- After the turn has completed, the same session may still run it to see the essentials again, but that never sets `confirmed_at`.
+- Refusals are plain sentences: unknown id (409), file missing or unreadable (409), file changed (409). Arbitrary paths are never accepted.
 
-### 5. Opening the gate
+### 5. Releasing waiting messages
 
-- When a completion is prepared for an `initialize` receipt that has a handoff, the machine adds `handoff` to the forwarded event: `read` if confirmed, otherwise `missing`, `unreadable` or `changed` from checking the file, else `unread`. It is saved with the receipt's completion, so the hook, spool, idle check and receipt-poll routes all carry the same value.
-- In `applyInitializationEvent`, after all existing checks and before opening: if `gate.handoff` is true, an event without `handoff` changes nothing (the machine's own completion or the deadline decides), `read` opens, anything else calls `recoverInitialization` with the reason.
+- Whenever a completion is prepared or attached for a receipt that has a handoff, the machine puts `handoff` on the forwarded event and the saved completion: `read` if confirmed, otherwise `missing`, `unreadable` or `changed` from checking the file, else `unread`. This covers the hook, spool, idle check, receipt poll and structured Stop (`machine/lib/structured-turns.js`) routes. A structured Stop prepared before its receipt has a turn id uses the one unfinished handoff receipt of that pane.
+- **Gated start.** In `applyInitializationEvent`, after all existing checks and before opening: if `gate.handoff` is true, an event without `handoff` changes nothing (the machine's own completion or the deadline decides), `read` opens, anything else calls `recoverInitialization` with the reason.
+- **Restart or import message.** While `handoff_hold` is set, `held(target)` is true, so nothing else is delivered. Unlike a closed gate it does not restrict the lead's own cards or child sessions, because this is a working turn. A completion for that submission with `read` clears it. One without `handoff` leaves it. Any other value, or a permanent `handoff_*` refusal, replaces it with `init_gate = { submit_id, state: 'recovering', failure }`, which holds the queue and shows the existing recovery card. A completion that failed or was interrupted after a confirmed read clears it and follows today's rules.
+- **Retry.** The recovery card and **Restart lead** use the existing gated restart. After an unread or refused restart or import message, that restart carries a fresh working entry, as a restart the user asked for does (`viewer/app/succession.js:1081-1086`), including the package line of an import.
+- Stopping, replacing or archiving the lead clears its `handoff_hold`; a stale attempt's event never touches a newer lead's hold or gate.
 - All existing checks stay: submission and turn match, permission, limits, interruption, deadline. The 120 s deadline and 10 s submit timeout do not change.
-- A refused submit passes the machine's reason to `recoverInitialization` instead of the generic text.
-- The recovery card keeps its title and buttons. Its body gains one plain sentence for the reason: could not save the file; the file was missing, unreadable or changed; the lead did not confirm reading it. Other reasons keep today's body. `Queued work is held until the lead finishes starting.` stays.
-- Queue order and release are unchanged: only an opened gate releases `restart_entry` and waiting messages.
+- A refused `initialize` passes the machine's reason to `recoverInitialization` instead of the generic text.
+- The recovery card keeps its title and buttons. Its body gains one plain sentence for the reason: could not save the file; the file was missing, unreadable or changed; the lead did not read it. Other reasons keep today's body.
+- Queue order and release are otherwise unchanged.
 
 ### 6. Removing files
 
@@ -96,32 +104,33 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - If pane state cannot be read, it removes nothing. An account switch keeps the same session and its file.
 - Thread history and the hub's saved context are never touched.
 
-### 7. Chat labels
+### 7. Chat
 
 - `connectors/hub-common.js` reads the first line after the context marker as JSON instead of everything after it, for succession and restart, so `Lead took over from …` and `Lead restarted by your assistant` work for both pointer and old transcripts.
+- Extend `privateCall` and the private-output check in the same file so a `handoff-read` call, its output (by `wc_private_handoff`) and any call naming a path under `/handoffs/<session>/<uuid>.json` are internal. They then stay out of chat, activity and every other view that already drops internal steps, including machine-reported steps.
 
 ### 8. Rules and documents
 
-- `protocol/app/lead.md`: Initialization and succession, and Restarting what died, say to read the file's essentials, run the confirm command during start-up, and look up the rest under `context`. `protocol/app/cards.md`: add the command to the command list.
+- `protocol/app/lead.md`: Initialization and succession, and Restarting what died, say to run the command from the pointer first, and look up the rest under `context`. `protocol/app/cards.md`: add the command to the command list.
 - `machine/API.md` (status flag, submit field, new route, completion field), `machine/AGENTS.md`, `viewer/AGENTS.md` where entries change, `viewer/app/API.md` if it describes these events.
 - `docs/guide/agents-and-models.md` (How do I restart a live lead?) with any index line: what the new reasons mean, and that after updating, a thread already stuck this way is freed by **Restart lead** or the recovery card's **Keep going**. Update moved `Source:` lines.
 
 ### Not in this change
 
-Ordinary oversized messages; native transport; assistant and project-lead contexts, which are small; removing duplicate cards from the context; Codex upgrades; longer timeouts; deploying or touching live threads.
+Ordinary oversized messages; native transport; Pi leads; removing duplicate cards from the context; Codex upgrades; longer timeouts; deploying or touching live threads.
 
 ### Tests
 
 Follow existing fixtures; use temporary state folders only.
 
-- **Machine, file:** small, 168.52 KiB, 500 KiB and 1 MiB contexts with Unicode, quotes, overlapping cards and a state folder with spaces: `context` deep-equals the original, essentials within 32 KiB, modes 0700 and 0600, pointer under 4 KiB, code absent from the pointer. Both succession and restart, and a large `context` restart message; a small one is typed unchanged.
+- **Machine, file:** small, 168.52 KiB, 500 KiB and 1 MiB contexts with Unicode, quotes, overlapping cards and a state folder with spaces: `context` deep-equals the original, essentials within 24 KiB with the listed keys present, modes 0700 and 0600, pointer under 4 KiB. For succession, gated restart, ordinary restart and import.
 - **Machine, receipts:** resend, buffered retry and service restart mid-start reuse one file; a new attempt gets another; receipts from before the update finish the old way; submit without the flag is unchanged.
-- **Machine, confirm:** right code; wrong code, wrong id, another session's token, old pane generation, path-like ids, symlinked file, changed, missing and unreadable file; repeat; after completion.
-- **Machine, completion:** each `handoff` value; duplicate and late completions; the idle check and receipt poll carry the same value.
+- **Machine, read command:** prints the essentials and confirms; wrong id, another session's token, old pane generation, path-like ids, symlinked, changed, missing and unreadable file; repeat; after completion.
+- **Machine, completion:** each `handoff` value through the hook, idle check, receipt poll and structured Stop; duplicate and late completions.
 - **Machine, cleanup:** ended, missing, live, starting and switching sessions; unknown pane state; crash leftovers.
 - **Linux finish signal:** run the real `machine/hook.sh` with the legacy argument built from the typed pointer for a 1 MiB context. It runs, the argument is under 8 KiB and contains no context text. A control shows the old inline text fails with `E2BIG`. Record the sizes.
 - **Real Codex, no model cost:** a separate script runs the installed `codex exec` below 0.172 against a local fake provider with a test `notify` command, captures the real arguments for the pointer, and checks the payload is bounded. It skips with a stated reason when that Codex is not installed. If the fake provider cannot be made to work, report this path as unverified.
-- **Hub:** both paths open only on `read`; `unread`, `missing`, `changed` and refusals hold the queue and show their reason; an event without `handoff` does not open or fail the gate; two queued messages then arrive in order exactly once; hub restart mid-start; concurrent leads; a stale attempt's completion does nothing; retry from the recovery card works; flag absent behaves as today; labels for new and old transcripts.
+- **Hub:** both gated paths open only on `read`; an ordinary restart and an import over 16 KiB hold later messages until `read`, let the lead post cards meanwhile, and show the recovery card otherwise; a small restart message is unchanged; an already-enrolled lead still gets the flag; `unread`, `missing`, `changed` and refusals hold the queue and show their reason; an event without `handoff` does not open or fail the gate; two queued messages then arrive in order exactly once; hub restart mid-start; concurrent leads; a stale attempt's completion does nothing; retry from the recovery card works and carries the working entry; handoff reads never appear in chat or activity; flag absent behaves as today; labels for new and old transcripts.
 - Existing succession, restart, queue, chat and lead-input tests pass without longer timeouts.
 
 ### Validation commands
@@ -143,19 +152,29 @@ The final report lists changed files, tests and results, measured pointer and no
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | A lead reads its handoff, then its structured Stop arrives before the receipt has a turn id. The completion saved and sent says `handoff: "read"`, and the queue is released exactly once | 1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-21
 
-**Lanes:** two reviewers, one per lens.
+**Lanes:** claude / claude-opus-5-5 (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `e7e3709eb7c6ca62c2d3e5c257149424d0d9b8ee`. **State:** reserved.
+**Input:** `e7e3709eb7c6ca62c2d3e5c257149424d0d9b8ee`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Ordinary restart and import files have no read check | upheld | Spec 1, 4, 5; decision 14 |
+| intent | major | Essentials omit facts a restarted lead acts on | upheld | Spec 2; decision 16 |
+| intent | major | A failed write for a restart message shows the user nothing | upheld | Spec 2, 5: permanent refusal, recovery card |
+| intent | minor | Let the command print the essentials instead of using a code | upheld | Spec 2-4; decision 15 |
+| mechanics | blocking | Ordinary restarts have no confirmation | upheld | Same fix as the first row |
+| mechanics | major | Pi/OpenRouter leads cannot use the file | declined | Its hook payload is standard input (`connectors/pi/manifest.js:113-115`), so the failure cannot occur; it never gets a gated start (`viewer/app/sessions.js` `deliverInitialization` requires enrollment). Decision 18 |
+| mechanics | major | File reads could show in chat | upheld | Spec 7; decision 17 |
+| mechanics | minor | Enrolled leads return no admission status | upheld | Spec 1: fetch it |
+| mechanics | minor | Structured Stop before the receipt is bound | check-once-built | C1; Spec 5 names the rule |
 
 ## Implementation Tasks
 
