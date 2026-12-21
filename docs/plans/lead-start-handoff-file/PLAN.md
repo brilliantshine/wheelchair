@@ -253,11 +253,11 @@ The final report lists changed files, tests and results, measured pointer and no
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Machine: write the handoff file, type the pointer, `handoff-read` route and command (Spec 1-4) | machine/lib/handoff-file.js, machine/lib/lead-input.js, machine/service.js, viewer/app/wc.js, machine docs and tests | standard, effort high (gpt-6-luna) | wc-ddcc3cfa3989-worker-5 | file, receipts, read command suites | in_progress |
 | T2 | Machine: read state on every completion route, cleanup sweep, finish-signal size test (Spec 5, 6; C1), after T1 | machine/lib/lead-input.js, machine/lib/structured-turns.js, machine/service.js, machine docs and tests | standard | | completion, cleanup, char-hook suites | pending |
-| T3 | Hub: negotiate the flag for start-up messages, gate, recovery reasons (Spec 1, 5) tricky | viewer/app/{lead-input,sessions,succession}.js and hub tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-4 | succession, restart, queue suites | in_progress |
+| T3 | Hub: negotiate the flag for start-up messages, gate, recovery reasons (Spec 1, 5) tricky | viewer/app/{lead-input,sessions,succession}.js and hub tests | standard, effort high (gpt-6-luna) | | succession, restart, queue suites | pending |
 | T4 | Chat privacy, labels and lead rules (Spec 7, 8) | connectors/hub-common.js, protocol/app/{lead,cards}.md, chat tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-3 | app-chat suite | done |
 | T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard | | the script itself | pending |
 | T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | | guide checks | pending |
-| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard | | succession, restart, queue suites | pending |
+| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort high (gpt-6-luna) | | succession, restart, queue suites | pending |
 
 ## Log
 
@@ -270,3 +270,6 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: Choice: T4, hub-common.js (worker didn't report it; seen in the diff): one case-insensitive pattern covers the command and the path, and a restart label written on the marker line itself is now also recognised.
 - 2026-12-21: T1 attempt 1 (wc-ddcc3cfa3989-worker, 8a9304783) not accepted (band: bigger-scout): essentials could pass 24 KiB or lose entries without a count, refused submits left files, a receipt from before the update could gain a file, and most required tests were missing. Brief rewritten; one effort step, medium to high, on the same branch.
 - 2026-12-21: Failures confirmed on the base commit 63d567e95, not from this build: char-hook "bridge captures bridge_started_at", full-run "summary and exit", app-comparison-publication-integration tests 4 to 7.
+- 2026-12-21: T3 attempt 2 (wc-ddcc3cfa3989-worker-4, b53345e10): product code read in full (band: self) and merged; I removed its Pi check (a guard test forbids it outside connectors/, and Pi never enrolls) and kept the flag off native leads. Not accepted yet: most integration tests were missing. Attempt 3 is tests only, one effort step to high.
+- 2026-12-21: Choice: T3, sessions.js: excluded Pi by CLI and provider name (removed, see above).
+- 2026-12-21: T7 starts at effort high because the hold part of T3 attempt 1 came back undone at medium.
