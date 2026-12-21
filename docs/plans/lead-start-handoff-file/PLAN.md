@@ -259,6 +259,7 @@ The final report lists changed files, tests and results, measured pointer and no
 | T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | wc-ddcc3cfa3989-worker-11 | guide checks | done |
 | T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | done |
 | R1 | Remediation 1: a structured Stop that arrives while the handoff receipt is still pending (REMEDIATION-1.md) | machine/lib/structured-turns.js, machine/lib/lead-input.js, their tests, viewer/test/app-handoff-structured-stop.test.js | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-13 | REMEDIATION-1.md commands | done |
+| R2 | Remediation 2: an unread restart message whose turn ends while its receipt is pending must show the recovery card (REMEDIATION-2.md) | viewer/app/lead-input.js, its tests; machine/lib/lead-input.js only if proven needed | standard | | REMEDIATION-2.md commands | pending |
 
 ## Log
 
@@ -302,3 +303,4 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: R1 accepted (band: bigger-scout): wc-ddcc3cfa3989-worker-13, d5b495c05. Both commands re-run by me (117 and 102 pass); the verifier's script opens the gate with the event first, with no event, and with a 900 ms deadline. The scout asked whether a signal without the read state could be applied first and its corrected copy dropped as a duplicate: the hub defers such a signal until the message is settled, and once the turn is known the machine already includes the state.
 - 2026-12-21: Choice: R1, matching: any unfinished handoff receipt without a turn id is checked against the transcript, whatever its status, except one refused with no effect.
 - 2026-12-21: Choice: R1, late attach: the receipt keeps a copy of the completion with the read state; the shared one is not changed.
+- 2026-12-21: Verification attempt 2 on bc5711e42: wc-ddcc3cfa3989-verifier-3 (claude) FAIL, one new gap (Spec 5, unread restart message on the older hook); wc-ddcc3cfa3989-verifier-4 (gemini, GPT was unavailable) PASS. The gap of attempt 1 is closed. The new gap goes to R2. No rare paths.
