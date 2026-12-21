@@ -1,7 +1,7 @@
 ---
 slug: lead-start-handoff-file
 date: 2026-12-21
-implemented-by: standard (gpt-6-luna) workers, standard (claude-sonnet-5-5) for R1 and R2; sub-lead (claude-opus-5-5) fixes after review
+implemented-by: standard (gpt-6-luna) workers, standard (claude-sonnet-5-5) for R1 to R4; sub-lead (claude-opus-5-5) fixes after review
 verified-by: []
 ---
 
@@ -23,7 +23,7 @@ All code below is from this run. Nothing in Prior Work was pre-existing.
 | 4. `handoff-read` command and route | this run | `viewer/app/wc.js:99,452`, `machine/service.js:8561` | `machine/test/lead-input.test.js`, `viewer/test/wc-screen.test.js` |
 | 5. Read state on every completion and receipt lookup | this run | `machine/lib/lead-input.js:128,616,2082`, `machine/lib/structured-turns.js:105-145` | `machine/test/lead-input.test.js` (each state, duplicate, late, structured Stop, receipt poll), `lead-delivery-integration.test.js` (idle check) |
 | 5. Gated start opens only on `read` | this run | `viewer/app/succession.js:571` | `viewer/test/app-lead-succession-init.test.js` |
-| 5. `handoff_hold`: blocking, exemption, follows the reservation, conversion | this run | `viewer/app/sessions.js:1570,1614,3302,3649-3664,3723-3729`, `viewer/app/lead-input.js:839-842,861-885,1031,1066`, `viewer/app/succession.js:545` | `viewer/test/app-handoff-hold.test.js`, `app-restart-queue.test.js` |
+| 5. `handoff_hold`: blocking, exemption, follows the reservation, conversion | this run | `viewer/app/sessions.js:1570,1614,3302,3649-3664,3723-3729`, `viewer/app/lead-input.js:839-842,861-898,1041,1076`, `viewer/app/succession.js:545` | `viewer/test/app-handoff-hold.test.js`, `app-restart-queue.test.js` |
 | 5. Retry with a fresh working entry | this run | `viewer/app/succession.js:1100-1111` | `app-handoff-hold.test.js`, `app-codex-missed-turn-end.test.js` (real hub and machine) |
 | 5. Stop, replace, archive clear the hold | this run | `viewer/app/sessions.js:4755,5026`, `viewer/app/succession.js:482`, `viewer/app/threads.js`, `viewer/app/archive-confirmed.js` | `app-handoff-hold.test.js`, `app-handoff-restart.test.js` |
 | 5. Reason sentence on the recovery card | this run | `viewer/app/succession.js:1053-1062` | `app-lead-succession-init.test.js`, `app-restart-queue.test.js` |
@@ -38,7 +38,7 @@ All code below is from this run. Nothing in Prior Work was pre-existing.
 |---|--------|
 | C1 | Failed verification 1 on Codex 0.172 or later; fixed in Remediation 1. `viewer/test/app-handoff-structured-stop.test.js` runs the real machine, the real Codex adapter and the real hub with a simulated Codex: a structured Stop arriving before the receipt has a turn id says `read`, the gate opens, the waiting message goes once. The machine test is `C1:` in `machine/test/lead-input.test.js`. A real Codex 0.172 is not installed here, so it was not run. |
 | C2 | Pass for Codex 0.169.1 and Claude Code 2.1.353: all 24,410 bytes reach the next model request. **Not verified** for Antigravity (installed, no local endpoint tried) and Kimi (not installed). |
-| C3 | **Failed verification 3**: the recovery card appears, but a resume message is still queued. The test looked for the wrong text. See Remediation 3. |
+| C3 | Failed verification 3 (a resume was still queued); fixed in Remediation 3. `viewer/test/app-handoff-hold.test.js`, the `C3:` tests: ordinary switch, protected switch and the later model confirmation queue nothing; with the file read the resume is still queued. |
 | C4 | Pass: `app-handoff-hold.test.js`, "C4: project lead with unread handoff and waiting messages does not auto-restart after pane loss", through `pollDead` and the queue sweep. |
 
 ## Measured sizes
@@ -115,6 +115,7 @@ Pending: started after the verifiers pass.
 ## Known gaps / residual risks
 
 - Codex 0.172 or later was tested with a simulated Codex only.
+- One rare path is accepted (PLAN.md, Accepted Risks): a sub-second race after a terminal takeover can show a recovery card that was not needed.
 - Antigravity and Kimi: the full 24 KiB output is not proven to arrive uncut.
 - Existing Codex fixtures write transcript files into the real `~/.codex/sessions/2026/12/06/`. That was so before this change.
 - The canonical clone holds an uncommitted workaround in `viewer/app/succession.js` for one thread. It can block updating that clone and should go once this change is installed.
@@ -137,7 +138,7 @@ The whole-suite results above are from before this fix; the full run covers it.
 
 ### Remediation 2
 
-One new gap, in REMEDIATION-2.md: on the older Codex hook, an unread restart message whose turn ended before its receipt had a turn id left `handoff_hold` set with no card. Fixed as R2 (claude-sonnet-5-5) in `viewer/app/lead-input.js:876`: a receipt whose turn has ended recovers even when no completion was saved with it.
+One new gap, in REMEDIATION-2.md: on the older Codex hook, an unread restart message whose turn ended before its receipt had a turn id left `handoff_hold` set with no card. Fixed as R2 (claude-sonnet-5-5) in `viewer/app/lead-input.js:885`: a receipt whose turn has ended recovers even when no completion was saved with it.
 
 `viewer/test/app-handoff-structured-stop.test.js` now runs the real machine and hub over message (new lead, large restart), route (older hook, structured Stop), timing (receipt bound, receipt pending, end before the prompt is in the transcript), end (normal, usage limit) and read or unread, plus a Claude lead. Without the fix exactly the four unread restart cases on the older hook fail. `viewer/test/app-codex-missed-turn-end.test.js` runs the late case through the card and **Keep going**.
 
@@ -150,4 +151,17 @@ viewer: handoff-structured-stop, handoff-hold, succession-init, codex-missed-tur
 
 ### Remediation 3
 
-Two new gaps, in REMEDIATION-3.md. Fixes in progress as R3 and R4.
+Two new gaps, in REMEDIATION-3.md, both fixed by claude-sonnet-5-5 workers.
+
+R3: an account switch before the file was read showed the card but still queued "Carry on from where you stopped". No resume is queued while the start-up gate is closed (`viewer/app/sessions.js:3777,3923,3943,3954`, `viewer/app/lead-recovery.js:528`).
+
+R4: typing over a large restart message in the lead's terminal left `handoff_hold` set for good. It was the third gap of one kind, so the fix covers the class: in `viewer/app/lead-input.js:861-898` the hold is settled once the message can make no more progress (taken over, absent on the machine, or a final lookup error), after any turn the user started has ended. `reports/R4.md` lists every way a held message can end and what settles the hold. The machine accepts the read after a takeover (`machine/service.js:8578`).
+
+```text
+R3, viewer: handoff-hold, succession-init, restart-queue, switch, hub
+# tests 338  # pass 338  # fail 0
+R4, machine: lead-input, handoff-file, lead-delivery-integration, codex-stop-completion, codex-missed-turn-end
+# tests 117  # pass 117  # fail 0
+R4, viewer: the Remediation 2 list, hub, message-start, terminal-typing-integration, project-lead-attachment-history
+# tests 489  # pass 489  # fail 0
+```
