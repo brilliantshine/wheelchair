@@ -613,7 +613,8 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
         && event.account === rec.account && event.pane_generation === rec.pane_generation);
     if (prepared) {
       rec.turn_state = 'ended';
-      rec.completion = prepared.event;
+      if (rec.handoff) rec.handoff.state ||= handoffFile.readState(rec);
+      rec.completion = rec.handoff && !prepared.event.handoff ? { ...prepared.event, handoff: { id: rec.id, state: rec.handoff.state } } : prepared.event;
       rec.completion_applied = true;
       delete rec.no_completion_due;
       delete rec.text;

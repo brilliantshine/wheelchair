@@ -105,14 +105,19 @@ async function prepareStructuredCompletion(service, session, evidence, {
   const receiptState = session.lead_input;
   let handoffReceipt = null;
   if (receiptState?.enrolled) {
-    const receipts = Object.values(receiptState.receipts || {}).filter(receipt => receipt?.disposition === 'accepted'
+    const receipts = Object.values(receiptState.receipts || {}).filter(receipt => receipt?.handoff && !receipt.completion && !receipt.no_completion_due
       && receipt.account === origin.account && receipt.pane_generation === origin.generation);
-    // A handoff with no turn id yet takes this Stop only if the turn is not known to be another message's.
-    const unclaimed = owns && samePane && !receipts.some(receipt => receipt.turn_id === evidence.turn_id);
-    const candidates = receipts.filter(receipt => receipt.handoff && !receipt.completion && !receipt.no_completion_due
-      && (receipt.turn_id === evidence.turn_id
-        || (receipt.turn_id == null && unclaimed && (!submitId || submitId === receipt.id))));
-    if (candidates.length === 1) handoffReceipt = candidates[0];
+    const mine = [];
+    for (const receipt of receipts) {
+      if (receipt.disposition === 'accepted' && receipt.turn_id != null) { if (receipt.turn_id === evidence.turn_id) mine.push(receipt); continue; }
+      // A receipt not yet bound to a turn is this Stop's only if the adapter says so; it mutates the boundary, so ask about copies.
+      if (receipt.disposition === 'no_effect' || !owns || !samePane || !adapter.leadInputEvidence) continue;
+      const found = await adapter.leadInputEvidence(
+        { ...session, codex_thread_id: evidence.session_id, source_transcript: evidence.file },
+        { ...receipt, text: receipt.text ?? receipt.handoff.prompt, boundary: receipt.boundary && { ...receipt.boundary } }, pane).catch(() => null);
+      if (found?.disposition === 'accepted' && found.turn_id === evidence.turn_id) mine.push(receipt);
+    }
+    if (mine.length === 1) handoffReceipt = mine[0];
   }
   if (handoffReceipt) handoffReceipt.handoff.state ||= handoffFile.readState(handoffReceipt);
   const deliveryId = crypto.randomUUID();
