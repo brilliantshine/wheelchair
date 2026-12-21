@@ -1315,9 +1315,9 @@ class MachineService {
   async sweepTmp() {
     if (this.tmpSweeping) return;
     this.tmpSweeping = true;
+    let live = null;
     try {
-      const live = this.liveTmux();
-      await this.sweepHandoffs(live);
+      live = this.liveTmux();
       const comparisonSources = Object.values(this.sessions).filter(s => s.comparison_build?.mode === 'comparison' && ['worker', 'verifier'].includes(s.role));
       const releasable = new Map();
       let observedExit = false;
@@ -1358,6 +1358,7 @@ class MachineService {
     }
     catch (error) { this.log(error); }
     finally { this.tmpSweeping = false; }
+    await this.sweepHandoffs(live).catch(error => this.log(error));
   }
   async comparisonSourceHeld(session) {
     if (!this.comparison?.journal || this.comparison.pendingRecovery(session.thread_id)) return true;
@@ -1370,7 +1371,7 @@ class MachineService {
     if (live === null) return;
     const root = path.join(this.stateDir, 'handoffs');
     let rootStat;
-    try { rootStat = await fsp.lstat(root); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    try { rootStat = await fsp.lstat(root); } catch (error) { if (error.code !== 'ENOENT') this.log(`handoff cleanup failed: ${error.code || error.message}`); return; }
     if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return;
     const now = Date.now();
     const names = await fsp.readdir(root).catch(() => []);
@@ -1381,15 +1382,14 @@ class MachineService {
       try { st = await fsp.lstat(dir); } catch { continue; }
       if (st.isSymbolicLink() || !st.isDirectory()) continue;
       const session = this.sessions[name];
-      const active = session && (session.transport === 'native'
+      const active = (session?.transport === 'native'
         ? this.isAgentLive(session) === true
-        : live.has(name) || this.startingNames.has(name) || session.status === 'switching');
-      if (!session || (!active && (session.ended_at || ['ended', 'stopped', 'failed'].includes(session.status)))) {
+        : live.has(name)) || this.startingNames.has(name) || session?.status === 'switching';
+      if (!active && (!session || session.ended_at || ['ended', 'stopped', 'failed'].includes(session.status))) {
         await fsp.rm(dir, { recursive: true, force: true }).catch(error => this.log(`handoff cleanup failed ${name}: ${error.code || error.message}`));
         continue;
       }
-      if (!active) continue;
-      const named = new Set(Object.values(session.lead_input?.receipts || {}).map(r => r?.handoff?.file && path.basename(r.handoff.file)).filter(Boolean));
+      const named = new Set(Object.values(session?.lead_input?.receipts || {}).map(r => r?.handoff?.file && path.basename(r.handoff.file)).filter(Boolean));
       for (const file of await fsp.readdir(dir).catch(() => [])) {
         const full = path.join(dir, file);
         let item;
