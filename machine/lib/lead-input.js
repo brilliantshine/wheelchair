@@ -125,7 +125,7 @@ function formatReceipt(session, id, rec, defaultAcct) {
     permanent: Boolean(rec?.permanent),
     ...(rec?.kind === 'follow_update' ? { follow_update: formatFollowUpdate(rec) } : {}),
     ...(rec?.terminal_transferred ? { terminal_transferred: true } : {}),
-    ...(rec?.handoff ? { handoff: { id, state: handoffFile.readStateSync(rec) } } : {}),
+    ...(rec?.handoff ? { handoff: { id, state: handoffFile.readState(rec) } } : {}),
   };
   if (
     rec?.disposition === 'accepted'
