@@ -170,6 +170,7 @@ The final report lists changed files, tests and results, measured pointer and no
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| The user takes over a large restart message in the terminal and presses Enter, and the hub's sweep runs before Codex has written that turn to its transcript: the recovery card appears although the lead then reads the file | A race inside a sub-second window after an already rare takeover. The card is visible and Keep going recovers | verification-3 |
 
 ## Check Once Built
 
@@ -261,7 +262,7 @@ The final report lists changed files, tests and results, measured pointer and no
 | R1 | Remediation 1: a structured Stop that arrives while the handoff receipt is still pending (REMEDIATION-1.md) | machine/lib/structured-turns.js, machine/lib/lead-input.js, their tests, viewer/test/app-handoff-structured-stop.test.js | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-13 | REMEDIATION-1.md commands | done |
 | R2 | Remediation 2: an unread restart message whose turn ends while its receipt is pending must show the recovery card (REMEDIATION-2.md) | viewer/app/lead-input.js, its tests; machine/lib/lead-input.js only if proven needed | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-14 | REMEDIATION-2.md commands | done |
 | R3 | Remediation 3, gap A: no automatic resume while the start-up gate is closed (REMEDIATION-3.md) | viewer/app/sessions.js (resume lines), lead-recovery.js, app-handoff-hold.test.js | standard (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-15 | REMEDIATION-3.md, R3 commands | done |
-| R4 | Remediation 3, gap B: the hold never outlives its message (REMEDIATION-3.md) tricky | viewer/app/lead-input.js, typing-transfers.js, app-handoff-structured-stop.test.js; machine only if proven needed | standard, effort xhigh (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-16 | REMEDIATION-3.md, R4 commands | in_progress |
+| R4 | Remediation 3, gap B: the hold never outlives its message (REMEDIATION-3.md) tricky | viewer/app/lead-input.js, typing-transfers.js, app-handoff-structured-stop.test.js; machine only if proven needed | standard, effort xhigh (claude-sonnet-5-5) | wc-ddcc3cfa3989-worker-16 | REMEDIATION-3.md, R4 commands | done |
 
 ## Log
 
@@ -312,3 +313,8 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: Verification attempt 3 on 9011fb032: wc-ddcc3cfa3989-verifier-5 (claude) FAIL, one new gap (terminal takeover of a restart message leaves the hold); wc-ddcc3cfa3989-verifier-6 (gemini, GPT was unavailable) FAIL, one new gap (C3, automatic resume queued behind the recovery card). The gaps of attempts 1 and 2 are closed. Both new gaps are confirmed in the code and go to R3 and R4. No rare paths. R4 covers the whole class, since three gaps came from the hold waiting for a signal that never arrives; its effort is raised because the R2 worker left out required tests.
 - 2026-12-21: R3 accepted (band: scout; diff read by the sub-lead): wc-ddcc3cfa3989-worker-15, 44f977c53. Tests re-run by me: 114 and 224 pass.
 - 2026-12-21: Choice: R3, needs_carry_on: with the gate closed the flag is not set at all, so its test starts from a lead that already has it.
+- 2026-12-21: R4 accepted (band: self): wc-ddcc3cfa3989-worker-16, 2a87f6024. Commands re-run by me: 117 and 489 pass. The report lists every way a held message can end and what settles the hold. The sub-lead narrowed the final lookup errors to 404 and 501, since a 409 there (launch not settled) can still change.
+- 2026-12-21: Choice: R4, takeover: if the user releases the terminal and leaves the restart message unsent in the box, the recovery card appears at the next sweep. It is a visible prompt, not a stuck message.
+- 2026-12-21: Choice: R4, absent receipt: it counts as stranded only when the queue no longer holds the message; otherwise the existing resend path applies.
+- 2026-12-21: Choice: R4, running turn: the hub asks the machine whether a turn is running, because its own idle flag does not see a turn the user started.
+- 2026-12-21: Choice: R4, handoff read: after a takeover the machine accepts the read even if it never pressed Enter itself.
