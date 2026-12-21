@@ -38,7 +38,7 @@ All code below is from this run. Nothing in Prior Work was pre-existing.
 |---|--------|
 | C1 | Failed verification 1 on Codex 0.172 or later; fixed in Remediation 1. `viewer/test/app-handoff-structured-stop.test.js` runs the real machine, the real Codex adapter and the real hub with a simulated Codex: a structured Stop arriving before the receipt has a turn id says `read`, the gate opens, the waiting message goes once. The machine test is `C1:` in `machine/test/lead-input.test.js`. A real Codex 0.172 is not installed here, so it was not run. |
 | C2 | Pass for Codex 0.169.1 and Claude Code 2.1.353: all 24,410 bytes reach the next model request. **Not verified** for Antigravity (installed, no local endpoint tried) and Kimi (not installed). |
-| C3 | Pass: `app-handoff-hold.test.js`, "C3: unread account switch receipt recovers before the new pane ready event can resume". |
+| C3 | **Failed verification 3**: the recovery card appears, but a resume message is still queued. The test looked for the wrong text. See Remediation 3. |
 | C4 | Pass: `app-handoff-hold.test.js`, "C4: project lead with unread handoff and waiting messages does not auto-restart after pane loss", through `pollDead` and the queue sweep. |
 
 ## Measured sizes
@@ -147,3 +147,7 @@ machine: lead-input, handoff-file, lead-delivery-integration, codex-stop-complet
 viewer: handoff-structured-stop, handoff-hold, succession-init, codex-missed-turn-end, restart-queue, durable-lead-delivery, handoff-restart
 # tests 237  # pass 237  # fail 0
 ```
+
+### Remediation 3
+
+Two new gaps, in REMEDIATION-3.md. Fixes in progress as R3 and R4.
