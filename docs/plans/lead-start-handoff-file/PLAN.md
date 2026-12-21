@@ -42,6 +42,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 17 | Handoff reads are hidden from chat and activity | Same rule as private planning reports (`connectors/hub-common.js:101-115`) | review-round-1 |
 | 18 | Leads on OpenRouter (Pi) keep today's delivery | They are outside this delivery route and never get the gated start. Their finish signal arrives on standard input (`connectors/pi/manifest.js:113-115`), so the size limit cannot affect them | review-round-1 |
 | 19 | A restarted lead that has not run the read command when its turn ends for any reason goes to the recovery card, with no automatic resume | Resuming needed exceptions to the hold and to the pane check for a rare moment, before the lead's first command. The gated start already treats a limit this way | review-round-3 |
+| 20 | Restart and import messages outside the gated start stay in this plan | User's answer to the split offer, card `b1bb84ad-5bae-47d8-91a3-77dfff2452d1`, after round 3 | user |
 
 ## Spec
 
@@ -94,7 +95,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   - It follows the reservation: whenever that entry's reservation is cleared (temporary refusal, finalized unsent, any other `clearEntryReservation`), the hold is cleared in the same save. The entry stays first in the queue, and its next reservation sets a new hold with the new submit id.
   - The machine reports the read state as `handoff: { id: <submit id>, state }` on this submission's completion only. Completions for `initialize` use the same shape.
   - Event with `read` for the held id: clear the hold, then today's rules, including usage limits and interruptions. Event without `handoff` for the held id: change nothing.
-  - Not read, however the turn ended (normally, failed, interrupted, usage limit, or stopped for an account switch), or the submit got a permanent `handoff_*` refusal: replace the hold with `init_gate = { submit_id, state: 'recovering', failure }` in the same save. This holds the queue and shows the existing recovery card. The closed gate already stops the app from queueing an automatic resume (`viewer/app/sessions.js:3784,3819`); apply the hold before those checks so the same applies here.
+  - Not read, however the turn ended (normally, failed, interrupted, usage limit, or stopped for an account switch), or the submit got a permanent `handoff_*` refusal: replace the hold with `init_gate = { submit_id, state: 'recovering', failure }` in the same save. This holds the queue and shows the existing recovery card. The closed gate already stops the app from queueing an automatic resume (`viewer/app/sessions.js:3784,3819`); apply the hold before those checks so the same applies here. An account switch or lost pane that ends the turn without a completion counts as not read.
 - **Retry.** The recovery card and **Restart lead** use the existing gated restart. After an unread or refused restart or import message, that restart carries a fresh working entry, as a restart the user asked for does (`viewer/app/succession.js:1081-1086`), including the package line of an import.
 - Stopping, replacing or archiving the lead clears its `handoff_hold`; a stale attempt's event never touches a newer lead's hold or gate.
 - All existing checks stay: submission and turn match, permission, limits, interruption, deadline. The 120 s deadline and 10 s submit timeout do not change.
@@ -221,4 +222,4 @@ The final report lists changed files, tests and results, measured pointer and no
 ## Log
 
 - 2026-12-21: Checked other threads for overlap. None.
-- 2026-12-21, after round 3: PENDING DECISION, split offer. The part about restart and import messages outside the gated start (`handoff_hold`) drew upheld blocking or major findings in rounds 1, 2 and 3; nothing else did in round 3. Card: `b1bb84ad-5bae-47d8-91a3-77dfff2452d1`.
+- 2026-12-21, after round 3: split offered and declined (decision 20).
