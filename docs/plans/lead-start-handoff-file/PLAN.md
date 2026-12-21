@@ -253,11 +253,11 @@ The final report lists changed files, tests and results, measured pointer and no
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Machine: write the handoff file, type the pointer, `handoff-read` route and command (Spec 1-4) | machine/lib/handoff-file.js, machine/lib/lead-input.js, machine/service.js, viewer/app/wc.js, machine docs and tests | standard, effort high (gpt-6-luna) | wc-ddcc3cfa3989-worker-5 | file, receipts, read command suites | in_progress |
 | T2 | Machine: read state on every completion route, cleanup sweep, finish-signal size test (Spec 5, 6; C1), after T1 | machine/lib/lead-input.js, machine/lib/structured-turns.js, machine/service.js, machine docs and tests | standard | | completion, cleanup, char-hook suites | pending |
-| T3 | Hub: negotiate the flag for start-up messages, gate, recovery reasons (Spec 1, 5) tricky | viewer/app/{lead-input,sessions,succession}.js and hub tests | standard, effort high (gpt-6-luna) | | succession, restart, queue suites | pending |
+| T3 | Hub: negotiate the flag for start-up messages, gate, recovery reasons (Spec 1, 5) tricky | viewer/app/{lead-input,sessions,succession}.js and hub tests | standard, effort high (gpt-6-luna) | wc-ddcc3cfa3989-worker-6 | succession, restart, queue suites | done |
 | T4 | Chat privacy, labels and lead rules (Spec 7, 8) | connectors/hub-common.js, protocol/app/{lead,cards}.md, chat tests | standard (gpt-6-luna) | wc-ddcc3cfa3989-worker-3 | app-chat suite | done |
 | T5 | Real-tool check with a local fake provider: Codex finish signal and 24 KiB output (C2), after T1 | test-support script and its docs | standard | | the script itself | pending |
 | T6 | User guide and Source lines (Spec 8), after T2 and T7 | docs/guide/ | standard | | guide checks | pending |
-| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort high (gpt-6-luna) | | succession, restart, queue suites | pending |
+| T7 | Hub: `handoff_hold` for restart and import messages (Spec 1, 5; C3, C4), after T3 tricky | viewer/app/ (not wc.js, chat.js) and hub tests | standard, effort xhigh (gpt-6-luna) | wc-ddcc3cfa3989-worker-8 | succession, restart, queue suites | in_progress |
 
 ## Log
 
@@ -273,3 +273,8 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: T3 attempt 2 (wc-ddcc3cfa3989-worker-4, b53345e10): product code read in full (band: self) and merged; I removed its Pi check (a guard test forbids it outside connectors/, and Pi never enrolls) and kept the flag off native leads. Not accepted yet: most integration tests were missing. Attempt 3 is tests only, one effort step to high.
 - 2026-12-21: Choice: T3, sessions.js: excluded Pi by CLI and provider name (removed, see above).
 - 2026-12-21: T7 starts at effort high because the hold part of T3 attempt 1 came back undone at medium.
+- 2026-12-21: Viewer Node suite run on the merged build (T3 code, T4). Failures were the four known app-comparison-publication-integration tests, plus app-planning-remote-single (12), app-planning-experience (1) and app-planning-approval (1). app-planning-remote-single was sampled with one test and fails the same way on base; the other two are still to be compared at the full run.
+- 2026-12-21: Told the lead that the canonical clone holds an uncommitted 02:25 workaround in viewer/app/succession.js. Not touched.
+- 2026-12-21: T3 accepted (band: self): 106 pass in the two succession suites, with three checks that the tests fail when the product line is removed. Account succession is covered clause by clause; gated restart through Keep going (flag, hold, open on read). The stale attempt against a newer lead is left to T7.
+- 2026-12-21: Choice: T3, app-machine.js: the fake machine's handoff support is off unless a test asks for it.
+- 2026-12-21: T7 attempt 1 (wc-ddcc3cfa3989-worker-7, 55e76018e) not accepted (band: self): suites pass, but automatic project-lead recovery runs before the hold is looked up, a hold can stay for ever after the hub ends a turn from an idle report, an unread start-up gains an extra restart message on retry, and most end-to-end tests are missing. Same branch, brief rewritten, one effort step to xhigh.
