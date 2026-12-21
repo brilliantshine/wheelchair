@@ -256,6 +256,13 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | S1: run suites one at a time, browser last; full-run Node concurrency | `test-support/full-run.sh`, `test-support/node-concurrency.js`, `test-support/test/full-run.test.js`, `test-support/test/node-concurrency.test.js`, `docs/maps/full-test-runs.md` | standard | — | `node --test test-support/test/full-run.test.js test-support/test/browser-workers.test.js test-support/test/node-concurrency.test.js` | pending |
+| T2 | S2: measure and cut gated-spawn cost (tricky) | `test-support/process-ownership.js`, `test-support/detached-preload.js`, new tests under `test-support/test/` (not full-run.test.js) | standard | — | `node --test test-support/test/supervised-run.test.js test-support/test/under-load.test.js test-support/test/full-run.test.js` | pending |
+| T3 | S3: split `viewer/test/app-hub.test.js` | `viewer/test/app-hub.test.js`, `viewer/test/app-hub-*.test.js`, `viewer/test/helpers/app-hub.js` | standard | — | `node --test --test-concurrency=4 viewer/test/app-hub-*.test.js` | pending |
+| T4 | S3: split `viewer/test/project-lead.test.js` | `viewer/test/project-lead.test.js`, `viewer/test/project-lead-*.test.js`, `viewer/test/helpers/project-lead.js` | standard | — | `node --test --test-concurrency=4 viewer/test/project-lead-*.test.js` | pending |
+| T5 | S3: split `machine/test/service.test.js` | `machine/test/service.test.js`, `machine/test/service-*.test.js`, `machine/test/helpers/service.js` | standard | — | `node --test --test-concurrency=4 machine/test/service-*.test.js` | pending |
+| T6 | S3: update references to the split files (after T3-T5) | `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/AGENTS.md` and other `AGENTS.md`, `viewer/test/app-accounts.spec.js` comment, `docs/maps/` | light | — | `node --test test-support/test/pick-tests.test.js`; S3 git grep check | pending |
+| T7 | S4: fix known load-only failures (after T1, T2, T5) | files of the tests it fixes | standard | — | each fixed file alone with `node --test <file>` | pending |
 
 ## Log
 
