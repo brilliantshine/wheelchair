@@ -171,6 +171,7 @@ The final report lists changed files, tests and results, measured pointer and no
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | The user takes over a large restart message in the terminal and presses Enter, and the hub's sweep runs before Codex has written that turn to its transcript: the recovery card appears although the lead then reads the file | A race inside a sub-second window after an already rare takeover. The card is visible and Keep going recovers | verification-3 |
+| On a Claude lead, the user takes over a large restart message before it settles, presses Enter and then interrupts that same turn with Esc: the hold stays and no recovery card appears | Two unlikely actions within seconds of a large restart. Nothing is lost: the stalled-queue card appears after 3 minutes, and the next finished turn releases the messages | verification-4 |
 
 ## Check Once Built
 
@@ -318,3 +319,5 @@ The final report lists changed files, tests and results, measured pointer and no
 - 2026-12-21: Choice: R4, absent receipt: it counts as stranded only when the queue no longer holds the message; otherwise the existing resend path applies.
 - 2026-12-21: Choice: R4, running turn: the hub asks the machine whether a turn is running, because its own idle flag does not see a turn the user started.
 - 2026-12-21: Choice: R4, handoff read: after a takeover the machine accepts the read even if it never pressed Enter itself.
+- 2026-12-21: Verification attempt 4 on 6c4d64754: wc-ddcc3cfa3989-verifier-8 (gemini, GPT was unavailable) PASS; wc-ddcc3cfa3989-verifier-7 (claude) FAIL with one item it was unsure about, judged a rare path (Accepted Risks). No gaps remain.
+- 2026-12-21: Full run on 6c4d64754: the runner's viewer Node and machine suites hit their time limits beside the browser suite, so both were run again whole on the same commit without it. Every failure is on the base commit too or passed when run again. COMPLETION.md has the list.
