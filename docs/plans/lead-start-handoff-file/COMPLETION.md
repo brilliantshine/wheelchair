@@ -1,7 +1,7 @@
 ---
 slug: lead-start-handoff-file
 date: 2026-12-21
-implemented-by: standard (gpt-6-luna) workers; sub-lead (claude-opus-5-5) fixes after review
+implemented-by: standard (gpt-6-luna) workers, standard (claude-sonnet-5-5) for R1; sub-lead (claude-opus-5-5) fixes after review
 verified-by: []
 ---
 
@@ -21,7 +21,7 @@ All code below is from this run. Nothing in Prior Work was pre-existing.
 | 2. Receipt saved before typing, reuse on resend, permanent refusals | this run | `machine/lib/lead-input.js:895,989,1014-1020,1255-1275` | `machine/test/lead-input.test.js` (three refusals, buffered retry after restart, not saved/gone/changed) |
 | 3. Pointer | this run | `machine/lib/handoff-file.js:111` | `machine/test/handoff-file.test.js`, `char-hook.test.js` |
 | 4. `handoff-read` command and route | this run | `viewer/app/wc.js:99,452`, `machine/service.js:8561` | `machine/test/lead-input.test.js`, `viewer/test/wc-screen.test.js` |
-| 5. Read state on every completion and receipt lookup | this run | `machine/lib/lead-input.js:128,2081`, `machine/lib/structured-turns.js:106-117,139` | `machine/test/lead-input.test.js` (each state, duplicate, late, structured Stop, receipt poll), `lead-delivery-integration.test.js` (idle check) |
+| 5. Read state on every completion and receipt lookup | this run | `machine/lib/lead-input.js:128,2081`, `machine/lib/structured-turns.js:105-145` | `machine/test/lead-input.test.js` (each state, duplicate, late, structured Stop, receipt poll), `lead-delivery-integration.test.js` (idle check) |
 | 5. Gated start opens only on `read` | this run | `viewer/app/succession.js:571` | `viewer/test/app-lead-succession-init.test.js` |
 | 5. `handoff_hold`: blocking, exemption, follows the reservation, conversion | this run | `viewer/app/sessions.js:1570,1614,3302,3649-3664,3723-3729`, `viewer/app/lead-input.js:839-842,861-885,1031,1066`, `viewer/app/succession.js:545` | `viewer/test/app-handoff-hold.test.js`, `app-restart-queue.test.js` |
 | 5. Retry with a fresh working entry | this run | `viewer/app/succession.js:1100-1111` | `app-handoff-hold.test.js`, `app-codex-missed-turn-end.test.js` (real hub and machine) |
@@ -36,7 +36,7 @@ All code below is from this run. Nothing in Prior Work was pre-existing.
 
 | # | Result |
 |---|--------|
-| C1 | **Failed verification 1** on Codex 0.172 or later; see Remediation 1. Before it: Machine: the C1 test in `machine/test/lead-input.test.js` (state `read` on the saved and returned event, one completion on replay, and another message's Stop never taken). Hub: held messages leave once, in order (`app-restart-queue.test.js`). The two halves run together in `app-codex-missed-turn-end.test.js`, but through the ordinary Codex finish hook, not a structured Stop. |
+| C1 | Failed verification 1 on Codex 0.172 or later; fixed in Remediation 1. `viewer/test/app-handoff-structured-stop.test.js` runs the real machine, the real Codex adapter and the real hub with a simulated Codex: a structured Stop arriving before the receipt has a turn id says `read`, the gate opens, the waiting message goes once. The machine test is `C1:` in `machine/test/lead-input.test.js`. A real Codex 0.172 is not installed here, so it was not run. |
 | C2 | Pass for Codex 0.169.1 and Claude Code 2.1.353: all 24,410 bytes reach the next model request. **Not verified** for Antigravity (installed, no local endpoint tried) and Kimi (not installed). |
 | C3 | Pass: `app-handoff-hold.test.js`, "C3: unread account switch receipt recovers before the new pane ready event can resume". |
 | C4 | Pass: `app-handoff-hold.test.js`, "C4: project lead with unread handoff and waiting messages does not auto-restart after pane loss", through `pollDead` and the queue sweep. |
@@ -92,8 +92,8 @@ Whole suites before verification, each in two halves:
 
 | Suite | Commit | Result |
 |---|---|---|
-| Machine | `90fec91d6` (no machine code changed since) | 1,983 of 1,990 pass; 7 fail |
-| Viewer Node | `21dadc6ed` (only a test and the guide changed since) | 3,588 of 3,612 pass; 24 fail |
+| Machine | `90fec91d6` (before Remediation 1) | 1,983 of 1,990 pass; 7 fail |
+| Viewer Node | `21dadc6ed` (before Remediation 1) | 3,588 of 3,612 pass; 24 fail |
 
 Failures, compared with the base commit `63d567e950d4a333dd1a1dceb07f3e3bb7fc6009`:
 
@@ -114,6 +114,7 @@ Pending: started after the verifiers pass.
 
 ## Known gaps / residual risks
 
+- Codex 0.172 or later was tested with a simulated Codex only.
 - Antigravity and Kimi: the full 24 KiB output is not proven to arrive uncut.
 - Existing Codex fixtures write transcript files into the real `~/.codex/sessions/2026/12/06/`. That was so before this change.
 - The canonical clone holds an uncommitted workaround in `viewer/app/succession.js` for one thread. It can block updating that clone and should go once this change is installed.
@@ -122,4 +123,14 @@ Pending: started after the verifiers pass.
 
 ### Remediation 1
 
-One gap, in REMEDIATION-1.md. Fix in progress as R1.
+One gap, in REMEDIATION-1.md: a structured Stop that arrives while the handoff receipt is still pending carried no read state, so the start-up gate never opened. Fixed as R1 (claude-sonnet-5-5): `machine/lib/structured-turns.js` asks the Codex adapter whether this turn holds that exact message, and `machine/lib/lead-input.js` adds the state when a completion is attached later.
+
+```text
+machine: lead-input, handoff-file, lead-delivery-integration, codex-stop-completion, codex-missed-turn-end
+# tests 117  # pass 117  # fail 0
+viewer: handoff-structured-stop, handoff-hold, succession-init, codex-missed-turn-end, restart-queue
+# tests 102  # pass 102  # fail 0
+verifier's script, file read: event handoff read, hub gate open (event first; no event; 900 ms deadline)
+```
+
+The whole-suite results above are from before this fix; the full run covers it.
