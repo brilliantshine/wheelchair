@@ -280,7 +280,7 @@ flowchart TD
 | T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles, native machine recovery tools and their existing fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-8 | Five approved viewer Node fixtures and incident and recovery scenarios | done |
 | T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | done |
 | T4 | Refresh guide source references for changed code (tricky) | docs/guide existing answers only | gpt-6.2-sol | wc-6797facb6cb2-worker-4 | Script-driven line mapping and citation audit | done |
-| T5 | Validate established helper lifecycle fixtures with exact exit evidence (tricky) | Adjacent existing viewer lifecycle fixtures and their test helpers, no production code | gpt-6.2-sol | wc-6797facb6cb2-worker-7 | Adjacent helper stop and restart Node checks | in_progress |
+| T5 | Validate established helper lifecycle fixtures with exact exit evidence (tricky) | Adjacent existing viewer lifecycle fixtures and their test helpers, no production code | gpt-6.2-sol | wc-6797facb6cb2-worker-7 | Adjacent helper stop and restart Node checks | done |
 
 ## Log
 
@@ -332,3 +332,14 @@ The map was checked against pinned local code. Its remote freshness check could 
 - 2026-12-22 — Choice: T2, `viewer/app/sessions.js` uses the pending Stop flag to distinguish a requested stop from a spontaneous exit during roster reconciliation.
 - 2026-12-22 — Choice: T2, `viewer/app/sessions.js` records a distinct proof kind for the accepted comparison recovery receipt, with the matched session identity and pane generation.
 - 2026-12-22 — Choice: T2, Validation used a scratch Git clone of the assigned base with T2 working changes and T5's fixture-only patch from `6e4e141b8` to prove the private notices without editing T5's files in the assigned worktree.
+
+- 2026-12-22 — T5 accepted (band: self) at 3f7cc74557661736bece0f312691ba603691e5fe. Independently reran all 154 adjacent lifecycle checks using the exact integrated T2 revision and T5's immutable fixture diff. Planning and spontaneous sub-lead confirmations delivered the established private notices without exposing their text to chat.
+- 2026-12-22 — Choice: T5, `viewer/test/helpers/app-machine.js`: Use an opt-in list of helper roles and one UUID per launch so fixtures that seed unrelated identities retain their existing defaults.
+- 2026-12-22 — Choice: T5, `viewer/test/helpers/app-planning.js`: Enable the opt-in for sub-leads across the planning harness, which is consumed only by the owned planning file, and preserve its authenticated remote alias.
+- 2026-12-22 — Choice: T5, `viewer/test/app-comparison-fallback.test.js`: Scope generated identities to verifiers, authenticate the comparison proxy, and keep its existing running override.
+- 2026-12-22 — Choice: T5, `viewer/test/app-hub.test.js`: Scope the machine option to the stop and spontaneous exit tests. Name the tested helper role in the test and check private delivery of the named sub-lead's notice.
+- 2026-12-22 — Choice: T5, `viewer/test/app-hub-planning-typing.test.js`: Check the exact retirement request, keep the lead notice pending until retirement, and check that the delivered notice stays out of chat.
+- 2026-12-22 — Choice: T5, `viewer/test/app-project-lead-helpers.test.js`: Use isolated setups for the two researcher stop fixtures so the shared project lead setup keeps its existing identity defaults.
+- 2026-12-22 — Choice: T5, `viewer/test/app-session-meta.test.js`: Keep the terminated reviewer in the roster and assert the confirmed-stop response before inspecting metadata.
+- 2026-12-22 — Choice: T5, Validation: Use a scratch clone of T5's assigned base with accepted T1/T3 and apply only the T2 production delta for the first run.
+- 2026-12-22 — Integrated check 4 and the entire service file passed on cd41e47cb59e08c9d8f67408b65d49b7d90399fa. The Agents Node fixtures and the Chromium recovery Details fixture passed against the real recovered-status module. Final reanchors after T2 changed only two guide citation lines.
