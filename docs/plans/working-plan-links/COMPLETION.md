@@ -2,7 +2,10 @@
 slug: working-plan-links
 date: 2026-12-22
 implemented-by: "Heavy GPT (gpt-6.2-sol)"
-verified-by: []
+verified-by:
+  - round: 3
+    lane: "independent GPT (gpt-6.2-sol)"
+    checks: "Heavy GPT (gpt-6.2-sol)"
 ---
 
 # Completion Report — Open plan links from chat
@@ -52,7 +55,24 @@ PASS. The Chromium test `standalone Retry opens the remote plan after discovery 
 
 ### Full run and later checks
 
-Pending independent verification.
+The cache-enabled full run passed on the independently verified commit. Runner summary:
+
+```text
+commit 84f1f064eca9eb3670fe1db4f24d8e65e3818667
+suite viewer-browser exit 0 seconds 3
+suite viewer-node exit 0 seconds 12
+suite machine exit 0 seconds 6
+suite test-support exit 0 seconds 45
+suite sensitivity exit 0 seconds 1
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
+
+The first run on the same commit passed seven suites. A browser spec passed its assertions and then failed writing Playwright's shared `.last-run.json`. The machine suite reported one failed file, `machine/test/switch-http.test.js`. The retry kept the cache enabled and set `PLAYWRIGHT_LAST_RUN_OUTPUT_FILE` to a scratch log path. Both failed files were actually rerun and passed. The browser suite reused 80 other passing spec results, and the machine suite reused 133 other passing file results. No source changed between the runs. The cause of the first machine failure was unconfirmed.
+
+Focused checks on later commits: none. The independent verifier and full suite tested the same candidate.
 
 ## Known gaps / residual risks
 
@@ -86,3 +106,7 @@ T5 commit `93d36b44cd4a9f243ae909c5539da08e6aabf66b` reuses a resettable hub in 
 ```
 
 `git diff --check fd96b8c54...93d36b44` reported no issues.
+
+### Attempt 3 — independent pass
+
+The independent verifier reported `PASS` at `84f1f064eca9eb3670fe1db4f24d8e65e3818667`. All 297 distinct targeted Node tests and 238 browser tests passed. The verifier re-exercised Check Once Built #1 and canonical Retry through the real hub, confirmed the resettable fixture correction, and ran the picker from the previous candidate. The comparison origin was `83b0aee826bc7c1d4bea2f7b8399d81e19cb4b14`. The branch-wide whitespace check passed. No rare paths were accepted.
