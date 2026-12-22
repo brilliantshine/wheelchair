@@ -25,7 +25,7 @@ agent session call -> machine /v1/agent/session -> forwardSession loop (5 s per 
   - A card POST first awaits a full card drain when anything is spooled (`:6112-6114`), so one agent's card call waits behind another thread's stalled card.
   - `done`, `package_done`, `lesson`, `permit`, `post_verify`, `resolve`, `disposition` are never spooled: they relay directly with a 30 s timeout and return 503 at once if **any** card is still spooled (`:6116-6129`). One stuck card for thread A therefore fails these for every thread. `gallery` is also direct, 30 s (`:6040`).
 - **Lost reason.** On a 4xx the machine logs `body.error` (`:4480`). The hub's JSON is `{error: <code>, detail: <message>}` (`viewer/server.js:1319-1321`), so rejected spool items log the code `app-error` and lose the message. On this machine 253 events sit in `spool/rejected/events`: 246 are `idle-blocked` for a fixture thread `t`, 4 are Dec 10 `ready` events for archived threads (expected refusals), 3 `turn-ended`. None is a `ready` for a live thread.
-- **Cards ordered.** `machine/API.md:134-136` and the card route say cards go in queue order; a test pins it for one session (`machine/test/service-core.test.js:172`).
+- **Cards ordered.** `machine/API.md:134-136` and the card route say cards go in queue order; a test pins it for one session (`machine/test/service-core.test.js:490`).
 - **Fence.** An archive fence starts both drains without waiting and reports how many cards remain for that session (`:778-790`).
 
 ## Hub intake of one event
@@ -67,7 +67,7 @@ wc.js session start -> machine /v1/agent/session -> forwardSession loop -> hub /
 
 ## Test seams
 
-- Machine drain with a fake hub that stalls by `thread_id`: `machine/test/service-archive-and-journal.test.js`, `machine/test/service-core.test.js`, `machine/test/service-hooks-and-restart.test.js`, `machine/test/service-modes-and-accounts.test.js`, `machine/test/service-succession.test.js`, `machine/test/service-uploads-and-handoff.test.js`, `machine/test/service-worktrees.test.js` "an event timeout holds its own thread..." (added by #362). Card spool order: `:354`. `forwardSession` windows: `machine/test/service-core.test.js:481`, `machine/test/service-core.test.js:585`, `machine/test/service-core.test.js:622` (set `retryWindow`/`retryDelay`).
+- Machine drain with a fake hub that stalls by `thread_id`: `machine/test/service-archive-and-journal.test.js`, `machine/test/service-core.test.js`, `machine/test/service-hooks-and-restart.test.js`, `machine/test/service-modes-and-accounts.test.js`, `machine/test/service-succession.test.js`, `machine/test/service-uploads-and-handoff.test.js`, `machine/test/service-worktrees.test.js`. The event-timeout isolation test is `machine/test/service-uploads-and-handoff.test.js:402` (added by #362). Card spool order: `machine/test/service-core.test.js:490`. `forwardSession` windows: `machine/test/service-worktrees.test.js:170`, `machine/test/service-worktrees.test.js:274`, `machine/test/service-worktrees.test.js:311` (set `retryWindow`/`retryDelay`).
 - Real machine plus fake tmux and a real HTTP hub double: `machine/test/lead-delivery-integration.test.js` (`setupService`). Hub-side app with a machine double: `viewer/test/helpers/app-machine.js` (delay support in `waitDelay`).
 
 Not checked: browser rendering, every `canDeliver` hold, `deliver` internals, `viewer/app/state.js` write cost, Windows bridge paths, comparison journal internals.
