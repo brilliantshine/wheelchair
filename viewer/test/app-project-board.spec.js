@@ -159,6 +159,17 @@ test('phone filter strip contains its horizontal scrolling', async ({ page }) =>
 
 // Each scenario gets its own board so browser projects and tests can run concurrently.
 const { api } = require('./helpers/app.js');
+function boardResponse(page, project) {
+  return page.waitForResponse(res => {
+    if (res.request().method() !== 'GET' || res.status() !== 200) return false;
+    const url = new URL(res.url());
+    return url.pathname.endsWith('/api/boards') && (!project || url.searchParams.get('project') === project);
+  });
+}
+async function waitForBoardLoaded(page, loaded) {
+  await loaded;
+  await expect(page.locator('.board-card')).toHaveCount(2);
+}
 async function seeded(page, name, phone = false) {
   const project = '/tmp/qm-' + name;
   const first = await ctx.make({ project, title: 'Amber needle' });
@@ -170,8 +181,9 @@ async function seeded(page, name, phone = false) {
   }
   if (phone) await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, ctx);
+  const loaded = boardResponse(page, project);
   await page.goto(`${ctx.server.url}/app/projects?machine=hub&project=${encodeURIComponent(project)}&tab=board`);
-  await expect(page.locator('.board-card')).toHaveCount(2);
+  await waitForBoardLoaded(page, loaded);
   return { first, second, group };
 }
 const card = (page, id) => page.locator(`.board-card:not(.board-drag-ghost)[data-item-id="${id}"]`);
@@ -192,7 +204,11 @@ async function hold(page, target) {
   await target.hover({ timeout: 5000 }); await page.mouse.down();
   await page.waitForTimeout(460); await page.mouse.up();
 }
-async function loadedReload(page) { await page.reload(); await expect(page.locator('.board-card')).toHaveCount(2); }
+async function loadedReload(page) {
+  const loaded = boardResponse(page, new URL(page.url()).searchParams.get('project'));
+  await page.reload();
+  await waitForBoardLoaded(page, loaded);
+}
 async function gateBoardRefresh(page) {
   let release; let arrived;
   const requested = new Promise(resolve => { arrived = resolve; });
@@ -414,12 +430,12 @@ test.describe('lane visibility', () => {
     }
   });
   test('stale board refresh cannot clobber concurrent lane saves', async ({ page }) => {
-    await seeded(page, 'vis-race'); let releaseGet; const puts = [];
-    await page.route('**/api/boards?*', async route => { const response = await route.fetch(); await new Promise(resolve => { releaseGet = resolve; }); await route.fulfill({ response }); }, { times: 1 });
+    await seeded(page, 'vis-race'); let releaseGet; let getDone; const getSettled = new Promise(resolve => { getDone = resolve; }); const puts = [];
+    await page.route('**/api/boards?*', async route => { try { const response = await route.fetch(); await new Promise(resolve => { releaseGet = resolve; }); await route.fulfill({ response }); } finally { getDone(); } }, { times: 1 });
     await page.route('**/api/boards/lanes/*', async route => { await new Promise(resolve => puts.push(() => { resolve(); })); await route.continue(); });
     await page.evaluate(() => { window.WCProjectBoard.refresh(); }); await expect.poll(() => !!releaseGet).toBe(true);
     await page.getByLabel('Show Backlog in threads list').check(); await page.getByLabel('Show Someday in threads list').check();
-    await expect.poll(() => puts.length).toBe(2); releaseGet(); puts[0](); await expect(page.getByLabel('Show Backlog in threads list')).toBeEnabled();
+    await expect.poll(() => puts.length).toBe(2); releaseGet(); await getSettled; puts[0](); await expect(page.getByLabel('Show Backlog in threads list')).toBeEnabled();
     puts[1](); await expect(page.getByLabel('Show Someday in threads list')).toBeEnabled();
     await expect(page.getByLabel('Show Backlog in threads list')).toBeChecked(); await expect(page.getByLabel('Show Someday in threads list')).toBeChecked();
     await loadedReload(page); await expect(page.getByLabel('Show Backlog in threads list')).toBeChecked(); await expect(page.getByLabel('Show Someday in threads list')).toBeChecked();
