@@ -1,6 +1,6 @@
 ---
 slug: thread-6797facb6cb2
-status: ready-for-review
+status: approved
 created: 2026-12-18
 ---
 
@@ -43,6 +43,8 @@ Read IDEA.md for the confirmed goal and MAP.md for the delivery and runtime evid
 
 | D17 | Continue reviewing the saved delivery and recovery fixes | Collin chose Keep going at the review check-in after Round 5 | user, card `92b78c82-c629-af9f-46cb-0cfbe3b1b948` |
 
+| D18 | Move the capped candidate toward build | Collin accepted candidate `e6d3747fdf49aa5081ff4dafcdc3522dc8f08fed` with Check Once Built items 1–4 | user, card `869940bf-8804-4294-4bc1-975fdf4c191d` |
+
 D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-a8f632b5-700c-4d96-be99-dfda699811fd`. The approved files are listed in display order.
 
 | Card | Path | Screen | Size |
@@ -55,6 +57,25 @@ D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-
 | `4cd139cc-95f7-4cda-b516-4f41e9724f90` | `docs/plans/thread-6797facb6cb2/artifacts/mockup-unavailable-desktop-v2.html` | Lead unavailable · desktop | 1280 × 800 |
 
 ## Spec
+
+### Flow
+
+```mermaid
+flowchart TD
+  Start["Lead starts a managed test or readiness wait"] --> Yield["Lead ends its turn while the job continues"]
+  Yield --> Chat["Lead can answer chat in a new turn"]
+  Yield --> Result["Wheelchair saves the result and wakes the lead"]
+  Result --> Next{"Next step recorded?"}
+  Next -- Yes --> Continue["Settle the saved result"]
+  Next -- No --> Attention["Show the saved result for review"]
+
+  Send["Agent sends a helper message"] --> Ended{"Helper exit confirmed?"}
+  Ended -- Yes --> Refuse["Tell the sender that the helper has ended"]
+  Ended -- No --> Queue["Queue the message for delivery"]
+  Queue --> Stop["If the helper ends, save what was left in its queue"]
+  Stop --> Owner["Give the agent managing the work the saved messages"]
+  Owner --> Decision["Ask the user when there is an action they can take"]
+```
 
 ### S1. Keep the lead available during managed waits
 
@@ -284,7 +305,7 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 
 **Changed since Round 7:** Normal readiness and remediation acknowledgment, pre-write intent and remote effect reconciliation, and helper stop handling for active message-start chains.
 
-**Capped candidate:** `e6d3747fdf49aa5081ff4dafcdc3522dc8f08fed`. S1–S4 and approved mockups. No unresolved blocking or major findings after the saved fixes. Carry Check Once Built items 1–4 into verification. Await Move to build or Pause before entering the Ready check. Capped choice card `869940bf-8804-4294-4bc1-975fdf4c191d`.
+**Capped candidate:** `e6d3747fdf49aa5081ff4dafcdc3522dc8f08fed`. S1–S4 and approved mockups. No unresolved blocking or major findings after the saved fixes. Carry Check Once Built items 1–4 into verification. Move to build accepted in D18. Approval candidate is the committed approved Spec including its flow diagram and carried checks. Capped choice card `869940bf-8804-4294-4bc1-975fdf4c191d`.
 
 ## Prior Work
 
