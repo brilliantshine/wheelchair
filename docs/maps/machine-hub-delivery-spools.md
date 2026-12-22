@@ -25,7 +25,7 @@ agent session call -> machine /v1/agent/session -> forwardSession loop (5 s per 
   - A card POST first awaits a full card drain when anything is spooled (`:6112-6114`), so one agent's card call waits behind another thread's stalled card.
   - `done`, `package_done`, `lesson`, `permit`, `post_verify`, `resolve`, `disposition` are never spooled: they relay directly with a 30 s timeout and return 503 at once if **any** card is still spooled (`:6116-6129`). One stuck card for thread A therefore fails these for every thread. `gallery` is also direct, 30 s (`:6040`).
 - **Lost reason.** On a 4xx the machine logs `body.error` (`:4480`). The hub's JSON is `{error: <code>, detail: <message>}` (`viewer/server.js:1319-1321`), so rejected spool items log the code `app-error` and lose the message. On this machine 253 events sit in `spool/rejected/events`: 246 are `idle-blocked` for a fixture thread `t`, 4 are Dec 10 `ready` events for archived threads (expected refusals), 3 `turn-ended`. None is a `ready` for a live thread.
-- **Cards ordered.** `machine/API.md:134-136` and the card route say cards go in queue order; a test pins it for one session (`machine/test/service-core.test.js:81`).
+- **Cards ordered.** `machine/API.md:134-136` and the card route say cards go in queue order; a test pins it for one session (`machine/test/service-core.test.js:172`).
 - **Fence.** An archive fence starts both drains without waiting and reports how many cards remain for that session (`:778-790`).
 
 ## Hub intake of one event
