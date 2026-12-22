@@ -131,3 +131,7 @@ Verification attempt 2 (`a51c901d0`): both verifiers FAIL, 3 gaps, all must-fix 
 - T13: `machine/test/service-worktrees.test.js:361` waits (deadline 10 s) for the hub to receive `prompt-cleared`: `checkPrompt` schedules an unawaited `setImmediate` drain that can win the spool, so the test's own `drainSpool('events')` returns before delivery (late, not lost). All assertions unchanged. File alone 40/40; 5 loaded runs pass (`reports/T13.md`).
 - T14: `docs/maps/load-sensitive-tests.md:6` cites `test-support/full-run.sh:129-137`; `docs/maps/full-test-runs.md:22` cites `test-support/detached-preload.js:347`; other runner-file citations in both maps checked.
 - Sub-lead: shifted citations into the two edited test files in seven `docs/maps/` files to the final tip (each cited line's content at `a51c901d0` matched to its new line).
+
+### Remediation 3
+
+Verification attempt 3 (`e2033e076`): claude PASS, gemini FAIL with one gap (`REMEDIATION-3.md`): the r19-check `multi-repo member change refuses Check before offer` race. T15: the serving hub's `retryQueues` clears `_watchdog_stalled` and saves on a later tick after the lead queue empties, overwriting the test's own `f.hub.save(state)`; the test's shared multi-mode wait (`viewer/test/app-follow-through-r19-check.test.js:33-39`) now also waits for `!_watchdog_stalled`. Assertions unchanged. File alone 15/15; 5 loaded runs 15/15 (worker), 3 loaded runs 15/15 (sub-lead).
