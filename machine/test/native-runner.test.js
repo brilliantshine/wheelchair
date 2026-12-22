@@ -608,6 +608,8 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
     assert.equal(options.redirect, 'error');
     if (calls.at(-1).body.kind === 'disposition')
       return Response.json({ ok: true, spooled: calls.at(-1).body.id === 'queued' });
+    if (calls.at(-1).body.name === 'wc-wrong-owner')
+      return Response.json({ error: 'only the current live recovery owner may read' }, { status: 403 });
     if (calls.at(-1).body.text === 'lost response') throw Error('offline');
     return Response.json({ id: 'posted', sessions: [{ name: 'helper', token: 'private', waiting_reason: 'obsolete' }, { name: 'builder', ...wait }],
       session: { name: 'builder', ...wait, token: 'private', pending_start: { brief: 'private' } } });
@@ -647,6 +649,40 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
     assert.deepEqual(result.session, { name: 'builder', ...wait });
     assert.match(result.delivery, /End your turn/);
   }
+  const { available } = require('../lib/native/tools');
+  for (const mode of ['lead', 'build-integrator-docs', 'sandbox-worker', 'worker-write', 'read', 'messaging', 'project-lead']) {
+    const names = available(mode).map(tool => tool.name);
+    assert.ok(names.includes('wheelchair_recovery_read'), mode);
+    assert.ok(names.includes('wheelchair_recovery_settle'), mode);
+    assert.ok(!names.includes('wheelchair_shell'), mode);
+  }
+  for (const mode of ['planning', 'planning-reader', 'assistant', 'verifier']) {
+    assert.ok(!available(mode).some(tool => tool.name.startsWith('wheelchair_recovery_')), mode);
+  }
+  const worker = create({ agentTools: 'sandbox-worker', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'synthetic-token',
+  } }, journal, controller.signal);
+  const recovery = { name: 'wc-ended', item: 'item-1', revision: 'revision-1', disposition: 'escalation',
+    decision: 'card-1', reason: 'Task needs a decision' };
+  const beforeRecovery = calls.length;
+  await assert.rejects(worker('turn', 'invalid-owner', 'wheelchair_recovery_read',
+    { name: 'wc-ended', calling_session: 'wc-other' }), /invalid/);
+  await assert.rejects(worker('turn', 'no-card', 'wheelchair_recovery_settle',
+    { ...recovery, decision: '' }), /invalid/);
+  await assert.rejects(worker('turn', 'extra-context', 'wheelchair_recovery_settle',
+    { ...recovery, context: 'not a handoff' }), /invalid/);
+  assert.equal(calls.length, beforeRecovery);
+  await worker('turn', 'recovery-read', 'wheelchair_recovery_read', { name: 'wc-ended' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session',
+    body: { action: 'recovery-read', name: 'wc-ended' } });
+  const settleRecovery = () => worker('turn', 'recovery-settle', 'wheelchair_recovery_settle', recovery);
+  await settleRecovery();
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session',
+    body: { action: 'recovery-settle', ...recovery } });
+  await settleRecovery();
+  assert.equal(calls.length, beforeRecovery + 2);
+  assert.deepEqual(JSON.parse(await worker('turn', 'wrong-owner', 'wheelchair_recovery_read', { name: 'wc-wrong-owner' })),
+    { ok: false, status: 'refused', reason: 'only the current live recovery owner may read' });
   await run('turn', 'peers', 'wheelchair_leads', {});
   assert.deepEqual(calls.at(-1).body, { action: 'leads', all_projects: false });
   await run('turn', 'peers', 'wheelchair_leads', { all_projects: true });

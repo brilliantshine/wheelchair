@@ -1919,3 +1919,6 @@ It can commit ordinary local changes as `WIP: archived` and remove a checkout on
 safe. The archived thread shows remaining dependencies and retained work. Legacy Archive
 used by agents and project disconnect still applies its cleanup refusal rules. Archive
 and its cleanup are the app's responsibility.
+
+When Wheelchair sends a private helper-recovery notice or lists pending helpers in
+restart context, follow [Stopped helper recovery](cards.md#stopped-helper-recovery).

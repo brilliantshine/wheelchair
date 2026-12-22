@@ -76,24 +76,16 @@ test('T12: watchdog idle case fires after 3 min with blocking condition and resp
   assert.equal(target.needs_open, undefined);
 });
 
-test('T13: watchdog ended-session case fires for worker after 3 min, never for lead', () => {
+test('the watchdog leaves ended or unconfirmed helper queues for roster recovery', () => {
   const { hub, thread, target, nowMs } = makeState();
   target.live = false;
-  target.queue[0].at = new Date(nowMs - 180_000).toISOString();
-
-  // Lead does not get a watchdog card
-  target.role = 'lead';
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 180_000 });
+  for (const role of ['lead', 'worker']) {
+    target.role = role;
+    checks.checkQueueWatchdog(hub, thread, target, { now: nowMs });
+    assert.equal(checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 180_000 }), false);
+  }
   assert.equal(stalledCards(thread).length, 0);
-
-  // Worker gets a watchdog card 3 min after stall begins
-  target.role = 'worker';
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-  assert.equal(stalledCards(thread).length, 0);
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 180_000 }), true);
-  assert.equal(stalledCards(thread).length, 1);
-  assert.match(stalledCards(thread)[0].body, /ended/);
+  assert.equal(target.queue.length, 1);
 });
 
 test('T14: watchdog busy case fires only after 30 min without transcript activity', () => {
@@ -253,24 +245,6 @@ test('C: new legitimate holds (restart_hold, succession, pending_submit_reconcil
   }
 });
 
-test('D: ended worker keeps needsQueueRetry awake only until queue_stalled card exists, wakes on dequeue', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.live = false;
-  target.role = 'worker';
-
-  assert.equal(sessions.needsQueueRetry(thread), true);
-  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs });
-  assert.equal(sessions.needsQueueRetry(thread), true);
-
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 180_000 }), true);
-  assert.equal(stalledCards(thread).length, 1);
-  assert.equal(sessions.needsQueueRetry(thread), false);
-
-  // Dequeue head -> wakes again so retryQueues can resolve the card
-  target.queue.shift();
-  assert.equal(sessions.needsQueueRetry(thread), true);
-});
-
 test('A2: a busy target with a running step is not rewritten on any tick', () => {
   const { hub, thread, target, nowMs } = makeState();
   target.turn_ended = false;
@@ -296,67 +270,20 @@ test('A3: a busy target with no transcript timestamps persists a baseline and fi
   assert.equal(stalledCards(thread).length, 1);
 });
 
-test('a dismissed notice for an ended session stays dismissed for that head', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.live = false;
-  target.role = 'sub-lead';
-  const check = minutes => checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + minutes * 60_000 });
-
-  check(0);
-  check(3);
-  assert.equal(stalledCards(thread).length, 1);
-  resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
-  assert.equal(sessions.needsQueueRetry(thread), false);
-
-  // Another message behind the same head does not bring the notice back.
-  target.queue.push({ id: 'behind', text: 'later', source: 'session' });
-  for (let minutes = 4; minutes <= 60; minutes += 1) check(minutes);
-  assert.equal(stalledCards(thread).length, 1);
-  assert.equal(check(61), false);
-  assert.equal(sessions.needsQueueRetry(thread), false);
-
-  // A different head gets its own notice.
-  target.queue.shift();
-  assert.equal(sessions.needsQueueRetry(thread), true);
-  check(62);
-  check(65);
-  assert.equal(stalledCards(thread).length, 2);
-  assert.equal(stalledCards(thread)[1].head_id, 'behind');
-});
-
-test('dismissing an idle notice does not hide the later ended notice', () => {
+test('a dismissed live-stall card remains history when the helper exits', () => {
   const { hub, thread, target, nowMs } = makeState();
   target.retain_queue = true;
   const check = minutes => checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + minutes * 60_000 });
-
   check(0);
   check(3);
   assert.equal(stalledCards(thread).length, 1);
   resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
-
   target.live = false;
-  assert.equal(sessions.needsQueueRetry(thread), true);
+  require('../app/helper-recovery').capture(thread, target, { kind: 'fixture' });
   check(4);
   check(7);
-  assert.equal(stalledCards(thread).length, 2);
-  assert.match(stalledCards(thread)[1].body, /ended with 1 message/);
-});
-
-test('a notice for an ended session dismissed by project-lead stays dismissed for that head', () => {
-  const { hub, thread, target, nowMs } = makeState();
-  target.live = false;
-  target.role = 'worker';
-  const check = minutes => checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + minutes * 60_000 });
-
-  check(0);
-  check(3);
   assert.equal(stalledCards(thread).length, 1);
-  resolveCard(stalledCards(thread)[0], 'project-lead', 'Dismissed by project lead');
-  assert.equal(sessions.needsQueueRetry(thread), false);
-
-  for (let minutes = 4; minutes <= 15; minutes += 1) check(minutes);
-  assert.equal(stalledCards(thread).length, 1);
-  assert.equal(sessions.needsQueueRetry(thread), false);
+  assert.equal(target._helper_recovery.items.length, 1);
 });
 
 test('native output resolves a busy warning, while polling a silent job does not reset its timer', () => {
@@ -381,4 +308,261 @@ test('native output resolves a busy warning, while polling a silent job does not
   assert.equal(notice.answered, true);
   assert.equal(target.queue.length, 1);
   assert.equal(target.turn_ended, false);
+});
+
+test('pending helper stop preserves a live queue until the exact roster reconciles it', async t => {
+  const hub = new Hub({ stateDir: await makeTemp('helper-proof-') });
+  t.after(() => hub.close());
+  hub.retryQueues = async () => {};
+  const made = emptyThread({ project: '/tmp/project', machine: 'hub' });
+  made.sessions.push({ name: 'lead', live: true, role: 'lead', status: 'ready', queue: [] });
+  const worker = {
+    name: 'worker', role: 'worker', started_by: 'lead', live: true, ready: true, status: 'ready',
+    session_instance: 'original', pane_generation: 1, turn_ended: false,
+    queue: [{ id: 'queued', text: 'original text', submit_id: 'attempted' }],
+  };
+  made.sessions.push(worker);
+  made.queues.worker = worker.queue;
+  await hub.save(made);
+  let remote = { name: worker.name, managed: true, thread_id: made.id, session_instance: 'original', pane_generation: 1, running: true };
+  hub.call = async (_m, route, method) => {
+    if (method === 'DELETE') return { ...remote, pending: true, state: 'running' };
+    assert.equal(route, '/v1/sessions');
+    return [remote, { name: 'lead', running: true }];
+  };
+  const stop = () => hub.sessionRequest({ calling_session: 'lead', action: 'stop', name: 'worker' });
+  const pending = await stop();
+  assert.equal(pending.pending, true);
+  assert.equal(pending.state, 'running');
+  assert.equal(pending.session_instance, 'original');
+  let latest = (await hub.thread(made.id)).sessions[1];
+  assert.equal(latest.live, true);
+  assert.equal(latest.turn_ended, false);
+  assert.equal(latest.queue[0].submit_id, 'attempted');
+  remote = { ...remote, session_instance: 'another-launch', running: false };
+  await hub.pollDead();
+  latest = (await hub.thread(made.id)).sessions[1];
+  assert.equal(latest.live, true);
+  assert.equal(latest._helper_stop_pending, true);
+  const locallyStopped = await hub.thread(made.id);
+  locallyStopped.sessions[1].live = false;
+  locallyStopped.sessions[1].status = 'stopped';
+  locallyStopped.sessions[1].queue = [];
+  delete locallyStopped.sessions[1]._helper_stop_pending;
+  await hub.save(locallyStopped);
+  remote = { ...remote, session_instance: 'original', running: true, turn_active: true };
+  await hub.pollDead();
+  latest = (await hub.thread(made.id)).sessions[1];
+  assert.equal(latest._helper_stop_pending, undefined);
+  assert.equal(latest.live, true);
+  assert.equal(latest.queue[0].id, 'queued');
+  assert.equal(latest.queue[0].submit_id, 'attempted');
+  assert.equal(sessions.deliveryBlockReason(hub, made, latest), 'turn_active');
+  await stop();
+  remote = { ...remote, running: false, end_reason: 'runner exited' };
+  await hub.pollDead();
+  const ended = await hub.thread(made.id);
+  latest = ended.sessions[1];
+  assert.equal(latest.live, false);
+  assert.deepEqual(latest.queue, []);
+  assert.equal(latest._helper_recovery.items[0].delivery, 'uncertain');
+  assert.equal(latest._helper_recovery.items[1].reason, 'runner exited');
+  assert.ok(!ended.cards.some(card => ['queue_stalled', 'sessions_ended'].includes(card.reason)));
+  await hub.pollDead();
+  assert.equal((await hub.thread(made.id)).sessions[1]._helper_recovery.items.length, 2);
+});
+
+test('recovery preserves distinct legacy messages and advances ownership with durable handoff receipts', async () => {
+  const recovery = require('../app/helper-recovery');
+  const { hub, thread, target } = makeState();
+  const writes = [];
+  hub.save = async record => { writes.push(structuredClone(record)); };
+  thread.queues = {};
+  thread.local_run_id = 'run';
+  const lead = { name: 'lead', role: 'lead', live: true, queue: [] };
+  const starter = { name: 'sub', role: 'sub-lead', live: true, started_by: lead.name, queue: [] };
+  const replacement = { name: 'new', role: 'worker', live: true, session_instance: 'new', attempt_id: 'new-attempt', queue: [] };
+  thread.active_lead = lead.name;
+  thread.sessions.push(starter, lead, replacement);
+  target.started_by = starter.name;
+  target.live = false;
+  target._helper_task = 'T1';
+  replacement._helper_replacement = { task: 'T1', original: recovery.identity(target), run: 'run' };
+  target.queue = [{ text: 'same', source: 'session', _message_sender: { name: 'lead' } },
+    { text: 'same', source: 'app', submit_id: 'possibly-accepted' }];
+  recovery.capture(thread, target, { kind: 'fixture' });
+  await recovery.reconcile(hub, thread);
+  const read = caller => recovery.request(hub, thread, caller, { action: 'recovery-read', name: target.name });
+  let saved = await read(starter);
+  assert.equal(new Set(saved.items.map(item => item.id)).size, 2);
+  assert.deepEqual(saved.items.map(({ text, from, card, delivery }) => ({ text, from, card, delivery })), [
+    { text: 'same', from: 'lead', card: null, delivery: 'undelivered' },
+    { text: 'same', from: null, card: null, delivery: 'uncertain' },
+  ]);
+  const originalNotice = starter.queue.shift();
+  const reviewEnd = new Date(hub.now() - 10).toISOString();
+  recovery.accepted(thread, starter, originalNotice, reviewEnd);
+  const handoff = { action: 'recovery-settle', name: target.name, item: saved.items[0].id, revision: saved.revision,
+    disposition: 'handoff', reason: 'Still needed', replacement: replacement.name, attempt: replacement.attempt_id, context: 'Private handoff context' };
+  const receipt = await recovery.request(hub, thread, starter, handoff);
+  assert.equal(replacement.queue[0].id, receipt.id);
+  assert.equal(writes.at(-1).queues.new[0].id, receipt.id);
+  assert.deepEqual(writes.at(-1).sessions[0]._helper_recovery.items[0].outcome.receipt, receipt);
+  assert.deepEqual(sessions.publicSession(replacement).queue, []);
+  assert.deepEqual(sessions.publicQueues(thread.queues).new, []);
+
+  Object.assign(starter, { turn_ended: true, turn_ended_at: reviewEnd });
+  await recovery.reconcile(hub, thread);
+  assert.equal(starter.queue.length, 1);
+  assert.ok(recovery.refused(thread, starter, starter.queue[0]));
+  await recovery.reconcile(hub, thread);
+  await recovery.reconcile(hub, thread);
+  assert.equal(lead.queue.length, 1);
+  const transferred = await read(lead);
+  assert.notEqual(transferred.revision, saved.revision);
+  assert.deepEqual(transferred.items[0].outcome.receipt, receipt);
+  assert.deepEqual(await recovery.request(hub, thread, starter, handoff), receipt);
+  assert.equal(replacement.queue.length, 1);
+  await assert.rejects(recovery.request(hub, thread, lead, { ...handoff, revision: transferred.revision }), { status: 409 });
+
+  const decision = addCard(thread, { kind: 'question', title: 'Proceed?', question: 'Proceed with the original task?', options: ['Yes', 'No'] }, { session: lead.name });
+  await recovery.request(hub, thread, lead, { action: 'recovery-settle', name: target.name, item: transferred.items[1].id,
+    revision: transferred.revision, disposition: 'escalation', reason: 'User choice needed', decision: decision.id });
+  assert.equal(recovery.recoveryStatus(thread, target), null);
+  await recovery.reconcile(hub, thread);
+  await sessions.enqueue(hub, thread, target.name, 'Late internal notice', 'app', false, { save: false, deliver: false });
+  await recovery.reconcile(hub, thread);
+  assert.equal(lead.queue.length, 1);
+  assert.equal(recovery.recoveryStatus(thread, target).pending, 1);
+  assert.equal((await read(lead)).items.at(-1).text, 'Late internal notice');
+  assert.deepEqual(require('../app/threads').restartContextState(thread).helper_recovery, [{ session: target.name, pending: 1 }]);
+  assert.deepEqual(recoveryStatusAfterRestoring(), { pending: 1, state: 'owned' });
+  function recoveryStatusAfterRestoring() {
+    const restored = JSON.parse(JSON.stringify(thread));
+    return recovery.recoveryStatus(restored, restored.sessions[0]);
+  }
+});
+
+test('private notice reminder and terminal refusal transfer custody once without a warning', async () => {
+  const recovery = require('../app/helper-recovery');
+  const { hub, thread, target, nowMs } = makeState();
+  const lead = { name: 'lead', role: 'lead', live: true, queue: [] };
+  const starter = { name: 'sub', role: 'sub-lead', live: true, queue: [], started_by: lead.name,
+    transport: 'native', session_instance: 'sub-launch', pane_generation: 1 };
+  const turn = new Date(nowMs - 10).toISOString();
+  thread.active_lead = lead.name;
+  thread.sessions.push(starter, lead);
+  target.live = false;
+  target.started_by = starter.name;
+  target.end_reason = 'Confirmed exit';
+  const ended = addCard(thread, { kind: 'needs', title: 'Session ended', reason: 'sessions_ended' }, { system: true, session: target.name });
+  const stall = addCard(thread, { kind: 'needs', title: 'Queue stalled', reason: 'queue_stalled', stall_case: 'ended' }, { system: true, session: target.name });
+  recovery.capture(thread, target, { kind: 'fixture' });
+  assert.equal(ended.answered, true);
+  assert.equal(stall.answered, true);
+  await recovery.reconcile(hub, thread);
+  const original = starter.queue.shift();
+  recovery.accepted(thread, starter, original, turn);
+  Object.assign(starter, { turn_ended: true, turn_ended_at: turn });
+  await recovery.reconcile(hub, thread);
+  assert.equal(starter.queue.length, 1);
+  assert.match(starter.queue[0].text, /Reminder/);
+  const reminder = starter.queue[0];
+  reminder.submit_id = 'reminder-submit';
+  reminder._lead_input = { id: reminder.submit_id, protocol: 'enrolled', state: 'possible_dispatch',
+    session: starter.name, session_instance: starter.session_instance, pane_generation: starter.pane_generation, machine: thread.machine };
+  hub.call = async (_machine, route) => {
+    assert.equal(route, '/v1/lead-input/sub/receipts/reminder-submit');
+    return { id: reminder.submit_id, session_instance: starter.session_instance,
+      pane_generation: starter.pane_generation, disposition: 'no_effect' };
+  };
+  const { reconcileSessionReceipts } = require('../app/lead-input');
+  assert.deepEqual(await reconcileSessionReceipts(hub, thread, starter), { changed: true, unresolved: false });
+  await recovery.reconcile(hub, thread);
+  await recovery.reconcile(hub, thread);
+  assert.equal(starter.queue.length, 0);
+  assert.equal(lead.queue.length, 1);
+  assert.equal(target._helper_recovery.passed.length, 1);
+  assert.deepEqual(recovery.recoveryStatus(thread, target), { pending: 2, state: 'owned' });
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { now: nowMs + 600000 }), false);
+});
+
+test('acceptance survives an owner exit without settling the helper item', async () => {
+  const recovery = require('../app/helper-recovery');
+  const { hub, thread, target } = makeState();
+  const lead = { name: 'lead', role: 'lead', live: true, queue: [] };
+  const starter = { name: 'sub', role: 'sub-lead', live: true, started_by: lead.name, queue: [] };
+  thread.active_lead = lead.name;
+  thread.sessions.push(starter, lead);
+  target.started_by = starter.name;
+  target.live = false;
+  recovery.capture(thread, target, { kind: 'fixture' });
+  await recovery.reconcile(hub, thread);
+  const firstRevision = target._helper_recovery.revision;
+  recovery.accepted(thread, starter, starter.queue.shift());
+  starter.live = false;
+  recovery.capture(thread, starter, { kind: 'fixture' });
+  await recovery.reconcile(hub, thread);
+  assert.equal(lead.queue.length, 1);
+  assert.notEqual(target._helper_recovery.revision, firstRevision);
+  assert.equal(recovery.recoveryStatus(thread, target).pending, 1);
+  assert.equal(target._helper_recovery.items[0].outcome, undefined);
+});
+
+test('departed owner notice reconciles the original exact receipt before advancing on restart', async t => {
+  for (const disposition of ['accepted', 'no_effect', 'pending']) await t.test(disposition, async () => {
+    const recovery = require('../app/helper-recovery');
+    const stateDir = await makeTemp('departed-owner-receipt-');
+    const firstHub = new Hub({ stateDir });
+    const made = emptyThread({ project: '/tmp/project', machine: 'hub' });
+    const lead = { name: 'lead', live: true, role: 'lead', status: 'ready', queue: [] };
+    const starter = { name: 'sub', live: true, role: 'sub-lead', started_by: lead.name, queue: [],
+      transport: 'native', session_instance: 'owner-launch', pane_generation: 3 };
+    const worker = { name: 'worker', live: false, role: 'worker', started_by: starter.name,
+      queue: [{ id: 'original-entry', text: 'Original private work' }] };
+    made.sessions.push(lead, starter, worker);
+    made.active_lead = lead.name;
+    recovery.capture(made, worker, { kind: 'fixture' });
+    await recovery.reconcile(firstHub, made);
+    const original = starter.queue[0];
+    const coordinates = { id: 'original-submit', session_instance: 'owner-launch', pane_generation: 3 };
+    Object.assign(original, { submit_id: coordinates.id, _lead_input: { ...coordinates, protocol: 'enrolled',
+      state: 'possible_dispatch', session: starter.name, machine: made.machine } });
+    starter.live = false;
+    recovery.capture(made, starter, { kind: 'fixture' });
+    assert.deepEqual(starter.queue, []);
+    await firstHub.save(made);
+    await firstHub.close();
+
+    const hub = new Hub({ stateDir });
+    const restored = await hub.thread(made.id);
+    const calls = [];
+    let receipt = { ...coordinates, disposition };
+    if (disposition === 'accepted') receipt = { ...receipt, pane_generation: 4 };
+    hub.call = async (machine, route, method) => {
+      calls.push([machine, route, method]);
+      return receipt;
+    };
+    const restartLead = restored.sessions[0];
+    const recovered = restored.sessions[2]._helper_recovery;
+    const oldRevision = recovered.revision;
+    if (disposition === 'pending' || disposition === 'accepted') {
+      await recovery.reconcile(hub, restored);
+      assert.equal(recovered.revision, oldRevision);
+      assert.deepEqual(restartLead.queue, []);
+      receipt = { ...coordinates, disposition: 'accepted' };
+    }
+    assert.equal(await recovery.reconcile(hub, restored), true);
+    assert.equal(recovered.notices[0].delivery, disposition === 'no_effect' ? 'undelivered' : 'accepted');
+    assert.equal(recovered.notices[0].state, 'retired');
+    assert.notEqual(recovered.revision, oldRevision);
+    assert.equal(recovered.items[0].outcome, undefined);
+    assert.equal(restartLead.queue.length, 1);
+    assert.equal(await recovery.reconcile(hub, restored), false);
+    assert.equal(restartLead.queue.length, 1);
+    assert.deepEqual(sessions.publicSession(restartLead).queue, []);
+    assert.equal(calls.length, disposition === 'no_effect' ? 1 : 2);
+    assert.ok(calls.every(call => JSON.stringify(call) === JSON.stringify(['hub', '/v1/lead-input/sub/receipts/original-submit', 'GET'])));
+    await hub.close();
+  });
 });
