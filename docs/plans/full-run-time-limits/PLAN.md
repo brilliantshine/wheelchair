@@ -272,8 +272,8 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T13 | Remediation 2: permission prompt cleared test race | `machine/test/service-worktrees.test.js` (that test), `machine/test/helpers/service.js` if needed | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-24` | file alone + test under load x5 | done |
 | T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-25` | `sed -n` of each citation | done |
 | T15 | Remediation 3: r19-check multi-repo change race (S4) | `viewer/test/app-follow-through-r19-check.test.js` | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-27` | file alone + under CPU load x5 | done |
-| T16 | Remediation 4: Firefox mockups row-position check under load (S4) | `viewer/test/app-mockups.spec.js` | standard | — | test alone + firefox x5 under load | pending |
-| T17 | Remediation 4: Firefox board lane-save race under load (S4) | `viewer/test/app-project-board.spec.js` | standard | — | test alone + firefox x5 under load | pending |
+| T16 | Remediation 4: Firefox mockups row-position check under load (S4) | `viewer/test/app-mockups.spec.js` | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-28` | test alone + firefox x5 under load | in_progress |
+| T17 | Remediation 4: Firefox board lane-save race under load (S4) | `viewer/test/app-project-board.spec.js` | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-29` | test alone + firefox x5 under load | in_progress |
 | T18 | Remediation 4: journal relay admission order under load (S4) | `machine/test/service-archive-and-journal.test.js` | standard | — | awaiting lead answer | pending |
 | T19 | Remediation 4: arrow check over committed graphs exceeds its 120 s timeout | `viewer/test/browser.spec.js` | standard | — | awaiting lead answer | pending |
 
