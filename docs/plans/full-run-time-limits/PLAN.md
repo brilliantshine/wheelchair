@@ -274,7 +274,7 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T15 | Remediation 3: r19-check multi-repo change race (S4) | `viewer/test/app-follow-through-r19-check.test.js` | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-27` | file alone + under CPU load x5 | done |
 | T16 | Remediation 4: Firefox mockups row-position check under load (S4) | `viewer/test/app-mockups.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-32` | test alone + firefox x5 under load | in_progress |
 | T17 | Remediation 4: Firefox board lane-save race under load (S4) | `viewer/test/app-project-board.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-33` | test alone + firefox x5 under load | in_progress |
-| T18 | Remediation 4: journal relay admission order under load (S4) | `machine/test/service-archive-and-journal.test.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-34` | alone + file + file x5 under load | in_progress |
+| T18 | Remediation 4: journal relay admission order under load (S4) | `machine/test/service-archive-and-journal.test.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-34` | alone + file + file x5 under load | done |
 | T19 | Remediation 4: arrow check over committed graphs exceeds its 120 s timeout | `viewer/test/browser.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-35` | chromium/firefox alone + x3 under load each, under 120 s | done |
 
 ## Log
@@ -352,3 +352,5 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — T19 accepted (band: scout, read myself): browser.spec.js:2158 now stages every committed graph in its own subdirectory of one scratch server and switches graphs through the server's signed `/register` route; same test name, graph list and crossing check, 120 s timeout unchanged. Adds per-graph checks that the rendered hash and node ids match the file, and that the number checked equals the graph count. My run: chromium 18.3 s, firefox 25.7 s; worker: 32-56 s under full CPU load.
 - 2026-12-22 — Choice: T19, browser.spec.js: switch graphs by the signed `/register` route rather than a new helper; `helpers/server.js` unchanged.
 - 2026-12-22 — Choice: T19, browser.spec.js: each graph is staged in a numbered subdirectory, and only the first page load carries the token (seen in the diff, not in the report).
+- 2026-12-22 — T18 accepted (band: scout, read myself): the relay runs two concurrent workers (`Promise.all([worker(), worker()])`, machine/service.js:6375), so the arrival order of a1 and b1 is not guaranteed; only the :1015 comparison now sorts the two ids, with a one-line comment citing service.js. Every other assertion is unchanged. My run: whole file 45/45; worker: 5 loaded runs 45/45.
+- 2026-12-22 — Choice: T18, service-archive-and-journal.test.js:1015: kept the sort inline rather than adding a helper; cites service.js:6375,6401.
