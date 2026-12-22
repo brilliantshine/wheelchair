@@ -276,8 +276,8 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T17 | Remediation 4: Firefox board lane-save race under load (S4) | `viewer/test/app-project-board.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-39` | test alone + firefox x5 under load | done |
 | T18 | Remediation 4: journal relay admission order under load (S4) | `machine/test/service-archive-and-journal.test.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-34` | alone + file + file x5 under load | done |
 | T19 | Remediation 4: arrow check over committed graphs exceeds its 120 s timeout | `viewer/test/browser.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-35` | chromium/firefox alone + x3 under load each, under 120 s | done |
-| T20 | Remediation 5-6: project tools debounce timing test under load (S4) | `viewer/test/app-project-tools.spec.js` | light (gpt-6-luna) | `wc-64eb6b9ca137-worker-41` | alone both browsers + firefox x5 under load | pending |
-| T21 | Remediation 5-6: thread header menu route ECONNRESET under load (S4) | `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/helpers/app-threads-world.js`, `viewer/test/helpers/archive-confirm-fixture.js` | standard (gpt-6-luna), escalated: effort xhigh | `wc-64eb6b9ca137-worker-40` | alone both browsers + firefox x5 under load | pending |
+| T20 | Remediation 5-6: project tools debounce timing test under load (S4) | `viewer/test/app-project-tools.spec.js` | standard (claude-sonnet-5-5); attempts 1-2 light (gpt-6-luna) | `wc-64eb6b9ca137-worker-42` | inserted-450ms proof + alone both browsers + firefox x5 under load | in_progress |
+| T21 | Remediation 5-6: thread header menu route ECONNRESET under load (S4) | `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/helpers/app-threads-world.js`, `viewer/test/helpers/archive-confirm-fixture.js` | standard (claude-sonnet-5-5); attempt 2 gpt-6-luna effort xhigh | `wc-64eb6b9ca137-worker-43` | alone both browsers + firefox x3 under load + helper users once | in_progress |
 
 ## Log
 
