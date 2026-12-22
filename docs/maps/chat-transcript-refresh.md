@@ -1,7 +1,7 @@
 # Map: chat transcript refresh
 
 Checked against: `6e89dfb4b0bf67e121b8ab4c3b720844ee4a74d7` (origin/main; covered files match this worktree).
-Files covered: `viewer/app/chat.js`, `viewer/app/hub.js`, `viewer/app/state.js`, `viewer/app/machine-client.js`, `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/app/views.js`, `viewer/app/agents.js`, `machine/service.js`, `viewer/test/app-chat.test.js`, `viewer/test/app-hub.test.js`, `machine/test/service.test.js`.
+Files covered: `viewer/app/chat.js`, `viewer/app/hub.js`, `viewer/app/state.js`, `viewer/app/machine-client.js`, `viewer/app/sessions.js`, `viewer/app/routes.js`, `viewer/app/views.js`, `viewer/app/agents.js`, `machine/service.js`, `viewer/test/app-chat.test.js`, `viewer/test/app-hub-cards.test.js`, `viewer/test/app-hub-delivery.test.js`, `viewer/test/app-hub-planning.test.js`, `viewer/test/app-hub-runtime.test.js`, `viewer/test/app-hub-sessions.test.js`, `viewer/test/app-hub-threads.test.js`, `machine/test/service-archive-and-journal.test.js`, `machine/test/service-core.test.js`, `machine/test/service-hooks-and-restart.test.js`, `machine/test/service-modes-and-accounts.test.js`, `machine/test/service-succession.test.js`, `machine/test/service-uploads-and-handoff.test.js`, `machine/test/service-worktrees.test.js`.
 
 ```text
 chat request -> thread lock -> read each lead from machine -> parse or reuse -> assemble chat
@@ -18,7 +18,7 @@ With complete new lines, the copier checks its per-session hash set against the 
 
 Each successful `hub.call` updates the in-memory machine seen time and awaits a serialized read/modify/atomic replacement of `machines.json`; the hub loads saved times at init (`viewer/app/hub.js:77-80`, `viewer/app/hub.js:107-113`, `viewer/app/hub.js:160-163`, `viewer/app/state.js:75-87`, `viewer/app/state.js:263-270`, `viewer/app/state.js:23-31`). Sessions and agent views expose the in-memory value (`viewer/app/views.js:160-165`, `viewer/app/agents.js:143-147`).
 
-Tests cover cached parsing, context changes, old machines, fallback and idle pruning (`viewer/test/app-chat.test.js:371-431`); last-seen persistence (`viewer/test/app-hub.test.js:899-908`); source shrink, partial and overlapping copies, idle/failed-save retry, crash cuts, hash reuse/failure/stop, and stamps (`machine/test/service.test.js:265`, `machine/test/service.test.js:418-436`, `machine/test/service.test.js:1790-1850`). Commands: `node --test viewer/test/*.test.js` and `bash machine/test/run.sh`.
+Tests cover cached parsing, context changes, old machines, fallback and idle pruning (`viewer/test/app-chat.test.js:371-431`); last-seen persistence (`machine/test/service-worktrees.test.js:70`); source shrink, partial and overlapping copies, idle/failed-save retry, crash cuts, hash reuse/failure/stop, and stamps (`machine/test/service-core.test.js:81`, `machine/test/service-core.test.js:81`; `machine/test/service-core.test.js:243`, `machine/test/service-uploads-and-handoff.test.js:30`; `machine/test/service-uploads-and-handoff.test.js:72`; `machine/test/service-uploads-and-handoff.test.js:91`). Commands: `node --test viewer/test/*.test.js` and `bash machine/test/run.sh`.
 
 Not checked: every parser rule, all consumers outside the named files, filesystem behavior under concurrent external writers, or live performance.
 
