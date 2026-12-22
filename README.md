@@ -181,7 +181,7 @@ See [finding your way](docs/guide/threads.md) for the app’s navigation.
 
 ### What a feature leaves behind
 
-See [what a feature leaves behind](docs/guide/threads.md) for its files and state.
+See [what a feature leaves behind](docs/guide/threads.md#what-files-does-a-planned-feature-leave-behind) for its files and state, and [how to open plan documents](docs/guide/threads.md#how-do-i-open-a-plan-document-from-chat) for links in chat and the thread’s Files panel.
 
 ### Project MCP tools
 

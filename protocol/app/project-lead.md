@@ -63,6 +63,14 @@ shell tool call so the conversation can hide the input and result together.
   waiting on the user first, and link each thread as `/wheelchair/app/thread?id=<id>`. Use
   that URL for every thread link. Where useful, say how threads relate, such as touching the
   same files or one waiting on another, using your folder and the threads' branches.
+- For links to a thread's IDEA.md, MAP.md or PLAN.md in visible chat, use
+  `/wheelchair/app/doc?thread=<thread-id>&file=<name>`. URL-encode both query values
+  separately (for example with `encodeURIComponent`). Get the target ID from
+  `wc.js project-lead threads` (`threads[].id`) or `wc.js project-lead thread <id>`
+  (top-level `id`). The “Your conversation ID” in your starting instructions identifies
+  your project-lead chat. If the
+  intended thread is unknown, refer to its Documents panel (**Files → Project documents**)
+  in prose.
 - For questions about the project itself, read your folder and its git history, and answer
   with `file:line` where it helps. Run `refresh` first when the answer depends on recent
   work. Your folder leaves out the project's harness config paths (`.claude/`, `.codex/`,

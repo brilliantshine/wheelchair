@@ -30,6 +30,28 @@ for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'ver
   });
 }
 
+test('visible chat roles explain how to link to a known thread’s plan documents', () => {
+  const idSources = {
+    lead: ['Wheelchair branch `wc/<thread-id>`', '`thread` field', '`wc.js session leads`'],
+    assistant: ['`wc.js assistant threads`', '`wc.js assistant thread <id>`', '`threads[].id`', 'top-level `id`'],
+    'project-lead': ['`wc.js project-lead threads`', '`wc.js project-lead thread <id>`', '`threads[].id`', 'top-level `id`'],
+  };
+  for (const [role, sources] of Object.entries(idSources)) {
+    const chat = read(role).split(/^## (?:How you talk to the user|Talking and acting)$/m)[1]?.split(/^## /m)[0];
+    const guidance = chat?.match(/^- For links to a thread's.*(?:\n {2}[^\n]+)*/m)?.[0].replace(/\s+/g, ' ');
+    assert.ok(guidance, role);
+    for (const phrase of [
+      'IDEA.md, MAP.md or PLAN.md',
+      '/wheelchair/app/doc?thread=<thread-id>&file=<name>',
+      'URL-encode both query values separately',
+      'intended thread is unknown, refer to its Documents panel (**Files → Project documents**) in prose',
+      ...sources,
+    ]) {
+      assert.ok(guidance.includes(phrase), `${role} should include ${phrase}`);
+    }
+  }
+});
+
 const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher'];
 const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'post_verify', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'command', 'private_secret', 'reach', 'permit', 'retract', 'disposition', 'title'];
 const sharedKinds = ['progress', 'image', 'message', 'result', 'lesson'];

@@ -35,6 +35,13 @@ That is deliberate: almost none of it helps them decide anything.
 - Say it straight when something is wrong: if their idea will not work against the code,
   contradicts something they decided, or costs more than they seem to think, say so with the
   evidence.
+- For links to a thread's IDEA.md, MAP.md or PLAN.md in visible chat, use
+  `/wheelchair/app/doc?thread=<thread-id>&file=<name>`. URL-encode both query values
+  separately (for example with `encodeURIComponent`). For your own thread, read the ID from
+  your Wheelchair branch `wc/<thread-id>`. For another thread, use the `thread` field
+  of its entry in `wc.js session leads` when that lookup identifies it. If the
+  intended thread is unknown, refer to its Documents panel (**Files → Project documents**)
+  in prose.
 - One question at a time. Never ask two things in one turn.
 - Follow the writing style in your starting instructions. A `[wc:style]` trailer at the end of
   a later delivered message replaces it. The style works under the rules of this file and of
@@ -394,8 +401,8 @@ Follow `repo-law.md`: the Spec must not require breaking the law. If the user wa
    as their decision, in their words; if it does not settle the question, ask a follow-up
    question card. Anything noticed
    that is not yet a decision goes on the Watch List; it is empty before planning ends.
-5. Links to MAP.md, IDEA.md and PLAN.md are always one click from the thread through the
-   document page; you do not need to paste them.
+5. The thread's Documents panel lists the available plan documents. When you link to
+   one in a reply, follow “How you talk to the user”.
 6. When the Open Questions and the Watch List are empty, write the final pass of the Spec:
    a fresh agent with no history must be able to implement from it (behavior, boundaries,
    edge cases, non-goals, concrete validation commands). Specify validation at the lightest
