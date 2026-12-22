@@ -446,6 +446,7 @@ exit 0
   assert.ok(ownership.verifyIdentity(suiteChild), 'suite detached child should still be alive before release');
   assert.ok(ownership.verifyIdentity(fixturePayload), 'fixture payload should still be alive before release');
   assert.equal(events(g), '', 'waiter must remain blocked while both payloads hold lock');
+  assert.notEqual(spawnSync('flock', ['-n', f.env.WHEELCHAIR_FULL_RUN_LOCK, 'true']).status, 0, 'lock must remain held while both payloads hold lock');
 
   // Release the supervised detached child first; waiter must stay blocked while fixture payload lives.
   fs.writeFileSync(suiteReleaseFile, '1');
@@ -453,6 +454,7 @@ exit 0
   assert.ok(ownership.verifyIdentity(fixturePayload), 'fixture payload should still be alive before release');
   assert.ok(ownership.verifyIdentity(suiteWatchdog), 'suite watchdog should still be alive while fixture payload lives');
   assert.equal(events(g), '', 'waiter must remain blocked while fixture watchdog payload holds lock');
+  assert.notEqual(spawnSync('flock', ['-n', f.env.WHEELCHAIR_FULL_RUN_LOCK, 'true']).status, 0, 'lock must remain held while fixture watchdog payload holds lock');
 
   // Release fixture payload and verify waiter completes after both watchdogs and payloads exit.
   fs.writeFileSync(releaseFile, '1');

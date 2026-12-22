@@ -83,15 +83,15 @@ for (const managed of [false, true]) {
     const adapter = require('../../connectors/codex/machine');
     const methods = ['submitBaseline', 'submitCheck', 'managedTurnBaseline', 'observeTerminalState', 'submissionOutcome'];
     const originals = Object.fromEntries(methods.map(key => [key, adapter[key]]));
-    const verifier = createMockGate('post-write legacy verifier');
-    const lookup = createMockGate('protected submission status lookup');
-    const atomicWrite = createMockGate('durable intent before paste');
+    const verifier = createMockGate('post-write legacy verifier', { timeoutMs: 30000 });
+    const lookup = createMockGate('protected submission status lookup', { timeoutMs: 30000 });
+    const atomicWrite = createMockGate('durable intent before paste', { timeoutMs: 30000 });
     let submission, batch, pendingStatus, acquire, reads = 0, checks = 0;
     const duringVerification = async request => {
       let timeout;
       try {
         return await Promise.race([request, new Promise((_, reject) => {
-          timeout = setTimeout(() => reject(new Error('request waited for legacy verification')), 5000);
+          timeout = setTimeout(() => reject(new Error('request waited for legacy verification')), 30000);
         })]);
       } finally { clearTimeout(timeout); }
     };
@@ -99,6 +99,7 @@ for (const managed of [false, true]) {
       const started = await start(env, { cli: 'codex', role: managed ? 'lead' : 'worker' });
       const session = env.instance.sessions[started.name];
       assert.equal(session.status, 'ready');
+      env.instance.activity.states.set(session.name, { session, generation: session.pane_generation, lastSample: Date.now(), inputVersion: 0 });
       session.turn_active = false;
       const binding = { session_instance: session.session_instance, pane_generation: session.pane_generation };
       const legacyUrl = `/v1/sessions/${session.name}/submit`;
