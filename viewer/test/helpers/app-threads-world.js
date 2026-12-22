@@ -95,7 +95,8 @@ async function signIn(page, ctx) {
 // Fetches GET /threads/:id/chat unconditionally (without If-None-Match) so a route fixture
 // can sample or decorate the JSON body even during conditional polling.
 async function fetchUnconditionalChat(route) {
-  const headers = { ...route.request().headers() };
+  // The test server keeps Node's default five-second keep-alive timeout; do not reuse a proxy socket after it expires.
+  const headers = { ...route.request().headers(), connection: 'close' };
   delete headers['if-none-match'];
   const url = new URL(route.request().url());
   url.searchParams.delete('compact');
