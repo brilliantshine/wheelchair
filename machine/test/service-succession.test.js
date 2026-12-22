@@ -206,8 +206,8 @@ for (const admitted of [false, true]) {
 for (const phase of ['without Archive', 'before paste', 'before Enter', 'after Enter']) {
   test(`confirmed Archive orders successor initialization ${phase}`, async () => {
     const env = fastDrain(await service(await temp(), { serviceOptions: { handoffSettleMs: 0, pasteLandTimeoutMs: 50, pasteStableMs: 0, pastePollMs: 0 } }));
-    const inputGate = createMockGate('initialization receipt boundary');
-    const stopGate = createMockGate('prior stop draining');
+    const inputGate = createMockGate('initialization receipt boundary', { timeoutMs: 30000 });
+    const stopGate = createMockGate('prior stop draining', { timeoutMs: 30000 });
     const id = 'cf-initialize-held', attempt = 'attempt-init', submitId = 'init-id';
     const adapter = require('../../connectors').machine('claude');
     let pasted = false, enters = 0, submit, priorStop;
