@@ -271,6 +271,7 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T12 | Remediation 2: app-hub verifier report test waits for the lead submit | `viewer/test/app-hub-sessions.test.js` (one line) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-23` | file alone + test under CPU load | done |
 | T13 | Remediation 2: permission prompt cleared test race | `machine/test/service-worktrees.test.js` (that test), `machine/test/helpers/service.js` if needed | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-24` | file alone + test under load x5 | done |
 | T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-25` | `sed -n` of each citation | done |
+| T15 | Remediation 3: r19-check multi-repo change race (S4) | `viewer/test/app-follow-through-r19-check.test.js` | standard | — | file alone + under CPU load x5 | pending |
 
 ## Log
 
@@ -335,3 +336,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — After T12/T13, the sub-lead shifted docs/maps citations into the two edited test files to the final tip by matching each cited line's content at a51c901d0 to its new line (7 maps, one line each).
 - 2026-12-22 — Remediation 2 complete. Verification attempt 3 on e2033e076, picker base a51c901d0, retry commands app-hub and service split runs; slot 1 asked for gpt but the hub placed it on gemini (verifier-5), slot 2 claude (verifier-6).
 - 2026-12-22 — Verification attempt 3, slot 1 (gemini) FAIL: app-follow-through-r19-check.test.js `multi-repo member change refuses Check before offer` failed `202 !== 422` at :179 when run beside other test commands (the race S4 names; T7 could not reproduce it then). Waiting for slot 2.
+- 2026-12-22 — Verification attempt 3: slot 2 (claude) PASS; merged list is one must-fix gap (r19-check race, REMEDIATION-3.md). No rare paths.
