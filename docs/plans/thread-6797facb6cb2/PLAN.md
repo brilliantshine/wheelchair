@@ -33,6 +33,8 @@ Read IDEA.md for the confirmed goal and MAP.md for the delivery and runtime evid
 | D10 | Give interrupted completion one bounded retry and hold uncertain effects for recovery | An accepted notice can be lost when its turn fails, while repeating a push or publication could duplicate an effect | review-round-1 |
 | D11 | Keep terminal takeover available after the managed job and its pending completion settle | Manual control and automated continuation need an unambiguous owner | review-round-1 |
 
+| D12 | Reject new sends to workers confirmed stopped | The observed reply arrived after the worker stopped and could never leave its queue | user, card `6e9b4f43-a00a-ff39-c20c-81132a7bc8d2` |
+
 D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-a8f632b5-700c-4d96-be99-dfda699811fd`. The approved files are listed in display order.
 
 | Card | Path | Screen | Size |
@@ -138,5 +140,7 @@ Update the thread and agent guide pages and the guide index for message status, 
 ## Implementation Tasks
 
 ## Log
+
+Pending change approved in D12. After the review of the current revision, add a Spec item requiring the hub to refuse a new same-thread message to a worker whose session is confirmed stopped at admission, before storing the message or touching its queue. Return a clear refusal to the sender. Keep queueing for live workers, messages admitted before the stop, and same-ID replays of messages already admitted. Cover the stopped-before-send case, a live busy worker, and an admitted send replayed after stop in the existing hub delivery fixtures.
 
 The map was checked against pinned local code. Its remote freshness check could not run because DNS resolution failed. The design comparison checked the outstanding reply, wait and recovery paths against current source. Test and provider validation remain for the build.
