@@ -265,6 +265,14 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 
 **Changed since Round 6:** Bind the managed completion acknowledgment to a recorded next-step action and require legacy helper exit proof before clearing machine or hub state. Added the relevant machine fixture.
 
+### Round 8 — 2026-12-22
+
+**Input:** 928f7d05aafd3dcc3725362681bd0997e3365af0
+
+**State:** reserved
+
+**Changed since Round 7:** Normal readiness and remediation acknowledgment, pre-write intent and remote effect reconciliation, and helper stop handling for active message-start chains.
+
 ## Prior Work
 
 ## Implementation Tasks
