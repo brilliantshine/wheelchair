@@ -238,7 +238,7 @@ test('fallback helper, rounds, results, workflow and balancer preserve ordinary 
 });
 
 async function integrationFixture(t, providersConfigured) {
-  const ctx = await setup();
+  const ctx = await setup({ machine: { identityRoles: ['verifier'] } });
   const state = {
     heads: [],
     abandoned: [],
@@ -261,6 +261,9 @@ async function integrationFixture(t, providersConfigured) {
   };
 
   const proxy = http.createServer(async (req, res) => {
+    if (req.headers['x-wheelchair-machine-secret'] !== ctx.machine.secret) {
+      return sendJson(res, 401, { error: 'machine secret required' });
+    }
     if (req.url === '/v1/comparisons/heads' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
       state.heads.push(body);
@@ -269,6 +272,10 @@ async function integrationFixture(t, providersConfigured) {
     if (req.url === '/v1/sessions' && req.method === 'GET') {
       const list = Array.from(ctx.machine.sessions.values()).map(s => ({
         name: s.name,
+        thread_id: s.thread_id,
+        managed: true,
+        session_instance: s.session_instance,
+        pane_generation: s.pane_generation,
         status: s.status,
         running: state.machineAliveOverrides.has(s.name) ? state.machineAliveOverrides.get(s.name) : s.running !== false && s.status !== 'stopped',
       }));
