@@ -71,3 +71,27 @@ Show it: the test (both widths) alone in both browsers, then Firefox `--repeat-e
 Ownership: `viewer/test/app-thread-header-menu.spec.js` (and the helper it uses at `:104`, only if it lives in this file), report `docs/plans/full-run-time-limits/reports/T21.md`.
 
 For each task, list any `docs/maps/*.md` line citation of your file past your edit point (do not edit maps).
+
+## T21 (attempt 2, rewritten brief) — header menu chat-proxy reset under load
+
+Attempt 1 (gpt, default effort) found the request but no cause, and changed nothing (`reports/T21.md`). What is known:
+- `overrideThread` (`viewer/test/app-thread-header-menu.spec.js:30-32`) routes every chat poll through `fetchUnconditionalChat` (`viewer/test/helpers/app-threads-world.js:97-107`, `route.fetch` at `:104`) and decorates the JSON.
+- The full run's error was `route.fetch: read ECONNRESET` at `:104`. After it, an `expect(...).toBeVisible()` failed in `wide menu floats in order without moving the page at 900px` (`:492`).
+- The route handler has no error path. When `route.fetch` rejects, that poll is never fulfilled, and the overridden fields (`pr_url`, `board`) may not reach the page before the 5 s expect gives up.
+
+Do this:
+1. **Reproduce first.** Run the whole spec file in Firefox under CPU load (`--repeat-each` 5-10; hogs from `for i in $(seq $(nproc)); do (timeout 900 sh -c 'while :; do :; done') & done`, killing only your PIDs). Capture the failing request: `DEBUG=pw:api`, or a temporary log in the helper of the URL, the time and whether `route.request()` was already aborted by the page. Remove the log afterwards.
+2. **Find the cause with file:line.** Candidates to confirm or rule out:
+   - the page aborting a superseded poll (its AbortController in `viewer/pages/thread.js` or the chat poller), so the proxied fetch for an abandoned request is reset;
+   - the test server closing a keep-alive socket that `route.fetch` reused (`viewer/server.js:2140` `http.createServer`, Node's default `keepAliveTimeout`);
+   - a request still in flight when the test navigated.
+3. **Fix in the test files**, by D5: wait on the real event, keep every assertion, no retries of the failing call, no swallowing the error to turn a failure into a pass, no longer timeouts. For example:
+   - if the reset hits only polls the page already abandoned, handling that case is correct (the page no longer wants that response); show it was abandoned;
+   - if the test acts before the overridden poll arrives, wait for the overridden fields to render before measuring.
+
+   You own `viewer/test/app-thread-header-menu.spec.js`. You may change `viewer/test/helpers/app-threads-world.js` only for a fix that is correct for every caller; grep its callers and run each caller's spec once.
+4. If it is a product bug in normal use, message the lead `wc-64eb6b9ca137-lead` with evidence and report blocked. If you cannot reproduce it after 10 loaded repeats of the whole file, report that with the evidence. Do not guess a fix.
+
+Show it: the failing test alone in both browsers, the whole file in Firefox `--repeat-each=5` under CPU load, the whole file once in both browsers, and each other caller spec of any changed helper. Paste the summaries.
+
+Ownership: `viewer/test/app-thread-header-menu.spec.js`, optionally `viewer/test/helpers/app-threads-world.js` as above. Report `docs/plans/full-run-time-limits/reports/T21.md`; add an "Attempt 2" section.
