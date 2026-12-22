@@ -31,6 +31,19 @@ Review the existing thread chat with the new lead status, message status, and re
 | D6 | Reuse keyed delivery and restart controls | Existing control fences preserve inputs and distinguish pending effects from confirmed outcomes | adopted |
 | D7 | Use existing command authorization and provider capabilities | Sandboxed Codex and multi-repo leads without command authority get helper yielding, status, and recovery. No new shell authority is needed for the observed failure | defaulted |
 
+| D8 | Approve the six revised chat mockups in version `gv-48bfaaf9-7863-481f-8203-3c0ebb9a11f3` | The screens show when a reply is pending or visible, when tests can be cancelled, and when the lead can be restarted | user |
+
+D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-a8f632b5-700c-4d96-be99-dfda699811fd`. The approved files are listed in display order.
+
+| Card | Path | Screen | Size |
+|---|---|---|---|
+| `94e43960-383a-4a6d-92da-b77126d45e03` | `docs/plans/thread-6797facb6cb2/artifacts/mockup-running-mobile-v2.html` | Replied · test run active · mobile | 390 × 844 |
+| `a685970b-eb0a-47dc-bad2-8b6c895ccefb` | `docs/plans/thread-6797facb6cb2/artifacts/mockup-running-desktop-v2.html` | Replied · test run active · desktop | 1280 × 800 |
+| `1137af7f-0ffc-417f-abd6-165b3ed1271c` | `docs/plans/thread-6797facb6cb2/artifacts/mockup-accepted-mobile-v2.html` | Accepted · lead responding · mobile | 390 × 844 |
+| `20484a6e-66e9-4373-93ea-c3a2e1628949` | `docs/plans/thread-6797facb6cb2/artifacts/mockup-accepted-desktop-v2.html` | Accepted · lead responding · desktop | 1280 × 800 |
+| `a9eb9d3f-b5ac-40a3-9d07-68094860313d` | `docs/plans/thread-6797facb6cb2/artifacts/mockup-unavailable-mobile-v2.html` | Lead unavailable · mobile | 390 × 844 |
+| `4cd139cc-95f7-4cda-b516-4f41e9724f90` | `docs/plans/thread-6797facb6cb2/artifacts/mockup-unavailable-desktop-v2.html` | Lead unavailable · desktop | 1280 × 800 |
+
 ## Spec
 
 ### S1. Keep the lead available during managed waits
