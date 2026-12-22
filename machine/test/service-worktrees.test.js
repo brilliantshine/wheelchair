@@ -23,6 +23,7 @@ const {
   startedWorktree,
   withEnv,
   agentHeader,
+  waitFor,
 } = require('./helpers/service');
 
 test('status keeps the version read when the service was constructed', async () => {
@@ -357,6 +358,7 @@ test('a relayed permission prompt is reported cleared when the pane shows input 
     assert.equal(hub.calls.filter(call => call.body.includes('prompt-cleared')).length, 0);
     await write(env.fake.pane, readyClaude); await env.instance.pollReadiness();
     await env.instance.drainSpool('events');
+    await waitFor(() => hub.calls.some(call => call.body.includes('prompt-cleared')), 10000);
     const cleared = hub.calls.filter(call => call.body.includes('prompt-cleared'));
     assert.equal(cleared.length, 1); assert.equal(JSON.parse(cleared[0].body).session, 'wc-t-lead'); assert.equal(session.prompt_open, false);
     await env.instance.pollReadiness();
