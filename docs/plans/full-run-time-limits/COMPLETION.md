@@ -135,3 +135,32 @@ Verification attempt 2 (`a51c901d0`): both verifiers FAIL, 3 gaps, all must-fix 
 ### Remediation 3
 
 Verification attempt 3 (`e2033e076`): claude PASS, gemini FAIL with one gap (`REMEDIATION-3.md`): the r19-check `multi-repo member change refuses Check before offer` race. T15: the serving hub's `retryQueues` clears `_watchdog_stalled` and saves on a later tick after the lead queue empties, overwriting the test's own `f.hub.save(state)`; the test's shared multi-mode wait (`viewer/test/app-follow-through-r19-check.test.js:33-39`) now also waits for `!_watchdog_stalled`. Assertions unchanged. File alone 15/15; 5 loaded runs 15/15 (worker), 3 loaded runs 15/15 (sub-lead).
+
+### Remediation 4
+
+Verification attempt 4 (`09459398b`): both verifiers PASS. The full run on `2b9986048` was under 75% of every limit:
+
+| Suite | Seconds | Share of limit |
+|---|---|---|
+| viewer-browser | 2165 | 60% |
+| viewer-node | 503 | 56% |
+| machine | 642 | 54% |
+| test-support | 211 | 35% |
+
+It also showed four failures that are not on the base (`REMEDIATION-4.md`):
+
+- T16 `viewer/test/app-mockups.spec.js:1299`: the fresh reply's timestamp moved from now+60 s to now+200 s, so it sorts after every filler card.
+- T17 `viewer/test/app-project-board.spec.js:162-175,207-211,433-438`: the race test waits for its held GET to finish fulfilling, and the load helpers wait on the board's GET response.
+- T18 `machine/test/service-archive-and-journal.test.js:1015-1016`: the two concurrently admitted ids are compared as a set. Arrival order is not guaranteed because two workers run at once, `machine/service.js:6375`. The lead ruled on this.
+- T19 `viewer/test/browser.spec.js:2158-2275`: one viewer server for every committed graph, switched through the signed `/register` route. Each graph is checked for its rendered hash and nodes. The 120 s timeout is unchanged.
+
+Sub-lead checks:
+
+- T16 Firefox `:1276` and `:1055`: pass on both sizes.
+- T17 Firefox whole file: 24 passed.
+- T18 whole file: 45/45.
+- T19 chromium 18.3 s and firefox 25.7 s.
+
+Map citations shifted in `docs/maps/board-lane-visibility.md`, `graph-verdicts.md` and `owner-name-identifiers-inventory.md`.
+
+The earlier "full run" evidence for `2b9986048` was superseded once these fixes changed code.
