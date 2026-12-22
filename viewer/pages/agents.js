@@ -556,7 +556,7 @@
       const role = el('div', 'agents-role', selected.role || 'agent');
       if (position) role.append(' ', el('span', `lead-badge ${positionIndex === lead.succession.length - 1 ? 'current' : 'past'}`, positionIndex === lead.succession.length - 1 ? 'Current' : 'Superseded'));
       const accountName = position && positionIndex < lead.succession.length - 1 ? position.account_name : selected.account_name;
-      side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),role,el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(accountName ? [el('p','agents-muted',`Account: ${accountName}${position?.edge_from_previous ? ` · took over from ${position.edge_from_previous.from_account_name}` : ''}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',status(selected)));
+      side.append(button(`‹ ${lead.lead_name || 'Lead'}`, () => go(lead.thread_id), 'agents-back'),role,el('h2','',selected.display_title || selected.role || 'Agent'),el('p','agents-muted',[selected.model,selected.effort].filter(Boolean).join(' · ')),...(accountName ? [el('p','agents-muted',`Account: ${accountName}${position?.edge_from_previous ? ` · took over from ${position.edge_from_previous.from_account_name}` : ''}${selected.moved_from ? ` · moved from ${selected.moved_from}` : ''}`)] : []),el('p','agents-muted',lead.machine || ''),el('p','agents-muted',duration(selected)),el('p','agents-side-status',detailStatus(selected)));
       if (selected.result_summary) side.append(el('h3','agents-report-head','Report'),el('p','agents-report',selected.result_summary));
       if (canOpenTerminal) side.append(button('Open terminal', () => openTerm(selected), 'primary'));
       const rs = restartStates.get(lead.thread_id);
@@ -753,5 +753,12 @@
     }
   }
   async function refresh() { try { const [a,t] = await Promise.all([fetch('/wheelchair/api/agents'),fetch('/wheelchair/api/threads?view=list')]); if (!a.ok) throw new Error(`agents ${a.status}`); data = await a.json(); threads = t.ok ? (await t.json()).threads || [] : []; await reconcileRestartStatesFromData(); if (active.size) pending = true; else render(); $('error').hidden = true; } catch (e) { $('error').textContent = `Could not load agents: ${e.message}`; $('error').hidden = false; } }
+  function detailStatus(node) {
+    const recovery = node.helper_recovery;
+    if (!recovery) return status(node);
+    const items = recovery.pending === 1 ? 'item' : 'items';
+    const waiting = recovery.state === 'waiting' ? ' (waiting for a lead)' : '';
+    return `${status(node)} · ${recovery.pending} ${items} pending private recovery${waiting}`;
+  }
   refresh(); window.wcPoller(refresh,5000); setInterval(() => { for (const n of document.querySelectorAll('.activity-now')) n.textContent = `now · ${timer(seconds(n.dataset.since))}`; },1000);
 })();

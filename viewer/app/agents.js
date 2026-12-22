@@ -188,6 +188,10 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
         node.report = { findings: lines.length, first: fields ? (fields.length >= 4 ? fields.slice(2, -1) : fields.slice(1)).join(' — ').trim() || null : null };
       }
       if (node.state === 'finished') node.finished_at = s.ended_at || result?.created_at || s.created_at;
+      if (node.state === 'finished' && s.role !== 'lead') {
+        const recovery = require('./helper-recovery.js').recoveryStatus(thread, s);
+        if (recovery) node.helper_recovery = { pending: recovery.pending, state: recovery.state };
+      }
       counts.total++; if (node.state === 'superseded') { counts.finished++; counts.superseded = (counts.superseded || 0) + 1; } else counts[node.state === 'needs-you' ? 'waiting' : node.state.replace('-', '_')]++;
     }
     const finished = !sessions.some((s) => s.live === true);
