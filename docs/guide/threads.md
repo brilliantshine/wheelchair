@@ -101,9 +101,17 @@ If the card says Wheelchair is still checking whether the lead received a messag
 
 For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
 
-Separately, a queue watchdog posts **Queued messages are stalled** when a queued message waits with nothing moving it: after about 3 minutes if the agent is idle or its session ended (leads keep their existing ended-session card), or after about 30 minutes if the agent is busy with no new transcript activity (healthy long turns making progress are not flagged). Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. If you dismiss it for an ended session, it stays dismissed for that message; a new one appears only if a different message becomes first in that session's queue.
+Separately, a queue watchdog posts **Queued messages are stalled** when a live agent's queued message waits with nothing moving it for about 3 minutes while idle or about 30 minutes while busy with no new transcript activity. Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. Stopped leads keep their existing recovery controls.
 
 Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3332`, `machine/service.js:3364`, `viewer/app/sessions.js:3321-3322`, `viewer/app/delivery-checks.js:70`, `viewer/app/delivery-checks.js:161-173`, `viewer/app/delivery-checks.js:182-185`, `viewer/app/delivery-checks.js:188-190`, `viewer/app/sessions.js:1505-1506`, `viewer/app/sessions.js:1545`, `viewer/app/sessions.js:1558`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
+
+### What happens to messages when a helper stops?
+
+Once Wheelchair confirms that a helper has stopped, it refuses new messages to that helper and tells the sender. Messages already queued go through private recovery with the agent supervising the work. If no live agent can take them, they stay available for the lead when it restarts.
+
+In **Agents**, select the stopped helper to see the number of items still pending in its details. Use **Show finished agents** if the helper is hidden. The status says when recovery is waiting for a lead. The message contents stay private. The thread asks you to act only if an agent needs a concrete decision or the lead needs a recovery action you can take. If you need to restart the lead, use the existing [lead recovery controls](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
+
+Source: `docs/plans/thread-6797facb6cb2/PLAN.md:82-86`, `viewer/app/agents.js:191-194`, `viewer/pages/agents.js:317`, `viewer/pages/agents.js:559`, `viewer/pages/agents.js:756-761`
 
 ### What if an agent may have missed a message?
 
