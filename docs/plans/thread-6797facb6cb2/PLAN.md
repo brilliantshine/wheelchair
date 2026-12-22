@@ -1,6 +1,6 @@
 ---
 slug: thread-6797facb6cb2
-status: planning
+status: ready-for-review
 created: 2026-12-18
 ---
 
@@ -9,10 +9,6 @@ created: 2026-12-18
 Read IDEA.md for the confirmed goal and MAP.md for the delivery and runtime evidence.
 
 ## Open Questions
-
-### Q1. Agree the mockups
-
-Review the existing thread chat with the new lead status, message status, and recovery controls in place.
 
 ## Watch List
 
@@ -64,6 +60,17 @@ D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-
 - A matching resumable native hold uses existing keyed Resume. A supported pending-delivery candidate uses the current Retry delivery token. An eligible busy turn offers its keyed Stop or Stop and send. A stuck or ended lead uses the appropriate existing confirmed Restart. Show pending and uncertain outcomes explicitly. Never infer death from quiet activity or missing contact.
 - Recheck live launch, turn, input and applicable reply or completion evidence before admitting recovery. Stale controls refresh without effect. Keep uncertain stop pending and reconcile it before releasing the queue. Preserve queued messages, uncertain attempted inputs, open cards and recorded decisions. Retry only proved-unsent or proved-no-effect input. Restart context explains any previously accepted or uncertain input and recorded decision without treating it as a new press. Reconcile prior effects through the existing receipt and relevant state before repeating any action. If reconciliation is inconclusive, surface that state and hold further effects.
 - No automatic restart or resend. The feature applies to ordinary threads using the built-in runtime. Providers and roles without the managed command grant retain existing execution paths.
+
+### Mockups
+
+| Path | Screen | Size |
+|---|---|---|
+| `docs/plans/thread-6797facb6cb2/artifacts/mockup-running-mobile-v2.html` | Replied · test run active · mobile | 390 × 844 |
+| `docs/plans/thread-6797facb6cb2/artifacts/mockup-running-desktop-v2.html` | Replied · test run active · desktop | 1280 × 800 |
+| `docs/plans/thread-6797facb6cb2/artifacts/mockup-accepted-mobile-v2.html` | Accepted · lead responding · mobile | 390 × 844 |
+| `docs/plans/thread-6797facb6cb2/artifacts/mockup-accepted-desktop-v2.html` | Accepted · lead responding · desktop | 1280 × 800 |
+| `docs/plans/thread-6797facb6cb2/artifacts/mockup-unavailable-mobile-v2.html` | Lead unavailable · mobile | 390 × 844 |
+| `docs/plans/thread-6797facb6cb2/artifacts/mockup-unavailable-desktop-v2.html` | Lead unavailable · desktop | 1280 × 800 |
 
 ### Validation
 
