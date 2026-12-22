@@ -60,4 +60,14 @@ Absolute links can bind only when existing thread metadata records a verifiable 
 
 ## Remediation rounds
 
-None.
+### Attempt 1 — verifier setup
+
+The first verifier returned no usable report. Wheelchair preserved the available evidence and confirmed its stop before a replacement took its slot. The replacement ran all 297 Node tests, but its isolated setup could access neither Playwright nor the comparison commit. A new independent verifier used the managed Codex checkout, which supports both requirements.
+
+### Attempt 2 — resettable Node fixtures
+
+Candidate `f3efb7f1de2fe017eefc6fe66136a8ea72b2e487`.
+
+> GAP: repo law CONTRIBUTING.md:111 — The new document-link and remote-discovery integration tests each start and stop a fresh hub. The repo requires reuse of the resettable harness for these cases — `viewer/test/app-documents.test.js:68`, `viewer/test/app-remote-plan.test.js:9`, `viewer/test/app-remote-plan.test.js:43`, `viewer/test/app-remote-plan.test.js:92`, and `viewer/test/helpers/app.js:63`.
+
+The verifier passed 297 Node tests and 238 browser tests including both Retry entry points, checked the guide remap, and ran the picker from `83b0aee826bc7c1d4bea2f7b8399d81e19cb4b14`. T5 will reuse one resettable hub per suitable fixture group and retain the real HTTP assertions. The verifier also observed six blank lines with trailing whitespace in the T1 report.
