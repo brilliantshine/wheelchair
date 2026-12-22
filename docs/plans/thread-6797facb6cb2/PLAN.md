@@ -244,6 +244,14 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 
 **Changed since Round 5:** Require durable next-step evidence before acknowledgment, retire failed notices out of the delivery queue, bound recovery custody on notice refusal, restore a helper confirmed still running and distinguish a retry from a replay.
 
+### Round 7 — 2026-12-22
+
+**Input:** acc61e1c929e3651ca05afe8c410c33e39659727
+
+**State:** reserved
+
+**Changed since Round 6:** Bind the managed completion acknowledgment to a recorded next-step action and require legacy helper exit proof before clearing machine or hub state. Added the relevant machine fixture.
+
 ## Prior Work
 
 ## Implementation Tasks
