@@ -253,7 +253,7 @@ D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-
 
 **Previous capped candidate retired:** D19 supersedes the earlier Move to build choice. No build started under that choice.
 
-**Current capped candidate:** `429eb3ae8a530a268a272c0879c8e830c45cafa5`. The narrower Spec retains the reviewed helper queue behavior only. Carry Check Once Built item 4 into verification. Await Move to build or Pause before the Ready check.
+**Current capped candidate:** `429eb3ae8a530a268a272c0879c8e830c45cafa5`. The narrower Spec retains the reviewed helper queue behavior only. Carry Check Once Built item 4 into verification. Await Move to build or Pause before the Ready check. Capped choice card `78749150-3626-d99e-1759-a4624ce95a94`.
 
 ## Prior Work
 
