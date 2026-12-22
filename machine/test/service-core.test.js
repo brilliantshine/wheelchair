@@ -99,7 +99,7 @@ for (const managed of [false, true]) {
       const started = await start(env, { cli: 'codex', role: managed ? 'lead' : 'worker' });
       const session = env.instance.sessions[started.name];
       assert.equal(session.status, 'ready');
-      env.instance.activity.states.set(session.name, { session, generation: session.pane_generation, lastSample: Date.now(), inputVersion: 0 });
+      env.instance.activity.states.set(session.name, { session, generation: session.pane_generation, lastSample: Infinity, inputVersion: 0 }); // never due: keeps the background sampler out of the read count
       session.turn_active = false;
       const binding = { session_instance: session.session_instance, pane_generation: session.pane_generation };
       const legacyUrl = `/v1/sessions/${session.name}/submit`;
