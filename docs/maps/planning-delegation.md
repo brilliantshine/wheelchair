@@ -49,10 +49,10 @@ agent result or message -> starter's queue -> its next turn
 
 ## Tests anchoring this
 
-- `viewer/test/app-hub-cards.test.js`, `viewer/test/app-hub-delivery.test.js`, `viewer/test/app-hub-planning.test.js`, `viewer/test/app-hub-runtime.test.js`, `viewer/test/app-hub-sessions.test.js`, `viewer/test/app-hub-threads.test.js` and `:147` (progress and sub-lead snapshots), `:452` (result relay), `:575` (lead start roles), `:592` (second sub-lead), `:754` (dead child), `:1840` (replacement sub-lead stops), `:2560` (ended-starter routing).
+- `viewer/test/app-hub-cards.test.js:90` and `:147` (progress and sub-lead snapshots), `:452` (result relay), `:575` (lead start roles), `:592` (second sub-lead), `:754` (dead child), `:1840` (replacement sub-lead stops), `:2560` (ended-starter routing).
 - `viewer/test/app-restart-routing.test.js:63,101,134,362`; `viewer/test/app-lead-succession-routing.test.js:261,272,296`; `viewer/test/app-quiet.test.js`.
 - `viewer/test/app-succession-policy.test.js:57-64`, `viewer/test/app-lead-succession.test.js:512` (approval hold and build owner).
-- `machine/test/service-core.test.js:502` (plan commit progress), `:1051` (Codex access modes).
+- `machine/test/service-core.test.js:505` (plan commit progress), `:1051` (Codex access modes).
 - `viewer/test/protocol-rules.test.js` asserts wording in the role files (e.g. `:12-34`, `:257`, `:280`, `:294`).
 
 ## Not checked
