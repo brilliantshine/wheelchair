@@ -107,6 +107,7 @@ for (const [label, size] of SIZES) {
       const bare = await ctx.make({ cli: 'claude' });    // no slug yet
       await page.goto(docUrl(bare.id, 'IDEA.md'));
       await expect(page.locator('#message')).toHaveText('No IDEA.md in this thread yet');
+      await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden();
       await back();
     });
 
@@ -136,3 +137,77 @@ for (const [label, size] of SIZES) {
     });
   });
 }
+
+test('standalone Retry opens the remote plan after discovery without reopening chat', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const record = path.join(ctx.state, 'threads', made.id + '.json');
+  const savedSlug = async () => JSON.parse(await fs.readFile(record, 'utf8')).slug;
+  const registry = path.join(ctx.state, 'machines.json');
+  const machines = JSON.parse(await fs.readFile(registry, 'utf8'));
+  machines.remote = { ...machines.hub, name: 'remote', port: ctx.machine.port };
+  machines.hub = { ...machines.hub, port: 1 };
+  await fs.writeFile(registry, JSON.stringify(machines));
+  const slug = 'standalone-remote';
+  const href = `docs/plans/${slug}/PLAN.md`;
+  await ctx.patch(made.id, t => { t.machine = 'remote'; t.worktree = `/remote/worktrees/project/wc/${made.id}`; });
+  await ctx.timedTranscript(made.id, [
+    ['human', 'Where is the remote draft?', '2026-01-01T00:00:00.000Z'],
+    ['assistant', `[remote draft](${href})`, '2026-01-01T00:01:00.000Z'],
+  ]);
+
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const discoveries = [];
+  const reads = [];
+  ctx.machine.planReplies.discover = async input => {
+    discoveries.push(input);
+    await held;
+    return { slug };
+  };
+  ctx.machine.planReplies.list = { files: ['PLAN.md'], status: 'implementing' };
+  ctx.machine.planReplies.read = input => {
+    reads.push(input);
+    return { content: '# Remote draft from the machine\n' };
+  };
+
+  try {
+    expect(await savedSlug()).toBeFalsy();
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect.poll(() => discoveries.length, { timeout: 3000, intervals: [25] }).toBe(1);
+    expect(discoveries[0]).toMatchObject({ action: 'discover', thread_id: made.id, project: '/tmp/project' });
+
+    const resolution = res => new URL(res.url()).pathname.endsWith(`/threads/${made.id}/doc-link`);
+    const [doc, pending] = await Promise.all([
+      page.context().waitForEvent('page'),
+      page.context().waitForEvent('response', { predicate: resolution }),
+      page.locator('#chat').getByRole('link', { name: 'remote draft' }).click({ modifiers: ['ControlOrMeta'] }),
+    ]);
+    expect(await pending.json()).toEqual({ pending: true });
+    expect(new URL(pending.url()).searchParams.get('path')).toBe(href);
+    const retry = doc.getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeVisible();
+    await expect(doc.locator('#message')).toHaveText('This document is unavailable.');
+    await expect(doc.getByRole('link', { name: 'Download' })).toBeHidden();
+    expect(await savedSlug()).toBeFalsy();
+    expect(reads).toHaveLength(0);
+
+    const canonical = await page.context().newPage();
+    await canonical.goto(`${ctx.server.url}/app/doc?thread=${made.id}&file=PLAN.md`);
+    await expect(canonical.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await page.close();
+    release();
+    await expect.poll(savedSlug, { timeout: 3000, intervals: [25] }).toBe(slug);
+
+    const [binding] = await Promise.all([doc.waitForResponse(resolution), retry.click()]);
+    expect(new URL(binding.url()).searchParams.get('path')).toBe(href);
+    expect(binding.status()).toBe(200);
+    await expect(doc).toHaveURL(`${ctx.server.url}/app/doc?thread=${made.id}&file=PLAN.md`);
+    await expect(doc.locator('#content h1')).toHaveText('Remote draft from the machine');
+    await expect(retry).toBeHidden();
+    expect(reads[0]).toMatchObject({ action: 'read', thread_id: made.id, slug, file: 'PLAN.md' });
+    await canonical.getByRole('button', { name: 'Retry' }).click();
+    await expect(canonical.locator('#content h1')).toHaveText('Remote draft from the machine');
+  } finally {
+    release();
+  }
+});

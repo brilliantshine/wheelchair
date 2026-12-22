@@ -5,18 +5,30 @@
   const API = '/wheelchair/api';
   const FILES = ['MAP.md', 'IDEA.md', 'PLAN.md'];
   const params = new URLSearchParams(location.search);
-  const id = params.get('thread') || '';
-  const file = params.get('file') || '';
+  const path = params.get('path');
+  const legacy = path !== null && !params.has('thread') && !params.has('file');
+  const owner = params.get('owner') || '';
+  const id = legacy ? '' : params.get('thread') || '';
+  const file = legacy ? '' : params.get('file') || '';
 
   const $ = (x) => document.getElementById(x);
   const messageEl = $('message'); const contentEl = $('content');
   $('doc-name').textContent = file;
-  if (id) $('back').href = '/wheelchair/app/thread?id=' + encodeURIComponent(id);
+  const backThread = legacy ? owner : id;
+  if (backThread) $('back').href = '/wheelchair/app/thread?id=' + encodeURIComponent(backThread);
   const dl = $('doc-download');
-  if (id && FILES.includes(file)) dl.href = API + '/threads/' + encodeURIComponent(id) + '/doc?file=' + encodeURIComponent(file) + '&download=1'; else dl.hidden = true;
+  if (id && FILES.includes(file)) {
+    dl.href = API + '/threads/' + encodeURIComponent(id) + '/doc?file=' + encodeURIComponent(file) + '&download=1';
+    dl.hidden = false;
+  }
   document.title = (file || 'Plan document') + ' · wheelchair';
 
-  function say(text) {
+  const retry = $('doc-retry');
+  const unavailable = 'This document is unavailable.';
+
+  function say(text, pending = false) {
+    retry.hidden = !pending;
+    if (pending) dl.hidden = true;
     contentEl.textContent = '';
     messageEl.hidden = false;
     messageEl.textContent = text;
@@ -38,10 +50,27 @@
     }
     const name = stack.join('/');
     if (!FILES.includes(name)) return null;
-    return { href: '/wheelchair/app/doc?thread=' + encodeURIComponent(id) + '&file=' + name, external: false };
+    return { href: docHref(id, name), external: false };
+  }
+
+  function docHref(thread, name) {
+    return '/wheelchair/app/doc?thread=' + encodeURIComponent(thread) + '&file=' + encodeURIComponent(name);
+  }
+
+  async function bind() {
+    if (!owner || !path) return say(unavailable);
+    try {
+      const res = await fetch(API + '/threads/' + encodeURIComponent(owner) + '/doc-link?path=' + encodeURIComponent(path));
+      if (!res.ok) return say(unavailable);
+      const result = await res.json();
+      if (result.pending === true) return say(unavailable, true);
+      if (!result.thread || !FILES.includes(result.file)) return say(unavailable);
+      location.replace(docHref(result.thread, result.file));
+    } catch { say(unavailable); }
   }
 
   async function load() {
+    if (legacy) return bind();
     if (!id) return say('No thread was given.');
     if (!FILES.includes(file)) return say('“' + file + '” is not one of MAP.md, IDEA.md or PLAN.md.');
     const missing = 'No ' + file + ' in this thread yet';
@@ -54,16 +83,25 @@
 
     let raw;
     try {
-      if (!thread.slug) return say(missing);
+      if (!thread.slug) {
+        return thread.plan_discovery_pending === true ? say(unavailable, true) : say(missing);
+      }
       const res = await fetch(API + '/threads/' + encodeURIComponent(id) + '/doc?file=' + encodeURIComponent(file));
       if (res.status === 404 || res.status === 403) return say(missing);
       if (!res.ok) return say('Could not load ' + file + ' (status ' + res.status + ').');
       raw = (await res.json()).content;
     } catch (e) { return say('Could not load ' + file + '.'); }
 
+    retry.hidden = true;
+    dl.hidden = false;
     messageEl.hidden = true;
     contentEl.textContent = '';
     contentEl.appendChild(window.renderMarkdown(String(raw), resolveLink));
   }
+  retry.addEventListener('click', async () => {
+    retry.disabled = true;
+    try { await load(); }
+    finally { retry.disabled = false; }
+  });
   load();
 })();
