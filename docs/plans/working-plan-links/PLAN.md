@@ -114,10 +114,16 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Resolve legacy links from trusted thread metadata | viewer/app/documents.js, routes.js, API.md, viewer/test/app-documents.test.js and app-remote-plan.test.js | Heavy GPT (native start) | wc-3e12c44cc214-worker-2 | Document and remote Node suites | in_progress |
+| T1 | tricky: Resolve legacy links from trusted thread metadata | viewer/app/documents.js, routes.js, API.md, viewer/test/app-documents.test.js and app-remote-plan.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-2 | Document and remote Node suites | done |
 | T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (native start) | | Markdown and three browser specs, Check Once Built #1 | pending |
-| T3 | tricky: Update agent instructions and user guide | protocol/app/{lead,assistant,project-lead}.md, docs/guide, viewer/test/protocol-rules.test.js | Heavy GPT (native start) | wc-3e12c44cc214-worker | Protocol rules Node suite | in_progress |
+| T3 | tricky: Update agent instructions and user guide | protocol/app/{lead,assistant,project-lead}.md, docs/guide, viewer/test/protocol-rules.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker | Protocol rules Node suite | done |
 
 ## Log
 
 - 2026-12-22 — Build started from merged main `fd96b8c54e579f173beafb1e165298f0e75d5bf4`. The document integration cases now belong to `app-documents.test.js`. The popup cases use the existing popup spec.
+
+- 2026-12-22 — T1 accepted (band: self). Resolution, authentication, and remote tests passed on the worker revision (86 tests).
+- 2026-12-22 — Choice: T1, resolver: use read-only thread snapshots, reject repeated path parameters and ambiguous literal path shapes, and reuse local discovery with exact identity checks. The archived fixture checks binding after restoring trusted original checkout metadata.
+- 2026-12-22 — T3 accepted (band: self). Protocol rules suite passed on the worker revision (80 tests).
+- 2026-12-22 — Choice: T3, guidance: use the lead branch and peers lookup or each special conversation's scoped lookup. Describe document links in the Threads guide, its index and the root README. Keep the protocol regression in one table-driven test.
+- 2026-12-22 — After viewer integration, remap all shifted guide source citations before independent verification.
