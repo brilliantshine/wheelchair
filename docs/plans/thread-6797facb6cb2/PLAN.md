@@ -279,7 +279,7 @@ flowchart TD
 | T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | gpt-6.2-sol | wc-6797facb6cb2-worker | Machine service suite, Check Once Built 4 | done |
 | T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles, native machine recovery tools and their existing fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-8 | Five approved viewer Node fixtures and incident and recovery scenarios | in_progress |
 | T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | done |
-| T4 | Refresh guide source references for changed code (tricky) | docs/guide existing answers only | gpt-6.2-sol | wc-6797facb6cb2-worker-4 | Script-driven line mapping and citation audit | in_progress |
+| T4 | Refresh guide source references for changed code (tricky) | docs/guide existing answers only | gpt-6.2-sol | wc-6797facb6cb2-worker-4 | Script-driven line mapping and citation audit | done |
 | T5 | Validate established helper lifecycle fixtures with exact exit evidence (tricky) | Adjacent existing viewer lifecycle fixtures and their test helpers, no production code | gpt-6.2-sol | wc-6797facb6cb2-worker-7 | Adjacent helper stop and restart Node checks | in_progress |
 
 ## Log
@@ -308,3 +308,6 @@ The map was checked against pinned local code. Its remote freshness check could 
 - 2026-12-22 — T2 second attempt blocked at 237 of 238 approved viewer checks. Its test expected 200 from a real question-card press that returns 202. Native runner passed 87 of 87. A machine service rerun reported a pre-stop paste fixture failure, to be checked on the final candidate. The checkpoint bb1649c5e3882ef07b017eda43b6e2e9cc0a109d remains unaccepted. The baseline passed all 11 failing adjacent lifecycle cases selected from the earlier checkpoint.
 
 - 2026-12-22 — T2 repair worker uses the second checkpoint as its input. Its brief names the exact response-code repair, the existing private planning and generic worker exit notices, and the isolated Check 4 command before the larger gates.
+
+- 2026-12-22 — T4 accepted (band: self) at 92b1c6682ef31bbc5de7a318f676572b559af9fb. Independently reran the report's Python audit against bb1649c5e3882ef07b017eda43b6e2e9cc0a109d. It resolved the index link, moved 63 citations and checked 41 source anchors. Recheck against the final hub revision before verification.
+- 2026-12-22 — Choice: T4, guide scope: Wording names same-thread agent sends and distinguishes lead exit prompts. The moved guide citations map from the comparison commit in one pass and use exact code anchors where a cited range moved or was already stale. The committed T4 report lists each affected guide topic and its selected evidence.
