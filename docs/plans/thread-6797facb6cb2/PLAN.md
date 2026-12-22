@@ -41,6 +41,8 @@ Read IDEA.md for the confirmed goal and MAP.md for the delivery and runtime evid
 | D15 | Run managed full suites without the existing shared test-result cache | Existing result keys do not establish the dependency contents that produced a pass | review-round-3 |
 | D16 | Use the same confirmed-stop rule for all non-lead helpers in recovery | Late messages to an ended sub-lead or verifier can strand in the same way as messages to a worker | review-round-3 |
 
+| D17 | Continue reviewing the saved delivery and recovery fixes | Collin chose Keep going at the review check-in after Round 5 | user, card `92b78c82-c629-af9f-46cb-0cfbe3b1b948` |
+
 D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-a8f632b5-700c-4d96-be99-dfda699811fd`. The approved files are listed in display order.
 
 | Card | Path | Screen | Size |
@@ -222,7 +224,7 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 | Recovery reminder and one supervisor transfer are unnecessary | minor | declined | Visibility alone leaves a live owner’s unresolved items unhandled, the failure found in Round 4. Reuse the existing reminder and bound the transfer. |
 | Recovery commands lack a single canonical reference | minor | upheld | Document the contract in `cards.md` and reference it in the role rules. |
 
-**Review check-in pending (card `92b78c82-c629-af9f-46cb-0cfbe3b1b948`):** Three unclean rounds since the queue recovery decision. Ask whether to continue reviewing the saved fixes or discuss the remaining trade-offs before reserving another round.
+**Review check-in settled:** See D17.
 
 **Changed since Round 4:** Completion acknowledgment and bounded notice delivery, stop-evidence rechecks, authenticated recovery settlement and atomic replacement handoffs, owner reminder and escalation, and their validation.
 
