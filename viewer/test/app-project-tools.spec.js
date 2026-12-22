@@ -1385,12 +1385,14 @@ test('timing: two rows with the same name and different URLs go in one request w
 });
 
 test('timing: same-name rows with different URLs go in one request, distinct ids, each shows its own result (card and form copy)', async ({ page }) => {
+  await page.clock.install();
   const calls = await open(page, { read: winRead({ windows: [] }, { a: { type: 'http', url: 'http://localhost:1/x' } }),
     winStatus: (n, body) => ({ wsl: true, status: Object.fromEntries(body.tools.map((t) => [t.id, t.url.includes(':1/') ? { state: 'reachable' } : { state: 'unreachable', reason: 'closed' }])) }) });
   await openEdit(page, 'a');
   await page.getByLabel('URL', { exact: true }).fill('http://localhost:2/x');
   await page.locator('form.pt-form').getByLabel('Runs on Windows').check();   // form copy: name a, URL :2
   await sw(page, 'a').check();                                                   // card: name a, URL :1 (still the saved value)
+  await page.clock.runFor(500);
   await expect(formLine(page)).toContainText('Not reachable: closed');
   await expect(line(page, 'a')).toContainText('Reachable on Windows');
   expect(calls.status).toHaveLength(1);
@@ -1402,17 +1404,18 @@ test('timing: same-name rows with different URLs go in one request, distinct ids
 });
 
 test('timing: two keys due in one debounce window go out in one request, not before it ends', async ({ page }) => {
+  await page.clock.install();
   const calls = await open(page, { read: winRead({ windows: [] }, { loc2: { type: 'http', url: 'http://localhost:9002/mcp' } }), winStatus: (n, body) => reply(body, 'reachable') });
-  const t0 = Date.now();
   await sw(page, 'loc').check();
-  await page.waitForTimeout(100);
   await sw(page, 'loc2').check();
+  await page.clock.runFor(499);
+  expect(calls.status).toHaveLength(0);
+  await page.clock.runFor(1);
   await expect(line(page, 'loc')).toContainText('Reachable on Windows');
   await expect(line(page, 'loc2')).toContainText('Reachable on Windows');
   expect(calls.status).toHaveLength(1);
   expect(calls.status[0].tools.map((t) => t.url).sort()).toEqual(['http://localhost:8080/mcp', 'http://localhost:9002/mcp']);
-  // Sent no sooner than the debounce after the later of the two (each restart of the timer), and so >= 500 after the first.
-  expect(calls.statusAt[0] - t0).toBeGreaterThanOrEqual(400);
+  // The request stays absent until 499 ms after the later key, then the 500 ms debounce fires.
 });
 
 test('timing: a network abort says Couldn\'t check', async ({ page }) => {
