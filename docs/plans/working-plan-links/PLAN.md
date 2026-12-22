@@ -118,6 +118,7 @@ flowchart TD
 | T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-3 | Markdown and three browser specs, Check Once Built #1 | done |
 | T3 | tricky: Update agent instructions and user guide | protocol/app/{lead,assistant,project-lead}.md, docs/guide, viewer/test/protocol-rules.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker | Protocol rules Node suite | done |
 | T4 | tricky: Expose pending remote discovery in authenticated chat and invalidate it when the slug is saved | viewer/app/chat-cache.js, any necessary chat projection entry and viewer/app/API.md; viewer/test/app-remote-plan.test.js and existing chat-cache fixture if needed | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-5 | Remote and chat-cache Node checks | done |
+| T5 | tricky: Reuse resettable hubs for document-link and remote-discovery tests | viewer/test/app-documents.test.js, viewer/test/app-remote-plan.test.js, T1 report whitespace | Heavy GPT (gpt-6.2-sol) | | Document, remote-plan, and hub Node suites | pending |
 
 ## Log
 
@@ -139,3 +140,5 @@ flowchart TD
 - 2026-12-22 — T2 accepted (band: self). Integrated checks passed 297 Node tests and 238 browser tests, including Check Once Built #1 through the real hub and a held machine reply.
 - 2026-12-22 — Choice: T2, navigation and rendering: keep the legacy href and conversation ID in document-page query parameters, recognize malformed lookalikes for safe rejection by the server, replace the history entry on binding, and scope popup rendering signatures by conversation. The test opens both Retry entry points under the same held discovery and checks the original chat tab can close. The archived reported-path fixture uses the exact source checkout spelling and the branch read path.
 - 2026-12-22 — Remapped 12 shifted viewer citations across six guide pages. The five requested Threads guide references in thread.js still point to the same source. Added the implemented Retry entry point to the guide.
+
+- 2026-12-22 — Independent verification round 1 was blocked by the isolated runner with no Playwright or comparison history. Round 2 on the managed checkout passed 297 Node and 238 browser tests and found one repo-law gap: use shared resettable fixtures for the added document and remote discovery integrations. T5 addresses it without changing application behavior.
