@@ -419,3 +419,157 @@ test('git clone outside repo is not repoWide and scoped git ls-files uses tree: 
   repo.write('docs/plans/demo/graphs/b.json', '{"nodes":[1]}\n');
   assert.equal(cache.checkUnit('viewer-node', 'viewer/test/git-ops.test.js', buildTreeSnapshot(repo.dir), fp).hit, false);
 });
+
+test('cached-run supports external repos via --repo and wheelchair-tests.json across node-test, node-command, and command suites', () => {
+  const dir = makeTempSync('ext-repo-');
+  const cacheDir = makeTempSync('ext-cache-');
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
+  const write = (rel, content) => {
+    const full = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+  };
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  write('package-lock.json', '{"lockfileVersion":3}\n');
+  write('src/calc.js', [
+    "'use strict';",
+    'function used(x) { return x + 1; }',
+    'function unused(x) { return x * 10; }',
+    'module.exports = { used, unused };',
+  ].join('\n') + '\n');
+  write('test/calc.test.js', [
+    "const { test } = require('node:test');",
+    "const assert = require('node:assert/strict');",
+    "const { used } = require('../src/calc');",
+    "test('used works', () => { assert.equal(used(2), 3); });",
+  ].join('\n') + '\n');
+  write('scripts/check.sh', '#!/bin/sh\nexit 0\n');
+  write('wheelchair-tests.json', JSON.stringify({
+    cacheNamespace: 'ext-demo',
+    lockfiles: ['package-lock.json'],
+    suites: {
+      unit: { kind: 'node-test', glob: 'test/**/*.test.js' },
+      custom: { kind: 'node-command', glob: 'test/**/*.test.js', command: ['node', ['--test', '{file}']] },
+      shell: { kind: 'command', inputs: ['scripts/'], commands: [['bash', ['scripts/check.sh']]] },
+    },
+  }, null, 2));
+  git('add', '.');
+  git('commit', '-qm', 'init ext repo');
+
+  const runner = path.resolve(__dirname, '../cached-run.js');
+  const runRunner = (...args) => spawnSync(process.execPath, [runner, '--repo', dir, '--cache-dir', cacheDir, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+  });
+
+  // 1. --list-suites
+  const listed = runRunner('--list-suites', '--json');
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.deepEqual(JSON.parse(listed.stdout).map((s) => s.name), ['unit', 'custom', 'shell']);
+
+  // 2. Cold run of node-test suite -> passes and populates cache
+  const cold = runRunner('--suite', 'unit');
+  assert.equal(cold.status, 0, cold.stderr + cold.stdout);
+
+  // 3. Plan with zero edits -> exact cache hit
+  const plan1 = JSON.parse(runRunner('--suite', 'unit', '--plan', '--json').stdout);
+  assert.equal(plan1.cached, 1);
+  assert.equal(plan1.skeletonHits, 0);
+
+  // 4. Edit strictly inside unused() -> cache hit via V8 executed-code match!
+  write('src/calc.js', [
+    "'use strict';",
+    'function used(x) { return x + 1; }',
+    'function unused(x) { return x * 999; }',
+    'module.exports = { used, unused };',
+  ].join('\n') + '\n');
+  const plan2 = JSON.parse(runRunner('--suite', 'unit', '--plan', '--json').stdout);
+  assert.equal(plan2.cached, 1);
+  assert.equal(plan2.skeletonHits, 1);
+
+  // 5. Edit inside used() -> cache miss!
+  write('src/calc.js', [
+    "'use strict';",
+    'function used(x) { return x + 2; }',
+    'function unused(x) { return x * 10; }',
+    'module.exports = { used, unused };',
+  ].join('\n') + '\n');
+  const plan3 = JSON.parse(runRunner('--suite', 'unit', '--plan', '--json').stdout);
+  assert.equal(plan3.cached, 0);
+
+  // Restore calc.js and verify node-command & command suites cache cleanly
+  write('src/calc.js', [
+    "'use strict';",
+    'function used(x) { return x + 1; }',
+    'function unused(x) { return x * 10; }',
+    'module.exports = { used, unused };',
+  ].join('\n') + '\n');
+  assert.equal(runRunner('--suite', 'custom').status, 0);
+  assert.equal(JSON.parse(runRunner('--suite', 'custom', '--plan', '--json').stdout).cached, 1);
+
+  assert.equal(runRunner('--suite', 'shell').status, 0);
+  assert.equal(JSON.parse(runRunner('--suite', 'shell', '--plan', '--json').stdout).cached, 1);
+  write('scripts/check.sh', '#!/bin/sh\n# changed\nexit 0\n');
+  assert.equal(JSON.parse(runRunner('--suite', 'shell', '--plan', '--json').stdout).cached, 0);
+});
+
+test('test-audit.js reports LOC ratio, readiness flags, and test anti-patterns across languages', () => {
+  const { auditRepo, formatText } = require('../test-audit');
+  const dir = makeTempSync('audit-repo-');
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
+  const write = (rel, content) => {
+    const full = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+  };
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  write('src/app.js', 'exports.ok = () => true;\n'.repeat(20));
+  write('test/feature-r18.test.js', [
+    "const { test } = require('node:test');",
+    "test('one', async () => {",
+    '  await setup(); await setup(); await setup(); await setup(); await setup();',
+    '  await delay(2500);',
+    '});',
+  ].join('\n') + '\n');
+  write('e2e/ui.spec.js', [
+    "test.describe.configure({ mode: 'serial' });",
+    "for (const [label, w] of [['phone', 390], ['desktop', 1280]]) {",
+    "  test(label, async ({ page }) => {",
+    '    await page.waitForTimeout(1500);',
+    "    await page.screenshot({ path: '/tmp/debug.png' });",
+    '  });',
+    '}',
+  ].join('\n') + '\n');
+  write('py/test_srv.py', [
+    'import time',
+    'def test_server():',
+    '    srv.serve_forever()',
+    '    time.sleep(1.5)',
+  ].join('\n') + '\n');
+  git('add', '.');
+  git('commit', '-qm', 'init audit fixture');
+
+  const report = auditRepo(dir, 10);
+  assert.equal(report.readiness.hasTestPickerSection, false);
+  assert.equal(report.readiness.hasTestHygieneRules, false);
+  assert.equal(report.readiness.hasCacheConfig, false);
+  assert.equal(report.summary.prodFiles, 1);
+  assert.equal(report.summary.testFiles, 3);
+  assert.equal(report.summary.browserSpecFiles, 1);
+  assert.equal(report.hotspots.perRoundFiles.length, 1);
+  assert.equal(report.hotspots.viewportLoops.length, 1);
+  assert.equal(report.hotspots.serialBlocks.length, 1);
+  assert.equal(report.hotspots.tmpScreenshots.length, 1);
+  assert.equal(report.hotspots.pythonSlowPoll.length, 1);
+  assert.equal(report.hotspots.unreusedSetups.length, 1);
+  assert.equal(report.hotspots.sleeps.length, 3);
+  assert.match(formatText(report, 10), /Test Suite Audit Inventory/);
+
+  const cli = spawnSync(process.execPath, [path.resolve(__dirname, '../test-audit.js'), '--repo', dir, '--json'], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(JSON.parse(cli.stdout).hotspots.sleeps.length, 3);
+});

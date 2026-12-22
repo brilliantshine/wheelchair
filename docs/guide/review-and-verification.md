@@ -48,8 +48,14 @@ Check it yourself is a check card giving you steps to try, expected results and 
 
 Source: `protocol/app/lead.md:1026-1029`, `protocol/app/lead.md:1067-1072`, `protocol/app/lead.md:1086-1092`, `protocol/app/lead.md:1101-1104`, `protocol/app/cards-lead.md:258-261`, `protocol/app/cards-lead.md:264-272`, `viewer/pages/thread.js:5598-5605`
 
-## How do I skip post-verification?
+### How do I skip post-verification?
 
 Click **Skip** on the running Post-verification card to stop the agent trying the steps. The lead can post Done without waiting for the check. In a package, a check for reopened work keeps that part open after Resolve or Skip until the replacement Done is accepted. If you drop the reopened work, the member lead can withdraw the newer unbound check. The card keeps its **Finished** or **Skipped** label and shows the withdrawal reason. Skipping omits the check card used for auto-merge, leaving the pull request for you to merge.
 
 Source: `viewer/pages/thread.js:5598-5611`, `protocol/app/lead.md:1076-1084`, `viewer/app/package-completion.js:56-77`, `viewer/app/card.js:465-484`, `viewer/app/auto-merge.js:29-33`
+
+### How do I audit a project's test suite or set up test caching?
+
+Ask a thread lead (to audit and rework a repo) or the project lead (for a read-only audit and Board ideas) to audit the project's test suite or adopt wheelchair's testing standard. They follow `protocol/testing.md`: run `node <root>/test-support/test-audit.js --repo .` for an instant inventory of slow patterns, measure real suite timings, rank the highest-impact cleanups, add `### Test hygiene` rules to `CONTRIBUTING.md`, and optionally wire `wheelchair-tests.json` with `node <root>/test-support/cached-run.js --repo . --suite <name>` for content-addressed and V8 executed-code test caching across threads.
+
+Source: `protocol/testing.md:1-185`, `test-support/test-audit.js:1-315`, `test-support/cached-run.js:1-460`, `protocol/app/lead.md:18`, `protocol/app/project-lead.md:72`
