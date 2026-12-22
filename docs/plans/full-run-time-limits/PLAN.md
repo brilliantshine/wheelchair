@@ -270,7 +270,7 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T11 | Remediation 1 gap 4: gate polling claims in maps | `docs/maps/full-test-runs.md`, `docs/maps/load-sensitive-tests.md` (gate text) | light (gpt-6-luna) | `wc-64eb6b9ca137-worker-19` | grep for stale gate claims prints nothing | done |
 | T12 | Remediation 2: app-hub verifier report test waits for the lead submit | `viewer/test/app-hub-sessions.test.js` (one line) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-23` | file alone + test under CPU load | in_progress |
 | T13 | Remediation 2: permission prompt cleared test race | `machine/test/service-worktrees.test.js` (that test), `machine/test/helpers/service.js` if needed | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-24` | file alone + test under load x5 | in_progress |
-| T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-25` | `sed -n` of each citation | in_progress |
+| T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-25` | `sed -n` of each citation | done |
 
 ## Log
 
@@ -328,3 +328,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Remediation 2: T12-T14 started on gpt (worker-20..22); the hub queued them 'waiting for room' until 06:43 UTC.
 - 2026-12-22 — Lead agreed to fix all three attempt-2 gaps; T12/T13 must wait on the real event (lead submit, cleared report), no looser assertions, retries or longer fixed sleeps; recheck map line numbers on the final tip after T12/T13 merge (any docs/maps citation into the two edited test files past the edit point).
 - 2026-12-22 — At the lead's request, the queued gpt starts for T12-T14 were stopped (worker-21 was already gone from the hub) and restarted with `--replaces` and no provider flag; the hub placed all three on gemini (worker-23..25), which had room.
+- 2026-12-22 — T14 accepted (band: scout, read myself): load-sensitive-tests.md:6 cites full-run.sh:129-137 (the run_suite calls), full-test-runs.md:22 cites detached-preload.js:347 (NODE_OPTIONS re-injection); I checked the first line of every full-run.sh / detached-preload.js / process-ownership.js / node-concurrency.js citation in both maps. Worker reported no choices.
