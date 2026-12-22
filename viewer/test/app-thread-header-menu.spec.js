@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fulfillChatJson } = require('./helpers/app-threads-world');
 const { archiveFixture, RECEIPT_STATUS } = require('./helpers/archive-confirm-fixture');
 
 let ctx;
@@ -27,11 +27,24 @@ const menu = page => page.locator('#head-menu');
 const toggle = page => page.locator('#head-menu-toggle');
 async function openMenu(page) { await toggle(page).click(); await expect(menu(page)).toBeVisible(); }
 async function redraw(ctx, id, title) { await ctx.patch(id, t => { t.title = title; }); }
+// The test server keeps Node's default five-second keep-alive timeout; do not reuse a proxy socket after it expires.
+async function fetchHeaderChat(route) {
+  const request = route.request();
+  const headers = { ...request.headers(), connection: 'close' };
+  delete headers['if-none-match'];
+  const url = new URL(request.url());
+  url.searchParams.delete('compact');
+  url.searchParams.delete('pending');
+  url.searchParams.delete('pending_at');
+  const response = await route.fetch({ url: url.toString(), headers });
+  const json = await response.json();
+  return { response, json };
+}
 async function overrideThread(page, id, fields) {
-  await page.route((url) => isChatPoll(url, id), async route => { const { response, json } = await fetchUnconditionalChat(route); Object.assign(json.thread, fields); await fulfillChatJson(route, response, json); });
+  await page.route((url) => isChatPoll(url, id), async route => { const { response, json } = await fetchHeaderChat(route); Object.assign(json.thread, fields); await fulfillChatJson(route, response, json); });
 }
 async function exportAvailable(page, id) {
-  await page.route((url) => isChatPoll(url, id), async route => { const { response, json } = await fetchUnconditionalChat(route); json.thread.export = { ok: true }; await fulfillChatJson(route, response, json); });
+  await page.route((url) => isChatPoll(url, id), async route => { const { response, json } = await fetchHeaderChat(route); json.thread.export = { ok: true }; await fulfillChatJson(route, response, json); });
 }
 
 for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
@@ -330,7 +343,7 @@ test('group picker saves explicit ungrouped and group changes, and reverts error
   const made = await seed();
   let board = { group: null, group_explicit: false, groups: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }] };
   let fail = false; const writes = [];
-  await page.route((url) => isChatPoll(url, made.id), async route => { const { response, json } = await fetchUnconditionalChat(route); json.thread.board = board; await fulfillChatJson(route, response, json); });
+  await page.route((url) => isChatPoll(url, made.id), async route => { const { response, json } = await fetchHeaderChat(route); json.thread.board = board; await fulfillChatJson(route, response, json); });
   await page.route(`**/api/boards/items/${made.id}`, async route => { const body = route.request().postDataJSON(); writes.push(body); if (fail) return route.fulfill({ status: 500, json: { error: 'failed' } }); board = { ...board, group: body.group, group_explicit: true }; await route.fulfill({ json: {} }); });
   await open(page, made.id);
   const picker = menu(page).getByLabel('Group', { exact: true });
@@ -346,7 +359,7 @@ test('group picker saves explicit ungrouped and group changes, and reverts error
 
 test('group picker hides for empty, archived and special threads', async ({ page }) => {
   const made = await seed(); let fields = { board: { group: null, group_explicit: false, groups: [] } };
-  await page.route((url) => isChatPoll(url, made.id), async route => { const { response, json } = await fetchUnconditionalChat(route); Object.assign(json.thread, fields); await fulfillChatJson(route, response, json); });
+  await page.route((url) => isChatPoll(url, made.id), async route => { const { response, json } = await fetchHeaderChat(route); Object.assign(json.thread, fields); await fulfillChatJson(route, response, json); });
   await open(page, made.id); await expect(page.locator('#thread-group')).toHaveCount(0);
   fields = { archived: true, board: { groups: [{ id: 'one', name: 'One' }] } }; await page.reload(); await expect(page.locator('#head h1')).toBeVisible(); await expect(page.locator('#thread-group')).toHaveCount(0);
   fields = { assistant: true, board: { groups: [{ id: 'one', name: 'One' }] } }; await page.reload(); await expect(page.locator('#head h1')).toBeVisible(); await expect(page.locator('#thread-group')).toHaveCount(0);
