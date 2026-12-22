@@ -52,7 +52,7 @@ agent result or message -> starter's queue -> its next turn
 - `viewer/test/app-hub-cards.test.js:90` and `viewer/test/app-hub-cards.test.js:117` (progress and sub-lead snapshots), `viewer/test/app-hub-delivery.test.js:24` (result relay), `viewer/test/app-hub-delivery.test.js:147` (lead start roles), `viewer/test/app-hub-sessions.test.js:21` (second sub-lead), `viewer/test/app-hub-sessions.test.js:183` (dead child), `viewer/test/app-hub-cards.test.js:505` (replacement sub-lead stops), `viewer/test/app-hub-threads.test.js:500` (ended-starter routing).
 - `viewer/test/app-restart-routing.test.js:63,101,134,362`; `viewer/test/app-lead-succession-routing.test.js:261,272,296`; `viewer/test/app-quiet.test.js`.
 - `viewer/test/app-succession-policy.test.js:57-64`, `viewer/test/app-lead-succession.test.js:512` (approval hold and build owner).
-- `machine/test/service-core.test.js:505` (plan commit progress), `machine/test/service-worktrees.test.js:246` (Codex access modes).
+- `machine/test/service-core.test.js:505` (plan commit progress), `machine/test/service-worktrees.test.js:247` (Codex access modes).
 - `viewer/test/protocol-rules.test.js` asserts wording in the role files (e.g. `:12-34`, `:257`, `:280`, `:294`).
 
 ## Not checked
