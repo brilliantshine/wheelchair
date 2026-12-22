@@ -276,9 +276,9 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | Standard | — | Machine service suite, Check Once Built 4 | pending |
-| T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles | Standard | — | Five approved viewer Node fixtures and incident and recovery scenarios | pending |
-| T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | Standard | — | Existing agent detail checks and guide citations | pending |
+| T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | gpt-6.2-sol | wc-6797facb6cb2-worker | Machine service suite, Check Once Built 4 | in_progress |
+| T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles | gpt-6.2-sol | wc-6797facb6cb2-worker-2 | Five approved viewer Node fixtures and incident and recovery scenarios | in_progress |
+| T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | in_progress |
 
 ## Log
 
