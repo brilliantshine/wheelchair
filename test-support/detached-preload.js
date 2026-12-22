@@ -8,9 +8,8 @@ const ownership = require('./process-ownership');
 const registry = require('./supervised-registry');
 
 const GATE_MAX_WAIT_MS = 2000;
-const GATE_POLL_MS = 20;
-const GATE_SCRIPT = 'i=0; while [ ! -f "$1" ]; do i=$((i+1)); if [ "$i" -ge 100 ]; then exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$1" 2>/dev/null || true; shift; exec "$@"';
-const GATE_SHELL_SCRIPT = 'i=0; while [ ! -f "$1" ]; do i=$((i+1)); if [ "$i" -ge 100 ]; then exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$1" 2>/dev/null || true; shift; exec "$1" -c "$2"';
+const GATE_POLL_MS = 1;
+const GATE_SCRIPT = 'i=0; while [ ! -f "$1" ]; do i=$((i+1)); if [ "$i" -ge 120 ]; then exit 1; fi; if [ "$i" -lt 20 ]; then /bin/sleep 0.001; else /bin/sleep 0.02; fi; done; /bin/rm -f "$1" 2>/dev/null || true; shift; exec "$@"';
 
 const forkGateFile = process.env.WHEELCHAIR_DETACHED_GATE_FILE;
 const forkAnchorFile = process.env.WHEELCHAIR_DETACHED_ANCHOR_FILE;

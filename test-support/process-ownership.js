@@ -8,7 +8,7 @@ const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const ANCHOR_PROC_SCRIPT = 'trap "" TERM; printf "%s\\n" "$$" > "$1"; exec /bin/sleep "$2"';
 // The internal shells must reach the ownership gate before running any caller code.
 // macOS sh is Bash and can otherwise read a startup file from the command's environment.
-const ANCHOR_GATE_PREFIX = `anchor_file="$1"; gate_file="$2"; anchor_secs="$3"; shift 3; /bin/sh -p -c '${ANCHOR_PROC_SCRIPT}' _ "$anchor_file" "$anchor_secs" </dev/null >/dev/null 2>&1 & anchor_pid=$!; i=0; while [ ! -f "$gate_file" ]; do i=$((i+1)); if [ "$i" -ge 250 ]; then kill -9 "$anchor_pid" 2>/dev/null || true; exit 1; fi; /bin/sleep 0.02; done; /bin/rm -f "$gate_file" 2>/dev/null || true`;
+const ANCHOR_GATE_PREFIX = `anchor_file="$1"; gate_file="$2"; anchor_secs="$3"; shift 3; /bin/sh -p -c '${ANCHOR_PROC_SCRIPT}' _ "$anchor_file" "$anchor_secs" </dev/null >/dev/null 2>&1 & anchor_pid=$!; i=0; while [ ! -f "$gate_file" ]; do i=$((i+1)); if [ "$i" -ge 270 ]; then kill -9 "$anchor_pid" 2>/dev/null || true; exit 1; fi; if [ "$i" -lt 20 ]; then /bin/sleep 0.001; else /bin/sleep 0.02; fi; done; /bin/rm -f "$gate_file" 2>/dev/null || true`;
 const ANCHOR_GATE_SCRIPT = `${ANCHOR_GATE_PREFIX}; exec "$@"`;
 const ANCHOR_GATE_ARGV0_SCRIPT = `${ANCHOR_GATE_PREFIX}; exec /bin/bash -p -c 'a0="$1"; cmd="$2"; shift 2; exec -a "$a0" -- "$cmd" "$@"' _ "$@"`;
 
@@ -410,7 +410,7 @@ function acquireAnchoredGroupSync(leaderPid, anchorFile, { launchId = null, time
     anchorPid = readAnchorPid(anchorFile);
     if (anchorPid) break;
     if (isStopped(leaderPid)) break;
-    sleepSync(10);
+    sleepSync(1);
   }
   return buildAnchoredIdentity(leaderPid, anchorPid, anchorFile, launchId);
 }
