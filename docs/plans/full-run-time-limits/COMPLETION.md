@@ -122,3 +122,12 @@ Verification attempt 1 (`775fe0ff7`): claude verifier PASS, gpt verifier FAIL wi
 - Gap 4 (T11): `docs/maps/full-test-runs.md:22` and `docs/maps/load-sensitive-tests.md:18` describe the 1 ms fork gate (2 s deadline), 1 ms x19 then 20 ms shell gates (120 / 270 tries) and 1 ms anchor-file wait; `grep -n '0\.02\|GATE_POLL_MS = 20\|sleepSync(10)' docs/maps/*.md` prints nothing.
 
 Remediation changed only docs and plan files; no code or test file changed since `775fe0ff7`.
+
+### Remediation 2
+
+Verification attempt 2 (`a51c901d0`): both verifiers FAIL, 3 gaps, all must-fix (`REMEDIATION-2.md`); the lead agreed. Fixed:
+
+- T12: `viewer/test/app-hub-sessions.test.js:349` waits for the lead's first submit (`waitForSubmitted`) before asserting the delivered result text; the failure was `submits` still unset. File alone 42/42.
+- T13: `machine/test/service-worktrees.test.js:361` waits (deadline 10 s) for the hub to receive `prompt-cleared`: `checkPrompt` schedules an unawaited `setImmediate` drain that can win the spool, so the test's own `drainSpool('events')` returns before delivery (late, not lost). All assertions unchanged. File alone 40/40; 5 loaded runs pass (`reports/T13.md`).
+- T14: `docs/maps/load-sensitive-tests.md:6` cites `test-support/full-run.sh:129-137`; `docs/maps/full-test-runs.md:22` cites `test-support/detached-preload.js:347`; other runner-file citations in both maps checked.
+- Sub-lead: shifted citations into the two edited test files in seven `docs/maps/` files to the final tip (each cited line's content at `a51c901d0` matched to its new line).
