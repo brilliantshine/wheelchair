@@ -111,7 +111,7 @@ Once Wheelchair confirms that a helper has stopped, it refuses new messages from
 
 In **Agents**, select the stopped helper to see the number of items still pending in its details. Use **Show finished agents** if the helper is hidden. The status says when recovery is waiting for a lead. The message contents stay private. The thread asks you to act only if an agent needs a concrete decision or the lead needs a recovery action you can take. If you need to restart the lead, use the existing [lead recovery controls](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
 
-Source: `viewer/app/cards.js:551-563`, `viewer/app/cards.js:860`, `viewer/app/helper-recovery.js:36-55`, `viewer/app/helper-recovery.js:87-107`, `viewer/app/helper-recovery.js:274-277`, `viewer/app/helper-recovery.js:295-298`, `viewer/app/threads.js:420-421`, `viewer/app/sessions.js:4805-4815`, `viewer/app/agents.js:191-194`, `viewer/pages/agents.js:317`, `viewer/pages/agents.js:559`, `viewer/pages/agents.js:756-761`
+Source: `viewer/app/cards.js:551-563`, `viewer/app/cards.js:860`, `viewer/app/helper-recovery.js:37-56`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/helper-recovery.js:275-278`, `viewer/app/helper-recovery.js:296-299`, `viewer/app/threads.js:420-421`, `viewer/app/sessions.js:4817-4827`, `viewer/app/agents.js:191-194`, `viewer/pages/agents.js:317`, `viewer/pages/agents.js:559`, `viewer/pages/agents.js:756-761`
 
 ### What if an agent may have missed a message?
 
