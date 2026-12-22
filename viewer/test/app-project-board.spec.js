@@ -430,10 +430,10 @@ test.describe('lane visibility', () => {
     }
   });
   test('stale board refresh cannot clobber concurrent lane saves', async ({ page }) => {
-    await seeded(page, 'vis-race'); let releaseGet; let getDone; const getSettled = new Promise(resolve => { getDone = resolve; }); const puts = [];
-    await page.route('**/api/boards?*', async route => { try { const response = await route.fetch(); await new Promise(resolve => { releaseGet = resolve; }); await route.fulfill({ response }); } finally { getDone(); } }, { times: 1 });
+    await seeded(page, 'vis-race'); let releaseGet; let getDone; const getSettled = new Promise(resolve => { getDone = resolve; }); let heldDone; const getHeld = new Promise(resolve => { heldDone = resolve; }); const puts = [];
+    await page.route('**/api/boards?*', async route => { try { const response = await route.fetch(); await new Promise(resolve => { releaseGet = resolve; heldDone(); }); await route.fulfill({ response }); } finally { getDone(); } }, { times: 1 });
     await page.route('**/api/boards/lanes/*', async route => { await new Promise(resolve => puts.push(() => { resolve(); })); await route.continue(); });
-    await page.evaluate(() => { window.WCProjectBoard.refresh(); }); await expect.poll(() => !!releaseGet).toBe(true);
+    await page.evaluate(() => { window.WCProjectBoard.refresh(); }); await getHeld;
     await page.getByLabel('Show Backlog in threads list').check(); await page.getByLabel('Show Someday in threads list').check();
     await expect.poll(() => puts.length).toBe(2); releaseGet(); await getSettled; puts[0](); await expect(page.getByLabel('Show Backlog in threads list')).toBeEnabled();
     puts[1](); await expect(page.getByLabel('Show Someday in threads list')).toBeEnabled();
