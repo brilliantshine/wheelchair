@@ -228,6 +228,14 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 
 **Changed since Round 4:** Completion acknowledgment and bounded notice delivery, stop-evidence rechecks, authenticated recovery settlement and atomic replacement handoffs, owner reminder and escalation, and their validation.
 
+### Round 6 — 2026-12-22
+
+**Input:** 9fb724a397e2ea132a6addb867cfb46488bd22c0
+
+**State:** reserved
+
+**Changed since Round 5:** Require durable next-step evidence before acknowledgment, retire failed notices out of the delivery queue, bound recovery custody on notice refusal, restore a helper confirmed still running and distinguish a retry from a replay.
+
 ## Prior Work
 
 ## Implementation Tasks
