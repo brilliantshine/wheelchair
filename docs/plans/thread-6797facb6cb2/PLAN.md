@@ -100,7 +100,7 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 
 ### Validation
 
-- `node --test machine/test/native-runner.test.js machine/test/native-providers.test.js machine/test/runtime-stability.test.js`
+- `node --test machine/test/native-runner.test.js machine/test/native-providers.test.js machine/test/runtime-stability.test.js machine/test/service.test.js`
 - `npm --prefix viewer test -- test/app-native-pilot.test.js test/app-chat-sent.test.js test/app-native-history.test.js test/app-queue-watchdog.test.js test/app-hub-delivery.test.js test/protocol-rules.test.js test/app-live-restart.test.js test/app-restart-queue.test.js test/app-durable-lead-delivery.test.js test/app-archive-confirmed.test.js test/app-lead-succession-init.test.js test/pr-wait.test.js`
 - `npm --prefix viewer run test:browser -- test/app-send-now.spec.js`
 - Acceptance fixture starts an authorized managed full run with a barrier. Settle the handoff and keep the same process running across two status questions sent through ordinary chat. Assert a useful public reply before releasing the command, one process start, one logical result and no premature push or done. Also send both questions during handoff and check FIFO before an unreserved wake. Use a bounded fixture deadline after the scripted provider is available.
