@@ -272,6 +272,10 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T13 | Remediation 2: permission prompt cleared test race | `machine/test/service-worktrees.test.js` (that test), `machine/test/helpers/service.js` if needed | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-24` | file alone + test under load x5 | done |
 | T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-25` | `sed -n` of each citation | done |
 | T15 | Remediation 3: r19-check multi-repo change race (S4) | `viewer/test/app-follow-through-r19-check.test.js` | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-27` | file alone + under CPU load x5 | done |
+| T16 | Remediation 4: Firefox mockups row-position check under load (S4) | `viewer/test/app-mockups.spec.js` | standard | — | test alone + firefox x5 under load | pending |
+| T17 | Remediation 4: Firefox board lane-save race under load (S4) | `viewer/test/app-project-board.spec.js` | standard | — | test alone + firefox x5 under load | pending |
+| T18 | Remediation 4: journal relay admission order under load (S4) | `machine/test/service-archive-and-journal.test.js` | standard | — | awaiting lead answer | pending |
+| T19 | Remediation 4: arrow check over committed graphs exceeds its 120 s timeout | `viewer/test/browser.spec.js` | standard | — | awaiting lead answer | pending |
 
 ## Log
 
@@ -342,3 +346,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Choice: T15, r19-check: extend the existing `deliver` wait rather than polling the HTTP view after saving (that would not stop an in-flight clear write).
 - 2026-12-22 — Choice: T15, product sessions.js / delivery-checks.js left unchanged: the real hub serializes `retryQueues` through `State.queued`; only the test's second Hub instance races.
 - 2026-12-22 — Remediation 3 complete. Verification attempt 4 on 09459398b, picker base e2033e076, retry command r19-check. Slot 1 asked for gpt; the hub noted it could not and used gemini (verifier-7). The rule says to start no second verifier after such a note; I had already started slot 2 on claude (verifier-8) in the same command, and kept it since it is a different family from gemini.
+- 2026-12-22 — Verification attempt 4 PASS (gemini verifier-7, claude verifier-8). Full run on 2b9986048: every suite <= 60% of its limit; 4 non-baseline failures (REMEDIATION-4.md) are must-fix: T16-T19. Asked the lead how to fix T18 and T19.
