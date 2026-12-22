@@ -1,6 +1,6 @@
 ---
 slug: full-run-time-limits
-status: implementing
+status: verifying
 created: 2026-12-21
 ---
 
@@ -307,3 +307,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — T8 accepted (band: scout, 5 lines read myself): the loaded 409 was `typing_stale` from the session-not-writable guard; the fake tmux listed no live session, so background lost-worker reconciliation could stop the worker before release. The test now lists its session in `FAKE_SESSIONS` (saved and restored, as `assistant.test.js:116-121` does) and waits for `ready` (30 s). My checks: whole file alone 45/45. Under 12 CPU hogs: a first batch had 2 of 5 runs fail (one per case; errors not captured), then 12 of 12 runs passed in two later batches with errors captured. Residual risk: this test may still fail rarely under load; the pre-push full run will show it.
 - 2026-12-22 — Choice: T8, service-core.test.js: model the started fake tmux session as live via `FAKE_SESSIONS`.
 - 2026-12-22 — Choice: T8, service-core.test.js: `waitFor(ready, 30000)` before the existing readiness assertion.
+- 2026-12-22 — All tasks done; integrated Spec validations pass on ea418080a (COMPLETION.md). Verification attempt 1: builders were gemini (T1) and gpt (T2-T8); following the user's instruction to keep later sessions off Gemini, verifiers run on gpt and claude.
