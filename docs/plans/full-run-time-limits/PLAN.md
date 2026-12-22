@@ -268,6 +268,9 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T9 | Remediation 1 gap 2: sorted test-name lists for the S3 no-loss check | `docs/plans/full-run-time-limits/test-names.md` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-17` | three name diffs empty | done |
 | T10 | Remediation 1 gap 3: machine-hub-delivery-spools map references point at the real tests | `docs/maps/machine-hub-delivery-spools.md` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-18` | `sed -n` of each cited line | done |
 | T11 | Remediation 1 gap 4: gate polling claims in maps | `docs/maps/full-test-runs.md`, `docs/maps/load-sensitive-tests.md` (gate text) | light (gpt-6-luna) | `wc-64eb6b9ca137-worker-19` | grep for stale gate claims prints nothing | done |
+| T12 | Remediation 2: app-hub verifier report test waits for the lead submit | `viewer/test/app-hub-sessions.test.js` (one line) | light (gpt) | — | file alone + test under CPU load | pending |
+| T13 | Remediation 2: permission prompt cleared test race | `machine/test/service-worktrees.test.js` (that test), `machine/test/helpers/service.js` if needed | standard (gpt) | — | file alone + test under load x5 | pending |
+| T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gpt) | — | `sed -n` of each citation | pending |
 
 ## Log
 
@@ -321,3 +324,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Choice: T9, test-names.md: one displayed list per file (the split union's), after checking it equals the original's.
 - 2026-12-22 — Remediation 1 complete (T9-T11); docs and plan files only since 775fe0ff7. Verification attempt 2 on a51c901d0: gpt and claude verifiers, picker base 775fe0ff7.
 - 2026-12-22 — Verification attempt 2, gpt verifier FAIL: (a) `a relayed permission prompt is reported cleared when the pane shows input again` (service-worktrees.test.js:351, assertion :361 `0 !== 1`) failed once in the S3 machine run; I reproduced one failure running it alone while the other verifier was running, then it passed alone, and the original copy from 63d567e95 passed alone — intermittent, body identical to the original (verbatim move); (b) load-sensitive-tests.md:6 cites full-run.sh:136-171 (file has 143 lines; order is :129-137). Waiting for the claude verifier before judging.
+- 2026-12-22 — Verification attempt 2: claude verifier also FAIL (app-hub-sessions.test.js:349 verifier-report test failed once, reads lead submits before delivery). Merged gaps: two intermittent Spec-validation failures and one repo-law citation, all must-fix (REMEDIATION-2.md); lead informed. No rare paths.
