@@ -1390,6 +1390,7 @@ test('timing: same-name rows with different URLs go in one request, distinct ids
     winStatus: (n, body) => ({ wsl: true, status: Object.fromEntries(body.tools.map((t) => [t.id, t.url.includes(':1/') ? { state: 'reachable' } : { state: 'unreachable', reason: 'closed' }])) }) });
   await openEdit(page, 'a');
   await page.getByLabel('URL', { exact: true }).fill('http://localhost:2/x');
+  await page.clock.pauseAt('2100-01-01');   // freeze page time: only runFor moves the debounce
   await page.locator('form.pt-form').getByLabel('Runs on Windows').check();   // form copy: name a, URL :2
   await sw(page, 'a').check();                                                   // card: name a, URL :1 (still the saved value)
   await page.clock.runFor(500);
@@ -1406,6 +1407,7 @@ test('timing: same-name rows with different URLs go in one request, distinct ids
 test('timing: two keys due in one debounce window go out in one request, not before it ends', async ({ page }) => {
   await page.clock.install();
   const calls = await open(page, { read: winRead({ windows: [] }, { loc2: { type: 'http', url: 'http://localhost:9002/mcp' } }), winStatus: (n, body) => reply(body, 'reachable') });
+  await page.clock.pauseAt('2100-01-01');   // freeze page time: only runFor moves the debounce
   await sw(page, 'loc').check();
   await page.clock.runFor(100);
   await sw(page, 'loc2').check();
