@@ -115,7 +115,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Resolve legacy links from trusted thread metadata | viewer/app/documents.js, routes.js, API.md, viewer/test/app-documents.test.js and app-remote-plan.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-2 | Document and remote Node suites | done |
-| T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-3 | Markdown and three browser specs, Check Once Built #1 | in_progress |
+| T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-3 | Markdown and three browser specs, Check Once Built #1 | done |
 | T3 | tricky: Update agent instructions and user guide | protocol/app/{lead,assistant,project-lead}.md, docs/guide, viewer/test/protocol-rules.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker | Protocol rules Node suite | done |
 | T4 | tricky: Expose pending remote discovery in authenticated chat and invalidate it when the slug is saved | viewer/app/chat-cache.js, any necessary chat projection entry and viewer/app/API.md; viewer/test/app-remote-plan.test.js and existing chat-cache fixture if needed | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-5 | Remote and chat-cache Node checks | done |
 
@@ -135,3 +135,7 @@ flowchart TD
 
 - 2026-12-22 — T4 accepted (band: self). Reran 202 targeted tests on `45cb9a3b7bf85840b8061cb6843eccc9aec72ce4`. Both authenticated HTTP variants returned fresh ETags, the saved slug, and no pending flag when sent the pending validators after discovery. The cache unit separately proved a genuine pending `304` cache hit and a fresh response after the snapshot changed.
 - 2026-12-22 — Choice: T4, projection and proof: remove any stored copy of the derived field, skip the search projection, recheck machine alias classification and cache tokens, and test alias changes and the saved slug with the same frozen-snapshot fixture.
+
+- 2026-12-22 — T2 accepted (band: self). Integrated checks passed 297 Node tests and 238 browser tests, including Check Once Built #1 through the real hub and a held machine reply.
+- 2026-12-22 — Choice: T2, navigation and rendering: keep the legacy href and conversation ID in document-page query parameters, recognize malformed lookalikes for safe rejection by the server, replace the history entry on binding, and scope popup rendering signatures by conversation. The test opens both Retry entry points under the same held discovery and checks the original chat tab can close. The archived reported-path fixture uses the exact source checkout spelling and the branch read path.
+- 2026-12-22 — Remapped 12 shifted viewer citations across six guide pages. The five requested Threads guide references in thread.js still point to the same source. Added the implemented Retry entry point to the guide.
