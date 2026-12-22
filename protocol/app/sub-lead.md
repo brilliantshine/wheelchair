@@ -100,7 +100,9 @@ remains. Append new task IDs only for remaining Spec work not covered by an exis
 keep completed and live-worker rows in the table.
 
 Decompose the remaining Spec into tasks in the Implementation Tasks table, each with an
-objective, an ownership boundary (the files and directories the worker owns), a lane (CLI
+objective, an ownership boundary (the files and directories the worker owns — including the
+existing test file for any module it changes, including during remediation, so workers extend
+existing suites instead of creating per-round or per-gap test files), a lane (CLI
 and tier) and its validation commands. Write each brief to a file (a scratch directory
 outside the repository; the hub reads it at start). Put scratch files, such as briefs and card JSONs, under `${TMPDIR:-/tmp}`. For tasks touching screens in the Spec's Mockups list, name each mockup file and size,
 and the parts the task owns. The verifier checks the whole screen after all tasks merge.
@@ -221,7 +223,9 @@ A worker's `result` card is a claim, not a fact. When one arrives:
    Run `node <root>/viewer/app/wc.js diff size <feature-branch> <worker-branch> [--tricky]` for every worker result, passing `--tricky` whenever the task's Implementation Tasks row is marked `tricky`. The printed band is binding: `scout` under 200 lines, `bigger-scout` from 200 to 800, and `self` over 800 or tricky. A self read of a `scout` or `bigger-scout` band is not allowed, except under the no-scout fallback: with no scout for a band, use the next band up; with no bigger-changes scout, read it yourself. So a sub-lead with no scout model may read a `scout`-band diff itself.
    Give the scout (or yourself for `self`) the brief, the Spec, the worker's report and the diff from the printed `scout_diff` command. Each `excluded_paths` entry must be the worker's own `docs/plans/<slug>/reports/<task>.md`. For a rename into or out of `docs/plans/`, or any other excluded path, read each endpoint yourself with `git -C <top> --literal-pathspecs diff <feature>...<worker> -- <path>`, shell-quoting each path; normally send the work back.
    Ask the scout (or check yourself, for `self`) to compare them and report with `file:line`: (1) every deviation, missing piece
-   or risky change; (2) whether the file state the report claims matches the diff; and
+   or risky change (including newly invented per-round/per-gap/per-fix test files, hardcoded
+   multi-second sleeps, unshared per-test server/repo spawns where a resettable harness
+   exists, or redundant slow browser/E2E tests for pure logic); (2) whether the file state the report claims matches the diff; and
    (3) every choice the diff makes that the brief did not dictate. Open only flagged lines,
    then decide whether to merge or send back.
 2. Read its report, `docs/plans/<slug>/reports/<task>.md` on its branch, including the

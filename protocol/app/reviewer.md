@@ -34,7 +34,10 @@ cannot work without as a finding against its deferral.
   and edge cases, contradictions with the current code, unverifiable success criteria.
 - **Intent lens**, measured against IDEA.md. Is this the right and simplest shape for the
   stated problem? Is there a simpler design that meets the same goal? Has the Spec drifted
-  from the idea: solving a different problem, or reaching past the stated non-goals?
+  from the idea: solving a different problem, or reaching past the stated non-goals? Also
+  flag Spec validation that demands unnecessarily heavy or duplicate test layers (for example
+  full browser E2E or Cartesian viewport/browser matrices for pure logic) when a lighter
+  check proves the behavior.
 
 Apply each lens you were given and label every finding with its lens. The scope in your
 brief says whether this is the whole Spec (before any round has completed, including round 1)
