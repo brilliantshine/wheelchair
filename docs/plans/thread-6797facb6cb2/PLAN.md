@@ -82,8 +82,8 @@ Update the thread and agent guide pages and the guide index for message status, 
 
 ### Validation
 
-- `node --test machine/test/native-runner.test.js machine/test/native-providers.test.js`
-- `npm --prefix viewer test -- test/app-native-pilot.test.js test/app-chat-sent.test.js test/app-native-history.test.js test/app-queue-watchdog.test.js test/app-live-restart.test.js test/app-restart-queue.test.js test/app-durable-lead-delivery.test.js test/app-archive-confirmed.test.js test/app-lead-succession-init.test.js test/runtime-stability.test.js test/pr-wait.test.js`
+- `node --test machine/test/native-runner.test.js machine/test/native-providers.test.js machine/test/runtime-stability.test.js`
+- `npm --prefix viewer test -- test/app-native-pilot.test.js test/app-chat-sent.test.js test/app-native-history.test.js test/app-queue-watchdog.test.js test/app-live-restart.test.js test/app-restart-queue.test.js test/app-durable-lead-delivery.test.js test/app-archive-confirmed.test.js test/app-lead-succession-init.test.js test/pr-wait.test.js`
 - `npm --prefix viewer run test:browser -- test/app-send-now.spec.js`
 - Acceptance fixture starts an authorized managed full run with a barrier. Settle the handoff and keep the same process running across two status questions sent through ordinary chat. Assert a useful public reply before releasing the command, one process start, one logical result and no premature push or done. Also send both questions during handoff and check FIFO before an unreserved wake. Use a bounded fixture deadline after the scripted provider is available.
 - Cover uncertain starts, duplicate terminal events, termination and reconnect, replacement and Archive, reply racing recovery, unavailable command authority, unsupported steering, equal messages, ambiguous reply attribution, hidden rows and refresh. Cover production prompt assembly, editing or switching the lead checkout during a reserved run, takeover admission, an interrupted completion after provider acceptance, and Restart for an unkeyed context-failure hold. Exercise helper yielding with the sandboxed Codex fixture.
@@ -124,6 +124,14 @@ Update the thread and agent guide pages and the guide index for message status, 
 | Claude transcript attribution after refresh | minor | check-once-built | Check 2 covers the provider-specific mapping and visibility. |
 
 **Changed since planning:** Initial review of the complete Spec and six approved chat screens.
+
+### Round 2 — 2026-12-22
+
+**Input:** 4990825e38f08cf185235393f146982868f5bd62 (with the runtime-stability command path corrected in this reservation)
+
+**State:** reserved
+
+**Changed since Round 1:** Production lead instructions, isolated full runs, interrupted completion recovery, takeover admission, unkeyed-hold Restart, ended-lead composer, user guides and focused validation. The approved screens remain the design reference.
 
 ## Prior Work
 
