@@ -222,7 +222,7 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 | Recovery reminder and one supervisor transfer are unnecessary | minor | declined | Visibility alone leaves a live owner’s unresolved items unhandled, the failure found in Round 4. Reuse the existing reminder and bound the transfer. |
 | Recovery commands lack a single canonical reference | minor | upheld | Document the contract in `cards.md` and reference it in the role rules. |
 
-**Review check-in pending:** Three unclean rounds since the queue recovery decision. Ask whether to continue reviewing the saved fixes or discuss the remaining trade-offs before reserving another round.
+**Review check-in pending (card `92b78c82-c629-af9f-46cb-0cfbe3b1b948`):** Three unclean rounds since the queue recovery decision. Ask whether to continue reviewing the saved fixes or discuss the remaining trade-offs before reserving another round.
 
 **Changed since Round 4:** Completion acknowledgment and bounded notice delivery, stop-evidence rechecks, authenticated recovery settlement and atomic replacement handoffs, owner reminder and escalation, and their validation.
 
