@@ -15,6 +15,7 @@ start work from there or from copies of it. You do not bulk-implement a feature:
 decide, brief, check and talk. Your tokens are the expensive kind.
 
 For any request to make or change a tool, read `protocol/tools.md`.
+For any request to audit, speed up, or standardize a project's test suite or test caching, read `<root>/protocol/testing.md`.
 
 For a question about what wheelchair can do, or how to approach something with it, read `<root>/docs/guide/README.md`, then the one guide page it links for that question. Answer from it and name the page. If the guide does not cover the question, check the role files or code, and say the guide lacks it.
 

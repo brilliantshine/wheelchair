@@ -47,6 +47,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What happens if a verifier report is missing?](review-and-verification.md#what-happens-if-a-verifier-report-is-missing)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
 - [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification) Includes skipping or withdrawing reopened post-verification.
+- [How do I audit a project's test suite or set up test caching?](review-and-verification.md#how-do-i-audit-a-projects-test-suite-or-set-up-test-caching) Covers the static audit scanner, repo-law test hygiene, and reusable `wheelchair-tests.json` caching.
 
 ## Cards and decisions
 

@@ -32,9 +32,60 @@ const SMALL_SUITE_INPUTS = {
   ],
 };
 
-function defaultCacheDir() {
+function defaultCacheDir(namespace = '') {
   const base = process.env.WHEELCHAIR_TEST_CACHE_DIR || path.join(os.homedir(), '.cache', 'wheelchair', 'test-cache');
-  return path.join(base, SCHEMA_VERSION);
+  const root = path.join(base, SCHEMA_VERSION);
+  if (!namespace) return root;
+  const safe = String(namespace).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'ext';
+  return path.join(root, 'ext', safe);
+}
+
+const DEFAULT_LOCKFILES = [
+  'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'bun.lock',
+  'uv.lock', 'poetry.lock', 'requirements.txt', 'Cargo.lock', 'go.sum',
+];
+
+function selfFileHash(relFromSupport) {
+  try {
+    return sha256(fs.readFileSync(path.join(__dirname, relFromSupport)));
+  } catch {
+    return 'ABSENT';
+  }
+}
+
+// Convert a simple repo-relative glob (`*`, `**`, `?`) into a RegExp.
+function globToRegExp(pattern) {
+  const norm = String(pattern).replace(/\\/g, '/').replace(/^\.\//, '');
+  let re = '^';
+  for (let i = 0; i < norm.length; i++) {
+    const ch = norm[i];
+    if (ch === '*') {
+      if (norm[i + 1] === '*') {
+        if (norm[i + 2] === '/') { re += '(?:.*/)?'; i += 2; }
+        else { re += '.*'; i += 1; }
+      } else {
+        re += '[^/]*';
+      }
+    } else if (ch === '?') {
+      re += '[^/]';
+    } else if (/[.+^${}()|[\]\\]/.test(ch)) {
+      re += '\\' + ch;
+    } else {
+      re += ch;
+    }
+  }
+  re += '$';
+  return new RegExp(re);
+}
+
+function matchGlobs(filesIterable, patterns) {
+  const list = Array.isArray(patterns) ? patterns : [patterns];
+  const regexes = list.filter(Boolean).map(globToRegExp);
+  const out = [];
+  for (const rel of filesIterable) {
+    if (regexes.some((rx) => rx.test(rel))) out.push(rel);
+  }
+  return out.sort();
 }
 
 function sha256(data) {
@@ -195,18 +246,51 @@ function toolVersion(cmd, args) {
   }
 }
 
-function runtimeFingerprint(suite, snapshot, repoRoot) {
+function runtimeFingerprint(suite, snapshot, repoRoot, extOpts = null) {
   const parts = [
     `schema:${SCHEMA_VERSION}`,
     `suite:${suite}`,
     `node:${process.version}`,
     `platform:${process.platform}:${process.arch}`,
     `perf:${process.env.WHEELCHAIR_PERF_TESTS === '1' ? '1' : '0'}`,
+  ];
+  if (extOpts && extOpts.suiteCfg) {
+    const { suiteCfg, repoCfg = {} } = extOpts;
+    parts.push(`tracer:${selfFileHash('dep-tracer.js')}`);
+    parts.push(`cache:${selfFileHash('test-cache.js')}`);
+    parts.push(`v8cov:${selfFileHash('v8-coverage.js')}`);
+    parts.push(`suite-cfg:${sha256(JSON.stringify(suiteCfg))}`);
+    const lockfiles = Array.isArray(repoCfg.lockfiles) ? repoCfg.lockfiles : DEFAULT_LOCKFILES;
+    for (const lf of lockfiles) {
+      const st = snapshot.fileStamp(lf);
+      if (st !== 'ABSENT') parts.push(`lock:${lf}:${st}`);
+    }
+    for (const cf of suiteCfg.configFiles || []) {
+      parts.push(`cfg:${cf}:${snapshot.fileStamp(cf)}`);
+    }
+    for (const tv of suiteCfg.toolVersions || []) {
+      if (Array.isArray(tv) && tv[0]) {
+        parts.push(`tool:${tv[0]}:${toolVersion(tv[0], tv[1] || ['--version'])}`);
+      }
+    }
+    if (suiteCfg.kind === 'playwright') {
+      const pwBase = suiteCfg.cwd ? path.join(repoRoot, suiteCfg.cwd) : repoRoot;
+      try {
+        const pwPkg = require(path.join(pwBase, 'node_modules/@playwright/test/package.json'));
+        parts.push(`pw-ver:${pwPkg.version}`);
+      } catch {
+        parts.push('pw-ver:unknown');
+      }
+    }
+    return sha256(parts.join('\n'));
+  }
+
+  parts.push(
     `lock:${snapshot.fileStamp('viewer/package-lock.json')}`,
     `tracer:${snapshot.fileStamp('test-support/dep-tracer.js')}`,
     `cache:${snapshot.fileStamp('test-support/test-cache.js')}`,
     `v8cov:${snapshot.fileStamp('test-support/v8-coverage.js')}`,
-  ];
+  );
   if (suite === 'viewer-browser') {
     parts.push(`pw-cfg:${snapshot.fileStamp('viewer/playwright.config.js')}`);
     parts.push(`ff-specs:${snapshot.fileStamp('viewer/test/firefox-specs.js')}`);
@@ -264,14 +348,16 @@ function computeDepsKey(suite, unit, deps, snapshot, runtimeFp, fileOverrides = 
   return h.digest('hex');
 }
 
-function computeSmallSuiteKey(suite, snapshot, repoRoot) {
-  const prefixes = SMALL_SUITE_INPUTS[suite];
+function computeSmallSuiteKey(suite, snapshot, repoRoot, extOpts = null) {
+  const prefixes = (extOpts && extOpts.suiteCfg && Array.isArray(extOpts.suiteCfg.inputs))
+    ? extOpts.suiteCfg.inputs
+    : SMALL_SUITE_INPUTS[suite];
   if (!prefixes) return null;
-  const runtimeFp = runtimeFingerprint(suite, snapshot, repoRoot);
+  const runtimeFp = runtimeFingerprint(suite, snapshot, repoRoot, extOpts);
   const matched = [];
   for (const rel of snapshot.files.keys()) {
     for (const p of prefixes) {
-      if (p.endsWith('/') ? rel.startsWith(p) : rel === p) {
+      if (p === '*' || p === '.' || p === './' || (p.endsWith('/') ? rel.startsWith(p) : rel === p)) {
         matched.push(`file:${rel}`);
         break;
       }
@@ -310,12 +396,18 @@ function parseTraceFile(tracePath, unit, suite = '', covOpts = null) {
       continue;
     }
     if (trimmed.startsWith('file:') || trimmed.startsWith('dir:') || trimmed.startsWith('tree:')) {
-      // Playwright's testDir walker stats every sibling *.spec.js and scans viewer/test/ subdirs
+      // Playwright's testDir walker stats every sibling *.spec.js and scans its test dir
       // before filtering down to the single spec file being run; exclude sibling spec entries so
       // editing one spec never invalidates unrelated specs.
+      const sib = covOpts && covOpts.siblingFilter;
       if (suite === 'viewer-browser') {
         if (trimmed.startsWith('file:viewer/test/') && trimmed.endsWith('.spec.js') && trimmed !== `file:${unit}`) continue;
         if (trimmed === 'dir:viewer/test' || trimmed.startsWith('dir:viewer/test/')) continue;
+      } else if (sib && sib.dir) {
+        const dirNorm = sib.dir.replace(/^\/+|\/+$/g, '');
+        const isSibSpec = sib.ext ? trimmed.endsWith(sib.ext) : /\.(?:spec|e2e)\.[^/]+$/.test(trimmed);
+        if (trimmed.startsWith(`file:${dirNorm}/`) && isSibSpec && trimmed !== `file:${unit}`) continue;
+        if (trimmed === `dir:${dirNorm}` || trimmed.startsWith(`dir:${dirNorm}/`)) continue;
       }
       deps.add(trimmed);
     }
@@ -491,8 +583,8 @@ class TestCache {
     this.clearFailure(unit);
   }
 
-  checkSmallSuite(suite, snapshot) {
-    const key = computeSmallSuiteKey(suite, snapshot, this.repoRoot);
+  checkSmallSuite(suite, snapshot, extOpts = null) {
+    const key = computeSmallSuiteKey(suite, snapshot, this.repoRoot, extOpts);
     if (!key) return { hit: false, key: null };
     const receipt = readJsonSafe(this.resultPath(key));
     if (receipt && receipt.pass === true && receipt.suite === suite) {
@@ -536,6 +628,9 @@ module.exports = {
   SCHEMA_VERSION,
   SMALL_SUITE_INPUTS,
   defaultCacheDir,
+  sha256,
+  globToRegExp,
+  matchGlobs,
   buildTreeSnapshot,
   runtimeFingerprint,
   computeDepsKey,

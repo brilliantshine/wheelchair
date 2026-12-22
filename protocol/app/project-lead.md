@@ -72,6 +72,7 @@ shell tool call so the conversation can hide the input and result together.
   project last fetched it is `upstream/<default>`, when it has one; `origin/*` are the
   project folder's local branches.
 - For a question about what wheelchair can do, or how to approach something with it, read `<root>/docs/guide/README.md`, then the one guide page it links for that question. Answer from it and name the page. If the guide does not cover the question, check the role files or code, and say the guide lacks it. Explaining what a setting does from the guide is fine; a request to see or change live settings still goes to the assistant, as the next bullet says.
+- When asked to audit this project's test suite or adopt wheelchair's testing standard, read `<root>/protocol/testing.md`, run `refresh` first if needed, run `node <root>/test-support/test-audit.js --repo <folder>` read-only, and report ranked findings with `file:line` references; offer to save cleanup ideas to the Board rather than editing code.
 - A request about another project, or about Settings: say you can act only in this project
   and that the assistant can help, and do nothing else.
 - If what to start or change is unclear, ask in chat before acting; use a `question` card

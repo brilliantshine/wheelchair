@@ -1,15 +1,24 @@
 'use strict';
 
-// Content-addressed, file-level cached test runner with fail-fast priority ordering.
+// Content-addressed, file-level + V8 executed-code cached test runner with fail-fast ordering.
+// Works both for Wheelchair's built-in suites and for any external repo via `--repo <dir>`
+// + `<repo>/wheelchair-tests.json` (or `--config <file>`).
 //
 // Usage:
-//   node test-support/cached-run.js --suite <name> [--plan] [--no-cache] [--fail-fast] [--concurrency N] [-- <files...>]
+//   node test-support/cached-run.js --suite <name> [--repo <dir>] [--config <file>] [--plan] [--no-cache] [--fail-fast] [--concurrency N] [-- <files...>]
+//   node test-support/cached-run.js --list-suites [--repo <dir>] [--config <file>]
 //
-// Suites:
-//   viewer-node, machine, test-support   -> per-file Node execution with observed-dep tracing
-//   viewer-browser                       -> per-spec Playwright execution with observed-dep tracing
+// Built-in Wheelchair suites:
+//   viewer-node, machine, test-support   -> per-file Node execution with V8 executed-code tracing
+//   viewer-browser                       -> per-spec Playwright execution with V8 executed-code tracing
 //   sensitivity, codex, install,
 //   sudo-helper, secret-helper           -> suite-level content-hash caching
+//
+// External repo config (`wheelchair-tests.json`) suite kinds:
+//   node-test     -> per-file `node --test <file>` with dep-tracer + V8 executed-code cache
+//   playwright    -> per-spec `playwright test --workers=1 <spec>` with dep-tracer + V8 cache
+//   node-command  -> per-file custom Node command (replaces `{file}`) with dep-tracer + V8 cache
+//   command       -> suite-level command(s) cached by `inputs` prefixes + `toolVersions`
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,13 +29,15 @@ const { decide: decideBrowserWorkers } = require('./browser-workers');
 const {
   SMALL_SUITE_INPUTS,
   defaultCacheDir,
+  sha256,
+  matchGlobs,
   buildTreeSnapshot,
   runtimeFingerprint,
   parseTraceFile,
   TestCache,
 } = require('./test-cache');
 
-const REPO_ROOT = path.resolve(__dirname, '..');
+const WHEELCHAIR_ROOT = path.resolve(__dirname, '..');
 const TRACER_PATH = path.join(__dirname, 'dep-tracer.js');
 
 // Files that explicitly test NODE_OPTIONS preload behavior run untraced (always fresh).
@@ -51,18 +62,24 @@ const SMALL_SUITE_COMMANDS = {
 function parseArgs(argv) {
   const opts = {
     suite: null,
+    repo: null,
+    config: null,
+    listSuites: false,
     plan: false,
     json: false,
     noCache: process.env.WHEELCHAIR_NO_CACHE === '1',
     failFast: process.env.WHEELCHAIR_FAIL_FAST === '1',
     concurrency: null,
-    cacheDir: defaultCacheDir(),
+    cacheDir: null,
     files: [],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') { opts.files.push(...argv.slice(i + 1)); break; }
     else if (a === '--suite' && argv[i + 1]) opts.suite = argv[++i];
+    else if (a === '--repo' && argv[i + 1]) opts.repo = path.resolve(argv[++i]);
+    else if (a === '--config' && argv[i + 1]) opts.config = path.resolve(argv[++i]);
+    else if (a === '--list-suites') opts.listSuites = true;
     else if (a === '--plan') opts.plan = true;
     else if (a === '--json') opts.json = true;
     else if (a === '--no-cache') opts.noCache = true;
@@ -72,11 +89,49 @@ function parseArgs(argv) {
     else if (!a.startsWith('-')) opts.files.push(a);
     else throw new Error(`unknown flag: ${a}`);
   }
-  if (!opts.suite) throw new Error('missing --suite <name>');
+  if (!opts.suite && !opts.listSuites) throw new Error('missing --suite <name>');
   return opts;
 }
 
-function listSuiteUnits(suite, repoRoot) {
+function loadExternalConfig(repoRoot, explicitConfig) {
+  const cfgPath = explicitConfig || path.join(repoRoot, 'wheelchair-tests.json');
+  if (!fs.existsSync(cfgPath)) {
+    if (explicitConfig) throw new Error(`config file not found: ${explicitConfig}`);
+    return null;
+  }
+  const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  if (!parsed || typeof parsed !== 'object' || !parsed.suites || typeof parsed.suites !== 'object') {
+    throw new Error(`invalid wheelchair-tests.json (missing "suites" object): ${cfgPath}`);
+  }
+  return parsed;
+}
+
+function repoNamespace(repoRoot, repoCfg) {
+  if (repoCfg && typeof repoCfg.cacheNamespace === 'string' && repoCfg.cacheNamespace.trim()) {
+    return repoCfg.cacheNamespace.trim();
+  }
+  // Stable across worktrees of the same repo when origin URL or common git dir matches.
+  try {
+    const common = execFileSync('git', ['rev-parse', '--git-common-dir'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    const resolved = path.resolve(repoRoot, common);
+    const base = path.basename(path.dirname(resolved)) || 'repo';
+    return `${base}-${sha256(resolved).slice(0, 10)}`;
+  } catch {
+    return `${path.basename(repoRoot) || 'repo'}-${sha256(repoRoot).slice(0, 10)}`;
+  }
+}
+
+function listSuiteUnits(suite, repoRoot, snapshot = null, suiteCfg = null) {
+  if (suiteCfg) {
+    if (suiteCfg.kind === 'command') return [suite];
+    const patterns = suiteCfg.globs || suiteCfg.glob;
+    if (!patterns) throw new Error(`suite "${suite}" requires "glob" or "globs"`);
+    return matchGlobs(snapshot.files.keys(), patterns);
+  }
   if (suite === 'viewer-node') {
     const dir = path.join(repoRoot, 'viewer/test');
     return fs.readdirSync(dir).filter(f => f.endsWith('.test.js')).sort().map(f => `viewer/test/${f}`);
@@ -155,10 +210,11 @@ function appendNodeRequire(existingNodeOptions, requirePath) {
   return `${existingNodeOptions} ${flag}`;
 }
 
-function spawnUnit(suite, unit, repoRoot, traceFile, covDir, activeChildren) {
+function spawnUnit(suite, unit, repoRoot, traceFile, covDir, activeChildren, suiteCfg = null) {
   const start = Date.now();
-  const untraced = UNTRACED_UNITS.has(unit);
-  const env = { ...process.env };
+  const untracedList = suiteCfg && Array.isArray(suiteCfg.untraced) ? new Set(suiteCfg.untraced) : UNTRACED_UNITS;
+  const untraced = untracedList.has(unit);
+  const env = { ...process.env, ...(suiteCfg && suiteCfg.env ? suiteCfg.env : {}) };
   delete env.NODE_TEST_CONTEXT;
   if (!untraced) {
     env.WHEELCHAIR_DEP_TRACE_FILE = traceFile;
@@ -172,7 +228,28 @@ function spawnUnit(suite, unit, repoRoot, traceFile, covDir, activeChildren) {
   }
 
   let cmd, args, cwd;
-  if (suite === 'viewer-browser') {
+  if (suiteCfg) {
+    cwd = suiteCfg.cwd ? path.resolve(repoRoot, suiteCfg.cwd) : repoRoot;
+    if (suiteCfg.kind === 'playwright') {
+      const localBin = path.join(cwd, 'node_modules', '.bin', 'playwright');
+      cmd = fs.existsSync(localBin) ? localBin : 'playwright';
+      const relSpec = path.relative(cwd, path.join(repoRoot, unit)).split(path.sep).join('/');
+      args = ['test', '--workers=1', ...(suiteCfg.args || []), relSpec];
+    } else if (suiteCfg.kind === 'node-command') {
+      if (!Array.isArray(suiteCfg.command) || !suiteCfg.command[0]) {
+        throw new Error(`suite "${suite}" kind "node-command" requires "command": [bin, [args...]]`);
+      }
+      cmd = suiteCfg.command[0] === 'node' ? process.execPath : suiteCfg.command[0];
+      const rawArgs = Array.isArray(suiteCfg.command[1]) ? suiteCfg.command[1] : [];
+      const relFromCwd = path.relative(cwd, path.join(repoRoot, unit)).split(path.sep).join('/');
+      args = rawArgs.map((a) => String(a).replace(/\{file\}/g, relFromCwd));
+    } else {
+      // kind === 'node-test'
+      cmd = process.execPath;
+      const relFromCwd = path.relative(cwd, path.join(repoRoot, unit)).split(path.sep).join('/');
+      args = ['--test', ...(suiteCfg.args || []), relFromCwd];
+    }
+  } else if (suite === 'viewer-browser') {
     cwd = path.join(repoRoot, 'viewer');
     const localBin = path.join(cwd, 'node_modules', '.bin', 'playwright');
     cmd = fs.existsSync(localBin) ? localBin : 'playwright';
@@ -202,8 +279,10 @@ function spawnUnit(suite, unit, repoRoot, traceFile, covDir, activeChildren) {
   });
 }
 
-async function runSmallSuite(suite, repoRoot, cache, snapshot, opts, activeChildren) {
-  const check = opts.noCache ? { hit: false, key: cache.checkSmallSuite(suite, snapshot).key } : cache.checkSmallSuite(suite, snapshot);
+async function runSmallSuite(suite, repoRoot, cache, snapshot, opts, activeChildren, extOpts = null) {
+  const check = opts.noCache
+    ? { hit: false, key: cache.checkSmallSuite(suite, snapshot, extOpts).key }
+    : cache.checkSmallSuite(suite, snapshot, extOpts);
   if (opts.plan) {
     const summary = { suite, total: 1, cached: check.hit ? 1 : 0, toRun: check.hit ? [] : [suite] };
     if (opts.json) console.log(JSON.stringify(summary, null, 2));
@@ -214,12 +293,15 @@ async function runSmallSuite(suite, repoRoot, cache, snapshot, opts, activeChild
     console.log(`[cache] ${suite}: cached pass (${(check.durationMs / 1000).toFixed(1)}s saved)`);
     return 0;
   }
-  const commands = SMALL_SUITE_COMMANDS[suite];
+  const suiteCfg = extOpts && extOpts.suiteCfg;
+  const commands = (suiteCfg && Array.isArray(suiteCfg.commands)) ? suiteCfg.commands : SMALL_SUITE_COMMANDS[suite];
+  const cwd = (suiteCfg && suiteCfg.cwd) ? path.resolve(repoRoot, suiteCfg.cwd) : repoRoot;
+  const env = { ...process.env, ...(suiteCfg && suiteCfg.env ? suiteCfg.env : {}) };
   const start = Date.now();
   let exitCode = 0;
   for (const [cmd, args] of commands) {
     const code = await new Promise((resolve) => {
-      const child = spawn(cmd, args, { cwd: repoRoot, env: process.env, stdio: 'inherit' });
+      const child = spawn(cmd, args || [], { cwd, env, stdio: 'inherit' });
       activeChildren.add(child);
       child.on('error', () => { activeChildren.delete(child); resolve(1); });
       child.on('close', (c, sig) => { activeChildren.delete(child); resolve(sig ? 1 : (c ?? 1)); });
@@ -235,8 +317,35 @@ async function runSmallSuite(suite, repoRoot, cache, snapshot, opts, activeChild
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const repoRoot = REPO_ROOT;
-  const cache = new TestCache(repoRoot, opts.cacheDir);
+  const repoRoot = opts.repo || WHEELCHAIR_ROOT;
+  const isExternal = Boolean(opts.config || path.resolve(repoRoot) !== WHEELCHAIR_ROOT);
+  const repoCfg = isExternal ? loadExternalConfig(repoRoot, opts.config) : null;
+
+  if (opts.listSuites) {
+    const suites = repoCfg
+      ? Object.entries(repoCfg.suites).map(([name, cfg]) => ({ name, kind: cfg.kind || 'node-test' }))
+      : [
+          { name: 'viewer-node', kind: 'node-test' },
+          { name: 'machine', kind: 'node-test' },
+          { name: 'test-support', kind: 'node-test' },
+          { name: 'viewer-browser', kind: 'playwright' },
+          ...Object.keys(SMALL_SUITE_INPUTS).map((name) => ({ name, kind: 'command' })),
+        ];
+    if (opts.json) console.log(JSON.stringify(suites, null, 2));
+    else for (const s of suites) console.log(`${s.name}\t${s.kind}`);
+    process.exit(0);
+  }
+
+  let suiteCfg = null;
+  if (isExternal) {
+    if (!repoCfg) throw new Error(`no wheelchair-tests.json found in ${repoRoot} (pass --config <file> or create wheelchair-tests.json)`);
+    suiteCfg = repoCfg.suites[opts.suite];
+    if (!suiteCfg) throw new Error(`suite "${opts.suite}" not defined in wheelchair-tests.json (available: ${Object.keys(repoCfg.suites).join(', ')})`);
+  }
+
+  const extOpts = suiteCfg ? { suiteCfg, repoCfg } : null;
+  const cacheDir = opts.cacheDir || (isExternal ? defaultCacheDir(repoNamespace(repoRoot, repoCfg)) : defaultCacheDir());
+  const cache = new TestCache(repoRoot, cacheDir);
   const snapshot = buildTreeSnapshot(repoRoot);
   const activeChildren = new Set();
 
@@ -250,23 +359,24 @@ async function main() {
     });
   }
 
-  if (SMALL_SUITE_INPUTS[opts.suite]) {
-    const code = await runSmallSuite(opts.suite, repoRoot, cache, snapshot, opts, activeChildren);
+  if ((suiteCfg && suiteCfg.kind === 'command') || (!suiteCfg && SMALL_SUITE_INPUTS[opts.suite])) {
+    const code = await runSmallSuite(opts.suite, repoRoot, cache, snapshot, opts, activeChildren, extOpts);
     process.exit(code);
   }
 
   const allUnits = opts.files.length
     ? opts.files.map(f => path.relative(repoRoot, path.resolve(repoRoot, f)).split(path.sep).join('/'))
-    : listSuiteUnits(opts.suite, repoRoot);
+    : listSuiteUnits(opts.suite, repoRoot, snapshot, suiteCfg);
 
-  const runtimeFp = runtimeFingerprint(opts.suite, snapshot, repoRoot);
+  const untracedSet = suiteCfg && Array.isArray(suiteCfg.untraced) ? new Set(suiteCfg.untraced) : UNTRACED_UNITS;
+  const runtimeFp = runtimeFingerprint(opts.suite, snapshot, repoRoot, extOpts);
   const checkCtx = cache.createCheckContext();
   const hits = [];
   let skeletonHits = 0;
   const misses = [];
 
   for (const unit of allUnits) {
-    if (opts.noCache || UNTRACED_UNITS.has(unit)) {
+    if (opts.noCache || untracedSet.has(unit)) {
       const trace = cache.getTrace(opts.suite, unit);
       misses.push({ unit, durationMs: trace?.durationMs ?? null });
       continue;
@@ -303,10 +413,27 @@ async function main() {
   console.log(`[cache] ${opts.suite}: ${hits.length}/${allUnits.length} cached${skelNote} (~${savedSec}s CPU saved), ${ordered.length} to run`);
   if (!ordered.length) process.exit(0);
 
-  const defaultConc = opts.suite === 'viewer-browser' ? decideBrowserWorkers() : decideNodeConcurrency();
-  const concurrency = Math.max(1, Math.min(ordered.length, opts.concurrency || defaultConc));
+  const isPlaywright = suiteCfg ? suiteCfg.kind === 'playwright' : opts.suite === 'viewer-browser';
+  const defaultConc = isPlaywright ? decideBrowserWorkers() : decideNodeConcurrency();
+  const concurrency = Math.max(1, Math.min(ordered.length, opts.concurrency || (suiteCfg && suiteCfg.concurrency) || defaultConc));
   const traceDir = makeTempSync(`dep-trace-${opts.suite}-`);
   const commit = headCommit(repoRoot);
+
+  // For external Playwright suites, filter sibling spec stats in the suite's test directory.
+  let siblingFilter = null;
+  if (suiteCfg && suiteCfg.kind === 'playwright' && allUnits.length) {
+    const dirs = allUnits.map((u) => path.dirname(u));
+    let common = dirs[0].split('/');
+    for (const d of dirs.slice(1)) {
+      const parts = d.split('/');
+      let k = 0;
+      while (k < common.length && k < parts.length && common[k] === parts[k]) k++;
+      common = common.slice(0, k);
+    }
+    const commonDir = common.join('/');
+    if (commonDir && commonDir !== '.') siblingFilter = { dir: commonDir };
+    if (suiteCfg.testDir) siblingFilter = { dir: suiteCfg.testDir };
+  }
 
   let nextIdx = 0;
   let failed = 0;
@@ -322,12 +449,12 @@ async function main() {
       const traceFile = path.join(traceDir, `${idx}.trace`);
       const covDir = path.join(traceDir, `cov-${idx}`);
       fs.mkdirSync(covDir, { recursive: true });
-      const res = await spawnUnit(opts.suite, unit, repoRoot, traceFile, covDir, activeChildren);
+      const res = await spawnUnit(opts.suite, unit, repoRoot, traceFile, covDir, activeChildren, suiteCfg);
       const sec = (res.durationMs / 1000).toFixed(1);
       if (res.code === 0) {
         passed++;
         if (!res.untraced) {
-          const parsed = parseTraceFile(traceFile, unit, opts.suite, { covDir, repoRoot, snapshot });
+          const parsed = parseTraceFile(traceFile, unit, opts.suite, { covDir, repoRoot, snapshot, siblingFilter });
           cache.recordUnitPass(opts.suite, unit, parsed.deps, parsed.repoWide, res.durationMs, snapshot, runtimeFp, commit, parsed.covDeps);
         }
         console.log(`  PASS ${unit} (${sec}s) [${passed + failed}/${ordered.length}]`);
