@@ -16,7 +16,7 @@ No rare paths. All three are must-fix (two fail in Spec validation commands; one
 
 ## T12 — app-hub verifier report test waits for the lead's submit
 
-Objective: in `viewer/test/app-hub-sessions.test.js`, the test `a verifier report from its transcript reaches the lead as its result` (declared at `:330`) asserts at `:349` on `context.machine.sessions.get(lead.name).submits.at(-1)` without waiting for delivery to the lead. Insert, immediately before that assertion, `await waitForSubmitted(context, lead.name);` (helper already imported at `:11`, defined at `viewer/test/helpers/app-hub.js:6`; same pattern as `:224`). Change nothing else.
+Objective: in `viewer/test/app-hub-sessions.test.js`, the test `a verifier report from its transcript reaches the lead as its result` (declared at `:331`) asserts at `:349` on `context.machine.sessions.get(lead.name).submits.at(-1)` without waiting for delivery to the lead. Insert, immediately before that assertion, `await waitForSubmitted(context, lead.name);` (helper already imported at `:11`, defined at `viewer/test/helpers/app-hub.js:6`; same pattern as `:224`). Change nothing else.
 
 - Ownership: `viewer/test/app-hub-sessions.test.js` (that one line) and report `reports/T12.md`.
 - Validation: `node --test viewer/test/app-hub-sessions.test.js` (paste summary); and the single test under CPU load once: hogs `for i in $(seq $(nproc)); do (timeout 300 sh -c 'while :; do :; done') & done`, run `node --test --test-name-pattern='a verifier report from its transcript' viewer/test/app-hub-sessions.test.js`, then `pkill -f 'while :; do :; done'`.
