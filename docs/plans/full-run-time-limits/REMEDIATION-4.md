@@ -45,3 +45,23 @@ Objective: `viewer/test/app-project-board.spec.js:416` ("lane visibility › sta
 Show it: run the test alone in Firefox once, and 5 times in a row under CPU load (as in T16, `--project=firefox --repeat-each=5`). Paste each summary. Also run the whole file in both browsers once.
 
 Ownership: `viewer/test/app-project-board.spec.js` and report `docs/plans/full-run-time-limits/reports/T17.md`. List any `docs/maps/*.md` line citation of this file past your edit point (do not edit maps).
+
+## T18 — journal relay admission order under load
+
+Objective: `machine/test/service-archive-and-journal.test.js:1006` ("journal relay admits at most two threads, rotates fairly and gives a freed slot to the next thread at once") failed in the full run at `:1015`: `hub.calls` ids `['b1','a1']`, expected `['a1','b1']`. Passes alone. Lead's ruling:
+
+1. First read the relay code (`machine/` journal relay / `drainSpool` admission) and state with file:line whether the order in which the two admitted threads' first sends reach the hub is guaranteed.
+2. If it is NOT guaranteed (the two sends run concurrently), change only the `:1015` comparison to compare the two admitted ids as a set (for example sort both sides), citing those lines in a one-line code comment. Keep exact every assertion that at most two are admitted and every assertion about fair rotation and the freed slot going to the next thread (`:1016` onward). No retries, no longer fixed sleeps.
+3. If the code MEANS to admit in order (order is guaranteed by design and broke under load), that is a product bug: do not change the test; message the lead `wc-64eb6b9ca137-lead` with the evidence and report blocked.
+
+Show it: the test alone, the whole file once, and the file 5 times under CPU load (`for i in $(seq $(nproc)); do (timeout 900 sh -c 'while :; do :; done') & done`; `pkill -f 'while :; do :; done'` afterwards). Paste summaries.
+
+Ownership: `machine/test/service-archive-and-journal.test.js` and report `docs/plans/full-run-time-limits/reports/T18.md`. List any `docs/maps/*.md` line citation of this file past your edit point (do not edit maps).
+
+## T19 — arrow check over committed graphs inside its 120 s timeout
+
+Objective: `viewer/test/browser.spec.js:2158` ("no drawn arrow's line passes through either box it connects, over every committed graph") exceeds its own `test.setTimeout(120_000)` in the full run (both browsers) and takes 1.8 min alone, because it starts one viewer server per committed graph in sequence (`:2175-2181`). Lead's ruling: speed it up by reusing one server across all graphs (as the app specs do with `startWorld({ allowReset: true })`, or the graph viewer server's own way to open another graph, if it has one: find it), keeping the same test name, the same graph list and the same crossing check for every graph. Do NOT raise the 120 s timeout (that is raising a time limit, which the user ruled out), do not split the test, do not drop graphs. If one shared server still cannot finish inside 120 s under load, stop and report to the lead `wc-64eb6b9ca137-lead` with timings instead.
+
+Show it: alone in chromium and firefox with durations (`npm --prefix viewer run test:browser -- test/browser.spec.js:<line> --project=chromium` and `--project=firefox`), then under CPU load (as in T18) 3 times in each browser, durations pasted. Also prove the shared server really checks each graph: e.g. temporarily confirm the count of graphs checked equals the `files` length (an assertion in the test that each graph rendered its own nodes is welcome). Run the whole `browser.spec.js` in chromium once.
+
+Ownership: `viewer/test/browser.spec.js` (and `viewer/test/helpers/server.js` only if the server needs a way to switch graphs that does not exist; say so in the report) and report `docs/plans/full-run-time-limits/reports/T19.md`. List any `docs/maps/*.md` line citation of these files past your edit point (do not edit maps).
