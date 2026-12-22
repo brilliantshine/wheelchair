@@ -61,7 +61,7 @@ test('pane forwards history unchanged to the machine', async () => {
 
 test('title normalization and session lifecycle timestamps', async () => {
   const { Hub } = require('../app/hub.js');
-  const context = await setup();
+  const context = await setup({ machine: { identityRoles: ['reviewer'] } });
   try {
     const made = await thread(context); const lead = made.sessions[0];
     const start = (attempt, title) => machinePost(context, '/machine/session', { calling_session: lead.name, action: 'start', role: 'reviewer', attempt_id: attempt, title, brief: 'private' });
@@ -74,9 +74,10 @@ test('title normalization and session lifecycle timestamps', async () => {
     assert.ok(failedTurn.turn_ended_at);
     const stopped = await machinePost(context, '/machine/session', { calling_session: lead.name, action: 'stop', name: long.name });
     assert.equal(stopped.status, 200);
+    assert.deepEqual(stopped.body, { ok: true });
     const hub = new Hub({ stateDir: context.state });
     assert.ok((await hub.thread(made.id)).sessions.find((s) => s.name === long.name).ended_at);
-    context.machine.sessions.delete(blank.name);
+    context.machine.sessions.get(blank.name).running = false;
     await hub.pollDead();
     assert.ok((await hub.thread(made.id)).sessions.find((s) => s.name === blank.name).ended_at);
     context.machine.startOk = false;
@@ -148,7 +149,7 @@ test('review round is validated before dedupe and retained on retry', async () =
 test('relocated brief keeps exact API access, fallback title and omits private refs from public and handoff outputs', async () => {
   const { Hub } = require('../app/hub.js');
   const { buildHandoffFile } = require('../app/handoff.js');
-  const context = await setup();
+  const context = await setup({ machine: { identityRoles: ['reviewer'] } });
   try {
     const made = await thread(context);
     const lead = made.sessions[0];
@@ -164,6 +165,7 @@ test('relocated brief keeps exact API access, fallback title and omits private r
     const name = started.body.session.name;
     const stopped = await machinePost(context, '/machine/session', { calling_session: lead.name, action: 'stop', name });
     assert.equal(stopped.status, 200);
+    assert.deepEqual(stopped.body, { ok: true });
 
     const stored = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.id}.json`), 'utf8'));
     const session = stored.sessions.find((s) => s.name === name);
