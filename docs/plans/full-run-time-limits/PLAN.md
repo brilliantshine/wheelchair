@@ -263,7 +263,7 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T5 | S3: split `machine/test/service.test.js` | `machine/test/service.test.js`, `machine/test/service-*.test.js`, `machine/test/helpers/service.js` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-10` | `node --test --test-concurrency=4 machine/test/service-*.test.js` | done |
 | T6 | S3: update references to the split files (after T3-T5) | `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/AGENTS.md` and other `AGENTS.md`, `viewer/test/app-accounts.spec.js` comment, `docs/maps/` | light (gpt-6-luna) | `wc-64eb6b9ca137-worker-14` | `node --test test-support/test/pick-tests.test.js`; S3 git grep check | done |
 | T7 | S4: fix known load-only failures (after T1, T2, T5); plus T1 follow-ups (holder-test lock check, load-sensitive-tests map) | `viewer/test/app-follow-through-r19-check.test.js`, named tests in `machine/test/service-*.test.js` (+ `machine/test/helpers/service.js`), `test-support/test/full-run.test.js`, `test-support/test/supervised-run.test.js`, `docs/maps/load-sensitive-tests.md` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-15` | each fixed file alone with `node --test <file>` | done |
-| T8 | S4: manual Typing `release` returns 409 under CPU load (service-core.test.js:197) | `machine/test/service-core.test.js` (the two manual Typing cases), `machine/test/helpers/service.js` if needed | standard, effort xhigh (gpt) | — | `node --test machine/test/service-core.test.js` alone and under CPU load | pending |
+| T8 | S4: manual Typing `release` returns 409 under CPU load (service-core.test.js:197) | `machine/test/service-core.test.js` (the two manual Typing cases), `machine/test/helpers/service.js` if needed | standard, effort xhigh (gpt-6-luna) | `wc-64eb6b9ca137-worker-16` | `node --test machine/test/service-core.test.js` alone and under CPU load | in_progress |
 
 ## Log
 
@@ -303,3 +303,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Choice: T7, service-core.test.js: suppress the background activity sampler by seeding `env.instance.activity.states` rather than a service option.
 - 2026-12-22 — Choice: T7, 30 s event-gate and request deadlines in manual Typing and confirmed Archive tests.
 - 2026-12-22 — Choice: T7, load-sensitive-tests.md cites full-run.sh:136-171 and node-concurrency.js:5-14.
+- 2026-12-22 — T8 started as worker-16 (gpt-6-luna, Standard, effort raised to xhigh: rung 1, after two T7 attempts left this test failing under load).
