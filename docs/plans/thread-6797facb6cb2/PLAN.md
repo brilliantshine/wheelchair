@@ -1,6 +1,6 @@
 ---
 slug: thread-6797facb6cb2
-status: ready-for-review
+status: approved
 created: 2026-12-18
 ---
 
@@ -47,6 +47,8 @@ Read IDEA.md for the narrowed goal. MAP.md and earlier decisions record the inve
 
 | D19 | Narrow the approved scope to helper queues | Collin confirmed leads are already responsive in day-to-day use. Carry forward the stopped-helper refusal and queue recovery from D12, D13 and D16 | idea-change, card `ed533893-6666-ca2d-b65a-5c95f4d59b3a` |
 
+| D20 | Move the narrowed helper queue candidate toward build | Collin accepted `429eb3ae8a530a268a272c0879c8e830c45cafa5` with Check Once Built item 4 | user, card `78749150-3626-d99e-1759-a4624ce95a94` |
+
 D8 was approved for the earlier scope. Those chat mockups and its managed-wait checks are historical. The narrowed scope uses the existing agent detail and notice treatments, so it needs no separate chat mockup approval.
 
 D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-a8f632b5-700c-4d96-be99-dfda699811fd`. The approved files are listed in display order.
@@ -61,6 +63,19 @@ D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-
 | `4cd139cc-95f7-4cda-b516-4f41e9724f90` | `docs/plans/thread-6797facb6cb2/artifacts/mockup-unavailable-desktop-v2.html` | Lead unavailable · desktop | 1280 × 800 |
 
 ## Spec
+
+### Flow
+
+```mermaid
+flowchart TD
+  Send["Agent sends a message to a helper"] --> Check{"Helper exit confirmed?"}
+  Check -- Yes --> Refuse["Tell the sender the helper has ended"]
+  Check -- No --> Queue["Queue the message for ordinary delivery"]
+  Queue --> End["If the helper ends, save pending messages"]
+  End --> Owner["Notify the agent managing the work"]
+  Owner --> Resolve["Account for each message"]
+  Resolve --> Ask["Ask the user when they can take action"]
+```
 
 ### S4. Prevent and recover undeliverable helper messages
 
@@ -253,7 +268,7 @@ D8 was approved on question `822401a2-b7c0-bca0-fbe9-57fa507a5b97` in group `ga-
 
 **Previous capped candidate retired:** D19 supersedes the earlier Move to build choice. No build started under that choice.
 
-**Current capped candidate:** `429eb3ae8a530a268a272c0879c8e830c45cafa5`. The narrower Spec retains the reviewed helper queue behavior only. Carry Check Once Built item 4 into verification. Await Move to build or Pause before the Ready check. Capped choice card `78749150-3626-d99e-1759-a4624ce95a94`.
+**Current capped candidate:** `429eb3ae8a530a268a272c0879c8e830c45cafa5`. The narrower Spec retains the reviewed helper queue behavior only. Carry Check Once Built item 4 into verification. Move to build accepted in D20. The approved Spec with its flow diagram and carried check is the approval candidate. Capped choice card `78749150-3626-d99e-1759-a4624ce95a94`.
 
 ## Prior Work
 
