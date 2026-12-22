@@ -284,6 +284,8 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 
 **Changed since Round 7:** Normal readiness and remediation acknowledgment, pre-write intent and remote effect reconciliation, and helper stop handling for active message-start chains.
 
+**Capped candidate:** `e6d3747fdf49aa5081ff4dafcdc3522dc8f08fed`. S1–S4 and approved mockups. No unresolved blocking or major findings after the saved fixes. Carry Check Once Built items 1–4 into verification. Await Move to build or Pause before entering the Ready check.
+
 ## Prior Work
 
 ## Implementation Tasks
