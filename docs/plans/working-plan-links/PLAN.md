@@ -117,7 +117,6 @@ flowchart TD
 | T1 | tricky: Resolve legacy links from trusted thread metadata | viewer/app/documents.js, routes.js, API.md, viewer/test/app-documents.test.js and app-remote-plan.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-2 | Document and remote Node suites | done |
 | T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-3 | Markdown and three browser specs, Check Once Built #1 | in_progress |
 | T3 | tricky: Update agent instructions and user guide | protocol/app/{lead,assistant,project-lead}.md, docs/guide, viewer/test/protocol-rules.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker | Protocol rules Node suite | done |
-
 | T4 | tricky: Expose pending remote discovery in authenticated chat and invalidate it when the slug is saved | viewer/app/chat-cache.js, any necessary chat projection entry and viewer/app/API.md; viewer/test/app-remote-plan.test.js and existing chat-cache fixture if needed | Heavy GPT (native start) | | Remote and chat-cache Node checks | pending |
 
 ## Log
