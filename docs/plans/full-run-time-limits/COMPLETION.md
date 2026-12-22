@@ -1,0 +1,113 @@
+---
+slug: full-run-time-limits
+date: 2026-12-22
+implemented-by: "standard (T1: gemini-3.8-flash-high); standard (T2-T7: gpt-6-luna); light (T6 attempt 3: gpt-6-luna); standard effort xhigh (T8: gpt-6-luna); sub-lead claude-opus-5-5 (one-line test edit, commit 2df455229)"
+verified-by: []
+---
+
+# Completion Report — Make the full test run finish in time
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence.
+
+Integrated build checked: `ea418080a` (merge-base with `main`: `63d567e95`). Task reports are
+in `docs/plans/full-run-time-limits/reports/T1.md` … `T8.md`; acceptance notes and every choice
+are in PLAN.md's Log.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| S1 suites run in order viewer-node, machine, test-support, sensitivity, codex, install, sudo-helper, secret-helper, viewer-browser, all foreground | this run | `test-support/full-run.sh:129-137` | `full-run.test.js` (S1 validation, 30/30 below) |
+| S1 summary index unchanged (viewer-browser 0), progress counts 1..9 in run order | this run | `test-support/full-run.sh:91-117` (`completed` counter), `:129-137` | `full-run.test.js` summary/progress tests |
+| S1 TERM/HUP/INT stop the one running suite (45 s grace, KILL), no summary, exit 1; side file and background job removed | this run | `test-support/full-run.sh:35-52` | `full-run.test.js` TERM/HUP, active INT, queued TERM tests |
+| S1 flock queue, holder line, dirty-tree refusals, `WHEELCHAIR_FULL_RUN=1` kept | this run (kept) | `test-support/full-run.sh:26-29,56-82` | `full-run.test.js` serial lock, dirty tracked tree tests |
+| S1 Node concurrency `min(6,max(2,floor(cpus/2)))` in a full run, `cpus/3` otherwise, positive-integer override wins | this run | `test-support/node-concurrency.js:5-16` | `node-concurrency.test.js` |
+| S1 `browser-workers.js` unchanged | this run (unchanged) | `git diff 63d567e95 -- test-support/browser-workers.js` is empty | `browser-workers.test.js` |
+| S1 test updates: overlap assertion, signal/lock waits, `stop_stub`, holder-SIGKILL rewrite with direct lock-held checks | this run | `test-support/test/full-run.test.js:134,145,174,55-58,292-470` (`flock -n` checks `:449,:457`) | S1 validation |
+| S1 map `docs/maps/full-test-runs.md:8` | this run | `docs/maps/full-test-runs.md:8,25-26` | read |
+| S2 measure before/after | this run | `reports/T2.md` Measurements | gated spawn median 47.15 → 28.19 ms; machine suite alone 1010 s → 780 s (uncontrolled, see risks) |
+| S2 cheaper gates, same give-up times and actions | this run | anchor gate `test-support/process-ownership.js:11` (1 ms ×19 then 20 ms, limit 270 ≈ 5 s); `acquireAnchoredGroupSync` `:413` `sleepSync(1)` against unchanged deadline; watchdog gate `test-support/detached-preload.js:12` (limit 120 ≈ 2 s); fork gate `:11,34-42` 1 ms poll, unchanged 2 s deadline; unused `GATE_SHELL_SCRIPT` removed | `supervised-run.test.js`, `under-load.test.js` unchanged and passing; new `test-support/test/gate-polling.test.js` (hold until release; 5 s timeout skips payload) |
+| S3 split `viewer/test/app-hub.test.js` | this run | `viewer/test/app-hub-{cards,delivery,planning,runtime,sessions,threads}.test.js`, `viewer/test/helpers/app-hub.js` | 224 tests both sides, sorted names identical (`reports/T3.md`); line-multiset diff vs `63d567e95` shows only import lines changed |
+| S3 split `viewer/test/project-lead.test.js` | this run | `viewer/test/project-lead-{actions,consultation,lifecycle,recovery}.test.js`, `viewer/test/helpers/project-lead.js` | 119 top-level (123 results) both sides, names identical (`reports/T4.md`) |
+| S3 split `machine/test/service.test.js` | this run | `machine/test/service-{archive-and-journal,core,hooks-and-restart,modes-and-accounts,succession,uploads-and-handoff,worktrees}.test.js`, `machine/test/helpers/service.js` (`noWsl` via `path.join(__dirname,'..')`) | 255 results both sides, names identical (`reports/T5.md`) |
+| S3 global-state tests keep save/restore and stay together | this run | `viewer/test/app-hub-threads.test.js:102-110` (PATH), `viewer/test/app-hub-runtime.test.js:836-978` (setInterval); service `withEnv` in helper | split validations |
+| S3 reference updates | this run | `test-support/test-map.json:15,28,352`; `test-support/test/pick-tests.test.js:170,188,202`; `machine/AGENTS.md:10`; `viewer/test/app-accounts.spec.js:6`; 23 `docs/maps/*.md` | S3 git grep (below) prints nothing besides unrelated files; `pick-tests.test.js` 23/23; scripted check of all 88 full and 19 continuation map references against a line-exact old→new resolver |
+| S4 r19-check race | this run (checked, unchanged) | — | did not reproduce alone or under 12 CPU hogs (`reports/T7.md`); left for the full run per S4 |
+| S4 manual Typing (legacy, managed-turn) | this run | `machine/test/service-core.test.js:84-85,244` (`FAKE_SESSIONS` live session), `:105` (wait for ready), `:106` (activity sampler held out), 30 s gate deadlines | alone 45/45; under load: see risks |
+| S4 confirmed Archive orders successor initialization (×4 phases) | this run | `machine/test/service-succession.test.js:209-210` 30 s gate deadlines | 28/28 alone and under load (`reports/T7.md`) |
+| S4 test-support timing tests | this run (checked) | holder test lock checks above | `full-run.test.js` 15/15 and `supervised-run.test.js` 41/41 alone and under load (`reports/T7.md`) |
+| Acceptance: every suite ≤ 75% of its limit in a full run | pending | — | full run after verification (step 4) |
+
+## Deviations from plan
+
+- S3 no-loss check: each original was run in the worker's worktree before deletion, after
+  `git diff --quiet 63d567e95 -- <file>` confirmed it was byte-identical to the merge-base,
+  instead of a separate checkout of the merge-base. Same content.
+- `machine/test/helpers/service.js` exports the first of the original's two `withEnv`
+  definitions (`:1155`); in the original module the later one (`:1519`) won. Both set the given
+  variables and restore prior values (deleting previously unset ones).
+- `test-support/process-ownership.js` / `detached-preload.js`: give-up times are kept by raising
+  try limits (shell gates) or by unchanged wall-clock deadlines (fork gate, anchor wait).
+
+## Routers
+
+`machine/AGENTS.md:10` now names the split `machine/test/service-*.test.js` files instead of
+`machine/test/service.test.js`. No other router named a file this change touched.
+
+## Validation evidence
+
+Integrated build `ea418080afbab78fa92d8e61acbe4efc42168060`, each Spec validation command run once by the sub-lead:
+
+```text
+S1  node --test test-support/test/full-run.test.js test-support/test/browser-workers.test.js test-support/test/node-concurrency.test.js
+    exit 0 # tests 30 # pass 30 # fail 0
+S2  node --test test-support/test/supervised-run.test.js test-support/test/under-load.test.js test-support/test/full-run.test.js test-support/test/gate-polling.test.js
+    exit 0 # tests 62 # pass 62 # fail 0
+S3  node --test --test-concurrency=4 viewer/test/app-hub-*.test.js
+    exit 0 # tests 224 # pass 224 # fail 0
+S3  node --test --test-concurrency=4 viewer/test/project-lead-*.test.js      (glob includes older project-lead-* files)
+    exit 0 # tests 155 # pass 155 # fail 0
+S3  node --test --test-concurrency=4 machine/test/service-*.test.js          (glob includes service-own-paste)
+    exit 0 # tests 261 # pass 261 # fail 0
+S3  node --test test-support/test/pick-tests.test.js
+    exit 0 # tests 23 # pass 23 # fail 0
+S4  node --test viewer/test/app-follow-through-r19-check.test.js
+    exit 0 # tests 15 # pass 15 # fail 0
+S4  node --test machine/test/service-core.test.js
+    exit 0 # tests 45 # pass 45 # fail 0
+S4  node --test machine/test/service-succession.test.js
+    exit 0 # tests 28 # pass 28 # fail 0
+```
+
+S3 grep check on the integrated build:
+
+```text
+$ git grep -n -e app-hub.test.js -e project-lead.test.js -e service.test.js -- ':!docs/plans' ':!docs/proposals' \
+    | grep -vE 'machine/test/(project-lead|comparison-service|win-service|win-tool-service)\.test\.js'
+(no output)
+```
+
+S3 no-loss name comparisons (pasted in the task reports): app-hub 224 = 224, project-lead 123
+results / 119 top-level = same, service 255 = 255; `diff` of sorted names empty in each.
+
+Check Once Built: the plan has no rows.
+
+### Full run and later checks
+
+Not yet run; added after verification passes.
+
+## Known gaps / residual risks
+
+- Manual Typing under artificial load: after T8, the sub-lead's first batch of 5 loaded runs of
+  the two cases had 2 failures (one per case; error text not captured); two later batches of 6
+  runs each passed 12/12. The test may still fail rarely under heavy load; the full run will show it.
+- S2 machine-suite timings were taken while other agents ran tests and while source was edited,
+  so 1010 s → 780 s is not a controlled comparison. The per-spawn benchmark (47 → 28 ms median)
+  is the cleaner number.
+- Load-only failures seen once during this build and not reproduced alone: app-hub "a verifier
+  report from its transcript reaches the lead as its result", project-lead "HTTP list poll can
+  finish while a large project read is scanning" (120 s timeout on the original under
+  concurrent load), service "Codex researcher…" was a real split defect, fixed in T5.
+- The 75% headroom target is unmeasured until the full run.
+
+## Remediation rounds
