@@ -121,7 +121,7 @@ Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:550`, `view
 
 Tap **Copy** at the top of the code block. **Copied** confirms that the block's text is on your clipboard, with its line breaks and indentation intact. The button appears when your browser offers clipboard access.
 
-Source: `viewer/pages/md.js:164`
+Source: `viewer/pages/md.js:177`
 
 ### How does the lead choose between a small fix and a planned feature?
 
@@ -199,11 +199,11 @@ Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/
 
 ### How do I open a plan document from chat?
 
-Select a link to `IDEA.md`, `MAP.md` or `PLAN.md` in chat to open the full document for its thread in Wheelchair. If Wheelchair cannot identify the thread or open the document, the document page explains that it is unavailable.
+Select a link to `IDEA.md`, `MAP.md` or `PLAN.md` in chat to open the full document for its thread in Wheelchair. If Wheelchair cannot identify the thread or open the document, the document page explains that it is unavailable. If Wheelchair is still finding the plan, select **Retry** on the document page.
 
 To find the same documents on the thread, look under **Project documents** in **Files**. On a phone, tap **Files** in the thread header.
 
-Source: `viewer/pages/thread.js:2196`, `viewer/pages/thread.js:2231-2242`, `viewer/pages/thread.js:1127`, `viewer/pages/thread.js:1774-1775`, `viewer/pages/thread.js:2309`, `viewer/pages/thread.html:148-160`, `docs/plans/working-plan-links/PLAN.md:33-42`, `docs/plans/working-plan-links/PLAN.md:49`, `docs/plans/working-plan-links/PLAN.md:54`
+Source: `viewer/pages/thread.js:2196`, `viewer/pages/thread.js:2231-2242`, `viewer/pages/thread.js:1127`, `viewer/pages/thread.js:1774-1775`, `viewer/pages/thread.js:2309`, `viewer/pages/thread.html:148-160`, `viewer/pages/md.js:31-41`, `viewer/pages/doc.js:60-69`, `viewer/pages/doc.js:84-93`, `viewer/pages/doc.js:101-105`
 
 ### What if the lead stops or I am finished with a thread?
 
@@ -219,7 +219,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:2610`, `viewer/app/threads.js:765`, `viewer/app/threads.js:767`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1722`, `viewer/pages/thread.js:2355`, `viewer/pages/thread.js:1468`, `viewer/pages/thread.js:3219`
+Source: `viewer/pages/thread.js:2610`, `viewer/app/threads.js:765`, `viewer/app/threads.js:767`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1726`, `viewer/pages/thread.js:2355`, `viewer/pages/thread.js:1468`, `viewer/pages/thread.js:3219`
 
 ### What if the lead ends a turn before finishing my request?
 
