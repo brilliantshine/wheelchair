@@ -181,6 +181,14 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 
 **Changed since Round 2:** Dependency identity, baseline failures, interrupted completion and takeover, protocol validation, and approved stopped-helper send refusal and queue recovery (S4).
 
+### Round 4 — 2026-12-22
+
+**Input:** 2e3c602db94cd809fd567f36331696b24832270c
+
+**State:** reserved
+
+**Changed since Round 3:** Managed run cache bypass, completion acknowledgment and failed notice delivery, confirmed terminal evidence for every helper, recovery item identity and owner settlement, and guide and exit-notice behavior.
+
 ## Prior Work
 
 ## Implementation Tasks
