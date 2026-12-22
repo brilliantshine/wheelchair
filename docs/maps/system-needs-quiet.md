@@ -32,7 +32,7 @@ The features view counts each unanswered, unreplaced needs, question, approval, 
 
 ## Existing coverage
 
-Quiet escalation, report/result closure, stop, child waiting, held reminders and queue races are covered in `viewer/test/app-quiet.test.js:33-84`; system permission clearing, lead restart, preflight failure, resolve/dismiss refusal, and retract refusal are covered in `machine/test/service-core.test.js:81`; `machine/test/service-core.test.js:243`; `machine/test/service-core.test.js:428`; `machine/test/service-modes-and-accounts.test.js:121`; `machine/test/service-modes-and-accounts.test.js:132`; `machine/test/service-modes-and-accounts.test.js:435`; `machine/test/service-uploads-and-handoff.test.js:30`; `machine/test/service-uploads-and-handoff.test.js:72`; `machine/test/service-uploads-and-handoff.test.js:323`. Project-tools warning replacement and clearing are covered in `viewer/test/app-project-tools-card.test.js:50-66`.
+Quiet escalation, report/result closure, stop, child waiting, held reminders and queue races are covered in `viewer/test/app-quiet.test.js:33-84`; system permission clearing, lead restart, preflight failure, resolve/dismiss refusal, and retract refusal are covered in `viewer/test/app-hub-cards.test.js:383, viewer/test/app-hub-delivery.test.js:19, viewer/test/app-hub-sessions.test.js:39, viewer/test/app-hub-delivery.test.js:164-174, viewer/test/app-hub-threads.test.js:295, viewer/test/app-hub-delivery.test.js:401, viewer/test/app-hub-threads.test.js:338, viewer/test/app-hub-cards.test.js:491, viewer/test/app-hub-cards.test.js:636-641`. Project-tools warning replacement and clearing are covered in `viewer/test/app-project-tools-card.test.js:50-66`.
 
 ## What I did not look at
 
