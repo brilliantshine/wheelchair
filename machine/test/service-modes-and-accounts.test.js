@@ -21,13 +21,14 @@ const {
   project,
   withEnv,
   waitFor,
+  argvOf,
+  port,
 } = require('./helpers/service');
 
 const readyAuto = 'auto mode on\n❯ \n';
 
 const readyBypass = '⏵⏵ bypass permissions on (shift+tab to cycle)\n❯ \n';
 const bypassWarning = 'WARNING: Claude Code running in Bypass Permissions mode\n❯ 1. No, exit\n  2. Yes, I accept\n';
-const argvOf = (env, name = 'wc-t-lead') => env.instance.sessions[name].command;
 const flagValue = (argv, flag) => argv[argv.indexOf(flag) + 1];
 
 test('permission_mode: bypass by default and when named, auto maps to auto, anything else is refused', async () => {
