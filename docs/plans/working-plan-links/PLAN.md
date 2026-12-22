@@ -114,5 +114,10 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | tricky: Resolve legacy links from trusted thread metadata | viewer/app/documents.js, routes.js, API.md, viewer/test/app-documents.test.js and app-remote-plan.test.js | Heavy GPT (native start) | | Document and remote Node suites | pending |
+| T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (native start) | | Markdown and three browser specs, Check Once Built #1 | pending |
+| T3 | tricky: Update agent instructions and user guide | protocol/app/{lead,assistant,project-lead}.md, docs/guide, viewer/test/protocol-rules.test.js | Heavy GPT (native start) | | Protocol rules Node suite | pending |
 
 ## Log
+
+- 2026-12-22 — Build started from merged main `fd96b8c54e579f173beafb1e165298f0e75d5bf4`. The document integration cases now belong to `app-documents.test.js`. The popup cases use the existing popup spec.
