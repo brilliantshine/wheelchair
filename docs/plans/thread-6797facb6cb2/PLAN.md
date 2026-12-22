@@ -276,7 +276,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | gpt-6.2-sol | wc-6797facb6cb2-worker | Machine service suite, Check Once Built 4 | in_progress |
+| T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | gpt-6.2-sol | wc-6797facb6cb2-worker | Machine service suite, Check Once Built 4 | done |
 | T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles | gpt-6.2-sol | wc-6797facb6cb2-worker-2 | Five approved viewer Node fixtures and incident and recovery scenarios | in_progress |
 | T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | in_progress |
 
@@ -285,3 +285,9 @@ flowchart TD
 Investigated 23 saved ended-agent warnings across four threads. Five had direct messages sent after recorded shutdown, and 22 were dismissed. Historical queue compaction limits attribution of individual messages. D12 and D13 are incorporated in S4. The narrowed Plan carries only the failed-stop Check Once Built item. Earlier checks remain recorded with the retired candidate in Git history.
 
 The map was checked against pinned local code. Its remote freshness check could not run because DNS resolution failed. The design comparison checked the outstanding reply, wait and recovery paths against current source. Test and provider validation remain for the build.
+
+- 2026-12-22 — T1 accepted (band: self) at e45483e897e6acc0e1d05ff9f00d9469ef6fe2c4. Independently ran the machine service file in that checkout, with 165 passes and zero failures. Check Once Built 4 passed through the authenticated machine Stop, roster and message-start routes.
+- 2026-12-22 — Choice: T1, machine Stop: Use the existing tri-state tmux roster and include flat launch identity in the pending HTTP 202 response.
+- 2026-12-22 — Choice: T1, fatal and verifier cleanup: Share the helper proof with fatal cleanup and move the verifier's chain stop after its existing proof.
+- 2026-12-22 — Choice: T1, Archive: Carry a pending legacy helper through the existing archive pending response and keep checkout cleanup deferred.
+- 2026-12-22 — Choice: T1, test fixtures: Exercise explicit kill failure and unknown liveness with the tmux shim, then resume via Claude transcript evidence and confirm stop while a longer tmux name remains. Update the recovered-pane fake to show absence after successful Stop.
