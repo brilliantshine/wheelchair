@@ -346,6 +346,7 @@ test('a verifier report from its transcript reaches the lead as its result', asy
       const result = after.cards.find((item) => item.kind === 'result');
       assert.equal(result.commit, 'cbd916f');
       assert.equal(result.session, verifier.name);
+      await waitForSubmitted(context, lead.name);
       assert.deepEqual(context.machine.sessions.get(lead.name).submits.at(-1), `[wc:from ${verifier.name}] result: COMMIT: cbd916f\nVERDICT: PASS`);
     } finally { await hub.close(); }
   });
