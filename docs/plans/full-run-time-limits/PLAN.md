@@ -265,6 +265,9 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T6 | S3: update references to the split files (after T3-T5) | `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/AGENTS.md` and other `AGENTS.md`, `viewer/test/app-accounts.spec.js` comment, `docs/maps/` | light (gpt-6-luna) | `wc-64eb6b9ca137-worker-14` | `node --test test-support/test/pick-tests.test.js`; S3 git grep check | done |
 | T7 | S4: fix known load-only failures (after T1, T2, T5); plus T1 follow-ups (holder-test lock check, load-sensitive-tests map) | `viewer/test/app-follow-through-r19-check.test.js`, named tests in `machine/test/service-*.test.js` (+ `machine/test/helpers/service.js`), `test-support/test/full-run.test.js`, `test-support/test/supervised-run.test.js`, `docs/maps/load-sensitive-tests.md` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-15` | each fixed file alone with `node --test <file>` | done |
 | T8 | S4: manual Typing `release` returns 409 under CPU load (service-core.test.js:197) | `machine/test/service-core.test.js` (the two manual Typing cases), `machine/test/helpers/service.js` if needed | standard, effort xhigh (gpt-6-luna) | `wc-64eb6b9ca137-worker-16` | `node --test machine/test/service-core.test.js` alone and under CPU load | done |
+| T9 | Remediation 1 gap 2: sorted test-name lists for the S3 no-loss check | `docs/plans/full-run-time-limits/test-names.md` | standard (gpt) | — | three name diffs empty | pending |
+| T10 | Remediation 1 gap 3: machine-hub-delivery-spools map references point at the real tests | `docs/maps/machine-hub-delivery-spools.md` | standard (gpt) | — | `sed -n` of each cited line | pending |
+| T11 | Remediation 1 gap 4: gate polling claims in maps | `docs/maps/full-test-runs.md`, `docs/maps/load-sensitive-tests.md` (gate text) | light (gpt) | — | grep for stale gate claims prints nothing | pending |
 
 ## Log
 
