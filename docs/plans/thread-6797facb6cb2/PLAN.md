@@ -280,7 +280,7 @@ flowchart TD
 | T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles, native machine recovery tools and their existing fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-6 | Five approved viewer Node fixtures and incident and recovery scenarios | in_progress |
 | T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | done |
 | T4 | Refresh guide source references for changed code (tricky) | docs/guide existing answers only | gpt-6.2-sol | wc-6797facb6cb2-worker-4 | Script-driven line mapping and citation audit | in_progress |
-| T5 | Validate established helper lifecycle fixtures with exact exit evidence (tricky) | Adjacent existing viewer lifecycle fixtures and their test helpers, no production code | Standard | — | Adjacent helper stop and restart Node checks | pending |
+| T5 | Validate established helper lifecycle fixtures with exact exit evidence (tricky) | Adjacent existing viewer lifecycle fixtures and their test helpers, no production code | gpt-6.2-sol | wc-6797facb6cb2-worker-7 | Adjacent helper stop and restart Node checks | in_progress |
 
 ## Log
 
