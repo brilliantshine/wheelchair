@@ -1,6 +1,6 @@
 ---
 slug: thread-6797facb6cb2
-status: implementing
+status: verifying
 created: 2026-12-18
 ---
 
