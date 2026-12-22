@@ -198,3 +198,20 @@ Two one-off Firefox failures appeared in workers' whole-file runs while other wo
 - `app-project-tools.spec.js:1170`
 
 Neither was re-run to get a pass; both are listed as risks.
+
+### Remediation 6
+
+Verification attempt 6 (`60da3a0b1`):
+
+- Slot 1 (claude) FAIL with 2 gaps (`REMEDIATION-6.md`).
+- Slot 2 (gpt) was stopped unreported when the user put the build on hold. At the lead's ruling it was not re-run.
+
+At the user's rule, both fixes ran on claude (Sonnet, standard). Both are second fix attempts.
+
+- **T20 attempt 3**, `viewer/test/app-project-tools.spec.js:1393,1410`: `page.clock.pauseAt('2100-01-01')` before the first key in both timing tests, so only `runFor` moves page time. The worker showed both tests pass with a real 450 ms wait inserted after each key, in chromium and firefox; the waits were not committed. Whole file: 240 passed. Firefox x5 under CPU load: 10 passed. Sub-lead: timing tests x3 in both browsers, 66 passed.
+- **T21 attempt 3**, `viewer/test/helpers/app-threads-world.js:97-107` and `viewer/test/helpers/archive-confirm-fixture.js:27,48`: every `route.fetch` in the shared chat proxies sends `connection: close`. The header-menu spec's local copy, `fetchHeaderChat`, is removed in favour of the shared helper. Worker results:
+  - Header-menu spec, both browsers: 196 passed.
+  - Firefox x3 under load: 294 passed.
+  - All 20 specs using either helper: 1462 passed, 1 skipped.
+
+  Sub-lead: header-menu and archive-handoff specs, both browsers, 197 passed.
