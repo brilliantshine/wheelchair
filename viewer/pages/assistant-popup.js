@@ -806,8 +806,8 @@
   }
 
   // ---- drawing ----
-  function md(text, into) {
-    if (window.WCMarkdown) window.WCMarkdown.render(text, into); else into.textContent = text;
+  function md(c, text, into) {
+    if (window.WCMarkdown) window.WCMarkdown.render(text, into, c.thread); else into.textContent = text;
   }
   let opening = false;
   function markNotices() { if (!isOpen || !cur || cur.kind !== 'assistant') return; const r = chat.getBoundingClientRect(); window.WCNotices.mark(cur.thread, convo, r.top, r.bottom); syncDot(); }
@@ -886,7 +886,7 @@
 
       } else if (e.item && e.item.type === 'assistant') {
         const by = el('div', 'wc-asst-by'); by.append(el('span', 'wc-asst-avatar', c.kind === 'lead' ? 'L' : 'A'), document.createTextNode(' ' + nameOf(c)));
-        const ans = el('div', 'wc-asst-answer'); md(e.item.text, ans);
+        const ans = el('div', 'wc-asst-answer'); md(c, e.item.text, ans);
         convo.append(by, ans);
       } else if (e.item && c.kind === 'assistant' && window.WCNotices.isSourceNotice(e.item)) {
         convo.append(window.WCNotices.row(e.item, 'wc-asst-context'));
@@ -1012,7 +1012,7 @@
       let optionIndex = 0;
       for (const o of card.options || []) {
         const b = el('button', 'wc-asst-opt'); b.type = 'button'; b.disabled = !!card.answered || !!card.retracted_at;
-        const label = el('span', '', String.fromCharCode(65 + optionIndex++ % 26) + ' · ' + o.label + (o.id === card.leaning ? ' · leaning' : '')); const consequence = el('span', 'wc-asst-consequence'); window.WCMarkdown.inline(followUpConsequence(card, o), consequence); b.append(label, consequence);
+        const label = el('span', '', String.fromCharCode(65 + optionIndex++ % 26) + ' · ' + o.label + (o.id === card.leaning ? ' · leaning' : '')); const consequence = el('span', 'wc-asst-consequence'); window.WCMarkdown.inline(followUpConsequence(card, o), consequence, c.thread); b.append(label, consequence);
         b.addEventListener('click', () => press(c, card, 'picked', o.label));
         box.append(b);
       }
@@ -1065,7 +1065,7 @@
     } else if (card.kind === 'needs') {
       eyebrow('NEEDS YOU');
       box.append(el('h3', '', card.title || ''));
-      if (card.body) { const body = el('div'); if (card.blocker_type === 'sign_in') body.append(el('p', '', card.body)); else md(card.body, body); box.append(body); }
+      if (card.body) { const body = el('div'); if (card.blocker_type === 'sign_in') body.append(el('p', '', card.body)); else md(c, card.body, body); box.append(body); }
       if ((card.items || []).length) { const list = el('ul'); for (const item of card.items) list.append(el('li', '', item)); box.append(list); }
       if (card.resolved_by) box.append(el('p', '', card.resolved_note || (card.resolved_by === 'user' ? 'Dismissed' : 'Resolved')));
       if (card.system && !card.answered) {
@@ -1245,7 +1245,7 @@
       input.placeholder = blocked ? 'Draft paused before sending…' : 'Message the assistant';
     }
     if (controlsOnly) return;
-    const next = JSON.stringify([c.data.items, c.data.cards, working(c.data), c.pending, cardErrors, live, leadsOf(c.data), c.takingBack, c.data.taken_back, c.data.delivered]);
+    const next = JSON.stringify([c.thread, c.data.items, c.data.cards, working(c.data), c.pending, cardErrors, live, leadsOf(c.data), c.takingBack, c.data.taken_back, c.data.delivered]);
     if (next === sig) return;
     sig = next;
     const near = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
