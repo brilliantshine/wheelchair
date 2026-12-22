@@ -23,7 +23,8 @@ async function archiveFixture(page, id, options = {}) {
   // Chat and the list are the same hub's view of this incarnation. The list's archived bit stays
   // with the real fixture so a stale active row can still exercise the receipt floor.
   await page.route((url) => url.pathname.endsWith('/api/threads') && url.searchParams.get('view') === 'list', async (route) => {
-    const upstream = await route.fetch();
+    // Close the proxy socket: the server's five-second keep-alive can expire a reused one (ECONNRESET).
+    const upstream = await route.fetch({ headers: { ...route.request().headers(), connection: 'close' } });
     const json = await upstream.json();
     const row = json.threads?.find((thread) => thread.id === id);
     if (row) row.archive_incarnation = state.fields.archive_incarnation;
@@ -44,7 +45,7 @@ async function archiveFixture(page, id, options = {}) {
     // Preserve compact pagination and request a complete snapshot instead of a pending-only delta.
     url.searchParams.delete('pending');
     url.searchParams.delete('pending_at');
-    const requestHeaders = { ...route.request().headers() };
+    const requestHeaders = { ...route.request().headers(), connection: 'close' };
     delete requestHeaders['if-none-match'];
     const upstream = await route.fetch({ url: url.toString(), headers: requestHeaders });
     if (!upstream.ok()) return route.fulfill({ response: upstream }).catch(() => {});
