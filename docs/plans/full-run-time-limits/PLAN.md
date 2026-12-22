@@ -262,7 +262,7 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T4 | S3: split `viewer/test/project-lead.test.js` | `viewer/test/project-lead.test.js`, `viewer/test/project-lead-*.test.js`, `viewer/test/helpers/project-lead.js` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-8` | `node --test --test-concurrency=4 viewer/test/project-lead-*.test.js` | done |
 | T5 | S3: split `machine/test/service.test.js` | `machine/test/service.test.js`, `machine/test/service-*.test.js`, `machine/test/helpers/service.js` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-10` | `node --test --test-concurrency=4 machine/test/service-*.test.js` | done |
 | T6 | S3: update references to the split files (after T3-T5) | `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `machine/AGENTS.md` and other `AGENTS.md`, `viewer/test/app-accounts.spec.js` comment, `docs/maps/` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-11` | `node --test test-support/test/pick-tests.test.js`; S3 git grep check | in_progress |
-| T7 | S4: fix known load-only failures (after T1, T2, T5); plus T1 follow-ups (holder-test lock check, load-sensitive-tests map) | files of the tests it fixes | standard | — | each fixed file alone with `node --test <file>` | pending |
+| T7 | S4: fix known load-only failures (after T1, T2, T5); plus T1 follow-ups (holder-test lock check, load-sensitive-tests map) | `viewer/test/app-follow-through-r19-check.test.js`, named tests in `machine/test/service-*.test.js` (+ `machine/test/helpers/service.js`), `test-support/test/full-run.test.js`, `test-support/test/supervised-run.test.js`, `docs/maps/load-sensitive-tests.md` | standard | — | each fixed file alone with `node --test <file>` | pending |
 
 ## Log
 
