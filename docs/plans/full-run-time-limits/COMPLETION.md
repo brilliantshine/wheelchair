@@ -87,8 +87,9 @@ $ git grep -n -e app-hub.test.js -e project-lead.test.js -e service.test.js -- '
 (no output)
 ```
 
-S3 no-loss name comparisons (pasted in the task reports): app-hub 224 = 224, project-lead 123
-results / 119 top-level = same, service 255 = 255; `diff` of sorted names empty in each.
+S3 no-loss name comparisons: app-hub 224 = 224, project-lead 123 results / 119 top-level = same,
+service 255 = 255; `diff` of sorted names empty in each. The sorted name lists and counts for
+each original and its split files are in `docs/plans/full-run-time-limits/test-names.md`.
 
 Check Once Built: the plan has no rows.
 
@@ -111,3 +112,13 @@ Not yet run; added after verification passes.
 - The 75% headroom target is unmeasured until the full run.
 
 ## Remediation rounds
+
+### Remediation 1
+
+Verification attempt 1 (`775fe0ff7`): claude verifier PASS, gpt verifier FAIL with 4 gaps (`REMEDIATION-1.md`). Lead's answer: gap 1 (S2 quiet-machine re-measure) deferred as PLAN.md Deferred #3, source verification; gaps 2-4 fixed:
+
+- Gap 2 (T9): `docs/plans/full-run-time-limits/test-names.md` — sorted names, counts and empty diffs for app-hub (224), project-lead (123 results), service (255), originals run from `63d567e95` content.
+- Gap 3 (T10): `docs/maps/machine-hub-delivery-spools.md:70` cites `machine/test/service-uploads-and-handoff.test.js:402` (event timeout), `machine/test/service-core.test.js:490` (card spool order), `machine/test/service-worktrees.test.js:170,274,311` (forwardSession windows).
+- Gap 4 (T11): `docs/maps/full-test-runs.md:22` and `docs/maps/load-sensitive-tests.md:18` describe the 1 ms fork gate (2 s deadline), 1 ms x19 then 20 ms shell gates (120 / 270 tries) and 1 ms anchor-file wait; `grep -n '0\.02\|GATE_POLL_MS = 20\|sleepSync(10)' docs/maps/*.md` prints nothing.
+
+Remediation changed only docs and plan files; no code or test file changed since `775fe0ff7`.
