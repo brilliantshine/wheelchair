@@ -118,6 +118,8 @@ flowchart TD
 | T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-3 | Markdown and three browser specs, Check Once Built #1 | in_progress |
 | T3 | tricky: Update agent instructions and user guide | protocol/app/{lead,assistant,project-lead}.md, docs/guide, viewer/test/protocol-rules.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker | Protocol rules Node suite | done |
 
+| T4 | tricky: Expose pending remote discovery in authenticated chat and invalidate it when the slug is saved | viewer/app/chat-cache.js, any necessary chat projection entry and viewer/app/API.md; viewer/test/app-remote-plan.test.js and existing chat-cache fixture if needed | Heavy GPT (native start) | | Remote and chat-cache Node checks | pending |
+
 ## Log
 
 - 2026-12-22 — Build started from merged main `fd96b8c54e579f173beafb1e165298f0e75d5bf4`. The document integration cases now belong to `app-documents.test.js`. The popup cases use the existing popup spec.
@@ -127,3 +129,5 @@ flowchart TD
 - 2026-12-22 — T3 accepted (band: self). Protocol rules suite passed on the worker revision (80 tests).
 - 2026-12-22 — Choice: T3, guidance: use the lead branch and peers lookup or each special conversation's scoped lookup. Describe document links in the Threads guide, its index and the root README. Keep the protocol regression in one table-driven test.
 - 2026-12-22 — After viewer integration, remap all shifted guide source citations before independent verification.
+
+- 2026-12-22 — The lead confirmed an explicit authenticated chat flag for canonical Retry. T4 owns the server contract and cache transition. T2 retains browser ownership.
