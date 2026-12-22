@@ -277,7 +277,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | gpt-6.2-sol | wc-6797facb6cb2-worker | Machine service suite, Check Once Built 4 | done |
-| T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles, native machine recovery tools and their existing fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-8 | Five approved viewer Node fixtures and incident and recovery scenarios | in_progress |
+| T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles, native machine recovery tools and their existing fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-8 | Five approved viewer Node fixtures and incident and recovery scenarios | done |
 | T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | done |
 | T4 | Refresh guide source references for changed code (tricky) | docs/guide existing answers only | gpt-6.2-sol | wc-6797facb6cb2-worker-4 | Script-driven line mapping and citation audit | done |
 | T5 | Validate established helper lifecycle fixtures with exact exit evidence (tricky) | Adjacent existing viewer lifecycle fixtures and their test helpers, no production code | gpt-6.2-sol | wc-6797facb6cb2-worker-7 | Adjacent helper stop and restart Node checks | in_progress |
@@ -311,3 +311,24 @@ The map was checked against pinned local code. Its remote freshness check could 
 
 - 2026-12-22 — T4 accepted (band: self) at 92b1c6682ef31bbc5de7a318f676572b559af9fb. Independently reran the report's Python audit against bb1649c5e3882ef07b017eda43b6e2e9cc0a109d. It resolved the index link, moved 63 citations and checked 41 source anchors. Recheck against the final hub revision before verification.
 - 2026-12-22 — Choice: T4, guide scope: Wording names same-thread agent sends and distinguishes lead exit prompts. The moved guide citations map from the comparison commit in one pass and use exact code anchors where a cited range moved or was already stale. The committed T4 report lists each affected guide topic and its selected evidence.
+
+- 2026-12-22 — T2 accepted (band: self) at 0f6e2dff4e0f0007487b2d4be033ce90b42a9517. Independently reran the approved viewer command (238 passes) and the native runner command (87 passes). The report checks the actual lead's post-stop refusal, private custody, exact reconciliation, and the two existing private exit notices with the T5 fixture overlay.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` stores private custody on the ended helper and uses an opaque revision per owner transition.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` accepts a historical legacy roster match by its saved token and attempt when the original hub record lacks an instance.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` captures a reasoned exit as an inspectable entry and keeps uncertain delivery separate from known undelivered work.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` keeps the active notice queued in the private record while detaching its original submit coordinates from the delivery queue.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` checks legacy status against exact stopped roster observations and retains uncertainty when the final legacy status lacks acceptance evidence.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` uses the existing asking message and `passes_on` relationship for non-lead escalation, requiring the referral to name the ended helper.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` tracks one reminder per owner revision across coalesced updates.
+- 2026-12-22 — Choice: T2, `viewer/app/sessions.js` saves replacement ancestry at launch and binds a handoff to the original worker, task, local run and replacement attempt.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` returns the original receipt to the same live caller on exact replay after custody moves.
+- 2026-12-22 — Choice: T2, `viewer/app/follow-through-publication.js` reuses the private transcript trailer for notices and handoff context.
+- 2026-12-22 — Choice: T2, `viewer/app/threads.js` carries helper names and pending counts in restart context and reads the live private record separately.
+- 2026-12-22 — Choice: T2, `machine/lib/native/tools.js` uses the existing session endpoint and returns structured terminal refusals, with no changes to the shell or lead-control operations.
+- 2026-12-22 — Choice: T2, `viewer/test/app-quiet.test.js` limits synthetic launch identities to the Stop fixture helper.
+- 2026-12-22 — Choice: T2, `viewer/test/app-queue-watchdog.test.js` reopens the same hub state directory to verify detached receipt custody across restart.
+- 2026-12-22 — Choice: T2, `viewer/test/app-hub-delivery.test.js` uses an actual user press to close the negative escalation fixture’s card.
+- 2026-12-22 — Choice: T2, `viewer/app/helper-recovery.js` gives the ordinary exit notice a private source so it stays out of public queue and transcript projections while preserving the existing message text.
+- 2026-12-22 — Choice: T2, `viewer/app/sessions.js` uses the pending Stop flag to distinguish a requested stop from a spontaneous exit during roster reconciliation.
+- 2026-12-22 — Choice: T2, `viewer/app/sessions.js` records a distinct proof kind for the accepted comparison recovery receipt, with the matched session identity and pane generation.
+- 2026-12-22 — Choice: T2, Validation used a scratch Git clone of the assigned base with T2 working changes and T5's fixture-only patch from `6e4e141b8` to prove the private notices without editing T5's files in the assigned worktree.
