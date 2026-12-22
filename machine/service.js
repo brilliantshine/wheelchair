@@ -3243,15 +3243,33 @@ class MachineService {
     this.legacySubmitClaims?.delete(name);
     for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.pendingPasteMeta, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
-  async stopFatal(session) {
+  confirmLegacyHelperStop(session) {
+    this.tmux(['kill-session', '-t', `=${session.name}`]);
+    const live = this.liveTmux();
+    if (live && !live.has(session.name)) return null;
+    return {
+      pending: true, state: live ? 'running' : 'unknown',
+      name: session.name, thread_id: session.thread_id,
+      session_instance: session.session_instance, pane_generation: session.pane_generation || 1,
+      ...(session.end_reason ? { end_reason: session.end_reason } : {}),
+    };
+  }
+  async stopFatal(session, { exitConfirmed = false } = {}) {
+    const verifyHelper = session.role !== 'lead' && session.transport !== 'native';
+    if (verifyHelper && !exitConfirmed) {
+      const pending = this.confirmLegacyHelperStop(session);
+      if (pending) return pending;
+    }
     if (this.hasMessageStart(session)) await this.messageStartController().stop(session.session_instance).catch(error => this.log(error.message));
     this.clearSubmitState(session.name);
     this.abortToolRuns(session.name);
     await this.removeMcpConfig(session.name);
     this.win?.onStop(session);
-    this.tmux(['kill-session', '-t', `=${session.name}`]);
-    const live = this.liveTmux();
-    if (!live || live.has(session.name)) return { pending: true, end_reason: session.end_reason };
+    if (!verifyHelper) {
+      this.tmux(['kill-session', '-t', `=${session.name}`]);
+      const live = this.liveTmux();
+      if (!live || live.has(session.name)) return { pending: true, end_reason: session.end_reason };
+    }
     await this.retainLegacySubmitsOnStop(session);
     session.status = 'stopped'; session.prompt_open = false; session.stopped_at = new Date().toISOString();
     if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
@@ -5524,11 +5542,11 @@ class MachineService {
         if (!live) return pending;
         if (live.has(name)) {
           if (!this.comparisonPaneMatches(session)) return pending;
-          if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
           this.tmux(['kill-session', '-t', `=${name}`]);
         }
         const fresh = this.liveTmux();
         if (!fresh || fresh.has(name)) return pending;
+        if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
       }
       if (this.sessions[name] !== session || this.startingNames.has(name)) return pending;
       await this.finalizeConfirmedStop(session);
@@ -5655,10 +5673,15 @@ class MachineService {
         const settled = await this.withHookLock(name, () => this.admitFollowUpdateStop(pre, followUpdateRecovery));
         if (settled) return settled;
       }
+      const verifyHelper = pre.role !== 'lead';
+      if (verifyHelper) {
+        const pending = this.confirmLegacyHelperStop(pre);
+        if (pending) return pending;
+      }
       if (this.hasMessageStart(pre)) await this.withHookLock(name, () => this.messageStartController().stop(pre.session_instance));
       const adapter = adapters[pre.cli];
       const enrolled = isSessionEnrolled(pre);
-      if (enrolled || followUpdateRecovery) {
+      if (!verifyHelper && (enrolled || followUpdateRecovery)) {
         this.tmux(['kill-session', '-t', `=${name}`]);
         const live = this.liveTmux();
         if (!live || live.has(name)) {
@@ -5668,7 +5691,7 @@ class MachineService {
             ...(pre.end_reason ? { end_reason: pre.end_reason } : {}),
           };
         }
-      } else if (!pre.end_reason) {
+      } else if (!verifyHelper && !pre.end_reason) {
         // Exact targeting avoids matching a longer name once this session exits.
         this.tmux(['kill-session', '-t', `=${name}`]);
       }
@@ -5688,7 +5711,7 @@ class MachineService {
         await this.retainLegacySubmitsOnStop(session);
         this.clearSubmitState(name);
         this.abortToolRuns(name);
-        if (session.end_reason) return this.stopFatal(session);
+        if (session.end_reason) return this.stopFatal(session, { exitConfirmed: verifyHelper });
         await this.removeMcpConfig(name);
         this.copyHashes?.delete(name);
         session.prompt_open = false;
@@ -6035,7 +6058,7 @@ class MachineService {
     for (const session of sessions) {
       if (session.archived_pending || session.end_reason) continue;
       const result = await this.stop(session.name);
-      if ((session.comparison_launch || session.transport === 'native') && result?.pending) pending.push(session);
+      if ((session.role !== 'lead' || session.comparison_launch || session.transport === 'native') && result?.pending) pending.push(session);
       else stopped.push(session.name);
     }
     const bridge = this.win.archiveCheck(threadId);
