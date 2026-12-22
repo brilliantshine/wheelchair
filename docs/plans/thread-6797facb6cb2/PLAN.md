@@ -277,7 +277,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | gpt-6.2-sol | wc-6797facb6cb2-worker | Machine service suite, Check Once Built 4 | done |
-| T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles, native machine recovery tools and their existing fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-2 | Five approved viewer Node fixtures and incident and recovery scenarios | pending |
+| T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles, native machine recovery tools and their existing fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-6 | Five approved viewer Node fixtures and incident and recovery scenarios | in_progress |
 | T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | done |
 | T4 | Refresh guide source references for changed code (tricky) | docs/guide existing answers only | gpt-6.2-sol | wc-6797facb6cb2-worker-4 | Script-driven line mapping and citation audit | in_progress |
 
@@ -299,3 +299,5 @@ The map was checked against pinned local code. Its remote freshness check could 
 - 2026-12-22 — Choice: T3, guide: Put stopped-helper recovery beside the live queue guidance and index the new answer.
 
 - 2026-12-22 — T2 first attempt reached its two-run guardrail with 232 of 233 focused viewer checks passing. The remaining fixture changes the starter identity between a launch and its exact retry. The reported checkpoint 107d155ff is unaccepted and remains outside the build tip. The replacement brief keeps the same task, corrects setup identity ordering, covers uncertain notice transfer and decisions linked by non-lead owners, and checks the existing CLI's native-agent availability.
+
+- 2026-12-22 — T2 replacement: the machine refused the in-place native relaunch with the escalated effort, so started a fresh native worker in a new checkout using the dedicated launch tool. The brief identifies the exact partial commits to import and the focused acceptance gates.
