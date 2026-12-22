@@ -156,6 +156,14 @@ Update the thread and agent guide pages and the guide index for message status, 
 
 **Changed since Round 1:** Production lead instructions, isolated full runs, interrupted completion recovery, takeover admission, unkeyed-hold Restart, ended-lead composer, user guides and focused validation. The approved screens remain the design reference.
 
+### Round 3 — 2026-12-22
+
+**Input:** 61fa75416446d58fbb413b0894ae38951844f2aa
+
+**State:** reserved
+
+**Changed since Round 2:** Dependency identity, baseline failures, interrupted completion and takeover, protocol validation, and approved stopped-helper send refusal and queue recovery (S4).
+
 ## Prior Work
 
 ## Implementation Tasks
