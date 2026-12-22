@@ -274,6 +274,10 @@ function createChatCache(options) {
 // unarchived thread carries that warning.
 const machineStateOf = (hub, thread) => (thread.archived ? undefined : hub.machineReachability?.(thread.machine));
 
+function planDiscoveryPending(hub, thread) {
+  return !thread.slug && !thread.target_pr && require('./remote-plan.js').isRemote(hub, thread);
+}
+
 function canReadDelegation(hub, isSpecial) {
   return !isSpecial && typeof hub?.threadSnapshot === 'function' && typeof hub?.allThreads === 'function';
 }
@@ -452,7 +456,10 @@ async function conditionalChat(hub, id, {
         dueWorkRan = true;
         const stillValidAfterDueWork = cache.isTokenCurrent(cacheKey, startToken)
           && cache.entries.get(cacheKey) === cached
-          && await isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
+          && await isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex)
+          && await planDiscoveryPending(hub, check.thread) === cached.deps.planDiscoveryPending
+          && cache.isTokenCurrent(cacheKey, startToken)
+          && cache.entries.get(cacheKey) === cached;
         if (stillValidAfterDueWork) {
           if (etagMatches(ifNoneMatch, cached.etag)) {
             return { status: 304, etag: cached.etag, cacheHit: true, ...representation, ...(includeThread ? { thread: check.thread } : {}) };
@@ -502,6 +509,8 @@ async function conditionalChat(hub, id, {
       delete result.thread.project_lead_generation;
     }
     delete result.thread.sourceGeneration;
+    const discoveryPending = !searching && await planDiscoveryPending(hub, thread);
+    if (discoveryPending) result.thread.plan_discovery_pending = true;
     const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence }) : result;
     if (compact?.mode === 'latest' && thread.assistant) responseResult.notice_revision = noticeIndex?.revision?.() ?? null;
     if (searching) {
@@ -535,6 +544,7 @@ async function conditionalChat(hub, id, {
       packageParts: JSON.stringify(deps.packageParts),
       documentsJson: JSON.stringify(deps.documents),
       machineState: sample.machineState,
+      planDiscoveryPending: discoveryPending,
       deliveryJson: JSON.stringify(sample.delivery),
       runningHandoffOp: sample.runningHandoffOp,
       uploadsInFlight: sample.uploadsInFlight,
@@ -550,8 +560,12 @@ async function conditionalChat(hub, id, {
     let freshAfterDueWork = false;
     if (cache && allTranscriptsProved && sampleConsistent && Object.isFrozen(deps.thread) && deps.slugPersisted && (!thread.assistant || deps.noticesFromIndex)) {
       const latestThread = await (hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.threadSnapshot(id)).catch(() => null);
-      if (latestThread === deps.thread && cache.isTokenCurrent(cacheKey, startToken)) {
-        if (await isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex)) {
+      // Machine aliases can change without a thread write. Check the classification for both
+      // stored responses and freshly built responses that might satisfy If-None-Match.
+      if (latestThread === deps.thread && cache.isTokenCurrent(cacheKey, startToken)
+        && await planDiscoveryPending(hub, thread) === discoveryPending) {
+        const dynamicCurrent = await isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex);
+        if (dynamicCurrent && cache.isTokenCurrent(cacheKey, startToken)) {
           published = cache.setIfUnchanged(cacheKey, startToken, {
             etag,
             bodyBytes,
@@ -559,7 +573,7 @@ async function conditionalChat(hub, id, {
             deps: proofDeps,
           });
           freshAfterDueWork = true;
-        } else {
+        } else if (cache.isTokenCurrent(cacheKey, startToken)) {
           // Local transcript fallback (no hub.transcripts entry) cannot be cached across requests,
           // but can still satisfy If-None-Match on the freshly rebuilt response if nothing changed after assembly.
           const nowAfter = typeof hub.now === 'function' ? hub.now() : Date.now();
@@ -574,7 +588,7 @@ async function conditionalChat(hub, id, {
             const storeEntry = hub.transcripts?.get(`${deps.thread.machine}/${session.name}`);
             return !storeEntry || storeEntry.parsed === deps.sessionParsed[i];
           });
-          if (notExpired && noticeCurrent && delegationCurrent && metaCurrent && transcriptsConsistent) {
+          if (notExpired && noticeCurrent && delegationCurrent && metaCurrent && transcriptsConsistent && cache.isTokenCurrent(cacheKey, startToken)) {
             freshAfterDueWork = true;
           }
         }
