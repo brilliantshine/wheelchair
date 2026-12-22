@@ -115,7 +115,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Resolve legacy links from trusted thread metadata | viewer/app/documents.js, routes.js, API.md, viewer/test/app-documents.test.js and app-remote-plan.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-2 | Document and remote Node suites | done |
-| T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (native start) | | Markdown and three browser specs, Check Once Built #1 | pending |
+| T2 | tricky: Wire main chat, popups and standalone Retry | viewer/pages/md.js, thread.js, assistant-popup.js, doc.js/html/css; viewer/test/markdown.test.js, app-doc.spec.js, app-threads.spec.js, app-assistant-popup.spec.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker-3 | Markdown and three browser specs, Check Once Built #1 | in_progress |
 | T3 | tricky: Update agent instructions and user guide | protocol/app/{lead,assistant,project-lead}.md, docs/guide, viewer/test/protocol-rules.test.js | Heavy GPT (gpt-6.2-sol) | wc-3e12c44cc214-worker | Protocol rules Node suite | done |
 
 ## Log
