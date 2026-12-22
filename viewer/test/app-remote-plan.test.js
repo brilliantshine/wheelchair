@@ -38,6 +38,55 @@ test('remote document and ZIP use machine for live and archived threads, mapping
   } finally { await close(ctx); }
 });
 
+test('legacy remote link returns pending before discovery replies and binds the saved slug on retry', async () => {
+  const { ctx, made, file, stored } = await remoteContext();
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  try {
+    const worktree = `/remote/worktrees/project/wc/${made.id}`;
+    stored.worktree = worktree;
+    stored.slug = null;
+    await fs.writeFile(file, JSON.stringify(stored));
+    let discoveries = 0;
+    ctx.machine.planReplies.discover = async input => {
+      discoveries++;
+      assert.equal(input.thread_id, made.id);
+      assert.equal(input.project, stored.project);
+      assert.equal(input.slug, undefined);
+      assert.equal(input.worktree, undefined);
+      await held;
+      return { slug: 'example' };
+    };
+    ctx.machine.planReplies.list = { files: ['PLAN.md'], status: 'implementing' };
+    ctx.machine.planReplies.read = { content: 'remote draft' };
+    const bind = href => api(ctx, `/threads/${made.id}/doc-link?path=${encodeURIComponent(href)}`, { timeoutMs: 3000 });
+    const relative = 'docs/plans/example/PLAN.md';
+    assert.equal((await bind(`/wrong/wc/${made.id}/${relative}`)).status, 404);
+    assert.equal(discoveries, 0);
+    assert.deepEqual(await bind(relative), { status: 200, body: { pending: true } });
+    for (let attempt = 0; attempt < 100 && !discoveries; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.equal(discoveries, 1);
+    assert.deepEqual(await bind(`${worktree}/${relative}`), { status: 200, body: { pending: true } });
+    assert.equal((await api(ctx, `/threads/${made.id}/doc?file=PLAN.md`)).status, 404);
+    release();
+
+    let result;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      result = await bind(relative);
+      if (!result.body?.pending) break;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    assert.deepEqual(result, { status: 200, body: { thread: made.id, file: 'PLAN.md' } });
+    assert.equal(discoveries, 1);
+    assert.deepEqual(await bind(`${worktree}/${relative}`), result);
+    assert.equal((await bind(`${worktree}/docs/plans/wrong/PLAN.md`)).status, 404);
+    assert.equal((await bind('docs/plans/wrong/PLAN.md')).status, 404);
+    assert.equal((await api(ctx, `/threads/${made.id}/doc?file=PLAN.md`)).body.content, 'remote draft');
+  } finally { release(); await close(ctx); }
+});
+
 test('refresh checks its snapshot and never starts a machine call under the lock', async () => {
   const remote = require('../app/remote-plan.js');
   let locked = false, release, entered;
