@@ -7,6 +7,7 @@ const { spawnSync } = require('node:child_process');
 const { MachineService } = require('../service.js');
 const {
   hubHeader,
+  port,
   readyClaude,
   trustDialog,
   readyCodex,
