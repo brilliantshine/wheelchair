@@ -1012,7 +1012,8 @@ test('journal relay admits at most two threads, rotates fairly and gives a freed
     const pass = env.instance.drainSpool('cards');
     await waitFor(() => hub.calls.length >= 2); await new Promise(resolve => setTimeout(resolve, 250));
     // A and B hold both slots: nothing else is admitted, and A's next report waits behind a1.
-    assert.deepEqual(hub.calls.map(call => call.id), ['a1', 'b1']);
+    // Two workers send concurrently (machine/service.js:6375,6401), so hub arrival order between a1 and b1 is not guaranteed.
+    assert.deepEqual(hub.calls.map(call => call.id).sort(), ['a1', 'b1']);
     gates.b1.release();
     await waitFor(() => reports.find(r => r.key === 'c1').result_id);
     // B's slot goes to C at once while A is still stalled, and A's second report still waits.
