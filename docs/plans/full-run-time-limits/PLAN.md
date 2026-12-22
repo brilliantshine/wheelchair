@@ -203,6 +203,7 @@ None (no visible change).
 |---|------|-----------------|--------|-------------------------|
 | 1 | Reuse one server per Node test file (`allowReset` + `ctx.reset()`, as 59 browser specs do) in the heaviest viewer Node files. | Extra headroom, not needed once S1 and S3 land. | planning | 0 of 215 viewer Node files reuse a server; 103 start one per test (MAP.md). |
 | 2 | Warn in the full-run output when a suite passes 75% of its limit. | Early warning, not needed for the run to finish. | planning | `summary.txt` already has seconds; keep its format unchanged. |
+| 3 | Re-measure the S2 gate change on a quiet machine: median per gated spawn and the machine suite run alone, before (pre-T2 gates) and after. | The pre-push full run records every suite's time; a quiet machine cannot be guaranteed while other threads run. | verification | Build evidence: per-spawn gated median 47.15 -> 28.19 ms (`reports/T2.md` Measurements); machine-suite timings 1010 s -> 780 s at `reports/T2.md:26-29` overlapped other agents' tests and source edits. |
 
 ## Accepted Risks
 
@@ -309,3 +310,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Choice: T8, service-core.test.js: `waitFor(ready, 30000)` before the existing readiness assertion.
 - 2026-12-22 — All tasks done; integrated Spec validations pass on ea418080a (COMPLETION.md). Verification attempt 1: builders were gemini (T1) and gpt (T2-T8); following the user's instruction to keep later sessions off Gemini, verifiers run on gpt and claude.
 - 2026-12-22 — Verification attempt 1 (775fe0ff7): claude verifier PASS; gpt verifier FAIL, 4 gaps, no rare paths: (1) S2 machine-suite timings uncontrolled [hardening]; (2) S3 sorted test-name lists missing from the report [must-fix]; (3) machine-hub-delivery-spools.md:70 references (all seven files for one test, bare `:354`, forwardSession refs on service-core instead of service-worktrees.test.js:171,275,312) [hardening]; (4) docs/maps/full-test-runs.md:22 and load-sensitive-tests.md:18 still say gates poll every 20 ms [must-fix, repo law CONTRIBUTING.md:52]. Sent to the lead for per-gap defer/fix (two-part mode).
+- 2026-12-22 — Lead's answer on verification 1: gap 1 deferred (Deferred #3, source verification); gaps 2, 3, 4 to remediation.
