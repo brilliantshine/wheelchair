@@ -164,3 +164,37 @@ Sub-lead checks:
 Map citations shifted in `docs/maps/board-lane-visibility.md`, `graph-verdicts.md` and `owner-name-identifiers-inventory.md`.
 
 The earlier "full run" evidence for `2b9986048` was superseded once these fixes changed code.
+
+### Remediation 5
+
+Verification attempt 5 (`ee9c0c6ad`): both verifiers PASS.
+
+Full run on `964840516` (same code):
+
+| Suite | Seconds | Share of limit |
+|---|---|---|
+| viewer-browser | 2676 | 74.3% |
+| viewer-node | 502 | 56% |
+| machine | 648 | 54% |
+| test-support | 215 | 36% |
+
+The other sessions on the machine kept its load average at 4-11.
+
+The Node and machine failures were all confirmed on the base. Three Firefox failures were new (`REMEDIATION-5.md`):
+
+- **T17 attempt 2**, `viewer/test/app-project-board.spec.js:433-436`: awaits a `getHeld` promise resolved by the route handler, replacing the 5 s poll.
+- **T20**, `viewer/test/app-project-tools.spec.js:1387-1420`: both same-window timing tests run on Playwright's clock. The debounce test steps 100 ms between keys, checks no request 599 ms after the first key, then checks one request at 600 ms.
+- **T21** (escalated to xhigh effort), `viewer/test/app-thread-header-menu.spec.js:30-42`: the spec's chat proxy sends `connection: close`. Reproduced cause: reuse of an expired Node keep-alive socket.
+
+Sub-lead runs:
+
+- T17: the test passed in both browsers.
+- T20: Firefox x3, with `:1170`, under load average 34.
+- T21: Firefox whole file, 98 passed.
+
+Two one-off Firefox failures appeared in workers' whole-file runs while other workers loaded the CPU. Neither has appeared in a full run, and both passed for the sub-lead:
+
+- `app-mockups.spec.js:1055`
+- `app-project-tools.spec.js:1170`
+
+Neither was re-run to get a pass; both are listed as risks.
