@@ -24,6 +24,7 @@ const {
   startedWorktree,
   withEnv,
   agentHeader,
+  waitFor,
 } = require('./helpers/service');
 
 test('submission and compaction HTTP routes preserve typing holds only', async () => {
@@ -80,6 +81,8 @@ test('legacy keys cannot bypass another view owning a lead or worker pane', asyn
 for (const managed of [false, true]) {
   test(`manual Typing transfers the exact ${managed ? 'managed-turn' : 'legacy worker'} write while verification waits`, async () => {
     const env = await service(await temp(), { pane: readyCodex, serviceOptions: { pasteSettleMs: 0, submitVerifyTimeoutMs: 0 } });
+    const priorFakeSessions = process.env.FAKE_SESSIONS;
+    process.env.FAKE_SESSIONS = `wc-t-${managed ? 'lead' : 'worker'}`;
     const adapter = require('../../connectors/codex/machine');
     const methods = ['submitBaseline', 'submitCheck', 'managedTurnBaseline', 'observeTerminalState', 'submissionOutcome'];
     const originals = Object.fromEntries(methods.map(key => [key, adapter[key]]));
@@ -98,6 +101,7 @@ for (const managed of [false, true]) {
     try {
       const started = await start(env, { cli: 'codex', role: managed ? 'lead' : 'worker' });
       const session = env.instance.sessions[started.name];
+      assert.equal(await waitFor(() => session.status === 'ready', 30000), true, 'session did not become ready');
       assert.equal(session.status, 'ready');
       env.instance.activity.states.set(session.name, { session, generation: session.pane_generation, lastSample: Infinity, inputVersion: 0 }); // never due: keeps the background sampler out of the read count
       session.turn_active = false;
@@ -237,6 +241,7 @@ for (const managed of [false, true]) {
         else adapter[key] = originals[key];
       }
       await env.close();
+      restoreEnv({ FAKE_SESSIONS: priorFakeSessions });
     }
   });
 }
