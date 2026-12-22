@@ -10,6 +10,7 @@ The per-machine session service (`wheelchair-machine`): starts and drives agent 
 
 ## Important Files
 - service.js — the HTTP service: session registry, tmux and git boundary, worktrees, routes
+- AGENTS.md — authoritative map of machine files, ownership and tests
 - API.md — hub-to-machine and agent-to-machine route contract
 - hook.sh — CLI hook entry point that hands payloads to `lib/hook-in.js`
 - statusline.sh — Claude status line and throttled usage delivery

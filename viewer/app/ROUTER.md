@@ -78,8 +78,8 @@ Hub-side modules loaded by `hub.js`: thread state, cards, sessions and delivery,
 - packages.js — Package roadmap, member actions, and durable finish reconciliation after Archive and handoff ownership settle
 - peer-log.js — Peer message limits, durable cross-thread forwarding, log retention and held-queue cleanup
 - peers.js — Same-machine peer and linked-thread discovery and lead summaries
-- planning-contract.js — The remote single-project fixture covers a native lead retrieving and closing a draft and approved sub-lead receipts on both transports, including a native worker…
-- planning.js — The remote single-project fixture covers a native lead retrieving and closing a draft and approved sub-lead receipts on both transports, including a native worker…
+- planning-contract.js — Planning-result size limits and notice marker shared by the card validator, hub and public projections
+- planning.js — Background planning assignments: reserved launch, private draft result, supersede and close, never published as a card
 - polling.js — Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts
 - pr-gate.js — Reads a pull request with `gh` and judges whether a `done` card may be accepted for that head
 - pr-wait.py — Polls a pull request using its URL, pushed commit, and window start time

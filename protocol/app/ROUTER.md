@@ -4,6 +4,7 @@
 Role rules and card formats the machine copies into each session's starting instructions.
 
 ## Important Files
+- AGENTS.md — which role reads each file and what it covers
 - lead.md — thread lead lifecycle: small fix or plan, mapping, planning, review, approval, build, done, PR readiness, restarts
 - sub-lead.md — running the build: tasks, workers, merges, verification and remediation
 - planning-sub-lead.md — drafting plan material from a snapshot for the lead

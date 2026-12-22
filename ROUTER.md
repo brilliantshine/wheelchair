@@ -22,3 +22,4 @@ Wheelchair: an app that drives a coding feature from first idea through planning
 - AGENTS.md — agent entry point: layout, where to go, verification commands, test picker and full run
 - CONTRIBUTING.md — conventions, sources of truth, editing rules and validation
 - README.md — what wheelchair does and how to use it
+- .gitignore — ignored dependencies, graphs, test output and scratch files

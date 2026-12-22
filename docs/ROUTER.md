@@ -13,4 +13,3 @@ State and reference documents, not rules: the user guide, per-feature plans, cod
 - known-issues.md — known issues
 - logo-dark.svg — logo for dark backgrounds
 - logo-light.svg — logo for light backgrounds
-- viewer.png — screenshot of the app

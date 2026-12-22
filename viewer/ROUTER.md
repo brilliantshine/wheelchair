@@ -16,5 +16,5 @@ The hub app: one dependency-free Node server serving the browser pages, the thre
 - doc.js — legacy plan document page renderer using `pages/markdown.js`
 - signin.html — page shown to a browser that is not signed in
 - playwright.config.js — browser test config: Chromium for all specs, Firefox for the listed ones
+- AGENTS.md — authoritative map of viewer files, ownership and test layout
 - package.json — viewer dependencies and the `test` and `test:browser` commands
-- package-lock.json — locked viewer dependency versions

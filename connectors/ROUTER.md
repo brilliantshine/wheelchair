@@ -16,7 +16,6 @@ Per-CLI connectors: a manifest, a machine half and a hub half for each AI tool, 
 - common.js — helpers shared by machine halves: login folders, status, output scrub
 - hub-common.js — transcript-parsing helpers shared by hub halves
 - export.js — writes or checks `registry.json`
-- registry.json — generated manifest registry for non-JavaScript callers
 - native-stream.js — runner-only stream checks for native providers
 - native-acp.js — runner-only ACP protocol checks for native providers
 - message-start-evidence.js — shared evidence that a sent message started a turn
