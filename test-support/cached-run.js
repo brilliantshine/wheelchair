@@ -155,7 +155,7 @@ function appendNodeRequire(existingNodeOptions, requirePath) {
   return `${existingNodeOptions} ${flag}`;
 }
 
-function spawnUnit(suite, unit, repoRoot, traceFile, activeChildren) {
+function spawnUnit(suite, unit, repoRoot, traceFile, covDir, activeChildren) {
   const start = Date.now();
   const untraced = UNTRACED_UNITS.has(unit);
   const env = { ...process.env };
@@ -163,10 +163,12 @@ function spawnUnit(suite, unit, repoRoot, traceFile, activeChildren) {
   if (!untraced) {
     env.WHEELCHAIR_DEP_TRACE_FILE = traceFile;
     env.WHEELCHAIR_DEP_TRACE_ROOT = repoRoot;
+    env.NODE_V8_COVERAGE = covDir;
     env.NODE_OPTIONS = appendNodeRequire(env.NODE_OPTIONS, TRACER_PATH);
   } else {
     delete env.WHEELCHAIR_DEP_TRACE_FILE;
     delete env.WHEELCHAIR_DEP_TRACE_ROOT;
+    delete env.NODE_V8_COVERAGE;
   }
 
   let cmd, args, cwd;
@@ -258,7 +260,9 @@ async function main() {
     : listSuiteUnits(opts.suite, repoRoot);
 
   const runtimeFp = runtimeFingerprint(opts.suite, snapshot, repoRoot);
+  const checkCtx = cache.createCheckContext();
   const hits = [];
+  let skeletonHits = 0;
   const misses = [];
 
   for (const unit of allUnits) {
@@ -267,30 +271,36 @@ async function main() {
       misses.push({ unit, durationMs: trace?.durationMs ?? null });
       continue;
     }
-    const res = cache.checkUnit(opts.suite, unit, snapshot, runtimeFp);
-    if (res.hit) hits.push({ unit, durationMs: res.durationMs });
-    else misses.push({ unit, durationMs: res.durationMs });
+    const res = cache.checkUnit(opts.suite, unit, snapshot, runtimeFp, checkCtx);
+    if (res.hit) {
+      hits.push({ unit, durationMs: res.durationMs });
+      if (res.exact === false) skeletonHits++;
+    } else {
+      misses.push({ unit, durationMs: res.durationMs });
+    }
   }
 
   const recentFailures = cache.getRecentFailures();
   const changedSet = recentlyChangedFiles(repoRoot);
   const ordered = orderUnits(misses, recentFailures, changedSet);
 
+  const skelNote = skeletonHits ? ` (${skeletonHits} via executed-code match)` : '';
   if (opts.plan) {
     const out = {
       suite: opts.suite,
       total: allUnits.length,
       cached: hits.length,
+      skeletonHits,
       toRun: ordered.map(x => x.unit),
       estimatedSavedMs: hits.reduce((s, x) => s + (x.durationMs || 0), 0),
     };
     if (opts.json) console.log(JSON.stringify(out, null, 2));
-    else console.log(`${opts.suite}: ${hits.length}/${allUnits.length} cached, ${ordered.length} to run`);
+    else console.log(`${opts.suite}: ${hits.length}/${allUnits.length} cached${skelNote}, ${ordered.length} to run`);
     process.exit(0);
   }
 
   const savedSec = (hits.reduce((s, x) => s + (x.durationMs || 0), 0) / 1000).toFixed(1);
-  console.log(`[cache] ${opts.suite}: ${hits.length}/${allUnits.length} cached (~${savedSec}s CPU saved), ${ordered.length} to run`);
+  console.log(`[cache] ${opts.suite}: ${hits.length}/${allUnits.length} cached${skelNote} (~${savedSec}s CPU saved), ${ordered.length} to run`);
   if (!ordered.length) process.exit(0);
 
   const defaultConc = opts.suite === 'viewer-browser' ? decideBrowserWorkers() : decideNodeConcurrency();
@@ -310,13 +320,15 @@ async function main() {
       if (idx >= ordered.length) return;
       const { unit } = ordered[idx];
       const traceFile = path.join(traceDir, `${idx}.trace`);
-      const res = await spawnUnit(opts.suite, unit, repoRoot, traceFile, activeChildren);
+      const covDir = path.join(traceDir, `cov-${idx}`);
+      fs.mkdirSync(covDir, { recursive: true });
+      const res = await spawnUnit(opts.suite, unit, repoRoot, traceFile, covDir, activeChildren);
       const sec = (res.durationMs / 1000).toFixed(1);
       if (res.code === 0) {
         passed++;
         if (!res.untraced) {
-          const parsed = parseTraceFile(traceFile, unit, opts.suite);
-          cache.recordUnitPass(opts.suite, unit, parsed.deps, parsed.repoWide, res.durationMs, snapshot, runtimeFp, commit);
+          const parsed = parseTraceFile(traceFile, unit, opts.suite, { covDir, repoRoot, snapshot });
+          cache.recordUnitPass(opts.suite, unit, parsed.deps, parsed.repoWide, res.durationMs, snapshot, runtimeFp, commit, parsed.covDeps);
         }
         console.log(`  PASS ${unit} (${sec}s) [${passed + failed}/${ordered.length}]`);
       } else {
@@ -338,6 +350,7 @@ async function main() {
         }
       }
       try { fs.unlinkSync(traceFile); } catch {}
+      try { fs.rmSync(covDir, { recursive: true, force: true }); } catch {}
     }
   }
 
