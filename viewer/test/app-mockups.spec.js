@@ -1296,7 +1296,8 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await expect(o.locator('.mg-item').first()).toHaveText(/V2$/); await expect(o.locator('.mg-item').first()).toHaveAttribute('aria-label', /V2 · changed$/);
       await o.getByRole('button', { name: 'Version history' }).click();
       await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
-      await ctx.timedTranscript(made.id, [...first, ['assistant', 'Fresh assistant reply while the overlay is open.', new Date(Date.now() + 60_000).toISOString()]]);
+      // fillerCards stamps fill-0..fill-84 from +20s to +104s; keep this reply past them so it lands at the end, not between the anchor row and fill-45.
+      await ctx.timedTranscript(made.id, [...first, ['assistant', 'Fresh assistant reply while the overlay is open.', new Date(Date.now() + 200_000).toISOString()]]);
       await fillerCards(made, 5, 80);
       await expect(page.locator('[data-key="card:fill-84"]')).toBeAttached({ timeout: 20000 });
       await expect(page.locator('#chat').getByText('Fresh assistant reply while the overlay is open.')).toBeAttached({ timeout: 20000 });
