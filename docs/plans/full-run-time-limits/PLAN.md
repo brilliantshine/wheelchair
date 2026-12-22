@@ -267,7 +267,7 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T8 | S4: manual Typing `release` returns 409 under CPU load (service-core.test.js:197) | `machine/test/service-core.test.js` (the two manual Typing cases), `machine/test/helpers/service.js` if needed | standard, effort xhigh (gpt-6-luna) | `wc-64eb6b9ca137-worker-16` | `node --test machine/test/service-core.test.js` alone and under CPU load | done |
 | T9 | Remediation 1 gap 2: sorted test-name lists for the S3 no-loss check | `docs/plans/full-run-time-limits/test-names.md` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-17` | three name diffs empty | in_progress |
 | T10 | Remediation 1 gap 3: machine-hub-delivery-spools map references point at the real tests | `docs/maps/machine-hub-delivery-spools.md` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-18` | `sed -n` of each cited line | in_progress |
-| T11 | Remediation 1 gap 4: gate polling claims in maps | `docs/maps/full-test-runs.md`, `docs/maps/load-sensitive-tests.md` (gate text) | light (gpt-6-luna) | `wc-64eb6b9ca137-worker-19` | grep for stale gate claims prints nothing | in_progress |
+| T11 | Remediation 1 gap 4: gate polling claims in maps | `docs/maps/full-test-runs.md`, `docs/maps/load-sensitive-tests.md` (gate text) | light (gpt-6-luna) | `wc-64eb6b9ca137-worker-19` | grep for stale gate claims prints nothing | done |
 
 ## Log
 
@@ -315,3 +315,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Verification attempt 1 (775fe0ff7): claude verifier PASS; gpt verifier FAIL, 4 gaps, no rare paths: (1) S2 machine-suite timings uncontrolled [hardening]; (2) S3 sorted test-name lists missing from the report [must-fix]; (3) machine-hub-delivery-spools.md:70 references (all seven files for one test, bare `:354`, forwardSession refs on service-core instead of service-worktrees.test.js:171,275,312) [hardening]; (4) docs/maps/full-test-runs.md:22 and load-sensitive-tests.md:18 still say gates poll every 20 ms [must-fix, repo law CONTRIBUTING.md:52]. Sent to the lead for per-gap defer/fix (two-part mode).
 - 2026-12-22 — Lead's answer on verification 1: gap 1 deferred (Deferred #3, source verification); gaps 2, 3, 4 to remediation.
 - 2026-12-22 — Remediation 1: T9-T11 dispatched on gpt (worker-17..19), disjoint files.
+- 2026-12-22 — T11 accepted (band: scout, read myself): both map paragraphs now describe the 1 ms fork gate (2 s deadline), 1 ms x19 then 20 ms shell gates (120 / 270 tries) and 1 ms anchor-file wait, with citations checked against detached-preload.js:10-12,33-44 and process-ownership.js:11-13,406-413; grep for `0.02|GATE_POLL_MS = 20|sleepSync(10)` in docs/maps prints nothing. Worker reported no choices.
