@@ -204,6 +204,14 @@ Update the thread and agent guide pages and index for message status, Cancel tes
 
 **Changed since Round 3:** Managed run cache bypass, completion acknowledgment and failed notice delivery, confirmed terminal evidence for every helper, recovery item identity and owner settlement, and guide and exit-notice behavior.
 
+### Round 5 — 2026-12-22
+
+**Input:** 0245e4719f72320ed005dfbe59ea1373cef34417
+
+**State:** reserved
+
+**Changed since Round 4:** Completion acknowledgment and bounded notice delivery, stop-evidence rechecks, authenticated recovery settlement and atomic replacement handoffs, owner reminder and escalation, and their validation.
+
 ## Prior Work
 
 ## Implementation Tasks
