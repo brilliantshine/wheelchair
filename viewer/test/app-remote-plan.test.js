@@ -3,10 +3,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { setup, close, thread, api, waitForHubEffect } = require('./helpers/app.js');
+const { setup, close, sharedSetup, thread, api, waitForHubEffect } = require('./helpers/app.js');
 const { fetchTextWithTimeout } = require('../../test-support/http-teardown.js');
-async function remoteContext(options) {
-  const ctx = await setup(options); const made = await thread(ctx);
+
+const shared = sharedSetup();
+
+async function remoteContext(ctx) {
+  const made = await thread(ctx);
   const machines = JSON.parse(await fs.readFile(path.join(ctx.state, 'machines.json')));
   machines.remote = { ...machines.hub, name: 'remote', port: ctx.machine.port }; machines.hub = { ...machines.hub, port: 1 };
   await fs.writeFile(path.join(ctx.state, 'machines.json'), JSON.stringify(machines));
@@ -16,31 +19,29 @@ async function remoteContext(options) {
   return { ctx, made, file, stored };
 }
 test('remote document and ZIP use machine for live and archived threads, mapping failures', async () => {
-  const { ctx, made, file, stored } = await remoteContext();
-  try {
-    ctx.machine.planReplies.list = { files: ['MAP.md'], status: 'implementing' };
-    ctx.machine.planReplies.read = { content: 'remote content' };
-    for (const archived of [false, true]) {
-      stored.archived = archived; await fs.writeFile(file, JSON.stringify(stored));
-      assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).body.content, 'remote content');
-      const res = await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`);
-      assert.equal(res.status, 200); assert.equal(res.headers.get('content-type'), 'application/zip');
-    }
-    ctx.machine.planReplies.read = { status: 404, body: { error: 'missing' } };
-    assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).status, 404);
-    assert.equal((await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`)).status, 502);
-    ctx.machine.planReplies.read = { status: 500, body: { error: 'unavailable' } };
-    assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).status, 502);
-    const registryFile = path.join(ctx.state, 'machines.json');
-    const registry = JSON.parse(await fs.readFile(registryFile)); registry.remote.port = 1;
-    await fs.writeFile(registryFile, JSON.stringify(registry));
-    assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).status, 502);
-    assert.equal((await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`)).status, 502);
-  } finally { await close(ctx); }
+  const { ctx, made, file, stored } = await remoteContext(await shared.setup());
+  ctx.machine.planReplies.list = { files: ['MAP.md'], status: 'implementing' };
+  ctx.machine.planReplies.read = { content: 'remote content' };
+  for (const archived of [false, true]) {
+    stored.archived = archived; await fs.writeFile(file, JSON.stringify(stored));
+    assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).body.content, 'remote content');
+    const res = await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`);
+    assert.equal(res.status, 200); assert.equal(res.headers.get('content-type'), 'application/zip');
+  }
+  ctx.machine.planReplies.read = { status: 404, body: { error: 'missing' } };
+  assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).status, 404);
+  assert.equal((await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`)).status, 502);
+  ctx.machine.planReplies.read = { status: 500, body: { error: 'unavailable' } };
+  assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).status, 502);
+  const registryFile = path.join(ctx.state, 'machines.json');
+  const registry = JSON.parse(await fs.readFile(registryFile)); registry.remote.port = 1;
+  await fs.writeFile(registryFile, JSON.stringify(registry));
+  assert.equal((await api(ctx, `/threads/${made.id}/doc?file=MAP.md`)).status, 502);
+  assert.equal((await fetch(`${ctx.server.url}/api/threads/${made.id}/docs.zip?token=${ctx.server.token}`)).status, 502);
 });
 
 test('legacy remote link returns pending before discovery replies and binds the saved slug on retry', async () => {
-  const { ctx, made, file, stored } = await remoteContext();
+  const { ctx, made, file, stored } = await remoteContext(await shared.setup());
   let release;
   const held = new Promise(resolve => { release = resolve; });
   try {
@@ -85,11 +86,11 @@ test('legacy remote link returns pending before discovery replies and binds the 
     assert.equal((await bind(`${worktree}/docs/plans/wrong/PLAN.md`)).status, 404);
     assert.equal((await bind('docs/plans/wrong/PLAN.md')).status, 404);
     assert.equal((await api(ctx, `/threads/${made.id}/doc?file=PLAN.md`)).body.content, 'remote draft');
-  } finally { release(); await close(ctx); }
+  } finally { release(); }
 });
 
 test('remote chat flags pending discovery until the saved slug changes both representations', async t => {
-  const { ctx, made, file, stored } = await remoteContext();
+  const { ctx, made, file, stored } = await remoteContext(await shared.setup());
   let release;
   const held = new Promise(resolve => { release = resolve; });
   try {
@@ -146,7 +147,7 @@ test('remote chat flags pending discovery until the saved slug changes both repr
       assert.equal(Object.hasOwn(fresh.body.thread, 'plan_discovery_pending'), false);
       t.diagnostic(`${compact ? 'Compact' : 'Ordinary'} after save returned ${fresh.status} with slug ${fresh.body.thread.slug}, no pending field, and ETag ${fresh.etag}`);
     }
-  } finally { release(); await close(ctx); }
+  } finally { release(); }
 });
 
 test('refresh checks its snapshot and never starts a machine call under the lock', async () => {
@@ -179,11 +180,12 @@ test('real plan-file callers do not start or await machine requests under a thre
     const lockFile = path.join(await require('./helpers/server.js').makeDir('plan-lock-'), 'locks.json');
     await fs.writeFile(lockFile, '{}');
     const probe = path.join(__dirname, 'helpers/plan-lock-probe.js');
-    const { ctx, made } = await remoteContext({ env: {
+    const ctx = await setup({ env: {
       NODE_OPTIONS: `--require=${probe}`, WC_TEST_LOCK_FILE: lockFile,
     } });
     const samples = [];
     try {
+      const { made } = await remoteContext(ctx);
       const reply = async input => {
         const sample = async phase => samples.push({ action: input.action, phase, held: (JSON.parse(await fs.readFile(lockFile))[input.thread_id] || 0) > 0 });
         await sample('arrival');
@@ -208,22 +210,20 @@ test('real plan-file callers do not start or await machine requests under a thre
 });
 
 test('remote refresh saves committed status for Features', async () => {
-  const { ctx, made, file, stored } = await remoteContext();
-  try {
-    stored.slug = null; await fs.writeFile(file, JSON.stringify(stored));
-    ctx.machine.planReplies.discover = { slug: 'example' };
-    ctx.machine.planReplies.list = { files: ['PLAN.md'], status: 'implementing' };
-    await api(ctx, '/threads?view=list');
-    let record;
-    for (let i = 0; i < 100; i++) {
-      record = JSON.parse(await fs.readFile(file));
-      if (record.last_status === 'implementing') break;
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
-    assert.equal(record.slug, 'example'); assert.equal(record.last_status, 'implementing');
-    const features = await api(ctx, '/features');
-    assert.ok(features.body.building.some(item => item.id === made.id));
-  } finally { await close(ctx); }
+  const { ctx, made, file, stored } = await remoteContext(await shared.setup());
+  stored.slug = null; await fs.writeFile(file, JSON.stringify(stored));
+  ctx.machine.planReplies.discover = { slug: 'example' };
+  ctx.machine.planReplies.list = { files: ['PLAN.md'], status: 'implementing' };
+  await api(ctx, '/threads?view=list');
+  let record;
+  for (let i = 0; i < 100; i++) {
+    record = JSON.parse(await fs.readFile(file));
+    if (record.last_status === 'implementing') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(record.slug, 'example'); assert.equal(record.last_status, 'implementing');
+  const features = await api(ctx, '/features');
+  assert.ok(features.body.building.some(item => item.id === made.id));
 });
 
 test('remote refresh does not record a target PR plan, including a target set during discovery', async () => {
