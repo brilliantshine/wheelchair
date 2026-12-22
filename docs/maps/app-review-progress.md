@@ -20,7 +20,7 @@ The pin strip is sticky, scrolls at 40dvh, and folds as a whole; its browser-loc
 
 PLAN.md is raw Markdown, with an objective and status column per worker brief, not a structured task API (`protocol/templates/PLAN.md:122`). Local live document access checks slug, primary worktree, allowed filenames, regular file, containment and 2 MiB limit; archived and remote reads take different paths, and remote discovery caches a file list rather than task data (`viewer/app/documents.js:10`, `:14`, `:35`; `viewer/app/routes.js:1035`; `viewer/app/remote-plan.js:14`, `:25`). A small fix has no PLAN.md, so document-only task data cannot cover every build progress card (`protocol/app/lead.md:201`).
 
-Tests cover stage validation and pin replacement, stages and folding in the browser, retained historical chat copies, and small-fix list projection (`viewer/test/app-hub-cards.test.js`, `viewer/test/app-hub-delivery.test.js`, `viewer/test/app-hub-planning.test.js`, `viewer/test/app-hub-runtime.test.js`, `viewer/test/app-hub-sessions.test.js`, `viewer/test/app-hub-threads.test.js`, `:69`; `viewer/test/app-threads.spec.js:461`, `:968`; `viewer/test/app-asides.spec.js:95`; `viewer/test/app-thread-list.test.js:48`). The thread spec also runs in Firefox (`viewer/test/firefox-specs.js:29`).
+Tests cover stage validation and pin replacement, stages and folding in the browser, retained historical chat copies, and small-fix list projection (`viewer/test/helpers/app-hub.js:28`, `:69`; `viewer/test/app-threads.spec.js:461`, `:968`; `viewer/test/app-asides.spec.js:95`; `viewer/test/app-thread-list.test.js:48`). The thread spec also runs in Firefox (`viewer/test/firefox-specs.js:29`).
 
 ## What I did not look at
 
