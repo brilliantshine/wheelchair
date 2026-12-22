@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { setup, close, thread, api } = require('./helpers/app.js');
+const { setup, close, thread, api, waitForHubEffect } = require('./helpers/app.js');
+const { fetchTextWithTimeout } = require('../../test-support/http-teardown.js');
 async function remoteContext(options) {
   const ctx = await setup(options); const made = await thread(ctx);
   const machines = JSON.parse(await fs.readFile(path.join(ctx.state, 'machines.json')));
@@ -84,6 +85,67 @@ test('legacy remote link returns pending before discovery replies and binds the 
     assert.equal((await bind(`${worktree}/docs/plans/wrong/PLAN.md`)).status, 404);
     assert.equal((await bind('docs/plans/wrong/PLAN.md')).status, 404);
     assert.equal((await api(ctx, `/threads/${made.id}/doc?file=PLAN.md`)).body.content, 'remote draft');
+  } finally { release(); await close(ctx); }
+});
+
+test('remote chat flags pending discovery until the saved slug changes both representations', async t => {
+  const { ctx, made, file, stored } = await remoteContext();
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  try {
+    stored.slug = null;
+    await fs.writeFile(file, JSON.stringify(stored));
+    let discoveries = 0;
+    ctx.machine.planReplies.discover = async input => {
+      assert.equal(input.thread_id, made.id);
+      discoveries++;
+      await held;
+      return { slug: 'example' };
+    };
+    ctx.machine.planReplies.list = { files: ['PLAN.md'], status: 'implementing' };
+
+    async function chat(compact, etag, authenticated = true) {
+      const url = new URL(`${ctx.server.url}/api/threads/${made.id}/chat`);
+      if (authenticated) url.searchParams.set('token', ctx.server.token);
+      if (compact) url.searchParams.set('compact', '1');
+      const headers = { 'accept-encoding': 'identity', ...(etag ? { 'if-none-match': etag } : {}) };
+      const { response, text } = await fetchTextWithTimeout(url, { headers }, 5000);
+      return { status: response.status, etag: response.headers.get('etag'), body: text ? JSON.parse(text) : null };
+    }
+
+    assert.equal((await chat(false, undefined, false)).status, 401);
+    assert.equal(discoveries, 0);
+    const etags = [];
+    for (const compact of [false, true]) {
+      const pending = await chat(compact);
+      assert.equal(pending.status, 200);
+      assert.equal(pending.body.thread.slug, null);
+      assert.equal(pending.body.thread.plan_discovery_pending, true);
+      assert.match(pending.etag, /^"[0-9a-f]{64}"$/);
+      etags.push(pending.etag);
+      t.diagnostic(`${compact ? 'Compact' : 'Ordinary'} before save returned ${pending.status} with pending=true and ETag ${pending.etag}`);
+    }
+    await waitForHubEffect(() => discoveries, 'the chat discovery request');
+    assert.equal(discoveries, 1);
+    const before = JSON.parse(await fs.readFile(file));
+    assert.equal(before.slug, null);
+    assert.equal(Object.hasOwn(before, 'plan_discovery_pending'), false);
+    release();
+
+    const saved = await waitForHubEffect(async () => {
+      const current = JSON.parse(await fs.readFile(file));
+      return current.slug === 'example' && current;
+    }, 'the remote slug save');
+    assert.equal(Object.hasOwn(saved, 'plan_discovery_pending'), false);
+    for (const [index, compact] of [false, true].entries()) {
+      const fresh = await chat(compact, etags[index]);
+      assert.equal(fresh.status, 200);
+      assert.match(fresh.etag, /^"[0-9a-f]{64}"$/);
+      assert.notEqual(fresh.etag, etags[index]);
+      assert.equal(fresh.body.thread.slug, 'example');
+      assert.equal(Object.hasOwn(fresh.body.thread, 'plan_discovery_pending'), false);
+      t.diagnostic(`${compact ? 'Compact' : 'Ordinary'} after save returned ${fresh.status} with slug ${fresh.body.thread.slug}, no pending field, and ETag ${fresh.etag}`);
+    }
   } finally { release(); await close(ctx); }
 });
 
