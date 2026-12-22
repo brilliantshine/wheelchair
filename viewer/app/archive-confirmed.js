@@ -882,16 +882,24 @@ async function local(hub, id) {
   return pending;
 }
 
+const SUDO_TERMINAL_STATES = new Set(['ran', 'declined', 'expired', 'failed']);
+
 function sudoRequests(thread) {
-  const out = [];
+  const active = [];
+  const settled = [];
   for (const [requestId, cardId] of Object.entries(thread.sudo_index || {})) {
     const card = (thread.cards || []).find((c) => c.id === cardId);
-    out.push({ request_id: requestId, ...(cardId ? { card_id: cardId } : {}), ...(card?.session ? { session: card.session } : {}) });
+    if (card && SUDO_TERMINAL_STATES.has(card.state)) {
+      settled.push(requestId);
+      continue;
+    }
+    active.push({ request_id: requestId, ...(cardId ? { card_id: cardId } : {}), ...(card?.session ? { session: card.session } : {}) });
   }
-  return out.slice(0, 200);
+  return { active: active.slice(0, 200), settled: settled.slice(0, 200) };
 }
 
 function stepBody(thread, op, step) {
+  const sudo = sudoRequests(thread);
   return {
     thread_id: thread.id,
     operation_id: op.operation_id,
@@ -900,7 +908,8 @@ function stepBody(thread, op, step) {
     keep: op.keep,
     ...(op.aside_turn_ids.length ? { aside_turn_ids: op.aside_turn_ids } : {}),
     ...(op.cancel_attempts.length ? { cancel_attempts: op.cancel_attempts } : {}),
-    ...((thread.sudo_index && Object.keys(thread.sudo_index).length) ? { sudo_requests: sudoRequests(thread) } : {}),
+    ...(sudo.active.length ? { sudo_requests: sudo.active } : {}),
+    ...(sudo.settled.length ? { settled_sudo_requests: sudo.settled } : {}),
   };
 }
 

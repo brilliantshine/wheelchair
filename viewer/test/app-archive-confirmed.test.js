@@ -435,8 +435,12 @@ test('aside turns, an exact pending restart and sudo requests travel in the step
   const thread = await f.thread();
   thread.asides = [{ id: 'a1', status: 'open', pending: [], turn: { id: 'turn-a1', state: 'running' } }];
   thread._live_restart = { attempt_id: 'att-1', expected_lead: 'wc-arch-lead', replacement_name: 'wc-arch-lead-2', state: 'pending', phase: 'stop_pending' };
-  thread.sudo_index = { 'req-9': 'card-9' };
-  thread.cards = [{ id: 'card-9', kind: 'sudo', request_id: 'req-9', session: 'wc-arch-lead' }];
+  thread.sudo_index = { 'req-9': 'card-9', 'req-10': 'card-10', 'req-11': 'card-11' };
+  thread.cards = [
+    { id: 'card-9', kind: 'sudo', request_id: 'req-9', session: 'wc-arch-lead', state: 'waiting' },
+    { id: 'card-10', kind: 'sudo', request_id: 'req-10', session: 'wc-arch-lead', state: 'ran', exit_code: 0 },
+    { id: 'card-11', kind: 'sudo', request_id: 'req-11', session: 'wc-arch-lead', state: 'expired' },
+  ];
   await f.hub.save(thread);
   await f.confirm();
   await archive.advance(f.hub, ID, { force: true });
@@ -444,6 +448,7 @@ test('aside turns, an exact pending restart and sudo requests travel in the step
   assert.deepEqual(body.aside_turn_ids, ['turn-a1']);
   assert.deepEqual(body.cancel_attempts, [{ name: 'wc-arch-lead-2', restart_attempt: 'att-1' }]);
   assert.deepEqual(body.sudo_requests, [{ request_id: 'req-9', card_id: 'card-9', session: 'wc-arch-lead' }]);
+  assert.deepEqual(body.settled_sudo_requests, ['req-10', 'req-11']);
   const saved = await f.thread();
   assert.notEqual(saved._live_restart.state, 'pending', 'the exact attempt is retired');
   assert.equal(saved.asides[0].turn, null);
