@@ -16,8 +16,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { extractDeadRanges, readCoverageDir, matchesExecutedSkeleton } = require('./v8-coverage');
 
-const SCHEMA_VERSION = 'v1';
+const SCHEMA_VERSION = 'v2';
 
 // Suite-level input boundaries for the 5 small non-Node/non-Playwright suites.
 const SMALL_SUITE_INPUTS = {
@@ -130,6 +131,7 @@ function buildTreeSnapshot(repoRoot) {
     }
   }
   const dirHashCache = new Map();
+  const treeHashCache = new Map();
 
   function fileStamp(rel) {
     return files.get(rel) || 'ABSENT';
@@ -156,7 +158,33 @@ function buildTreeSnapshot(repoRoot) {
     return digest;
   }
 
-  return { files, fileStamp, dirStamp };
+  // Recursive content+membership hash of all files under `rel` (for scoped `git ls-files` pathspecs).
+  function treeStamp(rel) {
+    const norm = rel.replace(/^\/+|\/+$/g, '');
+    if (treeHashCache.has(norm)) return treeHashCache.get(norm);
+    const prefix = norm ? `${norm}/` : '';
+    const matched = [];
+    for (const f of files.keys()) {
+      if (!prefix || f === norm || f.startsWith(prefix)) matched.push(f);
+    }
+    if (!matched.length) {
+      treeHashCache.set(norm, 'ABSENT');
+      return 'ABSENT';
+    }
+    matched.sort();
+    const h = crypto.createHash('sha256');
+    for (const f of matched) {
+      h.update(f);
+      h.update('=');
+      h.update(files.get(f));
+      h.update('\n');
+    }
+    const digest = h.digest('hex');
+    treeHashCache.set(norm, digest);
+    return digest;
+  }
+
+  return { files, fileStamp, dirStamp, treeStamp };
 }
 
 function toolVersion(cmd, args) {
@@ -177,6 +205,7 @@ function runtimeFingerprint(suite, snapshot, repoRoot) {
     `lock:${snapshot.fileStamp('viewer/package-lock.json')}`,
     `tracer:${snapshot.fileStamp('test-support/dep-tracer.js')}`,
     `cache:${snapshot.fileStamp('test-support/test-cache.js')}`,
+    `v8cov:${snapshot.fileStamp('test-support/v8-coverage.js')}`,
   ];
   if (suite === 'viewer-browser') {
     parts.push(`pw-cfg:${snapshot.fileStamp('viewer/playwright.config.js')}`);
@@ -201,7 +230,7 @@ function runtimeFingerprint(suite, snapshot, repoRoot) {
   return sha256(parts.join('\n'));
 }
 
-function computeDepsKey(suite, unit, deps, snapshot, runtimeFp) {
+function computeDepsKey(suite, unit, deps, snapshot, runtimeFp, fileOverrides = null) {
   const h = crypto.createHash('sha256');
   h.update(runtimeFp);
   h.update('\nunit:');
@@ -211,15 +240,24 @@ function computeDepsKey(suite, unit, deps, snapshot, runtimeFp) {
   for (const dep of sorted) {
     if (dep.startsWith('file:')) {
       const rel = dep.slice(5);
+      const stamp = (fileOverrides && fileOverrides.has(rel))
+        ? fileOverrides.get(rel)
+        : snapshot.fileStamp(rel);
       h.update(dep);
       h.update('=');
-      h.update(snapshot.fileStamp(rel));
+      h.update(stamp);
       h.update('\n');
     } else if (dep.startsWith('dir:')) {
       const rel = dep.slice(4);
       h.update(dep);
       h.update('=');
       h.update(snapshot.dirStamp(rel));
+      h.update('\n');
+    } else if (dep.startsWith('tree:')) {
+      const rel = dep.slice(5);
+      h.update(dep);
+      h.update('=');
+      h.update(snapshot.treeStamp(rel));
       h.update('\n');
     }
   }
@@ -242,16 +280,36 @@ function computeSmallSuiteKey(suite, snapshot, repoRoot) {
   return computeDepsKey(suite, suite, matched, snapshot, runtimeFp);
 }
 
-function parseTraceFile(tracePath, unit, suite = '') {
+function parseTraceFile(tracePath, unit, suite = '', covOpts = null) {
   let raw = '';
-  try { raw = fs.readFileSync(tracePath, 'utf8'); } catch { return { deps: [], repoWide: true }; }
+  try { raw = fs.readFileSync(tracePath, 'utf8'); } catch { return { deps: [], repoWide: true, covDeps: {} }; }
   const deps = new Set([`file:${unit}`]);
+  const reqPids = new Map(); // rel -> Set<number>
+  const fsReadFiles = new Set();
   let repoWide = false;
   for (const line of raw.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     if (trimmed === 'repo:wide') { repoWide = true; continue; }
-    if (trimmed.startsWith('file:') || trimmed.startsWith('dir:')) {
+    if (trimmed.startsWith('req:')) {
+      const rest = trimmed.slice(4);
+      const colon = rest.indexOf(':');
+      if (colon > 0) {
+        const pid = Number(rest.slice(0, colon));
+        const rel = rest.slice(colon + 1);
+        if (Number.isFinite(pid) && rel) {
+          let set = reqPids.get(rel);
+          if (!set) { set = new Set(); reqPids.set(rel, set); }
+          set.add(pid);
+        }
+      }
+      continue;
+    }
+    if (trimmed.startsWith('fsread:')) {
+      fsReadFiles.add(trimmed.slice(7));
+      continue;
+    }
+    if (trimmed.startsWith('file:') || trimmed.startsWith('dir:') || trimmed.startsWith('tree:')) {
       // Playwright's testDir walker stats every sibling *.spec.js and scans viewer/test/ subdirs
       // before filtering down to the single spec file being run; exclude sibling spec entries so
       // editing one spec never invalidates unrelated specs.
@@ -262,7 +320,32 @@ function parseTraceFile(tracePath, unit, suite = '') {
       deps.add(trimmed);
     }
   }
-  return { deps: [...deps].sort(), repoWide };
+
+  const covDeps = {};
+  if (!repoWide && covOpts && covOpts.covDir && covOpts.repoRoot && covOpts.snapshot) {
+    const { coveredPids, byFile } = readCoverageDir(covOpts.covDir, covOpts.repoRoot);
+    for (const [rel, fnLists] of byFile) {
+      if (rel === unit) continue;
+      if (rel.endsWith('.test.js') || rel.endsWith('.spec.js')) continue;
+      if (fsReadFiles.has(rel)) continue;
+      if (!deps.has(`file:${rel}`)) continue;
+      const pids = reqPids.get(rel);
+      if (!pids || !pids.size) continue;
+      let allCovered = true;
+      for (const pid of pids) {
+        if (!coveredPids.has(pid)) { allCovered = false; break; }
+      }
+      if (!allCovered) continue;
+      const stamp = covOpts.snapshot.fileStamp(rel);
+      if (!stamp || stamp === 'ABSENT') continue;
+      let src;
+      try { src = fs.readFileSync(path.join(covOpts.repoRoot, rel), 'utf8'); } catch { continue; }
+      const dead = extractDeadRanges(src, fnLists);
+      if (dead.length) covDeps[rel] = { stamp, dead };
+    }
+  }
+
+  return { deps: [...deps].sort(), repoWide, covDeps };
 }
 
 class TestCache {
@@ -271,6 +354,7 @@ class TestCache {
     this.cacheDir = cacheDir;
     this.tracesDir = path.join(cacheDir, 'traces');
     this.resultsDir = path.join(cacheDir, 'results');
+    this.blobsDir = path.join(cacheDir, 'blobs');
     this.failuresPath = path.join(cacheDir, 'recent-failures.json');
   }
 
@@ -282,11 +366,59 @@ class TestCache {
     return path.join(this.resultsDir, `${key}.json`);
   }
 
+  blobPath(stamp) {
+    return path.join(this.blobsDir, `${sha256(stamp)}.js`);
+  }
+
+  writeBlobIfMissing(stamp, rel) {
+    const bp = this.blobPath(stamp);
+    if (fs.existsSync(bp)) return;
+    try {
+      const src = fs.readFileSync(path.join(this.repoRoot, rel));
+      fs.mkdirSync(this.blobsDir, { recursive: true });
+      const tmp = `${bp}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+      fs.writeFileSync(tmp, src);
+      fs.renameSync(tmp, bp);
+    } catch {
+      // Best-effort blob write; missing blob simply falls back to whole-file cache miss.
+    }
+  }
+
+  readBlob(stamp) {
+    try {
+      return fs.readFileSync(this.blobPath(stamp), 'utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  createCheckContext() {
+    const blobCache = new Map();
+    const fileCache = new Map();
+    const syntaxCache = new Map();
+    return {
+      getBlob: (stamp) => {
+        if (blobCache.has(stamp)) return blobCache.get(stamp);
+        const val = this.readBlob(stamp);
+        blobCache.set(stamp, val);
+        return val;
+      },
+      getCurrentFile: (rel) => {
+        if (fileCache.has(rel)) return fileCache.get(rel);
+        let val = null;
+        try { val = fs.readFileSync(path.join(this.repoRoot, rel), 'utf8'); } catch {}
+        fileCache.set(rel, val);
+        return val;
+      },
+      syntaxCache,
+    };
+  }
+
   getTrace(suite, unit) {
     return readJsonSafe(this.tracePath(suite, unit));
   }
 
-  checkUnit(suite, unit, snapshot, runtimeFp) {
+  checkUnit(suite, unit, snapshot, runtimeFp, checkCtx = null) {
     const trace = this.getTrace(suite, unit);
     if (!trace || trace.repoWide || !Array.isArray(trace.deps) || !trace.deps.length) {
       return { hit: false, durationMs: trace?.durationMs ?? null };
@@ -294,16 +426,53 @@ class TestCache {
     const key = computeDepsKey(suite, unit, trace.deps, snapshot, runtimeFp);
     const receipt = readJsonSafe(this.resultPath(key));
     if (receipt && receipt.pass === true && receipt.suite === suite && receipt.unit === unit) {
-      return { hit: true, key, durationMs: receipt.durationMs ?? trace.durationMs ?? 0 };
+      return { hit: true, exact: true, key, durationMs: receipt.durationMs ?? trace.durationMs ?? 0 };
     }
+
+    // Slow path: if any changed JS dependency has recorded dead ranges, check whether all
+    // edits stay strictly inside balanced unexecuted `{ ... }` bodies.
+    const covDeps = trace.covDeps;
+    if (covDeps && typeof covDeps === 'object' && Object.keys(covDeps).length) {
+      const ctx = checkCtx || this.createCheckContext();
+      const overrides = new Map();
+      for (const dep of trace.deps) {
+        if (!dep.startsWith('file:')) continue;
+        const rel = dep.slice(5);
+        const cov = covDeps[rel];
+        if (!cov || !cov.stamp || !Array.isArray(cov.dead) || !cov.dead.length) continue;
+        const curStamp = snapshot.fileStamp(rel);
+        if (curStamp === cov.stamp || curStamp === 'ABSENT') continue;
+        const oldSrc = ctx.getBlob(cov.stamp);
+        const newSrc = ctx.getCurrentFile(rel);
+        if (oldSrc === null || newSrc === null) continue;
+        if (matchesExecutedSkeleton(oldSrc, newSrc, cov.dead, rel, ctx.syntaxCache)) {
+          overrides.set(rel, cov.stamp);
+        }
+      }
+      if (overrides.size) {
+        const covKey = computeDepsKey(suite, unit, trace.deps, snapshot, runtimeFp, overrides);
+        const covReceipt = readJsonSafe(this.resultPath(covKey));
+        if (covReceipt && covReceipt.pass === true && covReceipt.suite === suite && covReceipt.unit === unit) {
+          return { hit: true, exact: false, key: covKey, durationMs: covReceipt.durationMs ?? trace.durationMs ?? 0 };
+        }
+      }
+    }
+
     return { hit: false, key, durationMs: trace.durationMs ?? null };
   }
 
-  recordUnitPass(suite, unit, deps, repoWide, durationMs, snapshot, runtimeFp, commit = '') {
+  recordUnitPass(suite, unit, deps, repoWide, durationMs, snapshot, runtimeFp, commit = '', covDeps = null) {
+    const cleanCov = (!repoWide && covDeps && Object.keys(covDeps).length) ? covDeps : undefined;
+    if (cleanCov) {
+      for (const [rel, info] of Object.entries(cleanCov)) {
+        if (info && info.stamp) this.writeBlobIfMissing(info.stamp, rel);
+      }
+    }
     atomicWriteJson(this.tracePath(suite, unit), {
       suite,
       unit,
       deps,
+      ...(cleanCov ? { covDeps: cleanCov } : {}),
       repoWide: Boolean(repoWide),
       durationMs: Math.round(durationMs),
       updatedAt: new Date().toISOString(),

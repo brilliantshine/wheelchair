@@ -32,6 +32,7 @@ function makeRepo() {
   write('viewer/test/firefox-specs.js', 'module.exports = [];\n');
   write('test-support/dep-tracer.js', fs.readFileSync(path.resolve(__dirname, '../dep-tracer.js'), 'utf8'));
   write('test-support/test-cache.js', fs.readFileSync(path.resolve(__dirname, '../test-cache.js'), 'utf8'));
+  write('test-support/v8-coverage.js', fs.readFileSync(path.resolve(__dirname, '../v8-coverage.js'), 'utf8'));
   write('test-support/viewer-browser-run.js', '// run\n');
   write('viewer/app/math.js', 'exports.add = (a, b) => a + b;\n');
   write('viewer/app/other.js', 'exports.x = 1;\n');
@@ -186,4 +187,235 @@ test('viewer-browser parseTraceFile ignores sibling spec stats from Playwright t
   const parsed = parseTraceFile(trace, 'viewer/test/a.spec.js', 'viewer-browser');
   assert.equal(parsed.repoWide, false);
   assert.deepEqual(parsed.deps, ['file:viewer/pages/thread.js', 'file:viewer/test/a.spec.js']);
+});
+
+test('V8 executed-code cache hits on dead function/block edits and misses on executed, top-level, syntax, escape, hoisting, and fsread edits', () => {
+  const { findMatchingBrace } = require('../v8-coverage');
+  const repo = makeRepo();
+  repo.write('viewer/app/feature.js', [
+    "'use strict';",
+    'const SHARED = 10;',
+    'function used(x) {',
+    '  if (x > 100) {',
+    '    return x * 2;',
+    '  }',
+    '  return x + SHARED;',
+    '}',
+    'function unused(a = { k: 1 }) {',
+    '  const re = /\\}/;',
+    '  const tmpl = `a ${a.k} } b`;',
+    '  return re.test(tmpl);',
+    '}',
+    'module.exports = { used, unused };',
+  ].join('\n') + '\n');
+  repo.write('viewer/test/feature.test.js', [
+    "const { test } = require('node:test');",
+    "const assert = require('node:assert/strict');",
+    "const { used } = require('../app/feature');",
+    "test('calls only used()', () => {",
+    '  assert.equal(used(5), 15);',
+    '});',
+  ].join('\n') + '\n');
+  repo.git('add', '.');
+  repo.git('commit', '-qm', 'add feature');
+
+  // Verify brace matcher with nested templates, regexes, strings, and comments.
+  const sample = '{ const a = `x ${ { y: "}" } }`; const r = /}/; /* } */ // }\n }';
+  assert.equal(findMatchingBrace(sample, 0), sample.length - 1);
+
+  const traceFile = path.join(makeTempSync('v8-trace-'), 'feature.trace');
+  const covDir = makeTempSync('v8-cov-');
+  const cacheDir = makeTempSync('v8-cache-');
+  const tracer = path.resolve(__dirname, '../dep-tracer.js');
+  const env = {
+    ...process.env,
+    NODE_OPTIONS: appendNodeRequire(process.env.NODE_OPTIONS, tracer),
+    WHEELCHAIR_DEP_TRACE_FILE: traceFile,
+    WHEELCHAIR_DEP_TRACE_ROOT: repo.dir,
+    NODE_V8_COVERAGE: covDir,
+  };
+  delete env.NODE_TEST_CONTEXT;
+  const res = spawnSync(process.execPath, ['--test', 'viewer/test/feature.test.js'], {
+    cwd: repo.dir,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+
+  const snap0 = buildTreeSnapshot(repo.dir);
+  const fp = runtimeFingerprint('viewer-node', snap0, repo.dir);
+  const parsed = parseTraceFile(traceFile, 'viewer/test/feature.test.js', 'viewer-node', {
+    covDir,
+    repoRoot: repo.dir,
+    snapshot: snap0,
+  });
+  assert.ok(parsed.covDeps['viewer/app/feature.js'], 'recorded dead ranges for feature.js');
+  assert.ok(parsed.covDeps['viewer/app/feature.js'].dead.length >= 2, 'found both dead function and dead if-block');
+
+  const cache = new TestCache(repo.dir, cacheDir);
+  cache.recordUnitPass('viewer-node', 'viewer/test/feature.test.js', parsed.deps, parsed.repoWide, 120, snap0, fp, 'c0', parsed.covDeps);
+
+  const check = () => cache.checkUnit('viewer-node', 'viewer/test/feature.test.js', buildTreeSnapshot(repo.dir), fp);
+
+  // 1. Exact hit on unchanged tree
+  const h0 = check();
+  assert.equal(h0.hit, true);
+  assert.equal(h0.exact, true);
+
+  // 2. Edit strictly inside unused() body (with tricky strings/templates/regexes) -> HIT (executed-code match!)
+  const orig = fs.readFileSync(path.join(repo.dir, 'viewer/app/feature.js'), 'utf8');
+  repo.write('viewer/app/feature.js', orig.replace('return re.test(tmpl);', 'const z = `${ { nested: "}" } }`;\n  return z.length > 0 && re.test(tmpl);'));
+  const h1 = check();
+  assert.equal(h1.hit, true);
+  assert.equal(h1.exact, false);
+
+  // 3. Edit strictly inside dead if (x > 100) block -> HIT!
+  repo.write('viewer/app/feature.js', orig.replace('return x * 2;', 'const doubled = x * 2;\n    return doubled + 1;'));
+  const h2 = check();
+  assert.equal(h2.hit, true);
+  assert.equal(h2.exact, false);
+
+  // 4. Adding `var` inside dead non-function if-block -> MISS (hoisting guard!)
+  repo.write('viewer/app/feature.js', orig.replace('return x * 2;', 'var leaked = 1; return x * 2;'));
+  assert.equal(check().hit, false);
+
+  // 5. Editing executed function body -> MISS!
+  repo.write('viewer/app/feature.js', orig.replace('return x + SHARED;', 'return x + SHARED + 1;'));
+  assert.equal(check().hit, false);
+
+  // 6. Editing top-level constant -> MISS!
+  repo.write('viewer/app/feature.js', orig.replace('const SHARED = 10;', 'const SHARED = 20;'));
+  assert.equal(check().hit, false);
+
+  // 7. Renaming unused function header -> MISS!
+  repo.write('viewer/app/feature.js', orig.replace('function unused(', 'function unusedRenamed('));
+  assert.equal(check().hit, false);
+
+  // 8. Brace-escape injection inside dead function -> MISS!
+  repo.write('viewer/app/feature.js', orig.replace('return re.test(tmpl);', '}\nglobalThis.ESCAPED = 1;\nfunction fake() {\n  return false;'));
+  assert.equal(check().hit, false);
+
+  // 9. Syntax error inside dead function -> MISS!
+  repo.write('viewer/app/feature.js', orig.replace('return re.test(tmpl);', 'return ((('));
+  assert.equal(check().hit, false);
+
+  // Restore original -> exact HIT again
+  repo.write('viewer/app/feature.js', orig);
+  assert.equal(check().hit, true);
+});
+
+test('fsread guard keeps source-reading tests whole-file hashed even when module is also required', () => {
+  const repo = makeRepo();
+  repo.write('viewer/app/guardtarget.js', [
+    'function used() { return 1; }',
+    'function unused() { return "clean"; }',
+    'module.exports = { used, unused };',
+  ].join('\n') + '\n');
+  repo.write('viewer/test/guard.test.js', [
+    "const { test } = require('node:test');",
+    "const assert = require('node:assert/strict');",
+    "const fs = require('node:fs');",
+    "const path = require('node:path');",
+    "const { used } = require('../app/guardtarget');",
+    "test('scans source text directly', () => {",
+    '  assert.equal(used(), 1);',
+    "  const src = fs.readFileSync(path.join(__dirname, '../app/guardtarget.js'), 'utf8');",
+    "  assert.ok(!src.includes('FORBIDDEN'));",
+    '});',
+  ].join('\n') + '\n');
+  repo.git('add', '.');
+  repo.git('commit', '-qm', 'add guard test');
+
+  const traceFile = path.join(makeTempSync('guard-trace-'), 'guard.trace');
+  const covDir = makeTempSync('guard-cov-');
+  const cacheDir = makeTempSync('guard-cache-');
+  const tracer = path.resolve(__dirname, '../dep-tracer.js');
+  const env = {
+    ...process.env,
+    NODE_OPTIONS: appendNodeRequire(process.env.NODE_OPTIONS, tracer),
+    WHEELCHAIR_DEP_TRACE_FILE: traceFile,
+    WHEELCHAIR_DEP_TRACE_ROOT: repo.dir,
+    NODE_V8_COVERAGE: covDir,
+  };
+  delete env.NODE_TEST_CONTEXT;
+  const res = spawnSync(process.execPath, ['--test', 'viewer/test/guard.test.js'], {
+    cwd: repo.dir,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+
+  const snap = buildTreeSnapshot(repo.dir);
+  const fp = runtimeFingerprint('viewer-node', snap, repo.dir);
+  const parsed = parseTraceFile(traceFile, 'viewer/test/guard.test.js', 'viewer-node', {
+    covDir,
+    repoRoot: repo.dir,
+    snapshot: snap,
+  });
+  assert.equal(parsed.covDeps['viewer/app/guardtarget.js'], undefined, 'fsread disables dead-range masking');
+
+  const cache = new TestCache(repo.dir, cacheDir);
+  cache.recordUnitPass('viewer-node', 'viewer/test/guard.test.js', parsed.deps, parsed.repoWide, 50, snap, fp, 'c0', parsed.covDeps);
+
+  // Editing unused() to include FORBIDDEN must MISS the cache!
+  repo.write('viewer/app/guardtarget.js', [
+    'function used() { return 1; }',
+    'function unused() { return "FORBIDDEN"; }',
+    'module.exports = { used, unused };',
+  ].join('\n') + '\n');
+  assert.equal(cache.checkUnit('viewer-node', 'viewer/test/guard.test.js', buildTreeSnapshot(repo.dir), fp).hit, false);
+});
+
+test('git clone outside repo is not repoWide and scoped git ls-files uses tree: prefix', () => {
+  const repo = makeRepo();
+  repo.write('docs/plans/demo/graphs/a.json', '{"nodes":[]}\n');
+  repo.write('viewer/test/git-ops.test.js', [
+    "const { test } = require('node:test');",
+    "const assert = require('node:assert/strict');",
+    "const path = require('node:path');",
+    "const { execFileSync } = require('node:child_process');",
+    "const { makeTempSync } = require(process.env.RUN_DIR_PATH);",
+    "test('external clone and scoped ls-files', () => {",
+    "  const tmp = makeTempSync('ext-git-');",
+    "  const origin = path.join(tmp, 'origin.git');",
+    "  const clone = path.join(tmp, 'clone');",
+    "  execFileSync('git', ['init', '--bare', origin], { stdio: 'ignore' });",
+    "  execFileSync('git', ['clone', '-q', origin, clone], { stdio: 'ignore' });",
+    "  const out = execFileSync('git', ['ls-files', 'docs/plans/*/graphs/*.json'], { encoding: 'utf8' });",
+    "  assert.match(out, /a\\.json/);",
+    '});',
+  ].join('\n') + '\n');
+  repo.git('add', '.');
+  repo.git('commit', '-qm', 'add git-ops');
+
+  const traceFile = path.join(makeTempSync('git-trace-'), 'git.trace');
+  const cacheDir = makeTempSync('git-cache-');
+  const tracer = path.resolve(__dirname, '../dep-tracer.js');
+  const env = {
+    ...process.env,
+    NODE_OPTIONS: appendNodeRequire(process.env.NODE_OPTIONS, tracer),
+    WHEELCHAIR_DEP_TRACE_FILE: traceFile,
+    WHEELCHAIR_DEP_TRACE_ROOT: repo.dir,
+    RUN_DIR_PATH: path.resolve(__dirname, '../run-dir.js'),
+  };
+  delete env.NODE_TEST_CONTEXT;
+  const res = spawnSync(process.execPath, ['--test', 'viewer/test/git-ops.test.js'], { cwd: repo.dir, env, encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+
+  const parsed = parseTraceFile(traceFile, 'viewer/test/git-ops.test.js', 'viewer-node');
+  assert.equal(parsed.repoWide, false, 'external clone + scoped ls-files should not mark repoWide');
+  assert.ok(parsed.deps.includes('tree:docs/plans'), `expected tree:docs/plans in ${JSON.stringify(parsed.deps)}`);
+
+  const snap1 = buildTreeSnapshot(repo.dir);
+  const fp = runtimeFingerprint('viewer-node', snap1, repo.dir);
+  const cache = new TestCache(repo.dir, cacheDir);
+  cache.recordUnitPass('viewer-node', 'viewer/test/git-ops.test.js', parsed.deps, false, 80, snap1, fp);
+
+  // Unrelated edit outside docs/plans -> HIT!
+  repo.write('viewer/app/other.js', 'exports.x = 42;\n');
+  assert.equal(cache.checkUnit('viewer-node', 'viewer/test/git-ops.test.js', buildTreeSnapshot(repo.dir), fp).hit, true);
+
+  // New file under docs/plans -> MISS!
+  repo.write('docs/plans/demo/graphs/b.json', '{"nodes":[1]}\n');
+  assert.equal(cache.checkUnit('viewer-node', 'viewer/test/git-ops.test.js', buildTreeSnapshot(repo.dir), fp).hit, false);
 });
