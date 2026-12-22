@@ -1407,7 +1407,9 @@ test('timing: two keys due in one debounce window go out in one request, not bef
   await page.clock.install();
   const calls = await open(page, { read: winRead({ windows: [] }, { loc2: { type: 'http', url: 'http://localhost:9002/mcp' } }), winStatus: (n, body) => reply(body, 'reachable') });
   await sw(page, 'loc').check();
+  await page.clock.runFor(100);
   await sw(page, 'loc2').check();
+  // 599 ms after the first key: still nothing, because the second key restarted the 500 ms debounce.
   await page.clock.runFor(499);
   expect(calls.status).toHaveLength(0);
   await page.clock.runFor(1);
@@ -1415,7 +1417,6 @@ test('timing: two keys due in one debounce window go out in one request, not bef
   await expect(line(page, 'loc2')).toContainText('Reachable on Windows');
   expect(calls.status).toHaveLength(1);
   expect(calls.status[0].tools.map((t) => t.url).sort()).toEqual(['http://localhost:8080/mcp', 'http://localhost:9002/mcp']);
-  // The request stays absent until 499 ms after the later key, then the 500 ms debounce fires.
 });
 
 test('timing: a network abort says Couldn\'t check', async ({ page }) => {
