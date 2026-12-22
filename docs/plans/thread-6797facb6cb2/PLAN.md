@@ -278,7 +278,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | gpt-6.2-sol | wc-6797facb6cb2-worker | Machine service suite, Check Once Built 4 | done |
 | T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles | gpt-6.2-sol | wc-6797facb6cb2-worker-2 | Five approved viewer Node fixtures and incident and recovery scenarios | in_progress |
-| T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | in_progress |
+| T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | done |
 
 ## Log
 
@@ -291,3 +291,8 @@ The map was checked against pinned local code. Its remote freshness check could 
 - 2026-12-22 — Choice: T1, fatal and verifier cleanup: Share the helper proof with fatal cleanup and move the verifier's chain stop after its existing proof.
 - 2026-12-22 — Choice: T1, Archive: Carry a pending legacy helper through the existing archive pending response and keep checkout cleanup deferred.
 - 2026-12-22 — Choice: T1, test fixtures: Exercise explicit kill failure and unknown liveness with the tmux shim, then resume via Claude transcript evidence and confirm stop while a longer tmux name remains. Update the recovered-pane fake to show absence after successful Stop.
+
+- 2026-12-22 — T3 accepted (band: self) at 9820a3745b5f9ffa0077b7a087120b022d4d0d2e. Independently reran 32 Node fixtures and 57 Chromium cases (3 existing skips) with a temporary no-record recovery boundary stub. The integrated run will use the real T2 projection and exercise the complete seam.
+- 2026-12-22 — Choice: T3, Agents projection and Details: Use an optional `helper_recovery` field, append the pending count to the existing details status line, and say when recovery is waiting for a lead.
+- 2026-12-22 — Choice: T3, agent fixture: Use one desktop fixture for owned, waiting and cleared states, and isolated Node fixtures for the service boundary.
+- 2026-12-22 — Choice: T3, guide: Put stopped-helper recovery beside the live queue guidance and index the new answer.
