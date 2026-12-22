@@ -1,0 +1,63 @@
+# Router
+
+## Purpose
+Browser pages of the app and the scripts and styles they share.
+
+## Important Files
+- agents.html — The Agents page shell
+- agents.js — The Agents page: lead and child agent tree, machine reachability, agent info pop-ups and embedded terminal
+- app.css — Shared by every app page (features, threads, thread, sessions, terminal)
+- archive-floor.js — Local confirmed Archive receipt state shared by the thread page and thread list to fence stale reads of the same incarnation
+- aside.js — Thread-page aside selection, panel, marks and list
+- assistant-popup.css — The conversation pop-up: desktop floating button, mobile launcher mounted in the shared nav, sheet / side panel, chat items and cards for the assistant and, on a…
+- assistant-popup.js — The conversation pop-up: desktop floating button, mobile launcher mounted in the shared nav, sheet / side panel, chat items and cards for the assistant and, on a…
+- attachment-body.js — Shared user-message attachment trailer split for chat rendering and search
+- background-format.js — Pure bounded image-container validation and GIF loop normalization shared by hub and local previews
+- background.css — Saved appearance renderer, token-scoped local preview ownership, Settings editor and opaque content surfaces; signed-in top-level pages only
+- background.js — Saved appearance renderer, token-scoped local preview ownership, Settings editor and opaque content surfaces; signed-in top-level pages only
+- credential-guard.js — Recognized credential patterns shared by browser draft guards and hub ingress validation
+- diagram.js — Finds and draws an `artifact` or legacy `diagram` card picture, shared by the thread page and the picture page
+- doc.css — The app's plan document page
+- doc.html — The app plan document page shell
+- doc.js — The app plan document page: loads a plan file and renders it with `markdown.js`
+- file.css — The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to…
+- file.html — The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to…
+- file.js — The sent-file preview page at `/wheelchair/app/file?thread=&file=`: Markdown through `renderMarkdown` (external links only), other text in a `<pre>`, "Too big to…
+- markdown.js — The Markdown renderer shared by the old plan document page (viewer/doc.js) and the app's document page (viewer/pages/doc.js)
+- md.js — Chat Markdown renderer and visible-text extraction shared with search
+- message-send.js — Shared thread and popup message receipts
+- mockup-popup.js — The Mockups popup's canvas (`window.WCMockupPopup.create`): one sandboxed original at a time with its viewport, stale-load guard, unavailable state and the HTML and…
+- nav.js — Shared nav loaded first on every page, plus the visibility-aware `wcPoller` polling helper
+- new.css — The New thread screen
+- new.html — The New thread screen shell
+- new.js — The New thread screen and the multi-repo project sheet shared with the Projects page
+- picture-export.js — The picture page's PNG export: a graph cloned from the graph viewer's SVG (pan/zoom removed, bbox plus 24 px margin, computed styles inlined) and form drawers on a…
+- picture-viewport.js — The zoom, pan and center controller for mockups and screenshots (`window.WCPictureViewport.attach`), used by the picture page and the Mockups popup: toolbar (popup…
+- picture.css — The app's full-size picture page
+- picture.html — The full-size picture page shell
+- picture.js — The full-size picture page for graphs, forms, mockups and screenshots
+- private-entry.js — Pure strict HTTPS origin parser and origin-scoped per-machine browser storage helper for private entry enrollment
+- project-board.js — Projects page Board tab: priority and topic views, group filters and management, lane and group controls, and thread links
+- project-lead-draft.js — Revisioned IndexedDB project-lead draft store shared by browser views, with serialized edits, files, send captures and take-back recovery
+- project-lead-memory.css — Project memory review and correction on the full conversation, including search, repoll, and the revision used by an open editor
+- project-lead-memory.js — Project memory review and correction on the full conversation, including search, repoll, and the revision used by an open editor
+- project-schedule.css — Scheduled list, editing and cancellation shared by the project-lead page and pop-up
+- project-schedule.js — Scheduled list, editing and cancellation shared by the project-lead page and pop-up
+- project-tools.js — The Projects page's Settings tab: machine and project picker, unified active list of folder tools and `.mcp.json` servers, browseable built-in wheelchair tools…
+- projects.html — The Projects page shell
+- projects.js — Projects page: the project sidebar (and phone selector), All projects, and one project's Work and Settings tabs
+- settings.css — The Settings page (docs/proposals/app-shell/design/Settings*)
+- settings.html — The Settings page shell
+- settings.js — The Settings page: nine categories (CATEGORIES), each a column of blocks that repaint on their own, so one block's save or timer never drops what is typed in another
+- term-view.js — Reusable terminal pane
+- terminal.html — The terminal page shell
+- terminal.js — Terminal page (Spec "Views"): xterm.js over pane reads and raw tmux keys
+- theme-editor.js — Settings → You Theme editor UI, saved custom themes and the inline Custom Theme Creator (create, edit, delete), live preview draft state, hex validation, low-contrast…
+- theme-palette.js — Pure dual-environment curated theme presets (dark + light), custom theme surface derivation from five core colors, WCAG 2.1 contrast derivation and checks, and…
+- theme.js — Synchronous pre-paint theme bootstrap (built-in and custom themes), monotonic revision gate, `localStorage` cache of the full theme including custom themes, OS…
+- thread.css — The thread page: sticky header, pinned items, chat, cards, composer and the right column
+- thread.html — The thread page shell
+- thread.js — The thread page: chat, cards and their presses, composer, pinned items, history search and right column
+- threads.html — The Threads list page shell
+- threads.js — The Threads list: projects, groups, packages, search and sort
+- views.css — Projects, Sessions and Terminal views

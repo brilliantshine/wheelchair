@@ -1,0 +1,126 @@
+# Router
+
+## Purpose
+Hub-side modules loaded by `hub.js`: thread state, cards, sessions and delivery, planning, handoffs, mockups, providers and usage, settings, packages, project lead and assistant, plus the agent CLIs `card.js` and `wc.js`.
+
+## Important Files
+- API.md — App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract
+- agents.js — Lead name allocation and the public agent tree and machine reachability view
+- agreed-mockups.js — Parses explicitly agreed legacy mockup sets from plan Markdown
+- agy-admission.js — Fixed-target Antigravity model and quota checks for launches, restart and asides
+- agy-catalog.js — Authenticated Antigravity target model discovery, per-machine cache and Models options
+- agy-placement.js — Antigravity entry selection and eligibility for the placement ladder and lead reserve
+- agy-usage.js — Third-party Antigravity quota readings, history and holds scoped to a machine and sign-in generation
+- archive-confirmed.js — Browser Archive admission, private operation and queue history, shared cleanup dispatch and write fences, exact machine receipts and retry scheduler, and public…
+- asides.js — Aside records, prompts, turn lifecycle and graph handling, and the shared cancellation sweep used by export and legacy Archive
+- assistant-actions.js — Personal assistant action authorization, reads and writes
+- assistant-notices.js — Derives persistent assistant notices from qualifying source-thread changes and maintains the write-driven `NoticeIndex`
+- assistant.js — Assistant setting visibility, thread lifecycle and page status, and the shared `special` check for conversation threads
+- auto-merge.js — The opt-in auto-merge run after a `check` card is accepted: gates, GitHub readiness re-check, the exact-head REST merge, the attempt record per head and the "Not…
+- auto-update.js — Hub-side auto-update controller: active-turn detection, machine-service delegation, boot-commit restart verification, periodic scheduler, and idle follow-through
+- background.js — Shared appearance metadata, bounded authenticated image requests, immutable image storage, revision checks and cleanup, both through the settings file queue; one hub…
+- balancer.js — Provider and account placement, constraints and waiting decisions
+- boards.js — Per-project kanban board store, groups, lane and group placement, and lifecycle hooks
+- card.js — Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI
+- cards.js — Hub card handling, including hidden `resolve` and `retract` cards, and the agent-side card validator/CLI
+- chat-cache.js — Conditional `/chat` response variants and cache, dependency proof validation, and public JSON privacy filtering (`serializeChatJson`); search bypasses response caching
+- chat-comparisons.js — Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection
+- chat-encoding.js — Assistant chat notice discovery and deltas, plus negotiated chat JSON encoding and representation-specific validators
+- chat-mockups.js — Public chat projection of mockup design replies and exact approval questions: stable group rows, ordered preview ids, reply-target resolution and the private-field filter
+- chat-notices.js — Assistant chat notice discovery and deltas, plus negotiated chat JSON encoding and representation-specific validators
+- chat-search.js — Literal phrase matching and bounded excerpts for public compact history search
+- chat-sent.js — Compact timeline paging, search candidates and revisions (design replies and approval rows stay unsplit across pages, targets resolve before slicing), durable sent…
+- chat.js — Transcript tail proof and chat assembly, thread lifecycle, and view data
+- compact.js — Compact timeline paging, search candidates and revisions (design replies and approval rows stay unsplit across pages, targets resolve before slicing), durable sent…
+- comparison-delivery.js — Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection
+- comparison-fallback.js — Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks
+- comparison-media.js — Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection
+- comparison-publication.js — Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks
+- comparison-recovery.js — Durable private report lookup, exact historical status and read access, and recovery launch reservation and settlement
+- comparison-replacement.js — Durable private report lookup, exact historical status and read access, and recovery launch reservation and settlement
+- comparison-results.js — Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection
+- comparison-rounds.js — Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection
+- comparison-workflow.js — Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks
+- completion-merges.js — Completion snapshots and attribution of merge evidence
+- consultation.js — Project lead consultation requests, admission, delivery and replies
+- delivery-checks.js — Hub idle verdicts, stuck-screen cards and prompt holds
+- delivery-status.js — Private delivery evidence, queue status projection and the authenticated retry handler
+- diagram-sensitivity.js — Spec §3 (hub): the diagram dial across every machine the hub knows
+- documents.js — Plan document eligibility, listing and live reads
+- follow-through-consent.js — Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy
+- follow-through-publication.js — Trusted follow-through transcript attribution, private input visibility and public projection filters
+- follow-through.js — Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy
+- follow-up-children.js — Durable child reservation, approved board placement, and publication checks for scoped follow-ups
+- gallery-approval.js — Exact mockup approval: admits a question carrying a frozen ordered set, and the `agree` and `restore-agreed` transitions that make an approved set current
+- gallery.js — Mockup gallery versions, publication (including designer replies with caption, notes and reply target), recovery, agreement acceptance, and the public projection of…
+- handoff-groups.js — The version 5 handoff projection of mockup replies, agreements and read-only approval questions: export allowlist, strict import validation, pre-claim conflict check…
+- handoff-import.js — `POST /threads/import`: validation, repository, branch and stage checks, and the outcome table that opens, creates or advances a thread
+- handoff-ops.js — Handoff operations (Create, Advance, Undo): the saved operation record, pre-claim checks, claims, Retry and Cancel, Archive ownership settlement and scoped reopen,…
+- handoff.js — Thread handoffs: the export file format (version 5 adds mockup groups) and its validator, history text, export eligibility and the frozen guard, per-attempt export…
+- harnesses.js — Harness status, placement eligibility and first-run checklist
+- history.js — Ordered readable thread history (user messages, lead replies, card decisions) with an opaque cursor, served by `wc.js session history`
+- html-download.js — Stored ZIP creation and inert HTML download transformation
+- hub.js — App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract
+- internal-agents.js — Private provider child lifecycle and retention, with the opaque Internal tile projection used by the Agents tree
+- launch-admission.js — Coalesces authorized launch attempts, bounds receipt waits, and records launch timing by hop
+- lead-input.js — Lead input enrollment, queue receipts, original-session reconciliation, and delivery holds used by Archive and Handoff
+- lead-recipient.js — Same-thread delivery to the thread's active lead (including leads that took over by account succession) and designer feedback eligibility
+- lead-recovery.js — Protected GPT lead downgrade detection, durable switch replay, submission boundary reconciliation, and recovery hold/card lifecycle
+- live-restart.js — Durable live-lead restart state machine, eligibility, attempt projection, delivery holds, and reconciliation
+- machine-client.js — The authenticated client for machine-service routes, native-only launch routing and receipt checks, JSON status and body pass-through
+- message-start.js — Ordinary non-lead message start confirmation, durable attempt identity, proof settlement, failed-delivery dismissal and acknowledgement
+- mockup-files.js — Authenticated mockup member resolution from stored cards and thread checkout metadata
+- multi-repo.js — Shared multi-repo identities, validation and primary-repo helpers
+- names.js — Lead name allocation and the public agent tree and machine reachability view
+- native-activity.js — Short-lived runner activity from the existing machine roster for agent status and queue warnings
+- native-control.js — Native lead status, command and helper tool reviews, turn keys, saved interruptions and retries
+- package-completion.js — Current merge evidence and reopened work for owned package members
+- packages.js — Package roadmap, member actions, and durable finish reconciliation after Archive and handoff ownership settle
+- peer-log.js — Peer message limits, durable cross-thread forwarding, log retention and held-queue cleanup
+- peers.js — Same-machine peer and linked-thread discovery and lead summaries
+- planning-contract.js — The remote single-project fixture covers a native lead retrieving and closing a draft and approved sub-lead receipts on both transports, including a native worker…
+- planning.js — The remote single-project fixture covers a native lead retrieving and closing a draft and approved sub-lead receipts on both transports, including a native worker…
+- polling.js — Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts
+- pr-gate.js — Reads a pull request with `gh` and judges whether a `done` card may be accepted for that head
+- pr-wait.py — Polls a pull request using its URL, pushed commit, and window start time
+- private-secrets.js — Durable private request admission, broker reconciliation, run-local status notices and the archive/handoff gate
+- project-delegation.js — Active thread delegations on a project lead: target finishes, boundary notes, stop/retirement lifecycle, `PAIR_LIMIT` budget helpers, and public/cache projections
+- project-follow-delivery.js — Private follow-update delivery through the lead queue, exact receipt reconciliation, and chat delivery status
+- project-follow-recovery.js — Follow-update recovery ownership, confirmed replacement, and saved user input through the Resume chat action
+- project-follow.js — Same-project follow membership and generations, the source fact journal, durable intake, and recent activity reads
+- project-lead-actions.js — Project lead action authorization, project-scoped reads and writes
+- project-lead-attachment-history.js — Paginated project-lead sent-attachment history lookup and trusted reference resolution across current and spilled turns
+- project-lead-attachments.js — Scoped project-lead upload registry, reference resolution, delivery trailer formatting, and public chat attachment projection
+- project-lead-fence.js — Orders project-lead actions against removal before either takes ordinary project or thread locks
+- project-lead-handoffs.js — Durable project-lead file handoff operations, machine copy dispatch, pair-limit reservations, and target queue/receipt recovery
+- project-lead-memory.js — Project lead memory reads, revision-checked writes and source resolution shared by the browser and agent actions
+- project-lead.js — Project lead lifecycle, status, canonical project and generation admission, and stopping current or retired sessions
+- project-memory-proof.js — Validates the delivered human input and current machine turn before applying a chat correction
+- project-schedule.js — Project-lead schedule records, timing, run delivery and settlement, cancellation and public rows
+- providers.js — Hub provider names, CLI mappings and labels, built from the connector manifests in `connectors/` (the user-facing names are Claude, GPT, Antigravity, Kimi Code and…
+- quiet.js — The quiet-turn detector: who owes a report, the reminders to an agent and its starter, and the system `needs` card, run on the queue retry timer
+- quota-pending.js — Durable pending quota evidence, exact launch holds and background attribution
+- ready.js — The Ready check before Start building: each machine reachable, on the hub's commit, and its CLIs logged in
+- remote-plan.js — Remote document reads and background discovery cache
+- report-lookup.js — Durable private report lookup, exact historical status and read access, and recovery launch reservation and settlement
+- retry-delivery.js — Private delivery evidence, queue status projection and the authenticated retry handler
+- routes.js — App HTTP dispatch, including Project tools forwarding, module composition, and the page-facing JSON contract
+- session-briefs.js — Private content-addressed session brief storage outside `threads/`, also holding large hidden `sent` bodies offloaded by `compactRecord` (which also drops duplicate…
+- sessions.js — Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands)
+- settings.js — The Settings store (`settings.json` in the hub state dir), templates and writing style, the `role_layers` text sent at session start, and the style preview; models…
+- signin-requests.js — Waiting-lead sign-in request persistence, local/selection reconciliation, card text refresh and terminal cleanup
+- state.js — Hub-state paths, atomic JSON writes, per-file transaction queues, thread persistence written as compact one-line JSON, and session-brief compaction (`compactThread`,…
+- status.js — Canonical thread status, action needs, working state and finished boundaries
+- succession-policy.js — Pure succession policy: usage trigger, receipt capability, approval hold and successor choice
+- succession.js — Lead account succession: attempt reservation, candidate preparation and fence, atomic promotion, the initialization gate, gated recovery and Restart, Archive/Freeze…
+- theme.js — Shared theme settings (`mode`, `preset`, `accent`, `custom` themes, `revision`), strict validation, revision-checked updates and `GET`/`PUT /settings/theme` routes…
+- thread-work.js — Write-driven per-work-kind thread ID index for frequent scheduled hub ticks and hot callers (`aside_pump`, `aside_cancel`, `archive_operation`, `private_secret`,…
+- threads.js — Transcript tail proof and chat assembly, thread lifecycle, and view data
+- tool-cli.js — Agent CLI commands to create, list, check and run folder tools
+- typing-transfers.js — Bounded manual typing admission, exact Archive fencing, and transferred-attempt custody; the machine owns pane arbitration and receipt identity
+- typing.js — Bounded manual typing admission, exact Archive fencing, and transferred-attempt custody; the machine owns pane arbitration and receipt identity
+- usage-poll.js — Account usage polling, including live weekly forecast probes, and machine selection
+- usage.js — Account usage persistence, machine sign-in state, forecasts and ranking
+- views.js — Transcript tail proof and chat assembly, thread lifecycle, and view data
+- wc.js — Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands)
+- zip.js — Stored ZIP creation and inert HTML download transformation

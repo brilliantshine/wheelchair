@@ -49,6 +49,7 @@ A thread with verification level `skip` transitions directly from `implementing`
   overwrites that block.
 - When ownership moves between directories, update the routers on both sides in the
   same change. Never reformat an existing router.
+- Any change that adds, moves, renames or deletes files, or changes what a file is for, must update the affected ROUTER.md in the same pull request.
 - Keep human-facing prose direct and grounded. Specific claims carry `file:line`, and
   anything not checked is named as unchecked rather than inferred.
 - Do not commit `node_modules/`, `graphify-out/`, `viewer/test/.tmp/`, or

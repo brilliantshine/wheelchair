@@ -1,0 +1,92 @@
+# Router
+
+## Purpose
+Libraries used by `machine/service.js`.
+
+## Directories
+- native/ — native agent runtime: launch ownership, runner and journal, scoped agent tools, snapshots, document writes, sandboxed checks and build receipts
+
+## Important Files
+- activity.js — Process-local pane, transcript and input activity tracker for periodic idle verdicts
+- agy-sign-in.js — Durable nonsecret Antigravity sign-in generation and login challenge evidence
+- archive-confirmed.js — Confirmed Archive: durable fence, drain for legacy handlers and scoped cleanup admitted before the fence, stop and preserve steps (preserve needs durable stop…
+- aside-turns.js — Durable headless aside turns, CLI spawning, parsing and restart recovery
+- build-progress.js — Reads the committed Implementation Tasks table for the build progress card
+- builtin-tools.js — Built-in wheelchair tools catalog and `POST /v1/project-tools/builtin-prep` dispatch
+- commands.js — Run a command card: hub-started user commands in their own process group, durable tracking, restart cleanup and outcome delivery
+- comparison-authority.js — Trusted session and cohort authority, worker result identity and checkpoint proof, and authenticated intake, preparation, status and checkpoint policy
+- comparison-cleanup.js — Machine-authenticated comparison HTTP and relay adapters, scoped capture sources, and restart-safe deferred worker retirement
+- comparison-custody.js — Normalize worker and verifier evidence, retain captures privately, journal ordered checkpoint and independent delivery receipts
+- comparison-report.js — Normalize worker and verifier evidence, retain captures privately, journal ordered checkpoint and independent delivery receipts
+- comparison-runtime.js — Machine-authenticated comparison HTTP and relay adapters, scoped capture sources, and restart-safe deferred worker retirement
+- comparison-service.js — Trusted session and cohort authority, worker result identity and checkpoint proof, and authenticated intake, preparation, status and checkpoint policy
+- comparison-worker-results.js — Trusted session and cohort authority, worker result identity and checkpoint proof, and authenticated intake, preparation, status and checkpoint policy
+- env-launch.js — Session key launcher: reads and deletes the mode-600 JSON env file, then execs the CLI; never prints values
+- folder-tools.js — Discovers and validates folder tools and builds MCP entries
+- harness-install.js — Harness install recipes and detached jobs, persisted state, setup and validation
+- harness-recipes.js — Harness install recipes and detached jobs, persisted state, setup and validation
+- hook-in.js — CLI hook bridge
+- hook-post.js — CLI hook bridge
+- hook-timing.js — Shared `hook_timing` allowlist/sanitizer, Linux detached `logger` breadcrumb emitter, and bounded deferred async trace logger used by `machine` and `viewer`
+- http-tool-proxy.js — HTTP MCP transport and keyed folder-tool proxy
+- internal-agent-files.js — Bounded child log discovery and tailing for connector-provided sources, with private cursors and tracking-loss evidence
+- key-redact.js — Redacts tool key values from output
+- key-spell.js — Finds escaped tool key spellings and cut-edge fragments within a shared work budget
+- lead-input.js — Durable lead-input enrollment, receipt persistence and finalization, safe paste/Enter and buffered draft retry, private consultation admission, stop/loss settlement,…
+- lead-terminal.js — Guarded terminal controller for enrolled lead sessions: prompt epoch observation and durable open/clear replay, scoped permission-response and runtime-interrupt…
+- limits.js — Pure exhausted-window reset calculation
+- managed-turns.js — Managed-turn guard and baseline preparation in the shared legacy submission window, exact settlement, recovery, hook correlation and suppression, and metadata-only…
+- mcp-http.js — HTTP MCP transport and keyed folder-tool proxy
+- mcp-stdio.js — Standalone stdio MCP server and handshake helper
+- message-start.js — Durable ordinary-message watch, verdict and acknowledgement state; authenticated service route and transport integration coverage
+- multi-repo.js — Multi-repo validation, discovery, workspace helpers and changed-repo inspection
+- own-paste.js — Shared own-paste Enter authority rule (`settled`, `pasteLanded`, `continuity`, `contradicts`, `mayEnter`, `normalize`) used by `message-start.js`, `lead-input.js`,…
+- plan-revision.js — Reads the committed primary PLAN.md status and revision from the same Git commit for approval checks
+- planning.js — Planning drafts: input admission for `POST /v1/planning-input`, start identity, the drafter's agent-route limit, and the disposable checkout's durable record…
+- private-secret.js — Machine UID socket client, Proposal v1 and `private_secret` card validation, and `/v1/private-secret` allowlisted hub relay
+- private-tool-bridge.js — Exposes fixed `list` and `call` private tools through MCP (`wheelchair-private-tools`)
+- project-keys.js — Shared project key references, identity, storage and launch selection
+- project-lead.js — Project lead clone creation and serialized refresh from the project repository
+- project-mcp.js — Reads project MCP servers (including the `wheelchair.windows` marks) and exposes shared document and entry validation
+- project-programs.js — Synchronous check that each project stdio server's program exists, for the thread's project-tools lines
+- project-tools.js — Reads and saves project tools, returns `builtin_tools`, and manages stored keys through GitHub PRs
+- projects.js — Project discovery, duplicate checks, browsing, cloning and initialization
+- screen-args.js — Pure validation of `wc.js screen` arguments (fixed key list, limits) and `xwininfo` output parsing
+- screen-input.js — X-tool layer for screens: window listing, screenshots, pointer, typing, key deadlines and releases, auto-focus
+- screen.js — Per-session invisible X screens for `POST /v1/agent/screen`: Xvfb with a per-screen cookie, app launch (sandboxed for Codex), screenshots, validated xdotool input,…
+- server-lines.js — Checks one line of keyed server output for keys and decides to pass, replace or hold it back
+- server-relay.js — Relays a keyed folder tool server's stdin, stdout and stderr, holding back key-bearing output
+- shared-keys-page.js — Shared key listing, validation and changes
+- shared-keys.js — Machine-local shared key storage
+- shared-tools.js — Refreshes, pins and cleans shared tool copies
+- statusline.js — Claude status display and throttled usage delivery
+- steps.js — Classifies agent tool calls into labelled steps (shell, file, tool) with stable keys, and hides follow-through bookkeeping
+- structured-turns.js — Private structured Stop intake, deferred provider verification, durable completion preparation, and receipt acknowledgement
+- sudo.js — Durable sudo request registration, polling, outcome delivery and cancellation
+- terminal-typing.js — Manual terminal ownership, per-pane generation and expiry fencing, pinned tmux pane targeting, bounded literal/key batches, and scoped action dispatch under the…
+- tmp-cleanup.js — Isolates session temp directories and safely sweeps dead sessions and stale leftovers
+- tool-bridge.js — Exposes script tools through MCP
+- tool-launch.js — Launches a folder tool MCP server
+- tool-run.js — Runs script tools and manages their process groups
+- try.js — Folder-local Try records, checks, Git switches and metadata-only status
+- unity-prep.js — `POST /v1/project-tools/unity-prep`: finds Windows `uvx.exe` and fetches MCP for Unity once in the background
+- upload-scope.js — Shared opened-source and protected-identity checks, and capture scope for ordinary and comparison uploads
+- upload-source.js — Shared opened-source and protected-identity checks, and capture scope for ordinary and comparison uploads
+- usage-probe.js — Asynchronous, timed CLI usage probe runner
+- verifier-launch-gate.js — Durable original verifier Stop reservation and private lookup, historical source custody, and the replacement launch fence shared by terminal and native runners
+- verifier-recovery-custody.js — Durable original verifier Stop reservation and private lookup, historical source custody, and the replacement launch fence shared by terminal and native runners
+- verifier-replacement.js — Durable original verifier Stop reservation and private lookup, historical source custody, and the replacement launch fence shared by terminal and native runners
+- verifier-report-lookup.js — Durable original verifier Stop reservation and private lookup, historical source custody, and the replacement launch fence shared by terminal and native runners
+- win-apps.js — Windows app tracking for the bridge: PowerShell wrapper in a named Job Object, run/start/status/stop, window listing and screenshots, `apps.json`, restart cleanup and…
+- win-args.js — Windows bridge argument validation
+- win-disk.js — `win info` disk report: cached background copy-size walks, Git object size, conflict ref count, Windows free space and warnings
+- win-env.js — WSL detection (kernel, enabled interop), Windows paths, interop and PowerShell environment, the health probe
+- win-forward.js — Forwards for Windows localhost tools: private Linux ports, `win/forwards.json` record and restore, one relay per connection, status checks
+- win-mark.js — The "Runs on Windows" eligibility rule for localhost HTTP tools and the textual URL rewrite to a private port
+- win-prompt.js — Pure builder for the bridge-broken and MCP for Unity lines added to a tool-role session's prompt file
+- win-relay.ps1 — The Windows relay a forward runs per connection (`connect`) or per status check (`check`): dials the tool port, refuses ports that lead back to Linux, then pipes bytes
+- win-sync.js — Windows worktree copies and Git reconciliation
+- win-tool-proxy.js — The Windows tool go-between: stands in for a Windows stdio MCP server until the copy's ready file says `ready`, then starts the real tool, hands off and keeps its…
+- win-tool-wrap.js — Pure builder of the per-session `replaceEntries` map that launches WSL tool roles' Windows stdio MCP entries through the go-between, and the tool-list cache key
+- win.js — Windows bridge lifecycle, session routing, readying and copy cleanup with native checkout ownership checks, Windows tool tracking across restarts, cached bridge…
+- writer-ledger.js — Durable ownership of legacy Archive handlers and handoff pushes (`writer-ledger.json`), and the process-table scanner that decides whether a previous run's Git child…
