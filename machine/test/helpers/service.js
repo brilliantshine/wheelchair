@@ -212,6 +212,7 @@ async function withEnv(vars, body) {
   try { return await body(); } finally { for (const [key, value] of Object.entries(prior)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
 }
 const agentHeader = token => ({ 'x-wheelchair-session-token': token });
+const argvOf = (env, name = 'wc-t-lead') => env.instance.sessions[name].command;
 
 const confirm = (env, id, step = 'stop', extra = {}) => api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step, ...extra }, hubHeader);
 const settled = async (env, id, extra = {}, tries = 60) => {
@@ -254,6 +255,7 @@ module.exports = {
   startedWorktree,
   withEnv,
   agentHeader,
+  argvOf,
   confirm,
   settled,
   fastDrain,
