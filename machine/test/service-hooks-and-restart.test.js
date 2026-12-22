@@ -25,6 +25,7 @@ const {
   project,
   withEnv,
   agentHeader,
+  argvOf,
 } = require('./helpers/service');
 
 test('agents cannot set approval warnings', async () => {
