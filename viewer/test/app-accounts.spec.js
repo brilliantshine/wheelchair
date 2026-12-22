@@ -3,7 +3,7 @@
 // The accounts interface: Settings Accounts and Usage, the sign-in card, the terminal page in
 // login mode, the lead order editor, the Settings dot and the lead waiting line. The hub's
 // usage and sign-in routes are answered by page.route here (their own tests live in
-// app-usage.test.js and app-hub.test.js); the pages, the real server and the thread world are real.
+// app-usage.test.js and app-hub-cards.test.js); the pages, the real server and the thread world are real.
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
