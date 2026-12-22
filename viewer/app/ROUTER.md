@@ -29,9 +29,9 @@ Hub-side modules loaded by `hub.js`: thread state, cards, sessions and delivery,
 - chat-mockups.js — Public chat projection of mockup design replies and exact approval questions: stable group rows, ordered preview ids, reply-target resolution and the private-field filter
 - chat-notices.js — Assistant chat notice discovery and deltas, plus negotiated chat JSON encoding and representation-specific validators
 - chat-search.js — Literal phrase matching and bounded excerpts for public compact history search
-- chat-sent.js — Compact timeline paging, search candidates and revisions (design replies and approval rows stay unsplit across pages, targets resolve before slicing), durable sent…
+- chat-sent.js — Reads durable sent inputs (including spilled files) and matches them to transcript records so chat shows each sent message once
 - chat.js — Transcript tail proof and chat assembly, thread lifecycle, and view data
-- compact.js — Compact timeline paging, search candidates and revisions (design replies and approval rows stay unsplit across pages, targets resolve before slicing), durable sent…
+- compact.js — Compact timeline paging, search candidates and revisions; design replies and approval rows stay unsplit across pages
 - comparison-delivery.js — Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection
 - comparison-fallback.js — Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks
 - comparison-media.js — Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection
