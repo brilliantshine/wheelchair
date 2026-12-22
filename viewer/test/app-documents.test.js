@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { makeTemp } = require('../../test-support/run-dir.js');
-const { setup, close, thread, api, card } = require('./helpers/app.js');
+const { setup, close, sharedSetup, thread, api, card } = require('./helpers/app.js');
 const { validate } = require('../app/card.js');
 
 async function update(c, id, changes) {
@@ -19,6 +19,8 @@ async function download(c, id, file) {
   return fetch(url);
 }
 
+const shared = sharedSetup();
+
 const linkRoute = (id, href) => `/threads/${id}/doc-link?path=${encodeURIComponent(href)}`;
 
 test('file card validation and machine relay storage', async () => {
@@ -26,113 +28,107 @@ test('file card validation and machine relay storage', async () => {
   assert.equal(validate('file', input, 'lead').ok, true);
   assert.equal(validate('file', input, 'worker').ok, false);
   assert.equal(validate('file', { ...input, name: 'report.pdf' }, 'lead').ok, false);
-  const c = await setup();
-  try {
-    const t = await thread(c);
-    const result = await card(c, t.id, t.sessions[0].name, { ...input, name: 'report.pdf', size: 42 });
-    assert.equal(result.status, 202);
-    const chat = await api(c, `/threads/${t.id}/chat`);
-    const stored = chat.body.cards.find((item) => item.kind === 'file');
-    assert.deepEqual([stored.file, stored.name, stored.size], ['1-report.pdf', 'report.pdf', 42]);
-  } finally { await close(c); }
+  const c = await shared.setup();
+  const t = await thread(c);
+  const result = await card(c, t.id, t.sessions[0].name, { ...input, name: 'report.pdf', size: 42 });
+  assert.equal(result.status, 202);
+  const chat = await api(c, `/threads/${t.id}/chat`);
+  const stored = chat.body.cards.find((item) => item.kind === 'file');
+  assert.deepEqual([stored.file, stored.name, stored.size], ['1-report.pdf', 'report.pdf', 42]);
 });
 
 test('live documents share listing and route eligibility', async () => {
-  const c = await setup();
-  try {
-    const t = await thread(c);
-    const worktree = await makeTemp('documents-');
-    const dir = path.join(worktree, 'docs/plans/example');
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, 'MAP.md'), 'map\n');
-    await fs.writeFile(path.join(dir, 'IDEA.md'), Buffer.alloc(2 * 1024 * 1024 + 1));
-    await fs.symlink(path.join(dir, 'MAP.md'), path.join(dir, 'PLAN.md'));
-    await update(c, t.id, { worktree, slug: 'example' });
-    assert.deepEqual((await api(c, `/threads/${t.id}/chat`)).body.documents, ['MAP.md']);
-    assert.equal((await api(c, `/threads/${t.id}/doc?file=MAP.md`)).body.content, 'map\n');
-    for (const file of ['IDEA.md', 'PLAN.md', 'OTHER.md']) assert.equal((await api(c, `/threads/${t.id}/doc?file=${file}`)).status, 404);
-    const response = await download(c, t.id, 'MAP.md');
-    assert.equal(await response.text(), 'map\n');
-    assert.equal(response.headers.get('content-type'), 'text/markdown; charset=utf-8');
-    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
-    assert.equal(response.headers.get('content-disposition'), 'attachment; filename="example-MAP.md"');
-    await update(c, t.id, { slug: '../bad' });
-    assert.deepEqual((await api(c, `/threads/${t.id}/chat`)).body.documents, []);
-    assert.equal((await api(c, `/threads/${t.id}/doc?file=MAP.md`)).status, 404);
-    await update(c, t.id, { slug: 'example', worktree: path.join(worktree, 'missing') });
-    assert.deepEqual((await api(c, `/threads/${t.id}/chat`)).body.documents, []);
-  } finally { await close(c); }
+  const c = await shared.setup();
+  const t = await thread(c);
+  const worktree = await makeTemp('documents-');
+  const dir = path.join(worktree, 'docs/plans/example');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'MAP.md'), 'map\n');
+  await fs.writeFile(path.join(dir, 'IDEA.md'), Buffer.alloc(2 * 1024 * 1024 + 1));
+  await fs.symlink(path.join(dir, 'MAP.md'), path.join(dir, 'PLAN.md'));
+  await update(c, t.id, { worktree, slug: 'example' });
+  assert.deepEqual((await api(c, `/threads/${t.id}/chat`)).body.documents, ['MAP.md']);
+  assert.equal((await api(c, `/threads/${t.id}/doc?file=MAP.md`)).body.content, 'map\n');
+  for (const file of ['IDEA.md', 'PLAN.md', 'OTHER.md']) assert.equal((await api(c, `/threads/${t.id}/doc?file=${file}`)).status, 404);
+  const response = await download(c, t.id, 'MAP.md');
+  assert.equal(await response.text(), 'map\n');
+  assert.equal(response.headers.get('content-type'), 'text/markdown; charset=utf-8');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="example-MAP.md"');
+  await update(c, t.id, { slug: '../bad' });
+  assert.deepEqual((await api(c, `/threads/${t.id}/chat`)).body.documents, []);
+  assert.equal((await api(c, `/threads/${t.id}/doc?file=MAP.md`)).status, 404);
+  await update(c, t.id, { slug: 'example', worktree: path.join(worktree, 'missing') });
+  assert.deepEqual((await api(c, `/threads/${t.id}/chat`)).body.documents, []);
 });
 
 test('legacy links bind only to the named conversation or exact primary checkout', async () => {
-  const c = await setup();
-  try {
-    const owner = await thread(c);
-    const target = await thread(c);
-    const root = await makeTemp('document-links-');
-    const own = path.join(root, 'worktrees/project/wc', owner.id);
-    const other = path.join(root, 'worktrees/project/wc', target.id);
-    const relative = 'docs/plans/example/PLAN.md';
-    const bind = (href, id = owner.id) => api(c, linkRoute(id, href));
+  const c = await shared.setup();
+  const owner = await thread(c);
+  const target = await thread(c);
+  const root = await makeTemp('document-links-');
+  const own = path.join(root, 'worktrees/project/wc', owner.id);
+  const other = path.join(root, 'worktrees/project/wc', target.id);
+  const relative = 'docs/plans/example/PLAN.md';
+  const bind = (href, id = owner.id) => api(c, linkRoute(id, href));
 
-    await fs.mkdir(path.dirname(path.join(own, relative)), { recursive: true });
-    execFileSync('git', ['-C', own, 'init', '-q']);
-    await fs.writeFile(path.join(own, relative), 'owner draft');
-    await update(c, owner.id, { worktree: own, slug: null });
-    await update(c, target.id, { worktree: other, slug: 'example' });
+  await fs.mkdir(path.dirname(path.join(own, relative)), { recursive: true });
+  execFileSync('git', ['-C', own, 'init', '-q']);
+  await fs.writeFile(path.join(own, relative), 'owner draft');
+  await update(c, owner.id, { worktree: own, slug: null });
+  await update(c, target.id, { worktree: other, slug: 'example' });
 
-    assert.deepEqual(await bind('./' + relative + ':42'), {
-      status: 200, body: { thread: owner.id, file: 'PLAN.md' },
-    });
-    assert.equal((await api(c, `/threads/${owner.id}/doc?file=PLAN.md`)).body.content, 'owner draft');
-    assert.deepEqual(await bind(`${other}/${relative}`), {
-      status: 200, body: { thread: target.id, file: 'PLAN.md' },
-    });
-    assert.equal((await api(c, `/threads/${target.id}/doc?file=PLAN.md`)).status, 404);
+  assert.deepEqual(await bind('./' + relative + ':42'), {
+    status: 200, body: { thread: owner.id, file: 'PLAN.md' },
+  });
+  assert.equal((await api(c, `/threads/${owner.id}/doc?file=PLAN.md`)).body.content, 'owner draft');
+  assert.deepEqual(await bind(`${other}/${relative}`), {
+    status: 200, body: { thread: target.id, file: 'PLAN.md' },
+  });
+  assert.equal((await api(c, `/threads/${target.id}/doc?file=PLAN.md`)).status, 404);
 
-    const unknown = 'unknown-conversation';
-    for (const href of [relative, `${other}/${relative}`]) {
-      assert.equal((await bind(href, unknown)).status, 404);
-    }
-    for (const href of [
-      `${root}/wc/${unknown}/${relative}`,
-      `${root}/other-project/wc/${target.id}/${relative}`,
-      `${other}/docs/plans/mismatched/PLAN.md`,
-      '/etc/passwd',
-      `${other}/docs/plans/example/private.md`,
-      `${other}/${relative}:2:3`,
-      `${other}/${relative}?x=1`,
-      `${other}/docs/plans/%65xample/PLAN.md`,
-      `${other}/docs/plans/../example/PLAN.md`,
-      `${other}/./${relative}`,
-      `${other}//${relative}`,
-      `/${other}/${relative}`,
-    ]) assert.equal((await bind(href)).status, 404, href);
-    assert.equal((await api(c, linkRoute(owner.id, relative) + '&path=' + relative)).status, 404);
-    assert.equal((await api(c, `/threads/${owner.id}/doc?file=${encodeURIComponent(relative)}`)).status, 404);
-    for (const route of [linkRoute(owner.id, relative), `/threads/${owner.id}/doc?file=PLAN.md`]) {
-      const response = await fetch(`${c.server.url}/api${route}`);
-      assert.equal(response.status, 401);
-    }
+  const unknown = 'unknown-conversation';
+  for (const href of [relative, `${other}/${relative}`]) {
+    assert.equal((await bind(href, unknown)).status, 404);
+  }
+  for (const href of [
+    `${root}/wc/${unknown}/${relative}`,
+    `${root}/other-project/wc/${target.id}/${relative}`,
+    `${other}/docs/plans/mismatched/PLAN.md`,
+    '/etc/passwd',
+    `${other}/docs/plans/example/private.md`,
+    `${other}/${relative}:2:3`,
+    `${other}/${relative}?x=1`,
+    `${other}/docs/plans/%65xample/PLAN.md`,
+    `${other}/docs/plans/../example/PLAN.md`,
+    `${other}/./${relative}`,
+    `${other}//${relative}`,
+    `/${other}/${relative}`,
+  ]) assert.equal((await bind(href)).status, 404, href);
+  assert.equal((await api(c, linkRoute(owner.id, relative) + '&path=' + relative)).status, 404);
+  assert.equal((await api(c, `/threads/${owner.id}/doc?file=${encodeURIComponent(relative)}`)).status, 404);
+  for (const route of [linkRoute(owner.id, relative), `/threads/${owner.id}/doc?file=PLAN.md`]) {
+    const response = await fetch(`${c.server.url}/api${route}`);
+    assert.equal(response.status, 401);
+  }
 
-    const workspace = path.join(root, 'workspaces', target.id);
-    const primary = path.join(workspace, 'frontend');
-    const secondary = path.join(workspace, 'backend');
-    await update(c, target.id, {
-      project: 'multi:group', worktree: workspace, primary_worktree: primary,
-      multi_repo: { primary: 'frontend', repos: [
-        { alias: 'backend', worktree: secondary },
-        { alias: 'frontend', worktree: primary },
-      ] },
-    });
-    assert.deepEqual(await bind(`${primary}/${relative}:7`), {
-      status: 200, body: { thread: target.id, file: 'PLAN.md' },
-    });
-    assert.equal((await bind(`${secondary}/${relative}`)).status, 404);
-    assert.equal((await bind(`${other}/${relative}`)).status, 404);
-    await update(c, owner.id, { slug: 'owner-only' });
-    assert.equal((await bind(relative)).status, 404);
-  } finally { await close(c); }
+  const workspace = path.join(root, 'workspaces', target.id);
+  const primary = path.join(workspace, 'frontend');
+  const secondary = path.join(workspace, 'backend');
+  await update(c, target.id, {
+    project: 'multi:group', worktree: workspace, primary_worktree: primary,
+    multi_repo: { primary: 'frontend', repos: [
+      { alias: 'backend', worktree: secondary },
+      { alias: 'frontend', worktree: primary },
+    ] },
+  });
+  assert.deepEqual(await bind(`${primary}/${relative}:7`), {
+    status: 200, body: { thread: target.id, file: 'PLAN.md' },
+  });
+  assert.equal((await bind(`${secondary}/${relative}`)).status, 404);
+  assert.equal((await bind(`${other}/${relative}`)).status, 404);
+  await update(c, owner.id, { slug: 'owner-only' });
+  assert.equal((await bind(relative)).status, 404);
 });
 
 test('archived documents list is cached without a worktree and route reads the branch', async () => {
@@ -179,24 +175,22 @@ test('archived listing follows branch tip and excludes oversized blobs', async (
 });
 
 test('ZIP serves live and archived eligible documents and 404 for an empty plan', async () => {
-  const c = await setup();
-  try {
-    const t = await thread(c), worktree = await makeTemp('zip-docs-');
-    const git = (...args) => execFileSync('git', ['-C', worktree, ...args], { stdio: 'ignore' });
-    git('init'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.com');
-    const dir = path.join(worktree, 'docs/plans/example'); await fs.mkdir(dir, { recursive: true });
-    await update(c, t.id, { worktree, project: worktree, slug: 'example' });
-    const get = () => fetch(`${c.server.url}/api/threads/${t.id}/docs.zip?token=${c.server.token}`);
-    assert.equal((await get()).status, 404);
-    await fs.writeFile(path.join(dir, 'MAP.md'), 'map');
-    await fs.writeFile(path.join(dir, 'PLAN.md'), Buffer.alloc(2 * 1024 * 1024 + 1));
-    git('add', '.'); git('commit', '-m', 'docs');
-    for (const archived of [false, true]) {
-      await update(c, t.id, { archived, branch: 'HEAD' });
-      const response = await get(); assert.equal(response.status, 200);
-      const data = Buffer.from(await response.arrayBuffer());
-      const entries = JSON.parse(execFileSync('python3', ['-c', 'import io,json,sys,zipfile; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); print(json.dumps({n:z.read(n).decode() for n in z.namelist()}))'], { input: data }));
-      assert.deepEqual(entries, { 'example/MAP.md': 'map' });
-    }
-  } finally { await close(c); }
+  const c = await shared.setup();
+  const t = await thread(c), worktree = await makeTemp('zip-docs-');
+  const git = (...args) => execFileSync('git', ['-C', worktree, ...args], { stdio: 'ignore' });
+  git('init'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.com');
+  const dir = path.join(worktree, 'docs/plans/example'); await fs.mkdir(dir, { recursive: true });
+  await update(c, t.id, { worktree, project: worktree, slug: 'example' });
+  const get = () => fetch(`${c.server.url}/api/threads/${t.id}/docs.zip?token=${c.server.token}`);
+  assert.equal((await get()).status, 404);
+  await fs.writeFile(path.join(dir, 'MAP.md'), 'map');
+  await fs.writeFile(path.join(dir, 'PLAN.md'), Buffer.alloc(2 * 1024 * 1024 + 1));
+  git('add', '.'); git('commit', '-m', 'docs');
+  for (const archived of [false, true]) {
+    await update(c, t.id, { archived, branch: 'HEAD' });
+    const response = await get(); assert.equal(response.status, 200);
+    const data = Buffer.from(await response.arrayBuffer());
+    const entries = JSON.parse(execFileSync('python3', ['-c', 'import io,json,sys,zipfile; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); print(json.dumps({n:z.read(n).decode() for n in z.namelist()}))'], { input: data }));
+    assert.deepEqual(entries, { 'example/MAP.md': 'map' });
+  }
 });
