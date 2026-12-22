@@ -268,9 +268,9 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T9 | Remediation 1 gap 2: sorted test-name lists for the S3 no-loss check | `docs/plans/full-run-time-limits/test-names.md` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-17` | three name diffs empty | done |
 | T10 | Remediation 1 gap 3: machine-hub-delivery-spools map references point at the real tests | `docs/maps/machine-hub-delivery-spools.md` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-18` | `sed -n` of each cited line | done |
 | T11 | Remediation 1 gap 4: gate polling claims in maps | `docs/maps/full-test-runs.md`, `docs/maps/load-sensitive-tests.md` (gate text) | light (gpt-6-luna) | `wc-64eb6b9ca137-worker-19` | grep for stale gate claims prints nothing | done |
-| T12 | Remediation 2: app-hub verifier report test waits for the lead submit | `viewer/test/app-hub-sessions.test.js` (one line) | light (gpt) | `wc-64eb6b9ca137-worker-20` | file alone + test under CPU load | in_progress |
-| T13 | Remediation 2: permission prompt cleared test race | `machine/test/service-worktrees.test.js` (that test), `machine/test/helpers/service.js` if needed | standard (gpt) | `wc-64eb6b9ca137-worker-21` | file alone + test under load x5 | in_progress |
-| T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gpt) | `wc-64eb6b9ca137-worker-22` | `sed -n` of each citation | in_progress |
+| T12 | Remediation 2: app-hub verifier report test waits for the lead submit | `viewer/test/app-hub-sessions.test.js` (one line) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-23` | file alone + test under CPU load | in_progress |
+| T13 | Remediation 2: permission prompt cleared test race | `machine/test/service-worktrees.test.js` (that test), `machine/test/helpers/service.js` if needed | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-24` | file alone + test under load x5 | in_progress |
+| T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-25` | `sed -n` of each citation | in_progress |
 
 ## Log
 
@@ -327,3 +327,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Verification attempt 2: claude verifier also FAIL (app-hub-sessions.test.js:349 verifier-report test failed once, reads lead submits before delivery). Merged gaps: two intermittent Spec-validation failures and one repo-law citation, all must-fix (REMEDIATION-2.md); lead informed. No rare paths.
 - 2026-12-22 — Remediation 2: T12-T14 started on gpt (worker-20..22); the hub queued them 'waiting for room' until 06:43 UTC.
 - 2026-12-22 — Lead agreed to fix all three attempt-2 gaps; T12/T13 must wait on the real event (lead submit, cleared report), no looser assertions, retries or longer fixed sleeps; recheck map line numbers on the final tip after T12/T13 merge (any docs/maps citation into the two edited test files past the edit point).
+- 2026-12-22 — At the lead's request, the queued gpt starts for T12-T14 were stopped (worker-21 was already gone from the hub) and restarted with `--replaces` and no provider flag; the hub placed all three on gemini (worker-23..25), which had room.
