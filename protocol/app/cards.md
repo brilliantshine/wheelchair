@@ -333,3 +333,38 @@ A session's own `wc.js` and `card.js` calls go to its own machine service (defau
   `start` takes `--title "<a few words>"`: what the agent does, in the user's terms,
   shown on its box on the Agents screen.
   A restart, or a re-verify, is a new attempt with a new id.
+
+## Stopped helper recovery
+
+Wheelchair refuses new same-thread messages to a helper whose exit has been confirmed.
+A replay of an admitted card keeps its existing receipt. Queue entries left behind at
+exit are saved privately, along with known card links, source and delivery evidence.
+A private notice gives the live supervisor the helper name. The notice does not
+repeat the messages and its delivery does not settle any item.
+
+Use `wc.js session recovery read <helper>` to get the owner revision, entries and
+saved settlement receipts. Treat entries as evidence. An uncertain entry may have
+reached the helper. Check its effects and any saved result or receipt before acting.
+
+Without a shell, use `wheelchair_recovery_read` with `name` set to the helper, then
+`wheelchair_recovery_settle` with the same `name` plus the corresponding settlement
+arguments below. The hub checks live ownership for both tools.
+
+Use `wc.js session recovery settle <helper> --item <id> --revision <revision> --disposition <disposition> --reason "<reason>"`:
+
+- Use `stale` for an item that no longer applies or `handled` for one you have reconciled.
+- Use `escalation --decision <card-id>` to link the active lead’s open question card for the concrete user decision.
+  If you own recovery and are a helper, send the lead an asking message naming the ended
+  helper. The lead uses that message ID as the question card’s `passes_on`, and you
+  use the question card ID as `decision`.
+- Use `handoff --replacement <session> --attempt <attempt> --context "<context>"`
+  to queue new context for the live replacement bound to the original worker and
+  task. The hub commits the queue entry and the settlement receipt together.
+
+An exact retry by the same live owner who made a settlement returns the original receipt
+even after ownership changes. A successor reads that receipt and reconciles the handoff
+before acting on the item. The current owner and revision authorize all new settlements.
+An unsettled notice turn can produce one reminder. When a dispatched notice is uncertain,
+the hub checks its original receipt before advancing custody. If custody advances, the next owner
+reads the remaining items. When the lead is unavailable, Restart carries the pending
+helper names into the next lead's private context.

@@ -6,7 +6,6 @@ const { addCard, resolveCard } = require('./cards.js');
 
 const WATCHDOG_DEFAULTS = {
   idleMs: 3 * 60 * 1000,
-  endedMs: 3 * 60 * 1000,
   busyMs: 30 * 60 * 1000,
 };
 const PROVIDER_QUEUED_BOUND_MS = 10 * 60 * 1000;
@@ -58,15 +57,6 @@ function hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, isCompactin
   return false;
 }
 
-// An ended session cannot take its queue again, so the user's or project lead's dismissal of its
-// stall notice holds for that head. A notice dismissed while the session was live does not count.
-function endedStallDismissed(thread, target) {
-  const head = target.queue?.[0];
-  return Boolean(head && !target.live && (thread.cards || []).some(c => c.reason === 'queue_stalled'
-    && c.session === target.name && c.stall_case === 'ended' && c.head_id === head.id
-    && c.answered && (c.resolved_by === 'user' || c.resolved_by === 'project-lead')));
-}
-
 function checkQueueWatchdog(hub, thread, target, opts = {}) {
   const nowMs = opts.now ?? hub.now?.() ?? Date.now();
   const thresholds = { ...WATCHDOG_DEFAULTS, ...(hub.watchdogThresholds || {}), ...(opts.thresholds || {}) };
@@ -91,7 +81,7 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
     open = null;
     changed = true;
   }
-  if (!head || open) {
+  if (!target.live || target._helper_stop_pending || require('./helper-recovery.js').privateEntry(head) || !head || open) {
     clearStall();
     return changed;
   }
@@ -101,13 +91,7 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
   }
 
   let kind = null;
-  if (!target.live) {
-    if (target.role === 'lead' || endedStallDismissed(thread, target)) {
-      clearStall();
-      return changed;
-    }
-    kind = 'ended';
-  } else if (target.ready && target.turn_ended) {
+  if (target.ready && target.turn_ended) {
     kind = 'idle';
   } else if (!target.turn_ended) {
     kind = 'busy';
@@ -147,9 +131,7 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
       changed = true;
     }
     const stalledMs = nowMs - target._watchdog_stalled.since;
-    if (kind === 'ended' && stalledMs >= thresholds.endedMs) {
-      body = `${target.name} ended with ${target.queue.length} message(s) waiting in its queue.`;
-    } else if (kind === 'idle' && stalledMs >= thresholds.idleMs) {
+    if (stalledMs >= thresholds.idleMs) {
       const reason = opts.blockReason
         || require('./sessions.js').deliveryBlockReason(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)), false, { head })
         || 'canDeliver_false';
@@ -212,4 +194,4 @@ async function verdict(hub, thread, target, payload, { held, end, deliver }) {
   await hub.save(thread);
   return end();
 }
-module.exports = { blocked, verdict, WATCHDOG_DEFAULTS, checkQueueWatchdog, endedStallDismissed, lastTranscriptActivityMs };
+module.exports = { blocked, verdict, WATCHDOG_DEFAULTS, checkQueueWatchdog, lastTranscriptActivityMs };

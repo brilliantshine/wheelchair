@@ -513,6 +513,7 @@ test('the real viewer keeps its boot commit when its clone moves before the firs
   // running server and hub sources while retaining its own independent Git HEAD.
   await fs.copyFile(path.join(ROOT, 'viewer', 'server.js'), path.join(clone, 'viewer', 'server.js'));
   await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'hub.js'), path.join(clone, 'viewer', 'app', 'hub.js'));
+  await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'helper-recovery.js'), path.join(clone, 'viewer', 'app', 'helper-recovery.js'));
   await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'sessions.js'), path.join(clone, 'viewer', 'app', 'sessions.js'));
   await fs.copyFile(path.join(ROOT, 'viewer', 'app', 'lead-input.js'), path.join(clone, 'viewer', 'app', 'lead-input.js'));
   await fs.mkdir(path.join(clone, 'machine', 'lib'), { recursive: true });
@@ -1661,3 +1662,148 @@ test('replayed machine needs retain one annotated card and quiet escalation is a
   });
 });
 
+
+test('ordinary lead cards queue while a sub-lead is live, replay after stop and refuse new sends', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const lead = made.sessions[0];
+    const sub = await startSublead(context, made, lead, 'helper-recovery');
+    const worker = await machinePost(context, '/machine/session', {
+      calling_session: sub.name, action: 'start', role: 'worker', attempt_id: 'helper-late-result',
+    });
+    assert.equal(worker.status, 200);
+    const reader = new Hub({ stateDir: context.state });
+    const original = await reader.thread(made.id);
+    const target = original.sessions.find(session => session.name === sub.name);
+    const launch = { session_instance: 'exact-helper-instance', pane_generation: 1 };
+    Object.assign(target, launch, { ready: true, turn_ended: false });
+    Object.assign(context.machine.sessions.get(sub.name), launch, { managed: true });
+    await reader.save(original);
+    const post = (text, delivery_id) => machinePost(context, '/machine/cards', {
+      thread_id: made.id, session: lead.name, kind: 'message', to: sub.name, text, delivery_id,
+    });
+    assert.equal((await post('Queued before stop', 'helper-card-before')).status, 202);
+    const queued = await reader.thread(made.id);
+    assert.equal(queued.sessions.find(session => session.name === sub.name).queue.length, 1);
+
+    const stop = () => machinePost(context, '/machine/session', { calling_session: lead.name, action: 'stop', name: sub.name });
+    assert.deepEqual((await stop()).body, { ok: true });
+    assert.deepEqual((await stop()).body, { ok: true });
+    const replay = await post('Queued before stop', 'helper-card-before');
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.duplicate, true);
+    const refused = await post('Too late', 'helper-card-after');
+    assert.equal(refused.status, 409);
+    assert.ok(JSON.stringify(refused.body).includes(sub.name));
+    const after = await reader.thread(made.id);
+    assert.equal(after.sessions.find(session => session.name === sub.name).queue.length, 0);
+    assert.ok(!after.cards.some(item => item.id === 'helper-card-after' || ['queue_stalled', 'sessions_ended'].includes(item.reason)));
+    const read = calling_session => machinePost(context, '/machine/session', { calling_session, action: 'recovery-read', name: sub.name });
+    assert.equal((await read(sub.name)).status, 403);
+    const recovered = await read(lead.name);
+    assert.equal(recovered.status, 200);
+    assert.equal(recovered.body.items.length, 1);
+    assert.deepEqual(recovered.body.items.map(({ from, card, delivery }) => ({ from, card, delivery })),
+      [{ from: lead.name, card: 'helper-card-before', delivery: 'undelivered' }]);
+    for (const endpoint of ['/threads', `/threads/${made.id}/chat`]) {
+      const publicView = await api(context, endpoint);
+      assert.equal(publicView.status, 200);
+      assert.ok(!JSON.stringify(publicView.body).includes(recovered.body.revision));
+      assert.ok(!JSON.stringify(publicView.body).includes('helper_recovery_notice'));
+      assert.ok(!JSON.stringify(publicView.body).includes('_helper_recovery'));
+    }
+    const result = await card(context, made.id, worker.body.session.name, {
+      kind: 'result', task: 'T1', outcome: 'done', summary: 'Saved worker report',
+    });
+    assert.equal(result.status, 202);
+    const late = await reader.thread(made.id);
+    assert.equal(late.cards.find(item => item.id === result.body.id).summary, 'Saved worker report');
+    assert.deepEqual(late.sessions.find(item => item.name === sub.name).queue, []);
+    assert.equal((await read(lead.name)).body.items.at(-1).card, result.body.id);
+  });
+});
+
+test('a non-lead recovery owner settles using its question forwarded by the active lead', async () => {
+  await withContext(async context => {
+    const made = await thread(context);
+    const lead = made.sessions[0];
+    const sub = await startSublead(context, made, lead, 'escalation-owner');
+    const start = await machinePost(context, '/machine/session', {
+      calling_session: sub.name, action: 'start', role: 'worker', attempt_id: 'escalation-worker',
+    });
+    assert.equal(start.status, 200);
+    const worker = start.body.session;
+    const hub = new Hub({ stateDir: context.state });
+    const saved = await hub.thread(made.id);
+    const target = saved.sessions.find(session => session.name === worker.name);
+    const launch = { session_instance: 'escalation-original', pane_generation: 1 };
+    Object.assign(target, launch, { ready: true, turn_ended: false });
+    Object.assign(context.machine.sessions.get(worker.name), launch, { managed: true });
+    await hub.save(saved);
+    assert.equal((await card(context, made.id, sub.name, { kind: 'message', to: worker.name, text: 'Private task' })).status, 202);
+    const command = (caller, input) => machinePost(context, '/machine/session', {
+      calling_session: caller.name, name: worker.name, ...input,
+    });
+    assert.equal((await command(sub, { action: 'stop' })).status, 200);
+    const read = await command(sub, { action: 'recovery-read' });
+    assert.equal(read.status, 200);
+    assert.equal((await command(lead, { action: 'recovery-read' })).status, 403);
+    const referral = text => card(context, made.id, sub.name, { kind: 'message', to: lead.name, text, asks: true });
+    const relevant = await referral(`Should we continue the work left by ${worker.name}?`);
+    const unrelated = await referral('Should we continue a different task?');
+    const question = {
+      kind: 'question', fits: 'Continue the work', question: 'Should we continue the task?',
+      options: [{ id: 'yes', label: 'Continue', consequence: 'Resume the task' },
+        { id: 'no', label: 'Stop', consequence: 'Close the task' }],
+      leaning: 'yes', why: 'The task still applies',
+    };
+    assert.ok((await card(context, made.id, sub.name, { ...question, passes_on: relevant.body.id })).status >= 400);
+    const ask = async (threadId, author, fields = {}) => {
+      const answer = await card(context, threadId, author.name, { ...question, ...fields });
+      assert.equal(answer.status, 202, JSON.stringify(answer.body));
+      return answer.body.id;
+    };
+    const other = await createThread(context);
+    const unrelatedId = await ask(made.id, lead, { passes_on: unrelated.body.id });
+    const unlinked = await ask(made.id, lead);
+    const crossThread = await ask(other.id, other.sessions[0]);
+    const closed = await ask(made.id, lead, { passes_on: relevant.body.id });
+    const pressed = await api(context, `/threads/${made.id}/cards/${closed}/press`, {
+      method: 'POST', body: { action: 'picked', value: 'yes' },
+    });
+    assert.equal(pressed.status, 202);
+    const linked = await ask(made.id, lead, { passes_on: relevant.body.id });
+    const settle = (decision, revision = read.body.revision) => command(sub, {
+      action: 'recovery-settle', item: read.body.items[0].id, revision,
+      disposition: 'escalation', reason: 'User must decide whether to continue', decision,
+    });
+    for (const invalid of [unlinked, unrelatedId, crossThread, closed, relevant.body.id, 'missing-card']) {
+      assert.equal((await settle(invalid)).status, 409);
+    }
+    assert.equal((await settle(linked, 'stale-owner-revision')).status, 409);
+    const accepted = await settle(linked);
+    assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+    assert.equal(accepted.body.decision, linked);
+    assert.deepEqual((await settle(linked)).body, accepted.body);
+    const restarted = new Hub({ stateDir: context.state });
+    const after = await restarted.sessionRequest({ action: 'recovery-read', name: worker.name,
+      calling_session: sub.name }, async () => made.machine);
+    assert.deepEqual(after.items[0].outcome.receipt, accepted.body);
+    assert.equal(after.items[0].outcome.actor.instance, null);
+    const publicView = await api(context, `/threads/${made.id}/chat`);
+    assert.equal(publicView.status, 200);
+    assert.ok(!JSON.stringify(publicView.body).includes(read.body.revision));
+  });
+});
+
+test('wc recovery routes validate and carry settlement arguments', () => {
+  const { sessionRequest } = require('../app/wc.js');
+  assert.deepEqual(sessionRequest('recovery', ['read', 'ended']), { path: '/session', body: { action: 'recovery-read', name: 'ended' } });
+  const args = ['settle', 'ended', '--item', 'ID', '--revision', 'REV', '--disposition', 'handoff', '--reason', 'Task still needed',
+    '--replacement', 'new-worker', '--attempt', 'new-attempt', '--context', 'Check the committed report'];
+  assert.deepEqual(sessionRequest('recovery', args).body, {
+    action: 'recovery-settle', name: 'ended', item: 'ID', revision: 'REV', disposition: 'handoff', reason: 'Task still needed',
+    replacement: 'new-worker', attempt: 'new-attempt', context: 'Check the committed report',
+  });
+  assert.throws(() => sessionRequest('recovery', args.slice(0, -2)), /usage/);
+});
