@@ -274,6 +274,12 @@ flowchart TD
 
 ## Implementation Tasks
 
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Confirm helper exit before machine stop side effects (tricky) | machine/service.js, relevant machine/lib, machine/test/service.test.js | Standard | — | Machine service suite, Check Once Built 4 | pending |
+| T2 | Refuse post-exit sends and recover existing helper queues privately (tricky) | viewer/app backend except agents.js, existing focused viewer Node fixtures, protocol/app contract and roles | Standard | — | Five approved viewer Node fixtures and incident and recovery scenarios | pending |
+| T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | Standard | — | Existing agent detail checks and guide citations | pending |
+
 ## Log
 
 Investigated 23 saved ended-agent warnings across four threads. Five had direct messages sent after recorded shutdown, and 22 were dismissed. Historical queue compaction limits attribution of individual messages. D12 and D13 are incorporated in S4. The narrowed Plan carries only the failed-stop Check Once Built item. Earlier checks remain recorded with the retired candidate in Git history.
