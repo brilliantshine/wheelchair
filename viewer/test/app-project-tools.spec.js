@@ -332,7 +332,7 @@ test('unreadable source shows the reason and Start over sends start_over', async
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('no sideways scroll and the main flow works', async ({ page }) => {
+  test('no sideways scroll and the main flow works', { tag: '@firefox' }, async ({ page }) => {
     const calls = await open(page, { read: readBody({
       checks: { db: { skip: ['A very long reason that has to wrap on a narrow screen, for sure and certainly'], key_warnings: ['needs DB_TOKEN_WITH_A_VERY_LONG_NAME_INDEED, not set on this machine'] } },
       waiting: [{ number: 12, url: 'https://github.com/o/n/pull/12', title: 'A long pull request title that goes on and on', branch: 'wc-tools/abc' }],
@@ -1516,7 +1516,6 @@ test('folder key status refresh preserves drafts and conflict retry uses the new
   await expect(page.getByText(folder.key_lines[0])).toBeVisible();
   await expect(keyRow(page, 'WEATHER_TOKEN')).toContainText('used by weather');
   await expect(keyRow(page, 'WEATHER_TOKEN')).toContainText("can't be used by folder tools: value too short");
-  await page.screenshot({ path: '/tmp/t3b-tools-phone.png' });
   await tool(page, 'web').getByRole('button', { name: 'Edit web' }).click();
   await page.getByLabel('URL', { exact: true }).fill('https://draft.example/mcp');
   await page.getByRole('button', { name: 'Keep changes' }).click();

@@ -471,7 +471,7 @@ test.describe('R11 3. two names for one time zone', () => {
 
 test.describe('scheduled run phone comparison', () => {
   test.use({ timezoneId: 'America/Los_Angeles', colorScheme: 'dark', viewport: { width: 390, height: 844 } });
-  test('capture the late reply and quiet line from live hub chat', async ({ page }, testInfo) => {
+  test('capture the late reply and quiet line from live hub chat', { tag: '@firefox' }, async ({ page }, testInfo) => {
     const dir = process.env.WC_RUN_CAPTURE;
     test.skip(!dir || testInfo.project.name !== 'chromium', 'capture requested separately');
     const producer = await runProducer();
@@ -571,7 +571,7 @@ test('R2 2. both lists stay on a phone screen', async ({ page }) => {
   }
 });
 
-test('R2 3. the wide header is unchanged', async ({ page }) => {
+test('R2 3. the wide header is unchanged', { tag: '@firefox' }, async ({ page }) => {
   await busyHeader();
   await openBusyHeader(page, 1280, 800);
   const head = await page.locator('#head').boundingBox();
@@ -586,7 +586,7 @@ test('R2 3. the wide header is unchanged', async ({ page }) => {
   expect(await page.locator('#head .schedule-wrap').evaluate(el => getComputedStyle(el).position)).toBe('relative');
 });
 
-test('R2 4. the block under a taller phone header has no gap or overlap', async ({ page }) => {
+test('R2 4. the block under a taller phone header has no gap or overlap', { tag: '@firefox' }, async ({ page }) => {
   await busyHeader();
   await openBusyHeader(page, 390);
   // Everything that sticks under the header is placed by --head-h. A project lead has no pins of its own, so read the place they would take.

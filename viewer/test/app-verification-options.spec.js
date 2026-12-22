@@ -298,7 +298,7 @@ test.describe('screenshots against the agreed mockups', () => {
   };
 
   for (const [size, viewport] of Object.entries(SIZES)) {
-    test(`${size}`, async ({ page, browserName }) => {
+    test(`${size}`, { tag: '@firefox' }, async ({ page, browserName }) => {
       test.skip(browserName !== 'chromium', 'one set of screenshots');
       await fs.mkdir(out, { recursive: true });
       await page.setViewportSize(viewport);

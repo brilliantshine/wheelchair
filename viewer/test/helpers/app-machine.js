@@ -10,6 +10,8 @@ const { execFileSync } = require('node:child_process');
 const { freePort } = require('./server.js');
 const { closeHttpServer, trackHttpConnections } = require('../../../test-support/http-teardown.js');
 
+const REPO_HEAD = execFileSync('git', ['-C', __dirname, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+
 async function readBody(request) {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -41,7 +43,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   const calls = [];
   const status = {
     // The hub's own commit: this repo, the same checkout the test server runs from.
-    version: execFileSync('git', ['-C', __dirname, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    version: REPO_HEAD,
     comparison_launch: 1,
     claude: { installed: true, logged_in: true },
     codex: { installed: true, logged_in: true },
@@ -391,7 +393,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
       projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true;
       preview = { ok: true, text: 'Previewed message.' };
-      archiveConfirmed.calls.length = 0; archiveConfirmed.revisions.clear(); archiveConfirmed.override = null; archiveConfirmed.enabled = options.archiveConfirmed === true;
+      archiveConfirmed.calls.length = 0; archiveConfirmed.revisions.clear(); archiveConfirmed.override = null; archiveConfirmed.enabled = options.archiveConfirmed === true; archiveConfirmed.ownershipPending = false;
     },
     async stop() {
       await closeHttpServer(server);
@@ -485,4 +487,4 @@ function archive(response, sessions, threadId, kept, uploadsRemoved, keptUploads
   });
 }
 
-module.exports = { startMachine, withoutAppTrailer };
+module.exports = { REPO_HEAD, startMachine, withoutAppTrailer };

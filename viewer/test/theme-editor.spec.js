@@ -410,7 +410,7 @@ test('pagehide then a restored pageshow drops a live preview and repaints the co
 });
 
 for (const [width, height, columns] of [[1280, 900, 6], [390, 844, 3]]) {
-  test(`preset grid has ${columns} columns and no horizontal overflow at ${width}px`, async ({ page }) => {
+  test(`preset grid has ${columns} columns and no horizontal overflow at ${width}px`, { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page);
     const tops = await page.locator('.theme-preset').evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
@@ -573,7 +573,7 @@ test('leaving You discards creator preview', async ({ page }) => {
 });
 
 for (const [width, height] of [[1280, 900], [390, 844]]) {
-  test(`creator layout fits at ${width}px`, async ({ page }) => {
+  test(`creator layout fits at ${width}px`, { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page);
     await button(page, '+ New theme').click();

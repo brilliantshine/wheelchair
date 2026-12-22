@@ -1,6 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { installPollHook, triggerPolls } = require('./helpers/app-views-setup');
 
 const latestChat = (id) => (url) => isChatPoll(url, id);
 let ctx;
@@ -40,7 +41,7 @@ for (const [name, size] of [['phone', { width: 390, height: 844 }], ['desktop', 
     await expect(first.getByRole('button')).toHaveCount(0);
     await expect(first).not.toContainText('Archive');
     await expect(page.locator('#list > li.group-label').first()).toBeVisible();
-    await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/threads-${name}.png` : undefined });
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/threads-${name}.png` });
 
     await setAssistant(page, ctx, 'off');
     await page.goto(`${ctx.server.url}/app/threads`);
@@ -78,9 +79,11 @@ test('assistant thread page: no project controls, labels, seen marker', async ({
     await expect(page.locator('.col-side')).toBeHidden();
     await expect(page.locator('#head').getByText('Open in terminal')).toHaveCount(0);
     await expect(page.locator('#msg')).toHaveAccessibleName('Message the assistant');
-    await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/thread-desktop.png` : undefined });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/thread-phone.png` : undefined });
+    if (process.env.SHOT_DIR) {
+      await page.screenshot({ path: `${process.env.SHOT_DIR}/thread-desktop.png` });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: `${process.env.SHOT_DIR}/thread-phone.png` });
+    }
     await page.goto(`${ctx.server.url}/app/threads`);
     await expect(page.locator('.wc-asst-float')).toBeVisible();
     await expect(page.locator('.wc-asst-unread')).toBeHidden();
@@ -147,6 +150,7 @@ test('Threads list: assistant row counts its open question, shows the first repl
     const made = await card(ctx, id, session.name, { kind: 'question', fits: 'x', question: 'Which thread?', why: 'y', options: [{ id: 'a', label: 'A', consequence: 'c' }, { id: 'b', label: 'B', consequence: 'd' }], leaning: 'a' });
     expect(made.status, JSON.stringify(made.body)).toBe(202);
     // The pop-up also reads this chat, so count only the fetches that threads.js itself makes.
+    await installPollHook(page);
     await page.addInitScript(() => {
       const real = window.fetch; window.__previewFetches = 0;
       window.fetch = function (url, ...rest) {
@@ -167,7 +171,8 @@ test('Threads list: assistant row counts its open question, shows the first repl
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.reload();
     await expect(row.locator('.assistant-preview')).toContainText('Waiting on snake_case and #12');
-    await page.waitForTimeout(11000); // two or more 5 s polls
+    await triggerPolls(page);
+    await triggerPolls(page);
     expect(await page.evaluate(() => window.__previewFetches)).toBe(1);
   } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
@@ -328,7 +333,7 @@ test('assistant alone suppresses the empty threads message', async ({ page }) =>
   await expect(page.getByText('No threads yet.')).toBeHidden();
 });
 
-test('personal assistant thread geometry: 58px composer, >=44px phone controls, multiline growth, desktop 820/772 conversation and 14px gap', async ({ page }) => {
+test('personal assistant thread geometry: 58px composer, >=44px phone controls, multiline growth, desktop 820/772 conversation and 14px gap', { tag: '@firefox' }, async ({ page }) => {
   await setAssistant(page, ctx, 'on');
   const id = await assistantId(page, ctx);
   await seedAssistant(ctx, id, [
@@ -425,7 +430,7 @@ test('regular and project-lead threads keep shared 868px/18px conversation geome
 });
 
 test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-test('assistant notices reveal earlier unseen history and persist when visible', async ({ page }) => {
+test('assistant notices reveal earlier unseen history and persist when visible', { tag: '@firefox' }, async ({ page }) => {
   await setAssistant(page, ctx, 'on'); await signIn(page, ctx);
   const id = await assistantId(page, ctx);
   const notice = { type: 'notice', id: 'notice-old', at: '2026-01-01T00:00:00.000Z', text: '<b>Done</b>', thread: 'wc-source-1', title: '<img>', project: 'Project' };
@@ -460,7 +465,7 @@ async function announceSourceNotices(source, notices) {
   await ctx.post(source.id, { kind: 'progress', stage: 'review', pass: 1, phase: 'checking', machines: [], choice_waiting: false });
 }
 
-test('compact assistant discovers an unseen notice after a seen page and applies a backdated replacement', async ({ page }) => {
+test('compact assistant discovers an unseen notice after a seen page and applies a backdated replacement', { tag: '@firefox' }, async ({ page }) => {
   await setAssistant(page, ctx, 'on');
   await signIn(page, ctx);
   const id = await assistantId(page, ctx);

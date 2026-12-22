@@ -5,16 +5,17 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
-const { api, close, event, machinePost, setup, thread } = require('./helpers/app.js');
+const { api, close, event, machinePost, setup, sharedSetup, thread } = require('./helpers/app.js');
 const { makeTemp } = require('../../test-support/run-dir');
 const { transcriptItems } = require('../app/chat.js');
 const settings = require('../app/settings.js');
 const { State } = require('../app/state.js');
 const { MachineClient } = require('../app/machine-client.js');
 
+const shared = sharedSetup();
 async function withContext(work) {
-  const context = await setup();
-  try { await work(context); } finally { await close(context); }
+  const context = await shared.setup();
+  await work(context);
 }
 
 const workerTemplate = (name, scope = 'all', text = 'Work carefully.') => ({ name, role: 'worker', scope, switches: { packages: 'ask', unsettled: 'decide' }, text });
@@ -1216,4 +1217,16 @@ test('first remote catalog load, remote-only custom alias write, a placement rec
     if (prevCache === undefined) delete process.env.WHEELCHAIR_MODELS_CACHE; else process.env.WHEELCHAIR_MODELS_CACHE = prevCache;
     if (prevAgy === undefined) delete process.env.WHEELCHAIR_AGY; else process.env.WHEELCHAIR_AGY = prevAgy;
   }
+});
+
+test('fresh accounts take unknown weight from the manifest', () => {
+  const connectors = require('../../connectors');
+  const original = connectors.list;
+  connectors.list = () => original().map(m => m.provider === 'gpt' ? { ...m, settings: { ...m.settings, weights: { ...m.settings.weights, unknown: 3 } } } : m);
+  try {
+    const resolved = require.resolve('../app/settings.js'); delete require.cache[resolved];
+    const freshSettings = require('../app/settings.js');
+    assert.equal(freshSettings.defaults().accounts.find(a => a.provider === 'gpt').weight, 3);
+    delete require.cache[resolved];
+  } finally { connectors.list = original; }
 });

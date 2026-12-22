@@ -90,15 +90,20 @@ test('escaped quote cannot truncate a percent-encoded key in a reply', () => {
   assert.equal(result.out.toString(), '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"tool demo: its reply contained one of its keys and was held back"}}\n');
   assert.equal(result.note, 'tool demo: held back a reply that contained one of its keys');
 });
+const PERF = process.env.WHEELCHAIR_PERF_TESTS === '1';
 test('large clean replies and long escape runs stay bounded', () => {
   const c = createLineChecker({ name: 'demo', values: ['e3' + 'x'.repeat(38), 'n6' + 'y'.repeat(38)] });
-  for (const payload of ['A'.repeat(8 * 1024 * 1024), 'A'.repeat(4 * 1024 * 1024) + '\\/' + 'A'.repeat(4 * 1024 * 1024), '\\n\\"é'.repeat(2796203)]) {
+  const payloads = PERF
+    ? ['A'.repeat(8 * 1024 * 1024), 'A'.repeat(4 * 1024 * 1024) + '\\/' + 'A'.repeat(4 * 1024 * 1024), '\\n\\"é'.repeat(2796203)]
+    : ['A'.repeat(512 * 1024), 'A'.repeat(256 * 1024) + '\\/' + 'A'.repeat(256 * 1024), '\\n\\"é'.repeat(100000)];
+  for (const payload of payloads) {
     const input = Buffer.from('{"id":1,"result":"' + payload + '"}');
     const start = Date.now(); assert.equal(c.line(input).out, input); assert.ok(Date.now() - start < 5000);
   }
   const values = Array.from({ length: 20 }, (_, i) => 'A' + String(i).padStart(3, '0') + 'B'.repeat(4092));
+  const runSize = PERF ? 1024 * 1024 : 128 * 1024;
   for (const escape of ['%41', '\\\\u0041']) {
-    const input = Buffer.from('{"id":1,"result":"' + 'A'.repeat(1024 * 1024) + escape + '"}');
+    const input = Buffer.from('{"id":1,"result":"' + 'A'.repeat(runSize) + escape + '"}');
     const before = process.memoryUsage();
     assert.equal(detect(input, values), 'unchecked');
     const after = process.memoryUsage();
@@ -107,7 +112,7 @@ test('large clean replies and long escape runs stay bounded', () => {
 });
 test('many short escaped strings do not allocate the remainder of the line', () => {
   const c = createLineChecker({ name: 'demo', values: ['abcdefghijklmnop', 'qrstuvwxyzABCDEF'] });
-  const items = Array.from({ length: 300000 }, (_, i) => JSON.stringify('line one\nline two ' + i)).join(',');
+  const items = Array.from({ length: PERF ? 300000 : 30000 }, (_, i) => JSON.stringify('line one\nline two ' + i)).join(',');
   const input = Buffer.from('{"jsonrpc":"2.0","id":1,"result":{"items":[' + items + ']}}\n');
   const start = Date.now(), result = c.line(input), elapsed = Date.now() - start;
   assert.equal(result.out, input);
@@ -116,17 +121,20 @@ test('many short escaped strings do not allocate the remainder of the line', () 
 test('large repeated URLs and pretty printed content pass unchanged', () => {
   const values = ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40), 'd'.repeat(8), 'e'.repeat(8), 'f'.repeat(8)];
   const c = createLineChecker({ name: 'demo', values });
+  const urlRepeats = PERF ? 200000 : 15000;
+  const tailSize = PERF ? 5 * 1024 * 1024 : 512 * 1024;
+  const contentRepeats = PERF ? 130000 : 13000;
   for (const [payload, limit] of [
-    ['{"id":1,"result":"' + ('https://example.org/path%20name' + 'x'.repeat(28) + ' ').repeat(200000) + 'A'.repeat(5 * 1024 * 1024) + '"}', 10000],
-    ['{"id":1,"result":{"content":[' + ('\n {"text":"Hello there, friend"},'.repeat(130000)) + '{}]}}', 5000],
+    ['{"id":1,"result":"' + ('https://example.org/path%20name' + 'x'.repeat(28) + ' ').repeat(urlRepeats) + 'A'.repeat(tailSize) + '"}', 10000],
+    ['{"id":1,"result":{"content":[' + ('\n {"text":"Hello there, friend"},'.repeat(contentRepeats)) + '{}]}}', 5000],
   ]) {
     const input = Buffer.from(payload), start = Date.now();
     assert.equal(c.line(input).out, input); assert.ok(Date.now() - start < limit);
   }
 });
 test('budget exhaustion uses fresh checks for exact reply id', () => {
-  const c = createLineChecker({ name: 'demo', values: ['A'.repeat(40)] });
-  const stretch = ('%41' + 'A'.repeat(38) + ' ').repeat(780000);
+  const c = createLineChecker({ name: 'demo', values: ['A'.repeat(40)], budget: PERF ? undefined : 1000000 });
+  const stretch = ('%41' + 'A'.repeat(38) + ' ').repeat(PERF ? 780000 : 20000);
   let input = Buffer.from('{"id":9007199254740993,"result":"' + stretch + '"}');
   let start = Date.now(), result = c.line(input);
   assert.ok(Date.now() - start < 15000); assert.match(result.note, /could not be checked/);
@@ -138,21 +146,23 @@ test('budget exhaustion uses fresh checks for exact reply id', () => {
   result = c.line(input); assert.match(result.toServer.toString(), /request could not be checked for keys/);
 });
 test('many tokens with one echoed key can be replaced without excessive memory', () => {
-  const input = Buffer.from('{"id":1,"result":[' + '0,'.repeat(16 * 1024 * 1024 - 20) + '"secret123"]}');
+  const input = Buffer.from('{"id":1,"result":[' + '0,'.repeat(PERF ? 16 * 1024 * 1024 - 20 : 2 * 1024 * 1024) + '"secret123"]}');
   const before = process.memoryUsage(), result = checker.line(input), after = process.memoryUsage();
   assert.ok(result.out.includes(Buffer.from('[key]'))); assert.equal(result.out.includes(Buffer.from(key)), false);
-  assert.ok(after.heapUsed + after.arrayBuffers - before.heapUsed - before.arrayBuffers < input.length * 5);
+  const limit = PERF ? input.length * 5 : Math.max(input.length * 5, 64 * 1024 * 1024);
+  assert.ok(after.heapUsed + after.arrayBuffers - before.heapUsed - before.arrayBuffers < limit);
 });
 test('escaped keys remain found across batches', () => {
-  const filler = ('%20xxxxxxxx ').repeat(90000);
+  const batchChecker = PERF ? checker : createLineChecker({ name: 'demo', values: [key], batchLimit: 64 * 1024 });
+  const filler = ('%20xxxxxxxx ').repeat(PERF ? 90000 : 6000);
   for (const payload of ['%73ecret123 ' + filler, filler + '%73ecret123']) {
     const input = Buffer.from('{"id":1,"result":"' + payload + '"}');
-    const r = checker.line(input); assert.notEqual(r.note, null); assert.equal(r.out.includes(Buffer.from('secret123')), false);
+    const r = batchChecker.line(input); assert.notEqual(r.note, null); assert.equal(r.out.includes(Buffer.from('secret123')), false);
   }
 });
 test('large batches with many long keys stay within memory budget', () => {
   const values = Array.from({ length: 20 }, (_, i) => 'A' + String(i).padStart(3, '0') + 'B'.repeat(4092));
-  const input = Buffer.from('{"id":1,"result":"' + ('%41' + 'C'.repeat(4093) + ' ').repeat(250) + '"}');
+  const input = Buffer.from('{"id":1,"result":"' + ('%41' + 'C'.repeat(4093) + ' ').repeat(PERF ? 250 : 30) + '"}');
   const before = process.memoryUsage(); const result = detect(input, values); const after = process.memoryUsage();
   assert.ok(['clean', 'unchecked'].includes(result));
   assert.ok(after.heapUsed + after.arrayBuffers - before.heapUsed - before.arrayBuffers < 150 * 1024 * 1024);

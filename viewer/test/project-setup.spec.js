@@ -4,16 +4,14 @@
 // Clone from GitHub, the folder browser, duplicate routing, late answers and the Projects link.
 // The hub is real; the machine service is the fake from helpers/app-machine.js.
 const { test, expect } = require('@playwright/test');
-const { close, setup } = require('./helpers/app.js');
+const { api, close, setup } = require('./helpers/app.js');
 const { signIn } = require('./helpers/app-threads-world');
 
 let ctx;
 const ALPHA = { name: 'alpha', path: '/home/fake/code/alpha' };
 const BETA = { name: 'beta', path: '/home/fake/code/beta' };
 
-const setFolder = (page, folder) => page.evaluate((folder) => fetch('/wheelchair/api/settings/preferences', {
-  method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ default_project_folder: folder }),
-}), folder);
+const setFolder = (_page, folder) => api(ctx, '/settings/preferences', { method: 'PUT', body: { default_project_folder: folder } });
 
 test.beforeAll(async () => { ctx = await setup({ allowReset: true }); });
 test.beforeEach(async ({ page }) => {
@@ -405,7 +403,7 @@ test('Projects links to the New project tab, naming the selected machine', async
 // ---- Layout ----------------------------------------------------------------------------------
 
 for (const [width, height] of [[1280, 800], [390, 844]]) {
-  test(`every state stays inside ${width}px`, async ({ page }) => {
+  test(`every state stays inside ${width}px`, { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const long = '/home/fake/code/' + 'a-very-long-folder-name-'.repeat(5);
     const project = { name: 'long', path: long };

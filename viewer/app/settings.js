@@ -3,6 +3,8 @@
 // Spec "Settings store", "Behavior templates", and "Writing style".
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
@@ -624,8 +626,97 @@ async function createMultiRepoProject(hub, project) { await update(hub, value =>
 async function updateMultiRepoProject(hub, id, project) { await update(hub, value => { const i = value.multi_repo_projects.findIndex(p => p.id === id); if (i < 0) throw appError(404, 'project not found'); if (value.multi_repo_projects.some(p => p.id !== id && p.machine === project.machine && p.name.toLowerCase() === project.name.toLowerCase())) throw appError(400, 'name already exists on this machine'); value.multi_repo_projects[i] = project; }); return project; }
 async function deleteMultiRepoProject(hub, id) { let removed; await update(hub, value => { const i = value.multi_repo_projects.findIndex(p => p.id === id); if (i < 0) throw appError(404, 'project not found'); [removed] = value.multi_repo_projects.splice(i, 1); }); return removed; }
 
+const MODEL_MUTATING = new Set(['set', 'skip', 'init', 'reset']);
+const MODEL_DYNAMIC = new Set(['agy-refresh', 'agy-catalog', 'agy-launch']);
+const MODEL_CACHE_MAX = 512;
+const modelCache = new Map();
+let modelCacheEpoch = 0;
+
+function fileStatSig(filePath) {
+  try {
+    const st = fs.statSync(filePath, { bigint: true });
+    return `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+  } catch {
+    return '-';
+  }
+}
+
+function modelCacheKey(hub, args) {
+  if (!Array.isArray(args) || !args.length) return null;
+  if (MODEL_MUTATING.has(args[0]) || MODEL_DYNAMIC.has(args[0])) return null;
+  const agyEnv = process.env.WHEELCHAIR_AGY;
+  const agyDisabled = agyEnv === '';
+  const isShowUncached = args.length === 2 && args[0] === 'show' && args[1] === '--json';
+  if (isShowUncached && !agyDisabled) return null;
+
+  const modelsPath = process.env.WHEELCHAIR_MODELS || path.join(os.homedir(), '.wheelchair', 'models');
+  const modelsV2Path = `${modelsPath}.v2`;
+  const cachePath = process.env.WHEELCHAIR_MODELS_CACHE
+    || path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'models_cache.json');
+  const registryPath = process.env.WHEELCHAIR_REGISTRY || path.join(hub.root, 'connectors', 'registry.json');
+  const agyModelsPath = path.join(path.dirname(path.resolve(modelsPath)), 'agy-models.json');
+  const agyFailedPath = `${agyModelsPath}.failed`;
+  const kimiConfigPath = process.env.WHEELCHAIR_KIMI_CONFIG || path.join(os.homedir(), '.kimi-code', 'config.toml');
+
+  const modelsV2Sig = fileStatSig(modelsV2Path);
+  const agyModelsSig = fileStatSig(agyModelsPath);
+  if (!agyDisabled && agyModelsSig === '-') return null;
+
+  return JSON.stringify([
+    hub.root, fileStatSig(path.join(hub.root, 'codex', 'model.sh')),
+    agyEnv ?? null,
+    modelsPath, fileStatSig(modelsPath),
+    modelsV2Sig,
+    cachePath, fileStatSig(cachePath),
+    registryPath, fileStatSig(registryPath),
+    agyModelsSig, fileStatSig(agyFailedPath),
+    kimiConfigPath, fileStatSig(kimiConfigPath),
+    args,
+  ]);
+}
+
 async function modelCommand(hub, args) {
-  return execFileAsync(path.join(hub.root, 'codex', 'model.sh'), args, { encoding: 'utf8' });
+  const script = path.join(hub.root, 'codex', 'model.sh');
+  if (Array.isArray(args) && args.length === 1 && args[0] === 'agy-refresh' && process.env.WHEELCHAIR_AGY === '') {
+    return { stdout: '', stderr: '' };
+  }
+  if (Array.isArray(args) && MODEL_MUTATING.has(args[0])) {
+    modelCacheEpoch++;
+    modelCache.clear();
+    try {
+      return await execFileAsync(script, args, { encoding: 'utf8' });
+    } finally {
+      modelCacheEpoch++;
+      modelCache.clear();
+    }
+  }
+  const key = modelCacheKey(hub, args);
+  if (key !== null) {
+    const cached = modelCache.get(key);
+    if (cached) {
+      if (cached.ok) return { stdout: cached.stdout, stderr: cached.stderr };
+      const err = new Error(cached.message);
+      err.code = cached.code;
+      err.stdout = cached.stdout;
+      err.stderr = cached.stderr;
+      throw err;
+    }
+  }
+  const epoch = modelCacheEpoch;
+  try {
+    const result = await execFileAsync(script, args, { encoding: 'utf8' });
+    if (key !== null && epoch === modelCacheEpoch) {
+      if (modelCache.size >= MODEL_CACHE_MAX) modelCache.clear();
+      modelCache.set(key, { ok: true, stdout: result.stdout, stderr: result.stderr });
+    }
+    return result;
+  } catch (error) {
+    if (key !== null && epoch === modelCacheEpoch && (error.code === 3 || error.code === 4)) {
+      if (modelCache.size >= MODEL_CACHE_MAX) modelCache.clear();
+      modelCache.set(key, { ok: false, code: error.code, message: error.message, stdout: error.stdout || '', stderr: error.stderr || '' });
+    }
+    throw error;
+  }
 }
 
 async function models(hub) { return JSON.parse((await modelCommand(hub, ['show', '--json'])).stdout); }

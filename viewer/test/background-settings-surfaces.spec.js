@@ -46,7 +46,7 @@ const OWNERS = {
   usage: [LEAD, section('balancing')],
   models: [LEAD, section('ladders'), section('tiers'), section('escalation'), section('assistants')],
   leads: [LEAD],
-  threads: [LEAD, section('permission'), section('lead-names')],
+  threads: [LEAD, section('lead-names')],
   behavior: [LEAD],
   'shared-tools': [LEAD],
   updates: [LEAD],

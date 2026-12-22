@@ -27,7 +27,7 @@ const mockupCard = (made, title, at) => ctx.post(made.id, { kind: 'diagram', pla
   .then((card) => ctx.patch(made.id, (t) => { const c = t.cards.find((x) => x.id === card.id); c.at = at; c.created_at = at; return card; }).then(() => card));
 const needs = (id, title, at) => ({ id, kind: 'needs', title, body: 'Body of ' + title, at, created_at: at, answered: true, resolved_by: 'user' });
 
-test('new cards and a lead-state change leave mockups loaded and the reader in place', async ({ page }) => {
+test('new cards and a lead-state change leave mockups loaded and the reader in place', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed();
   const t0 = Date.now() - 600000;
   const at = (n) => new Date(t0 + n * 1000).toISOString();
@@ -76,7 +76,7 @@ test('new cards and a lead-state change leave mockups loaded and the reader in p
   expect(Math.abs(moved - before.top)).toBeLessThanOrEqual(2);
 });
 
-test('scrolled to the bottom, a new card comes into view', async ({ page }) => {
+test('scrolled to the bottom, a new card comes into view', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed();
   await mockupCard(made, 'Mockup one', new Date(Date.now() - 60000).toISOString());
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -119,7 +119,7 @@ test('the Built half and any image tap open the picture page in image view', asy
   await expect(page.locator('div.card-image', { hasText: 'Plain' }).locator('a:has(img)')).toHaveAttribute('href', want(plain));
 });
 
-test('an entry hidden under the sticky header is not the scroll anchor', async ({ page }) => {
+test('an entry hidden under the sticky header is not the scroll anchor', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed();
   const t0 = Date.now() - 600000;
   const at = (n) => new Date(t0 + n * 1000).toISOString();
@@ -145,7 +145,7 @@ test('an entry hidden under the sticky header is not the scroll anchor', async (
   expect(Math.abs(moved - setup.top)).toBeLessThanOrEqual(2);
 });
 
-test('an entry hidden behind the composer is not the scroll anchor', async ({ page }) => {
+test('an entry hidden behind the composer is not the scroll anchor', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed();
   const t0 = Date.now() - 600000;
   const at = (n) => new Date(t0 + n * 1000).toISOString();
@@ -696,7 +696,7 @@ test('overlapping command actions with a delayed old poll only clear covered ref
   await expect(card2.getByRole('button', { name: 'Stop' })).toBeEnabled();
 });
 
-test('rate-limit banner expiry on 304 shifts geometry and marks newly visible notices without full render', async ({ page }) => {
+test('rate-limit banner expiry on 304 shifts geometry and marks newly visible notices without full render', { tag: '@firefox' }, async ({ page }) => {
   test.setTimeout(60000);
   await page.clock.install();
   await page.evaluate(async () => {
@@ -957,7 +957,7 @@ async function longCardHistory(count = 130) {
   return { made, start };
 }
 
-test('long history loads older by keyboard and keeps the visible anchor', async ({ page }) => {
+test('long history loads older by keyboard and keeps the visible anchor', { tag: '@firefox' }, async ({ page }) => {
   const { made } = await longCardHistory();
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.locator('#card-history-129')).toBeVisible();
@@ -976,7 +976,7 @@ test('long history loads older by keyboard and keeps the visible anchor', async 
   expect(await page.evaluate(() => window.find('History marker 79'))).toBe(true);
 });
 
-test('a historical insertion at the loaded page seam preserves order and anchor', async ({ page }) => {
+test('a historical insertion at the loaded page seam preserves order and anchor', { tag: '@firefox' }, async ({ page }) => {
   const { made, start } = await longCardHistory();
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.locator('#card-history-80')).toHaveCount(1);
@@ -1006,7 +1006,7 @@ test('a historical insertion at the loaded page seam preserves order and anchor'
   expect(Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
 });
 
-test('following a multi-page append keeps every new row reachable', async ({ page }) => {
+test('following a multi-page append keeps every new row reachable', { tag: '@firefox' }, async ({ page }) => {
   const { made, start } = await longCardHistory();
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.locator('#card-history-129')).toHaveCount(1);
@@ -1027,7 +1027,7 @@ test('following a multi-page append keeps every new row reachable', async ({ pag
   for (let i = 130; i < 240; i++) await expect(page.locator(`#card-history-${i}`)).toHaveCount(1);
 });
 
-test('an anchored reader can jump to latest after a multi-page append', async ({ page }) => {
+test('an anchored reader can jump to latest after a multi-page append', { tag: '@firefox' }, async ({ page }) => {
   const { made, start } = await longCardHistory();
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.getByRole('button', { name: /load older/i }).click();
@@ -1185,7 +1185,7 @@ test('an unloaded card link survives a historical edit between opening and looku
   await expect(card).toHaveCount(1);
 });
 
-test('a bottom follower reaches the latest page after a historical edit and disjoint append', async ({ page }) => {
+test('a bottom follower reaches the latest page after a historical edit and disjoint append', { tag: '@firefox' }, async ({ page }) => {
   const { made, start } = await longCardHistory();
   await page.goto(ctx.server.url + '/app/thread?id=' + made.id);
   await expect(page.locator('#card-history-129')).toBeInViewport();
@@ -1203,7 +1203,7 @@ test('a bottom follower reaches the latest page after a historical edit and disj
   await expect(page.locator('#card-history-189')).toHaveCount(1);
 });
 
-test('an off-page comparison keeps its selected media and focus across a report revision', async ({ page }) => {
+test('an off-page comparison keeps its selected media and focus across a report revision', { tag: '@firefox' }, async ({ page }) => {
   const { made, start } = await longCardHistory();
   const marker = 'card:history-5:1', key = 'comparison:report', exact = key + ':second';
   const at = new Date(start + 5000).toISOString();

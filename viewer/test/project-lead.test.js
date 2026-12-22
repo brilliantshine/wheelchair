@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, card, close, event, machinePost, setup, thread, waitForHubEffect } = require('./helpers/app.js');
+const { api, card, close: freshClose, event, machinePost, setup: freshSetup, sharedSetup, thread, waitForHubEffect } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 const { makeDir, startServer } = require('./helpers/server.js');
 const { setupRealMachine } = require('./helpers/real-machine.js');
 const { Hub } = require('../app/hub.js');
@@ -2538,7 +2539,7 @@ test('settings: actual Settings Off response while stop is pending confirms stop
 });
 
 test('project lead attachment admission binds ordered references and survives failed startup and take-back', async (t) => {
-  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const c = await freshSetup(); t.after(() => freshClose(c)); await seed(c);
   const id = await enableAndCreate(c);
   for (const bad of [['foreign'], ['__proto__'], ['toString'], Array.from({ length: 101 }, () => crypto.randomUUID())]) {
     const rejected = await post(c, `/threads/${id}/messages`, { text: '', attachment_refs: bad });

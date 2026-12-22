@@ -99,7 +99,7 @@ test.describe('desktop', () => {
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('the Files button opens a panel with both sections, every link 44px tall', async ({ page }) => {
+  test('the Files button opens a panel with both sections, every link 44px tall', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed();
     await ctx.timedTranscript(made.id, Array.from({ length: 60 }, (_, i) => ['human', `message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);

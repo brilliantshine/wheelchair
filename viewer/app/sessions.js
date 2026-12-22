@@ -184,9 +184,9 @@ async function resolveModel(hub, cli, role, requestedTier = 'top', thread = null
   const slot = resolvedSlot || await slotFor(hub, role, requestedTier, thread);
   const provider = providerOf(cli);
   try {
-    const model = (await execFileAsync(path.join(hub.root, 'codex', 'model.sh'), [provider, slot])).stdout.trim();
+    const model = (await settingsStore.modelCommand(hub, [provider, slot])).stdout.trim();
     let effort;
-    if (PROVIDERS[provider].effort) effort = (await execFileAsync(path.join(hub.root, 'codex', 'model.sh'), ['effort', provider, slot])).stdout.trim() || undefined;
+    if (PROVIDERS[provider].effort) effort = (await settingsStore.modelCommand(hub, ['effort', provider, slot])).stdout.trim() || undefined;
     return { model, effort, slot };
   } catch (error) {
     if (error.code === 3) throw appError(400, `${provider} is not used at ${slot}; use the other CLI`);
@@ -197,7 +197,7 @@ async function resolveModel(hub, cli, role, requestedTier = 'top', thread = null
 async function resolveScout(hub, provider, tier) {
   const args = connectors.byProvider(provider)?.models.familyCommand ? ['family', provider, tier] : [provider, tier];
   try {
-    let model = (await execFileAsync(path.join(hub.root, 'codex', 'model.sh'), args)).stdout.trim();
+    let model = (await settingsStore.modelCommand(hub, args)).stdout.trim();
     // A level model's scout is named by its member id, when the saved list has that member.
     if (provider === settingsStore.levelTool()?.provider) {
       const effort = (await settingsStore.modelCommand(hub, ['effort', provider, tier])).stdout.trim();

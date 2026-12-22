@@ -13,7 +13,7 @@ async function until(read, description) {
   while (Date.now() < deadline) {
     const result = await read();
     if (result) return result;
-    await delay(50);
+    await delay(10);
   }
   assert.fail(description);
 }
@@ -111,7 +111,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       if (!fs.existsSync(log + '-release')) return;
       clearInterval(timer);
       send({ method: 'turn/completed', params: { threadId, turn: { id: params.turnId, status: 'interrupted' } } });
-    }, 25);
+    }, 10);
   }
   if (method === 'thread/resume') {
     n = 40;
@@ -183,7 +183,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
               tool: 'wheelchair_document', arguments: { base, message: 'Save ' + role,
                 file: 'docs/plans/test/' + (role === 'mapper' ? 'MAP.md' : 'artifacts/mockup-start.html'),
                 content: role === 'mapper' ? '# Map' : '<html><body>Start</body></html>' } } });
-          }, 50);
+          }, 10);
           return;
         }
         if (text.includes(role + ' checked fixture')) {
@@ -209,7 +209,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             threadId, turnId: turn.id, callId: 'commit', tool: 'wheelchair_git_commit',
             arguments: { paths: ['fixture.txt'], message: 'Worker fixture' },
           } });
-        }, 50);
+        }, 10);
         return;
       }
       if (text.includes('Worker checked fixture')) return report('builder-result', 'build', 'blocked', 'Builder received fixture report');
@@ -392,7 +392,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const result = tmux(args, options);
     const target = args[args.indexOf('-t') + 1]?.replace(/^=/, '').split(':')[0];
     if (args[0] === 'capture-pane' && codexPanes.has(target)) {
-      result.stdout = result.stdout.replace('auto mode on', 'permissions: read-only').replace('❯', '›')
+      result.stdout = result.stdout.replace(/bypass permissions on|auto mode on/, 'permissions: read-only').replace('❯', '›')
         .replace(/› *\n$/, '› Ask Codex to do anything\n');
     }
     if (result.ok && args[0] === 'load-buffer') buffers.set(args[args.indexOf('-b') + 1], options.input);

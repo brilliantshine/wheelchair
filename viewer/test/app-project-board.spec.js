@@ -129,7 +129,7 @@ test('multi-repo placement is persisted by the hub', async ({ page }) => {
   await page.reload(); await expect(page.locator('.board-lane').nth(2)).toContainText('Multi thread');
   await expect(page.getByRole('button', { name: 'Multi group (0)' })).toBeVisible();
 });
-test('priority lanes show plain counts and status badges', async ({ page }) => {
+test('priority lanes show plain counts and status badges', { tag: '@firefox' }, async ({ page }) => {
   const waiting = await ctx.make({ project: '/tmp/status', title: 'Waiting thread' });
   await ctx.post(waiting.id, { kind: 'question', fits: 'Planning', question: 'Which?', options: [{ id: 'a', label: 'A', consequence: 'First' }, { id: 'b', label: 'B', consequence: 'Second' }], leaning: 'a', why: 'First is simpler.' });
   const stub = await ctx.make({ project: '/tmp/status', title: 'Later thread' });
@@ -142,7 +142,7 @@ test('priority lanes show plain counts and status badges', async ({ page }) => {
   expect(await page.locator('.board-foot select').evaluateAll(all => all.every(n => n.getBoundingClientRect().right <= n.closest('.board-card').getBoundingClientRect().right))).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
-test('phone filter strip contains its horizontal scrolling', async ({ page }) => {
+test('phone filter strip contains its horizontal scrolling', { tag: '@firefox' }, async ({ page }) => {
   const { api } = require('./helpers/app.js');
   for (let i = 0; i < 7; i++) {
     const result = await api(ctx, '/boards/groups', { method: 'POST', body: { machine: 'hub', project: '/tmp/phone', name: `Long group ${i}` } });
@@ -322,7 +322,7 @@ test.describe('quick manage gestures', () => {
     await hold(page, card(page, second.id)); await page.keyboard.press('Escape'); await expect(page.locator('.board-picked-bar')).toHaveCount(0); await expect(card(page, second.id)).toHaveCount(1); expect(puts).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
-  test('phone touch hold-and-release keeps picked bar pinned until separate tap', async ({ browser, browserName }) => {
+  test('phone touch hold-and-release keeps picked bar pinned until separate tap', { tag: '@firefox' }, async ({ browser, browserName }) => {
     test.skip(browserName !== 'chromium', 'CDP touch dispatch is Chromium-only');
     const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
@@ -407,7 +407,7 @@ test.describe('lane visibility', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true'); await page.getByLabel('Show Active in threads list').tap();
     await expect(page.getByLabel('Show Active in threads list')).not.toBeChecked(); await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
-  test('intermediate width lane visibility remains inside headers', async ({ page }) => {
+  test('intermediate width lane visibility remains inside headers', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 844 }); await seeded(page, 'vis-width');
     for (const lane of await page.locator('.board-lane').all()) {
       expect(await lane.evaluate(n => { const a = n.getBoundingClientRect(), b = n.querySelector('.board-lane-vis').getBoundingClientRect(); return b.left >= a.left && b.right <= a.right; })).toBe(true);

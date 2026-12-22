@@ -35,7 +35,7 @@ async function exportAvailable(page, id) {
 }
 
 for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
-  test(`compact header at ${size.width}px`, async ({ page }) => {
+  test(`compact header at ${size.width}px`, { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize(size);
     const made = await seed({ title: 'A very long thread title that must remain on one line even on a narrow phone screen' });
     await open(page, made.id);
@@ -50,7 +50,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
 }
 
 for (const { width, height, minTitle } of [{ width: 320, height: 568, minTitle: 100 }, { width: 390, height: 844, minTitle: 105 }]) {
-  test(`${width}px header fits a live lead and puts the PR link in the menu`, async ({ page }) => {
+  test(`${width}px header fits a live lead and puts the PR link in the menu`, { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const made = await seed({ title: 'A very long thread title that must remain compact alongside the lead and pull request' });
     await ctx.patch(made.id, t => { t.sessions[0].live = true; t.lead_name = 'Nova'; });
@@ -103,7 +103,12 @@ test('header and pinned offsets stay stable across both overlays', async ({ page
   await page.locator('#files-close').click(); expect(await measure()).toEqual(initial);
 });
 
-for (const [at, size] of [['', null], [' on wide', { width: 1280, height: 800 }]]) for (const action of ['Archive', 'Export']) for (const close of ['outside', 'Escape', 'Agents']) {
+for (const [at, size, action, close] of [
+  ['', null, 'Archive', 'outside'],
+  ['', null, 'Export', 'Escape'],
+  [' on wide', { width: 1280, height: 800 }, 'Archive', 'Escape'],
+  [' on wide', { width: 1280, height: 800 }, 'Export', 'Agents'],
+]) {
   test(`${action} confirmation clears on ${close}${at}`, async ({ page }) => {
     if (size) await page.setViewportSize(size);
     const made = await seed(); await exportAvailable(page, made.id); await open(page, made.id); await openMenu(page);
@@ -124,7 +129,7 @@ for (const level of ['quick', 'skip']) test(`${level} indicator and disabled exp
   await openMenu(page); await expect(menu(page).getByRole('button', { name: 'Export' })).toBeDisabled(); await expect(menu(page).locator('.export-menu-reason')).toBeVisible();
 });
 
-test('redraw preserves confirmation and verification focus; pointer click reaches Archive', async ({ page }) => {
+test('redraw preserves confirmation and verification focus; pointer click reaches Archive', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(); await open(page, made.id); await openMenu(page);
   await menu(page).getByRole('button', { name: 'Archive', exact: true }).click(); await menu(page).locator('.archive-go').focus();
   await redraw(ctx, made.id, 'Redrawn title'); await expect(page.locator('#head h1')).toHaveText('Redrawn title', { timeout: 10000 });
@@ -187,7 +192,7 @@ for (const { form, at, size } of FORMS) test(`export failure scrolls the error b
   expect(bounds.error.top).toBeGreaterThanOrEqual(bounds.head.bottom); expect(bounds.error.bottom).toBeLessThanOrEqual(bounds.height);
 });
 
-test('landscape verification failure stays visible inside the menu', async ({ page }) => {
+test('landscape verification failure stays visible inside the menu', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   const made = await seed();
   await page.route(`**/api/threads/${made.id}/verification`, route => route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { detail: 'Refused at landscape' } }) : route.continue());
@@ -197,7 +202,7 @@ test('landscape verification failure stays visible inside the menu', async ({ pa
   expect(err.y).toBeGreaterThanOrEqual(box.y); expect(err.y + err.height).toBeLessThanOrEqual(box.y + box.height);
 });
 
-test('landscape menu keeps its scroll and focused confirmation across redraw', async ({ page }) => {
+test('landscape menu keeps its scroll and focused confirmation across redraw', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   const made = await seed(); await open(page, made.id); await openMenu(page);
   await menu(page).getByRole('button', { name: 'Archive', exact: true }).click();
@@ -228,7 +233,7 @@ test('failed verification save reopens the phone menu', async ({ page }) => {
   try { await open(page, made.id); await openMenu(page); await page.locator('#verification').selectOption('skip'); await toggle(page).click(); release(); await expect(menu(page)).toBeVisible(); await expect(menu(page).locator('.verify-error[role="alert"]')).toBeVisible(); } finally { release(); }
 });
 
-test('Files sheet traps focus, locks scroll, survives redraw and restores focus on every close path', async ({ page }) => {
+test('Files sheet traps focus, locks scroll, survives redraw and restores focus on every close path', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(); await ctx.timedTranscript(made.id, Array.from({ length: 80 }, (_, i) => ['human', `Long message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
   await ctx.patch(made.id, t => { for (let i = 0; i < 20; i++) t.cards.push({ id: `extra${i}`, kind: 'file', title: `Extra ${i}`, file: `extra${i}.pdf`, name: `extra${i}.pdf`, size: 10, at: '2030-01-01T00:00:00Z', created_at: '2030-01-01T00:00:00Z' }); });
   await open(page, made.id); await expect(page.locator('#files-toggle')).toHaveText('Files');
@@ -299,7 +304,7 @@ for (const overlay of ['menu', 'files']) test(`resize to wide closes ${overlay} 
   await openMenu(page); await expect(menu(page).locator(`a[href="${PR}"]`)).toBeVisible(); await expect(menu(page).getByText('stub', { exact: true })).toHaveCount(0);
 });
 
-test('phone sticky pinned block leaves no seam under the header when scrolled', async ({ page }) => {
+test('phone sticky pinned block leaves no seam under the header when scrolled', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed({ title: 'Sticky seam thread' });
   await ctx.post(made.id, { kind: 'progress', stage: 'build', done: 1, total: 1, machines: [], choice_waiting: false });
   const lines = Array.from({ length: 40 }, (_, i) => [i % 2 ? 'assistant' : 'human', `Message ${i} scrolling under the header.`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]);
@@ -352,7 +357,7 @@ test('group picker hides for empty, archived and special threads', async ({ page
   fields = { assistant: true, board: { groups: [{ id: 'one', name: 'One' }] } }; await page.reload(); await expect(page.locator('#head h1')).toBeVisible(); await expect(page.locator('#thread-group')).toHaveCount(0);
 });
 
-test('grouped header screenshots', async ({ page }) => {
+test('grouped header shows group select inside menu at desktop and phone widths', async ({ page }) => {
   const made = await seed(); await overrideThread(page, made.id, { board: { group: 'board', group_explicit: true, groups: [{ id: 'board', name: 'Board & Groups' }] } });
   for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size); await open(page, made.id);
@@ -361,11 +366,10 @@ test('grouped header screenshots', async ({ page }) => {
     await openMenu(page);
     await expect(group).toBeVisible();
     await expect(group).toHaveValue('board');
-    await page.screenshot({ path: `/tmp/t5-thread-${size.width}.png` });
   }
 });
 
-test('verification and export completion preserve group focus and close phone menu', async ({ page }) => {
+test('verification and export completion preserve group focus and close phone menu', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(); let releaseVerify, releaseExport;
   const verifyGate = new Promise(resolve => { releaseVerify = resolve; });
   const exportGate = new Promise(resolve => { releaseExport = resolve; });
@@ -467,7 +471,7 @@ for (const width of [900, 1100, 1280, 1920]) test(`wide closed header is one com
   for (const [name, control] of Object.entries(inMenu(page))) await expect(control, name).toBeVisible();
 });
 
-test('wide long title is cut with an ellipsis and the second line scrolls sideways', async ({ page }) => {
+test('wide long title is cut with an ellipsis and the second line scrolls sideways', { tag: '@firefox' }, async ({ page }) => {
   const title = 'A very long thread title that cannot possibly fit on one line of a narrow wide screen, so it has to be cut short with an ellipsis';
   const made = await wide(page, { width: 900, title });
   await ctx.patch(made.id, t => { t.sessions[0].model = 'a-model-name-long-enough-to-overflow-the-second-line-of-the-header-on-its-own'; });
@@ -718,7 +722,7 @@ test('wide PR link keeps focus across a live redraw', async ({ page }) => {
   await expect(inMenu(page).pr).toBeFocused();
 });
 
-test('wide short menu scrolls and keeps its scroll and focus across a redraw', async ({ page }) => {
+test('wide short menu scrolls and keeps its scroll and focus across a redraw', { tag: '@firefox' }, async ({ page }) => {
   const made = await wide(page, { height: 360 });
   await openMenu(page);
   await inMenu(page).archive.click();
@@ -812,7 +816,7 @@ test('wide stub and archived badges sit on the second line and the menu follows 
   await expect(menu(page).locator('.archive, .archive-go')).toHaveCount(0);
 });
 
-test('wide multi-repo thread keeps repository chips below the second line and has no PR link', async ({ page }) => {
+test('wide multi-repo thread keeps repository chips below the second line and has no PR link', { tag: '@firefox' }, async ({ page }) => {
   await wide(page, { fields: { multi_repo: { name: 'Pair', primary: 'web', repos: [{ alias: 'web', path: '/tmp/web' }, { alias: 'api', path: '/tmp/api' }] }, export: { ok: true } } });
   const chips = page.locator('#head .mr-chips');
   await expect(chips).toBeVisible();

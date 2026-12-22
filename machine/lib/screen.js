@@ -42,6 +42,7 @@ class ScreenManager {
   constructor(service) {
     this.service = service; this.root = path.join(service.stateDir, 'screens'); this.prefix = `wcscreen-${hash(service.stateDir)}`;
     this.maxScreens = 8; this.handoverMs = 5000; this.allowOpenbox = true;
+    this.autoFocusWaitMs = 5000; this.openboxReadyMs = 5000; this.stopEscalationMs = 3000; this.ctlTimeoutMs = 1000;
     this.screens = new Map(); this.queues = new Map(); this.timers = new Set(); this.version = null;
   }
   dir(session) { return path.join(this.root, session.thread_id, session.name); }
@@ -68,7 +69,7 @@ class ScreenManager {
     finally { if (this.screens.get(screen.name) === screen) this.screens.delete(screen.name); }
   }
   immediate(slice) {
-    const end = Date.now() + 1000;
+    const end = Date.now() + this.ctlTimeoutMs;
     for (const args of [['kill', '--signal=SIGKILL', slice], ['stop', '--no-block', slice]]) {
       const left = end - Date.now(); if (left <= 0) { this.service.log(`screen teardown timed out: ${slice}`); break; }
       const result = spawnSync('systemctl', ['--user', ...args], { timeout: left, stdio: 'ignore' });
@@ -97,10 +98,10 @@ class ScreenManager {
     }
   }
   async removeThreadDir(thread) { try { await fsp.rm(path.join(this.root, thread), { recursive: true, force: true }); } catch (e) { this.service.log(e); } }
-  async ctl(args, timeout = 1000) { return run('systemctl', ['--user', ...args], { timeout }); }
+  async ctl(args, timeout = this.ctlTimeoutMs) { return run('systemctl', ['--user', ...args], { timeout }); }
   async startup() {
     try {
-      const end = Date.now() + 2000;
+      const end = Date.now() + this.ctlTimeoutMs * 2;
       for (const args of [['kill', '--signal=SIGKILL', `${this.prefix}.slice`], ['stop', '--no-block', `${this.prefix}.slice`]]) {
         const left = end - Date.now(); if (left <= 0) break;
         const result = await this.ctl(args, left); if (!result.ok) this.service.log(`screen startup cleanup failed: ${this.prefix}.slice`);
@@ -119,7 +120,7 @@ class ScreenManager {
   stopTimers() { for (const timer of this.timers) clearTimeout(timer); this.timers.clear(); }
   async gracefulSlice(slice) {
     const term = await this.ctl(['kill', '--signal=SIGTERM', slice]); if (!term.ok) this.service.log(`screen SIGTERM failed: ${slice}`);
-    const timer = setTimeout(async () => { this.timers.delete(timer); await this.ctl(['kill', '--signal=SIGKILL', slice]); await this.ctl(['stop', slice]); }, 3000);
+    const timer = setTimeout(async () => { this.timers.delete(timer); await this.ctl(['kill', '--signal=SIGKILL', slice]); await this.ctl(['stop', slice]); }, this.stopEscalationMs);
     timer.unref(); this.timers.add(timer);
   }
   async teardown(screen) { const slice = this.slice(screen); this.reset(screen); await this.gracefulSlice(slice); }
@@ -207,11 +208,11 @@ class ScreenManager {
           const fd = fs.openSync(path.join(screen.dir, 'wm.log'), 'a', 0o600); let exited = false;
           const env = { ...process.env, DISPLAY: screen.state.display, XAUTHORITY: cookieFile, XDG_CONFIG_HOME: screen.dir, XDG_CONFIG_DIRS: screen.dir, HOME: screen.dir };
           try { wm = spawn('systemd-run', args, { env, stdio: ['ignore', fd, fd] }); wm.once('exit', () => { exited = true; }); wm.once('error', () => { exited = true; }); } finally { fs.closeSync(fd); }
-          const end = Date.now() + 5000; let ready = false;
+          const end = Date.now() + this.openboxReadyMs; let ready = false;
           while (!exited && Date.now() < end) {
-            const probe = await run('xprop', ['-root', '_OB_CONFIG_FILE'], { env, timeout: Math.min(1000, end - Date.now()) });
+            const probe = await run('xprop', ['-root', '_OB_CONFIG_FILE'], { env, timeout: Math.min(this.ctlTimeoutMs, end - Date.now()) });
             if (!exited && probe.ok && probe.stdout.trim() === `_OB_CONFIG_FILE(UTF8_STRING) = "${config}"`) { ready = true; break; }
-            if (!exited && Date.now() < end) await delay(Math.min(100, end - Date.now()));
+            if (!exited && Date.now() < end) await delay(Math.min(100, this.openboxReadyMs, end - Date.now()));
           }
           if (ready) screen.state.window_manager = 'openbox';
           else { if (!exited) wm.kill('SIGKILL'); this.immediate(this.unit(screen, 'wm')); this.service.log('screen openbox did not become ready'); }
@@ -276,7 +277,12 @@ class ScreenManager {
       app.failed = true; this.trySave(screen); throw error(422, `app did not start: ${reason}`);
     }
     try { this.fence(session, screen, generation); } catch (e) { this.immediate(unit); throw e; }
-    const focused = await input.autoFocus(ctx, baseline, { startedAt: phaseStart }); this.fence(session, screen, generation);
+    const focused = await input.autoFocus(ctx, baseline, {
+      startedAt: phaseStart,
+      waitMs: this.autoFocusWaitMs,
+      pollMs: Math.min(250, Math.max(10, Math.floor(this.autoFocusWaitMs / 2))),
+      phaseMs: Math.max(this.autoFocusWaitMs + 1000, 1000),
+    }); this.fence(session, screen, generation);
     return { ok: true, app: n, log, focused };
   }
   async handle(session, body) {
