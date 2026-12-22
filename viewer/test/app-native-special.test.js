@@ -272,3 +272,128 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   await projectSend('after-follow');
   await until(async () => { const s = await projectSession(); return s.turn_ended && !s.queue.length; }, 'resumed normal chat');
 });
+
+for (const native of [true, false]) {
+  test(`assistant live restart uses the ${native ? 'native-only' : 'tmux'} request and adopts its receipt`, async t => {
+    const { createServer } = require('node:http');
+    const { once } = require('node:events');
+    const { closeHttpServer } = require('../../test-support/http-teardown.js');
+    const { makeTemp } = require('../../test-support/run-dir.js');
+    const { Hub } = require('../app/hub.js');
+    const restart = require('../app/live-restart.js');
+    const settings = require('../app/settings.js');
+    const stateDir = await makeTemp('assistant-restart-');
+    const hub = new Hub({ stateDir, root: path.resolve(__dirname, '../..'), codeVersion: 'test-version' });
+    await hub.state.init();
+    const threadId = 'assistant-restart';
+    const source = {
+      name: `wc-${threadId}-lead`, thread_id: threadId, role: 'lead', assistant: true,
+      provider: 'claude', cli: 'claude', account: 'default-claude', token: 'source-token',
+      status: 'ready', ready: true, live: true, launch_confirmed: true, turn_ended: true,
+      transport: native ? 'native' : 'tmux',
+      ...(native ? { native_runtime: { version: 1 }, session_instance: 'outgoing' } : {}),
+    };
+    let running = source;
+    let discoverInstance = native ? 'mismatch' : undefined;
+    let inspected = false;
+    const posts = [];
+    const server = createServer(async (request, response) => {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      const input = body && JSON.parse(body);
+      const route = new URL(request.url, 'http://localhost').pathname;
+      const reply = (status, value) => {
+        response.writeHead(status, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(value));
+      };
+      const listed = running ? [{ ...running, managed: true, running: true }] : [];
+      if (request.method === 'GET' && route === '/v1/status') {
+        return reply(200, {
+          version: 'test-version', live_restart: 1, claude: { installed: true, logged_in: true },
+          accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }], sessions: listed,
+          ...(native ? { native_restart_protocol: 1, native_restart_sessions: [{ name: source.name, instance: discoverInstance }] } : {}),
+        });
+      }
+      if (request.method === 'GET' && route === '/v1/sessions') return reply(200, listed);
+      if (request.method === 'POST') {
+        posts.push({ route, input });
+        if (route === '/v1/preflight') return reply(200, { ok: true });
+        if (route === `/v1/sessions/${source.name}/restart` && input.action === 'stop'
+            && input.thread_id === threadId) {
+          running = null;
+          return reply(200, { state: 'stopped' });
+        }
+        if (running && route === `/v1/sessions/${running.name}/restart` && input.action === 'inspect') {
+          if (input.thread_id !== running.thread_id || input.restart_attempt !== running.restart_attempt) {
+            return reply(409, { error: 'inspection identity mismatch' });
+          }
+          if (!inspected) {
+            inspected = true;
+            return reply(200, { state: 'starting' });
+          }
+          return reply(200, { state: 'running', session: running });
+        }
+        if (route === (native ? '/v1/native/sessions' : '/v1/sessions') && !running) {
+          running = {
+            name: input.name, thread_id: input.thread_id, role: input.role, restart_attempt: input.restart_attempt,
+            cli: input.cli, account: input.account.id, model: input.model ?? null, status: 'ready',
+            ...(native ? { transport: 'native', native_runtime: { version: 1 }, session_instance: 'incoming', pane_generation: 'native-pane' } : {}),
+          };
+          return reply(200, running);
+        }
+      }
+      return reply(404, { error: 'unsupported fixture call' });
+    });
+    t.after(() => closeHttpServer(server));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    await fs.writeFile(path.join(stateDir, 'machines.json'), JSON.stringify({
+      hub: { name: 'hub', address: '127.0.0.1', port: server.address().port, secret: 'test-secret' },
+    }));
+    await settings.update(hub, value => { value.assistant = 'on'; value.lead_order = ['claude']; });
+    await hub.save({
+      id: threadId, assistant: true, project: null, machine: 'hub', title: 'Personal assistant',
+      provider: 'claude', cli: 'claude', cards: [], queues: {}, sessions: [source],
+    });
+
+    assert.deepEqual(await restart.publicRestartState(hub, await hub.threadSnapshot(threadId)), {
+      restart_eligible: true, restart: null,
+    });
+    const attempt = { expected_lead: source.name, attempt_id: 'special-transport' };
+    if (native) {
+      await assert.rejects(restart.startOrReplay(hub, threadId, attempt), { status: 409, message: /started before the last update/ });
+      assert.equal(posts.some(call => call.input.action === 'stop'), false);
+      discoverInstance = source.session_instance;
+    }
+    const initial = await restart.startOrReplay(hub, threadId, attempt);
+    assert.equal(initial.state, 'pending', JSON.stringify(initial));
+    const result = await until(async () => {
+      await restart.reconcileThread(hub, threadId);
+      const outcome = restart.latestOutcome(await hub.threadSnapshot(threadId));
+      return outcome?.attempt_id === attempt.attempt_id && outcome.state !== 'pending' && outcome;
+    }, 'assistant restart did not reach a terminal outcome');
+    assert.equal(result.state, 'succeeded', JSON.stringify(result));
+    const saved = await hub.thread(threadId);
+    const body = posts.find(call => call.route === (native ? '/v1/native/sessions' : '/v1/sessions')).input;
+    assert.equal(body.assistant, true);
+    assert.equal(body.restart_attempt, attempt.attempt_id);
+    assert.deepEqual(posts.filter(call => call.input.action === 'inspect').map(call => call.input), [
+      { action: 'inspect', thread_id: threadId, restart_attempt: attempt.attempt_id },
+      { action: 'inspect', thread_id: threadId, restart_attempt: attempt.attempt_id },
+    ]);
+    assert.equal(Object.hasOwn(body, 'project_dir'), false);
+    assert.equal(Object.hasOwn(body, 'required_native_protocol'), native);
+    assert.equal(body.required_native_protocol, native ? 1 : undefined);
+    assert.equal(saved.active_lead, body.name);
+    assert.equal(saved.sessions.find(session => session.name === source.name).live, false);
+    const adopted = saved.sessions.find(session => session.name === body.name);
+    assert.equal(adopted.launch_confirmed, true);
+    if (native) {
+      assert.equal(adopted.transport, 'native');
+      assert.equal(adopted.session_instance, 'incoming');
+    } else {
+      assert.equal(adopted.native_runtime, undefined);
+      assert.equal(adopted.session_instance, undefined);
+    }
+  });
+}

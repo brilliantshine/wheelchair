@@ -6,11 +6,14 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { makeTemp } = require('../../test-support/run-dir');
-const { setup, close, thread, card, api, machinePost } = require('./helpers/app');
+const { setup, close, sharedSetup, thread, card, api, machinePost } = require('./helpers/app');
 const { Hub } = require('../app/hub');
 
+const shared = sharedSetup();
+
 async function fixture(t, options = {}) {
-  const ctx = await setup(options);
+  const hasOptions = options && Object.keys(options).length > 0;
+  const ctx = hasOptions ? await setup(options) : await shared.setup();
   let head = 'a'.repeat(40), heads = [], intercept = null;
   const repo = await makeTemp('repair-plan-');
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
@@ -48,7 +51,7 @@ async function fixture(t, options = {}) {
     upstream.on('error', () => res.destroy()); req.pipe(upstream);
   });
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
-  t.after(async () => { await close(ctx); await new Promise(resolve => proxy.close(resolve)); });
+  t.after(async () => { if (hasOptions) await close(ctx); await new Promise(resolve => proxy.close(resolve)); });
   await fs.writeFile(path.join(ctx.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: ctx.machine.secret } }));
   const made = await thread(ctx), lead = made.sessions[0].name;
   const approval = await card(ctx, made.id, lead, { kind: 'approval', objections: [], ready: { ok: true, missing: [] } });

@@ -9,6 +9,7 @@ const internalAgents = require('./internal-agents.js');
 const { hasInheritedPermissionHold } = require('./lead-input.js');
 const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
+const { special: specialThread } = require('./assistant.js');
 const { POLLING_FACTS } = require('./polling.js');
 const { waiting: waitingOnChildren } = require('./quiet.js');
 
@@ -191,7 +192,7 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     }
     const finished = !sessions.some((s) => s.live === true);
     const finishedAt = sessions.map((s) => s.ended_at).filter(Boolean).sort().pop();
-    const restartEligible = liveRestart.isEligibleLead(thread, lead, { hub });
+    const restartEligible = !specialThread(thread) && liveRestart.isEligibleLead(thread, lead, { hub });
     const restart = liveRestart.latestOutcome(thread);
     const restartHistory = liveRestart.publicHistory(thread);
     const succession = positions.length > 1 ? positions.map((p, i) => ({ session: nodes.get(p.session.name), superseded_at: i < positions.length - 1 ? (p.session.superseded_at || positions[i + 1].edge?.at || null) : null, account_name: positions[i + 1]?.edge?.from_account?.name || nodes.get(p.session.name).account_name, edge_from_previous: p.edge ? { from_account_name: p.edge.from_account?.name || null, to_account_name: p.edge.to_account?.name || null, at: p.edge.at } : null })) : [];
@@ -205,6 +206,13 @@ async function agents(hub) {
   const settings = typeof hub.state?.settings === 'function' ? await require('./settings.js').load(hub) : {};
   const stages = Object.fromEntries(await Promise.all(threads.map(async (thread) => [thread.id, resolveThreadStatus(thread, thread.slug ? await currentStatus(hub, thread, { list: true }) : null).key])));
   const leads = buildAgents(threads, stages, settings.accounts || [], { hub });
+  const specialThreads = new Map(threads.filter(specialThread).map(thread => [thread.id, thread]));
+  await Promise.all(leads.map(async row => {
+    const summary = specialThreads.get(row.thread_id);
+    if (!summary) return;
+    const thread = summary[POLLING_FACTS] ? await hub.threadSnapshot(summary.id).catch(() => null) : summary;
+    Object.assign(row, await liveRestart.publicRestartState(hub, thread));
+  }));
   const registry = await hub.machines();
   const hubEntry = await hub.state.resolveMachine(registry, 'hub');
   const listings = new Map();

@@ -95,7 +95,7 @@ test.describe('assistant phone spacing', () => {
   }
 });
 
-test('jump to latest remains clickable above a long thread', async ({ page }) => {
+test('jump to latest remains clickable above a long thread', { tag: '@firefox' }, async ({ page }) => {
   await signIn(page, ctx); await page.setViewportSize({ width: 390, height: 844 });
   await setting(page, 'on');
   const thread = await ctx.make({ cli: 'claude' });

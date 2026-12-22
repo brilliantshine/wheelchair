@@ -2105,6 +2105,7 @@ async function currentCode() {
 // A viewer process serves the commit it was launched from, not a later checkout after pull.
 // This is separate from currentCode(), whose short source hash identifies the port holder.
 function bootCodeVersion() {
+  if (process.env.WHEELCHAIR_CODE_VERSION !== undefined) return process.env.WHEELCHAIR_CODE_VERSION;
   try {
     return execFileSync('git', ['-C', path.resolve(__dirname, '..'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   } catch {

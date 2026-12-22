@@ -62,6 +62,10 @@ else if (name === 'codex') { const i = args.indexOf('--'); if (i >= 0) cp.spawnS
   process.env.PATH = `${bin}:${previous.PATH}`; process.env.SCREEN_LOG = log; process.env.SCREEN_SETTINGS = settings; process.env.SCREEN_LOGGER = logger;
   const service = new MachineService({ win: noWsl, stateDir: path.join(root, 'state'), host: '127.0.0.1', port: 1 });
   service.screens.allowOpenbox = false;
+  service.screens.autoFocusWaitMs = 60;
+  service.screens.openboxReadyMs = 1500;
+  service.screens.stopEscalationMs = 100;
+  service.screens.ctlTimeoutMs = 250;
   service.config = { host: '127.0.0.1', port: 1 }; service.liveTmux = () => new Set(Object.values(service.sessions).filter(s => s.status !== 'stopped').map(s => s.name));
   function session(name, thread = 'thread', cli = 'claude') { return service.sessions[name] = { name, role: 'worker', cli, thread_id: thread, status: 'ready', token: name, worktree: root, account_dir: null }; }
   const a = session('wc-thread-worker'); const server = http.createServer((req, res) => service.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -168,13 +172,13 @@ test('screenshot numbers survive stop and startup', async () => {
 
 test('starting generation survives sweep and late registration is fenced', async () => {
   const f = await fixture(); try {
-    await f.configure({ active: false, displayDelay: 800 });
+    await f.configure({ active: false, displayDelay: 250 });
     const pending = f.call('start');
     let screen;
     for (let i = 0; i < 100; i++) { screen = f.service.screens.screens.get(f.a.name); if (screen && (await f.calls()).some(c => c.name === 'Xvfb')) break; await new Promise(r => setTimeout(r, 20)); }
     assert(screen); const stateFile = path.join(screen.dir, 'state.json');
     assert.equal(JSON.parse(await fsp.readFile(stateFile)).status, 'starting');
-    const slice = f.service.screens.slice(screen); await f.configure({ active: false, displayDelay: 800, units: slice }); await f.service.screens.sweep();
+    const slice = f.service.screens.slice(screen); await f.configure({ active: false, displayDelay: 250, units: slice }); await f.service.screens.sweep();
     let calls = await f.calls(); assert(!calls.some(c => c.name === 'systemctl' && c.args.includes('--signal=SIGTERM') && c.args.includes(slice)));
     f.a.status = 'stopped'; f.service.screens.killSession(f.a.name);
     const result = await pending; assert.equal(result.status, 409);
@@ -340,8 +344,9 @@ test('launcher signal before hand-over fails', async () => {
 });
 test('handover timeout kills launcher and stops scope once with fixed reason', async () => {
   const f = await fixture(); try {
+    f.service.screens.handoverMs = 500;
     await f.call('start'); await f.configure({ launch: 'hang' });
-    const result = await f.call('run', ['--', 'app']); assert.equal(result.body.error, 'app did not start: no hand-over within 5 s'); assert.equal(result.status, 422);
+    const result = await f.call('run', ['--', 'app']); assert.equal(result.body.error, 'app did not start: no hand-over within 1 s'); assert.equal(result.status, 422);
     const pid = f.service.screens.screens.get(f.a.name).state.apps[0].pid; await new Promise(resolve => setTimeout(resolve, 100)); assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
     const calls = await f.calls(); assert.equal(calls.filter(c => c.name === 'systemctl' && c.args.includes('stop') && c.args.some(a => /-app1\.scope$/.test(a))).length, 1);
   } finally { await f.close(); }
@@ -386,7 +391,7 @@ test('active scope followed by launcher exit without marker fails', async () => 
 });
 test('stopping during handover fences failure and stops app scope', async () => {
   const f = await fixture(); try {
-    await f.call('start'); await f.configure({ launch: 'hang' }); f.service.screens.handoverMs = 1000;
+    await f.call('start'); await f.configure({ launch: 'hang' }); f.service.screens.handoverMs = 200;
     const pending = f.call('run', ['--', 'app']); await waitForCall(f, c => c.name === 'systemd-run' && c.args.includes('app'));
     f.a.status = 'stopped'; f.service.screens.killSession(f.a.name); assert.equal((await pending).status, 409);
     assert((await f.calls()).some(c => c.name === 'systemctl' && c.args.includes('stop') && c.args.some(a => /-app1\.scope$/.test(a))));
@@ -394,7 +399,7 @@ test('stopping during handover fences failure and stops app scope', async () => 
 });
 test('removed failure log falls back and archive does not recreate directory', async () => {
   const f = await fixture(); try {
-    await f.call('start'); await f.configure({ launch: 'hang' }); f.service.screens.handoverMs = 1000;
+    await f.call('start'); await f.configure({ launch: 'hang' }); f.service.screens.handoverMs = 200;
     const pending = f.call('run', ['--', 'app']); await waitForCall(f, c => c.name === 'systemd-run' && c.args.includes('app'));
     await f.service.archive('thread'); assert.equal((await pending).status, 409);
     assert.equal(fs.existsSync(path.join(f.service.screens.root, 'thread')), false);
@@ -444,6 +449,7 @@ test('openbox starts with isolated click-only config and drives windows', async 
 for (const wmPath of ['missing','wrong']) test(`openbox falls back when config path is ${wmPath}`, async () => {
   const f = await fixture();
   try {
+    f.service.screens.openboxReadyMs = 150;
     await enableWm(f);
     await f.configure({ wmPath });
     const start = Date.now();
@@ -476,5 +482,22 @@ test('openbox not on PATH keeps today\'s window handling', async t => {
     const runIndex = calls.findIndex(c => c.name === 'systemd-run' && c.args.some(a => /-app[0-9]+\.scope$/.test(a)));
     const focusIndex = calls.findIndex((c, i) => i > runIndex && c.name === 'xdotool' && c.args[0] === 'windowfocus');
     assert(runIndex >= 0 && focusIndex > runIndex);
+  } finally { f.service.screens.killSession(f.a.name); await f.close(); }
+});
+test('screen launch wraps only sandboxed Codex for every CLI', async () => {
+  const f = await fixture();
+  try {
+    for (const [cli, mode, wrapped] of [['claude', undefined, false], ['codex', 'sandboxed', true], ['codex', 'unrestricted', false], ['agy', undefined, false], ['kimi', undefined, false], ['pi', undefined, false]]) {
+      f.a.cli = cli; f.a.codex_mode = mode;
+      const value = `${cli}-${mode || 'default'}`;
+      const result = await f.call('run', ['--env', `CASE=${value}`, '--', 'app']);
+      assert.equal(result.status, 200, JSON.stringify(result));
+      const call = await waitForCall(f, c => c.name === 'systemd-run' && c.args.includes(`CASE=${value}`));
+      const suffix = call.args.slice(call.args.indexOf(`CASE=${value}`) - 2);
+      assert.deepEqual(suffix, ['env', '--', `CASE=${value}`, 'app']);
+      const index = call.args.indexOf('codex');
+      if (wrapped) assert.deepEqual(call.args.slice(index, -4), ['codex', 'sandbox', '-c', 'sandbox_mode="workspace-write"', '-c', 'sandbox_workspace_write.network_access=true', '--']);
+      else assert.equal(index, -1, value);
+    }
   } finally { f.service.screens.killSession(f.a.name); await f.close(); }
 });

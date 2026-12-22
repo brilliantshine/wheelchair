@@ -34,6 +34,7 @@ class Hub {
     // The server supplies the commit it read at its own boot.  Direct Hub tests still read
     // their supplied root once, but a pull under a running viewer never changes this value.
     if (codeVersion !== undefined) this.codeVersion = codeVersion;
+    else if (!root && process.env.WHEELCHAIR_CODE_VERSION !== undefined) this.codeVersion = process.env.WHEELCHAIR_CODE_VERSION;
     else {
       try { this.codeVersion = execFileSync('git', ['-C', this.root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { this.codeVersion = ''; }
     }

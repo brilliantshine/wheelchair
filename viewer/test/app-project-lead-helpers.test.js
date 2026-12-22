@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, close, setup } = require('./helpers/app.js');
+const { api, sharedSetup } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 const { makeDir } = require('./helpers/server.js');
 const { Hub } = require('../app/hub.js');
 const { emptyThread } = require('../app/threads.js');
@@ -105,7 +106,7 @@ test('1. project lead starts a researcher; body has project_lead_helper, no work
   assert.equal(body.project_lead_helper, true);
   assert.equal(body.project_machine, 'hub');
   assert.equal(body.project_dir, PROJECT);
-  assert.equal(body.codex_mode, 'sandboxed');
+  assert.equal(body.codex_mode, 'unrestricted');
   for (const forbidden of ['project_lead', 'prompt_role', 'worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools']) {
     assert.equal(Object.hasOwn(body, forbidden), false, `expected ${forbidden} to be omitted`);
   }

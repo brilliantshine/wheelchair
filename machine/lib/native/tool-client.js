@@ -11,6 +11,7 @@ function connect(file) {
   async function execute(name, args, id = randomUUID()) {
     if (!tools.some(t => t.name === name)) throw Error('unavailable');
     const result = await require('./runner').call(handle, { op: 'agent', id, name, args }, toolTimeout(name));
+    if (result && typeof result === 'object' && Array.isArray(result.content)) return { content: result.content };
     return { content: [{ type: 'text', text: result }] };
   }
   return { tools, execute };

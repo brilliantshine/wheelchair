@@ -5,7 +5,7 @@
 const { test, expect } = require('@playwright/test');
 const { buildAgents } = require('../app/agents.js');
 const { terminalMachine } = require('./helpers/app-terminal-machine.js');
-const { closeViews, openPage, setupTerminal, setupViews } = require('./helpers/app-views-setup.js');
+const { closeViews, installPollHook, openPage, setupTerminal, setupViews, triggerPolls } = require('./helpers/app-views-setup.js');
 
 async function mockManagedTyping(page, name, pane = 'fake pane') {
   const calls = []; let owner = null, revision = 0;
@@ -32,6 +32,7 @@ const VIEWPORTS = {
 let context;
 test.beforeAll(async () => { context = await setupViews(); });
 test.afterAll(async () => { await closeViews(context); });
+test.beforeEach(async ({ page }) => installPollHook(page));
 test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 for (const [label, viewport] of Object.entries(VIEWPORTS)) {
@@ -118,7 +119,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         'href', `/wheelchair/app/thread?id=${made['review-one'].id}#card-${approval.id}`);
     });
 
-    test('wide and narrow agent trees open centred', async ({ page }) => {
+    test('wide and narrow agent trees open centred', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'desktop');
       const makeLead = count => ({
         name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working',
@@ -153,7 +154,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(centered).toBeLessThanOrEqual(2);
     });
 
-    test('zooming keeps the point under the pointer still, including when scrolled down', async ({ page }) => {
+    test('zooming keeps the point under the pointer still, including when scrolled down', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'desktop');
       const chain = depth => depth ? [{ name: `deep-${depth}`, role: 'worker', display_title: `Deep ${depth}`, live: true, state: 'working', children: chain(depth - 1) }] : [];
       await page.route('**/api/agents', route => route.fulfill({ json: { leads: [{ thread_id: 'a', lead_name: 'a', counts: { total: 9 }, session: { name: 'lead-a', role: 'lead', live: true, state: 'working', children: chain(8) }, asides: [] }], machines: [] } }));
@@ -171,7 +172,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(Math.abs((after.x - x) - (before.x - x) * ratio)).toBeLessThanOrEqual(1.5);
     });
 
-    test('tree viewport supports pan, zoom, refresh, selection and terminal', async ({ page }) => {
+    test('tree viewport supports pan, zoom, refresh, selection and terminal', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'desktop');
       const children = Array.from({ length: 12 }, (_, i) => ({ name: `worker-${i}`, role: 'worker', display_title: `Worker ${i}`, live: true, state: 'working', children: i < 2 ? [{ name: `nested-${i}`, role: 'worker', display_title: `Nested ${i}`, live: true, state: 'working', children: [] }] : [] }));
       const lead = id => ({ thread_id: id, lead_name: id, counts: { total: 15 }, session: { name: `lead-${id}`, role: 'lead', live: true, state: 'working', children }, asides: [] });
@@ -197,12 +198,12 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await tree.dispatchEvent('wheel', { ctrlKey: true, deltaY: -20, clientX: rect.x + 100, clientY: rect.y + 100 });
       expect(await box.evaluate(n => n.getBoundingClientRect().width)).toBeGreaterThan(width); expect(await page.evaluate(() => devicePixelRatio)).toBe(dpr);
       const state = await tree.evaluate(n => [n.scrollLeft, n.scrollTop]); const zoomText = await zoom.textContent();
-      await page.waitForTimeout(5500); await expect(zoom).toHaveText(zoomText); const after = await tree.evaluate(n => [n.scrollLeft, n.scrollTop]); expect(Math.abs(after[0]-state[0])).toBeLessThanOrEqual(1); expect(Math.abs(after[1]-state[1])).toBeLessThanOrEqual(1);
+      await triggerPolls(page); await expect(zoom).toHaveText(zoomText); const after = await tree.evaluate(n => [n.scrollLeft, n.scrollTop]); expect(Math.abs(after[0]-state[0])).toBeLessThanOrEqual(1); expect(Math.abs(after[1]-state[1])).toBeLessThanOrEqual(1);
       await page.getByRole('button', { name: 'Fit', exact: true }).click();
       const fits = await tree.evaluate(n => { const r=n.getBoundingClientRect(); return [...n.querySelectorAll('.agents-box')].every(b => { const x=b.getBoundingClientRect(); return x.left >= r.left-1 && x.right <= r.right+1 && x.top >= r.top-1 && x.bottom <= r.bottom+1; }); }); expect(fits).toBe(true);
       await page.getByRole('button', { name: 'Full size' }).click(); await expect(zoom).toHaveText('100%');
       await box.scrollIntoViewIfNeeded();
-      const held = await box.boundingBox(); await page.mouse.move(held.x + 20, held.y + 20); await page.mouse.down(); await page.waitForTimeout(5500); await page.mouse.up(); await expect(page).toHaveURL(/agent=lead-a/);
+      const held = await box.boundingBox(); await page.mouse.move(held.x + 20, held.y + 20); await page.mouse.down(); await triggerPolls(page); await page.mouse.up(); await expect(page).toHaveURL(/agent=lead-a/);
       await expect(zoom).toHaveText('100%');
       await page.getByRole('button', { name: 'Open terminal' }).click();
       await expect(page.locator('#agents-terminal')).toBeVisible();
@@ -236,7 +237,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.mouse.up();
     }
 
-    test('dragging empty tree space moves both scroll axes by the pointer distance', async ({ page }) => {
+    test('dragging empty tree space moves both scroll axes by the pointer distance', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'desktop');
       await setupPanTree(page);
       for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
@@ -250,7 +251,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(Math.abs(after.top - before.top - 60)).toBeLessThanOrEqual(2);
     });
 
-    test('selecting a box after pan and zoom preserves the view', async ({ page }) => {
+    test('selecting a box after pan and zoom preserves the view', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'desktop');
       await setupPanTree(page);
       await panTree(page);
@@ -268,7 +269,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(Math.abs(after[1] - before[1])).toBeLessThanOrEqual(1);
     });
 
-    test('switching leads resets zoom and centres the new lead at the top', async ({ page }) => {
+    test('switching leads resets zoom and centres the new lead at the top', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'desktop');
       await setupPanTree(page);
       await panTree(page);
@@ -283,7 +284,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(position.centre).toBeLessThanOrEqual(2);
     });
 
-    test('release outside the tree allows polls and later selection', async ({ page }) => {
+    test('release outside the tree allows polls and later selection', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'desktop');
       const response = await setupPanTree(page);
       const tree = await page.locator('.agents-tree').boundingBox();
@@ -293,13 +294,13 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.mouse.move(sidebar.x + 10, sidebar.y + sidebar.height - 10);
       await page.mouse.up();
       response.leads[0].session.display_title = 'Updated after poll';
-      await page.waitForTimeout(5500);
+      await triggerPolls(page);
       await expect(page.locator('[data-session="lead-a"]')).toContainText('Updated after poll');
       await page.locator('[data-session="lead-a"]').click();
       await expect(page).toHaveURL(/agent=lead-a/);
     });
 
-    test('succession chain shows account positions and phone navigation', async ({ page }) => {
+    test('succession chain shows account positions and phone navigation', { tag: '@firefox' }, async ({ page }) => {
       const sessions = ['one', 'restart', 'three'].map((name, i) => ({ name, role: 'lead', display_title: `Lead ${i + 1}`, state: i === 2 ? 'working' : 'superseded', live: i === 2, account_name: ['First', 'Restart account', 'Switched account'][i], children: [] }));
       sessions[0].account_name = 'Renamed account';
       sessions[0].children.push({ name: 'old-worker', role: 'mapper', display_title: 'Old work', state: 'finished', children: [] });
@@ -379,7 +380,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       }
     });
 
-    test('dense succession children do not overlap or obstruct connectors', async ({ page }) => {
+    test('dense succession children do not overlap or obstruct connectors', { tag: '@firefox' }, async ({ page }) => {
       if (label !== 'desktop') test.skip();
       const child = (name, role, children = [], state = 'working') => ({ name, role, display_title: name, state, children });
       const sessions = [child('lead1', 'lead', [child('old1', 'mapper', [], 'finished'), child('old2', 'reviewer', [], 'finished')], 'superseded'), child('lead2', 'lead', [child('sub2', 'sub-lead', [child('w21', 'worker'), child('w22', 'worker')])], 'superseded'), child('lead3', 'lead', [child('sub3', 'sub-lead', [child('w31', 'worker'), child('w32', 'worker')]), child('rev3', 'reviewer')])];
@@ -505,7 +506,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page.locator('.agents-report')).toHaveText('VERDICT: PASS\nAll checks ran.');
     });
 
-    test('finished agents start folded out of the tree and come back on request', async ({ page }) => {
+    test('finished agents start folded out of the tree and come back on request', { tag: '@firefox' }, async ({ page }) => {
       const done = (name, children = []) => ({ name, role: 'worker', display_title: name, live: false, state: 'finished', children });
       const running = { name: 'wc-a-running', role: 'worker', display_title: 'Still going', live: true, state: 'working', children: [] };
       const lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [done('wc-a-sublead', [running, done('wc-a-old-worker')]), done('wc-a-reviewer'), ...Array.from({ length: 8 }, (_, i) => done(`wc-a-done-${i}`))] };
@@ -527,7 +528,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         const inside = await page.evaluate(() => { const t = document.querySelector('.agents-tree').getBoundingClientRect(), b = document.querySelector('[data-session="wc-a-lead"]').getBoundingClientRect(); return b.left >= t.left - 1 && b.right <= t.right + 1; });
         expect(inside).toBe(true);
       }
-      await page.waitForTimeout(5500); // a poll redraw keeps the choice and the focus
+      await triggerPolls(page); // a poll redraw keeps the choice and the focus
       await expect(boxes).toHaveCount(4);
       await expect(page.getByRole('button', { name: 'Hide finished agents' })).toBeFocused();
       await page.getByRole('button', { name: 'Hide finished agents' }).click();
@@ -551,7 +552,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page.locator('.agents-side')).toBeHidden();
     });
 
-    test('agent tree keeps selection and shows agent details', async ({ page }) => {
+    test('agent tree keeps selection and shows agent details', { tag: '@firefox' }, async ({ page }) => {
       const waiting = { name: 'wc-a-mapper', role: 'mapper', display_title: 'Map the code', live: true, state: 'waiting', waiting_on: { label: 'Waiting on the lead' }, children: [] };
       const child = { name: 'wc-a-reviewer', role: 'reviewer', display_title: 'Review the plan', live: true, state: 'working', model: 'model-a', effort: 'high', turn_started_at: new Date(Date.now() - 4 * 60000).toISOString(), has_brief: true, children: [waiting] };
       const done = { name: 'wc-a-worker', role: 'worker', display_title: 'Finished work', live: false, state: 'finished', created_at: '2026-01-01T00:00:00Z', ended_at: '2026-01-01T00:22:00Z', children: [] };
@@ -576,13 +577,13 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.locator('[data-session="wc-a-reviewer"]').click();
       await page.getByRole('button', { name: 'Read its brief' }).click();
       await expect(page.locator('#brief-text')).toHaveText('<b>Plain brief</b>');
-      await page.waitForTimeout(5500);
+      await triggerPolls(page);
       await expect(page.locator('#brief-dialog')).toBeVisible();
       await page.getByRole('button', { name: 'Close', exact: true }).last().click();
       await expect(page.locator('.agents-side')).toContainText('Review the plan');
       await expect(page.locator('.agents-side')).toContainText('model-a · high');
       await expect(page.locator('.agents-side')).toContainText(/Working for \d+m/);
-      await page.waitForTimeout(5500); // one poll redraw keeps the selected agent
+      await triggerPolls(page); // one poll redraw keeps the selected agent
       await expect(page).toHaveURL(/agent=wc-a-reviewer/);
       await expect(page.locator('.agents-side')).toContainText('Review the plan');
       await page.getByRole('button', { name: 'Open terminal' }).click();
@@ -595,7 +596,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.evaluate(() => window.agentsTermView._onDataForTest('x'));
       await expect.poll(() => keys.filter(key => key.op === 'batch').length).toBe(1);
       expect(keys.find(key => key.op === 'batch').entries).toEqual([{ text: 'x' }]);
-      await page.waitForTimeout(5500); // a redraw keeps the open terminal, still in Typing
+      await triggerPolls(page); // a redraw keeps the open terminal, still in Typing
       await expect(page.locator('#agents-terminal')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Typing' })).toBeVisible();
       if (label === 'desktop') {
@@ -954,7 +955,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
       const link = page.locator('.agents-restart-recovery');
       await expect(link).toHaveAttribute('href', '/wheelchair/app/thread?id=a');
-      await page.waitForTimeout(5500);
+      await triggerPolls(page);
       await expect(page.locator('.agents-restart-error')).toHaveText('Replacement could not start: no accounts');
       await expect(link).toBeVisible();
 
@@ -1284,7 +1285,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       }
     });
 
-    test('view only blocks input and typing discards mouse and unsent paste', async ({ page }) => {
+    test('view only blocks input and typing discards mouse and unsent paste', { tag: '@firefox' }, async ({ page }) => {
       const name = context.seed.made['build-one'].sessions[0].name;
       const calls = await mockManagedTyping(page, name);
       const writes = [];
@@ -1446,11 +1447,11 @@ test('a discovery-only selection and its tool draft survive disconnect and recon
   await page.getByLabel('URL', { exact: true }).fill('https://draft.example');
   reachable = false;
   await expect(page.locator('#side-machines')).toContainText('hub');
-  await page.waitForTimeout(5500);
+  await triggerPolls(page);
   await expect(page.getByLabel('URL', { exact: true })).toHaveValue('https://draft.example');
   await expect(page).toHaveURL(/project=%2Fdiscovered/);
   reachable = true;
-  await page.waitForTimeout(5500);
+  await triggerPolls(page);
   await page.getByRole('tab', { name: 'Work' }).click();
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await expect(page.getByLabel('URL', { exact: true })).toHaveValue('https://draft.example');
@@ -1659,7 +1660,7 @@ test.describe('feature pipeline', () => {
     });
   }
 
-  test('sparse desktop rail preserves 9 canonical stages, compact empty stops, links, cues and scope metadata', async ({ page }) => {
+  test('sparse desktop rail preserves 9 canonical stages, compact empty stops, links, cues and scope metadata', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const planItems = makeItems('planning', 2, '/srv/alpha', 'plan');
     const buildItems = makeItems('building', 1, '/srv/beta', 'build');
@@ -1931,7 +1932,7 @@ test.describe('feature pipeline', () => {
     await expect(page.locator('#new-project-link')).toBeFocused();
   });
 
-  test('narrow desktop rail never wraps, scrolls to trailing empty stops via keyboard, operates heading-edge overflow controls, and focuses heading when last thread polls out', async ({ page }) => {
+  test('narrow desktop rail never wraps, scrolls to trailing empty stops via keyboard, operates heading-edge overflow controls, and focuses heading when last thread polls out', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.addInitScript(() => {
       const original = window.setInterval;
@@ -2099,7 +2100,7 @@ test.describe('Agents sidebar collapse', () => {
     await tab.click();
   }
 
-  test('fresh desktop open, independent toggles, divider/outer hover, keyboard, selection preservation, and reload independence', async ({ page }) => {
+  test('fresh desktop open, independent toggles, divider/outer hover, keyboard, selection preservation, and reload independence', { tag: '@firefox' }, async ({ page }) => {
     const payload = makeAgentsPayload({ includePkgItem: null });
     await page.route('**/api/agents', route => route.fulfill({ json: payload }));
     await openPage(page, context, '/app/agents?lead=lead-a');
@@ -2220,7 +2221,7 @@ test.describe('Agents sidebar collapse', () => {
     await expect(side).toContainText('Internal helper');
   });
 
-  test('narrow breakpoint 900/899 preserves saved state and updates tree zoom/controls immediately before next poll', async ({ page }) => {
+  test('narrow breakpoint 900/899 preserves saved state and updates tree zoom/controls immediately before next poll', { tag: '@firefox' }, async ({ page }) => {
     const payload = makeAgentsPayload({ includePkgItem: null });
     let agentPolls = 0;
     await page.route('**/api/agents', async route => {
@@ -2341,7 +2342,7 @@ test.describe('Agents sidebar collapse', () => {
     await expect(page.locator('#agents-side')).toBeHidden();
   });
 
-  test('terminal alignment, tall dock bounds across viewport resize and reload, and fullscreen tab hiding', async ({ page }) => {
+  test('terminal alignment, tall dock bounds across viewport resize and reload, and fullscreen tab hiding', { tag: '@firefox' }, async ({ page }) => {
     await page.route('**/api/agents', route => route.fulfill({ json: makeAgentsPayload({ includePkgItem: null }) }));
     await page.route('**/api/sessions/*/pane?*', route => route.fulfill({ json: { pane: 'ready' } }));
     await openPage(page, context, '/app/agents?lead=lead-a');

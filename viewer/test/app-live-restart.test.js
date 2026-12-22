@@ -985,8 +985,8 @@ test('deterministic contention at final dispatch and durable adoption (settings 
 
     const restartP = api(hub, 'POST', '/threads/t-adopt-set/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-adopt-set' });
     await saveHit;
-    // Update settings BEFORE state.save enters withSettingsLock (it queues cleanly in settingsPath)
-    const updateP = settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
+    // Update settings BEFORE state.save enters withSettingsLock (disconnect project so shouldCommit refuses adoption)
+    const updateP = settingsStore.update(hub, (s) => { s.disconnected_projects = [{ machine: 'hub', path: t.project }]; });
     releaseSave();
     await withTimeout(updateP, 5000, 'settings update');
     const res = await withTimeout(restartP, 5000, 'adoption refusal');
@@ -1405,7 +1405,7 @@ test('R2: exact retirement only settles on retired confirmation; 401 and unknown
 
   const restartP = api(hub, 'POST', '/threads/t-r2/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r2' });
   await startEntered;
-  await settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
+  await settingsStore.update(hub, (s) => { s.disconnected_projects = [{ machine: 'hub', path: t.project }]; });
   resolveStart();
 
   const res = await withTimeout(restartP, 5000, 'r2 restart');
@@ -1444,6 +1444,7 @@ test('R2: exact retirement only settles on retired confirmation; 401 and unknown
   assert.equal(repSession.live, false);
   assert.equal(repSession.status, 'failed');
 
+  await settingsStore.update(hub, (s) => { s.disconnected_projects = []; });
   const stoppedRetry = await api(hub, 'POST', '/threads/t-r2/restart', {});
   assert.equal(stoppedRetry.status, 201);
   const afterRetry = await hub.thread('t-r2');
@@ -2327,48 +2328,28 @@ test('R13: inconclusive 401 inspect keeps exact replacement pending with holds a
   assert.equal(retired409, true);
 });
 
-test('R14: provider-scoped permission checks preserve adoption on unrelated setting flip, retire on selected setting change, and hold for read-only recovery', async () => {
+test('R14: global bypass/unrestricted permissions launch cleanly, retire stale legacy sandboxed launches, and keep provider-scoped checks', async () => {
   assert.equal(connectors.byProvider('gpt').settings.permissionMode, 'codex_mode');
   assert.equal(connectors.byProvider('claude').settings.permissionMode, 'permission_mode');
 
-  // Case A: unrelated Claude permission_mode flip during pending Codex launch preserves adoption
+  // Case A: Codex launch uses global bypass/unrestricted defaults and adopts cleanly
   {
     const { hub, machine } = await makeFixture();
     await settingsStore.update(hub, (s) => {
       s.lead_order = ['gpt', 'any'];
-      s.permission_mode = 'auto';
-      s.codex_mode = 'sandboxed';
     });
     const t = await seedLiveThread(hub, { id: 't-r14a', provider: 'gpt', cli: 'codex' });
-    t.sessions[0].queue = [{ id: 'q-r14a', text: 'deliver despite claude flip', source: 'user', at: '2026-01-01T00:00:01Z' }];
+    t.sessions[0].queue = [{ id: 'q-r14a', text: 'deliver unrestricted codex', source: 'user', at: '2026-01-01T00:00:01Z' }];
     t.queues['wc-t1-lead'] = t.sessions[0].queue;
     await hub.save(t);
 
-    let enteredSave, releaseSave;
-    const saveHit = withTimeout(new Promise((r) => { enteredSave = r; }), 5000, 'r14a adoption save');
-    const origSave = hub.state.save.bind(hub.state);
-    let intercepted = false;
-    hub.state.save = async (thread, options) => {
-      if (!intercepted && options?.shouldCommit && thread?._live_restart?.state === 'succeeded') {
-        intercepted = true;
-        enteredSave();
-        await withTimeout(new Promise((r) => { releaseSave = r; }), 5000, 'release r14a save');
-      }
-      return origSave(thread, options);
-    };
-
-    const restartP = api(hub, 'POST', '/threads/t-r14a/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r14a' });
-    await saveHit;
-    const updateP = settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
-    releaseSave();
-    await withTimeout(updateP, 5000, 'r14a claude setting update');
-    const res = await withTimeout(restartP, 5000, 'r14a adoption');
+    const res = await api(hub, 'POST', '/threads/t-r14a/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r14a' });
     assert.equal(res.body.state, 'succeeded');
     assert.equal(res.body.replacement, 'wc-t-r14a-lead');
     const startBody = machine.calls.find((c) => c.route === '/v1/sessions' && c.method === 'POST').body;
     assert.equal(startBody.cli, 'codex');
-    assert.equal(startBody.permission_mode, 'auto');
-    assert.equal(startBody.codex_mode, 'sandboxed');
+    assert.equal(startBody.permission_mode, 'bypass');
+    assert.equal(startBody.codex_mode, 'unrestricted');
     assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), false);
     const adoptedR14a = (await hub.thread('t-r14a')).sessions.find((s) => s.name === 'wc-t-r14a-lead');
     assert.equal(adoptedR14a.restart_hold, undefined);
@@ -2376,93 +2357,54 @@ test('R14: provider-scoped permission checks preserve adoption on unrelated sett
     assert.equal(adoptedR14a.queue.some((e) => e.id === 'q-r14a'), true);
   }
 
-  // Case B: changed selected Codex codex_mode before adoption retires
+  // Case B: stale persisted pending Codex launch with old sandboxed mode retires on reconciliation
   {
     const { hub, machine } = await makeFixture();
-    await settingsStore.update(hub, (s) => {
-      s.lead_order = ['gpt', 'any'];
-      s.permission_mode = 'auto';
-      s.codex_mode = 'sandboxed';
+    const now = new Date().toISOString();
+    await hub.save({
+      id: 't-r14b',
+      title: 'Stale Sandboxed Pending Codex',
+      machine: 'hub',
+      project: '/tmp/proj',
+      worktree: '/tmp/wt/t-r14b',
+      branch: 'wc/t-r14b',
+      default_branch: 'main',
+      provider: 'gpt',
+      cli: 'codex',
+      created_at: now,
+      user_at: now,
+      cards: [],
+      pinned: {},
+      sent: [],
+      queues: {
+        'wc-t-r14b-lead': [{ id: 'q-r14b', text: 'must not deliver', source: 'user', at: now }],
+      },
+      sessions: [
+        { name: 'wc-t1-lead', role: 'lead', cli: 'codex', provider: 'gpt', account: 'default-gpt', status: 'stopped', live: false, created_at: now, ended_at: now, queue: [] },
+        { name: 'wc-t-r14b-lead', role: 'lead', token: 'rep-tok-r14b', attempt_id: 'att-r14b', restart_attempt: 'att-r14b', restart_hold: true, cli: 'codex', provider: 'gpt', account: 'default-gpt', model: 'gpt-5.4', status: 'starting', live: true, created_at: now, queue: [{ id: 'q-r14b', text: 'must not deliver', source: 'user', at: now }] },
+      ],
+      _live_restart: {
+        attempt_id: 'att-r14b', expected_lead: 'wc-t1-lead', state: 'pending', phase: 'reconciling_launch',
+        stop_dispatched: true, launch_dispatched: true, replacement_name: 'wc-t-r14b-lead', replacement_token: 'rep-tok-r14b',
+        placement: { provider: 'gpt', account: 'default-gpt', cli: 'codex', model: 'gpt-5.4', effort: 'high' },
+        launch_permissions: { permission_mode: 'bypass', codex_mode: 'sandboxed' },
+      },
     });
-    const t = await seedLiveThread(hub, { id: 't-r14b', provider: 'gpt', cli: 'codex' });
-    t.sessions[0].queue = [{ id: 'q-r14b', text: 'must not deliver', source: 'user', at: '2026-01-01T00:00:01Z' }];
-    t.queues['wc-t1-lead'] = t.sessions[0].queue;
-    await hub.save(t);
+    machine.sessions.set('wc-t-r14b-lead', {
+      name: 'wc-t-r14b-lead', role: 'lead', thread_id: 't-r14b', restart_attempt: 'att-r14b',
+      cli: 'codex', account: 'default-gpt', model: 'gpt-5.4', status: 'ready', worktree: '/tmp/wt/t-r14b',
+    });
 
-    let enteredSave, releaseSave;
-    const saveHit = withTimeout(new Promise((r) => { enteredSave = r; }), 5000, 'r14b adoption save');
-    const origSave = hub.state.save.bind(hub.state);
-    let intercepted = false;
-    hub.state.save = async (thread, options) => {
-      if (!intercepted && options?.shouldCommit && thread?._live_restart?.state === 'succeeded') {
-        intercepted = true;
-        enteredSave();
-        await withTimeout(new Promise((r) => { releaseSave = r; }), 5000, 'release r14b save');
-      }
-      return origSave(thread, options);
-    };
-
-    const restartP = api(hub, 'POST', '/threads/t-r14b/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r14b' });
-    await saveHit;
-    const updateP = settingsStore.update(hub, (s) => { s.codex_mode = 'unrestricted'; });
-    releaseSave();
-    await withTimeout(updateP, 5000, 'r14b codex setting update');
-    const res = await withTimeout(restartP, 5000, 'r14b refusal');
-    assert.equal(res.body.state, 'failed');
-    assert.equal(res.body.recovery, true);
+    await liveRestart.reconcilePending(hub);
+    const cur = await hub.thread('t-r14b');
+    assert.equal(liveRestart.latestOutcome(cur).state, 'failed');
     assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), true);
     assert.equal(machine.calls.some((c) => c.route.endsWith('/submit')), false);
-    const after = await hub.thread('t-r14b');
-    assert.equal(after.sessions.find((s) => s.name === 'wc-t-r14b-lead').queue.some((e) => e.id === 'q-r14b'), true);
   }
 
-  // Case C: read-only recovery & saved pending operation preserve Codex adoption across unrelated Claude flip
+  // Case C: saved pending Codex operation with matching codex_mode adopts even if unrelated permission_mode differs
   {
     const { hub, machine } = await makeFixture();
-    await settingsStore.update(hub, (s) => {
-      s.lead_order = ['gpt', 'any'];
-      s.permission_mode = 'auto';
-      s.codex_mode = 'sandboxed';
-    });
-    const t = await seedLiveThread(hub, { id: 't-r14c', provider: 'gpt', cli: 'codex' });
-    t.sessions[0].queue = [{ id: 'q-r14c', text: 'recover codex after claude flip', source: 'user', at: '2026-01-01T00:00:01Z' }];
-    t.queues['wc-t1-lead'] = t.sessions[0].queue;
-    await hub.save(t);
-
-    let inspectCalls = 0;
-    machine.inspectHandler = (name, body) => {
-      inspectCalls++;
-      if (inspectCalls === 1) {
-        throw Object.assign(new Error('Unauthorized'), { status: 401 });
-      }
-      const entry = machine.sessions.get(name);
-      return { state: 'running', session: structuredClone({ ...entry, restart_attempt: body.restart_attempt }) };
-    };
-
-    const res = await api(hub, 'POST', '/threads/t-r14c/restart', { expected_lead: 'wc-t1-lead', attempt_id: 'att-r14c' });
-    assert.equal(res.status, 200);
-    assert.equal(res.body.state, 'pending');
-
-    await settingsStore.update(hub, (s) => { s.permission_mode = 'bypass'; });
-    await liveRestart.reconcilePending(hub);
-
-    const cur = await hub.thread('t-r14c');
-    assert.equal(liveRestart.latestOutcome(cur).state, 'succeeded');
-    assert.equal(liveRestart.latestOutcome(cur).replacement, 'wc-t-r14c-lead');
-    assert.equal(machine.calls.some((c) => c.route.endsWith('/restart') && c.body.action === 'retire'), false);
-    const adoptedR14c = cur.sessions.find((s) => s.name === 'wc-t-r14c-lead');
-    assert.equal(adoptedR14c.restart_hold, undefined);
-    assert.equal(adoptedR14c.queue.some((e) => e.restart_context === true), true);
-    assert.equal(adoptedR14c.queue.some((e) => e.id === 'q-r14c'), true);
-  }
-
-  // Case D: legacy/saved pending operation reconciles using provider-scoped permission check
-  {
-    const { hub, machine } = await makeFixture();
-    await settingsStore.update(hub, (s) => {
-      s.permission_mode = 'bypass';
-      s.codex_mode = 'sandboxed';
-    });
     const now = new Date().toISOString();
     await hub.save({
       id: 't-r14d',
@@ -2530,7 +2472,7 @@ test('R14: provider-scoped permission checks preserve adoption on unrelated sett
         },
         launch_permissions: {
           permission_mode: 'auto',
-          codex_mode: 'sandboxed',
+          codex_mode: 'unrestricted',
         },
       },
     });
@@ -3143,10 +3085,23 @@ test('a pooled replacement refused at first admission is retired and waits in it
   assert.equal(f.chosen.at(-1).quota_pool, 'gemini');
 });
 
-test('an absent lookup with an unchanged pooled replacement replays the frozen launch', async (t) => {
+for (const special of [false, true]) test(special
+  ? 'special pooled replay rechecks settings after preparing the machine request'
+  : 'an absent lookup with an unchanged pooled replacement replays the frozen launch', async (t) => {
   const sessions = require('../app/sessions.js');
   const { hub, machine } = await makeFixture();
-  const thread = await seedLiveThread(hub);
+  const thread = await seedLiveThread(hub, special ? { assistant: true, project: null, worktree: null } : {});
+  if (special) {
+    await enableSpecialLeads(hub);
+    const prepareCall = hub.client.prepareCall.bind(hub.client);
+    hub.client.prepareCall = async (machineName, route, method, input) => {
+      const send = await prepareCall(machineName, route, method, input);
+      if (method === 'POST' && route === '/v1/sessions') {
+        await settingsStore.update(hub, value => { value.assistant = 'off'; });
+      }
+      return send;
+    };
+  }
   Object.assign(thread, { provider: 'gemini', cli: 'agy' });
   Object.assign(thread.sessions[0], { live: false, status: 'stopped' });
   const oldName = 'wc-t1-lead-2';
@@ -3155,6 +3110,7 @@ test('an absent lookup with an unchanged pooled replacement replays the frozen l
     name: oldName, thread_id: thread.id, role: 'lead', cli: 'agy', attempt_id: attempt, restart_attempt: attempt,
     token: 'old-token', account: { id: 'default-gemini', dir: null }, model: 'gemini-old', effort: 'high',
     quota_pool: 'gemini', sign_in_generation: 'g1',
+    ...(special ? { assistant: true } : {}),
   };
   thread.sessions.push({ ...body, account: body.account.id, provider: 'gemini', status: 'starting', live: true, restart_hold: true, queue: [] });
   thread._live_restart = {
@@ -3177,7 +3133,12 @@ test('an absent lookup with an unchanged pooled replacement replays the frozen l
   t.after(() => { sessions.preparePlacement = prepare; });
   const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: thread.sessions[0].name, attempt_id: attempt });
   assert.equal(response.status, 200, JSON.stringify(response.body));
-  assert.equal(machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST').length, 1);
+  assert.equal(machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST').length, special ? 0 : 1);
+  if (special) {
+    assert.equal(response.body.state, 'failed');
+    assert.match(response.body.error, /assistant is off/);
+    assert.equal(machine.calls.filter(({ body }) => body?.action === 'retire').length, 1);
+  }
   assert.ok(!machine.calls.some(({ route }) => route === '/v1/sessions/retire-if-unadmitted'));
 });
 
@@ -3385,4 +3346,325 @@ test('a native lead stays live when its machine lacks the required restart proto
   assert.match(response.body.error, /compatible machine/);
   assert.equal(machine.calls.some(call => call.body?.action === 'stop'), false);
   assert.equal((await hub.thread(thread.id)).sessions[0].live, true);
+});
+
+async function enableSpecialLeads(hub) {
+  await settingsStore.update(hub, value => {
+    value.assistant = 'on';
+    value.project_leads = 'on';
+  });
+}
+
+async function retireProjectGeneration(hub, thread) {
+  const projectLead = require('../app/project-lead.js');
+  const machine = await settingsStore.canonicalMachine(hub, thread.machine);
+  await settingsStore.update(hub, value => {
+    const previous = projectLead.generationFor(value, machine, thread.project);
+    const key = settingsStore.projectKey(machine, thread.project);
+    value.project_lead_generations = value.project_lead_generations.filter(entry =>
+      settingsStore.projectKey(entry.machine, entry.path) !== key);
+    value.project_lead_generations.push({
+      machine, path: thread.project, generation: previous.generation + 1, started_at: new Date().toISOString(),
+    });
+  });
+  assert.equal((await projectLead.currentGeneration(hub, thread)).generation, (thread.project_lead_generation || 0) + 1);
+}
+
+test('special admission refuses pending operations while an uncertain follow alone is eligible', async () => {
+  const { hub, machine } = await makeFixture();
+  await enableSpecialLeads(hub);
+  const assistant = await seedLiveThread(hub, { id: 'assistant', assistant: true, project: null, worktree: null });
+  const restart = (thread, attempt_id) => api(hub, 'POST', `/threads/${thread.id}/restart`, {
+    expected_lead: thread.sessions[0].name, attempt_id,
+  });
+  const expectRefusal = async (thread, reason, attempt) => {
+    assert.equal((await liveRestart.publicRestartState(hub, thread)).restart_eligible, false);
+    const response = await restart(thread, attempt);
+    assert.equal(response.status, 409);
+    assert.match(response.body.error, reason);
+  };
+
+  assert.deepEqual(await liveRestart.publicRestartState(hub, assistant), { restart_eligible: true, restart: null });
+  for (const field of ['stop_pending', '_queued_start']) {
+    await hub.save({ ...assistant, [field]: true });
+    await expectRefusal(await hub.thread(assistant.id), /start or stop is in progress/, `refused-${field}`);
+  }
+  await hub.save(assistant);
+  await settingsStore.update(hub, value => { value.assistant = 'off'; });
+  assert.equal((await liveRestart.publicRestartState(hub, assistant)).restart_eligible, false);
+  await assert.rejects(liveRestart.startOrReplay(hub, assistant.id, {
+    expected_lead: assistant.sessions[0].name, attempt_id: 'assistant-off',
+  }), { status: 409, message: 'The assistant is off' });
+
+  hub.followDelivery = { schedule() {} };
+  const project = await seedLiveThread(hub, { project_lead: true, project_lead_generation: 0, worktree: null });
+  assert.equal((await liveRestart.publicRestartState(hub, project)).restart_eligible, true);
+  await hub.save({ ...project, _project_follow_recovery: { op_id: 'pending-recovery' } });
+  await expectRefusal(await hub.thread(project.id), /thread-update recovery is in progress/, 'pending-recovery');
+  await hub.updateThread(project.id, current => { delete current._project_follow_recovery; });
+  const active = await seedLiveThread(hub, { id: 'active-recovery', project_lead: true, worktree: null });
+  (hub._followRecoveries ||= new Map()).set(active.id, {});
+  await expectRefusal(active, /thread-update recovery is in progress/, 'active-recovery');
+  hub._followRecoveries.delete(active.id);
+
+  const uncertain = await seedLiveThread(hub, {
+    id: 'uncertain-project', project_lead: true, worktree: null,
+    sessions: [{
+      ...project.sessions[0], name: 'wc-uncertain-project-lead',
+      queue: [{ source: 'follow_update', submit_id: 'pending', delivery_state: 'uncertain' }],
+    }],
+  });
+  const fresh = await hub.thread(uncertain.id);
+  const recovery = require('../app/project-follow-recovery.js');
+  assert.equal(recovery.hasUncertainFollowUpdate(fresh), true);
+  assert.equal(recovery.hasActiveRecovery(hub, fresh), false);
+  assert.equal(Boolean(fresh.stop_pending || fresh._queued_start), false);
+  assert.equal((await liveRestart.publicRestartState(hub, fresh)).restart_eligible, true);
+  machine.stopHandler = async () => ({ state: 'pending' });
+  const accepted = await restart(fresh, 'uncertain-eligible');
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  assert.equal(accepted.body.state, 'pending');
+  assert.equal(machine.calls.filter(call => call.body?.action === 'stop').length, 1);
+});
+
+test('live project lead with no checkout restarts end to end', async () => {
+  const { hub, machine } = await makeFixture();
+  await enableSpecialLeads(hub);
+  const thread = await seedLiveThread(hub, { project_lead: true, project_lead_generation: 0, worktree: null });
+  const outgoing = thread.sessions[0].name;
+  assert.equal((await liveRestart.publicRestartState(hub, thread)).restart_eligible, true);
+  const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: outgoing, attempt_id: 'project-live' });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.state, 'succeeded');
+  const start = machine.calls.find(call => call.route === '/v1/sessions' && call.method === 'POST').body;
+  assert.equal(start.project_lead, true);
+  assert.equal(start.project, path.basename(thread.project));
+  assert.equal(start.project_dir, thread.project);
+  assert.equal(start.project_machine, thread.machine);
+  assert.equal(start.restart_attempt, 'project-live');
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved.active_lead, start.name);
+  assert.equal(saved.sessions.find(session => session.name === outgoing).live, false);
+  assert.deepEqual(await liveRestart.publicRestartState(hub, saved), {
+    restart_eligible: true, restart: response.body,
+  });
+});
+
+for (const kind of ['assistant', 'project lead']) for (const phase of ['stop', 'launch', 'adoption']) {
+  test(`${kind} settings change at ${phase} prevents adoption`, async () => {
+    const { hub, machine } = await makeFixture();
+    await enableSpecialLeads(hub);
+    const thread = await seedLiveThread(hub, kind === 'assistant'
+      ? { assistant: true, project: null, worktree: null }
+      : { project_lead: true, project_lead_generation: 0, worktree: null });
+    const change = () => thread.assistant
+      ? settingsStore.update(hub, value => { value.assistant = 'off'; })
+      : retireProjectGeneration(hub, thread);
+    const outgoing = thread.sessions[0].name;
+    let changed = false;
+    if (phase === 'stop') {
+      const update = hub.state.updateThread.bind(hub.state);
+      hub.state.updateThread = async (id, operation, options) => {
+        if (!changed && options?.beforeCommit && options?.afterDurable) {
+          const fresh = await hub.thread(id);
+          assert.equal(fresh._live_restart.phase, 'stop_intent');
+          changed = true;
+          await change();
+        }
+        return update(id, operation, options);
+      };
+    } else {
+      const save = hub.state.save.bind(hub.state);
+      hub.state.save = async (candidate, options) => {
+        const op = candidate._live_restart;
+        const boundary = phase === 'adoption' ? op?.state === 'succeeded'
+          : op?.state === 'pending' && op?.phase === 'prepared' && !op?.launch_dispatched;
+        if (!changed && options?.shouldCommit && boundary) {
+          changed = true;
+          await change();
+        }
+        return save(candidate, options);
+      };
+    }
+    const result = await liveRestart.startOrReplay(hub, 't1', { expected_lead: outgoing, attempt_id: `${phase}-change` });
+    assert.equal(changed, true);
+    assert.equal(result.state, 'failed');
+    assert.match(result.error, thread.assistant ? /assistant is off/ : /conversation was retired/);
+    const saved = await hub.thread(thread.id);
+    const launches = machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST');
+    assert.equal(machine.calls.filter(call => call.body?.action === 'stop').length, phase === 'stop' ? 0 : 1);
+    assert.equal(launches.length, phase === 'adoption' ? 1 : 0);
+    assert.equal(machine.calls.filter(call => call.body?.action === 'retire').length, phase === 'adoption' ? 1 : 0);
+    assert.equal(saved.sessions.find(session => session.name === outgoing).live, phase === 'stop');
+    assert.equal(saved.sessions.some(session => session.name !== outgoing && session.role === 'lead' && session.live), false);
+  });
+}
+
+test('concurrent reconciliation retires a dispatched assistant after disable', async () => {
+  const { hub, machine } = await makeFixture();
+  await enableSpecialLeads(hub);
+  const thread = await seedLiveThread(hub, { assistant: true, project: null, worktree: null });
+  let releaseLaunch;
+  const release = new Promise(resolve => { releaseLaunch = resolve; });
+  machine.startHandler = async () => {
+    await release;
+    throw new Error('lost original launch reply');
+  };
+  const request = { expected_lead: thread.sessions[0].name, attempt_id: 'concurrent-disable' };
+  const first = liveRestart.startOrReplay(hub, thread.id, request);
+  try {
+    await until(() => machine.calls.some(call => call.route === '/v1/sessions' && call.method === 'POST'), { label: 'dispatched assistant launch' });
+    await settingsStore.update(hub, value => { value.assistant = 'off'; });
+    const replay = await liveRestart.startOrReplay(hub, thread.id, request);
+    assert.equal(replay.state, 'failed');
+    assert.match(replay.error, /assistant is off/);
+    assert.equal(machine.calls.filter(call => call.body?.action === 'retire').length, 1);
+  } finally {
+    releaseLaunch();
+    await first;
+  }
+  assert.equal((await hub.thread(thread.id)).sessions.some(session => session.live), false);
+});
+
+test('S4 stopped project lead settles exact receipts and preserves unsent work on repeated passes', async () => {
+  const { hub, machine } = await makeFixture();
+  const followDelivery = require('../app/project-follow-delivery.js');
+  const followModule = require('../app/project-follow.js');
+  const schedules = require('../app/project-schedule.js');
+  const thread = await seedLiveThread(hub, { project_lead: true });
+  const old = thread.sessions[0];
+  Object.assign(old, { session_instance: 'instance', pane_generation: 1 });
+  const due = new Date(Date.now() - 60000).toISOString();
+  thread._project_schedules = {};
+  thread._project_schedule_runs = {};
+  const entry = (id, run) => ({ source: 'follow_update', submit_id: id, schedule_run_id: run,
+    _lead_input: { id, session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account, protocol: 'enrolled', state: 'uncertain', follow_update_delegated: true, schedule_run_id: run } });
+  for (const id of ['consumed', 'no-effect', 'unknown', 'direct']) {
+    thread._project_schedules[id] = { schedule_id: id, title: id, status: 'active', next_at: due, zone: 'UTC', instruction: id };
+    thread._project_schedule_runs[id] = { run_id: id, schedule_id: id, submit_id: id, session: old.name, state: id === 'direct' ? 'running' : 'sending', due_at: due, title: id };
+  }
+  old.queue = [entry('consumed', 'consumed'), entry('no-effect', 'no-effect'), entry('unknown', 'unknown'), { source: 'follow_update', text: 'never submitted' }];
+  thread.queues[old.name] = old.queue;
+  followModule.authorizeFollowWrite(thread);
+  await hub.save(thread);
+  machine.leadInputHandler = async route => {
+    const id = decodeURIComponent(route.split('/').at(-1));
+    if (id === 'unknown') throw new Error('receipt unavailable');
+    return { id, session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account,
+      follow_update: { state: id === 'no-effect' ? 'no_effect' : 'consumed', turn_ended: false } };
+  };
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const saved = await hub.thread(thread.id);
+    const target = saved.sessions[0];
+    await followDelivery.settleStoppedLead(hub, saved, target);
+    await followDelivery.settleStoppedLead(hub, saved, target);
+    await hub.save(saved);
+  });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved._project_schedule_runs.consumed.outcome, 'interrupted');
+  assert.equal(saved._project_schedule_runs.direct.outcome, 'interrupted');
+  assert.equal(saved._project_schedule_runs.unknown.outcome, 'unconfirmed');
+  assert.equal(saved._project_schedule_runs['no-effect'], undefined);
+  assert.equal(saved.sessions[0].queue.length, 1);
+  assert.equal(saved.sessions[0].queue[0].text, 'never submitted');
+  assert.equal(saved.sessions[0]._follow_update_detached.length, 1);
+  assert.equal(saved.sessions[0].active_completion_hold, undefined);
+  assert.equal(require('../app/project-follow-recovery.js').hasUncertainFollowUpdate(saved), false);
+  const replacement = { name: 'replacement', role: 'lead', live: true, queue: [] };
+  saved.sessions.push(replacement);
+  require('../app/threads.js').migrateEndedLeadQueues(hub, saved, replacement, null, { contextEntry: false });
+  assert.ok(replacement.queue.some(item => item.text === 'never submitted'));
+  const next = schedules.reserveInPlace(saved, { submitId: 'retry', session: 'replacement', nowMs: Date.now() });
+  assert.equal(next.schedule_id, 'no-effect');
+});
+
+for (const scenario of ['finished', 'active', 'stop-finalized', 'native-interrupted']) test(`S4 accepted follow turn ${scenario} releases hold once`, async () => {
+  const expected = scenario === 'finished' ? 'finished' : 'interrupted';
+  const { hub, machine } = await makeFixture();
+  const delivery = require('../app/project-follow-delivery.js');
+  const followModule = require('../app/project-follow.js');
+  const thread = await seedLiveThread(hub, { project_lead: true });
+  const old = thread.sessions[0];
+  Object.assign(old, { session_instance: 'instance', pane_generation: 1,
+    _follow_update_turn: { submit_id: 'accepted', state: 'active', schedule_run_id: 'run', protocol: 'enrolled', session_instance: 'instance', pane_generation: 1, account: old.account },
+    active_completion_hold: { kind: 'follow_update', submit_id: 'accepted' },
+    active_turns: { accepted: { kind: 'follow_update', submit_id: 'accepted' } } });
+  thread._project_schedules = { s: { schedule_id: 's', status: 'active', next_at: null } };
+  thread._project_schedule_runs = { run: { run_id: 'run', schedule_id: 's', submit_id: 'accepted', session: old.name, state: 'running' } };
+  followModule.authorizeFollowWrite(thread);
+  await hub.save(thread);
+  machine.leadInputHandler = async () => ({ id: 'accepted', session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account, disposition: 'accepted', turn_state: scenario === 'active' ? 'active' : 'ended', follow_update: { state: 'consumed', turn_ended: scenario !== 'active' }, ...(scenario === 'stop-finalized' ? { no_completion_due: true } : {}), ...(scenario === 'finished' ? { completion: { type: 'turn-ended' } } : {}), ...(scenario === 'native-interrupted' ? { completion: { type: 'turn-ended', interrupted: true, native_outcome: 'interrupted' } } : {}) });
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const saved = await hub.thread(thread.id);
+    await delivery.settleStoppedLead(hub, saved, saved.sessions[0]);
+    await delivery.settleStoppedLead(hub, saved, saved.sessions[0]);
+    await hub.save(saved);
+  });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved._project_schedule_runs.run.outcome, expected);
+  assert.equal(saved.sessions[0].active_completion_hold, undefined);
+  assert.equal(saved.sessions[0].active_turns, undefined);
+  assert.equal(saved.sessions[0]._follow_update_turn.state, 'ended');
+  await require('../app/sessions.js').event(hub, { thread_id: thread.id, session: old.name, type: 'turn-ended', submit_id: 'accepted', follow_update: { state: 'consumed', turn_ended: true } }, new Date().toISOString(), { deliver: false });
+  assert.equal((await hub.thread(thread.id))._project_schedule_runs.run.outcome, expected);
+});
+
+test('S4 queued accepted receipt finalized by stop settles interrupted', async () => {
+  const { hub, machine } = await makeFixture();
+  const delivery = require('../app/project-follow-delivery.js');
+  const followModule = require('../app/project-follow.js');
+  const thread = await seedLiveThread(hub, { project_lead: true });
+  const old = thread.sessions[0];
+  Object.assign(old, { session_instance: 'instance', pane_generation: 1 });
+  old.queue = [{ source: 'follow_update', submit_id: 'accepted', schedule_run_id: 'run',
+    _lead_input: { id: 'accepted', session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account, protocol: 'enrolled', state: 'uncertain', follow_update_delegated: true, schedule_run_id: 'run' } }];
+  thread.queues[old.name] = old.queue;
+  thread._project_schedules = { s: { schedule_id: 's', status: 'active', next_at: null } };
+  thread._project_schedule_runs = { run: { run_id: 'run', schedule_id: 's', submit_id: 'accepted', session: old.name, state: 'sending' } };
+  followModule.authorizeFollowWrite(thread);
+  await hub.save(thread);
+  machine.leadInputHandler = async () => ({ id: 'accepted', session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account,
+    disposition: 'accepted', turn_state: 'ended', completion: null, no_completion_due: true,
+    follow_update: { state: 'consumed', turn_ended: true } });
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const saved = await hub.thread(thread.id);
+    await delivery.settleStoppedLead(hub, saved, saved.sessions[0]);
+    await delivery.settleStoppedLead(hub, saved, saved.sessions[0]);
+    await hub.save(saved);
+  });
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved._project_schedule_runs.run.outcome, 'interrupted');
+  assert.equal(saved.sessions[0].queue.length, 0);
+});
+
+for (const scenario of ['held-stop', 'held-finished', 'unheld']) test(`S4 periodic reconciliation of ${scenario} follow receipt`, async () => {
+  const { hub, machine } = await makeFixture();
+  const delivery = require('../app/project-follow-delivery.js');
+  const followModule = require('../app/project-follow.js');
+  const thread = await seedLiveThread(hub, { project_lead: true });
+  const old = thread.sessions[0];
+  Object.assign(old, { session_instance: 'instance', pane_generation: 1, restart_hold: scenario !== 'unheld',
+    _follow_update_turn: { submit_id: 'accepted', state: 'active', schedule_run_id: 'run', protocol: 'enrolled', session_instance: 'instance', pane_generation: 1, account: old.account },
+    active_completion_hold: { kind: 'follow_update', submit_id: 'accepted' },
+    active_turns: { accepted: { kind: 'follow_update', submit_id: 'accepted' } } });
+  thread._project_schedules = { s: { schedule_id: 's', status: 'active', next_at: null } };
+  thread._project_schedule_runs = { run: { run_id: 'run', schedule_id: 's', submit_id: 'accepted', session: old.name, state: 'running' } };
+  followModule.authorizeFollowWrite(thread);
+  await hub.save(thread);
+  machine.leadInputHandler = async () => ({ id: 'accepted', session: old.name, session_instance: 'instance', pane_generation: 1, account: old.account,
+    disposition: 'accepted', turn_state: 'ended', no_completion_due: true,
+    completion: scenario === 'held-finished' ? { type: 'turn-ended' } : null,
+    follow_update: { state: 'consumed', turn_ended: true } });
+  delivery.schedule(hub, thread.id);
+  await delivery.whenIdle(hub);
+  const saved = await hub.thread(thread.id);
+  assert.equal(saved._project_schedule_runs.run.outcome, scenario === 'held-stop' ? 'interrupted' : 'finished');
+  assert.equal(saved.sessions[0].active_completion_hold, undefined);
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const fresh = await hub.thread(thread.id);
+    await delivery.settleStoppedLead(hub, fresh, fresh.sessions[0]);
+    await delivery.settleStoppedLead(hub, fresh, fresh.sessions[0]);
+    await hub.save(fresh);
+  });
+  assert.equal((await hub.thread(thread.id))._project_schedule_runs.run.outcome, scenario === 'held-stop' ? 'interrupted' : 'finished');
 });

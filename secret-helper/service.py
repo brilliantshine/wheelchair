@@ -409,6 +409,7 @@ class BrokerDaemon:
         self.config = config
         self._time_fn = time_fn or time.time
         self._sweep_interval_s = float(sweep_interval_s)
+        self._poll_interval = 0.02 if skip_system_gates_for_test else 0.5
         self._cert_lock = threading.Lock()
         self._shutting_down = False
 
@@ -487,8 +488,9 @@ class BrokerDaemon:
 
     def start(self):
         self._sweep_stop.clear()
-        t_tls = threading.Thread(target=self.tls_server.serve_forever, name="tls-browser", daemon=True)
-        t_unix = threading.Thread(target=self.unix_server.serve_forever, name="unix-machine", daemon=True)
+        poll = {"poll_interval": self._poll_interval}
+        t_tls = threading.Thread(target=self.tls_server.serve_forever, kwargs=poll, name="tls-browser", daemon=True)
+        t_unix = threading.Thread(target=self.unix_server.serve_forever, kwargs=poll, name="unix-machine", daemon=True)
         t_sweep = threading.Thread(target=self._sweep_loop, name="housekeeping-sweep", daemon=True)
         t_tls.start()
         t_unix.start()

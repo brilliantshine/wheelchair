@@ -123,14 +123,17 @@ test.describe('desktop', () => {
     await expect(page.locator('#tier-panel .effort')).toHaveCount(0);
   });
 
-  test('permission labels name the tools in their groups', async ({ page }) => {
+  test('permission controls are removed from settings and defaults are global bypass/unrestricted', async ({ page }) => {
     await openPage(page, context, '/app/settings#threads');
     await expect(page.getByText('Verification defaults', { exact: true })).toHaveCount(0);
-    await expect(page.getByText(/This also applies to native Antigravity sessions/)).toBeVisible();
-    await expect(page.getByText('Claude and Kimi sessions', { exact: true })).toBeVisible();
-    await expect(page.getByText('Codex sessions', { exact: true })).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: 'Claude and Kimi permission mode', exact: true })).toBeVisible();
-    await expect(page.getByRole('radiogroup', { name: 'Codex permission mode', exact: true })).toBeVisible();
+    await expect(page.getByText('Permission mode', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('radiogroup', { name: 'Claude and Kimi permission mode', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('radiogroup', { name: 'Codex permission mode', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('radiogroup', { name: 'Aside access', exact: true })).toHaveCount(0);
+    const current = await settings(page);
+    expect(current.permission_mode).toBe('bypass');
+    expect(current.codex_mode).toBe('unrestricted');
+    expect(current.aside_access).toBe('full');
   });
 
   test('a slashed Kimi alias saves through Other, survives a reload, and other providers refuse a slash', async ({ page }) => {
@@ -180,23 +183,12 @@ test.describe('desktop', () => {
     await pill(page, 'Claude heavy', 'high').click();
     await expect.poll(async () => (await settings(page)).models.claude.heavy.effort).toBe('high');
 
-    await page.locator('#sections a[data-section="threads"]').click();
-    await page.getByRole('radio', { name: 'Bypass' }).click();
-    await expect.poll(async () => (await settings(page)).permission_mode).toBe('bypass');
-    await expect(page.getByText('Never asks: it can write only inside its worktree.')).toBeVisible();
-    await page.getByRole('radio', { name: 'Unrestricted' }).click();
-    await expect.poll(async () => (await settings(page)).codex_mode).toBe('unrestricted');
-    await expect(page.getByText(/it can change anything on the machine/)).toBeVisible();
-    await page.locator('#sections a[data-section="models"]').click();
     await tier(page, 'Checker', 'Critical').click();
     await expect.poll(async () => (await settings(page)).other_agents.verifier).toBe('critical');
 
     await page.reload();
     await expect(page.getByLabel('Claude standard model', { exact: true })).toHaveValue('__none');
     await expect(tier(page, 'Checker', 'Critical')).toHaveAttribute('aria-checked', 'true');
-    await page.locator('#sections a[data-section="threads"]').click();
-    await expect(page.getByRole('radio', { name: 'Bypass' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radio', { name: 'Unrestricted' })).toHaveAttribute('aria-checked', 'true');
   });
 
   test('effort pills offer each provider its levels and save at once', async ({ page }) => {
@@ -392,7 +384,7 @@ test.describe('desktop', () => {
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('the Settings link shows a gear, is wide enough to tap, and opens Settings', async ({ page }) => {
+  test('the Settings link shows a gear, is wide enough to tap, and opens Settings', { tag: '@firefox' }, async ({ page }) => {
     await openPage(page, context, '/app/projects');
     const link = page.locator('#app-nav .seg a[href="/wheelchair/app/settings"]');
     await expect(link.locator('.gear')).toBeVisible();
@@ -419,7 +411,7 @@ test.describe('phone', () => {
 
   for (const width of [390, 360]) {
     for (const route of ['/app/threads', '/app/settings', '/app/new']) {
-      test(`the nav fits ${width}px on ${route}`, async ({ page }) => {
+      test(`the nav fits ${width}px on ${route}`, { tag: '@firefox' }, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
         await openPage(page, context, route);
         const boxes = await page.locator('#app-nav').evaluate((nav) => [...nav.children]
@@ -443,7 +435,7 @@ test.describe('phone', () => {
     }
   }
 
-  test('the Escalation section fits a phone and the effort pills stay usable', async ({ page }) => {
+  test('the Escalation section fits a phone and the effort pills stay usable', { tag: '@firefox' }, async ({ page }) => {
     await openPage(page, context, '/app/settings#models');
     const section = page.locator('#escalation');
     await section.scrollIntoViewIfNeeded();
@@ -682,7 +674,7 @@ test('only the newest uploaded file is saved', async ({ page }) => {
   expect((await settings(page)).lead_names).toEqual(['Grace']);
 });
 
-test('the preview panes are unfilled and Visibility is a short track under its label', async ({ page }) => {
+test('the preview panes are unfilled and Visibility is a short track under its label', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, context, '/app/settings#you');
   await expect(page.locator('.pane')).toHaveCount(2);
@@ -697,7 +689,7 @@ test('the preview panes are unfilled and Visibility is a short track under its l
 });
 
 // mockup-phone-you.html: 14px text on 1.45 lines with a line's margin around each paragraph.
-test('the preview panes carry the mockup\u2019s text and are its height at 390px', async ({ page }) => {
+test('the preview panes carry the mockup\u2019s text and are its height at 390px', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, context, '/app/settings#you');
   await expect(page.locator('.pane')).toHaveCount(2);
@@ -799,7 +791,7 @@ test.describe('categories', () => {
       usage: [page.locator('.usage-bars'), page.locator('#bal-save')],
       models: [radios('Checker tier'), page.locator('[data-order="lead_order"]'), page.locator('[data-order="worker_order"]'), page.getByLabel('Claude standard model', { exact: true }), radios('What steps up first'), radios('Personal assistant tier')],
       leads: [radios('Personal assistant'), radios('Project leads')],
-      threads: [radios('Tool steps'), radios('Merge pull requests when done'), radios('Delete the branch after merging'), page.getByLabel('Default project folder', { exact: true }), radios('Aside access'), page.getByRole('combobox', { name: 'Lead names' })],
+      threads: [radios('Tool steps'), radios('Merge pull requests when done'), radios('Delete the branch after merging'), page.getByLabel('Default project folder', { exact: true }), page.getByRole('combobox', { name: 'Lead names' })],
       behavior: [page.getByRole('button', { name: '+ New template' }), page.locator('#export-lessons')],
     };
     for (const [key, controls] of Object.entries(found)) {
@@ -1025,7 +1017,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     });
   }
 
-  test("Harnesses' sign-in link opens the account cards' sign-in for the Harnesses machine", async ({ page }) => {
+  test("Harnesses' sign-in link opens the account cards' sign-in for the Harnesses machine", { tag: '@firefox' }, async ({ page }) => {
     const machines = ['hub', 'node-2'];
     const posts = [];
     await idle(page);
@@ -1053,7 +1045,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await expect(group(page, 'gpt').locator('.signin-card')).toContainText('node-2');
   });
 
-  test('account cards show one usage line and no usage bars', async ({ page }) => {
+  test('account cards show one usage line and no usage bars', { tag: '@firefox' }, async ({ page }) => {
     const hour = (n) => new Date(Date.now() + n * 3600000).toISOString();
     const reading = { at: hour(0), five_hour: { used: 42, resets_at: hour(2) }, week: { used: 61, resets_at: hour(60) } };
     await page.route('**/api/usage', (r) => r.fulfill({ json: usageBody('signed_in', ['hub'], reading) }));
@@ -1088,7 +1080,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await expect(week('old')).toHaveText('61%');
   });
 
-  test('the per-account table draws a bar for each window and account cards draw none', async ({ page }) => {
+  test('the per-account table draws a bar for each window and account cards draw none', { tag: '@firefox' }, async ({ page }) => {
     const hour = (n) => new Date(Date.now() + n * 3600000).toISOString();
     const body = usageBody('signed_in', ['hub'], { at: hour(0), five_hour: { used: 42, resets_at: hour(2) }, week: { used: 61, resets_at: hour(60) } });
     body.providers.claude.left = 0.39;
@@ -1111,7 +1103,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await expect(page.locator('.acct .meter, .acct .bar')).toHaveCount(0);
   });
 
-  test('Harnesses answering while a button below is pressed does not move it from under the press', async ({ page }) => {
+  test('Harnesses answering while a button below is pressed does not move it from under the press', { tag: '@firefox' }, async ({ page }) => {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
     await idle(page);
@@ -1135,7 +1127,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await expect(page.locator('.add-form')).toHaveCount(0);
   });
 
-  test('Harnesses answering during Send code keeps the sign-in card in place', async ({ page }) => {
+  test('Harnesses answering during Send code keeps the sign-in card in place', { tag: '@firefox' }, async ({ page }) => {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
     const codes = [];
@@ -1416,7 +1408,6 @@ test('shared keys follow machine, show refusals and reload on revision conflicts
   const row = page.locator('[data-key="MAPS_TOKEN"]');
   await expect(row).toContainText("can't be used by folder tools: value too short");
   await expect(row).toContainText('used by maps');
-  await page.screenshot({ path: '/tmp/t3b-shared-phone.png' });
   await row.getByLabel('Value for MAPS_TOKEN').fill('short');
   await row.getByRole('button', { name: 'Replace' }).click();
   await expect(row.getByRole('alert')).toHaveText('value too short');
@@ -1454,25 +1445,6 @@ test('shared key saves from two tabs use the read revision and reload the stale 
   expect(writes.map(body => body.revision)).toEqual([1, 1]);
   await expect(second.locator('[data-key="TOKEN"] .pt-chip')).toHaveText('set');
   await second.close();
-});
-
-test('capture shared keys with a chosen project at phone size', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.route('**/wheelchair/api/settings', async route => {
-    const response = await route.fetch();
-    const body = await response.json();
-    body.shared_tools_repo = 'owner/shared-tools';
-    await route.fulfill({ response, json: body });
-  });
-  await page.route('**/wheelchair/api/new-thread*', route => route.fulfill({ json: { machine: 'hub', machines: ['hub'] } }));
-  await page.route('**/wheelchair/api/shared-keys/read', route => route.fulfill({ json: { revision: 1, keys: [
-    { name: 'MAPS_TOKEN', stored: true, folder_usable: true, tools: ['maps'] },
-    { name: 'WEATHER_TOKEN', stored: false, folder_usable: null, tools: ['weather'] },
-  ], notes: [] } }));
-  await openPage(page, context, '/app/settings#shared-tools');
-  await expect(page.getByLabel('Shared tools project')).toHaveValue('owner/shared-tools');
-  await expect(page.locator('[data-key="WEATHER_TOKEN"]')).toBeVisible();
-  await page.screenshot({ path: '/tmp/t3b-shared-chosen-phone.png' });
 });
 
 // Antigravity's levels, from a fake `agy` and its own pins file.
@@ -1821,7 +1793,7 @@ test.describe('Models: tiers, ladders and notices', () => {
     }
   });
 
-  test('at 900px with every provider on and a custom ladder, the preview stays readable', async ({ page }) => {
+  test('at 900px with every provider on and a custom ladder, the preview stays readable', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 900 });
     await openPage(page, own, '/app/settings#models');
     await expect(page.getByRole('tab')).toHaveCount(6);
@@ -1926,7 +1898,7 @@ test.describe('Models: tiers, ladders and notices', () => {
     expect((await settings(page)).lead_tier_notice_dismissed).toBe(true);
   });
 
-  test('with every provider on, a phone shows the open ladder without sideways scrolling', async ({ page }) => {
+  test('with every provider on, a phone shows the open ladder without sideways scrolling', { tag: '@firefox' }, async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 390, height: 844 });
     await openPage(page, own, '/app/settings#models');

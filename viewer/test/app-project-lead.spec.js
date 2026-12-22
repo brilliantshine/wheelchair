@@ -2806,7 +2806,7 @@ test.describe('remediation 1 handoff UI regressions', () => {
     await expect(bar).toBeHidden();
   });
 
-  test('long banner label (120 chars) and boundary note wrap without overlapping Stop or overflowing at 390x844 and 1280x800', async ({ page }) => {
+  test('long banner label (120 chars) and boundary note wrap without overlapping Stop or overflowing at 390x844 and 1280x800', { tag: '@firefox' }, async ({ page }) => {
     const target = await make('/tmp/work/wheelchair', 'Long banner wrapping');
     await settings({ project_leads: 'on' });
     const leadId = await leadFor('/tmp/work/wheelchair');
@@ -2871,7 +2871,7 @@ test.describe('remediation 1 handoff UI regressions', () => {
     await checkLayout(1280);
   });
 
-  test('full-page Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 1280x800', async ({ page }) => {
+  test('full-page Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 1280x800', { tag: '@firefox' }, async ({ page }) => {
     const target = await make('/tmp/work/wheelchair', 'Full-page long finish');
     await settings({ project_leads: 'on' });
     const leadId = await leadFor('/tmp/work/wheelchair');

@@ -127,19 +127,14 @@ test('model routes validate each provider, aliases, efforts and review choices',
 test('aside fork chooses each supported parent and rejects unsupported providers', async () => {
   const originalChat = chat.chat, originalModel = settings.modelCommand, originalLoad = settings.load;
   chat.chat = async () => ({ items: [{ type: 'assistant', id: 'lead#0' }] }); settings.modelCommand = async () => ({ stdout: 'model' });
-  settings.load = async () => ({ aside_access: 'read-only' });
+  settings.load = async () => ({ aside_access: 'full' });
   try {
     for (const [provider,cli] of tools) {
       const thread = { sessions: [{ role: 'lead', live: true, provider, cli, cli_session_id: 'cli-parent', codex_thread_id: 'codex-parent', agy_conversation_id: 'agy-parent' }], asides: [] };
       const hub = { save: async () => {} };
       const input = { message_id: 'lead#0', start: 0, end: 1, quote: 'x', action: 'ask' };
       if (provider === 'kimi') await assert.rejects(asides.create(hub, thread, input), { status: 400, message: "Side conversations aren't available on Kimi Code sessions yet" });
-      else if (provider === 'gemini') {
-        await assert.rejects(asides.create(hub, thread, input), { status: 400, message: 'Side conversations on Antigravity require Full access in Settings' });
-        settings.load = async () => ({ aside_access: 'full' });
-        assert.equal((await asides.create(hub, thread, input)).fork_parent, 'agy-parent');
-      }
-      else assert.equal((await asides.create(hub, thread, input)).fork_parent, provider === 'gpt' ? 'codex-parent' : 'cli-parent', provider);
+      else assert.equal((await asides.create(hub, thread, input)).fork_parent, provider === 'gpt' ? 'codex-parent' : provider === 'gemini' ? 'agy-parent' : 'cli-parent', provider);
     }
   } finally { chat.chat = originalChat; settings.modelCommand = originalModel; settings.load = originalLoad; }
 });
@@ -379,4 +374,39 @@ test('newer weekly usage from another machine crosses the leave threshold', asyn
   const ranked = usage.rank(config.accounts.filter(a => a.id === 'default-gpt'), placed, { hub: { reachable: true, accounts: { 'default-gpt': true } } }, config, 'hub', now);
   assert.equal(placed['default-gpt'].week.used, 92);
   assert.equal(ranked[0].reason, `skipped: under the ${config.leave}% left for you`);
+});
+
+test('worker effort must be a supported level and cannot exceed the manifest ceiling', async () => {
+  const connectors = require('../../connectors');
+  const hub = new Hub({ stateDir: await makeTemp('char-hub-effort-'), codeVersion: 'v1' });
+  await hub.state.init();
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  hub.allThreads = async () => [];
+  hub.call = async (_machine, route, _method, body) => {
+    if (route === '/v1/status') return { version: hub.codeVersion, codex: { installed: true, logged_in: true }, accounts: [{ id: 'default-gpt', cli: 'codex', logged_in: true }] };
+    if (route === '/v1/preflight') return {};
+    if (route === '/v1/sessions') return { name: body.name, status: 'ready' };
+    throw Error(route);
+  };
+  const baseThread = () => ({ id: 'effort-check', provider: 'gpt', cli: 'codex', machine: 'hub', project: '/tmp/project', sessions: [], cards: [], queues: {}, sent: [] });
+  await assert.rejects(
+    sessions.startSession(hub, baseThread(), { role: 'worker', provider: 'gpt', tier: 'standard', effort: 'max' }),
+    err => err.status === 400 && err.message === "GPT's highest effort is xhigh",
+  );
+  const original = connectors.manifest;
+  const custom = structuredClone(original('codex'));
+  custom.models.efforts = ['low', 'high'];
+  connectors.manifest = cli => cli === custom.cli ? custom : original(cli);
+  try {
+    for (const [effort, message] of [['medium', 'GPT has no medium effort'], ['xhigh', "GPT's highest effort is high"]]) {
+      await assert.rejects(
+        sessions.startSession(hub, baseThread(), { role: 'worker', provider: 'gpt', tier: 'standard', effort }),
+        err => err.status === 400 && err.message === message,
+      );
+    }
+    const ok = await sessions.startSession(hub, baseThread(), { role: 'worker', provider: 'gpt', tier: 'standard', effort: 'high' });
+    assert.equal(ok.effort, 'high');
+  } finally {
+    connectors.manifest = original;
+  }
 });

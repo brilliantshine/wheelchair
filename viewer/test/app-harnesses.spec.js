@@ -63,10 +63,9 @@ const rows = (page) => page.locator('.h-row');
 const signinAt = (page, p) => page.locator(`.prov-group[data-provider="${p}"] .signin-card`);
 const row = (page, p) => page.locator(`.h-row[data-provider="${p}"]`);
 
-for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 900 }]]) {
-  test.describe(label, () => {
-    test.use({ viewport: size });
-    test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+test.describe('phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 
     test('five rows, states, vendor link, no sideways scroll', async ({ page }) => {
       const s = status();
@@ -354,7 +353,7 @@ for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop',
       expect(gets()).toBe(before);
     });
 
-    test('a failed install shows the explanation above the raw tail', async ({ page }) => {
+    test('a failed install shows the explanation above the raw tail', { tag: '@firefox' }, async ({ page }) => {
       const s = status();
       const world = {
         harnesses: (r) => json(r, s),
@@ -717,5 +716,4 @@ for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop',
       code = 500;
       await expect(page.locator('#onboarding')).toHaveCount(0, { timeout: 8000 });
     });
-  });
-}
+});

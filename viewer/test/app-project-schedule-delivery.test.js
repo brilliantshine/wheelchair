@@ -1022,3 +1022,167 @@ test('a receipt read before the limit, failure or stop event still settles the r
     assert.equal(thread.sessions[0]._follow_update_turn.end_reason, reason);
   });
 });
+
+test('live restart adopts project capabilities before the next scheduled delivery', { timeout: 15000 }, async t => {
+  const { hub } = await setupHub(t);
+  const restart = require('../app/live-restart.js');
+  const settings = require('../app/settings.js');
+  await settings.update(hub, value => { value.project_leads = 'on'; value.lead_order = ['gpt']; });
+  hub.codeVersion = 'schedule-restart-test';
+  const clock = { now: Date.parse('2026-12-16T08:00:00Z') };
+  hub.now = () => clock.now;
+  const thread = await makeProjectLeadThread(hub);
+  const source = thread.sessions[0];
+  Object.assign(source, { account: 'default-gpt', token: 'source-token', launch_confirmed: true,
+    transport: 'native', native_runtime: { version: 1 }, session_instance: 'old-instance', follow_update_protocol: 2 });
+  thread.project_lead_generation = 0;
+  thread._project_delegations = { 'src-1': { thread_id: 'src-1', delegation_id: 'del-1', status: 'active', target_finish: 'pr_built' } };
+  thread._project_schedules = { s: directSchedule({ days: null, date: '2026-12-16', next_at: '2026-12-16T09:00:00.000Z' }) };
+  await saveFixture(hub, thread);
+  const follows = structuredClone(thread._project_follows);
+  const delegations = structuredClone(thread._project_delegations);
+  let running = { ...source, thread_id: thread.id, managed: true, running: true };
+  let releaseStop, releaseStart, enteredStop, enteredStart;
+  const stopGate = new Promise(resolve => { releaseStop = resolve; });
+  const startGate = new Promise(resolve => { releaseStart = resolve; });
+  const stopEntered = new Promise(resolve => { enteredStop = resolve; });
+  const startEntered = new Promise(resolve => { enteredStart = resolve; });
+  const sends = [];
+  let startBody;
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return { version: hub.codeVersion, live_restart: 1, native_restart_protocol: 1,
+      native_restart_sessions: [{ name: source.name, instance: 'old-instance' }], follow_update_protocol: 2,
+      codex: { installed: true, logged_in: true }, accounts: [{ id: 'default-gpt', cli: 'codex', logged_in: true }], sessions: running ? [running] : [] };
+    if (route === '/v1/sessions' && method === 'GET') return running ? [running] : [];
+    if (route === '/v1/preflight') return { ok: true };
+    if (route.endsWith('/restart') && body.action === 'stop') { enteredStop(); await stopGate; running = null; return { state: 'stopped' }; }
+    if (route.endsWith('/restart') && body.action === 'inspect') return running ? { state: 'running', session: running } : { state: 'absent' };
+    if (route.includes('/transcript')) return { data: '' };
+    if (route.includes('/submit') && method === 'POST') {
+      sends.push({ route, body });
+      return { protocol: 1, id: body.id || body.submit_id, disposition: 'accepted', turn_id: body.id || body.submit_id, turn_state: 'active', session_instance: 'new-instance', pane_generation: 7,
+        account: 'default-gpt', follow_update: { state: 'consumed', turn_ended: true } };
+    }
+    return {};
+  };
+  hub.prepareCall = async (_machine, route, method, body) => {
+    if (route !== '/v1/sessions' || method !== 'POST') return () => hub.call(_machine, route, method, body);
+    startBody = structuredClone(body);
+    return async () => {
+      enteredStart(); await startGate;
+      // The native start producer pins these fields for prompt_role project-lead
+      // (machine/lib/native/lead.js, setup of a project lead).
+      running = { name: body.name, thread_id: body.thread_id, role: body.role, restart_attempt: body.restart_attempt,
+        cli: body.cli, account: body.account.id, model: body.model ?? null, status: 'ready', transport: 'native',
+        native_runtime: { version: 1 }, session_instance: 'new-instance', pane_generation: 7,
+        native_initial: { submit_id: 'role-new-instance', turn_id: 'role-turn' },
+        project_lead_consultation: true, follow_update_protocol: 2 };
+      return running;
+    };
+  };
+  const roleCalls = [];
+  const originalLayers = settings.roleLayers;
+  t.mock.method(settings, 'roleLayers', (...args) => { const result = originalLayers(...args); roleCalls.push({ args, result }); return result; });
+  const restarting = restart.startOrReplay(hub, thread.id, { expected_lead: source.name, attempt_id: 'schedule-restart' });
+  try {
+    await stopEntered;
+    let current = await hub.thread(thread.id);
+    assert.equal(current.sessions.find(s => s.name === source.name).restart_hold, true);
+    followDelivery.schedule(hub, thread.id); await followDelivery.whenIdle(hub);
+    assert.equal(sends.length, 0);
+    releaseStop(); await startEntered;
+    current = await hub.thread(thread.id);
+    const reserved = current.sessions.find(s => s.name === current._live_restart.replacement_name);
+    assert.ok(reserved.restart_hold);
+    followDelivery.schedule(hub, thread.id); await followDelivery.whenIdle(hub);
+    assert.equal(sends.length, 0);
+    // Remove the independent held fact so the first post-adoption work is the later schedule.
+    await hub.withThread(thread.id, async () => { const doc = await hub.thread(thread.id); doc._project_follow_pending = {}; await saveFixture(hub, doc); });
+    releaseStart();
+    const outcome = await restarting;
+    assert.equal(outcome.state, 'succeeded', JSON.stringify(outcome));
+    current = await hub.thread(thread.id);
+    const lead = current.sessions.find(s => s.name === outcome.replacement);
+    assert.equal(lead.follow_update_protocol, 2);
+    assert.equal(lead.consultation_supported, true);
+    assert.deepEqual(current._project_follows, follows);
+    assert.deepEqual(current._project_delegations, delegations);
+    const finalCall = roleCalls.at(-1);
+    assert.equal(finalCall.args[6].projectLead, true);
+    assert.equal(finalCall.args[6].assistant, false);
+    assert.equal(finalCall.args[6].verification, undefined);
+    assert.equal(startBody.role_layers, finalCall.result.text);
+    // A normal native launch starts a role turn before its queued restart context.
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const doc = await hub.thread(thread.id);
+      await sessions.event(hub, { type: 'turn-ended', thread_id: thread.id, session: lead.name,
+        session_instance: 'new-instance', pane_generation: 7, receipt_turn_id: 'role-turn',
+        submission: { id: 'role-new-instance' } }, new Date().toISOString(), { thread: doc });
+    });
+    const contextDeadline = Date.now() + 3000;
+    while (!sends.some(s => !s.body.text.startsWith('[wc:follow-update')) && Date.now() < contextDeadline)
+      await new Promise(resolve => setTimeout(resolve, 10));
+    const context = sends.find(s => !s.body.text.startsWith('[wc:follow-update'));
+    assert.ok(context, 'restart context submitted');
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const doc = await hub.thread(thread.id);
+      await sessions.event(hub, { type: 'turn-ended', thread_id: thread.id, session: lead.name,
+        session_instance: 'new-instance', pane_generation: 7, receipt_turn_id: context.body.id || context.body.submit_id,
+        submission: { id: context.body.id || context.body.submit_id } }, new Date().toISOString(), { thread: doc, deliver: false });
+    });
+    clock.now = Date.parse('2026-12-16T10:00:00Z');
+    await schedule.tick(hub);
+    current = await awaitRun(hub, thread.id, d => Object.values(d._project_schedule_runs || {}).some(run => run.state === 'running' || run.state === 'settled'));
+    const update = sends.find(s => s.body.text.startsWith('[wc:follow-update'));
+    assert.ok(update, 'scheduled update submitted');
+    assert.ok(update.route.includes(encodeURIComponent(lead.name)));
+    assert.match(update.body.text, /Report/);
+    assert.equal(Object.values(current._project_schedule_runs)[0].session, lead.name);
+  } finally { releaseStop(); releaseStart(); await restarting.catch(() => {}); }
+});
+
+test('assistant restart dispatch rebuilds assistant role layers', { timeout: 10000 }, async t => {
+  const { hub } = await setupHub(t);
+  const restart = require('../app/live-restart.js');
+  const settings = require('../app/settings.js');
+  hub.codeVersion = 'assistant-role-test';
+  await settings.update(hub, value => { value.assistant = 'on'; value.lead_order = ['claude']; });
+  const thread = emptyThread({ machine: 'hub', project: null });
+  thread.assistant = true;
+  const source = { name: `wc-${thread.id}-lead`, role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude',
+    token: 'source', live: true, status: 'ready', ready: true, launch_confirmed: true, turn_ended: true, queue: [] };
+  thread.sessions = [source];
+  thread.queues = { [source.name]: [] };
+  await hub.save(thread);
+  let running = { ...source, thread_id: thread.id, managed: true, running: true };
+  let startBody;
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return { version: hub.codeVersion, live_restart: 1, claude: { installed: true, logged_in: true },
+      accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }], sessions: running ? [running] : [] };
+    if (route === '/v1/sessions' && method === 'GET') return running ? [running] : [];
+    if (route.endsWith('/restart') && body.action === 'stop') { running = null; return { state: 'stopped' }; }
+    if (route.endsWith('/restart') && body.action === 'inspect') return { state: 'running', session: running };
+    if (route === '/v1/preflight') return { ok: true };
+    if (route.endsWith('/submit')) return { ok: true };
+    return {};
+  };
+  hub.prepareCall = async (_machine, route, method, body) => {
+    if (route !== '/v1/sessions' || method !== 'POST') return () => hub.call(_machine, route, method, body);
+    startBody = structuredClone(body);
+    return async () => {
+      running = { name: body.name, role: body.role, thread_id: body.thread_id, restart_attempt: body.restart_attempt,
+        cli: body.cli, account: body.account.id, model: body.model ?? null, status: 'ready' };
+      return running;
+    };
+  };
+  const roleCalls = [];
+  const originalLayers = settings.roleLayers;
+  t.mock.method(settings, 'roleLayers', (...args) => { const result = originalLayers(...args); roleCalls.push({ args, result }); return result; });
+  const outcome = await restart.startOrReplay(hub, thread.id, { expected_lead: source.name, attempt_id: 'assistant-layers' });
+  assert.equal(outcome.state, 'succeeded', JSON.stringify(outcome));
+  const finalCall = roleCalls.at(-1);
+  assert.equal(finalCall.args[6].assistant, true);
+  assert.equal(finalCall.args[6].projectLead, undefined);
+  assert.equal(finalCall.args[6].verification, undefined);
+  assert.equal(startBody.role_layers, finalCall.result.text);
+});

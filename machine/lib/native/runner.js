@@ -11,8 +11,9 @@ const { Runtime } = require('./protocol');
 const connectors = require('../../../connectors');
 
 const MAX = 1024 * 1024;
+const MAX_MEDIA = 16 * 1024 * 1024;
 
-function lines(stream, onLine, fail, full = () => false) {
+function lines(stream, onLine, fail, full = () => false, max = MAX) {
   let partial = Buffer.alloc(0), held = null;
   stream.on('error', fail);
   function consume(chunk) {
@@ -21,7 +22,7 @@ function lines(stream, onLine, fail, full = () => false) {
       let start = 0, end;
       partial = Buffer.alloc(0);
       while ((end = buffer.indexOf(10, start)) !== -1) {
-        if (end - start > MAX) throw Error('oversized line');
+        if (end - start > max) throw Error('oversized line');
         if (full()) {
           stream.pause();
           held = buffer.subarray(start);
@@ -31,7 +32,7 @@ function lines(stream, onLine, fail, full = () => false) {
         start = end + 1;
       }
       partial = buffer.subarray(start);
-      if (partial.length > MAX) throw Error('oversized line');
+      if (partial.length > max) throw Error('oversized line');
     } catch (error) { stream.destroy(); fail(error); }
   }
   stream.on('data', consume);
@@ -56,7 +57,7 @@ function call(handle, command, timeout = 5000) {
       if (reply.error) reject(Error(reply.error));
       else resolve(reply.value);
       socket.destroy();
-    }, fail);
+    }, fail, () => false, MAX_MEDIA);
   });
 }
 
@@ -81,7 +82,7 @@ function launch(root, config) {
   try { socketDir = fs.mkdtempSync(path.join(base, 'wc-')); }
   catch (error) { fs.rmdirSync(staging); throw error; }
   const handle = { launch, documentBinding: config.documentBinding, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
-    coordinatorShell: config.coordinatorShell, restartProject: config.restartProject, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
+    coordinatorShell: config.coordinatorShell, restartProject: config.restartProject, restartSpecial: config.restartSpecial, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {
@@ -374,7 +375,7 @@ function serve({ handle, config }) {
     resumeOutput = lines(child.stdout, frame => {
       const result = adapter.receive(frame, send, event => runtime.observe(event), agentTool);
       if (result?.then) result.catch(fail);
-    }, fail, () => journal.pending.length >= 3072);
+    }, fail, () => journal.pending.length >= 3072, permitted.has('wheelchair_read_attachment') ? MAX_MEDIA : MAX);
     child.once('spawn', () => {
       try {
         journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });

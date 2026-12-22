@@ -224,7 +224,7 @@ async function run(hub, input, policy) {
   if (policy.press) await policy.press(input);
   return { ok: true, result: await hub.press(input.thread, input.card, { action: input.press_action, value: input.value, ...(attribution !== 'assistant' ? { attribution } : {}) }, 'assistant') };
 }
-const preferenceKeys = new Set('lead_names lead_name_list permission_mode shared_tools_repo codex_mode aside_access project_leads auto_merge auto_merge_delete_branch review_families tool_steps escalation default_project_folder user_name other_agents provider_orders lead_tier_notice_dismissed'.split(' '));
+const preferenceKeys = new Set('lead_names lead_name_list shared_tools_repo project_leads auto_merge auto_merge_delete_branch review_families tool_steps escalation default_project_folder user_name other_agents provider_orders lead_tier_notice_dismissed'.split(' '));
 const param = (payload, key) => {
   if (typeof payload[key] !== 'string' || !payload[key].trim()) throw appError(400, `${key} is required`);
   return encodeURIComponent(payload[key]);

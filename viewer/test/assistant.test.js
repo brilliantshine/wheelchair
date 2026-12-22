@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, card, close, machinePost, setup, thread } = require('./helpers/app.js');
+const { api, card, machinePost, setup: freshSetup, sharedSetup, thread } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 
 test('assistant lifecycle, visibility, refusals and fresh context', async () => {
   const c = await setup();
@@ -21,6 +22,21 @@ test('assistant lifecycle, visibility, refusals and fresh context', async () => 
     const assistant = listed.find((t) => t.id === id);
     assert.equal(assistant.project, null); assert.equal(assistant.title, 'Personal assistant');
     const lead = assistant.sessions[0];
+    const file = path.join(c.state, 'threads', `${id}.json`);
+    const restartBefore = await api(c, `/threads/${id}/restart`);
+    assert.equal(restartBefore.status, 200);
+    assert.deepEqual(Object.keys(restartBefore.body).sort(), ['restart', 'restart_eligible']);
+    assert.equal(typeof restartBefore.body.restart_eligible, 'boolean');
+    assert.equal(restartBefore.body.restart, null);
+    const withOutcome = JSON.parse(await fs.readFile(file, 'utf8'));
+    withOutcome._live_restart = { attempt_id: 'test-fresh-outcome', expected_lead: lead.name, state: 'failed', error: 'Test failure', private_marker: 'never public' };
+    await fs.writeFile(file, JSON.stringify(withOutcome));
+    const restartAfter = await api(c, `/threads/${id}/restart`);
+    assert.equal(restartAfter.status, 200);
+    assert.deepEqual(Object.keys(restartAfter.body).sort(), ['restart', 'restart_eligible']);
+    assert.deepEqual(restartAfter.body.restart, { attempt_id: 'test-fresh-outcome', expected_lead: lead.name, state: 'failed', error: 'Test failure' });
+    delete withOutcome._live_restart;
+    await fs.writeFile(file, JSON.stringify(withOutcome));
     const start = c.machine.calls.find((x) => x.path === '/v1/sessions' && x.body.thread_id === id).body;
     assert.equal(start.assistant, true); assert.equal(start.prompt_role, 'assistant');
     for (const key of ['project', 'project_dir', 'worktree']) assert.equal(Object.hasOwn(start, key), false);
@@ -42,13 +58,16 @@ test('assistant lifecycle, visibility, refusals and fresh context', async () => 
       const response = await api(c, route); assert.equal(response.status, 404); assert.match(JSON.stringify(response.body), /the assistant is off/);
     }
     assert.equal((await api(c, `/threads/${id}/restart`, { method: 'POST', body: {} })).status, 404);
+    const liveRefusal = await api(c, `/threads/${id}/restart`, { method: 'POST', body: { expected_lead: lead.name, attempt_id: 'test-off-attempt' } });
+    assert.equal(liveRefusal.status, 409);
+    assert.equal(liveRefusal.body.error, 'app-error');
+    assert.equal(liveRefusal.body.detail, 'The assistant is off');
     assert.equal((await api(c, '/threads')).body.threads.some((t) => t.id === id), false);
     assert.equal(JSON.stringify((await api(c, '/features')).body).includes(id), false);
     assert.equal(JSON.stringify((await api(c, '/agents')).body).includes(id), false);
-    const file = path.join(c.state, 'threads', `${id}.json`);
     const stored = JSON.parse(await fs.readFile(file, 'utf8'));
     stored.sessions[0].queue = [{ text: 'still waiting', source: 'user' }, { text: '[card q] picked: yes', source: 'card' }];
-    stored.cards.push({ id: 'q', kind: 'question', question: 'Old?', answered: false }, { id: 'n', kind: 'needs', title: 'Old need', answered: false });
+    stored.cards.push({ id: 'q', kind: 'question', question: 'Old?', answered: true, answered_action: 'picked', answered_value: 'yes' }, { id: 'open-q', kind: 'question', question: 'Still open?', answered: false }, { id: 'n', kind: 'needs', title: 'Old need', answered: false });
     stored.sent.push({ text: 'secret history', source: 'user' });
     await fs.writeFile(file, JSON.stringify(stored));
     assert.equal((await api(c, '/settings/preferences', { method: 'PUT', body: { provider_orders: { assistant: ['gpt'] } } })).status, 200);
@@ -59,8 +78,16 @@ test('assistant lifecycle, visibility, refusals and fresh context', async () => 
     const context = next.queue.find((m) => m.source === 'context').text;
     assert.equal(context, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: id, title: 'Personal assistant', assistant: true })}`);
     assert.ok(next.queue.some((m) => m.text === 'still waiting'));
-    assert.ok(!next.queue.some((m) => m.source === 'card'));
-    for (const old of after.cards.filter((x) => ['q', 'n'].includes(x.id))) assert.equal(old.retracted_note, 'The assistant restarted');
+    const answer = next.queue.find((m) => m.source === 'card');
+    assert.ok(answer);
+    assert.match(answer.text, /\[card q\] picked: yes/);
+    assert.match(answer.text, /decision:.*"card_id":"q".*"question":"Old\?".*"action":"picked".*"answer":"yes"/);
+    for (const id of ['open-q', 'n']) {
+      const old = after.cards.find((x) => x.id === id);
+      assert.equal(old.answered, false);
+      assert.equal(old.retracted_at, undefined);
+      assert.equal(old.retracted_note, undefined);
+    }
     const restartStart = c.machine.calls.filter((x) => x.path === '/v1/sessions' && x.body.thread_id === id).at(-1).body;
     assert.equal(Object.hasOwn(restartStart, 'worktree'), false);
   } finally { await close(c); }
@@ -744,7 +771,7 @@ test('waiting categories, failures, replayed needs and pause episodes are record
 });
 
 test('assistant chat projects archived source notices and public records hide storage', async () => {
-  const c = await setup();
+  const c = await freshSetup();
   try {
     const source = await thread(c);
     await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
@@ -831,7 +858,7 @@ test('notice boundaries exclude unopened stubs, coordinators and handoff imports
 });
 
 test('assistant chat retains notices across hub restart while busy or stopped', async () => {
-  const c = await setup();
+  const c = await freshSetup();
   try {
     const source = await thread(c);
     await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
@@ -939,7 +966,7 @@ test('sign-in notices: (3) initial vs later diagnosis, (12) assistant restart, (
     assert.equal(agentsRes.session.waiting_for_sign_in, true);
     assert.equal(Object.hasOwn(agentsRes.session, 'sign_in_request'), false);
 
-    // (12) Assistant restart preserves new waiting lead's sign-in request while retracting old cards, and emits no assistant notice.
+    // (12) Assistant restart keeps old cards open, preserves the new sign-in request, and emits no assistant notice.
     await hub.withThread(assistantId, async () => {
       const current = await hub.thread(assistantId);
       for (const s of current.sessions.filter(s => s.live)) {
@@ -951,7 +978,10 @@ test('sign-in notices: (3) initial vs later diagnosis, (12) assistant restart, (
     mode = 'initial-signin';
     await hub.restartLead(assistantId);
     const afterAssistant = await hub.thread(assistantId);
-    assert.equal(afterAssistant.cards.find(x => x.id === 'old-q').retracted_note, 'The assistant restarted');
+    const oldQuestion = afterAssistant.cards.find(x => x.id === 'old-q');
+    assert.equal(oldQuestion.answered, false);
+    assert.equal(oldQuestion.retracted_at, undefined);
+    assert.equal(oldQuestion.retracted_note, undefined);
     const newAssistantReq = afterAssistant.sessions.at(-1).sign_in_request;
     assert.ok(newAssistantReq?.card_id);
     assert.equal(afterAssistant.cards.find(x => x.id === newAssistantReq.card_id).retracted_at, undefined);

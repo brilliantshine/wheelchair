@@ -49,9 +49,9 @@ class WinBridge {
     const current = this.service.sessions[session.name];
     if (!current || current !== session || current.status === 'stopped' || this.service.archivingThreads.has(session.thread_id) || this.service.archivedThreads?.has(session.thread_id) || this.service.closingThreads.has(session.thread_id)) throw error(409, 'session stopped or thread archived');
     if (checkTmux) {
-      const live = this.service.liveTmux();
-      if (live === null) throw error(422, 'could not check the session; try again');
-      if (!live.has(session.name)) {
+      const alive = this.service.isAgentLive ? this.service.isAgentLive(session) : (() => { const live = this.service.liveTmux(); return live === null ? null : live.has(session.name); })();
+      if (alive === null) throw error(422, 'could not check the session; try again');
+      if (!alive) {
         this.killSession(session.name);
         throw error(409, 'session is not running');
       }
@@ -112,7 +112,8 @@ class WinBridge {
   hasLiveTools(ctx) {
     const live = this.service.liveTmux();
     if (live === null) return false;
-    return Object.values(this.service.sessions).some(session => this.toolSessions.has(session.name) && live.has(session.name) && session.status !== 'stopped' && worktreeKey(session.worktree) === ctx.key);
+    const nativeLive = this.service.liveNativeNames?.() || new Set();
+    return Object.values(this.service.sessions).some(session => this.toolSessions.has(session.name) && (live.has(session.name) || nativeLive.has(session.name)) && session.status !== 'stopped' && worktreeKey(session.worktree) === ctx.key);
   }
 
   readyQueue(name, operation) {
@@ -406,7 +407,8 @@ class WinBridge {
   async sweep() {
     const live = this.service.liveTmux();
     if (live === null) return;
-    const result = await this.apps.sweep(live);
+    const allLive = new Set([...live, ...(this.service.liveNativeNames?.() || [])]);
+    const result = await this.apps.sweep(allLive);
     for (const key of result.copyKeys) this.markKey(key);
     for (const ctx of this.registry()) {
       if (ctx.state.thread_worktree && !this.liveSharing(ctx) && this.needsFinal(ctx) && !this.running.has(ctx.key)) {

@@ -51,7 +51,7 @@ for (const [label, size] of SIZES) {
 
     const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
 
-    test('a jump-to-bottom button shows only when scrolled well up', async ({ page }) => {
+    test('a jump-to-bottom button shows only when scrolled well up', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       for (let i = 0; i < 30; i++) await ctx.post(made.id, { kind: 'needs', title: `Thing ${i}`, body: 'Line one.\nLine two.\nLine three.' });
       await open(page, made.id);
@@ -66,7 +66,7 @@ for (const [label, size] of SIZES) {
       await expect(jump).toBeHidden();
     });
 
-    test('jumps back to an unanswered decision buried by later messages', async ({ page }) => {
+    test('jumps back to an unanswered decision buried by later messages', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const question = await ctx.post(made.id, {
         kind: 'question', question: 'Which palette?', fits: 'The palette sets the mood.',
@@ -89,7 +89,7 @@ for (const [label, size] of SIZES) {
       await expect(jump).toBeHidden();
     });
 
-    test('a visible pinned offer needs no jump until the pins are folded', async ({ page }) => {
+    test('a visible pinned offer needs no jump until the pins are folded', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const offer = await ctx.post(made.id, { kind: 'offer', summary: 'Plan a new palette.' });
       await addLaterMessages(made.id);
@@ -156,7 +156,7 @@ for (const [label, size] of SIZES) {
       await expect(page.locator('#head')).toContainText('Antigravity');
     });
 
-    test('the nav stays at the top of a long thread', async ({ page }) => {
+    test('the nav stays at the top of a long thread', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       await open(page, made.id);
       await expect(page.locator('#app-nav a', { hasText: 'Agents' })).toBeVisible();
@@ -169,7 +169,7 @@ for (const [label, size] of SIZES) {
       await noSideScroll(page);
     });
 
-    test('list: last written-in first (agent activity does not reorder), stubs marked, archived behind a filter', async ({ page }) => {
+    test('list: last written-in first (agent activity does not reorder), stubs marked, archived behind a filter', { tag: '@firefox' }, async ({ page }) => {
       const old = await ctx.make({ cli: 'claude' });
       const fresh = await ctx.make({ cli: 'claude' });
       const parent = await ctx.make({ cli: 'claude' });
@@ -226,7 +226,7 @@ for (const [label, size] of SIZES) {
       await noSideScroll(page);
     });
 
-    test('on a phone the way back from Archived stays on screen', async ({ page }) => {
+    test('on a phone the way back from Archived stays on screen', { tag: '@firefox' }, async ({ page }) => {
       for (let i = 0; i < 14; i += 1) {
         const made = await ctx.make({ cli: 'claude' });
         await ctx.patch(made.id, (x) => { x.title = `Archived ${i}`; x.archived = true; });
@@ -361,7 +361,7 @@ for (const [label, size] of SIZES) {
       await expect(tool.locator('b, i')).toHaveCount(0);
     });
 
-    test('an archived thread draws a diagram read from its branch, read-only', async ({ page }) => {
+    test('an archived thread draws a diagram read from its branch, read-only', { tag: '@firefox' }, async ({ page }) => {
       const repo = await makeTemp('wc-archived-');
       const git = (...args) => require('node:child_process').execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
       git('init', '-q', '-b', 'wc/gone');
@@ -593,7 +593,7 @@ for (const [label, size] of SIZES) {
       expect(order).toEqual(['A one', 'B two', 'C three']);
     });
 
-    test('pinned build tasks expand, retain focus and survive replacement', async ({ page }) => {
+    test('pinned build tasks expand, retain focus and survive replacement', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const statuses = ['done', 'in_progress', 'pending', 'blocked'];
       const tasks = Array.from({ length: 20 }, (_, i) => ({ id: `T${i + 1}`, title: `Task ${i + 1} ${'longword'.repeat(8)}`, status: statuses[i % 4] }));
@@ -952,7 +952,7 @@ for (const [label, size] of SIZES) {
       await noSideScroll(page);
     });
 
-    test('dead lead offers Restart; archive asks to confirm', async ({ page }) => {
+    test('dead lead offers Restart; archive asks to confirm', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       await ctx.patch(made.id, (x) => { x.sessions[0].live = false; });
       await open(page, made.id);
@@ -1232,7 +1232,7 @@ for (const [label, size] of SIZES) {
       await expect(card.locator('button.picked')).toHaveText(/Take it into planning/);
     });
 
-    test('pinned cards stay under the header in a long thread and fold to one line', async ({ page }) => {
+    test('pinned cards stay under the header in a long thread and fold to one line', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const start = Date.parse('2030-01-01T00:00:00.000Z');
       await ctx.timedTranscript(made.id, Array.from({ length: 60 }, (_, i) =>

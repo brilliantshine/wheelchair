@@ -4,7 +4,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeDir, startServer } = require('./server.js');
-const { startMachine } = require('./app-machine.js');
+const { REPO_HEAD, startMachine } = require('./app-machine.js');
 const { fetchTextWithTimeout } = require('../../../test-support/http-teardown.js');
 
 async function setup(options = {}) {
@@ -12,7 +12,7 @@ async function setup(options = {}) {
   const models = path.join(state, 'models');
   const modelsCache = path.join(state, 'models-cache.json');
   await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
-  const machine = await startMachine();
+  const machine = await startMachine('machine-test-secret', options.machine);
   try {
     const machines = {
       hub: {
@@ -23,16 +23,25 @@ async function setup(options = {}) {
       },
     };
     await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify(machines));
-    const server = await startServer({ stateDir: state, allowReset: Boolean(options.allowReset), env: { ...options.env, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+    const server = await startServer({ stateDir: state, allowReset: Boolean(options.allowReset), env: { WHEELCHAIR_CODE_VERSION: REPO_HEAD, ...options.env, WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
     const baseState = state;
     let run = 0;
     const ctx = { machine, server, state, baseState, models, modelsCache };
     ctx.reset = async () => {
       const nextStateDir = path.join(baseState, `run-${++run}`);
       await fs.mkdir(nextStateDir);
-      await fs.writeFile(path.join(nextStateDir, 'machines.json'), JSON.stringify(machines));
-      await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
-      await fs.rm(models, { force: true });
+      const resetCache = async () => {
+        const current = await fs.readFile(modelsCache, 'utf8').catch(() => null);
+        if (current !== '{"models":[]}') await fs.writeFile(modelsCache, '{"models":[]}');
+      };
+      await Promise.all([
+        fs.writeFile(path.join(nextStateDir, 'machines.json'), JSON.stringify(machines)),
+        resetCache(),
+        fs.rm(models, { force: true }),
+        fs.rm(`${models}.v2`, { force: true }),
+        fs.rm(path.join(baseState, 'agy-models.json'), { force: true }),
+        fs.rm(path.join(baseState, 'agy-models.json.failed'), { force: true }),
+      ]);
       ctx.state = await server.reset({ stateDir: nextStateDir });
       machine.reset();
     };
@@ -49,6 +58,44 @@ async function close(context) {
   } finally {
     await context.machine.stop();
   }
+}
+
+function sharedSetup(options = {}) {
+  const { after } = require('node:test');
+  let ctx = null;
+  let used = false;
+  const dispose = async () => {
+    if (!ctx) return;
+    const current = ctx;
+    ctx = null;
+    used = false;
+    await close(current);
+  };
+  after(dispose);
+  async function acquire(perTestOptions) {
+    if (perTestOptions !== undefined) {
+      throw new Error('sharedSetup().setup() does not accept per-test options; use setup() instead');
+    }
+    if (!ctx) {
+      ctx = await setup({ ...options, allowReset: true });
+      used = true;
+      return ctx;
+    }
+    if (used) {
+      try {
+        await ctx.reset();
+      } catch {
+        await dispose().catch(() => {});
+        ctx = await setup({ ...options, allowReset: true });
+      }
+    }
+    used = true;
+    return ctx;
+  }
+  async function release(context) {
+    if (context && context !== ctx) await close(context);
+  }
+  return { setup: acquire, close: release, dispose };
 }
 
 async function api(context, route, options = {}) {
@@ -111,4 +158,4 @@ async function waitForHubEffect(check, label, timeoutMs = 5000) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 
-module.exports = { api, card, close, event, machinePost, setup, thread, waitForHubEffect };
+module.exports = { api, card, close, event, machinePost, setup, sharedSetup, thread, waitForHubEffect };

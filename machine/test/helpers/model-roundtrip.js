@@ -7,7 +7,8 @@ const { makeTempSync } = require('../../../test-support/run-dir');
 const connectors = require('../../../connectors');
 const slots = ['light', 'standard', 'heavy', 'critical', 'lead', 'sub-lead'];
 
-function roundTrip(tools) {
+function roundTrip(tools, { only = null } = {}) {
+  const selected = only ? tools.filter(t => only.includes(t.provider)) : tools;
   const dir = makeTempSync('model-roundtrip-');
   const registry = path.join(dir, 'registry.json');
   fs.writeFileSync(registry, JSON.stringify({ tools }));
@@ -21,22 +22,23 @@ function roundTrip(tools) {
     return result.stdout.trim();
   }
   function run(...args) { return runExpected(0, ...args); }
-  function read(provider, slot, model, effort) {
+  function read(provider, slot, model, effort, shown = null) {
     assert.equal(runExpected(model === 'none' ? 3 : 0, provider, slot), model === 'none' ? '' : model, `${context}: model`);
     assert.equal(run('effort', provider, slot), effort || '', `${context}: effort`);
-    const shown = JSON.parse(run('show', '--json'));
-    assert.equal(shown.malformed, false, `${context}: malformed`);
-    assert.deepEqual(shown[provider][slot], model === 'none' ? null : { model, effort: effort || null }, `${context}: show`);
+    const data = shown || JSON.parse(run('show', '--json'));
+    assert.equal(data.malformed, false, `${context}: malformed`);
+    assert.deepEqual(data[provider][slot], model === 'none' ? null : { model, effort: effort || null }, `${context}: show`);
+    return data;
   }
   run('init');
-  for (const tool of tools) for (const slot of slots) {
+  for (const tool of selected) for (const slot of slots) {
     const pin = tool.models.pins[slot] || (slot === 'sub-lead' ? tool.models.pins.lead : undefined);
     assert.ok(pin, `${tool.cli} ${slot}: missing default`);
     context = `init default ${tool.cli} ${slot} ${JSON.stringify(pin)}`;
     assert.equal(runExpected(pin.model === 'none' ? 3 : 0, tool.provider, slot), pin.model === 'none' ? '' : pin.model, `${context}: model`);
     assert.equal(run('effort', tool.provider, slot), pin.effort || '', `${context}: effort`);
   }
-  for (const tool of tools) {
+  for (const tool of selected) {
     const other = tools.find(t => t.provider === 'gpt' && t.provider !== tool.provider) || tools.find(t => t.provider === 'claude' && t.provider !== tool.provider);
     const sentinel = other.provider === 'gpt' ? 'gpt-roundtrip-sentinel' : 'claude-roundtrip-sentinel';
     context = `${tool.provider}: other ${other.provider} standard ${sentinel}`;
@@ -46,8 +48,8 @@ function roundTrip(tools) {
       assert.ok(pin, `${tool.provider} ${slot}: missing default`);
       context = `${tool.provider} ${slot} ${JSON.stringify(pin)}`;
       run('set', tool.provider, slot, pin.model, ...(pin.effort ? [pin.effort] : []));
-      read(tool.provider, slot, pin.model, pin.effort);
-      read(other.provider, 'standard', sentinel, null);
+      const shown = read(tool.provider, slot, pin.model, pin.effort);
+      assert.deepEqual(shown[other.provider].standard, { model: sentinel, effort: null }, `${context}: other show`);
     }
     const effortSlot = slots.find(slot => tool.models.pins[slot]?.model !== 'none' && tool.models.pins[slot]) || slots.find(slot => tool.models.pins[slot]);
     const defaultModel = tool.models.pins[effortSlot].model;
@@ -59,9 +61,10 @@ function roundTrip(tools) {
     for (const effort of tool.models.efforts) {
       context = `${tool.provider} ${effortSlot} ${effortModel} @${effort}`;
       run('set', tool.provider, effortSlot, effortModel, effort);
-      read(tool.provider, effortSlot, effortModel, effort);
-      read(other.provider, 'standard', sentinel, null);
+      const shown = read(tool.provider, effortSlot, effortModel, effort);
+      assert.deepEqual(shown[other.provider].standard, { model: sentinel, effort: null }, `${context}: other show`);
     }
+    read(other.provider, 'standard', sentinel, null);
     // Exercise values accepted by a format without anchors through the write path.
     if (!tool.models.format.startsWith('^') || !tool.models.format.endsWith('$')) {
       context = `${tool.provider} light invalid model with capitals`;

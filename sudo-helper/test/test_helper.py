@@ -39,7 +39,7 @@ class HelperTest(unittest.TestCase):
             path = pathlib.Path(self.temp.name) / ('page' if page else 'intake')
             server = helper.Server(str(path), helper.Handler)
             server.state, server.page = self.state, page
-            threading.Thread(target=server.serve_forever, daemon=True).start()
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
             self.servers.append(server)
         self.bodies = []
     def tearDown(self):

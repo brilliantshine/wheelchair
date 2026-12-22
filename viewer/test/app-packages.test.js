@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { itemStates } = require('../app/packages.js');
 const { Hub } = require('../app/hub.js');
-const { api, card, close, setup, thread } = require('./helpers/app.js');
+const { api, card, sharedSetup, thread } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 
 test('roadmap states follow merged prerequisites and archived members', () => {
   const coordinator = { package: { items: [{ id: 'a', title: 'A', scope: 'A scope', needs: [], thread: 'one' }, { id: 'b', title: 'B', scope: 'B scope', needs: ['a'], thread: null }] } };

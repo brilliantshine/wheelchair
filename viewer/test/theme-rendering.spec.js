@@ -863,6 +863,7 @@ test('cached custom theme paints before body on app, standalone doc and graph', 
 test('system custom theme follows OS and syncs to another open tab', async ({ page, context }) => {
   test.setTimeout(60000);
   await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(`${ctx.server.url}/app/threads`);
   const other = await context.newPage();
   await other.emulateMedia({ colorScheme: 'dark' });
   await other.goto(`${ctx.server.url}/app/threads`);

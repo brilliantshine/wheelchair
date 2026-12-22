@@ -45,16 +45,16 @@ test('full node version comparison', () => { assert.equal(newer('22.18.9', '22.1
 test('slow Kimi CLI lookup is stopped by the install limit', async () => {
   const root = await makeTemp('harness-kimi-slow-'), home = path.join(root, 'home'), bin = path.join(root, 'bin');
   fs.mkdirSync(home); fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'sh'), '#!/bin/bash\nsleep 3\nexec /bin/sh "$@"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'sh'), '#!/bin/bash\nsleep 1\nexec /bin/sh "$@"\n', { mode: 0o755 });
   const recipes = path.join(root, 'recipes.json'); fs.writeFileSync(recipes, JSON.stringify({ kimi: 'true' }));
-  const env = { ...process.env, HOME: home, PATH: `${bin}:/usr/local/bin:/usr/bin:/bin`, WHEELCHAIR_HARNESS_RECIPES: recipes, WHEELCHAIR_INSTALL_LIMIT_MS: '500' };
+  const env = { ...process.env, HOME: home, PATH: `${bin}:/usr/local/bin:/usr/bin:/bin`, WHEELCHAIR_HARNESS_RECIPES: recipes, WHEELCHAIR_INSTALL_LIMIT_MS: '200', WHEELCHAIR_INSTALL_KILL_GRACE_MS: '150' };
   const start = spawn(process.execPath, ['-e', `require(${JSON.stringify(path.resolve(__dirname, '../lib/harness-install'))}).start('kimi')`], { env, stdio: 'ignore' });
   await new Promise((resolve, reject) => { start.once('error', reject); start.once('exit', code => code === 0 ? resolve() : reject(new Error(`start subprocess exited ${code}`))); });
   const resultFile = path.join(home, '.wheelchair/installs/kimi.result');
   let result; const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     if (fs.existsSync(resultFile)) { result = JSON.parse(fs.readFileSync(resultFile, 'utf8')); break; }
-    await delay(1000);
+    await delay(30);
   }
   assert.ok(result, 'install did not finish within 8 seconds');
   assert.equal(result.state, 'failed'); assert.equal(result.reason, 'timeout');
@@ -71,7 +71,7 @@ test('missing step program reports exit code 1', async () => {
   let result; const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     if (fs.existsSync(resultFile)) { result = JSON.parse(fs.readFileSync(resultFile, 'utf8')); break; }
-    await delay(1000);
+    await delay(30);
   }
   assert.ok(result, 'install did not finish within 8 seconds');
   assert.equal(result.state, 'failed'); assert.equal(result.exit_code, 1);
@@ -124,7 +124,7 @@ test('cancel and timeout stop recipe groups, including after restart', { timeout
   fs.mkdirSync(state); fs.writeFileSync(secret, 'secret\n');
   const net = require('node:net'), sock = net.createServer(); await new Promise(r => sock.listen(0, '127.0.0.1', r)); const port = sock.address().port; await new Promise(r => sock.close(r));
   fs.writeFileSync(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port }));
-  const env = { ...process.env, HOME: root, WHEELCHAIR_HARNESS_RECIPES: recipes, WHEELCHAIR_INSTALL_LIMIT_MS: '15000' };
+  const env = { ...process.env, HOME: root, WHEELCHAIR_HARNESS_RECIPES: recipes, WHEELCHAIR_INSTALL_LIMIT_MS: '15000', WHEELCHAIR_INSTALL_KILL_GRACE_MS: '150' };
   async function launch() { const p = spawn(process.execPath, [service, '--stateDir', state, '--host', '127.0.0.1', '--port', String(port)], { env, stdio: 'ignore' }); for (let i = 0; i < 200; i++) { try { await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { 'x-wheelchair-machine-secret': 'secret' } }); return p; } catch { await delay(20); } } throw Error('service did not start'); }
   async function api(method = 'GET', provider = 'gemini') { const r = await fetch(`http://127.0.0.1:${port}/v1/harnesses/${provider}/install`, { method, headers: { 'x-wheelchair-machine-secret': 'secret' } }); return [r.status, await r.json()]; }
   async function waitFor(fn, ms = 8000) { const end = Date.now() + ms; while (Date.now() < end) { const value = await fn(); if (value) return value; await delay(30); } throw Error('timed out waiting'); }
@@ -132,7 +132,7 @@ test('cancel and timeout stop recipe groups, including after restart', { timeout
   try {
     assert.equal((await api('DELETE'))[0], 409); assert.equal((await api('DELETE', 'unknown'))[0], 404);
     for (const mode of ['cancel', 'restart', 'timeout']) {
-      if (mode === 'timeout') { p.kill('SIGKILL'); await new Promise(r => p.once('exit', r)); env.WHEELCHAIR_INSTALL_LIMIT_MS = '500'; p = await launch(); }
+      if (mode === 'timeout') { p.kill('SIGKILL'); await new Promise(r => p.once('exit', r)); env.WHEELCHAIR_INSTALL_LIMIT_MS = '250'; p = await launch(); }
       const marker = path.join(root, 'marker'), pidfile = path.join(root, 'child');
       try { fs.unlinkSync(marker); } catch {} try { fs.unlinkSync(pidfile); } catch {}
       // The child publishes its marker only after installing its TERM trap.

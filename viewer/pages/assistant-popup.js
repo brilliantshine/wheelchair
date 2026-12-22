@@ -93,6 +93,7 @@
     choices[kind] = choice; switcher.append(choice);
   }
   const stopped = el('div', 'wc-asst-stopped'); stopped.hidden = true;
+  const liveRestart = el('div', 'wc-asst-live-restart'); liveRestart.hidden = true;
   const followBar = el('div', 'wc-asst-follow-bar'); followBar.hidden = true;
   const followBtn = el('button', 'wc-asst-follow-btn'); followBtn.type = 'button';
   followBtn.setAttribute('aria-expanded', 'false'); followBtn.setAttribute('aria-controls', 'wc-asst-follow-list');
@@ -118,7 +119,7 @@
   const attachBtn = el('button', 'wc-asst-attach', '📎'); attachBtn.type = 'button'; attachBtn.hidden = true; attachBtn.setAttribute('aria-label', 'Attach files'); attachBtn.title = 'Attach files';
   const send = el('button', 'wc-asst-send', '➜'); send.type = 'submit'; send.disabled = true; send.setAttribute('aria-label', 'Send');
   box.append(input, attachBtn, send); form.append(attachInput, attachmentsEl, attachErrorEl, box);
-  panel.append(head, switcher, followBar, followList, schedules.panel, stopped, chat, errorEl, waitEl, noteEl, form);
+  panel.append(head, switcher, followBar, followList, schedules.panel, stopped, liveRestart, chat, errorEl, waitEl, noteEl, form);
   document.body.append(shade, panel);
   const mobile = window.matchMedia('(width < 900px)');
   function mountButton() {
@@ -765,7 +766,11 @@
       if (cur.kind === 'lead') { if (cur.plDraftReady) void flushPlDraft(cur); }
       else if (input.value !== cur.draft) setDraft(cur, input.value);
     }
-    if (cur && cur !== c) { cur.followsOpen = false; schedules.close(false); }
+    if (cur && cur !== c) {
+      cur.restartPollRevision++;
+      cur.followsOpen = false;
+      schedules.close(false);
+    }
     cur = c;
     schedules.setThread(c.kind === 'lead' ? c.thread : null);
     if (c.kind === 'lead') {
@@ -1131,9 +1136,30 @@
     await poll(c);
   }
 
-  function render() {
+  async function submitLiveRestart(c, state) {
+    if (state.inFlight || c.liveRestart !== state) return;
+    state.inFlight = true;
+    try {
+      const out = await post(threadApi(c) + '/restart', { expected_lead: state.lead, attempt_id: state.attempt });
+      if (c.liveRestart !== state) return;
+      if (out.attempt_id && out.attempt_id !== state.attempt) throw new Error('Unexpected restart attempt');
+      if (out.state === 'failed') { state.phase = 'failed'; state.error = out.error || 'Could not restart the lead.'; }
+      else if (out.state === 'succeeded') c.liveRestart = null;
+      else state.phase = 'pending';
+    } catch (e) {
+      if (c.liveRestart !== state) return;
+      if (e.status >= 400 && e.status < 500) { state.phase = 'failed'; state.error = e.message; }
+      else setTimeout(() => { if (c.liveRestart === state && state.phase === 'pending') void submitLiveRestart(c, state); }, 1000);
+    } finally {
+      state.inFlight = false;
+      if (c === cur && isOpen) render();
+    }
+  }
+
+  function render(controlsOnly = false) {
     const c = cur;
     stopped.textContent = '';
+    liveRestart.textContent = ''; liveRestart.hidden = true;
     noteEl.textContent = ''; noteEl.hidden = !c.takeBackNote;
     if (c.takeBackNote) {
       noteEl.append(document.createTextNode(c.takeBackNote));
@@ -1172,7 +1198,39 @@
       });
       stopped.append(r);
     }
-    const canSend = c.kind === 'lead' || live;
+    const outcome = c.restartState?.restart;
+    const rs = c.liveRestart;
+    if (rs && outcome?.attempt_id === rs.attempt && outcome.state === 'succeeded') c.liveRestart = null;
+    if (rs && outcome?.attempt_id === rs.attempt && outcome.state === 'failed') { rs.phase = 'failed'; rs.error = outcome.error || 'Could not restart the lead.'; }
+    const observedPendingRestart = c.liveRestart?.phase === 'pending' || outcome?.state === 'pending';
+    const pendingRestart = observedPendingRestart || c.data.thread?.restart_pending;
+    if (pendingRestart || (live && c.restartState?.restart_eligible) || c.liveRestart?.phase === 'failed' || outcome?.state === 'failed') {
+      liveRestart.hidden = false;
+      if (pendingRestart) stopped.hidden = true;
+      if (pendingRestart) {
+        liveRestart.textContent = '';
+        liveRestart.append(el('p', '', 'Restarting…'), el('p', '', 'Message will queue until the new lead is ready'));
+      } else if (c.liveRestart?.phase === 'confirming') {
+        liveRestart.append(el('p', '', 'Restarting ends the current turn and starts a new lead. The thread, conversation, and saved work are kept.'));
+        const confirm = el('button', 'primary', 'Confirm restart'); confirm.type = 'button';
+        confirm.addEventListener('click', () => { const state = c.liveRestart; state.phase = 'pending'; render(); void submitLiveRestart(c, state); });
+        const cancel = el('button', '', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { c.liveRestart = null; render(); });
+        liveRestart.append(confirm, cancel);
+      } else {
+        const restartError = c.liveRestart?.error || (outcome?.state === 'failed' && outcome.error);
+        if (restartError) liveRestart.append(el('p', 'wc-asst-start-error', restartError));
+        if (live && c.restartState?.restart_eligible) {
+          const restart = el('button', 'primary', 'Restart'); restart.type = 'button';
+          restart.addEventListener('click', () => {
+            c.restartPollRevision++;
+            c.liveRestart = { phase: 'confirming', lead: leadsOf(c.data).find(s => s.live)?.name, attempt: globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `att-${Date.now()}-${Math.random().toString(16).slice(2)}` };
+            render();
+          });
+          liveRestart.append(restart);
+        }
+      }
+    }
+    const canSend = c.kind === 'lead' || live || observedPendingRestart || c.data.thread?.restart_can_queue;
     const busy = c.sending || c.plUploading;
     const locked = c.kind === 'lead' && !c.plDraftReady;
     const hasConflict = c.kind === 'lead' && Boolean(c.plSnap && Array.isArray(c.plSnap.conflicts) && c.plSnap.conflicts.length);
@@ -1186,6 +1244,7 @@
     } else {
       input.placeholder = blocked ? 'Draft paused before sending…' : 'Message the assistant';
     }
+    if (controlsOnly) return;
     const next = JSON.stringify([c.data.items, c.data.cards, working(c.data), c.pending, cardErrors, live, leadsOf(c.data), c.takingBack, c.data.taken_back, c.data.delivered]);
     if (next === sig) return;
     sig = next;
@@ -1323,10 +1382,40 @@
     if (c === cur) render();
   }
   const chatEtags = {};
+  function sameRestartState(a, b) {
+    return a?.restart_eligible === b?.restart_eligible
+      && a?.restart?.attempt_id === b?.restart?.attempt_id
+      && a?.restart?.state === b?.restart?.state
+      && a?.restart?.error === b?.restart?.error;
+  }
+  async function pollRestartState(c) {
+    if (c !== cur || c.restartPollInFlight) return;
+    const targetThread = c.thread;
+    const revision = c.restartPollRevision;
+    const attempt = c.liveRestart;
+    const phase = attempt?.phase;
+    c.restartPollInFlight = true;
+    let state = null;
+    try {
+      const res = await fetch(threadApi(c) + '/restart', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (res.ok) state = await res.json();
+    } catch (_) {
+      // Chat remains usable if this optional state read fails.
+    } finally {
+      c.restartPollInFlight = false;
+    }
+    if (gone || c !== cur || conversations[c.kind] !== c || c.thread !== targetThread
+      || c.restartPollRevision !== revision || c.liveRestart !== attempt || attempt?.phase !== phase) return;
+    const changed = !sameRestartState(c.restartState, state);
+    c.restartState = state;
+    if (changed && isOpen && c.data) render(true);
+  }
+
   async function poll(which, force = false) {
     const c = which && which.kind ? which : cur;
     if (gone || !c) return false;
     if (!c.thread) { if (isOpen && c === cur) await ensure(c); return false; }
+    void pollRestartState(c);
     if (c.pollInFlight) {
       if (!force) return false;
       await c.pollInFlight;
@@ -1778,6 +1867,7 @@
       uid: ++convSeq, kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false,
       newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false,
       pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '',
+      restartPollInFlight: false, restartPollRevision: 0,
       plStore: null, plUnsub: null, plSnap: null, plBaseText: '', plInitPromise: null, plFlushPromise: null, plFlushNeeded: false,
       plSignalPromise: null, plSignalNeeded: false, plReconcilePromise: null, plReconcileNeeded: false, plDraftReady: false, plUploading: false, plUploadingId: null,
       plFailedIds: new Set(), attachError: '', displayedIds: [],

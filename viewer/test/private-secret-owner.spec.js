@@ -594,7 +594,7 @@ test.describe('private secret owner UI', () => {
     }
   });
 
-  test('enforces distinct two-tab attempts, approvals, exact active_grant Remove and enabled Disable, and historical vs current grants', async ({ browser }) => {
+  test('enforces distinct two-tab attempts, approvals, exact active_grant Remove and enabled Disable, and historical vs current grants', { tag: '@firefox' }, async ({ browser }) => {
     const broker = startContractFake();
     const { url: brokerUrl } = await broker.start();
 
@@ -737,7 +737,7 @@ test.describe('private secret owner UI', () => {
       .toBeGreaterThan(overviewCallsBefore);
   }
 
-  test('matches mobile (390x844) and desktop (1280x900) layout geometry and captures comparison screenshots', async ({ page }, testInfo) => {
+  test('matches mobile (390x844) and desktop (1280x900) layout geometry and captures comparison screenshots', { tag: '@firefox' }, async ({ page }, testInfo) => {
     const broker = startContractFake();
     const { url: brokerUrl } = await broker.start();
     const shotDir = makeTempSync('private-secret-shots-');
@@ -958,7 +958,7 @@ test.describe('private secret owner UI', () => {
     }
   });
 
-  test('wraps long unbroken operation paths and IDs without horizontal overflow across desktop (1280px, 720px) and mobile (390px)', async ({ page }) => {
+  test('wraps long unbroken operation paths and IDs without horizontal overflow across desktop (1280px, 720px) and mobile (390px)', { tag: '@firefox' }, async ({ page }) => {
     const broker = startContractFake();
     const longReadOp = {
       id: 'list_organization_reports_for_the_monthly_billing_reconciliation',

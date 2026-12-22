@@ -217,7 +217,7 @@ test('a marked tool named __proto__ next to a wrapped Windows program is rewritt
 });
 
 test('windows status validates input, reports unavailable, thrown and timed-out checks and off WSL', async t => {
-  const f = await fixture(t); const forward = f.service.win.forwards;
+  const f = await fixture(t); f.service.windowsStatusTimeoutMs = 150; const forward = f.service.win.forwards;
   for (const input of [null, 3, {}, { tools: Array(101).fill({}) }]) assert.equal((await route(f.service, '/v1/project-tools/windows-status', input)).code, 400);
   const tools = [{ id: 'throw', type: 'http', url: 'http://localhost:31' }, { id: 'timeout', type: 'http', url: 'http://localhost:32' }, { id: 'sse', type: 'sse', url: 'http://localhost:33' }, { type: 'http', url: 'http://localhost:34' }];
   forward.check = port => port === 31 ? Promise.reject(Error('secret internal error')) : new Promise(() => {});
