@@ -71,3 +71,18 @@ Candidate `f3efb7f1de2fe017eefc6fe66136a8ea72b2e487`.
 > GAP: repo law CONTRIBUTING.md:111 — The new document-link and remote-discovery integration tests each start and stop a fresh hub. The repo requires reuse of the resettable harness for these cases — `viewer/test/app-documents.test.js:68`, `viewer/test/app-remote-plan.test.js:9`, `viewer/test/app-remote-plan.test.js:43`, `viewer/test/app-remote-plan.test.js:92`, and `viewer/test/helpers/app.js:63`.
 
 The verifier passed 297 Node tests and 238 browser tests including both Retry entry points, checked the guide remap, and ran the picker from `83b0aee826bc7c1d4bea2f7b8399d81e19cb4b14`. T5 will reuse one resettable hub per suitable fixture group and retain the real HTTP assertions. The verifier also observed six blank lines with trailing whitespace in the T1 report.
+
+### Fixture correction
+
+T5 commit `93d36b44cd4a9f243ae909c5539da08e6aabf66b` reuses a resettable hub in each suite. The archived Git-shim and lock-probe tests retain dedicated configurations. No application source changed. The six blank lines in the T1 report were cleaned up without changing its text.
+
+`npm --prefix viewer test -- test/app-hub.test.js test/app-documents.test.js test/app-remote-plan.test.js`
+
+```text
+1..87
+# tests 87
+# pass 87
+# fail 0
+```
+
+`git diff --check fd96b8c54...93d36b44` reported no issues.
