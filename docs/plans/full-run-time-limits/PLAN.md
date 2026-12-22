@@ -273,11 +273,11 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-25` | `sed -n` of each citation | done |
 | T15 | Remediation 3: r19-check multi-repo change race (S4) | `viewer/test/app-follow-through-r19-check.test.js` | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-27` | file alone + under CPU load x5 | done |
 | T16 | Remediation 4: Firefox mockups row-position check under load (S4) | `viewer/test/app-mockups.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-32` | test alone + firefox x5 under load | done |
-| T17 | Remediation 4: Firefox board lane-save race under load (S4) | `viewer/test/app-project-board.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-33` | test alone + firefox x5 under load | pending |
+| T17 | Remediation 4: Firefox board lane-save race under load (S4) | `viewer/test/app-project-board.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-39` | test alone + firefox x5 under load | in_progress |
 | T18 | Remediation 4: journal relay admission order under load (S4) | `machine/test/service-archive-and-journal.test.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-34` | alone + file + file x5 under load | done |
 | T19 | Remediation 4: arrow check over committed graphs exceeds its 120 s timeout | `viewer/test/browser.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-35` | chromium/firefox alone + x3 under load each, under 120 s | done |
-| T20 | Remediation 5: project tools debounce timing test under load (S4) | `viewer/test/app-project-tools.spec.js` | standard | — | alone both browsers + firefox x5 under load | pending |
-| T21 | Remediation 5: thread header menu route ECONNRESET under load (S4) | `viewer/test/app-thread-header-menu.spec.js` | standard | — | alone both browsers + firefox x5 under load | pending |
+| T20 | Remediation 5: project tools debounce timing test under load (S4) | `viewer/test/app-project-tools.spec.js` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-37` | alone both browsers + firefox x5 under load | in_progress |
+| T21 | Remediation 5: thread header menu route ECONNRESET under load (S4) | `viewer/test/app-thread-header-menu.spec.js` | standard (gpt-6-luna) | `wc-64eb6b9ca137-worker-38` | alone both browsers + firefox x5 under load | in_progress |
 
 ## Log
 
@@ -365,3 +365,4 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Remediation 4 complete (T16-T19 merged, map citations shifted). Verification attempt 5 on ee9c0c6ad, picker base 09459398b, retry commands the four full-run failure files. Slot 1 claude (verifier-9), slot 2 gpt (verifier-10); gemini excluded per the lead.
 - 2026-12-22 — Verification attempt 5 PASS (claude verifier-9, gpt verifier-10). Full run started on 964840516 (ee9c0c6ad + one PLAN.md line).
 - 2026-12-22 — Full run on 964840516 (ee9c0c6ad code): viewer-browser 2676 s (74.3%), viewer-node 502 (56%), machine 648 (54%), test-support 215 (36%). Node and machine failures are all base-confirmed. 3 new Firefox failures (REMEDIATION-5.md), all must-fix: board race test again at a new point (T17 attempt 2, its second fix attempt), project-tools debounce timing (T20), header menu ECONNRESET (T21).
+- 2026-12-22 — Dispatched T20 (gpt worker-37) and T21 (gpt worker-38) with --not-provider gemini. T17 attempt 2 first landed on gpt (worker-36); stopped it and restarted on claude (worker-39) so remediation stays with the provider that built T17. Brief sharpened to the exact failure point.
