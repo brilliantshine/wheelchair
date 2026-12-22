@@ -5,7 +5,8 @@ const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { Hub } = require('../app/hub');
 const s = require('../app/settings');
-const { api, setup, close } = require('./helpers/app');
+const { api, sharedSetup } = require('./helpers/app');
+const { setup, close } = sharedSetup();
 const date = new Date(0).toISOString();
 const item = (text, extra = {}) => ({ role: 'worker', text, saved_by: 'agent', saved_at: date, ...extra });
 async function hub() { const dir = await makeTemp('lesson-history-'); const h = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' }); await h.state.init(); return h; }

@@ -36,15 +36,8 @@ test('a docs fixture named in the map selects its test', () => { const f = fixtu
 test('a source file selects tests named after it without an import', () => { const f = fixture(); f.write('machine/test/baz-more.test.js', ''); f.write('machine/test/bazooka.test.js', ''); f.git('add', '.'); f.git('commit', '-qm', 'tests'); f.write('machine/baz.js', 'x'); const r = f.pick(); assert.deepEqual(names(r), ['machine']); assert.deepEqual(r.suites[0].files, ['machine/test/baz-more.test.js']); assert.equal(r.suites[0].command, 'node test-support/supervised-run.js --timeout-ms 1200000 --label machine -- node --test machine/test/baz-more.test.js'); });
 test('a front-end page a Node test imports but the map does not name falls back to the viewer suites', () => { const f = fixture(); f.write('viewer/pages/x.js', 'a'); f.write('viewer/test/x.test.js', "require('../pages/x.js')\n"); f.git('add', '.'); f.git('commit', '-qm', 'page'); f.write('viewer/pages/x.js', 'b'); const r = f.pick(); assert.deepEqual(names(r), ['viewer-node', 'viewer-browser']); assert.equal(r.suites[0].command, 'node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test viewer/test/*.test.js'); });
 test('real repository changes include readers across suites', () => {
-  const root = path.resolve(__dirname, '../..');
-  const dir = makeTempSync('picker-real-');
-  execFileSync('git', ['clone', '--quiet', root, dir]);
-  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'pipe' });
-  git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
-  // Exercise the working map before it is committed as well as after it reaches HEAD.
-  fs.copyFileSync(path.join(root, 'test-support/test-map.json'), path.join(dir, 'test-support/test-map.json'));
-  git('add', 'test-support/test-map.json');
-  git('commit', '--quiet', '--allow-empty', '-m', 'map under test');
+  const t = realTree();
+  t.reset();
   const cases = [
     ['viewer/app/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-e2e.test.js']]],
     ['viewer/pages/project-schedule.js', [['viewer-node', 'viewer/test/app-project-schedule.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-delivery.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-routes.test.js'], ['viewer-node', 'viewer/test/app-project-schedule-e2e.test.js']]],
@@ -59,9 +52,9 @@ test('real repository changes include readers across suites', () => {
   ];
   const missing = [];
   for (const [file, expected] of cases) {
-    fs.appendFileSync(path.join(dir, file), '\n');
-    git('add', file); git('commit', '--quiet', '-m', `change ${file}`);
-    const result = spawnSync(process.execPath, ['test-support/pick-tests.js', '--base', 'HEAD~1', '--json'], { cwd: dir, encoding: 'utf8' });
+    fs.appendFileSync(path.join(t.dir, file), '\n');
+    t.git('add', file); t.git('commit', '--quiet', '-m', `change ${file}`);
+    const result = spawnSync(process.execPath, ['test-support/pick-tests.js', '--base', 'HEAD~1', '--json'], { cwd: t.dir, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     const suites = JSON.parse(result.stdout).suites;
     for (const [suite, reader] of expected) {
@@ -134,8 +127,10 @@ test('test-support and viewer-node whole suites use supervised-run', () => {
   assert.equal(ts.command, 'node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js');
 });
 
-// The real tree, with the working map committed as the base of every scenario.
+// The real tree, cloned once and reset between tests, with the working map committed as the base.
+let sharedRealTree = null;
 function realTree() {
+  if (sharedRealTree) { sharedRealTree.reset(); return sharedRealTree; }
   const root = path.resolve(__dirname, '../..');
   const dir = makeTempSync('picker-reuse-');
   execFileSync('git', ['clone', '--quiet', root, dir]);
@@ -150,7 +145,8 @@ function realTree() {
   const normal = () => json('--base', 'HEAD~1', '--json');
   const edit = (...files) => { for (const file of files) { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.appendFileSync(path.join(dir, file), '\n'); } git('add', '--', ...files); git('commit', '--quiet', '-m', 'edit'); };
   const reset = () => { git('reset', '--quiet', '--hard', tested); git('clean', '-qfd'); };
-  return { dir, git, tested, run, reuse, normal, edit, reset };
+  sharedRealTree = { dir, git, tested, run, reuse, normal, edit, reset };
+  return sharedRealTree;
 }
 test('both schedule modules select the schedule node tests and browser spec', () => {
   const t = realTree();
@@ -220,7 +216,6 @@ test('reuse refuses code, test data and runnable Markdown, and the ordinary pick
     ['docs/plans/edit-thread-stub/PLAN.md', [mockups]],
     ['docs/plans/project-lead/PLAN.md', [mockups]],
     ['docs/plans/personal-assistant/PLAN.md', [mockups]],
-    ['docs/plans/auto-group-threads/artifacts/mockup-new-phone.html', ['viewer/test/app-new-thread.spec.js']],
     ['docs/plans/openrouter-harness/samples/README.md', ['machine/test/pi.test.js']],
     ['docs/plans/kimi-code/samples/wire.jsonl', ['viewer/test/app-kimi-hub.test.js']],
     ['docs/plans/example/artifacts/flow.json', ['viewer/test/browser.spec.js']],

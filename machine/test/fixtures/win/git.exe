@@ -1,24 +1,67 @@
-#!/usr/bin/env node
-'use strict';
+#!/bin/bash
+set -euo pipefail
 
-const path = require('node:path');
-const fs = require('node:fs');
-const { spawnSync } = require('node:child_process');
-
-function translate(value) {
-  return value.replace(/([A-Za-z]):\\([^\0]*)/g, (_, drive, rest) =>
-    path.join(process.env.WC_FAKE_MOUNT, drive.toLowerCase(), ...rest.split('\\')));
+translate() {
+  local v="$1"
+  if [[ "$v" != *':\'* ]]; then
+    REPLY="$v"
+    return
+  fi
+  local prefix="${v%%:\\*}"
+  if [[ -z "$prefix" ]]; then
+    REPLY="$v"
+    return
+  fi
+  local before="${prefix%?}"
+  local drv="${prefix#"$before"}"
+  case "$drv" in
+    A|a) drv=a;; B|b) drv=b;; C|c) drv=c;; D|d) drv=d;; E|e) drv=e;; F|f) drv=f;;
+    G|g) drv=g;; H|h) drv=h;; I|i) drv=i;; J|j) drv=j;; K|k) drv=k;; L|l) drv=l;;
+    M|m) drv=m;; N|n) drv=n;; O|o) drv=o;; P|p) drv=p;; Q|q) drv=q;; R|r) drv=r;;
+    S|s) drv=s;; T|t) drv=t;; U|u) drv=u;; V|v) drv=v;; W|w) drv=w;; X|x) drv=x;;
+    Y|y) drv=y;; Z|z) drv=z;; *) REPLY="$v"; return;;
+  esac
+  local rest="${v#*:\\}"
+  rest="${rest//\\//}"
+  while [[ "$rest" == *//* ]]; do
+    rest="${rest//\/\///}"
+  done
+  rest="${rest#/}"
+  local mount="${WC_FAKE_MOUNT:-}"
+  mount="${mount%/}"
+  if [[ -n "$rest" ]]; then
+    REPLY="${before}${mount}/${drv}/${rest}"
+  else
+    REPLY="${before}${mount}/${drv}"
+  fi
 }
 
-const args = process.argv.slice(2).map(translate);
-const env = Object.fromEntries(Object.entries(process.env).map(([key, value]) => [key, translate(value)]));
-const fault = process.env.WC_FAKE_GIT_FAIL_ONCE;
-const faultFile = process.env.WC_FAKE_GIT_FAULT_FILE;
-if (fault && faultFile && args.includes(fault) && !fs.existsSync(faultFile)) {
-  fs.writeFileSync(faultFile, 'failed');
-  process.stderr.write(`injected ${fault} failure\n`);
-  process.exit(1);
-}
-const result = spawnSync('git', args, { env, stdio: 'inherit' });
-if (result.error) process.stderr.write(`${result.error.message}\n`);
-process.exit(result.status === null ? 1 : result.status);
+for name in "${!GIT_@}" HOME XDG_CONFIG_HOME TMPDIR TEMP TMP; do
+  if [[ -n "${!name+x}" ]]; then
+    val="${!name}"
+    if [[ "$val" == *':\'* ]]; then
+      translate "$val"
+      export "$name=$REPLY"
+    fi
+  fi
+done
+
+args=()
+fault="${WC_FAKE_GIT_FAIL_ONCE:-}"
+fault_file="${WC_FAKE_GIT_FAULT_FILE:-}"
+hit_fault=0
+for arg in "$@"; do
+  translate "$arg"
+  args+=("$REPLY")
+  if [[ -n "$fault" && "$REPLY" == "$fault" ]]; then
+    hit_fault=1
+  fi
+done
+
+if [[ "$hit_fault" -eq 1 && -n "$fault_file" && ! -e "$fault_file" ]]; then
+  printf 'failed' > "$fault_file"
+  printf 'injected %s failure\n' "$fault" >&2
+  exit 1
+fi
+
+exec git "${args[@]}"

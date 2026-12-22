@@ -34,7 +34,7 @@ const SAMPLE_PHONE = '<style>*{box-sizing:border-box}</style><body style="margin
 for (const [label, width] of [['phone', 390], ['laptop', 1280]]) {
   test.describe(label, () => {
     test.use({ viewport: { width, height: 900 } });
-    test('a mockup card shows the whole screen scaled, never above 1, without inner scrolling', async ({ page }) => {
+    test('a mockup card shows the whole screen scaled, never above 1, without inner scrolling', { tag: '@firefox' }, async ({ page }) => {
       const made = await seed();
       await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Home mockup', format: 'mockup', width: 390, height: 844 });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -64,7 +64,7 @@ for (const [label, width] of [['phone', 390], ['laptop', 1280]]) {
 
 test.describe('desktop mockup width', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
-  test('a wide desktop mockup card still spans the available column width and scales down', async ({ page }) => {
+  test('a wide desktop mockup card still spans the available column width and scales down', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed();
     await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Desktop mockup', format: 'mockup', width: 1280, height: 800 });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -84,7 +84,7 @@ test.describe('desktop mockup width', () => {
 
 test.describe('desktop pages', () => {
   test.use({ viewport: { width: 1800, height: 700 } });
-  test('a direct picture URL for a mockup still shows the iframe at 390x844 with no download', async ({ page }) => {
+  test('a direct picture URL for a mockup still shows the iframe at 390x844 with no download', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed();
     const card = await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'Home mockup', format: 'mockup', width: 390, height: 844 });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -113,7 +113,7 @@ test.describe('desktop pages', () => {
     await shot(page, 'picture-page');
   });
 
-  test('an image card with a mockup shows Built and Mockup side by side and opens the mockup full size', async ({ page }) => {
+  test('an image card with a mockup shows Built and Mockup side by side and opens the mockup full size', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed();
     const image = await seedImage(made);
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -161,7 +161,7 @@ test.describe('desktop pages', () => {
 
 test.describe('narrow', () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  test('the image card stacks Built above Mockup', async ({ page }) => {
+  test('the image card stacks Built above Mockup', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed(); await seedImage(made);
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const halves = page.locator('.card-image .image-half');
@@ -309,7 +309,7 @@ test('Return to latest keeps focus when a new version arrives', async ({ page })
   await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
 });
 
-test('phone preview has matching side insets', async ({ page }) => {
+test('phone preview has matching side insets', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const made = await seed(); const cards = await galleryCards(made, 1); await setVersions(made, [cards], 1);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -331,7 +331,7 @@ test('open history shows a compact heading naming the screen', async ({ page }) 
   await summary.click(); await expect(summary).toHaveText('Version history (2)');
 });
 
-test('closed version history looks like a button with a caret', async ({ page }) => {
+test('closed version history looks like a button with a caret', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const made = await seed(); const cards = await galleryCards(made, 2);
   await setVersions(made, [[cards[0]], [cards[1]]], 2);
@@ -427,7 +427,7 @@ test('legacy picture and Files links open standalone and aliased mockups', async
   await expect(page.frameLocator('#picture iframe').locator('#screen')).toHaveText('Screen 2');
 });
 
-test('gallery controls have phone touch targets and fit 320 pixels', async ({ page }) => {
+test('gallery controls have phone touch targets and fit 320 pixels', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const made = await seed(); const cards = await galleryCards(made, 3);
   await setVersions(made, [cards.slice(0, 2), cards], 2);
@@ -469,7 +469,7 @@ test('gallery keeps one iframe during screen and version switches', async ({ pag
   await g.locator('summary').click(); await g.getByRole('button', { name: /^Version 1/ }).click(); await expect(g.locator('iframe')).toHaveCount(1);
 });
 
-test('spot draft survives screen and version switches and sends its original point', async ({ page }) => {
+test('spot draft survives screen and version switches and sends its original point', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 3);
   await setVersions(made, [cards.slice(2), cards.slice(0, 2)], 2);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -487,7 +487,7 @@ test('spot draft survives screen and version switches and sends its original poi
   await expect(page.locator('#chat .human').last()).toContainText(/Comment on mockup "Screen 1" \(docs\/plans\/dark\/graphs\/screen1\.html, 390x260\) at x=195, y=5[12]: Keep this draft/); // Firefox delivers subpixel clientY
 });
 
-test('gallery member opens full size with download and archived comments hidden', async ({ page }) => {
+test('gallery member opens full size with download and archived comments hidden', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 2);
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.locator('.gallery-next').click(); await page.getByRole('link', { name: 'Open full size' }).click();
@@ -511,7 +511,7 @@ test('gallery member opens full size with download and archived comments hidden'
   await expect(page.locator('.gallery .spot-btn')).toBeHidden();
 });
 
-test('Mockups shortcut follows eligible mockup cards', async ({ page }) => {
+test('Mockups shortcut follows eligible mockup cards', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   const made = await seed(); await seedImage(made);
   await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'home', title: 'HTML artifact', format: 'html' });
@@ -541,7 +541,7 @@ test('Mockups shortcut follows eligible mockup cards', async ({ page }) => {
   await expect(shortcut).toHaveCount(0, { timeout: 10000 });
 });
 
-test('fallback chat without compact rows shows one gallery row', async ({ page }) => {
+test('fallback chat without compact rows shows one gallery row', { tag: '@firefox' }, async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 3);
   await setVersions(made, [cards.slice(0, 2), cards], 2);
   await page.route('**/api/threads/*/chat?*', async (route) => {
@@ -644,7 +644,7 @@ async function phoneOnlyReply(made) {
 for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
   test.describe(`design reply and overlay, ${label}`, () => {
     test.use({ viewport: { width, height } });
-    test('a one-screen reply shows the byline, note, feedback link, one preview and its actions', async ({ page }) => {
+    test('a one-screen reply shows the byline, note, feedback link, one preview and its actions', { tag: '@firefox' }, async ({ page }) => {
       const made = await seed(); const { phone2, reply } = await phoneOnlyReply(made);
       await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-0:1' });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -744,7 +744,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
   test.describe(`Check once built, ${label}`, () => {
     test.use({ viewport: { width, height } });
     // Plan "Check Once Built" row 1.
-    test('from an older part of a long thread, Mockups, history and new messages leave the same row in view and refocus the opener', async ({ page }) => {
+    test('from an older part of a long thread, Mockups, history and new messages leave the same row in view and refocus the opener', { tag: '@firefox' }, async ({ page }) => {
       const made = await seed(); await twoScreenReply(made, 80);
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
       await expect(page.locator('[data-key="card:fill-79:1"], [data-key="card:fill-79"]')).toBeAttached();
@@ -903,7 +903,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
   test.describe(`twelve screens, ${label}`, () => {
     test.use({ viewport: { width, height } });
     test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-    test('one preview, a bounded list that scrolls inside itself, and a selection that survives polls and paging', async ({ page }) => {
+    test('one preview, a bounded list that scrolls inside itself, and a selection that survives polls and paging', { tag: '@firefox' }, async ({ page }) => {
       const made = await seed(); const { cards, reply } = await twelveScreens(made, { names: [...TWELVE.map((x) => x[0]).slice(0, 4), 'Sign in · Email', 'An unusually long screen name that has to wrap onto several lines without pushing the list wider than the group', ...TWELVE.map((x) => x[0]).slice(6)] });
       await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-58:1' });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -976,7 +976,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
 test.describe('twelve screens, desktop reference', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-  test('all twelve names, a 398px preview and both actions are visible together above the composer', async ({ page }) => {
+  test('all twelve names, a 398px preview and both actions are visible together above the composer', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed(); const { reply } = await twelveScreens(made);
     await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-58:1' });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1052,7 +1052,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
     // The phone preview is now drawn at about 0.68 scale (the approved short stage), so one screen pixel is 1.5 screen-CSS pixels and
     // Firefox's rounding of the box edge can add one more: allow 3 CSS pixels (about 2 screen pixels), still far under a misplaced point.
     const near = (text, re, expected) => { const m = re.exec(text); expect(m, text).toBeTruthy(); [...m].slice(1, 1 + expected.length).forEach((v, i) => expect(Math.abs(Number(v) - expected[i])).toBeLessThanOrEqual(3)); };
-    test('a point and a rectangle name the exact file and size; the same screen in the overlay keeps its own draft', async ({ page }) => {
+    test('a point and a rectangle name the exact file and size; the same screen in the overlay keeps its own draft', { tag: '@firefox' }, async ({ page }) => {
       const made = await seed(); const { a2, b2, reply } = await twoScreenReply(made, 4);
       await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-1:1' });
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1273,7 +1273,7 @@ async function storeRealReply(made, fillers) {
 for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
   test.describe(`Check once built on the real chat, ${label}`, () => {
     test.use({ viewport: { width, height } });
-    test('the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus', async ({ page }) => {
+    test('the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus', { tag: '@firefox' }, async ({ page }) => {
       const made = await seed(); const { a2 } = await storeRealReply(made, 80);
       const first = [['human', 'Please check the new screens.', new Date(Date.now() - 5000).toISOString()], ['assistant', 'Looking at them now.', new Date(Date.now() - 4000).toISOString()]];
       await ctx.timedTranscript(made.id, first);
@@ -1381,7 +1381,7 @@ test.describe('full fallback targets on the real server', () => {
     await expect(page.locator('.mo-dialog')).toHaveCount(0);
     void a2;
   });
-  test('a reply to a carried historical message links to its history row', async ({ page }) => {
+  test('a reply to a carried historical message links to its history row', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed(); await storeRealReply(made, 3);
     await ctx.patch(made.id, (t) => {
       t.imported = { stage: 'idea', exported_at: new Date().toISOString(), history: [{ id: 'hist-1', who: 'user', text: 'Make the phone buttons bigger.', at: new Date(Date.now() - 600000).toISOString() }] };
@@ -1417,7 +1417,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
   test.describe(`whole screen in the stage, ${label}`, () => {
     test.use({ viewport: { width, height } });
     test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-    test('reply, overlay and approval stages show the entire screen with its bottom navigation', async ({ page }) => {
+    test('reply, overlay and approval stages show the entire screen with its bottom navigation', { tag: '@firefox' }, async ({ page }) => {
       const made = await seed(); const { phone1, desktop, phone2, reply } = await phoneOnlyReply(made);
       const members = [phone2.id, desktop.id, phone1.id];
       await ctx.patch(made.id, (t) => { t.cards.push({ id: 'q-approve', kind: 'question', question: 'Approve?', progress: 'Agree the mockups', options: [{ id: 'swap', label: 'Swap a screen', consequence: 'x' }, { id: 'approve', label: 'Approve these mockups', consequence: 'y' }], leaning: 'approve', at: new Date(Date.now() + 1000).toISOString(), answered: false }); });
@@ -1452,7 +1452,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
   test.describe(`full-size link follows the viewed version, ${label}`, () => {
     test.use({ viewport: { width, height } });
     test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-    test('two versions sharing their first screen keep the same mounted original while the version changes, and the old return link lands on the viewed version', async ({ page }) => {
+    test('two versions sharing their first screen keep the same mounted original while the version changes, and the old return link lands on the viewed version', { tag: '@firefox' }, async ({ page }) => {
       const made = await seed();
       const [a, b, c] = await designCards(made, [['Today · phone', 390, 260], ['Settings · desktop', 390, 260], ['Settings · phone', 390, 260]]);
       await setDesign(made, [{ members: [a, b] }, { members: [a, c], changed: [c] }], 2);
@@ -1624,7 +1624,7 @@ test.describe('comparison row fixture', () => {
   });
 
   for (const [width, height] of [[390, 844], [1440, 900], [320, 900]]) {
-    test(`selected comparison and below-list geometry at ${width}px`, async ({ page, browserName }) => {
+    test(`selected comparison and below-list geometry at ${width}px`, { tag: '@firefox' }, async ({ page, browserName }) => {
       await page.setViewportSize({ width, height });
       const { made, group } = await comparisonFixture(page, width);
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1680,7 +1680,7 @@ test.describe('comparison row fixture', () => {
     await expect(group.getByRole('link', { name: /Open full size.*Built/ })).toBeVisible();
   });
 
-  test('repeated mockup comments keep distinct entry drafts and exact CSS coordinates', async ({ page }) => {
+  test('repeated mockup comments keep distinct entry drafts and exact CSS coordinates', { tag: '@firefox' }, async ({ page }) => {
     const { made, group } = await comparisonFixture(page, 320);
     const bodies = [];
     await page.route('**/messages', async (route) => {
@@ -1726,7 +1726,7 @@ test.describe('comparison row fixture', () => {
   });
 
   // Spec validation (3): the exact comparison opener, its routes and retry; Check Once Built 1.
-  test('the comparison Mockup half opens that exact file at its declared size through its own routes, with retry and its own draft', async ({ page }) => {
+  test('the comparison Mockup half opens that exact file at its declared size through its own routes, with retry and its own draft', { tag: '@firefox' }, async ({ page }) => {
     const { made, group } = await comparisonFixture(page, 390);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.route('**/comparison/group/e0/mockup', (route) => route.fulfill({ status: 503 }), { times: 1 });
@@ -1778,7 +1778,7 @@ test.describe('comparison row fixture', () => {
   });
 
   // Check Once Built 1.
-  test('a late comparison response after the popup closed and another original opened changes nothing', async ({ page }) => {
+  test('a late comparison response after the popup closed and another original opened changes nothing', { tag: '@firefox' }, async ({ page }) => {
     const { made, group } = await comparisonFixture(page, 390);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1815,7 +1815,7 @@ test.describe('comparison row fixture', () => {
   });
 
   // Check Once Built 2, for a comparison's Mockup half: ordinary polls and the row paging away change nothing; the bound file or its media going away does.
-  test('the comparison Mockup stays put across polls and paging and becomes unavailable, with its draft, when its exact file or media is gone', async ({ page }) => {
+  test('the comparison Mockup stays put across polls and paging and becomes unavailable, with its draft, when its exact file or media is gone', { tag: '@firefox' }, async ({ page }) => {
     const { made, group, entries, state } = await comparisonFixture(page, 390);
     await page.setViewportSize({ width: 1440, height: 900 });
     const hits = []; page.on('request', (r) => { if (r.url().includes('/comparison/group/e0/mockup')) hits.push(r.url()); });
@@ -1860,7 +1860,7 @@ test.describe('comparison row fixture', () => {
   });
 
   // Check Once Built 2, for the legacy image pair's Mockup half: its card and embedded file decide whether the original is still there.
-  test('the image pair Mockup goes unavailable, with its draft, when its card is retracted or names another file, and comes back with the same file', async ({ page }) => {
+  test('the image pair Mockup goes unavailable, with its draft, when its card is retracted or names another file, and comes back with the same file', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const made = await seed(); const card = await seedImage(made);
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1937,7 +1937,7 @@ test.describe('Mockups popup, desktop', () => {
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
   // Spec validation (1): theme and the approved desktop geometry. Capture: desktop dark, the second screen at Version 2, at fit.
-  test('desktop dark: centred dialog, themed canvas, 260px rail with a compact list, the second screen at Version 2 opened at fit', async ({ page }) => {
+  test('desktop dark: centred dialog, themed canvas, 260px rail with a compact list, the second screen at Version 2 opened at fit', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page, { open: false, sizes: [['Route overview', 1200, 680, SAMPLE_DESKTOP], ['Route overview, wide', 1200, 680, SAMPLE_DESKTOP], ['Gear checklist', 390, 1200]],
       design: (c) => ({ versions: [{ members: [c[2]] }, { members: c, changed: [c[0], c[1]] }], current: 2 }) });
     await page.getByRole('button', { name: '▣ Mockups' }).click();
@@ -2017,7 +2017,7 @@ test.describe('Mockups popup, desktop', () => {
     await shot(page, 'popup-desktop-dark-fit');
   });
 
-  test('light theme: the surface and scrim follow the app, the original keeps its colours', async ({ page }) => {
+  test('light theme: the surface and scrim follow the app, the original keeps its colours', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page, { open: false });
     await setTheme(page, 'light');
     await page.getByRole('button', { name: '▣ Mockups' }).click();
@@ -2033,7 +2033,7 @@ test.describe('Mockups popup, desktop', () => {
   });
 
   // Spec validation (6): wheel axes, mouse drag, pinch/ctrl-wheel, keyboard shortcuts, actual size and fit.
-  test('the wheel moves the view along its own axes, pinch and ctrl-wheel zoom, and the thread behind stays put', async ({ page }) => {
+  test('the wheel moves the view along its own axes, pinch and ctrl-wheel zoom, and the thread behind stays put', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
     await page.getByRole('button', { name: 'Zoom in' }).click(); await page.getByRole('button', { name: 'Zoom in' }).click(); await popupSettled(page);
     const before = await popupState(page); const scrollY = await page.evaluate(() => window.scrollY);
@@ -2073,7 +2073,7 @@ test.describe('Mockups popup, desktop', () => {
     near((await popupState(page)).k, fit, 0.0001);
   });
 
-  test('Fit and actual size buttons, drag to pan, and zoom limits', async ({ page }) => {
+  test('Fit and actual size buttons, drag to pan, and zoom limits', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
     const fit = (await popupState(page)).k;
     await page.getByRole('button', { name: 'Actual size' }).click(); near((await popupState(page)).k, 1, 0.0001);
@@ -2089,7 +2089,7 @@ test.describe('Mockups popup, desktop', () => {
   });
 
   // Spec validation (7): coordinates after zoom and pan, and a failed send keeps the draft.
-  test('a pin placed after zoom and pan sends the original coordinates; a failed send keeps the draft', async ({ page }) => {
+  test('a pin placed after zoom and pan sends the original coordinates; a failed send keeps the draft', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page);
     const o = page.locator('.mo-dialog');
     await page.getByRole('button', { name: 'Zoom in' }).click(); await page.getByRole('button', { name: 'Zoom in' }).click();
@@ -2226,7 +2226,7 @@ test.describe('Mockups popup, phone', () => {
   });
 
   // Spec validation (1): theme and the approved phone geometry. Capture: phone light, the second screen at Version 2 and 100%, with a placed unsent draft.
-  test('phone light: compact header, picker and zoom row, canvas, and the composer under it with Move pin, Cancel and Send comment', async ({ page }) => {
+  test('phone light: compact header, picker and zoom row, canvas, and the composer under it with Move pin, Cancel and Send comment', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page, { open: false, sizes: [['Home', 390, 844], ['Home, tonight', 560, 900, SAMPLE_PHONE], ['Settings', 390, 1200]],
       design: (c) => ({ versions: [{ members: [c[2]] }, { members: c, changed: [c[0], c[1]] }], current: 2 }) });
     await setTheme(page, 'light');
@@ -2332,7 +2332,7 @@ test.describe('Mockups popup, phone', () => {
   });
 
   // A 320px phone keeps every essential control inside the dialog with no sideways overflow.
-  test('a 320px phone keeps the header, picker, zoom row, composer and its actions reachable', async ({ page }) => {
+  test('a 320px phone keeps the header, picker, zoom row, composer and its actions reachable', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await popupWorld(page, { sizes: PHONE_SIZES });
     const o = page.locator('.mo-dialog');
@@ -2353,7 +2353,7 @@ test.describe('Mockups popup, phone', () => {
   });
 
   // Spec validation (9): one-finger pan after the pin, Move pin to place again, pinch.
-  test('after a pin one finger pans and keeps the mark; Move pin places again; pinch zooms', async ({ page }) => {
+  test('after a pin one finger pans and keeps the mark; Move pin places again; pinch zooms', { tag: '@firefox' }, async ({ page }) => {
     await popupWorld(page, { sizes: PHONE_SIZES });
     const o = page.locator('.mo-dialog');
     await o.getByRole('button', { name: 'Zoom in' }).click(); await o.getByRole('button', { name: 'Zoom in' }).click(); await popupSettled(page);
@@ -2393,7 +2393,7 @@ test.describe('Mockups popup, phone', () => {
   });
 
   // Spec validation (10): the phone keyboard shrinks and offsets only the visual viewport.
-  test('with the soft keyboard simulated by the visual viewport, the focused composer, Send and Cancel stay reachable', async ({ page }) => {
+  test('with the soft keyboard simulated by the visual viewport, the focused composer, Send and Cancel stay reachable', { tag: '@firefox' }, async ({ page }) => {
     await page.addInitScript(() => {
       const target = new EventTarget();
       window.__vv = { height: window.innerHeight, width: window.innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 };
@@ -2501,7 +2501,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
   });
 
   // Check Once Built 2 and Spec validation (11 is the unchanged picture routes, covered by the neighbouring specs).
-  test('a selected original retracted by a poll while zoomed with an unsent draft stays identified as unavailable and keeps its draft', async ({ page }) => {
+  test('a selected original retracted by a poll while zoomed with an unsent draft stays identified as unavailable and keeps its draft', { tag: '@firefox' }, async ({ page }) => {
     const { made, cards } = await popupWorld(page);
     const o = page.locator('.mo-dialog');
     await o.getByRole('button', { name: 'Zoom in' }).click(); await o.getByRole('button', { name: 'Zoom in' }).click(); await popupSettled(page);
@@ -2571,7 +2571,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
   });
 
   // Spec validation (3): an opener names one original; it gets exactly that one, in its version's order only when that version is known and holds it.
-  test('a reply whose version is unknown, or does not hold its screen, opens that screen alone and never another original', async ({ page }) => {
+  test('a reply whose version is unknown, or does not hold its screen, opens that screen alone and never another original', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed(); const { phone1, desktop, phone2, reply } = await phoneOnlyReply(made);
     const aged = { ...reply, id: 'r2', version_id: 'v-aged-out' };              // a version the thread no longer has
     const wrong = { ...reply, id: 'r3', version_id: 'v1' };                       // v1 exists but holds phone1 and desktop, not phone2
@@ -2591,7 +2591,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
   });
 
   // Check Once Built 2, kept through a poll that also removes the gallery: the popup's sole original.
-  test('a sole original retracted in the same poll that removes its gallery stays identified, with its draft read-only and nothing fetched', async ({ page }) => {
+  test('a sole original retracted in the same poll that removes its gallery stays identified, with its draft read-only and nothing fetched', { tag: '@firefox' }, async ({ page }) => {
     const { made, cards } = await popupWorld(page, { sizes: [['Only screen', 800, 600]] });
     const o = page.locator('.mo-dialog');
     await o.getByRole('button', { name: 'Zoom in' }).click(); await popupSettled(page);
@@ -2615,7 +2615,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
   });
 
   // Check Once Built 2: leaving the retracted original and coming back, or reopening the popup, shows the same draft and fetches nothing.
-  test('a retracted original with a draft shows that draft read-only when selected again or when the popup is reopened, and is never fetched', async ({ page }) => {
+  test('a retracted original with a draft shows that draft read-only when selected again or when the popup is reopened, and is never fetched', { tag: '@firefox' }, async ({ page }) => {
     const { made, cards } = await popupWorld(page, { sizes: [['Route overview', 390, 300], ['Settings', 390, 300], ['Gear checklist', 390, 300]] });
     const o = page.locator('.mo-dialog');
     await o.getByRole('button', { name: 'Comment on a spot' }).click(); await popupSettled(page);
@@ -2646,7 +2646,7 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
   });
 
   // Check Once Built 2: a version that leaves the thread is not a reason to move to the current one.
-  test('a version that disappears from the thread leaves the open original, its view and its draft where they were', async ({ page }) => {
+  test('a version that disappears from the thread leaves the open original, its view and its draft where they were', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed();
     const [a1, b1, a2, b2] = await designCards(made, [['Home v1', 390, 300], ['Settings v1', 390, 300], ['Home v2', 390, 300], ['Settings v2', 390, 300]]);
     await setDesign(made, [{ members: [a1, b1] }, { members: [a2, b2], changed: [a2, b2] }], 2);
@@ -2760,7 +2760,7 @@ test.describe('Mockups popup, narrow windows, short visual viewports and Files f
   };
 
   // Gap 3: resizing an open desktop popup down to 600px (and across the 599/600 boundary) never clips Comment on a spot.
-  test('resizing the open popup to 600px and across the phone boundary keeps Comment on a spot visible and usable', async ({ page }) => {
+  test('resizing the open popup to 600px and across the phone boundary keeps Comment on a spot visible and usable', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await popupWorld(page, { sizes: SIZES });
     const o = page.locator('.mo-dialog');
@@ -2782,7 +2782,7 @@ test.describe('Mockups popup, narrow windows, short visual viewports and Files f
   // Gap 4: a landscape phone (wide layout viewport) whose visual viewport the keyboard has shrunk to y=85–290.
   test.describe('landscape', () => {
     test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
-    test('the dialog follows a smaller, offset visual viewport and the focused composer, Send and Cancel can be reached in it', async ({ page }) => {
+    test('the dialog follows a smaller, offset visual viewport and the focused composer, Send and Cancel can be reached in it', { tag: '@firefox' }, async ({ page }) => {
       await page.addInitScript(() => {
         const target = new EventTarget();
         window.__vv = { height: window.innerHeight, width: window.innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 };
@@ -2822,7 +2822,7 @@ test.describe('Mockups popup, narrow windows, short visual viewports and Files f
   });
 
   // Gap 5: Open thread files on a desktop whose Files column was collapsed.
-  test('Open thread files shows the collapsed desktop Files column and focuses a Files control that works', async ({ page }) => {
+  test('Open thread files shows the collapsed desktop Files column and focuses a Files control that works', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => { try { localStorage.setItem('wheelchair.sideCollapsed', '1'); } catch (e) { /* none */ } });
     await popupWorld(page, { sizes: SIZES });
@@ -2852,7 +2852,7 @@ test.describe('Mockups popup, narrow windows, short visual viewports and Files f
   test.describe('phone Files, then a desktop', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
     for (const collapsed of [false, true]) {
-      test(`closing after the window grew to a desktop never reopens the hidden sheet and focuses a visible control${collapsed ? ' (Files column collapsed)' : ''}`, async ({ page }) => {
+      test(`closing after the window grew to a desktop never reopens the hidden sheet and focuses a visible control${collapsed ? ' (Files column collapsed)' : ''}`, { tag: '@firefox' }, async ({ page }) => {
         if (collapsed) await page.addInitScript(() => { try { localStorage.setItem('wheelchair.sideCollapsed', '1'); } catch (e) { /* none */ } });
         await popupWorld(page, { open: false, sizes: SIZES });
         const o = page.locator('.mo-dialog'); const sheet = page.locator('#files-sheet');

@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, card, close, machinePost, setup, thread } = require('./helpers/app.js');
+const { api, card, machinePost, setup: freshSetup, sharedSetup, thread } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 
 test('assistant lifecycle, visibility, refusals and fresh context', async () => {
   const c = await setup();
@@ -770,7 +771,7 @@ test('waiting categories, failures, replayed needs and pause episodes are record
 });
 
 test('assistant chat projects archived source notices and public records hide storage', async () => {
-  const c = await setup();
+  const c = await freshSetup();
   try {
     const source = await thread(c);
     await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });
@@ -857,7 +858,7 @@ test('notice boundaries exclude unopened stubs, coordinators and handoff imports
 });
 
 test('assistant chat retains notices across hub restart while busy or stopped', async () => {
-  const c = await setup();
+  const c = await freshSetup();
   try {
     const source = await thread(c);
     await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } });

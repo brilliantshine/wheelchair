@@ -397,7 +397,11 @@ Follow `repo-law.md`: the Spec must not require breaking the law. If the user wa
    document page; you do not need to paste them.
 6. When the Open Questions and the Watch List are empty, write the final pass of the Spec:
    a fresh agent with no history must be able to implement from it (behavior, boundaries,
-   edge cases, non-goals, concrete validation commands). In a project with a `Test picker and full run`
+   edge cases, non-goals, concrete validation commands). Specify validation at the lightest
+   test layer that proves each Spec item (unit → integration → browser/E2E), name existing
+   module test files to extend rather than asking for per-round or duplicate multi-layer
+   files, and avoid redundant viewport or browser matrices when behavior does not vary across
+   them. In a project with a `Test picker and full run`
    heading, write targeted commands per Spec item and no whole-suite or full-run
    commands; the full run is the pusher's. Verifiers still run every Spec command as written.
    Set `status: ready-for-review`.

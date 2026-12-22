@@ -593,6 +593,8 @@ class MachineService {
     this.submitVerifyTimeoutMs = options.submitVerifyTimeoutMs ?? 1000;
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
+    this.cardTimeoutMs = options.cardTimeoutMs ?? 5000;
+    this.syncCardTimeoutMs = options.syncCardTimeoutMs ?? 30000;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
     this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
@@ -6398,7 +6400,7 @@ class MachineService {
         // Only the thread's earliest durable item goes: an older card or result sends first.
         const head = (await this.spoolHeads('cards', path.join(this.stateDir, 'spool', 'cards'))).get(owner);
         if (!head?.report || head.report.delivery_id !== id) return pending;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 5000, false, true);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, this.cardTimeoutMs, false, true);
         const body = JSON.parse(response.body || '{}');
         if (response.status >= 200 && response.status < 300) {
           const receipt = { delivery_id: id, worker_key: payload.comparison_result.key };
@@ -6457,7 +6459,7 @@ class MachineService {
       }
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, 5000, false, true);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, this.cardTimeoutMs, false, true);
         const trackedClear = (kind === 'events' || kind === 'staged-clears') && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
         if (response.status >= 200 && response.status < 300) {
           if (trackedClear) {
@@ -8101,7 +8103,7 @@ class MachineService {
           else {
             let timer;
             try {
-              const checked = await Promise.race([this.win.forwards.check(target.port), new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, reason: `couldn't check Windows for port ${target.port}` }), 10000); })]);
+              const checked = await Promise.race([this.win.forwards.check(target.port), new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, reason: `couldn't check Windows for port ${target.port}` }), this.windowsStatusTimeoutMs ?? 10000); })]);
               result = checked.ok ? { state: 'reachable' } : { state: 'unreachable', reason: checked.reason };
             } catch { result = { state: 'unreachable', reason: `couldn't check Windows for port ${target.port}` }; }
             finally { clearTimeout(timer); }
@@ -8653,7 +8655,7 @@ class MachineService {
           if (behind || !this.config.hub_url) return send(response, 503, unavailable);
           try {
             const payload = { ...input, session: agent.name, thread_id: agent.thread_id, delivery_id: input.delivery_id || crypto.randomUUID() };
-            const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 30000);
+            const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, this.syncCardTimeoutMs);
             if (relay.status >= 500) return send(response, 503, unavailable);
             let body; try { body = JSON.parse(relay.body || '{}'); } catch { body = { error: relay.body || 'hub returned invalid JSON' }; }
             return send(response, relay.status, body);
@@ -8663,7 +8665,7 @@ class MachineService {
         const queued = await this.spool('cards', { ...input, session: agent.name, thread_id: agent.thread_id });
         if (!this.config.hub_url) return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
         try {
-          const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, queued.payload);
+          const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, queued.payload, this.cardTimeoutMs);
           let body; try { body = JSON.parse(relay.body || '{}'); } catch { body = { error: relay.body || 'hub returned invalid JSON' }; }
           if (relay.status >= 200 && relay.status < 300) { await this.sudo.accepted(queued.payload); await fsp.unlink(queued.file); return send(response, relay.status, body); }
           if ([500, 502, 503, 504].includes(relay.status)) return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });

@@ -2,7 +2,7 @@
 
 // Finished-agent decks on the Agents page (Spec §3-§6), with /api/agents mocked, at phone and desktop width.
 const { test, expect } = require('@playwright/test');
-const { closeViews, openPage, setupViews } = require('./helpers/app-views-setup.js');
+const { closeViews, installPollHook, openPage, setupViews, triggerPolls } = require('./helpers/app-views-setup.js');
 
 const VIEWPORTS = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 let context;
@@ -17,6 +17,7 @@ const lead = (children, rounds = { review: {} }) => ({ thread_id: 'a', thread_ti
 for (const [label, viewport] of Object.entries(VIEWPORTS)) {
   test.describe(label, () => {
     test.use({ viewport });
+    test.beforeEach(async ({ page }) => installPollHook(page));
     test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
     const serve = async (page, getLead) => { await page.route('**/api/agents', route => route.fulfill({ json: { leads: [getLead()], machines: [] } })); };
     const open = async (page, getLead, tail = '') => { await serve(page, getLead); await openPage(page, context, `/app/agents?lead=a${tail}`); await page.getByRole('button', { name: /Show \d+ finished/ }).click(); };
@@ -68,7 +69,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page.locator('.agents-box')).toHaveCount(1);
     });
 
-    test('popover lists rounds newest first, selects an agent, and Show all expands', async ({ page }) => {
+    test('popover lists rounds newest first, selects an agent, and Show all expands', { tag: '@firefox' }, async ({ page }) => {
       const rounds = { review: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(r => [r, { found: r === 7 ? 1 : 2 }])) };
       await open(page, () => lead([1, 2, 3, 4, 5, 6, 7].flatMap(r => [reviewer(r, 0, { report: { findings: 1, first: 'bad thing' } }), reviewer(r, 1)]), rounds));
       await page.locator('.agents-deck').click();
@@ -121,7 +122,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(page.locator('.agents-deck')).toContainText('×4');
     });
 
-    test('deck title is one ellipsized line with the full text in the tooltip and name', async ({ page }) => {
+    test('deck title is one ellipsized line with the full text in the tooltip and name', { tag: '@firefox' }, async ({ page }) => {
       const rounds = { review: { 1: { found: 2 }, 2: { found: 0, clean: true } } };
       await open(page, () => lead(Array.from({ length: 20 }, (_, i) => reviewer(i % 2 + 1, i)), rounds));
       const deck = page.locator('.agents-deck'), title = deck.locator('.agents-box-title');
@@ -146,7 +147,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(r.z.every(z => Number(z) < 0)).toBe(true);
     });
 
-    test('popover stays inside the viewport for a deck near the bottom', async ({ page }) => {
+    test('popover stays inside the viewport for a deck near the bottom', { tag: '@firefox' }, async ({ page }) => {
       const rounds = { review: Object.fromEntries([1, 2, 3, 4, 5].map(r => [r, { found: 1 }])) };
       await open(page, () => lead([1, 2, 3, 4, 5].flatMap(r => [reviewer(r, 0), reviewer(r, 1)]), rounds));
       await page.addStyleTag({ content: '.agents-count { margin-bottom: 1600px !important; }' });
@@ -159,7 +160,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await pop.locator('.deck-round-btn').first().click(); await inside();
     });
 
-    test('page scroll and an open popover survive a refresh with no agent selected', async ({ page }) => {
+    test('page scroll and an open popover survive a refresh with no agent selected', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'phone');
       const rounds = { review: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i + 1, { found: 1 }])) };
       const workers = Array.from({ length: 12 }, (_, i) => node('lw' + i, 'worker', i, { live: true, state: 'working' }));
@@ -170,7 +171,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.locator('.agents-deck').click();
       const pop = page.locator('.deck-pop'); await expect(pop).toHaveCount(1);
       const topBefore = (await pop.boundingBox()).y;
-      await page.waitForTimeout(5500);
+      await triggerPolls(page);
       await expect(pop).toHaveCount(1);
       expect(Math.abs(await page.evaluate(() => scrollY) - scrollBefore)).toBeLessThanOrEqual(2);
       const b = await pop.boundingBox();
@@ -178,7 +179,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(Math.abs(b.y - topBefore)).toBeLessThanOrEqual(2);
     });
 
-    test('popover scrolls, keeps its scroll across a poll, and a bottom row is clickable', async ({ page }) => {
+    test('popover scrolls, keeps its scroll across a poll, and a bottom row is clickable', { tag: '@firefox' }, async ({ page }) => {
       const rounds = { review: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i + 1, { found: 1 }])) };
       await open(page, () => lead(Array.from({ length: 20 }, (_, i) => reviewer(i + 1, 0)), rounds));
       await page.locator('.agents-deck').click();
@@ -190,7 +191,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect.poll(() => pop.evaluate(p => p.scrollTop)).toBeGreaterThan(0);
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
       expect(await pop.evaluate(p => p.scrollTop)).toBeGreaterThan(0);
-      await page.waitForTimeout(5500);
+      await triggerPolls(page);
       await expect(pop).toBeVisible();
       expect(await pop.evaluate(p => p.scrollTop)).toBeGreaterThan(0);
       await pop.evaluate(p => { p.scrollTop = p.scrollHeight; });
@@ -198,7 +199,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(pop.locator('.deck-agent')).toHaveCount(1);
     });
 
-    test('stacked outlines are painted outside the deck edge', async ({ page }) => {
+    test('stacked outlines are painted outside the deck edge', { tag: '@firefox' }, async ({ page }) => {
       await open(page, () => lead([reviewer(1), reviewer(2)]));
       const r = await page.locator('.agents-deck').boundingBox();
       const shot = (x, y) => page.screenshot({ clip: { x, y, width: 4, height: 4 } });
@@ -227,7 +228,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await expect(decks.filter({ hasText: 'worker' })).toContainText('×3');
     });
 
-    test('desktop deck card is centred on its branch and sits on the outgoing connector', async ({ page }) => {
+    test('desktop deck card is centred on its branch and sits on the outgoing connector', { tag: '@firefox' }, async ({ page }) => {
       test.skip(label !== 'desktop');
       await open(page, () => lead([
         node('sl1', 'sub-lead', 1, { children: [node('wa', 'worker', 2), node('wb', 'worker', 3)] }),
@@ -245,7 +246,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(Math.abs(box.y + box.height - (kids.y - marginTop))).toBeLessThanOrEqual(0.5);
     });
 
-    test('finish time comes only from finished_at, so an ended_at-only member reads plain Finished', async ({ page }) => {
+    test('finish time comes only from finished_at, so an ended_at-only member reads plain Finished', { tag: '@firefox' }, async ({ page }) => {
       await open(page, () => lead([
         node('wy', 'worker', 6),
         node('wx', 'worker', 8, { finished_at: undefined, ended_at: at(9) }),
@@ -307,7 +308,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       });
       scenario('expanded round, long popover', { expand: true });
 
-      test('popover scrolled to the bottom grows on refresh', async ({ page }) => {
+      test('popover scrolled to the bottom grows on refresh', { tag: '@firefox' }, async ({ page }) => {
         const before = workers(W);
         const state = { members: [...before, ...base()], rounds: roundsOf(40) };
         await open(page, () => lead(state.members, state.rounds));
@@ -360,7 +361,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         return l;
       };
 
-      test('stack, counts, selection, refresh and no session requests', async ({ page }) => {
+      test('stack, counts, selection, refresh and no session requests', { tag: '@firefox' }, async ({ page }) => {
         const state = { started: new Date(Date.now() - 6 * 60_000).toISOString() };
         const sessionCalls = [];
         page.on('request', request => {

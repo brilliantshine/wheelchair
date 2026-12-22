@@ -427,7 +427,7 @@ test.describe('assistant pop-up', () => {
     test.describe(`configuration wait on ${name}`, () => {
       test.use({ viewport });
 
-      test('shows why the assistant cannot start above the composer, only while it waits on Settings → Models', async ({ page }) => {
+      test('shows why the assistant cannot start above the composer, only while it waits on Settings → Models', { tag: '@firefox' }, async ({ page }) => {
         const id = await turnOn(page);
         await seedAssistant(id, [['assistant', 'Hi', OLD]]);
         await waitFor(id, NOT_USED);
@@ -637,7 +637,7 @@ test.describe('assistant pop-up', () => {
 
   test.describe('launcher placement', () => {
     for (const width of [320, 390, 1280]) {
-      test(`fits navigation at ${width}px`, async ({ page }) => {
+      test(`fits navigation at ${width}px`, { tag: '@firefox' }, async ({ page }) => {
         await page.setViewportSize({ width, height: 844 });
         await turnOn(page);
         await page.route('**/api/agents', route => route.fulfill({ json: { leads: [{ session: { live: true, children: [{ live: true }, { live: true }] } }] } }));
@@ -674,7 +674,7 @@ test.describe('assistant pop-up', () => {
         }
       });
     }
-    test('late availability and changing counts update the sticky offset', async ({ page }) => {
+    test('late availability and changing counts update the sticky offset', { tag: '@firefox' }, async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 844 });
       await page.clock.install();
       let count = 0;
@@ -720,7 +720,7 @@ test.describe('assistant pop-up', () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       }
     });
-    test('conversation links and latest jump remain reachable above the composer', async ({ page }) => {
+    test('conversation links and latest jump remain reachable above the composer', { tag: '@firefox' }, async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 844 });
       await turnOn(page);
       const made = await ctx.make({ cli: 'claude' });
@@ -788,7 +788,7 @@ test.describe('assistant pop-up', () => {
         }
       });
     }
-    test('keeps an open conversation across the breakpoint and returns focus', async ({ page }) => {
+    test('keeps an open conversation across the breakpoint and returns focus', { tag: '@firefox' }, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await turnOn(page);
       await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) }); });
@@ -850,7 +850,7 @@ test.describe('assistant pop-up', () => {
       await clearComposer(page);
     });
 
-    test('opens as a sheet covering nearly the screen, with a close control', async ({ page }) => {
+    test('opens as a sheet covering nearly the screen, with a close control', { tag: '@firefox' }, async ({ page }) => {
       const id = await turnOn(page);
       await seedAssistant(id, [['assistant', 'Hello from the assistant', OLD]]);
       await page.goto(`${ctx.server.url}/app/threads`);
@@ -872,7 +872,7 @@ test.describe('assistant pop-up', () => {
   test.describe('desktop', () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 
-    test('opens as a side panel and sends text to the assistant thread', async ({ page }) => {
+    test('opens as a side panel and sends text to the assistant thread', { tag: '@firefox' }, async ({ page }) => {
       const id = await turnOn(page);
       await seedAssistant(id, [['assistant', 'Hello from the assistant', OLD]]);
       await page.goto(`${ctx.server.url}/app/threads`);
@@ -984,7 +984,7 @@ test('sending preserves a different draft typed while the request is in flight',
   } finally { if (release) release(); await page.unrouteAll({ behavior: 'ignoreErrors' }); }
 });
 
-test('switching to the assistant reveals only the first unread notice', async ({ page }) => {
+test('switching to the assistant reveals only the first unread notice', { tag: '@firefox' }, async ({ page }) => {
   await signIn(page, ctx);
   await page.evaluate(() => fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on', project_leads: 'on' }) }));
   const id = await page.evaluate(async () => (await (await fetch('/wheelchair/api/assistant')).json()).thread);
@@ -1023,7 +1023,7 @@ test('switching to the assistant reveals only the first unread notice', async ({
   } finally { if (release) release(); }
 });
 
-test('popup keeps a delayed older notice unread until opening reveals it', async ({ page }) => {
+test('popup keeps a delayed older notice unread until opening reveals it', { tag: '@firefox' }, async ({ page }) => {
   await signIn(page, ctx);
   await apiTurnOn();
   async function apiTurnOn() { await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on' }) }); }); }
@@ -1965,7 +1965,7 @@ test.describe('popup Followed threads Stop race', () => {
     await expect(list.locator('.follow-item.compact')).toHaveCount(2);
   });
 
-  test('popup Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 390x844', async ({ page }) => {
+  test('popup Followed threads dropdown wraps 120-char finish with 60-char word and 100-char boundary note at 390x844', { tag: '@firefox' }, async ({ page }) => {
     await signIn(page, ctx);
     await page.evaluate(async () => {
       await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });
@@ -2047,7 +2047,7 @@ test.describe('popup Followed threads Stop race', () => {
     expect(afterScroll.finishBottom).toBeLessThanOrEqual(afterScroll.listBottom + 1);
   });
 
-  test('popup Followed threads header is 39-41px tall on phone (390x844) with 36px+ refresh and close buttons', async ({ page }) => {
+  test('popup Followed threads header is 39-41px tall on phone (390x844) with 36px+ refresh and close buttons', { tag: '@firefox' }, async ({ page }) => {
     await signIn(page, ctx);
     await page.evaluate(async () => {
       await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on', assistant: 'off' }) });

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import socket
 import ssl
 import tempfile
@@ -17,13 +18,29 @@ from service import BrokerDaemon
 
 
 class TestToolsAndHttp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._cls_tmp = tempfile.TemporaryDirectory()
+        cls._tpl_cert, cls._tpl_key = generate_test_cert(cls._cls_tmp.name, "127.0.0.1")
+        cls._tpl_state = os.path.join(cls._cls_tmp.name, "state")
+        os.makedirs(cls._tpl_state, mode=0o700)
+        cls._tpl_cred, _ = enroll_owner(cls._tpl_state)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._cls_tmp.cleanup()
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = self.tmp.name
         self.state_dir = os.path.join(self.dir, "state")
         os.makedirs(self.state_dir, mode=0o700)
-        self.cert_file, self.key_file = generate_test_cert(self.dir, "127.0.0.1")
-        self.cred, _ = enroll_owner(self.state_dir)
+        self.cert_file = os.path.join(self.dir, "127.0.0.1.crt")
+        self.key_file = os.path.join(self.dir, "127.0.0.1.key")
+        shutil.copy2(self._tpl_cert, self.cert_file)
+        shutil.copy2(self._tpl_key, self.key_file)
+        shutil.copy2(os.path.join(self._tpl_state, "owner.json"), os.path.join(self.state_dir, "owner.json"))
+        self.cred = self._tpl_cred
 
         self.upstream_ctx = ssl.create_default_context(cafile=self.cert_file)
         self.clock = FakeClock()

@@ -47,7 +47,8 @@ A plan with visible work lists its agreed mockups under “Mockups” (path, scr
 
 The settled design, grown as decisions land. Bar: a fresh agent with no conversation
 history can implement from this section alone — behavior, boundaries, edge cases,
-non-goals, and concrete validation commands.
+non-goals, and concrete validation commands at the lightest test layer that proves each
+behavior (extending existing module test files where they fit).
 
 A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
 Spec is still churning. See `protocol/diagrams.md`.

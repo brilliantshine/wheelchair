@@ -52,7 +52,7 @@ async function slotFor(hub, role, requestedTier = 'top', thread = null, loadedSe
 async function configuredForSlot(hub, providers, slot) {
   const configured = [];
   for (const p of providers) {
-    try { await exec(path.join(hub.root, 'codex', 'model.sh'), [p, slot]); }
+    try { await settingsStore.modelCommand(hub, [p, slot]); }
     catch (e) { if (e.code === 3) continue; throw e; }
     configured.push(p);
   }
@@ -219,7 +219,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     const family = families;
     let used = settings.harnesses[family] && signedIn(settings, machines, machineName, family);
     if (used) {
-      try { await exec(path.join(hub.root, 'codex', 'model.sh'), [family, slot]); }
+      try { await settingsStore.modelCommand(hub, [family, slot]); }
       catch (e) { if (e.code === 3) used = false; else throw e; }
     }
     provider = undefined; excluded = undefined; requestedKey = undefined; explicitPool = false;
@@ -256,7 +256,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   }
   order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter((p) => harnessEnabled(settings, p) && (!constraints.providerFilter || constraints.providerFilter(physicalProviderFor(p))));
   if (requestedKey && role === 'worker' && !explicitPool) {
-    try { await exec(path.join(hub.root, 'codex', 'model.sh'), [requestedKey, slot]); }
+    try { await settingsStore.modelCommand(hub, [requestedKey, slot]); }
     catch (e) {
       if (e.code === 3) {
         const label = isAntigravityKey(requestedKey) ? `${PROVIDERS[PHYSICAL_PROVIDER].label} (${poolForKey(requestedKey)})` : PROVIDERS[requestedKey].label;

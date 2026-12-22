@@ -25,7 +25,7 @@ The administrator installs system services from protected copies agents cannot e
 | `protocol/` | [AGENTS.md](protocol/AGENTS.md) | stages, writing and diagram rules, templates |
 | `sensitivity/` | [AGENTS.md](sensitivity/AGENTS.md) | dial block writer |
 | `install/` | — | `bootstrap.sh` one-command dependency, clone, sign-in, and install bootstrapper; `guard.sh` canonical-clone guard; `unseen.py` old hook removal; `test/run.sh` installer fixtures; `test/bootstrap-test.sh` bootstrap fixtures. Temp homes and command shims only; real harness and machine state stay untouched |
-| `test-support/` | — | `native-planning.js` supplies a scripted Codex planning process for machine and hub fixtures. `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `supervised-run.js` (test command supervisor), `viewer-node-run.js` and `viewer-browser-run.js` (viewer npm wrappers), `machine-hooks-setup.sh` and `machine-hooks-finalize.sh` (Gemini hooks guard), `pick-tests.js` with `test-map.json` (test picker), `full-run.sh` (full run), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
+| `test-support/` | — | `native-planning.js` supplies a scripted Codex planning process for machine and hub fixtures. `run-dir.js`: every temp folder a machine or viewer test makes lives in one per-process folder, removed at exit and swept when its owner is gone; `supervised-run.js` (test command supervisor), `viewer-node-run.js` and `viewer-browser-run.js` (viewer npm wrappers), `machine-hooks-setup.sh` and `machine-hooks-finalize.sh` (Gemini hooks guard), `pick-tests.js` with `test-map.json` (test picker), `dep-tracer.js` / `test-cache.js` / `cached-run.js` (file-level observed-dependency content-addressed test cache and fail-fast runner), `full-run.sh` (full run), `browser-workers.js` (worker count), `node-concurrency.js` (Node test concurrency); smoke and Mac CI checks |
 | `.github/workflows/macos.yml` | — | Mac CI job |
 | `connectors/` | [README.md](connectors/README.md) | per-tool connectors: manifests, machine and hub halves, registry |
 | `codex/` | [AGENTS.md](codex/AGENTS.md) | `preflight.sh` login check and model heads-up; `model.sh` GPT model pins; fixtures |
@@ -76,7 +76,7 @@ Run `./install.sh` only from the canonical clone; it and its two writers refuse 
 
 There is no protocol document test suite; stages enforce their order and each stage's output is the next stage's input.
 
-Every spec runs in Chromium; the specs in `viewer/test/firefox-specs.js` also run in Firefox. A spec testing drawing, touch, pixels or scroll belongs on that list.
+Every spec runs in Chromium; whole rendering, touch, pixel, zoom, and scroll-anchoring specs in `viewer/test/firefox-specs.js` and individual `{ tag: '@firefox' }` tests in other specs also run in Firefox. See [Test hygiene](CONTRIBUTING.md#test-hygiene).
 
 ## Test picker and full run
 
@@ -86,7 +86,8 @@ Verifiers and workers run the tests that cover a change. Each pushed commit need
 
 ```bash
 node test-support/pick-tests.js --base <commit>   # prints the commands that cover base..HEAD; --head <commit>, --json
-bash test-support/full-run.sh <log-dir>           # every suite above except smoke, live and install.sh; writes <log-dir>/summary.txt
+bash test-support/full-run.sh <log-dir>           # every suite above except smoke, live and install.sh; uses file-level content-addressed cache by default (WHEELCHAIR_NO_CACHE=1 forces a cold run); writes <log-dir>/summary.txt
+node test-support/cached-run.js --suite <name> --plan  # inspect file-level cache hits vs misses for a suite (--fail-fast, --no-cache)
 node test-support/pick-tests.js --reuse --base <tested commit> --head <candidate> --json   # reuse query: does that full run still apply?
 ```
 

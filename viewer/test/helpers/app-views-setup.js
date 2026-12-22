@@ -134,12 +134,42 @@ async function setupTerminal({ cwd, terminal, version }) {
   }
 }
 
-// The app pages need the remember cookie; the list page sets it when opened with the token.
+// The app pages need the remember cookie; set it via a redirect-free request so tests skip
+// rendering the landing Threads page on every openPage call.
 async function openPage(page, context, route) {
   const signIn = new URL(`${context.server.url}/`);
   signIn.searchParams.set('token', context.server.token);
-  await page.goto(signIn.toString());
+  await page.context().request.get(signIn.toString(), { maxRedirects: 0 });
   await page.goto(`${context.server.url}${route}`);
 }
 
-module.exports = { closeViews, openPage, setupTerminal, setupViews };
+// Records active setInterval callbacks with ms >= 2000 so tests can trigger 5s/10s poll ticks
+// immediately instead of sleeping with waitForTimeout(5500).
+async function installPollHook(page) {
+  await page.addInitScript(() => {
+    const origSet = window.setInterval;
+    const origClear = window.clearInterval;
+    const active = new Map();
+    window.__wcPollActive = active;
+    window.setInterval = function (fn, ms, ...args) {
+      const id = origSet.call(window, fn, ms, ...args);
+      if (typeof fn === 'function' && ms >= 2000) active.set(id, () => fn(...args));
+      return id;
+    };
+    window.clearInterval = function (id) {
+      active.delete(id);
+      return origClear.call(window, id);
+    };
+  });
+}
+
+async function triggerPolls(page, settleMs = 100) {
+  await page.evaluate(async () => {
+    const active = window.__wcPollActive;
+    if (!active) return;
+    await Promise.all([...active.values()].map(fn => Promise.resolve().then(fn)));
+  });
+  if (settleMs > 0) await page.waitForTimeout(settleMs);
+}
+
+module.exports = { closeViews, installPollHook, openPage, setupTerminal, setupViews, triggerPolls };
