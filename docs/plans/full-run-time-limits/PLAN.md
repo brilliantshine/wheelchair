@@ -275,7 +275,7 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T16 | Remediation 4: Firefox mockups row-position check under load (S4) | `viewer/test/app-mockups.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-32` | test alone + firefox x5 under load | in_progress |
 | T17 | Remediation 4: Firefox board lane-save race under load (S4) | `viewer/test/app-project-board.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-33` | test alone + firefox x5 under load | in_progress |
 | T18 | Remediation 4: journal relay admission order under load (S4) | `machine/test/service-archive-and-journal.test.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-34` | alone + file + file x5 under load | in_progress |
-| T19 | Remediation 4: arrow check over committed graphs exceeds its 120 s timeout | `viewer/test/browser.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-35` | chromium/firefox alone + x3 under load each, under 120 s | in_progress |
+| T19 | Remediation 4: arrow check over committed graphs exceeds its 120 s timeout | `viewer/test/browser.spec.js` | standard (claude-sonnet-5-5) | `wc-64eb6b9ca137-worker-35` | chromium/firefox alone + x3 under load each, under 120 s | done |
 
 ## Log
 
@@ -349,3 +349,6 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Verification attempt 4 PASS (gemini verifier-7, claude verifier-8). Full run on 2b9986048: every suite <= 60% of its limit; 4 non-baseline failures (REMEDIATION-4.md) are must-fix: T16-T19. Asked the lead how to fix T18 and T19.
 - 2026-12-22 — Lead ruled: T18 may compare the two concurrently admitted ids as a set only if the relay code shows order is not guaranteed (else product bug, report); T19 reuses one server across graphs, no raised timeout, report if still over 120 s. Dispatched T18 (worker-30) and T19 (worker-31).
 - 2026-12-22 — At the user's request (via the lead) stopped gemini workers 28-31 (no commits; uncommitted edits left in their worktrees) and restarted T16-T19 with --replaces on claude (workers 32-35), told to judge the leftover edits. Until the lead says otherwise every worker and verifier starts with --not-provider gemini.
+- 2026-12-22 — T19 accepted (band: scout, read myself): browser.spec.js:2158 now stages every committed graph in its own subdirectory of one scratch server and switches graphs through the server's signed `/register` route; same test name, graph list and crossing check, 120 s timeout unchanged. Adds per-graph checks that the rendered hash and node ids match the file, and that the number checked equals the graph count. My run: chromium 18.3 s, firefox 25.7 s; worker: 32-56 s under full CPU load.
+- 2026-12-22 — Choice: T19, browser.spec.js: switch graphs by the signed `/register` route rather than a new helper; `helpers/server.js` unchanged.
+- 2026-12-22 — Choice: T19, browser.spec.js: each graph is staged in a numbered subdirectory, and only the first page load carries the token (seen in the diff, not in the report).
