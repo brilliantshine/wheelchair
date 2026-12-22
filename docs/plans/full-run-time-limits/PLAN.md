@@ -271,7 +271,7 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 | T12 | Remediation 2: app-hub verifier report test waits for the lead submit | `viewer/test/app-hub-sessions.test.js` (one line) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-23` | file alone + test under CPU load | done |
 | T13 | Remediation 2: permission prompt cleared test race | `machine/test/service-worktrees.test.js` (that test), `machine/test/helpers/service.js` if needed | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-24` | file alone + test under load x5 | done |
 | T14 | Remediation 2: map line citations | `docs/maps/load-sensitive-tests.md`, `docs/maps/full-test-runs.md` (citations) | light (gemini-3.8-flash-low) | `wc-64eb6b9ca137-worker-25` | `sed -n` of each citation | done |
-| T15 | Remediation 3: r19-check multi-repo change race (S4) | `viewer/test/app-follow-through-r19-check.test.js` | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-27` | file alone + under CPU load x5 | in_progress |
+| T15 | Remediation 3: r19-check multi-repo change race (S4) | `viewer/test/app-follow-through-r19-check.test.js` | standard (gemini-3.8-flash-high) | `wc-64eb6b9ca137-worker-27` | file alone + under CPU load x5 | done |
 
 ## Log
 
@@ -338,3 +338,6 @@ check against merge-base, dropped pick-tests --base check); Decision Log 9-10.
 - 2026-12-22 — Verification attempt 3, slot 1 (gemini) FAIL: app-follow-through-r19-check.test.js `multi-repo member change refuses Check before offer` failed `202 !== 422` at :179 when run beside other test commands (the race S4 names; T7 could not reproduce it then). Waiting for slot 2.
 - 2026-12-22 — Verification attempt 3: slot 2 (claude) PASS; merged list is one must-fix gap (r19-check race, REMEDIATION-3.md). No rare paths.
 - 2026-12-22 — T15: gpt start queued until 06:43 UTC, so per the lead's no-wait instruction restarted with `--replaces` and no provider flag; on gemini as worker-27.
+- 2026-12-22 — T15 accepted (band: scout, read myself): race traced to `retryQueues` clearing `_watchdog_stalled` and saving (viewer/app/sessions.js ~5483, via delivery-checks `checkQueueWatchdog`) on a later tick after the lead queue empties, overwriting the test's `f.hub.save(state)`; the shared multi-mode wait in `deliver` (app-follow-through-r19-check.test.js:33-39) now also waits for `!_watchdog_stalled`. No assertions, sleeps or retries changed. My runs: alone 15/15; 3 runs under 12 CPU hogs 15/15 each. No docs/maps cite this file.
+- 2026-12-22 — Choice: T15, r19-check: extend the existing `deliver` wait rather than polling the HTTP view after saving (that would not stop an in-flight clear write).
+- 2026-12-22 — Choice: T15, product sessions.js / delivery-checks.js left unchanged: the real hub serializes `retryQueues` through `State.queued`; only the test's second Hub instance races.
