@@ -1,7 +1,7 @@
 # Map: quiet sessions and system needs cards
 
 Checked against: `87923e582b9b68a125ec2c34cbdcb321bd45a23d` (origin/main); worktree HEAD `c4f9ccfb013f0542ad356bee95a9d4b58201fa87` was also read for the line references below.
-Files covered: `viewer/app/quiet.js`, `viewer/app/sessions.js`, `viewer/app/cards.js`, `viewer/app/card.js`, `viewer/app/threads.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/app/views.js`, `viewer/app/wc.js`, `viewer/server.js`, `viewer/pages/thread.js`, `viewer/pages/threads.js`, `viewer/test/app-quiet.test.js`, `viewer/test/app-hub.test.js`, `viewer/test/app-project-tools-card.test.js`.
+Files covered: `viewer/app/quiet.js`, `viewer/app/sessions.js`, `viewer/app/cards.js`, `viewer/app/card.js`, `viewer/app/threads.js`, `viewer/app/hub.js`, `viewer/app/routes.js`, `viewer/app/views.js`, `viewer/app/wc.js`, `viewer/server.js`, `viewer/pages/thread.js`, `viewer/pages/threads.js`, `viewer/test/app-quiet.test.js`, `viewer/test/app-hub-cards.test.js`, `viewer/test/app-hub-delivery.test.js`, `viewer/test/app-hub-planning.test.js`, `viewer/test/app-hub-runtime.test.js`, `viewer/test/app-hub-sessions.test.js`, `viewer/test/app-hub-threads.test.js`, `viewer/test/app-project-tools-card.test.js`.
 
 ## Flow
 
@@ -32,7 +32,7 @@ The features view counts each unanswered, unreplaced needs, question, approval, 
 
 ## Existing coverage
 
-Quiet escalation, report/result closure, stop, child waiting, held reminders and queue races are covered in `viewer/test/app-quiet.test.js:33-84`; system permission clearing, lead restart, preflight failure, resolve/dismiss refusal, and retract refusal are covered in `viewer/test/app-hub.test.js:413-447,610,1428-1438,1743-1757,1805-1826,2075-2080`. Project-tools warning replacement and clearing are covered in `viewer/test/app-project-tools-card.test.js:50-66`.
+Quiet escalation, report/result closure, stop, child waiting, held reminders and queue races are covered in `viewer/test/app-quiet.test.js:33-84`; system permission clearing, lead restart, preflight failure, resolve/dismiss refusal, and retract refusal are covered in `viewer/test/app-hub-cards.test.js:383, viewer/test/app-hub-delivery.test.js:19, viewer/test/app-hub-sessions.test.js:39, viewer/test/app-hub-delivery.test.js:164-174, viewer/test/app-hub-threads.test.js:295, viewer/test/app-hub-delivery.test.js:401, viewer/test/app-hub-threads.test.js:338, viewer/test/app-hub-cards.test.js:491, viewer/test/app-hub-cards.test.js:636-641`. Project-tools warning replacement and clearing are covered in `viewer/test/app-project-tools-card.test.js:50-66`.
 
 ## What I did not look at
 

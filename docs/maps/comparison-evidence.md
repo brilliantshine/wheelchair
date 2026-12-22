@@ -59,8 +59,8 @@ and worktree removal                       |
 
 ## Tests that cover these paths
 
-- Machine: image copy and refusal `machine/test/service.test.js:1543-1554,1624`; project-lead image scope `machine/test/project-lead.test.js:141-142`; multi-repo copy `machine/test/multi-repo-workspace.test.js:183`.
-- Hub: image mockup admission and graph fallback `viewer/test/app-mockup-cards.test.js:67,124-130`; image validation `viewer/test/app-hub.test.js:2165-2175`; kept files `viewer/test/app-kept-files.test.js:13`; archive uploads `viewer/test/app-uploads-archive.test.js`; standalone image in projection `viewer/test/app-chat.test.js:2384,2534`.
+- Machine: image copy and refusal `machine/test/service-modes-and-accounts.test.js:237-248, machine/test/service-modes-and-accounts.test.js:318`; project-lead image scope `machine/test/project-lead.test.js:141-142`; multi-repo copy `machine/test/multi-repo-workspace.test.js:183`.
+- Hub: image mockup admission and graph fallback `viewer/test/app-mockup-cards.test.js:67,124-130`; image validation `viewer/test/app-hub-sessions.test.js:685-695`; kept files `viewer/test/app-kept-files.test.js:13`; archive uploads `viewer/test/app-uploads-archive.test.js`; standalone image in projection `viewer/test/app-chat.test.js:2384,2534`.
 - Browser: Built | Mockup pair `viewer/test/app-mockups.spec.js:112-125` (on the Firefox list, `viewer/test/firefox-specs.js:38`); screenshot view `app-screenshot-view.spec.js` (Firefox list `:18`); `app-chat-stability.spec.js`, `app-spot-comment.spec.js`, `app-handoff.spec.js`.
 
 ## Did not look at

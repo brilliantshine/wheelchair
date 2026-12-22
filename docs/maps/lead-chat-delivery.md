@@ -1,7 +1,7 @@
 # Map: lead-to-lead messages and restart
 
 Checked against: `7204dd2af8986aa1cdbca73f6b98c25d0fc26095` (origin/main)
-Files covered: `viewer/app/card.js`, `viewer/app/cards.js`, `viewer/app/hub.js`, `viewer/app/peers.js`, `viewer/app/routes.js`, `viewer/app/sessions.js`, `viewer/app/threads.js`, `viewer/app/chat.js`, `viewer/app/state.js`, `viewer/pages/thread.js`, `machine/service.js`, `viewer/test/app-lead-messages.test.js`, `viewer/test/app-hub.test.js`, `viewer/test/app-chat.test.js`, `viewer/test/app-handoff-restart.test.js`, `machine/test/service.test.js`.
+Files covered: `viewer/app/card.js`, `viewer/app/cards.js`, `viewer/app/hub.js`, `viewer/app/peers.js`, `viewer/app/routes.js`, `viewer/app/sessions.js`, `viewer/app/threads.js`, `viewer/app/chat.js`, `viewer/app/state.js`, `viewer/pages/thread.js`, `machine/service.js`, `viewer/test/app-lead-messages.test.js`, `viewer/test/app-hub-cards.test.js`, `viewer/test/app-hub-delivery.test.js`, `viewer/test/app-hub-planning.test.js`, `viewer/test/app-hub-runtime.test.js`, `viewer/test/app-hub-sessions.test.js`, `viewer/test/app-hub-threads.test.js`, `viewer/test/app-chat.test.js`, `viewer/test/app-handoff-restart.test.js`, `machine/test/service-archive-and-journal.test.js`, `machine/test/service-core.test.js`, `machine/test/service-hooks-and-restart.test.js`, `machine/test/service-modes-and-accounts.test.js`, `machine/test/service-succession.test.js`, `machine/test/service-uploads-and-handoff.test.js`, `machine/test/service-worktrees.test.js`.
 
 ```text
 lead message -> card.js -> machine card spool -> hub sender card
@@ -31,7 +31,7 @@ No per-pair message counter or cap appears in the inspected acceptance and deliv
 
 ## Tests
 
-`viewer/test/app-lead-messages.test.js:23` covers ordered refusals and no mutation; line 41 covers latest lead, marker, hidden traffic and `passes_on`; lines 56, 74, 79 and 86 cover chat hiding, worker restriction, concurrent exchange and links. `viewer/test/app-hub.test.js:1401` checks restart's 20 user/card messages and `:2200` checks stub summary/card kinds; `viewer/test/app-handoff-restart.test.js:172` covers restart queue. `machine/test/service.test.js:268` covers spool ordering, refusal and retry. Run `node --test viewer/test/app-lead-messages.test.js viewer/test/app-hub.test.js viewer/test/app-chat.test.js viewer/test/app-handoff-restart.test.js` and `bash machine/test/run.sh`; browser changes also use `npm --prefix viewer run test:browser` (root `AGENTS.md`, Verification).
+`viewer/test/app-lead-messages.test.js:23` covers ordered refusals and no mutation; line 41 covers latest lead, marker, hidden traffic and `passes_on`; lines 56, 74, 79 and 86 cover chat hiding, worker restriction, concurrent exchange and links. `viewer/test/app-hub-threads.test.js:267` checks restart's 20 user/card messages and `viewer/test/app-hub-sessions.test.js:720` checks stub summary/card kinds; `viewer/test/app-handoff-restart.test.js:172` covers restart queue. `machine/test/service-core.test.js:86` covers spool ordering, refusal and retry. Run `node --test viewer/test/app-lead-messages.test.js viewer/test/app-hub-cards.test.js viewer/test/app-hub-delivery.test.js viewer/test/app-hub-planning.test.js viewer/test/app-hub-runtime.test.js viewer/test/app-hub-sessions.test.js viewer/test/app-hub-threads.test.js viewer/test/app-chat.test.js viewer/test/app-handoff-restart.test.js` and `bash machine/test/run.sh`; browser changes also use `npm --prefix viewer run test:browser` (root `AGENTS.md`, Verification).
 
 ## What I did not look at
 

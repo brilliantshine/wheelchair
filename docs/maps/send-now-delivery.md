@@ -1,7 +1,7 @@
 # Map: Send now delivery
 
 Checked against: `43ff7dd6a0daf6193ac13072a083ce24caee880d` (origin/main and worktree HEAD).
-Files covered: `viewer/pages/thread.js`, `viewer/app/routes.js`, `viewer/app/hub.js`, `viewer/app/sessions.js`, `viewer/app/API.md`, `machine/API.md`, `machine/service.js`, `connectors/contract.js`, `connectors/index.js`, `connectors/README.md`, `connectors/{claude,codex,agy,kimi,pi}/machine.js`, `machine/test/agy-submit-recovery.test.js`, `machine/test/service.test.js`, `machine/test/connectors-contract.test.js`, `machine/test/name-guard.test.js`, `viewer/test/app-send-now.spec.js`, `docs/guide/assistant-and-project-lead.md`.
+Files covered: `viewer/pages/thread.js`, `viewer/app/routes.js`, `viewer/app/hub.js`, `viewer/app/sessions.js`, `viewer/app/API.md`, `machine/API.md`, `machine/service.js`, `connectors/contract.js`, `connectors/index.js`, `connectors/README.md`, `connectors/{claude,codex,agy,kimi,pi}/machine.js`, `machine/test/agy-submit-recovery.test.js`, `machine/test/service-archive-and-journal.test.js`, `machine/test/service-core.test.js`, `machine/test/service-hooks-and-restart.test.js`, `machine/test/service-modes-and-accounts.test.js`, `machine/test/service-succession.test.js`, `machine/test/service-uploads-and-handoff.test.js`, `machine/test/service-worktrees.test.js`, `machine/test/connectors-contract.test.js`, `machine/test/name-guard.test.js`, `viewer/test/app-send-now.spec.js`, `docs/guide/assistant-and-project-lead.md`.
 
 ```text
 user message -> lead queue -> Send now -> move selected message to front
