@@ -5,18 +5,17 @@ const { validate, retractable } = require('../app/card.js');
 const { applyCommandState, commandOutcome, terminalSafe } = require('../app/cards.js');
 const { addNeeds } = require('../app/views.js');
 const { cardBubble } = require('../../connectors/hub-common.js');
-const { api, card, close, machinePost, setup, thread } = require('./helpers/app.js');
+const { api, card, machinePost, sharedSetup, thread } = require('./helpers/app.js');
 const { closeHttpServer } = require('../../test-support/http-teardown.js');
 const base = { kind: 'command', command: 'printf hi', does: 'Prints hi', why: 'Check' };
 
+const shared = sharedSetup();
 async function fixture(work) {
-  const context = await setup();
-  try {
-    const made = await thread(context);
-    const posted = await card(context, made.id, made.sessions[0].name, base);
-    assert.equal(posted.status, 202);
-    await work(context, made, posted.body.id);
-  } finally { await close(context); }
+  const context = await shared.setup();
+  const made = await thread(context);
+  const posted = await card(context, made.id, made.sessions[0].name, base);
+  assert.equal(posted.status, 202);
+  await work(context, made, posted.body.id);
 }
 const press = (c, t, id, action) => api(c, `/threads/${t.id}/cards/${id}/press`, { method: 'POST', body: { action } });
 const chat = async (c, t, id) => (await api(c, `/threads/${t.id}/chat`)).body.cards.find(x => x.id === id);

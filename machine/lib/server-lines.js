@@ -117,7 +117,7 @@ function readLine(buf, { prefix = false, visit = () => {} } = {}) {
   return { wellFormed: !failed && !stack.length && p === buf.length, members: (buf.findIndex(b => ![32, 9, 10, 13].includes(b)) >= 0 && buf[buf.findIndex(b => ![32, 9, 10, 13].includes(b))] === 123) ? members : Object.create(null) };
 }
 
-function detect(buf, values, budget = LINE_BUDGET) {
+function detect(buf, values, budget = LINE_BUDGET, batchLimit = 1024 * 1024) {
   const needles = values.filter(Boolean).map(v => Buffer.from(v));
   if (!needles.length) return 'clean';
   let key = needles.some(n => buf.includes(n)), unchecked = false, work = 0, batch = null, size = 0;
@@ -140,8 +140,8 @@ function detect(buf, values, budget = LINE_BUDGET) {
       const length = p - start;
       if (!escaped || length < shortest) continue;
       if (length > 4096) { unchecked = true; continue; }
-      if (!batch) batch = Buffer.allocUnsafe(1024 * 1024);
-      if (size + length + (size ? 1 : 0) > 1024 * 1024) flush();
+      if (!batch) batch = Buffer.allocUnsafe(batchLimit);
+      if (size + length + (size ? 1 : 0) > batchLimit) flush();
       if (size) batch[size++] = 10;
       b.copy(batch, size, start, p); size += length;
     }
@@ -157,7 +157,7 @@ function detect(buf, values, budget = LINE_BUDGET) {
   flush(); return unchecked ? 'unchecked' : key ? 'key' : 'clean';
 }
 
-function createLineChecker({ name, values }) {
+function createLineChecker({ name, values, budget = LINE_BUDGET, batchLimit = 1024 * 1024 }) {
   const needles = values.filter(Boolean).map(v => Buffer.from(v));
   function held(buf, parsed, reason, oversized) {
     const m = parsed.members, has = k => Object.prototype.hasOwnProperty.call(m, k);
@@ -171,17 +171,17 @@ function createLineChecker({ name, values }) {
       if (kind === 'request') {
         const text = reason === 'key' ? "contained one of this tool's keys" : why;
         toServer = Buffer.concat([Buffer.from('{"jsonrpc":"2.0","id":'), id, Buffer.from(`,"error":{"code":-32603,"message":${JSON.stringify('held back by wheelchair: the request ' + text)}}}\n`)]);
-      } else if (detect(id, values) === 'clean') {
+      } else if (detect(id, values, budget, batchLimit) === 'clean') {
         const text = `tool ${name}: its reply ${why} and was held back`;
         const reply = Buffer.concat([Buffer.from('{"jsonrpc":"2.0","id":'), id, Buffer.from(`,"error":{"code":-32603,"message":${JSON.stringify(text)}}}\n`)]);
-        if (detect(reply, values) === 'clean') out = reply;
+        if (detect(reply, values, budget, batchLimit) === 'clean') out = reply;
       }
     }
     return { out, toServer, note };
   }
   return {
     line(buf) {
-      const result = detect(buf, values);
+      const result = detect(buf, values, budget, batchLimit);
       if (result === 'clean') return { out: buf, toServer: null, note: null };
       const parsed = readLine(buf), marked = new Uint8Array(buf.length);
       let found = false, start = -1, end = -1;
@@ -234,7 +234,7 @@ function createLineChecker({ name, values }) {
             if (replaced) { out.write('[key]', at); at += 5; }
             else { buf.copy(out, at, start, p); at += p - start; }
           }
-          if (detect(out, values) === 'clean') return { out, toServer: null, note: null };
+          if (detect(out, values, budget, batchLimit) === 'clean') return { out, toServer: null, note: null };
         }
       }
       return held(buf, parsed.wellFormed ? parsed : { members: {} }, result, false);

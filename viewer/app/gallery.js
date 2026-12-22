@@ -69,9 +69,14 @@ function create(t, entries, origin, key, now, meta = {}) {
   const prev = origin === 'publication' ? t.gallery.versions.find(v => v.id === t.gallery.current) || null : null;
   const refs = {};
   const members = entries.map(entry => {
-    if (entry.card) { if (entry.ref) refs[entry.ref] = entry.card.id; return entry.card.id; }
-    const c = { ...entry.newCard, id: crypto.randomUUID(), session:null, at:now, created_at:now, answered:false, system:true };
-    t.cards.push(c); if (entry.ref) refs[entry.ref] = c.id; return c.id;
+    const id = entry.card ? entry.card.id : crypto.randomUUID();
+    if (!entry.card) {
+      const c = { ...entry.newCard, id, session:null, at:now, created_at:now, answered:false, system:true };
+      t.cards.push(c);
+    }
+    if (entry.ref) refs[entry.ref] = id;
+    if (entry.rawRef) refs[entry.rawRef] = id;
+    return id;
   });
   const v = {id:`gv-${crypto.randomUUID()}`, label:origin === 'recovery' ? 'Agreed mockups' : null, origin, ...(origin === 'recovery' ? {set_key:key} : {result_id:key}), members, created_at:now};
   if (origin === 'publication') {
@@ -168,11 +173,13 @@ async function accept(hub, t, payload, ctx = {}) {
     entries = result.manifest.map(e => {
       if (e && Object.keys(e).length === 1 && typeof e.card === 'string') { const card = t.cards.find(c => c.id === e.card && isMockupCard(c)); if (!card) fail('invalid mockup card'); return {key:fileKey(card), card, ref:card.id}; }
       if (!validEntry(e)) fail('invalid manifest entry');
-      const k = `${t.slug}/artifacts/${e.artifact}.html`;
+      const artifact = e.artifact.replace(/\.html$/i, '');
+      if (!artifact || !validEntry({ ...e, artifact })) fail('invalid manifest entry');
+      const k = `${t.slug}/artifacts/${artifact}.html`;
       const publishedIds = new Set((t.gallery?.versions || []).flatMap(v => v.members));
       const existing = t.cards.find(c => publishedIds.has(c.id) && fileKey(c) === k);
       if (existing && (existing.title !== e.title || existing.width !== e.width || existing.height !== e.height)) fail('published file metadata conflicts');
-      return {key:k, ref:e.artifact, ...(existing ? {card:existing} : {newCard:{kind:'artifact',plan:t.slug,artifact:e.artifact,title:e.title,format:'mockup',width:e.width,height:e.height}})};
+      return {key:k, ref:artifact, rawRef:e.artifact, ...(existing ? {card:existing} : {newCard:{kind:'artifact',plan:t.slug,artifact,title:e.title,format:'mockup',width:e.width,height:e.height}})};
     });
   } else if (payload.op === 'recover') {
     entries = recoveryEntries(t, payload.set);
@@ -181,7 +188,7 @@ async function accept(hub, t, payload, ctx = {}) {
   if (new Set(entries.map(e => e.key)).size !== entries.length) fail('duplicate mockup file');
   if (result && meta.notes) {
     const prev = t.gallery?.versions.find(v => v.id === t.gallery.current)?.members, had = new Set(prev || []);
-    const changed = new Set(entries.filter(e => !e.card || !had.has(e.card.id)).map(e => e.ref));
+    const changed = new Set(entries.filter(e => !e.card || !had.has(e.card.id)).flatMap(e => [e.ref, e.rawRef].filter(Boolean)));
     for (const ref of Object.keys(meta.notes)) if (!changed.has(ref)) fail('a note names a screen that is not a changed preview');
   }
   const primary = require('./multi-repo.js').primaryRepo(t);

@@ -8,8 +8,9 @@ const string = { type: 'string' };
 const decision = { type: 'object', properties: { record: string, proof: string },
   required: ['record', 'proof'], additionalProperties: false };
 const consent = { type: 'object', properties: { ...decision.properties,
-  actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'none'] } } },
+  actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } } },
   required: ['record', 'proof', 'actions'], additionalProperties: false };
+const leadCardKinds = ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract'];
 const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
 function tool(name, description, properties, required = Object.keys(properties)) {
   return { name: 'wheelchair_' + name, description, inputSchema: {
@@ -24,19 +25,36 @@ const specs = [
   tool('session_list', 'List sessions in this Wheelchair thread. Waiting means the launch is queued. Check waiting_reason and waiting_until before retrying.', {}),
   tool('result', 'Report the outcome of this assignment to the agent that started it.',
     { task: string, outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string }),
-  tool('message', 'Contact another agent only by its exact wc- session name. Set asks for a question. For the user, write plain reply text without this tool.',
-    { to: string, text: string, asks: { type: 'boolean' } }),
+  tool('message', 'Contact another agent only by its exact wc- session name. Set asks for a question, and passes_on when forwarding a question ID. For the user, write plain reply text without this tool.',
+    { to: string, text: string, asks: { type: 'boolean' }, passes_on: string }, ['to', 'text', 'asks']),
   tool('worker_start', 'Start a worker for this assignment. Use the same attempt ID for retries.',
     { attempt: string, task: string, title: string, brief: string, provider: string }),
-  tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries.',
-    { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string }),
+  tool('session_start', 'Start a Wheelchair helper. Reuse the same attempt ID for retries. Pass round (positive integer) for numbered plan reviews.',
+    { role: { type: 'string', enum: roles }, attempt: string, title: string, brief: string,
+      round: { type: 'integer', minimum: 1 } },
+    ['role', 'attempt', 'title', 'brief']),
 ];
 
 const readDocument = tool('read_document', 'Read a committed plan document or map by repository-relative path. Returns the current base commit, even for a missing document.', { file: string });
-const image = tool('image', 'Post an image card from this workspace or an authorized registered capture. Supply its absolute path and title.',
-  { path: string, title: string });
+const readAttachment = tool('read_attachment', 'Read or view an attached file or image for this thread (from [attached: <path>], thread uploads, or workspace images). Pass the absolute path or stored upload filename, and optional 0-based page for text files.',
+  { path: string, page: { type: 'integer', minimum: 0 } }, ['path']);
+const image = tool('image', 'Post an image card from this workspace or an authorized registered capture. Supply its absolute path, title, and optional mockup pairing.',
+  { path: string, title: string, mockup: { type: 'object' } }, ['path', 'title']);
 const file = tool('file', 'Post a file card from this workspace. Supply its absolute path and title.',
   { path: string, title: string });
+const lessonTool = tool('lesson', 'Add, replace or remove a Wheelchair lesson for a role.',
+  { action: { ...string, enum: ['add', 'replace', 'remove'] },
+    for: { ...string, enum: ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'] },
+    why: string, text: string, lesson: string, only_ai: string, only_project: { type: 'boolean' } },
+  ['action', 'for', 'why']);
+const projectToolsTool = tool('project_tools', 'Inspect project folder tools and key status (action: "list" or "keys") or run a keyed script tool through the machine (action: "run", name, input).',
+  { action: { ...string, enum: ['list', 'keys', 'run'] }, name: string, input: { type: 'object' } }, ['action']);
+const screenTool = tool('screen', 'Control a virtual display for GUI/browser testing (start, run, shot, windows, move, click, drag, type, key, focus, stop, status).',
+  { op: { ...string, enum: ['start', 'run', 'shot', 'windows', 'move', 'click', 'drag', 'type', 'key', 'focus', 'stop', 'status'] },
+    args: { type: 'array', items: string } }, ['op']);
+const winTool = tool('win', 'Use the WSL Windows bridge (info, sync, run, start, status, windows, shot, stop, path).',
+  { op: { ...string, enum: ['info', 'sync', 'run', 'start', 'status', 'windows', 'shot', 'stop', 'path'] },
+    args: { type: 'array', items: string } }, ['op']);
 
 const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
@@ -45,7 +63,7 @@ function available(mode, repos, shell = false) {
   if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
     return [...available(mode, repos),
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
-      tool('shell_wait', 'Wait up to 20 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
+      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
   }
   if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
     ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
@@ -57,7 +75,7 @@ function available(mode, repos, shell = false) {
     { command: string })];
   const entries = special.entries(mode);
   if (entries.length) {
-    const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image];
+    const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image, readAttachment];
     if (mode === 'project-lead') {
       allowed.push(specs.find(t => t.name === 'wheelchair_session_list'));
       allowed.push(tool('session_start', 'Start a read-only researcher.',
@@ -77,7 +95,7 @@ function available(mode, repos, shell = false) {
       tool('document', designer ? 'Create and commit a new mockup-*.html in the assigned plan artifacts directory.'
         : 'Commit a docs/maps/<area>.md or the assigned plan MAP.md. Use a repository-relative path.',
       { file: string, content: string, base: string, message: string })];
-    if (designer) tools.push(tool('mockups', 'Report the complete ordered screen manifest to your lead.',
+    if (designer) tools.push(tool('mockups', 'Report the complete ordered screen manifest to your lead. For new files, artifact is the filename stem under artifacts/ without .html.',
       { summary: string, manifest: { type: 'array', items: { anyOf: [
         { type: 'object', properties: { card: string }, required: ['card'], additionalProperties: false },
         { type: 'object', properties: { artifact: string, title: string, width: { type: 'integer' }, height: { type: 'integer' } },
@@ -89,12 +107,13 @@ function available(mode, repos, shell = false) {
     tool('planning_start', 'Request a draft against a saved plan commit. Reuse the attempt ID for retries.',
       { attempt: string, input_commit: string, title: string, brief: string }),
     tool('planning_read', 'Read a planning result using the ID from its notice.', { id: string }),
-    tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } })];
+    tool('planning_close', 'Close a reviewed planning result.', { id: string, as: { type: 'string', enum: ['adopted', 'set-aside'] } }),
+    tool('planning_supersede', 'Mark a planning draft session as superseded.', { id: string })];
   if (mode === 'planning-reader' || [...require('./snapshot').modes.values()].includes(mode))
     return [...available(mode.slice(0, -7)), tool('snapshot',
     'List a directory or read committed text at the pinned revision. Paths are repository-relative, pages start at 0 and . denotes the root.',
     { file: string, page: { type: 'integer', minimum: 0 } })];
-  if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'),
+  if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'), readAttachment,
     tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
       { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
   if (mode === 'build-integrator') return [...available('build-lead'),
@@ -137,7 +156,7 @@ function available(mode, repos, shell = false) {
     tool('git_commit', 'Commit only the named relative file paths from your assigned checkout.',
       { ...(repos ? { repo: { type: 'string', enum: repos } } : {}),
         paths: { type: 'array', items: string, minItems: 1, maxItems: 256 }, message: string })];
-  if (mode === 'lead') return [file, image,
+  if (mode === 'lead') return [file, image, readAttachment,
     tool('leads', 'List reachable thread leads on this machine. Set all_projects to include unlinked projects with limited details.',
       { all_projects: { type: 'boolean' } }, []),
     tool('reach', 'Ask the user to allow messages with a lead in another project. Use its thread ID. Wait for the allow decision before messaging.',
@@ -147,10 +166,42 @@ function available(mode, repos, shell = false) {
         reply: string, card: string, agent: string, head: string,
         action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } },
       ['id', 'proof', 'outcome']),
-    tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID.',
-      { result_id: string, caption: string }),
+    tool('publish_mockups', 'Publish a reviewed designer result in this thread gallery. Use the result-card ID, caption, and optional reply_to/notes.',
+      { result_id: string, caption: string, reply_to: string, notes: { type: 'object' } }, ['result_id', 'caption']),
     tool('agree_mockups', 'Record a one-line design decision only after the user pressed Approve on this mockup question. Use the question card ID.',
       { question_id: string, decision: string }),
+    tool('recover_mockups', 'Save an ordered list of existing mockup card IDs as a recovered gallery set.',
+      { set: { type: 'array', minItems: 1, items: string } }),
+    tool('restore_mockups', 'Restore the agreed mockup gallery version from an approved mockup question card ID.',
+      { question_id: string }),
+    tool('restore_baseline', 'Restore a saved gallery baseline version ID (with optional group_id).',
+      { version_id: string, group_id: string }, ['version_id']),
+    tool('command', 'Post a command card asking the user to approve and run a shell command in the thread checkout.',
+      { command: string, does: string, why: string }),
+    tool('sudo', 'Post a sudo card asking the user to approve and run a root command via the local sudo helper.',
+      { command: string, does: string, why: string }),
+    tool('private_secret', 'Post a private_secret card asking the user to enter a credential privately into the key store (never ask for credentials in chat).',
+      { tool_id: string, revision: string, why: string, operation_id: string, replaces_exposed_key: { type: 'boolean' } },
+      ['tool_id', 'revision', 'why']),
+    tool('permit', 'Post a permit card asking the user to allow pushing to someone else’s pull request.',
+      { pr_url: string, why: string }),
+    tool('card', 'Post a Wheelchair lead card (done, post_verify, package_done, idea, offer, deferred, needs, stub, progress, check, artifact, diagram, lesson, title, resolve, retract). Pass kind and the card JSON object in payload.',
+      { kind: { ...string, enum: leadCardKinds }, payload: { type: 'object' } }),
+    tool('git', 'Run a Wheelchair-authorized Git or gh operation on this thread checkout (fetch, commit, merge, cherry-pick, revert, push, pr, worktree-remove). Pass paths and message for commit, args for other operations, and optional repo alias in multi-repo threads.',
+      { operation: { ...string, enum: ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'] },
+        repo: string, args: { type: 'array', items: string }, paths: { type: 'array', items: string }, message: string },
+      ['operation']),
+    tool('board', 'List project board groups (action: "groups") or place this thread in a board group (action: "place", group).',
+      { action: { ...string, enum: ['groups', 'place'] }, group: string }, ['action']),
+    tool('package', 'Manage a multi-thread package (status, roadmap, open, stop, thread, press, restart, archive).',
+      { action: { ...string, enum: ['status', 'roadmap', 'open', 'stop', 'thread', 'press', 'restart', 'archive'] },
+        roadmap: { type: 'object' }, item: string, thread: string, card: string, press_action: string, value: string },
+      ['action']),
+    tool('private_tool', 'List approved private-secret tools (action: "list"), propose a new private tool (action: "propose", proposal), or call an approved private tool operation (action: "call", tool_id, revision, operation_id, args?).',
+      { action: { ...string, enum: ['list', 'propose', 'call'] },
+        proposal: { type: 'object' }, tool_id: string, revision: string, operation_id: string, args: { type: 'object' } },
+      ['action']),
+    projectToolsTool, screenTool, winTool,
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
@@ -159,8 +210,15 @@ function available(mode, repos, shell = false) {
         required: ['id', 'finding', 'severity', 'reason'] } },
       ready: { type: 'boolean' }, missing: { type: 'array', items: string },
     }, ['objections', 'ready', 'missing']),
-    tool('question', 'Ask a question with two to four options. For plan or fix consent map every option ID to an action including none. Use decision only for a previously authorized plan.', {
+    tool('question', 'Ask a question with two to four options. For plan, fix or follow-up consent map every option ID to an action including none. Use decision only for a previously authorized plan.', {
       decision, consent,
+      follow_up: { type: 'object' },
+      review_stub: { type: 'object' },
+      roadmap_rev: { type: 'integer', minimum: 0 },
+      about_thread: string,
+      progress: string,
+      passes_on: string,
+      doc: { ...string, enum: ['MAP.md', 'IDEA.md', 'PLAN.md'] },
       mockups: { type: 'object', additionalProperties: false,
         description: 'Ask for approval of the current published gallery version. Supply a stable retry key and option IDs for approve and optional swap.',
         properties: { version: string, key: string, approve: string, swap: string }, required: ['version', 'key', 'approve'] },
@@ -171,22 +229,49 @@ function available(mode, repos, shell = false) {
       } },
     }, ['fits', 'question', 'leaning', 'why', 'options']),
   ];
-  if (mode === 'sub-lead') return [image, ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
-  if (['worker', 'mapper', 'designer'].includes(mode)) return specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history');
-  if (require('./report').roles.includes(mode)) return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name));
+  if (mode === 'sub-lead') return [image, readAttachment, lessonTool, projectToolsTool, screenTool, winTool,
+    tool('comparison_status', 'Check comparison intake status by optional cohort_id or result_id.',
+      { cohort_id: string, result_id: string }, []),
+    tool('intake_comparisons', 'Register comparison screenshot entries for a worker/verifier result_id.',
+      { result_id: string, entries: { type: 'array', items: { type: 'object' } } }),
+    tool('publish_comparisons', 'Publish grouped comparison evidence for a checkpoint_id and cohort_id.',
+      { checkpoint_id: string, cohort_id: string, reports: { type: 'array', minItems: 1, items: { type: 'object' } } }),
+    ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
+  if (['worker', 'mapper', 'designer'].includes(mode)) return [readAttachment,
+    ...(mode !== 'designer' ? [lessonTool] : []),
+    ...specs.filter(tool => !tool.name.endsWith('_start') && tool.name !== 'wheelchair_session_history')];
+  if (require('./report').roles.includes(mode)) return [
+    ...specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name)),
+    ...(mode === 'researcher' ? [readAttachment] : []),
+  ];
   if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message')];
   if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
 }
 
+function schemaValueValid(prop, value) {
+  if (!prop) return false;
+  if (Array.isArray(prop.anyOf)) return prop.anyOf.some(branch => schemaValueValid(branch, value));
+  if (prop.type === 'null') return value === null;
+  if (prop.type === 'array') return Array.isArray(value);
+  if (prop.type === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (prop.type === 'integer') return Number.isSafeInteger(value);
+  if (prop.type === 'number') return typeof value === 'number' && Number.isFinite(value);
+  if (typeof value !== prop.type) return false;
+  if (prop.enum && !prop.enum.includes(value)) return false;
+  return true;
+}
+
 function request(config, name, args, key) {
   const { agentTools: mode, buildRepos: repos } = config;
   const schema = available(mode, repos, config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
+  const allowEmptyString = (field) => (name === 'wheelchair_edit' && field === 'content')
+    || (name === 'wheelchair_project_lead_edit_stub' && ['context', 'expected_text'].includes(field));
   if (!schema || !args || typeof args !== 'object' || Array.isArray(args)
       || !schema.required.every(field => Object.hasOwn(args, field))
-      || !Object.keys(args).every(field => Object.hasOwn(schema.properties, field) && (Array.isArray(args[field]) ? 'array' : Number.isSafeInteger(args[field]) ? 'integer' : typeof args[field]) === schema.properties[field].type
-        && (!schema.properties[field].enum || schema.properties[field].enum.includes(args[field]))
-        && (typeof args[field] !== 'string' || args[field].trim() || (name === 'wheelchair_edit' && field === 'content')))
+      || !Object.keys(args).every(field => Object.hasOwn(schema.properties, field)
+        && schemaValueValid(schema.properties[field], args[field])
+        && (typeof args[field] !== 'string' || args[field].trim() || allowEmptyString(field)))
       || Buffer.byteLength(JSON.stringify(args)) > 128 * 1024) throw Error('invalid tool arguments');
   if (name === 'wheelchair_edit') {
     require('./edit').validate(args);
@@ -198,6 +283,10 @@ function request(config, name, args, key) {
   }
   if (name === 'wheelchair_check') return { route: 'check', body: args };
   if (name === 'wheelchair_snapshot') return { route: 'snapshot', body: args, read: true };
+  if (name === 'wheelchair_read_attachment') {
+    if (args.path.length > 4096 || /[\x00-\x1f]/.test(args.path)) throw Error('invalid attachment path');
+    return { route: 'attachment', read: true, body: { path: args.path, ...(args.page !== undefined ? { page: args.page } : {}) } };
+  }
   if (name === 'wheelchair_agree_mockups') {
     if (!validId(args.question_id) || args.decision.length > 200 || /[\r\n]/.test(args.decision)) throw Error('invalid mockup agreement');
     return { route: 'gallery', body: { op: 'agree', ...args } };
@@ -205,6 +294,32 @@ function request(config, name, args, key) {
   if (name === 'wheelchair_publish_mockups') {
     if (!validId(args.result_id)) throw Error('invalid designer result');
     return { route: 'gallery', body: { op: 'publish', ...args } };
+  }
+  if (name === 'wheelchair_recover_mockups') {
+    if (!Array.isArray(args.set) || !args.set.length || args.set.some(id => !validId(id))) throw Error('invalid mockup set');
+    return { route: 'gallery', body: { op: 'recover', set: args.set } };
+  }
+  if (name === 'wheelchair_restore_mockups') {
+    if (!validId(args.question_id)) throw Error('invalid mockup question');
+    return { route: 'gallery', body: { op: 'restore-agreed', question_id: args.question_id } };
+  }
+  if (name === 'wheelchair_restore_baseline') {
+    if (!validId(args.version_id) || (args.group_id !== undefined && !validId(args.group_id))) throw Error('invalid mockup baseline');
+    return { route: 'gallery', body: { op: 'restore-baseline', ...args } };
+  }
+  if (name === 'wheelchair_comparison_status') {
+    if (args.cohort_id !== undefined && args.result_id !== undefined) throw Error('invalid comparison status request');
+    return { route: 'comparisons/status', read: true, body: { ...args } };
+  }
+  if (name === 'wheelchair_intake_comparisons') {
+    if (!validId(args.result_id) || !Array.isArray(args.entries)) throw Error('invalid comparison intake');
+    return { route: 'comparisons/intake', body: { ...args } };
+  }
+  if (name === 'wheelchair_publish_comparisons') {
+    if (!validId(args.checkpoint_id) || !validId(args.cohort_id) || !Array.isArray(args.reports) || !args.reports.length) {
+      throw Error('invalid comparison publish');
+    }
+    return { route: 'comparisons/publish', body: { ...args } };
   }
   if (name === 'wheelchair_read_document') return { route: 'git', read: true, body: { operation: 'read-document', file: args.file } };
   if (name === 'wheelchair_document') {
@@ -219,7 +334,11 @@ function request(config, name, args, key) {
     return { route: 'git', body: { operation: 'commit-document', base, file, content, message } };
   }
   if (name === 'wheelchair_mockups') {
-    args = { task: 'mockups', outcome: 'done', ...args };
+    const manifest = Array.isArray(args.manifest) ? args.manifest.map(entry => (
+      entry && typeof entry === 'object' && typeof entry.artifact === 'string'
+        ? { ...entry, artifact: entry.artifact.replace(/\.html$/i, '') } : entry
+    )) : args.manifest;
+    args = { task: 'mockups', outcome: 'done', ...args, manifest };
     if (!require('../../../viewer/app/card').validate('result', args, 'designer').ok) throw Error('invalid mockup result');
     name = 'wheelchair_result';
   }
@@ -232,6 +351,61 @@ function request(config, name, args, key) {
     if (!validId(args.name) || (merge && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(args.commit))) throw Error('invalid worker or revision');
     return { route: 'git', body: { operation: merge ? 'merge-worker' : 'cleanup-worker', ...args } };
   }
+  if (name === 'wheelchair_git') {
+    const { operation, repo, args: gitArgs = [], paths = [], message } = args;
+    if (repo !== undefined && operation === 'worktree-remove') throw Error('invalid git repo');
+    if (repos && repo !== undefined && !repos.includes(repo)) throw Error('invalid git repo');
+    if (operation === 'commit') {
+      if (!Array.isArray(paths) || paths.length < 1 || paths.length > 256 || !message
+          || paths.some(f => typeof f !== 'string' || !f || f.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(f)
+            || f.split('/').some(part => ['', '.', '..', '.git'].includes(part)))) throw Error('invalid commit paths');
+    }
+    if (!Array.isArray(gitArgs) || gitArgs.some(a => typeof a !== 'string')) throw Error('invalid git args');
+    return { route: 'git', read: operation === 'fetch', body: { operation, ...(repo !== undefined ? { repo } : {}), args: gitArgs, paths, ...(message !== undefined ? { message } : {}) } };
+  }
+  if (name === 'wheelchair_board') {
+    if (args.action === 'place' && !args.group) throw Error('board place requires group');
+    if (args.action === 'groups' && args.group !== undefined) throw Error('board groups takes no group');
+    return { route: 'board', read: args.action === 'groups', body: { action: args.action, ...(args.group !== undefined ? { group: args.group } : {}) } };
+  }
+  if (name === 'wheelchair_package') {
+    const { action } = args;
+    if (action === 'roadmap') {
+      if (!args.roadmap) throw Error('package roadmap requires roadmap object');
+      return { route: 'package', body: { ...args.roadmap, action } };
+    }
+    if (action === 'open') {
+      if (!args.item) throw Error('package open requires item');
+      return { route: 'package', body: { action, item: args.item } };
+    }
+    if (['thread', 'restart', 'archive'].includes(action)) {
+      if (!args.thread) throw Error('package ' + action + ' requires thread');
+      return { route: 'package', read: action === 'thread', body: { action, thread: args.thread } };
+    }
+    if (action === 'press') {
+      if (!args.thread || !args.card || !args.press_action) throw Error('package press requires thread, card and press_action');
+      return { route: 'package', body: { action, thread: args.thread, card: args.card, press_action: args.press_action, ...(args.value !== undefined ? { value: args.value } : {}) } };
+    }
+    return { route: 'package', read: action === 'status', body: { action } };
+  }
+  if (name === 'wheelchair_private_tool') {
+    if (args.action === 'propose' && !args.proposal) throw Error('private_tool propose requires proposal');
+    if (args.action === 'call' && (!args.tool_id || !args.revision || !args.operation_id)) throw Error('private_tool call requires tool_id, revision and operation_id');
+    return { route: 'private-tool', read: args.action === 'list', body: { ...args } };
+  }
+  if (name === 'wheelchair_project_tools') {
+    if (args.action === 'list') return { route: 'tools', read: true, body: {} };
+    if (args.action === 'keys') return { route: 'tool-keys', read: true, body: {} };
+    if (!args.name || !args.input) throw Error('project_tools run requires name and input');
+    return { route: 'tools/run', body: { name: args.name, input: args.input, env: { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin' } } };
+  }
+  if (name === 'wheelchair_screen' || name === 'wheelchair_win') {
+    const route = name === 'wheelchair_screen' ? 'screen' : 'win';
+    const opArgs = args.args || [];
+    if (!Array.isArray(opArgs) || opArgs.some(a => typeof a !== 'string')) throw Error('invalid ' + route + ' args');
+    const read = route === 'screen' ? ['status', 'windows'].includes(args.op) : ['info', 'status', 'windows', 'path'].includes(args.op);
+    return { route, read, body: { op: args.op, args: opArgs } };
+  }
   if (name === 'wheelchair_git_commit') {
     if (args.paths.length < 1 || args.paths.length > 256 || args.paths.some(file =>
       typeof file !== 'string' || !file || file.startsWith(':') || /[\x00-\x1f*?\[\]\\]/.test(file)
@@ -240,6 +414,9 @@ function request(config, name, args, key) {
   }
   if (name === 'wheelchair_image' || name === 'wheelchair_file') {
     if (!require('node:path').isAbsolute(args.path) || args.path.includes('\0')) throw Error('invalid card path');
+    if (name === 'wheelchair_image' && args.mockup !== undefined && !require('../../../viewer/app/card').validate('image', args, config.role).ok) {
+      throw Error('invalid image card');
+    }
     // Upload identity and the copied path are assigned by the machine.
     return { route: 'cards', body: { kind: name === 'wheelchair_image' ? 'image' : 'file', ...args } };
   }
@@ -264,7 +441,20 @@ function request(config, name, args, key) {
           || !options.some(o => o.id === mockups.approve) || mockups.swap === mockups.approve
           || (mockups.swap !== undefined && !options.some(o => o.id === mockups.swap))))
         || !require('../../../viewer/app/card').validate('question', args, 'lead').ok
-        || (args.consent && (!args.consent.proof || Object.values(args.consent.actions).includes('follow-up')))) throw Error('invalid question');
+        || (args.consent && !args.consent.proof)) throw Error('invalid question');
+  }
+  if (name === 'wheelchair_card') {
+    const checked = require('../../../viewer/app/card').validate(args.kind, args.payload, 'lead');
+    if (!checked.ok) throw Error('invalid ' + args.kind + ' card: ' + checked.reason);
+    const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
+    return { route: 'cards', body: { ...checked.card, kind: args.kind, delivery_id } };
+  }
+  if (['wheelchair_command', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_permit', 'wheelchair_lesson'].includes(name)) {
+    const kind = name.slice('wheelchair_'.length);
+    const checked = require('../../../viewer/app/card').validate(kind, args, config.role || (kind === 'lesson' ? undefined : 'lead'));
+    if (!checked.ok) throw Error('invalid ' + kind + ' card: ' + checked.reason);
+    const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
+    return { route: 'cards', body: { ...checked.card, kind, delivery_id } };
   }
   if (name === 'wheelchair_planning_start') {
     if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || !/^[0-9a-f]{40}$/.test(args.input_commit))
@@ -272,9 +462,10 @@ function request(config, name, args, key) {
     return { route: 'session', body: { action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: args.input_commit,
       title: args.title, brief: args.brief, attempt_id: args.attempt } };
   }
-  if (name === 'wheelchair_planning_read' || name === 'wheelchair_planning_close') {
+  if (name === 'wheelchair_planning_read' || name === 'wheelchair_planning_close' || name === 'wheelchair_planning_supersede') {
     if (!validId(args.id)) throw Error('invalid planning id');
-    return { route: 'session', body: { action: name === 'wheelchair_planning_read' ? 'planning-result' : 'planning-close', ...args } };
+    const action = name === 'wheelchair_planning_read' ? 'planning-result' : name === 'wheelchair_planning_close' ? 'planning-close' : 'planning-supersede';
+    return { route: 'session', body: { action, ...args } };
   }
   if (name === 'wheelchair_build_result') {
     if (repos && (!args.commits || Object.keys(args.commits).length !== repos.length
@@ -336,9 +527,10 @@ function request(config, name, args, key) {
       provider: args.provider, tier: 'top', attempt_id: args.attempt } };
   }
   if (name === 'wheelchair_session_start') {
-    if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)) throw Error('invalid start');
+    if (!roles.includes(args.role) || !/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt)
+        || (args.round !== undefined && (args.role !== 'reviewer' || !Number.isSafeInteger(args.round) || args.round < 1))) throw Error('invalid start');
     return { route: 'session', body: { action: 'start', role: args.role, title: args.title, brief: args.brief,
-      tier: 'top', attempt_id: args.attempt } };
+      ...(args.round !== undefined ? { round: args.round } : {}), tier: 'top', attempt_id: args.attempt } };
   }
   return { route: 'session', body: { action: name === 'wheelchair_session_history' ? 'history' : 'list' } };
 }
@@ -383,24 +575,71 @@ function create(config, journal, signal, context, checkSignal) {
       }
       finally { checking = false; }
     }
+    const specialLong = ['project-lead', 'assistant', 'package'].includes(route)
+      && ['start', 'restart', 'live-restart', 'refresh', 'open-stub', 'open', 'archive', 'consult'].includes(body.action);
+    const ioLong = ['private-tool', 'tools/run', 'screen', 'win'].includes(route);
+    const cardLong = route === 'cards' && ['sudo', 'private_secret', 'done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(body.kind);
     const response = await fetch(origin + '/v1/agent/' + route, {
       method: 'POST', redirect: 'error', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : body.action === 'consult' || route === 'gallery' ? 35000 : 10000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(body.operation === 'authorize-coordinator-shell' ? 6000 : body.action === 'start' || route === 'git' ? 90000 : specialLong || ioLong ? 60000 : route === 'gallery' || route.startsWith('comparisons/') || cardLong ? 35000 : 10000)]),
     });
     const refused = route === 'session' && body.action === 'start' && [400, 403, 404, 409, 422].includes(response.status);
-    if (!response.ok && !refused) {
+    const galleryRefused = route === 'gallery' && [400, 403, 404, 409, 422].includes(response.status);
+    const attachmentRefused = route === 'attachment' && [400, 403, 404, 409, 422].includes(response.status);
+    const specialRefused = ['project-lead', 'assistant'].includes(route) && [400, 404, 409, 422].includes(response.status);
+    const cardOrCompareRefused = ((route === 'cards' && body.kind !== 'disposition') || route.startsWith('comparisons/')
+      || (route === 'git' && ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'].includes(body.operation))
+      || ['board', 'package', 'private-tool', 'tools/run', 'screen', 'win'].includes(route))
+      && [400, 403, 404, 409, 422].includes(response.status);
+    if (!response.ok && !refused && !galleryRefused && !attachmentRefused && !specialRefused && !cardOrCompareRefused) {
       await response.body?.cancel();
       throw Error('unconfirmed tool request');
     }
+    const maxBytes = route === 'attachment' ? 8 * 1024 * 1024 : 512 * 1024;
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.length;
-      if (size > 512 * 1024) throw Error('oversize tool response');
+      if (size > maxBytes) throw Error('oversize tool response');
       chunks.push(chunk);
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
+    if (cardOrCompareRefused) {
+      const reason = typeof value?.error === 'string' && value.error.trim()
+        ? value.error.trim().slice(0, 512) : 'The hub refused this request.';
+      return JSON.stringify({ ok: false, status: 'refused', reason });
+    }
+    if (specialRefused) {
+      const reason = typeof value?.error === 'string' && value.error.trim()
+        ? value.error.trim().slice(0, 512) : 'Request refused.';
+      return JSON.stringify({
+        ok: false, status: 'refused', reason,
+        ...(value?.conflict === true ? {
+          conflict: true, title: value.title, context: value.context,
+          stub_text: value.stub_text, stub_attachments: value.stub_attachments, updated_at: value.updated_at,
+        } : {}),
+      });
+    }
+    if (attachmentRefused) {
+      const reason = typeof value?.error === 'string' && value.error.trim()
+        ? value.error.trim().slice(0, 512) : 'Attachment unavailable.';
+      return JSON.stringify({ ok: false, status: 'refused', reason });
+    }
+    if (route === 'attachment' && value?.kind === 'image' && typeof value.data === 'string' && typeof value.mime_type === 'string') {
+      const { data, mime_type: mimeType, ...meta } = value;
+      return {
+        content: [
+          { type: 'text', text: JSON.stringify({ ...meta, mime_type: mimeType }) },
+          { type: 'image', data, mimeType },
+        ],
+      };
+    }
+    if (galleryRefused) {
+      const reason = typeof value?.error === 'string' && value.error.trim()
+        ? value.error.trim().slice(0, 512) : 'The hub refused this gallery request.';
+      return JSON.stringify({ ok: false, status: 'refused', reason });
+    }
     // A terminal launch refusal is a confirmed disposition. Never forward
     // raw CLI diagnostics, and never turn a timeout into a refusal.
     if (refused) {
@@ -413,7 +652,13 @@ function create(config, journal, signal, context, checkSignal) {
       if (value.ok !== true || value.spooled) throw Error('unconfirmed disposition');
       return JSON.stringify({ ok: true });
     }
-    if (route === 'cards') return JSON.stringify({ id: value.id, queued: !!value.spooled });
+    if (route === 'cards') return JSON.stringify({
+      id: value.id, queued: !!value.spooled,
+      ...(typeof value.head === 'string' ? { head: value.head } : {}),
+      ...(typeof value.lesson === 'string' ? { lesson: value.lesson } : {}),
+      ...(typeof value.group_id === 'string' ? { group_id: value.group_id } : {}),
+      ...(Array.isArray(value.files) ? { files: value.files } : {}),
+    });
     if (route === 'git' && body.operation === 'merge-worker' && config.buildRepos) {
       if (!value.ok || value.repo !== body.repo || value.commit !== body.commit || !value.remaining
           || typeof value.remaining !== 'object' || Array.isArray(value.remaining)) throw Error('unconfirmed group merge');
@@ -515,8 +760,10 @@ function streamProfile(config) {
 }
 
 function toolTimeout(name) {
-  if (name === 'wheelchair_shell' || name === 'wheelchair_shell_wait') return 45000;
-  return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
+  if (name === 'wheelchair_shell') return 45000;
+  if (name === 'wheelchair_shell_wait') return 95000;
+  if (/^wheelchair_(?:project_lead|assistant)_(?:start|restart|live_restart|refresh|open_stub|archive|consult)$/.test(name)) return 95000;
+  return ['wheelchair_check', 'wheelchair_edit', 'wheelchair_git', 'wheelchair_package', 'wheelchair_private_tool', 'wheelchair_project_tools', 'wheelchair_screen', 'wheelchair_win', 'wheelchair_publish_mockups', 'wheelchair_agree_mockups', 'wheelchair_recover_mockups', 'wheelchair_restore_mockups', 'wheelchair_restore_baseline', 'wheelchair_intake_comparisons', 'wheelchair_publish_comparisons', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_card', 'wheelchair_document', 'wheelchair_worker_merge', 'wheelchair_worker_cleanup', 'wheelchair_session_start', 'wheelchair_worker_start', 'wheelchair_verifier_start', 'wheelchair_verifier_replace'].includes(name) ? 95000 : 15000;
 }
 
 // This is a subset of the tools already granted by the launch profile.
@@ -525,8 +772,9 @@ function toolTimeout(name) {
 const routine = new Set([
   'wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_session_list',
   'wheelchair_session_history', 'wheelchair_leads', 'wheelchair_snapshot',
-  'wheelchair_read_document', 'wheelchair_planning_read', 'wheelchair_worker_report',
-  'wheelchair_verification_report', 'wheelchair_disposition',
+  'wheelchair_read_document', 'wheelchair_read_attachment', 'wheelchair_planning_read',
+  'wheelchair_worker_report', 'wheelchair_verification_report', 'wheelchair_comparison_status',
+  'wheelchair_disposition',
 ]);
 for (const role of ['assistant', 'project-lead']) {
   for (const entry of special.entries(role)) {

@@ -36,34 +36,47 @@ import base64, datetime, fcntl, json, os, sys, tempfile, urllib.error, urllib.pa
 TOKEN_URL = "https://auth.openai.com/oauth/token"
 CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"  # codex's public OAuth client
 
-auth_path, margin_hours = sys.argv[1], float(sys.argv[2])
-lock_fd = os.open(sys.argv[3], os.O_WRONLY | os.O_CREAT, 0o600)
-fcntl.flock(lock_fd, fcntl.LOCK_EX)
-
-try:
-    with open(auth_path) as f:
-        auth = json.load(f)
-except FileNotFoundError:
-    print(f"preflight: no {auth_path}; run codex login first", file=sys.stderr)
-    sys.exit(2)
-
-tokens = auth.get("tokens") or {}
-access = tokens.get("access_token")
-if not access:
-    # API-key auth has no refresh token and no race.
-    print("preflight: no OAuth tokens (API-key auth?); nothing to do")
-    sys.exit(0)
+auth_path, margin_hours, lock_path = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 
 def jwt_exp(token):
     payload = token.split(".")[1]
     payload += "=" * (-len(payload) % 4)
     return json.loads(base64.urlsafe_b64decode(payload))["exp"]
 
+def load_auth():
+    try:
+        with open(auth_path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        print(f"preflight: no {auth_path}; run codex login first", file=sys.stderr)
+        sys.exit(2)
+
+# Try the normal lockfile path first; if CODEX_HOME is read-only (e.g. sandboxed
+# workspaces), still succeed read-only when auth needs no refresh.
+lock_fd = None
+lock_err = None
+try:
+    lock_fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
+    fcntl.flock(lock_fd, fcntl.LOCK_EX)
+except OSError as e:
+    lock_err = e
+
+auth = load_auth()
+tokens = auth.get("tokens") or {}
+access = tokens.get("access_token")
+if not access:
+    print("preflight: no OAuth tokens (API-key auth?); nothing to do")
+    sys.exit(0)
+
 now = datetime.datetime.now(datetime.timezone.utc).timestamp()
 remaining = jwt_exp(access) - now
 if remaining > margin_hours * 3600:
     print(f"preflight: token fresh ({remaining / 3600:.0f}h remaining)")
     sys.exit(0)
+
+if lock_fd is None:
+    print(f"preflight: token needs refresh ({remaining / 3600:.1f}h remaining) but lock {lock_path} is not writable ({lock_err}) — sequence lanes", file=sys.stderr)
+    sys.exit(1)
 
 # Refresh. The refresh token is single-use: never retried with the same value, and the
 # result is persisted before this process exits (and before the lock

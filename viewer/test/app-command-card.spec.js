@@ -114,7 +114,7 @@ test.describe('run a command cards', () => {
     await expect(card).toHaveAttribute('data-state', 'waiting');
   });
 
-  test('5 a 502 from Run shows its message above the three waiting buttons', async ({ page }) => {
+  test('5 a 502 from Run shows its message above the three waiting buttons', { tag: '@firefox' }, async ({ page }) => {
     const { card } = await waiting(page);
     const message = "Couldn't start it on hub: no answer. Try again.";
     await presses(page, (route) => json(route, 502, { error: message }));
@@ -302,7 +302,7 @@ test.describe('run a command cards', () => {
     return { ...result, update };
   }
 
-  test('Stop sends once, shows stopping across output updates and settles cancelled', async ({ page }, testInfo) => {
+  test('Stop sends once, shows stopping across output updates and settles cancelled', { tag: '@firefox' }, async ({ page }, testInfo) => {
     const { card, update } = await running(page);
     const stop = buttons(card);
     await expect(stop).toHaveText(['Stop']);
@@ -394,7 +394,7 @@ test.describe('run a command cards', () => {
     await expect(card.locator('pre.sudo-output')).toHaveText('partial\nmore');
   });
 
-  test('running output preserves bottom and earlier scroll positions on poll', async ({ page }) => {
+  test('running output preserves bottom and earlier scroll positions on poll', { tag: '@firefox' }, async ({ page }) => {
     const { made, id, card } = await waiting(page);
     const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n');
     const update = async (output) => ctx.patch(made.id, (x) => Object.assign(x.cards.find((c) => c.id === id), { state: 'running', output }));
@@ -456,7 +456,7 @@ test.describe('run a command cards', () => {
     await expect(page.locator('body')).not.toContainText('OUTPUT');
   });
 
-  test('9 a long command and long output do not widen the page at 390 px', async ({ page }) => {
+  test('9 a long command and long output do not widen the page at 390 px', { tag: '@firefox' }, async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' });
     const long = `/usr/bin/tee /tmp/${'a'.repeat(600)}`;
     const posted = await ctx.post(made.id, command({ command: long }));

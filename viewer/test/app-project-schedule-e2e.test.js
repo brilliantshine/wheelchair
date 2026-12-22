@@ -195,11 +195,11 @@ test('5. usage limit interrupts the run and Continue has no run authority', { ti
     const schedule = await createSchedule(h, lead, { threads: [{ thread_id: lead.ordinary, target_finish: 'pr_built' }] });
     await makeDue(h, lead, schedule);
     const sent = await beginRun(h, lead);
-    const reset = Math.floor(Date.now() / 1000) + 4;
+    const reset = Math.ceil(Date.now() / 1000) + 1;
     appendRollout(lead.rollout, [rateLimitRow({ resetsAt: reset }), turnAbortedRow('turn-schedule')]);
     await h.machine.hook(lead.leadName, { type: 'limit-hit', 'thread-id': lead.codexThreadId, 'input-messages': [sent], resets_at: reset });
     const interrupted = await waitFor(async () => JSON.stringify((await h.api(`/threads/${lead.threadId}/chat`)).body).includes('stopped before it finished'), { timeoutMs: 5000, label: 'interruption notice' }).catch(() => false);
-    // The hub and machine read real time, so let the few seconds of limit run out before releasing it.
+    // The hub and machine read real time, so let the limit run out before releasing it.
     await waitFor(() => Date.now() > reset * 1000 + 50, { timeoutMs: 6000, label: 'limit reset' });
     await h.runWithStoppedHub(async hub => require('../app/sessions').releaseLimits(hub));
     await h.api(`/threads/${lead.threadId}/chat`);
@@ -288,5 +288,52 @@ test('7. a saved idea is placed on the Board after a run ends', { timeout: 12000
     assert.equal(placed.body.updated[0].group, group);
     const after = await relay(h, lead, { action: 'board' });
     assert.equal(after.body.items.find(item => item.id === id).group, group);
+  } finally { await h.close(); }
+});
+
+test('C1 live restart settles a scheduled run once without sending it to the replacement', { timeout: 120000 }, async () => {
+  const h = await createHarness({ legacyManagedCodex: false, serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } });
+  try {
+    // The harness replaces machine.status() with a fixture that omits this real
+    // service capability. Leave restart and session traffic on the real service.
+    await h.installProxy(async ({ req, res, forward }) => {
+      if (req.url !== '/v1/status' || req.method !== 'GET') return false;
+      const upstream = await forward();
+      const status = JSON.parse(upstream.body.toString('utf8'));
+      status.live_restart = 1;
+      const headers = { ...upstream.headers };
+      delete headers['content-length'];
+      res.writeHead(upstream.status, headers);
+      res.end(JSON.stringify(status));
+      return true;
+    });
+    const lead = await startProjectLead(h);
+    const schedule = await createSchedule(h, lead);
+    await makeDue(h, lead, schedule);
+    await beginRun(h, lead);
+    assert.equal(pastes(h, 'Check the project').length, 1);
+    const outcome = await h.runWithStoppedHub(async hub => {
+      const before = await hub.thread(lead.threadId);
+      const run = Object.values(before._project_schedule_runs).find(item => item.schedule_id === schedule.schedule_id);
+      assert.equal(run.state, 'running');
+      const result = await require('../app/live-restart.js').startOrReplay(hub, lead.threadId, { expected_lead: lead.leadName, attempt_id: 'c1-schedule-restart' });
+      const after = await hub.thread(lead.threadId);
+      assert.equal(result.state, 'succeeded', JSON.stringify(result));
+      assert.notEqual(after.active_lead, lead.leadName);
+      assert.equal(after.sessions.find(s => s.name === lead.leadName).live, false);
+      assert.equal(after._project_schedule_runs[run.run_id].outcome, 'interrupted');
+      assert.equal(Object.values(after._project_schedule_runs).filter(item => item.run_id === run.run_id && item.state === 'settled').length, 1);
+      require('../app/project-follow-delivery.js').schedule(hub, lead.threadId);
+      await require('../app/project-follow-delivery.js').whenIdle(hub);
+      return result;
+    });
+    assert.equal(outcome.state, 'succeeded');
+    const chat = await waitFor(async () => {
+      const result = await h.api(`/threads/${lead.threadId}/chat`);
+      return result.body.items?.some(item => item.kind === 'scheduled_run' && item.detail === 'stopped before it finished') && result.body;
+    }, { timeoutMs: 20000, label: 'stopped schedule result' });
+    assert.equal(chat.items.filter(item => item.kind === 'scheduled_run' && item.detail === 'stopped before it finished').length, 1);
+    assert.equal(pastes(h, 'Check the project').length, 1);
+    assert.ok(h.proxy.calls.some(call => call.path.includes(`/sessions/${lead.leadName}/restart`) && call.body?.action === 'stop'));
   } finally { await h.close(); }
 });

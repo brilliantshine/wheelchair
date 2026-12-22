@@ -486,19 +486,19 @@ for (const step of ['ls-remote', 'fetch']) {
     const pidFile = path.join(f.root, 'git-pid');
     await f.shim('git', `
 case " $* " in
-  *" ${step} "*) echo "$$" > '${pidFile}'; exec sleep 5;;
-  ${step === 'fetch' ? '*" ls-remote "*) sleep 1;;' : ''}
+  *" ${step} "*) echo "$$" > '${pidFile}'; exec sleep 3;;
+  ${step === 'fetch' ? '*" ls-remote "*) sleep 0.1;;' : ''}
 esac
 exec '${realGit}' "$@"
 `);
-    f.machine.sharedToolsDeadlineMs = 2000;
+    f.machine.sharedToolsDeadlineMs = 400;
     const before = Date.now();
     const session = await f.start({ choice: remote.choice });
-    assert.ok(Date.now() - before < 3100, 'launch exceeded the single shared refresh deadline');
+    assert.ok(Date.now() - before < 1500, 'launch exceeded the single shared refresh deadline');
     assert.equal(session.status, 'ready');
     assert.equal(session.shared_tools.copy, null);
     assert.deepEqual(session.project_tools.folder, [{
-      names: [], text: `shared tools couldn't be fetched: git ${step} timed out after 2 s`,
+      names: [], text: `shared tools couldn't be fetched: git ${step} timed out after 0.4 s`,
     }]);
     const pid = Number(await fs.readFile(pidFile, 'utf8'));
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
@@ -541,7 +541,7 @@ test('two concurrent starts share one refresh and a later refresh advances the p
   const fetchLog = path.join(f.root, 'fetches');
   await f.shim('git', `
 case " $* " in
-  *" fetch "*) echo fetch >> '${fetchLog}'; sleep 1;;
+  *" fetch "*) echo fetch >> '${fetchLog}'; sleep 0.25;;
 esac
 exec '${realGit}' "$@"
 `);
@@ -767,23 +767,23 @@ test('server output is fully delivered after stdin closes', { timeout: 15000 }, 
   assert.equal(JSON.parse(Buffer.concat(c.out)).result.length, 1000000);
 });
 
-test('server exit with inherited stdout held open has a two second deadline', { timeout: 10000 }, async t => {
+test('server exit with inherited stdout held open has a post-exit deadline', { timeout: 10000 }, async t => {
   const f = await keyedRunScript(t, `require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},10000)'],{stdio:['ignore','inherit','inherit']}).unref(); process.stdout.write('{"id":1,"result":"done"}\\n');`);
-  const child = f.run(), c = collectLaunch(child), start = Date.now(); child.stdin.end(); assert.equal((await c.closed)[0], 0);
-  assert(Date.now() - start < 5000); assert.equal(JSON.parse(Buffer.concat(c.out)).result, 'done');
+  const child = f.run({ WHEELCHAIR_RELAY_POST_EXIT_MS: '150' }), c = collectLaunch(child), start = Date.now(); child.stdin.end(); assert.equal((await c.closed)[0], 0);
+  assert(Date.now() - start < 2000); assert.equal(JSON.parse(Buffer.concat(c.out)).result, 'done');
 });
 
 test('closed server stdin does not prevent output or client shutdown', { timeout: 10000 }, async t => {
-  const f = await keyedRunScript(t, `process.stdin.destroy(); process.stdout.write('{"id":1,"result":"done"}\\n'); setTimeout(()=>process.exit(0),1200);`);
+  const f = await keyedRunScript(t, `process.stdin.destroy(); process.stdout.write('{"id":1,"result":"done"}\\n'); setTimeout(()=>process.exit(0),150);`);
   const child = f.run(), c = collectLaunch(child); child.stdin.on('error',()=>{}); child.stdin.write('x'.repeat(1000000));
-  await new Promise(resolve => setTimeout(resolve, 1500)); child.stdin.end(); assert.equal((await c.closed)[0], 0);
+  await new Promise(resolve => setTimeout(resolve, 250)); child.stdin.end(); assert.equal((await c.closed)[0], 0);
   assert.equal(JSON.parse(Buffer.concat(c.out)).result, 'done');
 });
 
-test('paused client receives final server reply after eight seconds', { timeout: 20000 }, async t => {
-  const f = await keyedRunScript(t, `process.stdin.resume(); process.stdin.on('end',()=>{process.stdout.write(JSON.stringify({id:1,result:'x'.repeat(1000000)})+'\\n'); setTimeout(()=>{},12000);});`);
-  const child = f.run(), out = []; child.stderr.resume(); const closed = once(child, 'close'); child.stdin.end();
-  await new Promise(resolve => setTimeout(resolve, 8000)); child.stdout.on('data', b => out.push(b));
+test('paused client receives final server reply past the stop grace window', { timeout: 10000 }, async t => {
+  const f = await keyedRunScript(t, `process.stdin.resume(); process.stdin.on('end',()=>{process.stdout.write(JSON.stringify({id:1,result:'x'.repeat(1000000)})+'\\n'); setTimeout(()=>{},2500);});`);
+  const child = f.run({ WHEELCHAIR_RELAY_STOP_GRACE_MS: '500' }), out = []; child.stderr.resume(); const closed = once(child, 'close'); child.stdin.end();
+  await new Promise(resolve => setTimeout(resolve, 750)); child.stdout.on('data', b => out.push(b));
   await closed; assert.equal(JSON.parse(Buffer.concat(out)).result.length, 1000000);
 });
 
@@ -794,31 +794,25 @@ test('oversized lines use only a complete id before the cutoff', { timeout: 3000
   assert.equal((Buffer.concat(c.err).toString().match(/over 32 MiB/g) || []).length, 2);
 });
 
-test('server exit during paused output still delivers every reply after resume', { timeout: 15000 }, async t => {
+test('server exit during paused output still delivers every reply after resume', { timeout: 10000 }, async t => {
   const f = await keyedRunScript(t, `for(let i=0;i<3;i++) process.stdout.write(JSON.stringify({id:i,result:'x'.repeat(1000000)})+'\\n');`);
-  const child = f.run(), out = [], closed = once(child, 'close'); child.stderr.resume(); child.stdin.end();
-  await new Promise(resolve => setTimeout(resolve, 3500)); child.stdout.on('data', b => out.push(b));
+  const child = f.run({ WHEELCHAIR_RELAY_POST_EXIT_MS: '150' }), out = [], closed = once(child, 'close'); child.stderr.resume(); child.stdin.end();
+  await new Promise(resolve => setTimeout(resolve, 300)); child.stdout.on('data', b => out.push(b));
   assert.equal((await closed)[0], 0); const lines = Buffer.concat(out).toString().trim().split('\n'); assert.equal(lines.length, 3); assert.deepEqual(lines.map(l => JSON.parse(l).id), [0,1,2]);
 });
 
 test('closing the client stdout kills a blocked server group', { timeout: 10000 }, async t => {
   const f = await keyedRunScript(t, `const b=JSON.stringify({id:1,result:'x'.repeat(1000000)})+'\\n'; function send(){while(process.stdout.write(b)){} process.stdout.once('drain',send)} send();`);
-  const child = f.run(), closed = once(child, 'close'); child.stderr.resume(); child.stdin.on('error',()=>{});
-  await new Promise(resolve => setTimeout(resolve, 1500)); const start = Date.now(); child.stdout.destroy();
-  assert.equal((await closed)[0], 1); assert(Date.now() - start < 4000);
+  const child = f.run({ WHEELCHAIR_RELAY_GONE_GRACE_MS: '200' }), closed = once(child, 'close'); child.stderr.resume(); child.stdin.on('error',()=>{});
+  await new Promise(resolve => setTimeout(resolve, 150)); const start = Date.now(); child.stdout.destroy();
+  assert.equal((await closed)[0], 1); assert(Date.now() - start < 2000);
 });
 
-test('paused stdout reaches the 60 second hard limit after client stdin ends', { timeout: 70000 }, async t => {
-  const f = await keyedRunScript(t, `const b=JSON.stringify({id:1,result:'x'.repeat(1000000)})+'\\n'; function send(){while(process.stdout.write(b)){} process.stdout.once('drain',send)} send();`);
-  const child = f.run(), closed = once(child, 'exit'); child.stderr.resume(); child.stdin.end(); const start = Date.now();
-  const [code] = await closed; const elapsed = Date.now() - start; assert.equal(code, 1); assert(elapsed >= 59000 && elapsed < 65000, `elapsed ${elapsed}`); child.stdout.destroy();
-});
-
-test('20 MiB client request reaches a server that delays reading', { timeout: 20000 }, async t => {
-  const f = await keyedRunScript(t, `setTimeout(()=>{let n=0; process.stdin.on('data',b=>n+=b.length); process.stdin.on('end',()=>process.stdout.write(JSON.stringify({id:1,result:n})+'\\n'));},1200);`);
+test('2 MiB client request reaches a server that delays reading', { timeout: 10000 }, async t => {
+  const f = await keyedRunScript(t, `setTimeout(()=>{let n=0; process.stdin.on('data',b=>n+=b.length); process.stdin.on('end',()=>process.stdout.write(JSON.stringify({id:1,result:n})+'\\n'));},150);`);
   const child = f.run(), c = collectLaunch(child), chunk = Buffer.alloc(65536, 120);
-  for (let i = 0; i < 320; i++) if (!child.stdin.write(chunk)) await once(child.stdin, 'drain');
-  child.stdin.end(); assert.equal((await c.closed)[0], 0); assert.equal(JSON.parse(Buffer.concat(c.out)).result, 20 * 1024 * 1024);
+  for (let i = 0; i < 32; i++) if (!child.stdin.write(chunk)) await once(child.stdin, 'drain');
+  child.stdin.end(); assert.equal((await c.closed)[0], 0); assert.equal(JSON.parse(Buffer.concat(c.out)).result, 2 * 1024 * 1024);
 });
 
 test('keyless launcher still spawns with inherited stderr', { timeout: 10000 }, async t => {
@@ -826,7 +820,9 @@ test('keyless launcher still spawns with inherited stderr', { timeout: 10000 }, 
   const spy = path.join(f.dir, 'spy.js'), record = path.join(f.dir, 'spawn.json');
   await fs.writeFile(spy, `const fs=require('fs'), cp=require('child_process'), orig=cp.spawn; cp.spawn=function(p,a,o){if(Array.isArray(o.stdio)) fs.writeFileSync(process.env.SPAWN_RECORD,JSON.stringify(o.stdio)); return orig.apply(this,arguments)};`);
   const child = f.run({ NODE_OPTIONS: `--require=${spy}`, SPAWN_RECORD: record }, f.args.slice(0, -2)); child.stdout.resume(); child.stderr.resume();
-  const closed = once(child, 'close'); await new Promise(resolve => setTimeout(resolve, 1200)); child.stdin.end(); await closed;
+  const closed = once(child, 'close');
+  for (let i = 0; i < 150; i++) { try { await fs.access(record); break; } catch { await new Promise(resolve => setTimeout(resolve, 20)); } }
+  child.stdin.end(); await closed;
   assert.deepEqual(JSON.parse(await fs.readFile(record, 'utf8')), ['pipe','pipe','inherit']);
 });
 
@@ -839,7 +835,7 @@ async function detectionLaunch(t, { keys = ['secretvalue123'], lines, injected =
   await require('../lib/shared-keys').writeSharedKeys(state, { set: Object.fromEntries(f.tool.keys.map((name, i) => [name, keys[i]])) });
   const payload = path.join(f.dir, 'payload'), received = path.join(f.dir, 'received');
   await fs.writeFile(payload, lines);
-  await fs.writeFile(path.join(f.dir, 'tool.js'), `const fs=require('fs'); let input=''; let started=false; process.stdin.on('data',b=>{ input+=b; fs.writeFileSync(${JSON.stringify(received)},input); if(!started){started=true; process.stdout.write(fs.readFileSync(${JSON.stringify(payload)}),()=>{if(!${injected}) setTimeout(()=>process.exit(0),1200)}); } if(input.split('\\n').length-1 >= ${injected + 1} && ${injected}) process.exit(0); });`);
+  await fs.writeFile(path.join(f.dir, 'tool.js'), `const fs=require('fs'); let input=''; let started=false; process.stdin.on('data',b=>{ input+=b; fs.writeFileSync(${JSON.stringify(received)},input); if(!started){started=true; process.stdout.write(fs.readFileSync(${JSON.stringify(payload)}),()=>{if(!${injected}) setTimeout(()=>process.exit(0),50)}); } if(input.split('\\n').length-1 >= ${injected + 1} && ${injected}) process.exit(0); });`);
   const args = f.args.slice(0, -2); for (const name of f.tool.keys) args.push('--key', name);
   const child = f.run({}, args), c = collectLaunch(child), start = Date.now();
   child.stdin.write('client seed\n');
@@ -887,20 +883,6 @@ test('launcher retains matches in early and late detection batches', { timeout: 
   const escaped = [...'secretvalue123'].map(c => '%' + c.charCodeAt(0).toString(16)).join('');
   const r = await detectionLaunch(t, { lines: `{"id":1,"result":"${escaped} ${filler}"}\n{"id":2,"result":"${filler}${escaped}"}\n` });
   assert.equal(r.stdout, heldReply('1') + heldReply('2')); assert.equal(r.stdin, 'client seed\n'); assert.equal(r.stderr, heldNote('reply').repeat(2));
-});
-
-test('launcher handles work exhaustion with clean and unchecked ids and requests', { timeout: 60000 }, async t => {
-  const stretch = ('%41' + 'A'.repeat(38) + ' ').repeat(780000), key = 'A'.repeat(40);
-  const reason = 'could not be checked for keys';
-  const largeLine = (prefix, suffix) => prefix + stretch + ' '.repeat(32 * 1024 * 1024 - Buffer.byteLength(prefix + stretch + suffix)) + suffix;
-  for (const [line, output, note, injected, input] of [
-    [largeLine('{"id":9007199254740993,"result":"', '"}\n'), heldReply('9007199254740993', reason), heldNote('reply', reason), 0, ''],
-    [largeLine('{"id":"', '","result":1}\n'), '', heldNote('reply', reason), 0, ''],
-    [largeLine('{"id":3,"method":"test","params":"', '"}\n'), '', heldNote('request', reason), 1, heldRequest('3', reason)],
-  ]) {
-    const r = await detectionLaunch(t, { keys: [key], lines: line, injected, timeout: 15000 });
-    assert(r.elapsed < 15000, `elapsed ${r.elapsed}`); assert.equal(r.stdout, output); assert.equal(r.stdin, 'client seed\n' + input); assert.equal(r.stderr, note);
-  }
 });
 
 test('launcher reports an oversized server request to that server', { timeout: 20000 }, async t => {

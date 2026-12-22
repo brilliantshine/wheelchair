@@ -19,12 +19,15 @@ const readyCodex = '› Ask Codex to do anything\n';
 async function temp() { return makeTemp('wheelchair-machine-test-'); }
 async function write(file, data, mode) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data, { mode }); }
 async function port() { const server = http.createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); const value = server.address().port; await new Promise(resolve => server.close(resolve)); return value; }
-async function fakeBin(root, paneText, realGit = false) {
-  const bin = path.join(root, 'bin'); const log = path.join(root, 'commands.log'); const pane = path.join(root, 'pane');
+let sharedBinDir = null;
+let templateGitDir = null;
+test.before(async () => {
+  const base = await makeTemp('switch-http-shared-');
+  sharedBinDir = path.join(base, 'bin');
   const script = `#!/usr/bin/env bash
 set -eu
-echo "$(basename \"$0\") $*" >> "$FAKE_LOG"
-case "$(basename \"$0\"):$1" in
+echo "$(basename "$0") $*" >> "$FAKE_LOG"
+case "$(basename "$0"):$1" in
   tmux:capture-pane) cat "$FAKE_PANE" ;;
   tmux:list-sessions) if [ -n "\${FAKE_LS_ERR:-}" ]; then printf '%s\\n' "$FAKE_LS_ERR" >&2; exit 1; fi; printf '%s\\n' \${FAKE_SESSIONS:-} ;;
   tmux:load-buffer) cat > "$FAKE_PANE.buf"; cat "$FAKE_PANE.buf" >> "$FAKE_LOG" ;;
@@ -38,7 +41,21 @@ case "$(basename \"$0\"):$1" in
   codex:--version) echo codex-test ;;
 esac
 `;
-  for (const name of ['tmux', 'systemd-run', 'systemctl', ...(realGit ? [] : ['git']), 'gh', 'claude', 'codex', 'agy', 'tailscale', 'sh']) await write(path.join(bin, name), script, 0o755);
+  await write(path.join(sharedBinDir, 'shim'), script, 0o755);
+  templateGitDir = path.join(base, 'repo');
+  await fs.mkdir(templateGitDir);
+  assert.equal(spawnSync('/usr/bin/git', ['init', '-q', templateGitDir]).status, 0);
+});
+
+async function fakeBin(root, paneText, realGit = false) {
+  const bin = path.join(root, 'bin'); const log = path.join(root, 'commands.log'); const pane = path.join(root, 'pane');
+  await fs.mkdir(bin, { recursive: true });
+  const shim = path.join(sharedBinDir, 'shim');
+  await fs.copyFile(shim, path.join(bin, 'tmux'));
+  await fs.chmod(path.join(bin, 'tmux'), 0o755);
+  for (const name of ['systemd-run', 'systemctl', ...(realGit ? [] : ['git']), 'gh', 'claude', 'codex', 'agy', 'tailscale', 'sh']) {
+    await fs.symlink(shim, path.join(bin, name));
+  }
   await write(pane, paneText);
   return { bin, log, pane };
 }
@@ -80,7 +97,7 @@ async function service(root, options = {}) {
   await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: listen, ...(options.config || {}) }));
   const prior = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_PANE: process.env.FAKE_PANE };
   process.env.PATH = `${fake.bin}:${prior.PATH}`; process.env.FAKE_LOG = fake.log; process.env.FAKE_PANE = fake.pane;
-  let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen });
+  let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen, pasteSettleMs: 0 });
   try { await instance.listen(); } catch (error) { restoreEnv(prior); throw error; }
   clearInterval(instance.pollTimer); clearInterval(instance.trustTimer);
   return { instance, state, fake, base: `http://127.0.0.1:${listen}`, async close() {
@@ -111,8 +128,8 @@ async function setup(cli = 'claude', role = 'worker') {
   for (const key of ['HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'FAKE_SESSIONS']) prior[key] = process.env[key];
   process.env.HOME = root; process.env.CLAUDE_CONFIG_DIR = path.join(root, '.claude'); process.env.CODEX_HOME = path.join(root, '.codex');
   const hub = await hubServer(); const env = await service(root, { pane: cli === 'codex' ? readyCodex : readyClaude, config: { hub_url: hub.url } });
-  const worktree = path.join(root, 'project'); await fs.mkdir(worktree);
-  assert.equal(spawnSync('/usr/bin/git', ['init', '-q', worktree]).status, 0);
+  const worktree = path.join(root, 'project');
+  await fs.cp(templateGitDir, worktree, { recursive: true });
   await write(path.join(worktree, '.mcp.json'), JSON.stringify({ mcpServers: { fixture: { command: 'node', args: ['fixture-server'] } } }));
   const started = await start(env, { cli, role, worktree, project: 'project', project_dir: worktree, effort: 'high', permission_mode: 'auto', codex_mode: 'unrestricted' });
   const session = env.instance.sessions[started.name]; process.env.FAKE_SESSIONS = session.name;
@@ -278,7 +295,7 @@ test('real launch preparation copies and resumes both providers without new work
       if (cli === 'codex') assert.ok(respawn.includes('WHEELCHAIR_PANE_GENERATION=2'));
       assert.ok(respawn.includes('chosen-model')); assert.ok(respawn.includes('high'));
       if (cli === 'claude') { assert.match(respawn, /'--resume' '[^']+'/); assert.doesNotMatch(respawn, /--session-id/); assert.match(respawn, /--permission-mode.*auto/); assert.equal(JSON.parse(await fs.readFile(path.join(f.env.state, 'settings', `${f.session.name}.json`), 'utf8')).enableAllProjectMcpServers, true); }
-      else { if (role === 'reviewer') assert.match(respawn, /'-s' 'read-only' '-a' 'never'/); else { assert.match(respawn, /--dangerously-bypass-approvals-and-sandbox/); assert.ok(respawn.includes('fixture')); } assert.match(respawn, /'resume' 'thread-one'\s*$/); }
+      else { assert.match(respawn, /--dangerously-bypass-approvals-and-sandbox/); if (role !== 'reviewer') assert.ok(respawn.includes('fixture')); assert.match(respawn, /'resume' 'thread-one'\s*$/); }
       await f.env.instance.checkReady(f.session); const afterReady = (await log(f.env)).slice(beforeLog.length); assert.doesNotMatch(afterReady, /load-buffer|paste-buffer/);
       assert.equal(worktreeList(), beforeWorktrees);
       const second = { ...f.input, switch_id: 'back', account: { id: cli === 'claude' ? 'default-claude' : 'default-gpt', dir: null } };
@@ -569,7 +586,7 @@ if (action === 'paste') {
   await closeHttpServer(f.env.instance.server);
   const { MachineService } = require('../service');
   const listenPort = await port();
-  env2 = new MachineService({ win: noWsl, stateDir: f.env.state, host: '127.0.0.1', port: listenPort });
+  env2 = new MachineService({ win: noWsl, stateDir: f.env.state, host: '127.0.0.1', port: listenPort, pasteSettleMs: 0 });
   await env2.listen();
   clearInterval(env2.pollTimer); clearInterval(env2.trustTimer);
 
@@ -706,7 +723,7 @@ test('protected switch refuses launch on unreadable pre-respawn PID and avoids s
   const beforeRestartLog = await log(g.env);
   const { MachineService } = require('../service');
   const listenPort = await port();
-  env2 = new MachineService({ win: noWsl, stateDir: g.env.state, host: '127.0.0.1', port: listenPort });
+  env2 = new MachineService({ win: noWsl, stateDir: g.env.state, host: '127.0.0.1', port: listenPort, pasteSettleMs: 0 });
   await env2.listen();
   clearInterval(env2.pollTimer); clearInterval(env2.trustTimer);
   await waitFor(() => env2.sessions[g.session.name].switches['spec-1'].state === 'failed');
@@ -954,7 +971,7 @@ test('restart from durable acceptance before launch and again after durable read
   });
   async function reopen() {
     const listen = await port();
-    const fresh = new MachineService({ win: noWsl, stateDir: f.env.state, host: '127.0.0.1', port: listen });
+    const fresh = new MachineService({ win: noWsl, stateDir: f.env.state, host: '127.0.0.1', port: listen, pasteSettleMs: 0 });
     reopened.push(fresh);
     await fresh.listen();
     clearInterval(fresh.pollTimer); clearInterval(fresh.trustTimer);

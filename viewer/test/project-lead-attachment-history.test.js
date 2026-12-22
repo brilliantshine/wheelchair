@@ -1153,3 +1153,68 @@ test('keeps attachment order, limits fallback to 404/422 with bounded concurrenc
   assert.equal(abortPage.messages[0].attachments[1].path, null);
   assert.equal(abortPage.messages[0].attachments[1].error, 'thread is archiving');
 });
+
+test('wc.js project-lead attachment CLI commands retry transient 503 and validate flags', async (t) => {
+  const { spawn } = require('node:child_process');
+  const { closeHttpServer } = require('../../test-support/http-teardown.js');
+  const cli = path.resolve(__dirname, '../app/wc.js');
+  const tmp = await makeDir('wc-t8-cli-');
+  const f = path.join(tmp, 'text');
+  await fs.writeFile(f, 'hello');
+  const requests = [];
+  let retryOnce = false;
+  const server = http.createServer((req, res) => {
+    let b = '';
+    req.on('data', c => { b += c; });
+    req.on('end', () => {
+      requests.push([req.url, JSON.parse(b)]);
+      if (retryOnce) { retryOnce = false; res.statusCode = 503; }
+      res.end('{"ok":true}');
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => closeHttpServer(server));
+  const env = { ...process.env, WHEELCHAIR_SESSION_TOKEN: 'test', WHEELCHAIR_MACHINE_URL: `http://127.0.0.1:${server.address().port}` };
+  const run = (args) => new Promise((resolve, reject) => {
+    let out = '';
+    const p = spawn(process.execPath, [cli, ...args], { env });
+    p.stdout.on('data', x => { out += x; });
+    p.on('error', reject);
+    p.on('close', () => resolve(JSON.parse(out)));
+  });
+
+  retryOnce = true;
+  await run(['project-lead', 'attachments']);
+  assert.deepEqual(requests.shift(), ['/project-lead', { action: 'attachments' }]);
+  assert.deepEqual(requests.pop(), ['/project-lead', { action: 'attachments' }]);
+
+  await run(['project-lead', 'handoffs', '--cursor', 'next']);
+  assert.deepEqual(requests.pop(), ['/project-lead', { action: 'handoffs', cursor: 'next' }]);
+
+  await run(['project-lead', 'message', 't', '--text-file', f, '--operation-key', 'key', '--attachment-ref', 'a', '--attachment-ref', 'b']);
+  assert.deepEqual(requests.pop(), ['/project-lead', { action: 'message', thread: 't', text: 'hello', operation_key: 'key', attachment_refs: ['a', 'b'] }]);
+
+  for (const group of ['project-lead', 'assistant']) {
+    await run([group, 'message', 't', '--text-file', f]);
+    assert.deepEqual(requests.pop(), [`/${group}`, { action: 'message', thread: 't', text: 'hello' }]);
+  }
+
+  for (const args of [
+    ['project-lead', 'attachments', '--cursor'],
+    ['project-lead', 'handoffs', '--cursor', '--bad'],
+    ['project-lead', 'message', 't', '--text-file', f, '--operation-key', 'k', '--attachment-ref'],
+    ['project-lead', 'message', 't', '--text-file', f, '--attachment-ref', 'a'],
+    ['project-lead', 'message', 't', '--text-file', f, '--operation-key', 'k', '--attachment-ref', 'a', '--wat', 'x'],
+  ]) {
+    const r = await run(args);
+    assert.equal(r.ok, false);
+    assert.equal(requests.length, 0);
+  }
+});
+
+test('the personal assistant rejects project-lead attachment history commands', () => {
+  const { assistantRequest } = require('../app/wc.js');
+  for (const action of ['attachments', 'handoffs']) {
+    assert.throws(() => assistantRequest(action, []), /unsupported assistant action/);
+  }
+});

@@ -260,7 +260,7 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
       const task = { role: 'worker', comparison_report: { task: 'one', acceptance_id: 'accepted' } };
       const checkout = { codex_mode: 'sandboxed' };
       assert.equal(check({}, task, checkout), 'build-worker');
-      assert.equal(check({}, task, { codex_mode: 'unrestricted' }), null);
+      assert.equal(check({}, task, { codex_mode: 'unrestricted' }), 'build-worker');
       assert.equal(check({ nativePilotWorkerWrites: false }, task, checkout), null);
       assert.equal(check({ nativePilotSandbox: undefined }, task, checkout), null);
       assert.equal(check({}, { ...task, comparison_report: { task: 'one' } }, checkout), null);
@@ -640,4 +640,82 @@ test('a detached ACP runner can finish a routine request after the machine upgra
   service.nativeOwners.matches = () => false;
   await pump(service, handle);
   assert.equal(answers.length, 2);
+});
+
+test('special restarts require the marked kind and project of an exact native source', () => {
+  const { select, discovery, preflight } = require('../lib/native/selection');
+  const { NativeOwners } = require('../lib/native/owners');
+  const options = { nativePilotProject: ['/one', '/other'], nativePilotSpecial: true };
+  const session = { name: 'p', role: 'lead', cli: 'codex', thread_id: 't', transport: 'native',
+    status: 'ready', session_instance: 'i', pane_generation: 1, assistant: true };
+  const owner = { launch: { name: 'p', instance: 'i', generation: 1 }, thread: 't', restartSpecial: 'assistant' };
+  const service = { options, sessions: { p: session } };
+  service.nativeOwners = new NativeOwners({ stateDir: '/fixture' });
+  service.nativeOwners.owners.set(session.name, owner);
+  const adapter = connectors.machine('codex');
+  const assistant = { cli: 'codex', role: 'lead', thread_id: 't', assistant: true, restart_attempt: 'r' };
+  const pick = input => select(service, input, adapter, {}, { restartAttempt: true });
+  const discovered = () => discovery(service).native_restart_sessions;
+  const source = [{ name: 'p', instance: 'i' }];
+  assert.equal(pick(assistant), 'assistant');
+  assert.deepEqual(discovered(), source);
+  assert.equal(pick({ ...assistant, assistant: false, project_lead: true, project_dir: '/one', restart_attempt: undefined }), null);
+  assert.doesNotThrow(() => preflight(service, assistant, adapter));
+  service.sessions.other = { role: 'lead', thread_id: 't', transport: 'native', project_lead: true };
+  assert.throws(() => preflight(service, assistant, adapter), /native project changed/);
+  assert.equal(pick(assistant), null);
+  delete service.sessions.other;
+  options.nativeReadOnlyTools = true;
+  assert.equal(pick(assistant), null);
+  assert.deepEqual(discovery(service), { native_runtime_protocol: 1 });
+  delete options.nativeReadOnlyTools;
+  options.nativePilotSpecial = false;
+  assert.equal(pick(assistant), null);
+  assert.deepEqual(discovered(), []);
+  options.nativePilotSpecial = true;
+  delete owner.restartSpecial;
+  assert.equal(pick(assistant), null);
+  assert.deepEqual(discovered(), []);
+
+  Object.assign(session, { assistant: false, project_lead: true, native_project: '/one' });
+  owner.restartSpecial = 'project-lead';
+  const project = { ...assistant, assistant: false, project_lead: true, project_dir: '/one' };
+  // The matched session supplies the project when the marked owner lacks it.
+  assert.equal(pick(project), 'project-lead');
+  assert.deepEqual(discovered(), source);
+  owner.restartProject = '/other';
+  assert.equal(pick(project), null);
+  assert.deepEqual(discovered(), []);
+  owner.restartProject = '/one';
+  assert.equal(pick({ ...project, project_dir: '/other', restart_attempt: undefined }), null);
+  assert.equal(pick({ ...project, thread_id: 'wrong' }), null);
+  // A matching project alone cannot turn an ordinary lead into a special source.
+  session.project_lead = false;
+  assert.equal(pick(project), null);
+  session.project_lead = true;
+  session.native_initial_pending = true;
+  assert.deepEqual(discovered(), []);
+  assert.equal(pick(project), 'project-lead');
+  delete session.native_initial_pending;
+  session.project_lead_helper = true;
+  assert.equal(pick(project), null);
+  assert.deepEqual(discovered(), []);
+  delete session.project_lead_helper;
+  delete owner.restartSpecial;
+  assert.deepEqual(discovered(), []);
+  owner.restartSpecial = 'project-lead';
+  options.nativePilotProject = ['/other'];
+  assert.equal(pick(project), null);
+  assert.deepEqual(discovered(), []);
+});
+
+test('Antigravity native adapter accepts 1.6.x patch updates and rejects unsupported versions', () => {
+  const factory = connectors.machine('agy').native;
+  const base = { cli: 'agy', sandbox: 'read-only', cwd: '/fixture' };
+  for (const versionString of ['1.5.31', '1.5.32', '1.6.0', '1.6.1', '1.6.9']) {
+    assert.equal(factory({ ...base, versionString }).versionString, versionString);
+  }
+  for (const versionString of ['1.5.30', '1.7.0', '2.0.0', 'unknown']) {
+    assert.throws(() => factory({ ...base, versionString }), /unsupported native configuration/);
+  }
 });

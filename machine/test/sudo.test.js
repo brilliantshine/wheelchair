@@ -188,3 +188,26 @@ test('confirmed archive links old sudo requests through the hub index and the un
     assert.equal(cancelled.includes(foreign), false); assert.equal(cancelled.includes(stranger), false);
   } finally { if (service.server.listening) await close(service.server); if (helper.listening) await close(helper); }
 });
+
+test('archive releases custody for previously recorded sudo requests once hub reports them settled', async () => {
+  const dir = await makeTemp('sudo-settled-'); const stateDir = path.join(dir, 'state');
+  const secretFile = path.join(dir, 'secret'); await fs.writeFile(secretFile, 'secret');
+  const settledId = '0123456789abcdef0123456789abcdef';
+  const activeMissing = 'fedcba9876543210fedcba9876543210';
+  const probe = http.createServer(); await listen(probe, 0, '127.0.0.1'); const port = probe.address().port; await close(probe);
+  const service = new MachineService({ stateDir, host: '127.0.0.1', port, secretFile, win: noWsl });
+  service.tmux = () => ({ ok: true, stdout: '', stderr: '' }); service.log = () => {};
+  await service.listen(); service.archiveConfirmed.drainWaitMs = 20;
+  const api = async payload => { const response = await fetch(`http://127.0.0.1:${service.server.address().port}/v1/archive-confirmed`, { method: 'POST', headers: { 'content-type': 'application/json', ...hubHeader }, body: JSON.stringify(payload) }); return { status: response.status, body: await response.json() }; };
+  try {
+    // First attempt recorded settledId before the hub filtered settled cards, causing a custody hold.
+    const held = await api({ thread_id: 't', operation_id: 'op', incarnation: 'inc', step: 'stop', sudo_requests: [{ request_id: settledId }, { request_id: activeMissing }] });
+    assert.equal(held.status, 202, JSON.stringify(held.body));
+    assert.deepEqual(held.body.attention.map(i => i.location).sort(), [settledId, activeMissing].sort());
+    // Retry reports settledId in settled_sudo_requests: settledId clears, activeMissing stays held.
+    const retried = await api({ thread_id: 't', operation_id: 'op', incarnation: 'inc', step: 'stop', sudo_requests: [{ request_id: activeMissing }], settled_sudo_requests: [settledId] });
+    assert.equal(retried.status, 202, JSON.stringify(retried.body));
+    assert.deepEqual(retried.body.attention.map(i => i.location), [activeMissing]);
+    assert.equal(service.archiveConfirmed.record('t').manifest.sudo[settledId], 'settled');
+  } finally { if (service.server.listening) await close(service.server); }
+});

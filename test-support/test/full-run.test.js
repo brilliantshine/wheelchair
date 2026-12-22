@@ -55,8 +55,8 @@ if (: <&9) 2>/dev/null; then printf '%s fd9-open\\n' "$name" >> "$EVENTS"; fi
 stop_stub() {
   if [[ $name == viewer-browser ]]; then
     deadline=$((SECONDS + 5))
-    while ! grep -q '^viewer-node stopped ' "$EVENTS" && (( SECONDS < deadline )); do sleep 0.1; done
-    sleep 1
+    while ! grep -q '^viewer-node stopped ' "$EVENTS" && (( SECONDS < deadline )); do sleep 0.05; done
+    sleep 0.15
   fi
   printf '%s stopped %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"
   exit 143
@@ -64,7 +64,7 @@ stop_stub() {
 trap stop_stub TERM HUP
 printf '%s start %s %s %s\\n' "$name" "$(date +%s%N)" "$$" "$0 $*" >> "$EVENTS"
 if [[ $name == machine ]]; then printf 'machine concurrency %s\\n' "$WHEELCHAIR_NODE_CONCURRENCY" >> "$EVENTS"; fi
-if [[ $name == viewer-browser ]]; then sleep \${BROWSER_SLEEP:-3} & else sleep \${OTHER_SLEEP:-1} & fi
+if [[ $name == viewer-browser ]]; then sleep \${BROWSER_SLEEP:-0.9} & else sleep \${OTHER_SLEEP:-0.05} & fi
 wait $!
 printf '%s end %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"
 [[ $name != "$FAIL_SUITE" ]] || exit 7
@@ -176,7 +176,7 @@ function second(f) { return { ...f, log: path.join(f.dir, 'logs2'), env: { ...f.
 async function queued(t, normal = false) {
   if (!hasFlock) { t.skip('flock unavailable'); return; }
   const f = fixture(t);
-  Object.assign(f.env, normal ? { BROWSER_SLEEP: '2', OTHER_SLEEP: '0.3' } : { BROWSER_SLEEP: '20', OTHER_SLEEP: '20' });
+  Object.assign(f.env, normal ? { BROWSER_SLEEP: '0.6', OTHER_SLEEP: '0.08' } : { BROWSER_SLEEP: '20', OTHER_SLEEP: '20' });
   const first = run(f, { detached: true });
   t.after(() => { try { process.kill(-first.child.pid, 'SIGKILL'); } catch {} });
   await until(() => events(f).includes('viewer-browser start') && events(f).includes('viewer-node start'), first.done);
@@ -267,7 +267,7 @@ test('runs without flock', async t => {
 test('hooks finalization runs after machine timeout', async t => {
   const f = fixture(t);
   const fullRunFile = path.join(f.dir, 'test-support/full-run.sh');
-  const updated = fs.readFileSync(fullRunFile, 'utf8').replace('run_suite 2 machine 1200000 ', 'run_suite 2 machine 1500 ');
+  const updated = fs.readFileSync(fullRunFile, 'utf8').replace('2 machine 1200000 ', '2 machine 1500 ');
   fs.writeFileSync(fullRunFile, updated, { mode: 0o755 });
 
   const finalizeFile = path.join(f.dir, 'test-support/machine-hooks-finalize.sh');

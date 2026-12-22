@@ -7,10 +7,11 @@ module.exports = function native(config) {
   if (versionString !== '0.178.0') throw Error('unsupported App Server version');
   const worker = config.agentTools === 'worker-write' || (config.agentTools === 'build-worker'
     && config.role === 'worker' && !!config.buildBinding);
+  const unrestricted = config.sandbox === 'danger-full-access' && !config.reviewCommands;
   const writable = config.sandbox === 'workspace-write' && worker
     && !config.reviewCommands && !conversation;
   const readOnly = config.sandbox === 'read-only' && !['worker-write', 'build-worker'].includes(config.agentTools);
-  if (!model || !cwd || (!writable && !readOnly)) throw Error('unsupported launch configuration');
+  if (!model || !cwd || (!writable && !readOnly && !unrestricted)) throw Error('unsupported launch configuration');
   const requests = new Map();
   const approvals = new Map();
   const seen = new Set();
@@ -42,7 +43,7 @@ module.exports = function native(config) {
       return entry && !entry.submit ? entry.review : null;
     },
     argv: ['codex', 'app-server'],
-    manualArgv: writable ? undefined : () => ['codex', '--sandbox', 'read-only', '--ask-for-approval', 'never', '--model', model, 'resume', thread],
+    manualArgv: writable ? undefined : () => ['codex', ...(unrestricted ? ['--dangerously-bypass-approvals-and-sandbox'] : ['--sandbox', 'read-only', '--ask-for-approval', 'never']), '--model', model, 'resume', thread],
     start(send) {
       send(rpc('initialize', { clientInfo: { name: 'wheelchair', version: '1.0.0' },
         ...(tools.length ? { capabilities: { experimentalApi: true } } : {}) }));
@@ -65,13 +66,18 @@ module.exports = function native(config) {
       if (method) {
         if (id != null) {
           if (method === 'item/tool/call' && tools.length) {
-            const reply = (success, text) => send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } });
+            const toContentItems = value => (value && typeof value === 'object' && Array.isArray(value.content))
+              ? value.content.map(item => item.type === 'image'
+                ? { type: 'inputImage', imageUrl: `data:${item.mimeType};base64,${item.data}` }
+                : { type: 'inputText', text: item.text })
+              : [{ type: 'inputText', text: value }];
+            const reply = (success, value) => send({ id, result: { success, contentItems: toContentItems(value) } });
             const args = params?.arguments;
             if (!agentTool || inFlight >= 4 || !active || params?.turnId !== active || params.threadId !== thread
                 || params.namespace != null || !tools.some(t => t.name === params.tool)) return reply(false, 'Tool unavailable for this request');
             inFlight++;
-            return agentTool(active, params.callId, params.tool, args).then(text => {
-              if (active === params.turnId) reply(true, text);
+            return agentTool(active, params.callId, params.tool, args).then(value => {
+              if (active === params.turnId) reply(true, value);
               else reply(false, 'Turn ended');
             }, () => reply(false, 'Wheelchair could not confirm this operation. Check history before repeating it.'))
               .finally(() => { inFlight--; });
@@ -165,6 +171,9 @@ module.exports = function native(config) {
           if (result.cwd !== cwd || result.approvalPolicy !== 'never' || policy?.type !== 'workspaceWrite'
               || policy.networkAccess !== false || policy.excludeTmpdirEnvVar !== true || policy.excludeSlashTmp !== true
               || !Array.isArray(policy.writableRoots) || policy.writableRoots.length) throw Error('unexpected worker permissions');
+        }
+        if (unrestricted && result.sandbox && (result.sandbox.type !== 'dangerFullAccess' || (result.approvalPolicy && result.approvalPolicy !== 'never'))) {
+          throw Error('unexpected unrestricted permissions');
         }
         emit({ type: 'ready', conversation: thread, model });
       } else {

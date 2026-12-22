@@ -1,9 +1,8 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const fs = require('node:fs/promises');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 let ctx;
-test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); await fs.mkdir('/tmp/wc-87566a859b83-t2-shots', { recursive: true }); });
+test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async () => { await ctx.reset(); });
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 test.afterAll(async () => { await ctx?.close(); });
@@ -20,9 +19,7 @@ test('1 desktop view and save', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 }); await setup(page, ['board-sketch.png', 'notes.md']);
   await expect(edit(page)).toBeVisible(); await expect(card(page).getByRole('button', { name: 'Open and start' })).toBeVisible();
   await expect(card(page).locator('.stub-attach-list')).toContainText('[attached: board-sketch.png]');
-  await page.screenshot({ path: '/tmp/wc-87566a859b83-t2-shots/desktop-view.png' });
   await edit(page).click(); await expect(card(page).locator('.stub-attach-note')).toHaveText('2 attached files will be kept');
-  await page.screenshot({ path: '/tmp/wc-87566a859b83-t2-shots/desktop-edit.png' });
   await page.locator('#stub-edit-title').fill('A better board'); await page.locator('#stub-edit-text').fill('Updated message'); await save(page).click();
   await expect(page.locator('#head')).toContainText('A better board'); await expect(card(page)).toContainText('Updated message'); await expect(card(page).locator('.stub-attach-list')).toContainText('notes.md');
   await expect(page.locator('.col-list')).toContainText('A better board');
@@ -30,7 +27,6 @@ test('1 desktop view and save', async ({ page }) => {
 test('2 phone layout and save', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await setup(page, ['board-sketch.png']); await edit(page).click();
   await expect(card(page).locator('.stub-attach-note')).toHaveText('1 attached file will be kept');
-  await page.screenshot({ path: '/tmp/wc-87566a859b83-t2-shots/phone-edit.png' });
   expect(await save(page).evaluate(e => e.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator('#stub-edit-text').fill('Phone edit'); await save(page).click(); await expect(card(page)).toContainText('Phone edit');

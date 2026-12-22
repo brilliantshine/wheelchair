@@ -42,7 +42,7 @@ case "$(basename "$0"):$1" in
   systemd-run:*) exit 1 ;;
   tmux:capture-pane)
     t="$(parse_target "$@")"
-    if [ -f '${panePrefix}'"$t" ]; then cat '${panePrefix}'"$t"; else printf 'auto mode on\\n❯ \\n'; fi ;;
+    if [ -f '${panePrefix}'"$t" ]; then cat '${panePrefix}'"$t"; else printf 'bypass permissions on\\n❯ \\n'; fi ;;
   tmux:load-buffer)
     buf="default"
     prev=""
@@ -61,13 +61,13 @@ case "$(basename "$0"):$1" in
     t="$(parse_target "$@")"
     if [ -f '${bufPrefix}'"$buf" ]; then
       text="$(head -n 1 '${bufPrefix}'"$buf")"
-      printf 'auto mode on\\n❯ %s\\n' "$text" > '${panePrefix}'"$t"
+      printf 'bypass permissions on\\n❯ %s\\n' "$text" > '${panePrefix}'"$t"
     fi ;;
   tmux:send-keys)
     for arg in "$@"; do
       if [ "$arg" = "Enter" ]; then
         t="$(parse_target "$@")"
-        printf 'auto mode on\\n❯ \\n' > '${panePrefix}'"$t"
+        printf 'bypass permissions on\\n❯ \\n' > '${panePrefix}'"$t"
         break
       fi
     done ;;

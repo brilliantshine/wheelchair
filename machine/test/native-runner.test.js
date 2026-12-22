@@ -12,6 +12,46 @@ const { Runtime } = require('../lib/native/protocol');
 
 const identity = { version: 1, name: 'wc-example-lead', instance: 'one', generation: 1 };
 
+test('native receipt finalization requires exact scope and a terminal journal refusal', async t => {
+  const journal = new Journal(makeTempSync('native-finalize-'), identity);
+  t.after(() => journal.close());
+  const writes = [];
+  const runtime = new Runtime(journal, { capabilities: ['submit'], encode: value => value }, value => writes.push(value));
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  const submit = { op: 'submit', id: 'card-refused', text: '[card example] answered: yes' };
+  runtime.command(submit);
+  runtime.observe({ type: 'receipt', submit: submit.id, outcome: 'refused' });
+  runtime.observe({ type: 'receipt', submit: submit.id, outcome: 'accepted', turn: 'late' });
+  assert.equal(runtime.command(submit).outcome, 'refused');
+  assert.throws(() => runtime.command({ ...submit, text: 'different' }), /conflicting submit ID/);
+  assert.equal(writes.length, 1);
+
+  runtime.command({ ...submit, id: 'card-accepted' });
+  runtime.observe({ type: 'started', turn: 'accepted-turn' });
+  runtime.observe({ type: 'receipt', submit: 'card-accepted', outcome: 'accepted', turn: 'accepted-turn' });
+  const handle = { launch: identity, account: 'fixture' };
+  const owners = { command: async (launch, request) => {
+    assert.deepEqual(launch, identity);
+    return runtime.command(request);
+  } };
+  const lead = require('../lib/native/lead');
+  const scope = { session_instance: identity.instance, pane_generation: identity.generation };
+  const lookup = id => lead.receipt(owners, handle, id);
+  const finalize = (id, input = scope) => lead.finalizeReceipt(owners, handle, id, input);
+  const refused = await lookup(submit.id);
+  assert.equal(refused.disposition, 'no_effect');
+  assert.deepEqual(await finalize(submit.id), { ...refused, disposition: 'unsent', permanent: true });
+  assert.deepEqual(await finalize(submit.id), { ...refused, disposition: 'unsent', permanent: true });
+  for (const stale of [{}, { ...scope, session_instance: 'other' }, { ...scope, pane_generation: 2 }]) {
+    await assert.rejects(finalize(submit.id, stale), { status: 409 });
+  }
+  const accepted = await lookup('card-accepted');
+  assert.equal(accepted.disposition, 'accepted');
+  assert.deepEqual(await finalize('card-accepted'), accepted);
+  assert.deepEqual(await finalize('unknown'), await lookup('unknown'));
+  assert.equal((await finalize('unknown')).disposition, 'pending');
+});
+
 async function until(read) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
@@ -49,7 +89,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     reply({ userAgent: 'fixture' });
   }
   if (method === 'thread/start' || method === 'thread/resume') {
-    if (params.sandbox !== 'read-only' || params.approvalPolicy !== 'never') process.exit(1);
+    const approvalPolicy = process.env.MODE === 'special' ? 'on-request' : 'never';
+    if (params.sandbox !== 'read-only' || params.approvalPolicy !== approvalPolicy) process.exit(1);
     reply({ thread: { id: 'thread-1' }, model: process.env.MODE === 'changed-model' ? 'private-model-text' : params.model });
   }
   if (method === 'turn/start') {
@@ -202,6 +243,45 @@ test('journal write failure fences all subsequent CLI input and truncated eviden
 });
 
 const { MachineService } = require('../service');
+
+for (const kind of ['assistant', 'project-lead']) {
+  test('native ' + kind + ' replacement selects after confirmed stop of the discovered source', async t => {
+    const { root, config } = prepare('special');
+    const service = new MachineService({ stateDir: root, nativePilotProject: root, nativePilotSpecial: true });
+    service.launchEnv = () => Object.entries(config.env);
+    service.cliStatus = () => ({ version: config.versionString });
+    const owners = service.nativeOwners;
+    t.after(() => until(() => owners.stopThread(config.thread)));
+    const adapter = require('../../connectors').machine(config.cli);
+    const input = { role: 'lead', cli: config.cli, thread_id: config.thread, idle_start: true,
+      ...(kind === 'assistant' ? { assistant: true } : { project_lead: true, project_dir: root }) };
+    const session = { name: config.name, thread_id: config.thread, role: input.role, cli: config.cli,
+      session_instance: config.instance, pane_generation: config.generation, worktree: root,
+      model: config.model, effort: config.effort, assistant: input.assistant, project_lead: input.project_lead };
+    await require('../lib/native/lead').start(service, session, input, adapter, '/unused', 'role', kind);
+    const restored = reconnect(owners.root, config);
+    assert.equal(restored.restartSpecial, kind);
+    assert.equal(restored.restartProject, input.project_dir);
+    const { select, discovery } = require('../lib/native/selection');
+    const discovered = () => discovery(service).native_restart_sessions;
+    assert.deepEqual(discovered(), [{ name: config.name, instance: config.instance }]);
+
+    await until(async () => (await service.restartSession(config.name, {
+      action: 'stop', thread_id: config.thread,
+    })).state === 'stopped');
+    const owner = owners.owner(config);
+    assert.equal(owner.stopped, true);
+    assert.equal(session.status, 'stopped');
+    assert.equal(session.prompt_open, false);
+    assert.ok(session.stopped_at);
+    const replacement = { ...input, restart_attempt: 'replacement', required_native_protocol: 1 };
+    const pick = () => select(service, replacement, adapter, {}, { restartAttempt: true });
+    assert.equal(pick(), kind);
+    assert.deepEqual(discovered(), []);
+    session.pane_generation++;
+    assert.equal(pick(), null);
+  });
+}
 
 test('a replacement machine recovers open pipes, retries failed persistence, and fences archive', async t => {
   const { root, config } = prepare('normal');
@@ -1208,7 +1288,10 @@ test('only completed, current final answers can become native reports and replay
   const reports = require('../lib/native/report');
   const { available } = require('../lib/native/tools');
   for (const role of reports.roles) {
-    assert.deepEqual(available(role).map(tool => tool.name), ['wheelchair_read_context', 'wheelchair_ack_context']);
+    assert.deepEqual(available(role).map(tool => tool.name), [
+      'wheelchair_read_context', 'wheelchair_ack_context',
+      ...(role === 'researcher' ? ['wheelchair_read_attachment'] : []),
+    ]);
   }
   const journal = new Journal(directory, identity);
   t.after(() => journal.close());
@@ -1363,13 +1446,14 @@ test('special lead tools enforce role, authority and identity before sending any
   assert.doesNotMatch(fs.readFileSync(journal.file, 'utf8'), /example.*synthetic/);
 });
 
-test('writable Codex workers require exact checkout and policy evidence before accepting input', () => {
+test('writable and unrestricted Codex sessions require exact checkout and policy evidence before accepting input', () => {
   const native = require('../../connectors/codex/native');
   const config = { model: 'test', cwd: '/fixture', sandbox: 'workspace-write', versionString: '0.178.0', agentTools: 'worker-write' };
   for (const change of [{ agentTools: 'worker' }, { agentTools: 'lead' }, { conversation: 'existing' },
-    { sandbox: 'read-only' }, { sandbox: 'danger-full-access' }, { reviewCommands: true }]) {
+    { sandbox: 'read-only' }, { reviewCommands: true }]) {
     assert.throws(() => native({ ...config, ...change }), /unsupported/);
   }
+  assert.throws(() => native({ ...config, sandbox: 'danger-full-access', reviewCommands: true }), /unsupported/);
   function start(change) {
     const adapter = native(config), packets = [], events = [];
     const send = packet => packets.push(packet);
@@ -1393,6 +1477,26 @@ test('writable Codex workers require exact checkout and policy evidence before a
     r => r.sandbox.excludeTmpdirEnvVar = false, r => r.sandbox.excludeSlashTmp = false,
     r => r.cwd = '/other', r => r.approvalPolicy = 'on-request']) assert.throws(() => start(change), /permissions/);
   start(() => {});
+
+  // Unrestricted Codex sessions (leads, workers, special leads) run with danger-full-access and approvalPolicy never.
+  for (const agentTools of ['lead', 'worker-write', 'build-worker', 'project-lead']) {
+    const ucfg = { model: 'test', cwd: '/fixture', sandbox: 'danger-full-access', reviewCommands: false, versionString: '0.178.0', agentTools };
+    const adapter = native(ucfg), packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const reply = result => adapter.receive({ id: packets.at(-1).id, result }, send, event => events.push(event));
+    adapter.start(send);
+    reply({});
+    const { params } = packets.at(-1);
+    assert.equal(params.sandbox, 'danger-full-access');
+    assert.equal(params.approvalPolicy, 'never');
+    assert.throws(() => reply({ model: 'test', thread: { id: 'test' }, cwd: ucfg.cwd, approvalPolicy: 'never', sandbox: { type: 'readOnly' } }), /permissions/);
+    const adapter2 = native(ucfg), packets2 = [], events2 = [];
+    adapter2.start(p => packets2.push(p));
+    adapter2.receive({ id: packets2.at(-1).id, result: {} }, p => packets2.push(p), e => events2.push(e));
+    adapter2.receive({ id: packets2.at(-1).id, result: { model: 'test', thread: { id: 'u1' }, cwd: ucfg.cwd, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } } }, p => packets2.push(p), e => events2.push(e));
+    assert.equal(events2.at(-1).type, 'ready');
+    assert.deepEqual(adapter2.manualArgv(), ['codex', '--dangerously-bypass-approvals-and-sandbox', '--model', 'test', 'resume', 'u1']);
+  }
 });
 
 test('only the writable worker can commit explicit relative paths through the machine', async t => {
@@ -1871,7 +1975,9 @@ test('native helpers see committed sources only in the enrolled lead repositorie
     const agentTools = role + '-reader';
     assert.ok(assigned({ ...config, role, agentTools }));
     assert.deepEqual(available(agentTools).map(t => t.name).sort(), [
-      'wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_snapshot']);
+      'wheelchair_ack_context',
+      ...(role === 'researcher' ? ['wheelchair_read_attachment'] : []),
+      'wheelchair_read_context', 'wheelchair_snapshot']);
     for (const alias of ['main', 'other']) {
       const response = JSON.parse(await read({ ...config, role, agentTools }, { file: alias + '/text', page: 0 }));
       assert.equal(response.content, alias);
@@ -2408,4 +2514,521 @@ test('Antigravity confirms slow user input without another submit after three se
   assert.equal(response.disposition, 'accepted');
   assert.equal(response.turn_id, 'slow');
   assert.equal(sends, 1);
+});
+
+test('wheelchair_session_start forwards optional round for reviewers only and gallery refusals return the hub error', async t => {
+  const { create } = require('../lib/native/tools');
+  const cwd = makeTempSync('native-tools-round-');
+  const journal = new Journal(cwd, identity);
+  t.after(() => journal.close());
+  const stop = new AbortController();
+  const requests = [];
+  const config = { instance: identity.instance, cwd, role: 'lead', agentTools: 'lead', permissionMode: 'bypass',
+    env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } };
+  const run = create(config, journal, stop.signal, null, () => stop.signal);
+  t.mock.method(global, 'fetch', async (url, req) => {
+    const body = JSON.parse(req.body);
+    requests.push({ url, body });
+    if (url.endsWith('/v1/agent/gallery')) return Response.json({ error: 'mockup file check failed: missing' }, { status: 422 });
+    return Response.json({ session: { name: 'wc-t-reviewer', role: 'reviewer', status: 'ready', live: true, ready: true, turn_ended: false } });
+  });
+  await assert.rejects(run('turn', 'bad-role', 'wheelchair_session_start', { role: 'mapper', round: 1, attempt: 'm1', title: 'm', brief: 'b' }), /invalid start/);
+  await assert.rejects(run('turn', 'bad-round', 'wheelchair_session_start', { role: 'reviewer', round: 0, attempt: 'r0', title: 'r', brief: 'b' }), /invalid start/);
+  const started = JSON.parse(await run('turn', 'ok-round', 'wheelchair_session_start', { role: 'reviewer', round: 2, attempt: 'r2', title: 'Review round 2', brief: 'Check plan' }));
+  assert.equal(started.session.name, 'wc-t-reviewer');
+  assert.equal(requests[0].body.round, 2);
+  const refused = JSON.parse(await run('turn', 'pub', 'wheelchair_publish_mockups', { result_id: '4571a009-3ec6-dfbf-19db-f0f5540c6396', caption: 'Screens' }));
+  assert.deepEqual(refused, { ok: false, status: 'refused', reason: 'mockup file check failed: missing' });
+});
+
+test('wheelchair_mockups normalizes trailing .html extensions on artifact names', async t => {
+  const { create } = require('../lib/native/tools');
+  const cwd = makeTempSync('native-tools-mockups-');
+  const journal = new Journal(cwd, identity);
+  t.after(() => journal.close());
+  const stop = new AbortController();
+  const requests = [];
+  const config = { instance: identity.instance, cwd, role: 'designer', agentTools: 'designer-docs', permissionMode: 'bypass',
+    env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } };
+  const run = create(config, journal, stop.signal, null, () => stop.signal);
+  t.mock.method(global, 'fetch', async (url, req) => {
+    requests.push(JSON.parse(req.body));
+    return Response.json({ id: 'card-1', spooled: false });
+  });
+  await run('turn', 'm1', 'wheelchair_mockups', {
+    summary: 'Two screens',
+    manifest: [{ artifact: 'mockup-home.html', title: 'Home', width: 390, height: 844 }],
+  });
+  assert.equal(requests[0].manifest[0].artifact, 'mockup-home');
+});
+
+test('stopThread signals a runner whose temp socket directory was deleted', { skip: process.platform !== 'linux' }, async t => {
+  const { root, config } = prepare('normal');
+  config.socketHealMs = 60000;
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  const handle = owners.owner(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  fs.rmSync(path.dirname(handle.socket), { recursive: true, force: true });
+  assert.equal(fs.existsSync(path.dirname(handle.socket)), false);
+  assert.equal(await owners.stopThread(config.thread), true);
+  assert.equal((await owners.inspect(config)).process, 'stopped');
+});
+
+test('stopped native runner finalizes session status on pump and allows stoppedLeadRestart', async t => {
+  const { root, config } = prepare('normal');
+  const project = path.join(root, 'project'), worktree = path.join(root, 'thread');
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
+  git('init', '-q', '-b', 'main', project);
+  git('-C', project, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
+  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/example', worktree);
+  config.cwd = worktree;
+  const service = new MachineService({ stateDir: root, nativePilotProject: [project] });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  const handle = owners.owner(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const session = service.sessions[config.name] = {
+    name: config.name, role: 'lead', cli: 'codex', thread_id: config.thread,
+    session_instance: config.instance, pane_generation: config.generation,
+    transport: 'native', native_project: project, status: 'ready', account: handle.account,
+    worktree, branch: 'wc/example',
+  };
+  const { stoppedLeadRestart } = require('../lib/native/selection');
+  const restartInput = {
+    thread_id: config.thread, role: 'lead', cli: 'codex', project_dir: project,
+    worktree, branch: 'wc/example', required_native_protocol: 1,
+  };
+  assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), false);
+  await until(() => owners.stop(config));
+  // Before pump flips session.status, confirmed runner exit already allows stoppedLeadRestart.
+  assert.equal(session.status, 'ready');
+  assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), true);
+  await require('../lib/native/lead').pump(service, handle);
+  assert.equal(session.status, 'stopped');
+  assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), true);
+});
+
+test('stopped native runner resolves absent receipt as unsent and finalizeReceipt enforces launch identity', async t => {
+  const { root, config } = prepare('normal');
+  const service = new MachineService({ stateDir: root });
+  const owners = service.nativeOwners;
+  await owners.start(config);
+  const handle = owners.owner(config);
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const native = require('../lib/native/lead');
+  const absentId = '11111111-2222-4333-8444-555555555555';
+  assert.equal((await native.receipt(owners, handle, absentId)).disposition, 'pending');
+  assert.equal((await native.finalizeReceipt(owners, handle, absentId, {
+    session_instance: handle.launch.instance, pane_generation: handle.launch.generation,
+  })).disposition, 'pending');
+  await until(() => owners.stop(config));
+  assert.equal((await native.receipt(owners, handle, absentId)).disposition, 'unsent');
+  assert.equal((await native.finalizeReceipt(owners, handle, absentId, {
+    session_instance: handle.launch.instance, pane_generation: handle.launch.generation,
+  })).disposition, 'unsent');
+  await assert.rejects(native.finalizeReceipt(owners, handle, absentId, {
+    session_instance: 'wrong-instance', pane_generation: handle.launch.generation,
+  }), { status: 409 });
+});
+
+test('wheelchair_read_attachment reads thread images, paged text and workspace images with strict scope across providers', async t => {
+  const { readAttachment, detectImageMime } = require('../lib/native/attachments');
+  const { available, create, automaticTool } = require('../lib/native/tools');
+  const root = makeTempSync('native-attach-');
+  const worktree = path.join(root, 'wt');
+  const uploads = path.join(root, 'uploads', 't1');
+  const kept = path.join(root, 'kept', 't1');
+  const otherUploads = path.join(root, 'uploads', 't2');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(uploads, { recursive: true });
+  fs.mkdirSync(kept, { recursive: true });
+  fs.mkdirSync(otherUploads, { recursive: true });
+
+  // Valid minimal PNG header + payload, and JPEG header
+  const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+  const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
+  const pngPath = path.join(uploads, '1-screen.png');
+  const keptTxtPath = path.join(kept, '2-notes.txt');
+  const longText = 'A'.repeat(20000);
+  const binPath = path.join(uploads, '3-data.bin');
+  const otherPath = path.join(otherUploads, '1-other.png');
+  const wtImg = path.join(worktree, 'shot.jpg');
+  const wtTxt = path.join(worktree, 'secret.txt');
+  const symPath = path.join(uploads, '4-link.png');
+  fs.writeFileSync(pngPath, pngBytes);
+  fs.writeFileSync(keptTxtPath, longText);
+  fs.writeFileSync(binPath, Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]));
+  fs.writeFileSync(otherPath, pngBytes);
+  fs.writeFileSync(wtImg, jpgBytes);
+  fs.writeFileSync(wtTxt, 'not-an-image');
+  fs.symlinkSync(pngPath, symPath);
+
+  assert.equal(detectImageMime(pngBytes), 'image/png');
+  assert.equal(detectImageMime(jpgBytes), 'image/jpeg');
+  for (const mode of ['lead', 'planning-lead', 'lead-docs', 'project-lead', 'assistant', 'sub-lead', 'designer', 'mapper', 'researcher', 'planning']) {
+    assert.ok(available(mode).some(spec => spec.name === 'wheelchair_read_attachment'), mode + ' should include wheelchair_read_attachment');
+  }
+  assert.equal(automaticTool('wheelchair_read_attachment', 'auto'), true);
+
+  let authorizedStubPaths = [];
+  const service = new MachineService({ stateDir: root });
+  service.authorizeSpecialAttachment = async (agent, tid, canonical) => {
+    if (!authorizedStubPaths.includes(canonical)) throw Object.assign(Error('attachment not listed on stub'), { status: 403 });
+  };
+  const lead = { name: 'wc-t1-lead', role: 'lead', thread_id: 't1', worktree, transport: 'native' };
+  const researcher = { name: 'wc-t1-researcher', role: 'researcher', thread_id: 't1', worktree, transport: 'native' };
+  const projectLead = { name: 'wc-t1-lead', role: 'lead', project_lead: true, thread_id: 't1', worktree, transport: 'native' };
+
+  // Image by absolute path and by bare stored filename
+  const imgByPath = await readAttachment(service, lead, { path: pngPath });
+  assert.equal(imgByPath.kind, 'image');
+  assert.equal(imgByPath.mime_type, 'image/png');
+  assert.equal(imgByPath.data, pngBytes.toString('base64'));
+  const imgByName = await readAttachment(service, researcher, { path: '1-screen.png' });
+  assert.equal(imgByName.kind, 'image');
+  assert.equal(imgByName.data, pngBytes.toString('base64'));
+
+  // Paged text from kept/
+  const p0 = await readAttachment(service, lead, { path: '2-notes.txt', page: 0 });
+  assert.equal(p0.kind, 'text');
+  assert.equal(p0.pages, 2);
+  assert.equal(p0.content.length, 16384);
+  const p1 = await readAttachment(service, lead, { path: keptTxtPath, page: 1 });
+  assert.equal(p1.content.length, 20000 - 16384);
+  await assert.rejects(readAttachment(service, lead, { path: '2-notes.txt', page: 2 }), { status: 400 });
+
+  // Binary metadata (non-UTF8)
+  const bin = await readAttachment(service, lead, { path: binPath });
+  assert.equal(bin.kind, 'binary');
+  assert.equal(bin.bytes, 6);
+
+  // Symlink refused, cross-thread refused for ordinary lead
+  await assert.rejects(readAttachment(service, lead, { path: symPath }), { status: 422 });
+  await assert.rejects(readAttachment(service, lead, { path: otherPath }), { status: 403 });
+
+  // Project lead requires hub authorization for another thread's attachment
+  await assert.rejects(readAttachment(service, projectLead, { path: otherPath }), { status: 403 });
+  authorizedStubPaths = [path.resolve(otherPath)];
+  const stubImg = await readAttachment(service, projectLead, { path: otherPath });
+  assert.equal(stubImg.kind, 'image');
+  assert.equal(stubImg.data, pngBytes.toString('base64'));
+
+  // Workspace image allowed for ordinary lead, rejected for non-image and rejected for researcher/project-lead
+  const wsImg = await readAttachment(service, lead, { path: wtImg });
+  assert.equal(wsImg.kind, 'image');
+  assert.equal(wsImg.mime_type, 'image/jpeg');
+  await assert.rejects(readAttachment(service, lead, { path: wtTxt }), { status: 422 });
+  await assert.rejects(readAttachment(service, researcher, { path: wtImg }), { status: 403 });
+  await assert.rejects(readAttachment(service, projectLead, { path: wtImg }), { status: 403 });
+
+  // tools.js returns multimodal content for images and refused JSON for 404
+  const journal = new Journal(makeTempSync('attach-tools-'), identity);
+  t.after(() => journal.close());
+  const runTool = create({
+    agentTools: 'lead',
+    env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' },
+  }, journal, new AbortController().signal);
+  t.mock.method(global, 'fetch', async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.path === 'missing') return Response.json({ error: 'attachment not found' }, { status: 404 });
+    return Response.json(imgByPath, { status: 200 });
+  });
+  const multimodal = await runTool('turn-1', 'call-1', 'wheelchair_read_attachment', { path: pngPath });
+  assert.equal(Array.isArray(multimodal.content), true);
+  assert.equal(multimodal.content[0].type, 'text');
+  assert.equal(multimodal.content[1].type, 'image');
+  assert.equal(multimodal.content[1].mimeType, 'image/png');
+  assert.equal(multimodal.content[1].data, pngBytes.toString('base64'));
+  const refused = JSON.parse(await runTool('turn-1', 'call-2', 'wheelchair_read_attachment', { path: 'missing' }));
+  assert.equal(refused.ok, false);
+  assert.equal(refused.status, 'refused');
+  assert.equal(refused.reason, 'attachment not found');
+
+  // Codex native adapter converts multimodal content into inputText + inputImage
+  const sent = [];
+  const codex = require('../../connectors/codex/native')({
+    model: 'test', cwd: worktree, sandbox: 'read-only', versionString: '0.178.0', agentTools: 'lead',
+  });
+  const emit = () => {};
+  const send = packet => sent.push(packet);
+  codex.start(send);
+  codex.receive({ id: sent.at(-1).id, result: {} }, send, emit);
+  codex.receive({ id: sent.at(-1).id, result: { thread: { id: 'thr-1' }, model: 'test' } }, send, emit);
+  codex.receive({ method: 'turn/started', params: { threadId: 'thr-1', turn: { id: 'turn-1' } } }, send, emit);
+  await codex.receive({
+    id: 99, method: 'item/tool/call',
+    params: { threadId: 'thr-1', turnId: 'turn-1', callId: 'c1', tool: 'wheelchair_read_attachment', arguments: { path: pngPath } },
+  }, send, emit, async () => multimodal);
+  const reply = sent.find(p => p.id === 99);
+  assert.equal(reply.result.success, true);
+  assert.equal(reply.result.contentItems[0].type, 'inputText');
+  assert.equal(reply.result.contentItems[1].type, 'inputImage');
+  assert.equal(reply.result.contentItems[1].imageUrl, 'data:image/png;base64,' + pngBytes.toString('base64'));
+
+  // tool-client.js preserves multimodal content over the runner socket even above 1 MiB
+  const net = require('node:net');
+  const sockDir = makeTempSync('attach-sock-');
+  const sockPath = path.join(sockDir, 'rpc');
+  const toolFile = path.join(sockDir, 'tools.json');
+  const bigB64 = 'A'.repeat(1_600_000);
+  const bigContent = [{ type: 'text', text: '{"kind":"image"}' }, { type: 'image', data: bigB64, mimeType: 'image/png' }];
+  const srv = net.createServer(sock => {
+    require('../lib/native/runner').lines(sock, () => {
+      sock.end(JSON.stringify({ value: { content: bigContent } }) + '\n');
+    }, () => sock.destroy());
+  });
+  await new Promise(resolve => srv.listen(sockPath, resolve));
+  t.after(() => srv.close());
+  fs.writeFileSync(toolFile, JSON.stringify({ launch: identity, socket: sockPath, mode: 'lead', key: 'k' }));
+  const client = require('../lib/native/tool-client').connect(toolFile);
+  const mcpResult = await client.execute('wheelchair_read_attachment', { path: pngPath });
+  assert.deepEqual(mcpResult, { content: bigContent });
+});
+
+test('native project-lead and assistant tools cover full wc.js action and parameter parity', async t => {
+  const { available, create, automaticTool } = require('../lib/native/tools');
+  const plNames = new Set(available('project-lead').map(s => s.name));
+  const asstNames = new Set(available('assistant').map(s => s.name));
+  for (const action of ['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive',
+    'refresh', 'board', 'board_group', 'board_move', 'save_idea', 'consult_reply', 'follow', 'unfollow', 'follows',
+    'follow_history', 'delegate', 'stop_delegation', 'delegations', 'memory', 'memory_save', 'memory_correct',
+    'dismiss', 'open_stub', 'edit_stub', 'verification', 'live_restart', 'retry_delivery',
+    'schedules', 'schedule_create', 'schedule_change', 'schedule_cancel', 'schedule_quiet']) {
+    assert.ok(plNames.has('wheelchair_project_lead_' + action), 'missing project-lead tool: ' + action);
+  }
+  for (const action of ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']) {
+    assert.ok(asstNames.has('wheelchair_assistant_' + action), 'missing assistant tool: ' + action);
+  }
+  assert.equal(automaticTool('wheelchair_assistant_settings', 'auto'), true);
+  assert.equal(automaticTool('wheelchair_assistant_setting', 'auto'), false);
+  assert.equal(automaticTool('wheelchair_project_lead_memory_save', 'auto'), false);
+
+  const journal = new Journal(makeTempSync('native-special-parity-'), identity);
+  t.after(() => journal.close());
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push([url, body]);
+    if (body.action === 'edit-stub' && body.expected_title === 'stale') {
+      return Response.json({ error: 'this stub changed', conflict: true, title: 'Latest', context: 'Ctx' }, { status: 409 });
+    }
+    return Response.json({ ok: true });
+  });
+  const pl = create({ agentTools: 'project-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+  const asst = create({ agentTools: 'assistant', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+
+  await pl('t', 'c1', 'wheelchair_project_lead_board_group', { op: 'create', name: 'Backend' });
+  assert.deepEqual(calls.at(-1)[1], { action: 'board-group', op: 'create', name: 'Backend' });
+  await assert.rejects(pl('t', 'c1b', 'wheelchair_project_lead_board_group', { op: 'rename', name: 'X' }), /group/);
+
+  await pl('t', 'c2', 'wheelchair_project_lead_board_move', { moves: [{ thread: 'abc123456789', group: null, lane: 'later' }] });
+  assert.deepEqual(calls.at(-1)[1], { action: 'board-move', moves: [{ thread: 'abc123456789', group: null, lane: 'later' }] });
+
+  await pl('t', 'c3', 'wheelchair_project_lead_memory_save', { payload: { request_id: 'r1', category: 'fact', text: 'Uses SQLite', source: { type: 'repo', path: 'README.md' } } });
+  assert.equal(calls.at(-1)[1].action, 'memory-save');
+
+  await pl('t', 'c4', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Here is the file', operation_key: 'op-1', attachment_refs: ['ref-1'] });
+  assert.deepEqual(calls.at(-1)[1].attachment_refs, ['ref-1']);
+  await assert.rejects(pl('t', 'c4b', 'wheelchair_project_lead_message', { thread: 'abc123456789', text: 'Bad', attachment_refs: ['ref-1'] }), /operation_key/);
+
+  const conflict = JSON.parse(await pl('t', 'c5', 'wheelchair_project_lead_edit_stub', { thread: 'abc123456789', title: 'New', context: '', expected_title: 'stale' }));
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.title, 'Latest');
+
+  await asst('t', 'a1', 'wheelchair_assistant_settings', { include_history: true });
+  assert.deepEqual(calls.at(-1)[1], { action: 'settings', include_history: true });
+  await asst('t', 'a2', 'wheelchair_assistant_consult', { machine: 'hub', project: '/repo', text: 'Check status' });
+  assert.deepEqual(calls.at(-1)[1], { action: 'consult', machine: 'hub', project: '/repo', text: 'Check status' });
+  await assert.rejects(asst('t', 'a2b', 'wheelchair_assistant_consult', { text: 'Missing target' }), /consult requires/);
+});
+
+test('native card, gallery recovery, lesson and comparison tools enforce card.js validation and role scope', async t => {
+  const { available, create, automaticTool } = require('../lib/native/tools');
+  const leadNames = new Set(available('lead').map(s => s.name));
+  for (const name of ['wheelchair_command', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_permit',
+    'wheelchair_card', 'wheelchair_recover_mockups', 'wheelchair_restore_mockups', 'wheelchair_restore_baseline']) {
+    assert.ok(leadNames.has(name), 'lead missing ' + name);
+  }
+  for (const role of ['worker', 'mapper', 'sub-lead']) {
+    assert.ok(available(role).some(s => s.name === 'wheelchair_lesson'), role + ' missing wheelchair_lesson');
+    assert.ok(!available(role).some(s => ['wheelchair_command', 'wheelchair_sudo', 'wheelchair_private_secret', 'wheelchair_card'].includes(s.name)));
+  }
+  assert.ok(!available('designer').some(s => s.name === 'wheelchair_lesson'));
+  for (const name of ['wheelchair_comparison_status', 'wheelchair_intake_comparisons', 'wheelchair_publish_comparisons']) {
+    assert.ok(available('build-lead').some(s => s.name === name), 'build-lead missing ' + name);
+    assert.ok(!leadNames.has(name));
+  }
+  assert.equal(automaticTool('wheelchair_comparison_status', 'auto'), true);
+  assert.equal(automaticTool('wheelchair_command', 'auto'), false);
+  assert.equal(automaticTool('wheelchair_sudo', 'auto'), false);
+  assert.equal(automaticTool('wheelchair_private_secret', 'auto'), false);
+
+  const journal = new Journal(makeTempSync('native-cards-parity-'), identity);
+  t.after(() => journal.close());
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    if (body.kind === 'needs' && body.title === 'Refuse me') {
+      return Response.json({ error: 'needs refused by hub' }, { status: 422 });
+    }
+    return Response.json({ id: 'card-1', ok: true, head: body.head, lesson: 'L123456' });
+  });
+  const lead = create({ role: 'lead', agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+  const sub = create({ role: 'sub-lead', agentTools: 'build-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+  const worker = create({ role: 'worker', agentTools: 'worker', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+
+  // command, sudo, private_secret, permit
+  await lead('t', 'cmd1', 'wheelchair_command', { command: 'npm test', does: 'Run tests', why: 'Verify fix' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/cards');
+  assert.equal(calls.at(-1).body.kind, 'command');
+  assert.equal(calls.at(-1).body.command, 'npm test');
+
+  await lead('t', 'sudo1', 'wheelchair_sudo', { command: 'apt-get update', does: 'Refresh package index', why: 'Install dependency' });
+  assert.equal(calls.at(-1).body.kind, 'sudo');
+
+  await lead('t', 'sec1', 'wheelchair_private_secret', { tool_id: 'stripe', revision: 'v1', why: 'Need API key for test' });
+  assert.equal(calls.at(-1).body.kind, 'private_secret');
+  await assert.rejects(lead('t', 'sec-bad', 'wheelchair_private_secret', { tool_id: 'stripe', revision: 'v1', why: 'See https://evil.example' }), /invalid private_secret/);
+
+  await lead('t', 'perm1', 'wheelchair_permit', { pr_url: 'https://github.com/o/r/pull/1', why: 'Push review fixes' });
+  assert.equal(calls.at(-1).body.kind, 'permit');
+
+  // wheelchair_card: done, stub, retract, needs refusal, forged delivery_id rejection
+  const sha = 'a'.repeat(40);
+  const doneRes = JSON.parse(await lead('t', 'done1', 'wheelchair_card', {
+    kind: 'done',
+    payload: { title: 'Shipped', can_do: ['View images'], left_as_is: ['Old flow'], pr_url: 'https://github.com/o/r/pull/2', head: sha },
+  }));
+  assert.equal(doneRes.head, sha);
+  assert.equal(calls.at(-1).body.kind, 'done');
+  await assert.rejects(lead('t', 'forged', 'wheelchair_card', { kind: 'title', payload: { title: 'Hi', delivery_id: 'forged' } }), /invalid title card/);
+  const refused = JSON.parse(await lead('t', 'refuse1', 'wheelchair_card', { kind: 'needs', payload: { title: 'Refuse me', body: 'Details' } }));
+  assert.deepEqual(refused, { ok: false, status: 'refused', reason: 'needs refused by hub' });
+
+  // question with follow-up consent requires follow_up object
+  const baseQ = { fits: 'Fits', question: 'Open follow-up?', leaning: 'a', why: 'Separate work',
+    options: [{ id: 'a', label: 'Open it', consequence: 'Creates stub' }, { id: 'b', label: 'Leave it', consequence: 'No change' }] };
+  await assert.rejects(lead('t', 'q-bad', 'wheelchair_question', { ...baseQ, consent: { record: 'r', proof: 'p', actions: { a: 'follow-up', b: 'none' } } }), /invalid question/);
+  await lead('t', 'q-ok', 'wheelchair_question', {
+    ...baseQ,
+    consent: { record: 'r', proof: 'p', actions: { a: 'follow-up', b: 'none' } },
+    follow_up: { option: 'a', open: { title: 'Follow-up', summary: 'Later work', depends_on_parent: false } },
+  });
+  assert.equal(calls.at(-1).body.follow_up.option, 'a');
+
+  // Gallery recovery tools
+  await lead('t', 'rec1', 'wheelchair_recover_mockups', { set: ['card-a', 'card-b'] });
+  assert.deepEqual(calls.at(-1).body, { op: 'recover', set: ['card-a', 'card-b'] });
+  await lead('t', 'res1', 'wheelchair_restore_mockups', { question_id: 'q-1' });
+  assert.deepEqual(calls.at(-1).body, { op: 'restore-agreed', question_id: 'q-1' });
+  await lead('t', 'base1', 'wheelchair_restore_baseline', { version_id: 'gv-1', group_id: 'g-1' });
+  assert.deepEqual(calls.at(-1).body, { op: 'restore-baseline', version_id: 'gv-1', group_id: 'g-1' });
+
+  // Worker lesson + sub-lead comparisons
+  const lres = JSON.parse(await worker('t', 'les1', 'wheelchair_lesson', { action: 'add', for: 'worker', why: 'Avoid drift', text: 'Run targeted tests first.' }));
+  assert.equal(lres.lesson, 'L123456');
+  await sub('t', 'cmp1', 'wheelchair_comparison_status', { cohort_id: 'coh-1' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/comparisons/status');
+  await sub('t', 'cmp2', 'wheelchair_intake_comparisons', { result_id: 'res-1', entries: [] });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/comparisons/intake');
+  await sub('t', 'cmp3', 'wheelchair_publish_comparisons', { checkpoint_id: 'cp-1', cohort_id: 'coh-1', reports: [{ result_id: 'res-1' }] });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/comparisons/publish');
+});
+
+test('native wc.js parity tools cover git, board, package, private_tool, project_tools, screen, win and planning_supersede', async t => {
+  const { available, create } = require('../lib/native/tools');
+  const leadNames = new Set(available('planning-lead').map(s => s.name));
+  for (const name of ['wheelchair_git', 'wheelchair_board', 'wheelchair_package', 'wheelchair_private_tool',
+    'wheelchair_project_tools', 'wheelchair_screen', 'wheelchair_win', 'wheelchair_planning_supersede']) {
+    assert.ok(leadNames.has(name), 'planning-lead missing ' + name);
+  }
+  const subNames = new Set(available('sub-lead').map(s => s.name));
+  for (const name of ['wheelchair_project_tools', 'wheelchair_screen', 'wheelchair_win']) {
+    assert.ok(subNames.has(name), 'sub-lead missing ' + name);
+  }
+  for (const name of ['wheelchair_git', 'wheelchair_board', 'wheelchair_package', 'wheelchair_private_tool']) {
+    assert.ok(!subNames.has(name), 'sub-lead should not have ' + name);
+  }
+  for (const role of ['project-lead', 'assistant', 'worker', 'researcher', 'reviewer', 'verifier']) {
+    assert.ok(!available(role).some(s => ['wheelchair_git', 'wheelchair_board', 'wheelchair_package', 'wheelchair_private_tool', 'wheelchair_screen', 'wheelchair_win'].includes(s.name)));
+  }
+
+  const journal = new Journal(makeTempSync('native-wc-parity-'), identity);
+  t.after(() => journal.close());
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    if (url.endsWith('/v1/agent/git') && body.operation === 'push') {
+      return Response.json({ error: 'permit card required' }, { status: 403 });
+    }
+    return Response.json({ ok: true });
+  });
+  const lead = create({ role: 'lead', agentTools: 'planning-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal);
+
+  // git operations & validation
+  await lead('t', 'g1', 'wheelchair_git', { operation: 'commit', paths: ['README.md'], message: 'Update docs' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/git', body: { operation: 'commit', args: [], paths: ['README.md'], message: 'Update docs' } });
+  await assert.rejects(lead('t', 'g-bad', 'wheelchair_git', { operation: 'commit', paths: ['../escape'], message: 'Bad' }), /invalid commit paths/);
+  const pushRefused = JSON.parse(await lead('t', 'g-push', 'wheelchair_git', { operation: 'push', args: ['origin', 'wc/t'] }));
+  assert.deepEqual(pushRefused, { ok: false, status: 'refused', reason: 'permit card required' });
+
+  // board
+  await lead('t', 'b1', 'wheelchair_board', { action: 'groups' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/board', body: { action: 'groups' } });
+  await lead('t', 'b2', 'wheelchair_board', { action: 'place', group: 'Infra' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/board', body: { action: 'place', group: 'Infra' } });
+  await assert.rejects(lead('t', 'b-bad', 'wheelchair_board', { action: 'place' }), /requires group/);
+
+  // package
+  await lead('t', 'p1', 'wheelchair_package', { action: 'status' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/package', body: { action: 'status' } });
+  await lead('t', 'p2', 'wheelchair_package', { action: 'open', item: 'item-1' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/package', body: { action: 'open', item: 'item-1' } });
+  await lead('t', 'p3', 'wheelchair_package', { action: 'roadmap', roadmap: { items: [{ id: 'a' }] } });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/package', body: { items: [{ id: 'a' }], action: 'roadmap' } });
+
+  // private_tool
+  await lead('t', 'pt1', 'wheelchair_private_tool', { action: 'list' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/private-tool', body: { action: 'list' } });
+  await lead('t', 'pt2', 'wheelchair_private_tool', { action: 'call', tool_id: 'stripe', revision: 'v1', operation_id: 'charges', args: { limit: 1 } });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/private-tool');
+  assert.equal(calls.at(-1).body.operation_id, 'charges');
+  await assert.rejects(lead('t', 'pt-bad', 'wheelchair_private_tool', { action: 'call', tool_id: 'stripe' }), /requires tool_id/);
+
+  // project_tools, screen, win, planning_supersede
+  await lead('t', 't1', 'wheelchair_project_tools', { action: 'list' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/tools');
+  await lead('t', 't2', 'wheelchair_project_tools', { action: 'keys' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/tool-keys');
+  await lead('t', 't3', 'wheelchair_project_tools', { action: 'run', name: 'deploy', input: { env: 'dev' } });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/tools/run');
+  assert.equal(calls.at(-1).body.name, 'deploy');
+
+  await lead('t', 's1', 'wheelchair_screen', { op: 'status' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/screen', body: { op: 'status', args: [] } });
+  await lead('t', 'w1', 'wheelchair_win', { op: 'info' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/win', body: { op: 'info', args: [] } });
+  await lead('t', 'ps1', 'wheelchair_planning_supersede', { id: 'wc-t-sub-lead' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session', body: { action: 'planning-supersede', id: 'wc-t-sub-lead' } });
+
+  // MachineService.isAgentLive recognizes running native sessions without tmux
+  const { root, config } = prepare('normal');
+  const service = new MachineService({ stateDir: root });
+  await service.nativeOwners.start(config);
+  const handle = service.nativeOwners.owner(config);
+  t.after(() => until(() => service.nativeOwners.stopThread(config.thread)));
+  const session = {
+    name: config.name, role: 'lead', thread_id: config.thread, cli: config.cli, account: config.account,
+    status: 'ready', transport: 'native', session_instance: config.instance, pane_generation: config.generation,
+  };
+  service.sessions[config.name] = session;
+  assert.equal(service.isAgentLive(session), true);
+  assert.equal(service.liveNativeNames().has(config.name), true);
+  await until(() => service.nativeOwners.stop(handle.launch));
+  assert.equal(service.isAgentLive(session), false);
 });

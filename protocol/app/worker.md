@@ -46,6 +46,15 @@ For any request to make or change a tool, read `protocol/tools.md`.
   (below).
 - **Do what the brief says, not more.** Do not reorganise, rename or "improve" code the
   brief did not mention.
+- **Test at the lightest layer and extend existing test files.** Prefer fast unit tests over
+  integration tests and both over browser/E2E tests unless rendering, DOM/input, or end-to-end
+  wiring is what needs proof. Put new tests in the owning module's existing test file in your
+  ownership boundary instead of creating per-round, per-gap, or per-fix files or duplicating
+  harness boilerplate.
+- **Keep tests fast and deterministic.** Reuse resettable servers and fixtures where
+  available, avoid duplicating identical logic across viewports or browsers, and use
+  injectable clocks, short test timeouts, or fast condition polling instead of fixed
+  multi-second sleeps or leftover debug captures.
 - **Run the validation commands yourself** and keep their output. Your report pastes it.
   A claim without output behind it is not accepted.
 - **Never run the full run.** In a project whose root `AGENTS.md` has a `Test picker and full run`

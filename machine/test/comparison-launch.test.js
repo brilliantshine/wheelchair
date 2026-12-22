@@ -75,7 +75,7 @@ function createMockGate(operationName, { timeoutMs = 5000 } = {}) {
 }
 
 const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
-const readyClaude = 'auto mode on\n❯ Try anything\n';
+const readyClaude = 'bypass permissions on\n❯ Try anything\n';
 const machineVersion = 'a'.repeat(40);
 const otherVersion = 'b'.repeat(40);
 

@@ -229,7 +229,7 @@ test.describe('Projects page', () => {
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('the create sheet is a bottom sheet with no side scroll', async ({ page }) => {
+  test('the create sheet is a bottom sheet with no side scroll', { tag: '@firefox' }, async ({ page }) => {
     await clearGroups();
     await open(page, '/app/projects');
     await page.getByRole('button', { name: 'New multi-repo project' }).click();
@@ -251,7 +251,7 @@ test.describe('phone', () => {
     expect(await groups()).toEqual([]);
   });
 
-  test('a done card lists the pull requests in merge order; Try and Export are off', async ({ page }) => {
+  test('a done card lists the pull requests in merge order; Try and Export are off', { tag: '@firefox' }, async ({ page }) => {
     const group = await makeGroup('Acme Platform', 'api');
     const id = await makeThread(group, { slug: 'notification-preferences' });
     await ctx.patch(id, (t) => { t.cards.push(doneCard()); });

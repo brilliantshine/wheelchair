@@ -37,21 +37,24 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (method === 'hooks/list') reply({ data: [] });
   if (method === 'thread/start') {
     const tools = params.dynamicTools.map(t => t.name);
-    readOnly = params.sandbox === 'read-only' && !process.env.WHEELCHAIR_SESSION_TOKEN &&
+    const unrestricted = params.sandbox === 'danger-full-access';
+    readOnly = (params.sandbox === 'read-only' || unrestricted) && !process.env.WHEELCHAIR_SESSION_TOKEN &&
       tools.every(name => name === 'wheelchair_ack_context');
     builder = tools.includes('wheelchair_build_progress');
     if (builder && process.env.WHEELCHAIR_SESSION_TOKEN) process.exit(6);
     worker = tools.includes('wheelchair_build_result');
     if (worker) {
       aliases = params.dynamicTools.find(t => t.name === 'wheelchair_git_commit')?.inputSchema.properties.repo?.enum;
-      if (params.sandbox !== 'workspace-write' || process.env.WHEELCHAIR_SESSION_TOKEN
+      if ((params.sandbox !== 'workspace-write' && !unrestricted) || process.env.WHEELCHAIR_SESSION_TOKEN
           || !tools.includes('wheelchair_git_commit')) process.exit(5);
-      return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never',
-        sandbox: { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true } });
+      const sandbox = unrestricted
+        ? { type: 'dangerFullAccess' }
+        : { type: 'workspaceWrite', networkAccess: false, writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true };
+      return reply({ thread: { id: threadId }, model: params.model, cwd: process.cwd(), approvalPolicy: 'never', sandbox });
     }
     draft = tools.includes('wheelchair_planning_result');
-    if (draft && (params.sandbox !== 'read-only' || process.env.WHEELCHAIR_SESSION_TOKEN ||
-        tools.some(name => !['wheelchair_ack_context','wheelchair_session_list','wheelchair_planning_result'].includes(name)))) process.exit(2);
+    if (draft && ((params.sandbox !== 'read-only' && !unrestricted) || process.env.WHEELCHAIR_SESSION_TOKEN ||
+        tools.some(name => !['wheelchair_ack_context','wheelchair_session_list','wheelchair_read_attachment','wheelchair_planning_result'].includes(name)))) process.exit(2);
     reply({ thread: { id: threadId }, model: params.model });
   }
   if (method === 'turn/start') {
@@ -215,8 +218,8 @@ const coordinator = names.includes('wheelchair_worker_report');
 const author = !coordinator && names.includes('wheelchair_document');
 const isolated = names.includes('wheelchair_check');
 if (!lead && !coordinator && !isolated && (!names.includes('wheelchair_snapshot') || names.some(name => ![
-  ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result'] : []),
-  'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_context','wheelchair_ack_context'
+  ...(author ? ['wheelchair_document','wheelchair_read_document','wheelchair_mockups','wheelchair_message','wheelchair_result','wheelchair_lesson'] : []),
+  'wheelchair_snapshot','wheelchair_planning_result','wheelchair_session_list','wheelchair_read_attachment','wheelchair_read_context','wheelchair_ack_context'
 ].includes(name)))) process.exit(2);
 const send = body => console.log(JSON.stringify({ session_id, ...body }));
 const read = async file => JSON.parse((await client.execute('wheelchair_snapshot', { file, page: 0 })).content[0].text);

@@ -61,9 +61,10 @@ async function job(p, started_at) {
       const { child, exited } = current;
       const signal = sig => { try { process.kill(-child.pid, sig); } catch (e) { if (e.code !== 'ESRCH') throw e; } };
       signal('SIGTERM');
+      const killGraceMs = Number(process.env.WHEELCHAIR_INSTALL_KILL_GRACE_MS) || 5000;
       stopping = (async () => {
         let timeout;
-        await Promise.race([exited, new Promise(resolve => { timeout = setTimeout(resolve, 5000); })]);
+        await Promise.race([exited, new Promise(resolve => { timeout = setTimeout(resolve, killGraceMs); })]);
         clearTimeout(timeout);
         signal('SIGKILL');
       })();

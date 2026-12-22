@@ -72,7 +72,7 @@ async function prepare(session, project, binary) {
   const worker = session.role === 'worker';
   const check = { binary, root, revision: session.comparison_report?.revision };
   if (worker) {
-    if (!session.branch || session.codex_mode !== 'sandboxed') throw Error('worker branch unavailable');
+    if (!session.branch) throw Error('worker branch unavailable');
     check.branch = session.branch;
   }
   const common = async cwd => realpath((await exec('/usr/bin/git',

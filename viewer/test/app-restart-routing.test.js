@@ -576,3 +576,181 @@ test('the first newer delivery ends the inheritance even when no turn end announ
   delete sub.planning.noticed;
   assert.equal(planning.acceptResult(hub, thread, sub, draft, 'r2').targetName, 'lead-2');
 });
+
+test('pending restart guards project lead background starts and queue consolidation', async () => {
+  const { hub, thread } = await fixture();
+  const projectLead = require('../app/project-lead.js');
+  thread.project_lead = true;
+  thread.sessions[0].queue = [{ id: 'pending', source: 'user', text: 'wait' }];
+  thread.sessions[1].live = false;
+  thread._queued_start = { name: 'lead-2', first: false };
+  thread._live_restart = { state: 'pending', expected_lead: 'lead-1' };
+  await hub.save(thread);
+  const before = structuredClone(thread);
+  await projectLead.startQueued(hub, thread);
+  assert.deepEqual(await projectLead.recover(hub, thread.id), { started: false, reason: 'not-eligible' });
+  assert.equal(await projectLead.startLead(hub, thread), undefined);
+  assert.equal(projectLead.consolidateQueues(thread), false);
+  assert.deepEqual(thread, before);
+  assert.deepEqual((await hub.thread(thread.id)).sessions, before.sessions);
+});
+
+test('special live migration preserves open cards and annotates queued answers', async () => {
+  for (const kind of ['assistant', 'project_lead']) {
+    const { hub, thread } = await fixture();
+    thread[kind] = true;
+    thread.cards = [{ id: 'answered', kind: 'question', question: 'Choose one', answered_action: 'answer', answered_value: 'yes' }, { id: 'open', kind: 'needs', body: 'Need a choice' }];
+    const old = thread.sessions[0];
+    const replacement = thread.sessions[1];
+    old.queue = [{ id: 'answer', source: 'card', text: '[card answered] yes', at: new Date().toISOString() }];
+    thread.queues[old.name] = old.queue;
+    require('../app/threads.js').migrateEndedLeadQueues(hub, thread, replacement);
+    const answer = replacement.queue.find(item => item.id === 'answer');
+    assert.ok(answer);
+    assert.match(answer.text, /decision:.*Choose one/);
+    assert.equal(thread.cards.find(card => card.id === 'open').answered, undefined);
+  }
+});
+
+test('pending restart skips auto-group and holds direct project lead messages', async () => {
+  const { hub, thread } = await fixture();
+  const settings = require('../app/settings.js');
+  const projectLead = require('../app/project-lead.js');
+  const { emptyThread } = require('../app/threads.js');
+  await settings.update(hub, value => { value.project_leads = 'on'; });
+  hub.machines = async () => ({ hub: { name: 'hub' } });
+  thread.project_lead = true;
+  thread._live_restart = { state: 'pending', expected_lead: 'lead-1' };
+  await hub.save(thread);
+  await hub.save(emptyThread({ machine: 'hub', project: '/one' }));
+  await require('../app/boards.js').createGroup(hub, { machine: 'hub', project: '/one', name: 'Ideas' });
+  const stub = { ...emptyThread({ machine: 'hub', project: '/one' }), stub: true };
+  await hub.save(stub);
+  assert.deepEqual(await projectLead.requestAutoGroup(hub, stub), { requested: false, reason: 'not-eligible' });
+  let remembered;
+  const result = await projectLead.message(hub, thread, 'held direct', [], { remember: item => { remembered = item.id; } });
+  assert.equal(result.id, remembered);
+  assert.equal((await hub.thread(thread.id)).sessions[0].queue[0].id, remembered);
+});
+
+// Small live-restart machine double: stop is held until the message is saved,
+// then the public restart route and normal receipt inspection perform adoption.
+async function specialRestartFixture(kind) {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const dir = await makeTemp('special-restart-routing-');
+  const hub = new Hub({ stateDir: path.join(dir, 'state'), root: path.resolve(__dirname, '../..'), codeVersion: 'commit-1' });
+  await hub.state.init();
+  await fs.writeFile(path.join(hub.stateDir, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: 7374, secret: 'sec' } }));
+  await require('../app/settings.js').update(hub, value => { value.assistant = 'on'; value.project_leads = 'on'; });
+  const machine = { sessions: new Map(), calls: [], stopCount: 0 };
+  hub.client.call = async (machineName, route, method, body) => {
+    machine.calls.push({ machine: machineName, route, method, body: body && structuredClone(body) });
+    if (route === '/v1/status' && method === 'GET') return {
+      version: 'commit-1', live_restart: 1,
+      claude: { installed: true, logged_in: true }, codex: { installed: true, logged_in: true },
+      accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }, { id: 'default-gpt', cli: 'codex', logged_in: true }],
+      sessions: [...machine.sessions.values()].map(entry => ({ ...entry, managed: true, running: true })),
+    };
+    if (route === '/v1/sessions' && method === 'GET') return [...machine.sessions.values()].map(entry => ({ ...entry, managed: true, running: true }));
+    if (route === '/v1/sessions' && method === 'POST') {
+      const entry = { name: body.name, role: body.role, thread_id: body.thread_id, restart_attempt: body.restart_attempt,
+        cli: body.cli, account: body.account?.id || 'default-claude', model: body.model ?? null, status: 'ready', worktree: body.worktree || '/tmp/wt' };
+      machine.sessions.set(entry.name, entry);
+      return entry;
+    }
+    if (route.endsWith('/restart') && method === 'POST') {
+      const name = decodeURIComponent(route.split('/')[3]);
+      if (body.action === 'stop') return { state: ++machine.stopCount === 1 ? 'running' : 'stopped' };
+      if (body.action === 'inspect') {
+        const entry = machine.sessions.get(name);
+        return entry ? { state: 'running', session: structuredClone(entry) } : { state: 'absent' };
+      }
+      if (body.action === 'retire') { machine.sessions.delete(name); return { state: 'retired' }; }
+    }
+    if (route.startsWith('/v1/lead-input/')) throw Object.assign(new Error('lead input unsupported'), { status: 501 });
+    if (route.endsWith('/submit') && method === 'POST') return { ok: true };
+    return {};
+  };
+  hub.client.prepareCall = async (machine, route, method, body) => async () => {
+    const result = await hub.client.call(machine, route, method, body);
+    await hub.markMachineSeen(machine);
+    return result;
+  };
+  const now = new Date().toISOString();
+  const old = { name: 'wc-t1-lead', role: 'lead', token: 'old-token', cli: 'claude', provider: 'claude', account: 'default-claude',
+    status: 'ready', live: true, ready: true, launch_confirmed: true, turn_ended: true, created_at: now,
+    queue: [{ id: 'answered-entry', source: 'card', text: '[card answered] yes', at: now }] };
+  const thread = { id: 't1', title: 'Special restart', machine: 'hub', project: kind === 'assistant' ? null : '/tmp/proj', worktree: null,
+    provider: 'claude', cli: 'claude', created_at: now, user_at: now, [kind]: true, project_lead_generation: 0,
+    cards: [{ id: 'answered', kind: 'question', question: 'Choose one', answered: true, answered_action: 'answer', answered_value: 'yes' },
+      { id: 'open', kind: 'needs', body: 'Still open' }], pinned: {}, sent: [], queues: { [old.name]: old.queue }, sessions: [old] };
+  await hub.save(thread);
+  return { hub, machine, thread };
+}
+
+async function specialRestartApi(hub, urlPath, body) {
+  const { Readable } = require('node:stream');
+  const { handle } = require('../app/hub.js');
+  const url = new URL(`http://localhost/wheelchair/api${urlPath}`);
+  const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: url.pathname, headers: {} });
+  let status, result;
+  const response = { setHeader() {}, writeHead(code) { status = code; }, end(data) { result = JSON.parse(data); } };
+  try { await handle(hub, request, response, url); }
+  catch (error) { status = error.status || 500; result = { error: error.message }; }
+  return { status, body: result };
+}
+
+async function waitForRestartEffect(check) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const value = await check();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error('Timed out waiting for replacement delivery');
+}
+
+for (const kind of ['assistant', 'project_lead']) {
+  test(`${kind} holds a receipt through live replacement and retains open and answered cards`, { timeout: 20000 }, async () => {
+    const { hub, machine, thread } = await specialRestartFixture(kind);
+    const old = thread.sessions[0].name;
+    const restart = await specialRestartApi(hub, '/threads/t1/restart', { expected_lead: old, attempt_id: `held-${kind}` });
+    assert.equal(restart.status, 200, JSON.stringify(restart.body));
+    assert.equal(restart.body.state, 'pending');
+    const message = await specialRestartApi(hub, '/threads/t1/messages', { text: 'hold through swap', client_id: 'held-through-swap' });
+    assert.equal(message.status, 202, JSON.stringify(message.body));
+    assert.deepEqual(await specialRestartApi(hub, '/threads/t1/messages', { text: 'hold through swap', client_id: 'held-through-swap' }), message);
+    const held = await hub.thread(thread.id);
+    assert.equal(held.sessions[0].queue.filter(item => item.id === message.body.id).length, 1);
+    assert.equal(machine.calls.filter(call => call.route === '/v1/sessions' && call.method === 'POST').length, 0);
+    assert.equal(machine.calls.filter(call => call.route.endsWith('/submit')).length, 0);
+
+    await require('../app/live-restart.js').reconcileThread(hub, thread.id);
+    let saved = await hub.thread(thread.id);
+    assert.equal(saved._live_restart.state, 'succeeded');
+    const replacement = saved.sessions.find(session => session.name === saved._live_restart.replacement);
+    assert.ok(replacement?.live);
+    assert.equal(saved.sessions.find(session => session.name === old).live, false);
+    assert.equal(replacement.queue.filter(item => item.id === message.body.id).length, 1);
+    const answer = replacement.queue.find(item => item.id === 'answered-entry');
+    assert.ok(answer);
+    assert.match(answer.text, /decision:.*Choose one/);
+    assert.equal(saved.cards.find(card => card.id === 'open').answered, undefined);
+    assert.equal(saved.cards.find(card => card.id === 'open').retracted_at, undefined);
+
+    // End the initial replacement turn and then the card-answer turn, allowing
+    // the ordinary delivery pump to submit the same queued message.
+    for (let i = 0; i < 3; i++) {
+      await hub.event({ thread_id: thread.id, session: replacement.name, type: 'turn-ended', delivery_id: `replacement-end-${i}` });
+      await require('../app/sessions.js').retryQueues(hub);
+      if (machine.calls.some(call => call.route.endsWith('/submit') && call.body?.text?.includes('hold through swap'))) break;
+    }
+    await waitForRestartEffect(() => machine.calls.some(call => call.route.endsWith('/submit') && call.body?.text?.includes('hold through swap')));
+    const deliveries = machine.calls.filter(call => call.route.endsWith('/submit') && call.body?.text?.includes('hold through swap'));
+    assert.equal(deliveries.length, 1);
+    assert.match(deliveries[0].route, new RegExp(`/sessions/${replacement.name}/submit$`));
+    saved = await hub.thread(thread.id);
+    assert.equal(saved.sessions.find(session => session.name === old).queue.some(item => item.id === message.body.id), false);
+    assert.deepEqual(await specialRestartApi(hub, '/threads/t1/messages', { text: 'hold through swap', client_id: 'held-through-swap' }), message);
+  });
+}

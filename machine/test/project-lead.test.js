@@ -66,7 +66,7 @@ async function service(root, options = {}) {
   await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: listen, ...(options.config || {}) }));
   const prior = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_PANE: process.env.FAKE_PANE };
   process.env.PATH = `${fake.bin}:${prior.PATH}`; process.env.FAKE_LOG = fake.log; process.env.FAKE_PANE = fake.pane;
-  let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen });
+  let instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: listen, pasteSettleMs: 0 });
   try { await instance.listen(); } catch (error) { Object.assign(process.env, prior); throw error; }
   return { instance, state, fake, base: `http://127.0.0.1:${listen}`, async close() {
     // A test that fails mid-start ends with that start still running. Wait for it before PATH
@@ -128,7 +128,7 @@ test('project lead clone refreshes, contains local branches, and enforces its ag
     assert.notEqual(git(['-C', clone, 'rev-parse', '--verify', 'upstream/wc/other'], { allowFailure: true }).status, 0);
     const prompt = await fs.readFile(path.join(env.state, 'prompts', `${started.body.name}.md`), 'utf8');
     assert.match(prompt, /# The project lead/); assert.match(prompt, /Your project: project on local/); assert.doesNotMatch(prompt, /--- realism.md ---|--- repo-law.md ---/);
-    assert.match(await log(env), /workspace-write/); assert.doesNotMatch(await log(env), /dangerously-bypass/);
+    assert.match(await log(env), /dangerously-bypass/); assert.doesNotMatch(await log(env), /workspace-write/);
     await write(path.join(clone, 'README.md'), 'changed');
     await write(path.join(repo, 'README.md'), 'new'); git(['-C', repo, 'add', '.']); git(['-C', repo, 'commit', '-m', 'new']);
     const refresh = await api(env, 'POST', '/v1/project-lead/refresh', { thread_id: 'abc', project_dir: repo }, hubHeader);
@@ -284,9 +284,9 @@ test('project lead relay and agent fence use the authenticated session', async (
   } finally { await env.close(); await hub.close(); }
 });
 
-test('project lead records sandboxed Codex mode', async () => {
+test('project lead records unrestricted Codex mode', async () => {
   const root = await temp(); const env = await service(root, { realGit: true, pane: readyCodex });
-  try { const repo = await localRepo(root, 'main'); const result = await api(env, 'POST', '/v1/sessions', { ...leadBody(repo), cli: 'codex', codex_mode: 'unrestricted' }, hubHeader); assert.equal(result.status, 201, JSON.stringify(result.body)); assert.equal(env.instance.sessions[result.body.name].codex_mode, 'sandboxed'); }
+  try { const repo = await localRepo(root, 'main'); const result = await api(env, 'POST', '/v1/sessions', { ...leadBody(repo), cli: 'codex', codex_mode: 'unrestricted' }, hubHeader); assert.equal(result.status, 201, JSON.stringify(result.body)); assert.equal(env.instance.sessions[result.body.name].codex_mode, 'unrestricted'); }
   finally { await env.close(); }
 });
 

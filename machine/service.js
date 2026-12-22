@@ -62,7 +62,12 @@ const defaultAccount = cli => `default-${connectors.manifest(cli).provider}`;
 const { scrubOutput, asyncStatus } = require('../connectors/common');
 const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1);
 const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connectors.machine(m.cli)]));
-function machineKeyedTools(session) { const adapter = adapters[session.cli]; return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper && adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session)); }
+function machineKeyedTools(session) {
+  const adapter = adapters[session.cli];
+  return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && !session.project_lead_helper
+    && ((session.transport === 'native' && ['lead', 'sub-lead'].includes(session.role))
+      || (adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session))));
+}
 const { limitedUntil } = require('./lib/limits');
 const { AsideTurns } = require('./lib/aside-turns');
 const { SignInGeneration } = require('./lib/agy-sign-in');
@@ -469,9 +474,9 @@ function composeRolePrompt(input) {
 // Validates the optional start fields; returns the normalised ones.
 function startOptions(input) {
   if (input.shared_tools !== undefined && (!input.shared_tools || typeof input.shared_tools !== 'object' || Array.isArray(input.shared_tools) || Object.keys(input.shared_tools).some(key => !['repo', 'candidates'].includes(key)) || typeof input.shared_tools.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.shared_tools.repo) || !Array.isArray(input.shared_tools.candidates) || !input.shared_tools.candidates.every(p => typeof p === 'string' && path.isAbsolute(p)))) die('invalid shared_tools');
-  const mode = input.permission_mode === undefined || input.permission_mode === null ? 'auto' : input.permission_mode;
+  const mode = input.permission_mode === undefined || input.permission_mode === null ? 'bypass' : input.permission_mode;
   if (!Object.hasOwn(PERMISSION_MODES, mode)) die('permission_mode must be auto or bypass');
-  const codexMode = input.codex_mode === undefined ? 'sandboxed' : input.codex_mode;
+  const codexMode = input.codex_mode === undefined ? 'unrestricted' : input.codex_mode;
   if (!CODEX_MODES.includes(codexMode)) die('codex_mode must be sandboxed or unrestricted');
   if (input.effort !== undefined && input.effort !== null && !EFFORTS.includes(input.effort)) die(`effort must be one of ${EFFORTS.join(', ')}`);
   if (input.role_layers !== undefined && input.role_layers !== null && typeof input.role_layers !== 'string') die('role_layers must be text');
@@ -588,6 +593,8 @@ class MachineService {
     this.submitVerifyTimeoutMs = options.submitVerifyTimeoutMs ?? 1000;
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
+    this.cardTimeoutMs = options.cardTimeoutMs ?? 5000;
+    this.syncCardTimeoutMs = options.syncCardTimeoutMs ?? 30000;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
     this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
@@ -1097,6 +1104,27 @@ class MachineService {
       throw Object.assign(new Error(image ? 'source refused' : 'file is inside the wheelchair state folder'), { status: 422 });
     }
   }
+  async authorizeSpecialAttachment(agent, targetThreadId, canonicalPath) {
+    if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
+    const relayPath = agent.project_lead ? 'project-lead' : 'assistant';
+    let relay;
+    try {
+      relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${relayPath}`, 'POST',
+        { [HUB_HEADER]: await this.secret() }, { action: 'thread', thread: targetThreadId, calling_session: agent.name }, 10000);
+    } catch {
+      throw Object.assign(new Error('hub unavailable'), { status: 503 });
+    }
+    if (relay.status !== 200) throw Object.assign(new Error('attachment not authorized'), { status: 403 });
+    let parsed;
+    try { parsed = JSON.parse(relay.body || '{}'); } catch { throw Object.assign(new Error('hub returned invalid JSON'), { status: 502 }); }
+    if (parsed.stub === true) {
+      const allowed = Array.isArray(parsed.attachments) && parsed.attachments.some(p => typeof p === 'string' && path.resolve(p) === canonicalPath);
+      if (!allowed) throw Object.assign(new Error('attachment not listed on stub'), { status: 403 });
+    }
+  }
+  async readAttachment(agent, input) {
+    return require('./lib/native/attachments').readAttachment(this, agent, input);
+  }
   async copyCardSource(agent, input, image) {
     return this.withThreadLock(agent.thread_id, async () => {
       const current = this.sessions[agent.name];
@@ -1267,6 +1295,24 @@ class MachineService {
     if (/no server running|error connecting to .*\(No such file or directory\)/.test(ls.stderr)) return new Set();
     this.log(`tmux list-sessions failed: ${ls.stderr.trim() || `exit ${ls.status}`}`);
     return null;
+  }
+  isAgentLive(session, live = undefined) {
+    if (!session || session.ended_at || ['ended', 'stopped', 'failed'].includes(session.status)) return false;
+    if (session.transport === 'native') {
+      const owner = this.nativeOwners?.owners.get(session.name);
+      if (!this.nativeOwners?.matches(owner, session) || owner.stopped) return false;
+      try { if (this.nativeOwners.saved(owner).process === 'stopped') return false; } catch {}
+      return true;
+    }
+    const set = live === undefined ? this.liveTmux() : live;
+    return set === null ? null : set.has(session.name);
+  }
+  liveNativeNames() {
+    const names = new Set();
+    for (const session of Object.values(this.sessions || {})) {
+      if (session?.transport === 'native' && this.isAgentLive(session) === true) names.add(session.name);
+    }
+    return names;
   }
   async sweepTmp() {
     if (this.tmpSweeping) return;
@@ -2252,7 +2298,7 @@ class MachineService {
       threadName(input.thread_id);
     }
     if (Object.hasOwn(input, 'project_lead_helper')) {
-      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || input.codex_mode !== 'sandboxed' || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) die('invalid start body');
+      if (input.project_lead_helper !== true || input.role !== 'researcher' || Object.hasOwn(input, 'project_lead') || Object.hasOwn(input, 'prompt_role') || Object.hasOwn(input, 'assistant') || typeof input.project_machine !== 'string' || !input.project_machine || (input.codex_mode !== undefined && !CODEX_MODES.includes(input.codex_mode)) || ['worktree', 'branch', 'from_remote_branch', 'default_branch', 'shared_tools'].some(key => Object.hasOwn(input, key))) die('invalid start body');
       if (input.project_dir !== undefined && (typeof input.project_dir !== 'string' || !path.isAbsolute(input.project_dir))) die('invalid start body');
       if (input.multi_repo !== undefined) this.projectLead().multiFolder(input.multi_repo, threadName(input.thread_id));
       else if (typeof input.project_dir === 'string') this.projectLead().folder(path.resolve(input.project_dir), threadName(input.thread_id));
@@ -2414,6 +2460,12 @@ class MachineService {
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
+      if (createdWorktree && created?.worktree && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
+        await this.inRepoQueue(input.project_dir, async () => {
+          await commandAsync('git', ['-C', input.project_dir, 'worktree', 'remove', '--force', created.worktree]);
+          if (input.role === 'worker' && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
+        }).catch(cleanup => this.log(cleanup));
+      }
       if (planning.isPlanning(input) && !this.sessions[name]) {
         const owner = this.nativeOwners.owners.get(name);
         if (owner?.planningAttempt === input.attempt_id && owner.thread === input.thread_id)
@@ -2443,7 +2495,7 @@ class MachineService {
     const worktree = created.worktree;
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const captureGrant = prepared ? (prepared.comparison_capture_grant ? { grant: prepared.comparison_capture_grant, sources: prepared.comparison_capture_sources } : null) : this.validateCaptureGrant(input, worktree);
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: (input.project_lead === true || input.project_lead_helper === true) ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: prepared?.session_instance || crypto.randomUUID(),
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: prepared?.session_instance || crypto.randomUUID(),
       ...(captureGrant ? { comparison_capture_grant: captureGrant.grant, comparison_capture_sources: captureGrant.sources } : {}),
       quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
       ...(input.dispatch_attempt_id ? { dispatch_attempt_id: input.dispatch_attempt_id } : {}),
@@ -6348,7 +6400,7 @@ class MachineService {
         // Only the thread's earliest durable item goes: an older card or result sends first.
         const head = (await this.spoolHeads('cards', path.join(this.stateDir, 'spool', 'cards'))).get(owner);
         if (!head?.report || head.report.delivery_id !== id) return pending;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 5000, false, true);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, this.cardTimeoutMs, false, true);
         const body = JSON.parse(response.body || '{}');
         if (response.status >= 200 && response.status < 300) {
           const receipt = { delivery_id: id, worker_key: payload.comparison_result.key };
@@ -6407,7 +6459,7 @@ class MachineService {
       }
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, 5000, false, true);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, this.cardTimeoutMs, false, true);
         const trackedClear = (kind === 'events' || kind === 'staged-clears') && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
         if (response.status >= 200 && response.status < 300) {
           if (trackedClear) {
@@ -8051,7 +8103,7 @@ class MachineService {
           else {
             let timer;
             try {
-              const checked = await Promise.race([this.win.forwards.check(target.port), new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, reason: `couldn't check Windows for port ${target.port}` }), 10000); })]);
+              const checked = await Promise.race([this.win.forwards.check(target.port), new Promise(resolve => { timer = setTimeout(() => resolve({ ok: false, reason: `couldn't check Windows for port ${target.port}` }), this.windowsStatusTimeoutMs ?? 10000); })]);
               result = checked.ok ? { state: 'reachable' } : { state: 'unreachable', reason: checked.reason };
             } catch { result = { state: 'unreachable', reason: `couldn't check Windows for port ${target.port}` }; }
             finally { clearTimeout(timer); }
@@ -8401,6 +8453,9 @@ class MachineService {
           if (request.method === 'POST' && pathBits[3] === 'interrupt' && pathBits.length === 4) return send(response, 200, await native.interrupt(this.nativeOwners, owner, await bodyOf(request)));
           if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) return send(response, 200, await native.submit(this.nativeOwners, owner, await bodyOf(request)));
           if (request.method === 'GET' && pathBits[3] === 'receipts' && pathBits.length === 5) return send(response, 200, await native.receipt(this.nativeOwners, owner, decodeURIComponent(pathBits[4])));
+          if (request.method === 'POST' && pathBits[3] === 'receipts' && pathBits[5] === 'finalize' && pathBits.length === 6) {
+            return send(response, 200, await native.finalizeReceipt(this.nativeOwners, owner, decodeURIComponent(pathBits[4]), await bodyOf(request)));
+          }
           return send(response, 409, { error: 'unsupported native operation' });
         }
         if (request.method === 'GET' && pathBits.length === 3) return send(response, 200, await leadInput.getLeadInputStatus(this, name, { adapters, defaultAccount }));
@@ -8464,9 +8519,13 @@ class MachineService {
       }
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
-        if (agent.project_lead_helper && url.pathname !== '/v1/agent/hooks') throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
-        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+        if (agent.project_lead_helper && !['/v1/agent/hooks', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project-lead helper can't do that"), { status: 403 });
+        if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards', '/v1/agent/session', '/v1/agent/attachment'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/attachment') {
+        const agent = await this.authorize(request, 'agent');
+        return send(response, 200, await this.readAttachment(agent, await bodyOf(request)));
       }
       if (request.method === 'POST' && ['/v1/agent/comparisons/intake', '/v1/agent/comparisons/status', '/v1/agent/comparisons/publish'].includes(url.pathname)) {
         const agent = await this.authorize(request, 'agent');
@@ -8596,7 +8655,7 @@ class MachineService {
           if (behind || !this.config.hub_url) return send(response, 503, unavailable);
           try {
             const payload = { ...input, session: agent.name, thread_id: agent.thread_id, delivery_id: input.delivery_id || crypto.randomUUID() };
-            const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 30000);
+            const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, this.syncCardTimeoutMs);
             if (relay.status >= 500) return send(response, 503, unavailable);
             let body; try { body = JSON.parse(relay.body || '{}'); } catch { body = { error: relay.body || 'hub returned invalid JSON' }; }
             return send(response, relay.status, body);
@@ -8606,7 +8665,7 @@ class MachineService {
         const queued = await this.spool('cards', { ...input, session: agent.name, thread_id: agent.thread_id });
         if (!this.config.hub_url) return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
         try {
-          const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, queued.payload);
+          const relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, queued.payload, this.cardTimeoutMs);
           let body; try { body = JSON.parse(relay.body || '{}'); } catch { body = { error: relay.body || 'hub returned invalid JSON' }; }
           if (relay.status >= 200 && relay.status < 300) { await this.sudo.accepted(queued.payload); await fsp.unlink(queued.file); return send(response, relay.status, body); }
           if ([500, 502, 503, 504].includes(relay.status)) return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
@@ -8632,6 +8691,51 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/agent/win') { const agent = await this.authorize(request, 'agent'); if (agent.repos) return send(response, 422, { error: 'Windows bridge is not supported on multi-repo threads yet' }); return send(response, 200, await this.win.handle(agent, await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/screen') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.screens.handle(agent, await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/agent/tools') { const agent = await this.authorize(request, 'agent'); await bodyOf(request); return send(response, 200, { worktree: (agent.primary_worktree || agent.worktree), shared_copy: agent.shared_tools?.copy || null, keyed_unavailable: adapters[agent.cli].keyedToolsReason?.(agent) || null, keyed_run: machineKeyedTools(agent) ? 'machine' : 'local' }); }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/private-tool') {
+        const agent = await this.authorize(request, 'agent');
+        if (agent.role !== 'lead' || agent.project_lead || agent.assistant) throw Object.assign(new Error('only a thread lead may use private tools'), { status: 403 });
+        const input = await bodyOf(request);
+        const action = input?.action;
+        if (!['list', 'propose', 'call'].includes(action)) throw Object.assign(new Error('invalid private tool action'), { status: 400 });
+        const sock = privateSecret.defaultSocketPath();
+        let res;
+        if (action === 'list') {
+          try { res = await privateSecret.callBroker(sock, 'list', {}); }
+          catch (error) { return send(response, 503, { error: error.message || 'private secret service unavailable' }); }
+          if (!res.body?.ok) return send(response, 422, { error: res.body?.error || 'private-list failed' });
+          return send(response, 200, res.body);
+        }
+        if (action === 'propose') {
+          if (!privateSecret.isPlainObject(input.proposal)) throw Object.assign(new Error('proposal must be a JSON object'), { status: 400 });
+          if (Buffer.byteLength(JSON.stringify(input.proposal), 'utf8') > privateSecret.MAX_PROPOSAL_BYTES) throw Object.assign(new Error('proposal exceeds 64 KiB'), { status: 400 });
+          try { privateSecret.validateProposal(input.proposal); }
+          catch (error) { throw Object.assign(new Error(error.message || 'invalid proposal'), { status: 422 }); }
+          try { res = await privateSecret.callBroker(sock, 'propose', input.proposal); }
+          catch (error) { return send(response, 503, { error: error.message || 'private secret service unavailable' }); }
+          if (!res.body?.ok) return send(response, 422, { error: res.body?.error || 'private-propose failed' });
+          return send(response, 200, res.body);
+        }
+        const { tool_id: toolId, revision, operation_id: operationId } = input;
+        if (![toolId, revision, operationId].every(v => typeof v === 'string' && v.trim())) {
+          throw Object.assign(new Error('private-call requires tool_id, revision and operation_id'), { status: 400 });
+        }
+        let callArgs;
+        try { callArgs = privateSecret.validateCallArgs(input.args === undefined ? {} : input.args); }
+        catch (error) { throw Object.assign(new Error(error.message || 'invalid private-call args'), { status: 422 }); }
+        try {
+          res = await privateSecret.callBroker(sock, 'call', { tool_id: toolId, revision, operation_id: operationId, args: callArgs });
+        } catch (error) {
+          return send(response, 503, { ok: false, error: error.message || 'private-call failed', unknown_outcome: Boolean(error.unknown_outcome) });
+        }
+        const body = res.body || {};
+        if (!body.ok) return send(response, 422, { ok: false, error: body.error || 'private-call failed', ...(body.unknown_outcome ? { unknown_outcome: true } : {}) });
+        return send(response, 200, {
+          ok: true,
+          http_status: body.http_status,
+          data_available: body.data_available,
+          data: body.data_available ? (body.data ?? null) : null,
+        });
+      }
       if (request.method === 'POST' && url.pathname === '/v1/agent/tools/run') {
         const agent = await this.authorize(request, 'agent');
         const controller = new AbortController();
@@ -8642,8 +8746,8 @@ class MachineService {
         response.on('close', closed);
         try {
           const refuse = (status, error) => { if (!response.destroyed) send(response, status, { error }); };
-          const live = this.liveTmux();
-          if (agent.ended_at || ['ended', 'stopped', 'failed'].includes(agent.status) || !live?.has(agent.name)) return refuse(403, 'this session has ended');
+          const alive = this.isAgentLive(agent);
+          if (alive !== true) return refuse(403, 'this session has ended');
           if (!machineKeyedTools(agent)) return refuse(403, "this session can't run keyed tools through the machine");
           const input = await bodyOf(request);
           const object = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
@@ -8695,20 +8799,35 @@ class MachineService {
         if (url.pathname === '/v1/agent/project-lead' && input.action === 'memory-correct') {
           delete input._memory_turn;
           const current = this.sessions[agent.name];
-          if (current === agent && agent.project_lead && agent.status === 'ready' && !agent.end_reason && agent.turn_active && !this.typing.isActive(agent)) {
+          if (current === agent && agent.project_lead && agent.status === 'ready' && !agent.end_reason) {
             const binding = submitBinding(agent);
             let proof = null;
-            if (agent.lead_input?.enrolled) {
-              let physical;
-              try { physical = this.legacySubmitPane(agent); } catch {}
-              const li = agent.lead_input;
-              const matches = Object.values(li.receipts || {}).filter(r => r && r.disposition === 'accepted' && r.turn_state === 'active' && !r.terminal_transferred && r.turn_id && r.turn_id === li.active_turn_id && r.session_instance === binding.session_instance && r.pane_generation === binding.pane_generation);
-              if (physical && matches.length === 1 && !agent.typing_takeover) proof = { submit_id: matches[0].id, turn_id: matches[0].turn_id };
-            } else {
-              const saved = agent.memory_active_submit;
-              let physical;
-              try { physical = this.legacySubmitPane(agent); } catch {}
-              if (saved && saved.turn_end_seq === (agent.turn_end_seq || 0) && saved.session_instance === binding.session_instance && saved.pane_generation === binding.pane_generation && saved.takeover === JSON.stringify(agent.typing_takeover ?? null) && physical && physical.target === saved.physical.target && physical.server === saved.physical.server) proof = { submit_id: saved.submit_id, turn_end_seq: saved.turn_end_seq, forwarded_turn_end_seq: saved.forwarded_turn_end_seq };
+            if (agent.transport === 'native' && this.nativeOwners) {
+              const owner = this.nativeOwners.owners.get(agent.name);
+              if (this.nativeOwners.matches(owner, agent) && !owner.stopped) {
+                try {
+                  const state = await this.nativeOwners.inspect(owner.launch);
+                  if (state.process === 'running' && state.work === 'active' && state.turn && !state.follow) {
+                    const saved = this.nativeOwners.saved(owner);
+                    const matches = [...saved.receipts.entries()]
+                      .filter(([, r]) => r && r.outcome === 'accepted' && r.op === 'submit' && r.turn === state.turn && !r.follow);
+                    if (matches.length === 1) proof = { submit_id: matches[0][0], turn_id: state.turn };
+                  }
+                } catch {}
+              }
+            } else if (agent.turn_active && !this.typing.isActive(agent)) {
+              if (agent.lead_input?.enrolled) {
+                let physical;
+                try { physical = this.legacySubmitPane(agent); } catch {}
+                const li = agent.lead_input;
+                const matches = Object.values(li.receipts || {}).filter(r => r && r.disposition === 'accepted' && r.turn_state === 'active' && !r.terminal_transferred && r.turn_id && r.turn_id === li.active_turn_id && r.session_instance === binding.session_instance && r.pane_generation === binding.pane_generation);
+                if (physical && matches.length === 1 && !agent.typing_takeover) proof = { submit_id: matches[0].id, turn_id: matches[0].turn_id };
+              } else {
+                const saved = agent.memory_active_submit;
+                let physical;
+                try { physical = this.legacySubmitPane(agent); } catch {}
+                if (saved && saved.turn_end_seq === (agent.turn_end_seq || 0) && saved.session_instance === binding.session_instance && saved.pane_generation === binding.pane_generation && saved.takeover === JSON.stringify(agent.typing_takeover ?? null) && physical && physical.target === saved.physical.target && physical.server === saved.physical.server) proof = { submit_id: saved.submit_id, turn_end_seq: saved.turn_end_seq, forwarded_turn_end_seq: saved.forwarded_turn_end_seq };
+              }
             }
             if (proof) input._memory_turn = { ...proof, ...binding, session: agent.name, active: true };
           }

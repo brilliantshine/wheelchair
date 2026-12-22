@@ -92,6 +92,7 @@ async function startMachineFixture(t, { socketPath, hubServerUrl = null } = {}) 
   const machine = new MachineService({
     stateDir,
     privateSecretSocket: socketPath,
+    pasteSettleMs: 0,
   });
   machine.config = {
     secret_file: secretFile,

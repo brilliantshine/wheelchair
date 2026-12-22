@@ -6,7 +6,8 @@ const test = require('node:test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
-const { api, card, close, setup, thread } = require('./helpers/app.js');
+const { api, card, close: freshClose, setup: freshSetup, sharedSetup, thread } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 
 test('the list view keeps the summary and drops the history', async () => {
   const context = await setup();
@@ -28,7 +29,7 @@ test('the list view keeps the summary and drops the history', async () => {
 test('the list view marks a thread whose lead posted a done card', async () => {
   const bin = await makeTemp('done-gh-');
   await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\nprintf '%s' '{"state":"OPEN","mergeStateStatus":"CLEAN","headRefOid":"${'a'.repeat(40)}"}'\n`, { mode: 0o755 });
-  const context = await setup({ env: { PATH: `${bin}:${process.env.PATH}` } });
+  const context = await freshSetup({ env: { PATH: `${bin}:${process.env.PATH}` } });
   try {
     const made = await thread(context, { project: '/srv/proj', machine: 'hub', message: 'Quick fix' });
     const file = path.join(context.state, 'threads', `${made.id}.json`);

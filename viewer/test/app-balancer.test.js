@@ -5,7 +5,8 @@ const path = require('node:path');
 const { makeTempSync } = require('../../test-support/run-dir.js');
 require('./helpers/isolate-models.js');
 process.env.WHEELCHAIR_MODELS = path.join(makeTempSync('balancer-models-'), 'models');
-const { setup, close, api, machinePost, event, waitForHubEffect } = require('./helpers/app.js');
+const { sharedSetup, api, machinePost, event, waitForHubEffect } = require('./helpers/app.js');
+const { setup, close } = sharedSetup();
 
 function waitForSession(hub, threadId, name, status) {
   return waitForHubEffect(async () => {

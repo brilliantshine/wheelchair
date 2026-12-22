@@ -112,8 +112,17 @@ times=()
 all_pass=0
 
 # Record the browser's elapsed time in its own job so it is measured at completion.
+use_cache=0
+if [[ ${WHEELCHAIR_NO_CACHE:-0} != 1 && -f "$script_dir/cached-run.js" ]]; then
+  use_cache=1
+fi
+if (( use_cache )); then
+  browser_cmd=(node "$script_dir/cached-run.js" --suite viewer-browser)
+else
+  browser_cmd=(npm --prefix viewer run test:browser)
+fi
 ( start=$SECONDS
-  node "$script_dir/supervised-run.js" --timeout-ms 3600000 --label viewer-browser --owner-pid "$$" "${lock_args[@]}" -- npm --prefix viewer run test:browser < /dev/null > "$log_dir/viewer-browser.log" 2>&1
+  node "$script_dir/supervised-run.js" --timeout-ms 3600000 --label viewer-browser --owner-pid "$$" "${lock_args[@]}" -- "${browser_cmd[@]}" < /dev/null > "$log_dir/viewer-browser.log" 2>&1
   result=$?
   printf '%s %s\n' "$result" "$((SECONDS - start))" > "$log_dir/.browser-result.$$"
 ) &
@@ -144,14 +153,28 @@ helper_cmd() {
   printf 'python3 -m unittest discover -s "%s/test"; r1=$?; bash "%s/test/install-test.sh"; r2=$?; (( r1 != 0 )) && exit "$r1"; exit "$r2"' "$directory" "$directory"
 }
 
-run_suite 1 viewer-node 900000 node --test --test-concurrency="$node_concurrency" viewer/test/*.test.js
-run_suite 2 machine 1200000 bash machine/test/run.sh
-run_suite 3 test-support 600000 node --test --test-concurrency="$node_concurrency" test-support/test/*.test.js
-run_suite 4 sensitivity 600000 bash sensitivity/test/run.sh
-run_suite 5 codex 600000 bash codex/test/run.sh
-run_suite 6 install 600000 bash install/test/run.sh
-run_suite 7 sudo-helper 600000 bash -c "$(helper_cmd sudo-helper)"
-run_suite 8 secret-helper 600000 bash -c "$(helper_cmd secret-helper)"
+run_cached_or() {
+  local index=$1 name=$2 timeout_ms=$3
+  shift 3
+  if (( use_cache )); then
+    local extra=()
+    if [[ $name == viewer-node || $name == machine || $name == test-support ]]; then
+      extra=(--concurrency "$node_concurrency")
+    fi
+    run_suite "$index" "$name" "$timeout_ms" node "$script_dir/cached-run.js" --suite "$name" "${extra[@]}"
+  else
+    run_suite "$index" "$name" "$timeout_ms" "$@"
+  fi
+}
+
+run_cached_or 1 viewer-node 900000 node --test --test-concurrency="$node_concurrency" viewer/test/*.test.js
+run_cached_or 2 machine 1200000 bash machine/test/run.sh
+run_cached_or 3 test-support 600000 node --test --test-concurrency="$node_concurrency" test-support/test/*.test.js
+run_cached_or 4 sensitivity 600000 bash sensitivity/test/run.sh
+run_cached_or 5 codex 600000 bash codex/test/run.sh
+run_cached_or 6 install 600000 bash install/test/run.sh
+run_cached_or 7 sudo-helper 600000 bash -c "$(helper_cmd sudo-helper)"
+run_cached_or 8 secret-helper 600000 bash -c "$(helper_cmd secret-helper)"
 wait "$browser_pid"
 browser_pid=
 read -r browser_result browser_seconds < "$log_dir/.browser-result.$$" 2>/dev/null
