@@ -2151,13 +2151,13 @@ test('a back edge between two boxes whose x-ranges overlap uses top-to-bottom in
 // ============================================================================================
 // The headline guard: over every graph committed to the repo — not one chosen pair — no rendered
 // arrow's straight line passes through either box it connects. `git ls-files` rather than a
-// hardcoded list, so a graph added by a later plan is covered automatically. Each file is copied
-// into its own scratch server the same way `stage` copies a fixtures/ file, since `stage` itself
-// only reaches into viewer/test/fixtures.
+// hardcoded list, so a graph added by a later plan is covered automatically. All files are copied
+// into separate subdirectories of one scratch server and registered via its own /register route so
+// every graph is served in isolation without spawning a server per file.
 // ============================================================================================
 test("no drawn arrow's line passes through either box it connects, over every committed graph", async ({ page }) => {
-  // Each committed graph starts its own viewer in sequence, including during the full suite.
   test.setTimeout(120_000);
+  const crypto = require('node:crypto');
   // A run picture (`run` set) draws each arrow as a curve between sockets on the boxes' sides
   // (index.html's wirePath), never as the straight segment this guard clips, so it is left out:
   // the regex below has no `M… L…` to read from a curve's `d`, and the straight-line rule is not
@@ -2172,18 +2172,62 @@ test("no drawn arrow's line passes through either box it connects, over every co
     });
   assert.ok(files.length > 0, 'expected at least one committed graph to check');
 
-  for (const file of files) {
-    const root = await makeDir('browser-');
-    const graphDir = path.join(root, 'graphs');
+  const root = await makeDir('browser-');
+  const staged = [];
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i];
+    const bytes = await fs.readFile(path.join(ROOT, file));
+    const parsed = JSON.parse(bytes.toString('utf8'));
+    const graphDir = path.join(root, 'graphs', String(i));
     await fs.mkdir(graphDir, { recursive: true });
     const graphPath = path.join(graphDir, path.basename(file));
-    await fs.copyFile(path.join(ROOT, file), graphPath);
-    const ctx = await startServer({ cacheRoot: root, open: graphPath });
-    try {
-      await page.goto(pageUrl(ctx));
+    await fs.writeFile(graphPath, bytes);
+    staged.push({
+      file,
+      graphPath,
+      hash: sha256(bytes),
+      nodeIds: parsed.nodes.map((node) => node.id).sort(),
+    });
+  }
+
+  const ctx = await startServer({ cacheRoot: root, open: staged[0].graphPath });
+  try {
+    const origin = new URL(ctx.url).origin;
+    let checked = 0;
+    for (let i = 0; i < staged.length; i += 1) {
+      const item = staged[i];
+      if (i > 0) {
+        const body = JSON.stringify({
+          kind: 'graph',
+          path: item.graphPath,
+          opened: false,
+          session: null,
+          harness: 'other',
+        });
+        const timestamp = String(Date.now());
+        const signature = crypto.createHmac('sha256', ctx.token)
+          .update(`${timestamp}\n${body}`)
+          .digest('hex');
+        const res = await fetch(`${ctx.url}/register`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin,
+            'x-graph-timestamp': timestamp,
+            'x-graph-signature': signature,
+          },
+          body,
+        });
+        assert.equal(res.status, 200, `failed to register ${item.file}: ${res.status}`);
+      }
+
+      const url = i === 0
+        ? `${ctx.url}/?path=${encodeURIComponent(item.graphPath)}&token=${encodeURIComponent(ctx.token)}`
+        : `${ctx.url}/?path=${encodeURIComponent(item.graphPath)}`;
+      await page.goto(url);
       await ready(page);
 
-      const crossings = await page.evaluate(() => {
+      const result = await page.evaluate(() => {
         // Same Liang-Barsky clip test as index.html's rectIntersectsSegment, computed
         // independently against the real, rendered DOM rather than by calling back into the
         // page's own implementation.
@@ -2207,7 +2251,8 @@ test("no drawn arrow's line passes through either box it connects, over every co
           return { x, y, w: parseFloat(rect.getAttribute('width')), h: parseFloat(rect.getAttribute('height')) };
         };
         const graph = window.__viewer.graph();
-        if (graph.run) return []; // Run pictures draw curved wires this straight-line check does not model.
+        const nodeIds = [...document.querySelectorAll('g.node[data-id]')].map((g) => g.getAttribute('data-id')).sort();
+        if (graph.run) return { bad: [], hash: window.__viewer.hash, nodeIds }; // Run pictures draw curved wires this straight-line check does not model.
         const bad = [];
         for (const e of graph.edges) {
           const line = document.querySelector(`g.edge[data-id="${e.id}"] path.edge-line`);
@@ -2216,12 +2261,16 @@ test("no drawn arrow's line passes through either box it connects, over every co
           const ra = boxOf(e.from), rb = boxOf(e.to);
           if (intersects(ra, x1, y1, x2, y2) || intersects(rb, x1, y1, x2, y2)) bad.push(e.id);
         }
-        return bad;
+        return { bad, hash: window.__viewer.hash, nodeIds };
       });
-      assert.deepEqual(crossings, [], `edge(s) crossing a box in ${file}: ${crossings.join(', ')}`);
-    } finally {
-      await ctx.stop();
+      assert.equal(result.hash, item.hash, `rendered graph hash mismatch for ${item.file}`);
+      assert.deepEqual(result.nodeIds, item.nodeIds, `rendered nodes mismatch for ${item.file}`);
+      assert.deepEqual(result.bad, [], `edge(s) crossing a box in ${item.file}: ${result.bad.join(', ')}`);
+      checked += 1;
     }
+    assert.equal(checked, files.length, 'expected every committed graph to be checked');
+  } finally {
+    await ctx.stop();
   }
 });
 
