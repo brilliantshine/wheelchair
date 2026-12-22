@@ -289,7 +289,7 @@ wait $!
   assert.ok(stamp('machine', 'stopped') < stamp('machine', 'finalize'), 'finalize must run after machine stops');
 });
 
-test('holder SIGKILL retains lock until suite and fixture watchdog detached payload exit', async t => {
+test('holder SIGKILL retains lock until browser and fixture watchdog detached payload exit', async t => {
   if (!hasFlock) { t.skip('flock unavailable'); return; }
   const f = fixture(t);
   f.env.WHEELCHAIR_SUPERVISED_GRACE_MS = '10000';
