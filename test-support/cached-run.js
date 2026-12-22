@@ -1,0 +1,356 @@
+'use strict';
+
+// Content-addressed, file-level cached test runner with fail-fast priority ordering.
+//
+// Usage:
+//   node test-support/cached-run.js --suite <name> [--plan] [--no-cache] [--fail-fast] [--concurrency N] [-- <files...>]
+//
+// Suites:
+//   viewer-node, machine, test-support   -> per-file Node execution with observed-dep tracing
+//   viewer-browser                       -> per-spec Playwright execution with observed-dep tracing
+//   sensitivity, codex, install,
+//   sudo-helper, secret-helper           -> suite-level content-hash caching
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn, execFileSync } = require('node:child_process');
+const { makeTempSync } = require('./run-dir');
+const { decide: decideNodeConcurrency } = require('./node-concurrency');
+const { decide: decideBrowserWorkers } = require('./browser-workers');
+const {
+  SMALL_SUITE_INPUTS,
+  defaultCacheDir,
+  buildTreeSnapshot,
+  runtimeFingerprint,
+  parseTraceFile,
+  TestCache,
+} = require('./test-cache');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+const TRACER_PATH = path.join(__dirname, 'dep-tracer.js');
+
+// Files that explicitly test NODE_OPTIONS preload behavior run untraced (always fresh).
+const UNTRACED_UNITS = new Set([
+  'test-support/test/supervised-run.test.js',
+]);
+
+const SMALL_SUITE_COMMANDS = {
+  sensitivity: [['bash', ['sensitivity/test/run.sh']]],
+  codex: [['bash', ['codex/test/run.sh']]],
+  install: [['bash', ['install/test/run.sh']]],
+  'sudo-helper': [
+    ['python3', ['-m', 'unittest', 'discover', '-s', 'sudo-helper/test']],
+    ['bash', ['sudo-helper/test/install-test.sh']],
+  ],
+  'secret-helper': [
+    ['python3', ['-m', 'unittest', 'discover', '-s', 'secret-helper/test']],
+    ['bash', ['secret-helper/test/install-test.sh']],
+  ],
+};
+
+function parseArgs(argv) {
+  const opts = {
+    suite: null,
+    plan: false,
+    json: false,
+    noCache: process.env.WHEELCHAIR_NO_CACHE === '1',
+    failFast: process.env.WHEELCHAIR_FAIL_FAST === '1',
+    concurrency: null,
+    cacheDir: defaultCacheDir(),
+    files: [],
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { opts.files.push(...argv.slice(i + 1)); break; }
+    else if (a === '--suite' && argv[i + 1]) opts.suite = argv[++i];
+    else if (a === '--plan') opts.plan = true;
+    else if (a === '--json') opts.json = true;
+    else if (a === '--no-cache') opts.noCache = true;
+    else if (a === '--fail-fast') opts.failFast = true;
+    else if (a === '--concurrency' && argv[i + 1]) opts.concurrency = Number(argv[++i]);
+    else if (a === '--cache-dir' && argv[i + 1]) opts.cacheDir = path.resolve(argv[++i]);
+    else if (!a.startsWith('-')) opts.files.push(a);
+    else throw new Error(`unknown flag: ${a}`);
+  }
+  if (!opts.suite) throw new Error('missing --suite <name>');
+  return opts;
+}
+
+function listSuiteUnits(suite, repoRoot) {
+  if (suite === 'viewer-node') {
+    const dir = path.join(repoRoot, 'viewer/test');
+    return fs.readdirSync(dir).filter(f => f.endsWith('.test.js')).sort().map(f => `viewer/test/${f}`);
+  }
+  if (suite === 'machine') {
+    const dir = path.join(repoRoot, 'machine/test');
+    return fs.readdirSync(dir).filter(f => f.endsWith('.test.js')).sort().map(f => `machine/test/${f}`);
+  }
+  if (suite === 'test-support') {
+    const dir = path.join(repoRoot, 'test-support/test');
+    return fs.readdirSync(dir).filter(f => f.endsWith('.test.js')).sort().map(f => `test-support/test/${f}`);
+  }
+  if (suite === 'viewer-browser') {
+    const dir = path.join(repoRoot, 'viewer/test');
+    return fs.readdirSync(dir).filter(f => f.endsWith('.spec.js')).sort().map(f => `viewer/test/${f}`);
+  }
+  if (SMALL_SUITE_INPUTS[suite]) return [suite];
+  throw new Error(`unknown suite: ${suite}`);
+}
+
+function recentlyChangedFiles(repoRoot) {
+  const changed = new Set();
+  try {
+    const wt = execFileSync('git', ['status', '--porcelain', '-z'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    for (const entry of wt.split('\0')) {
+      if (entry.length > 3) changed.add(entry.slice(3));
+    }
+    if (!changed.size) {
+      const diff = execFileSync('git', ['diff', '--name-only', '-z', 'HEAD~1', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      for (const entry of diff.split('\0')) {
+        if (entry) changed.add(entry);
+      }
+    }
+  } catch {}
+  return changed;
+}
+
+function headCommit(repoRoot) {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+}
+
+function orderUnits(misses, recentFailures, changedSet) {
+  // Tier 1: recently failed units (most recent failure first).
+  // Tier 2: directly changed test units.
+  // Tier 3: remaining units — fastest-first for small runs (<=25), or 5 quick probes then LPT for big runs.
+  const tier1 = [];
+  const tier2 = [];
+  const tier3 = [];
+  for (const item of misses) {
+    if (recentFailures[item.unit]) tier1.push(item);
+    else if (changedSet.has(item.unit)) tier2.push(item);
+    else tier3.push(item);
+  }
+  tier1.sort((a, b) => (recentFailures[b.unit] || 0) - (recentFailures[a.unit] || 0));
+  tier2.sort((a, b) => (a.durationMs ?? 1e9) - (b.durationMs ?? 1e9));
+  if (tier3.length <= 25) {
+    tier3.sort((a, b) => (a.durationMs ?? 1e9) - (b.durationMs ?? 1e9));
+    return [...tier1, ...tier2, ...tier3];
+  }
+  const known = tier3.filter(x => x.durationMs !== null);
+  const unknown = tier3.filter(x => x.durationMs === null);
+  known.sort((a, b) => a.durationMs - b.durationMs);
+  const quickProbes = known.slice(0, 5);
+  const restLpt = known.slice(5).reverse(); // longest-first for worker balance
+  return [...tier1, ...tier2, ...quickProbes, ...restLpt, ...unknown];
+}
+
+function appendNodeRequire(existingNodeOptions, requirePath) {
+  const flag = `--require=${requirePath}`;
+  if (!existingNodeOptions) return flag;
+  if (existingNodeOptions.includes(requirePath)) return existingNodeOptions;
+  return `${existingNodeOptions} ${flag}`;
+}
+
+function spawnUnit(suite, unit, repoRoot, traceFile, activeChildren) {
+  const start = Date.now();
+  const untraced = UNTRACED_UNITS.has(unit);
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  if (!untraced) {
+    env.WHEELCHAIR_DEP_TRACE_FILE = traceFile;
+    env.WHEELCHAIR_DEP_TRACE_ROOT = repoRoot;
+    env.NODE_OPTIONS = appendNodeRequire(env.NODE_OPTIONS, TRACER_PATH);
+  } else {
+    delete env.WHEELCHAIR_DEP_TRACE_FILE;
+    delete env.WHEELCHAIR_DEP_TRACE_ROOT;
+  }
+
+  let cmd, args, cwd;
+  if (suite === 'viewer-browser') {
+    cwd = path.join(repoRoot, 'viewer');
+    const localBin = path.join(cwd, 'node_modules', '.bin', 'playwright');
+    cmd = fs.existsSync(localBin) ? localBin : 'playwright';
+    const reporterPath = path.join(__dirname, 'browser-active-reporter.js');
+    const specArg = path.basename(unit);
+    args = ['test', '--workers=1', `--reporter=list,${reporterPath}`, specArg];
+  } else {
+    cwd = repoRoot;
+    cmd = process.execPath;
+    args = ['--test', unit];
+  }
+
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    activeChildren.add(child);
+    let out = '';
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { out += d; });
+    child.on('error', err => {
+      activeChildren.delete(child);
+      resolve({ unit, code: 1, durationMs: Date.now() - start, output: `${out}\n${err.message}`, untraced });
+    });
+    child.on('close', (code, signal) => {
+      activeChildren.delete(child);
+      resolve({ unit, code: signal ? 1 : (code ?? 1), durationMs: Date.now() - start, output: out, untraced });
+    });
+  });
+}
+
+async function runSmallSuite(suite, repoRoot, cache, snapshot, opts, activeChildren) {
+  const check = opts.noCache ? { hit: false, key: cache.checkSmallSuite(suite, snapshot).key } : cache.checkSmallSuite(suite, snapshot);
+  if (opts.plan) {
+    const summary = { suite, total: 1, cached: check.hit ? 1 : 0, toRun: check.hit ? [] : [suite] };
+    if (opts.json) console.log(JSON.stringify(summary, null, 2));
+    else console.log(`${suite}: ${check.hit ? 'CACHE HIT' : 'RUN'}`);
+    return 0;
+  }
+  if (check.hit) {
+    console.log(`[cache] ${suite}: cached pass (${(check.durationMs / 1000).toFixed(1)}s saved)`);
+    return 0;
+  }
+  const commands = SMALL_SUITE_COMMANDS[suite];
+  const start = Date.now();
+  let exitCode = 0;
+  for (const [cmd, args] of commands) {
+    const code = await new Promise((resolve) => {
+      const child = spawn(cmd, args, { cwd: repoRoot, env: process.env, stdio: 'inherit' });
+      activeChildren.add(child);
+      child.on('error', () => { activeChildren.delete(child); resolve(1); });
+      child.on('close', (c, sig) => { activeChildren.delete(child); resolve(sig ? 1 : (c ?? 1)); });
+    });
+    if (code !== 0 && exitCode === 0) exitCode = code;
+  }
+  const elapsed = Date.now() - start;
+  if (exitCode === 0) {
+    cache.recordSmallSuitePass(suite, check.key, elapsed, headCommit(repoRoot));
+  }
+  return exitCode;
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const repoRoot = REPO_ROOT;
+  const cache = new TestCache(repoRoot, opts.cacheDir);
+  const snapshot = buildTreeSnapshot(repoRoot);
+  const activeChildren = new Set();
+
+  let stopping = false;
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(sig, () => {
+      stopping = true;
+      for (const child of activeChildren) {
+        try { child.kill(sig); } catch {}
+      }
+    });
+  }
+
+  if (SMALL_SUITE_INPUTS[opts.suite]) {
+    const code = await runSmallSuite(opts.suite, repoRoot, cache, snapshot, opts, activeChildren);
+    process.exit(code);
+  }
+
+  const allUnits = opts.files.length
+    ? opts.files.map(f => path.relative(repoRoot, path.resolve(repoRoot, f)).split(path.sep).join('/'))
+    : listSuiteUnits(opts.suite, repoRoot);
+
+  const runtimeFp = runtimeFingerprint(opts.suite, snapshot, repoRoot);
+  const hits = [];
+  const misses = [];
+
+  for (const unit of allUnits) {
+    if (opts.noCache || UNTRACED_UNITS.has(unit)) {
+      const trace = cache.getTrace(opts.suite, unit);
+      misses.push({ unit, durationMs: trace?.durationMs ?? null });
+      continue;
+    }
+    const res = cache.checkUnit(opts.suite, unit, snapshot, runtimeFp);
+    if (res.hit) hits.push({ unit, durationMs: res.durationMs });
+    else misses.push({ unit, durationMs: res.durationMs });
+  }
+
+  const recentFailures = cache.getRecentFailures();
+  const changedSet = recentlyChangedFiles(repoRoot);
+  const ordered = orderUnits(misses, recentFailures, changedSet);
+
+  if (opts.plan) {
+    const out = {
+      suite: opts.suite,
+      total: allUnits.length,
+      cached: hits.length,
+      toRun: ordered.map(x => x.unit),
+      estimatedSavedMs: hits.reduce((s, x) => s + (x.durationMs || 0), 0),
+    };
+    if (opts.json) console.log(JSON.stringify(out, null, 2));
+    else console.log(`${opts.suite}: ${hits.length}/${allUnits.length} cached, ${ordered.length} to run`);
+    process.exit(0);
+  }
+
+  const savedSec = (hits.reduce((s, x) => s + (x.durationMs || 0), 0) / 1000).toFixed(1);
+  console.log(`[cache] ${opts.suite}: ${hits.length}/${allUnits.length} cached (~${savedSec}s CPU saved), ${ordered.length} to run`);
+  if (!ordered.length) process.exit(0);
+
+  const defaultConc = opts.suite === 'viewer-browser' ? decideBrowserWorkers() : decideNodeConcurrency();
+  const concurrency = Math.max(1, Math.min(ordered.length, opts.concurrency || defaultConc));
+  const traceDir = makeTempSync(`dep-trace-${opts.suite}-`);
+  const commit = headCommit(repoRoot);
+
+  let nextIdx = 0;
+  let failed = 0;
+  let passed = 0;
+  const failures = [];
+
+  async function worker() {
+    while (!stopping) {
+      if (opts.failFast && failed > 0) return;
+      const idx = nextIdx++;
+      if (idx >= ordered.length) return;
+      const { unit } = ordered[idx];
+      const traceFile = path.join(traceDir, `${idx}.trace`);
+      const res = await spawnUnit(opts.suite, unit, repoRoot, traceFile, activeChildren);
+      const sec = (res.durationMs / 1000).toFixed(1);
+      if (res.code === 0) {
+        passed++;
+        if (!res.untraced) {
+          const parsed = parseTraceFile(traceFile, unit, opts.suite);
+          cache.recordUnitPass(opts.suite, unit, parsed.deps, parsed.repoWide, res.durationMs, snapshot, runtimeFp, commit);
+        }
+        console.log(`  PASS ${unit} (${sec}s) [${passed + failed}/${ordered.length}]`);
+      } else {
+        failed++;
+        cache.recordFailure(unit);
+        failures.push(res);
+        console.error(`  FAIL ${unit} (exit ${res.code}, ${sec}s) [${passed + failed}/${ordered.length}]`);
+        if (res.output) {
+          const lines = res.output.trim().split('\n');
+          const tail = lines.slice(-40).join('\n');
+          console.error(tail);
+        }
+        if (opts.failFast) {
+          stopping = true;
+          for (const child of activeChildren) {
+            try { child.kill('SIGTERM'); } catch {}
+          }
+          return;
+        }
+      }
+      try { fs.unlinkSync(traceFile); } catch {}
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  console.log(`[cache] ${opts.suite}: ${passed} passed, ${failed} failed, ${hits.length} cached`);
+  process.exit(failed > 0 || stopping ? 1 : 0);
+}
+
+if (require.main === module) {
+  main().catch(err => {
+    console.error(`cached-run: ${err.message}`);
+    process.exit(2);
+  });
+}
+
+module.exports = { parseArgs, listSuiteUnits, orderUnits, appendNodeRequire };
