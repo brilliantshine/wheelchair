@@ -32,7 +32,9 @@ module.exports = function stream(config, versionString) {
     },
     end(emit, status, failure) {
       if (!turn) return;
-      if (status === 'completed' && config.saveReport) {
+      if (status === 'completed' && failure?.refusal) {
+        emit({ type: 'settled', turn, status, refusal: failure.refusal });
+      } else if (status === 'completed' && config.saveReport) {
         const report = config.saveReport(turn, finalAnswer);
         emit(report ? { type: 'settled', turn, status, report }
           : { type: 'settled', turn, status: 'failed', missingReport: true });

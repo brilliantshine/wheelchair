@@ -469,7 +469,7 @@ function mergeQueuesByHead(queues) {
 function filterLeadQueueItems(thread, raw, { followUpdateRecovery = false } = {}) {
   // An old lead's continuation is not carried over: the guarded path decides again for the new one.
   const followThrough = require('./follow-through.js');
-  const excludedSources = ['context', 'initialize', followThrough.SOURCE];
+  const excludedSources = ['context', 'initialize', followThrough.SOURCE, 'native_refusal'];
   if (followUpdateRecovery) excludedSources.push('follow_update');
   const kept = (Array.isArray(raw) ? raw : []).filter((message) => followThrough.unsentFirst(thread, message)
     || (!require('./helper-recovery.js').privateEntry(message) && !require('./planning.js').unsentNotice(message) && message.restart_context !== true && !excludedSources.includes(message.source)

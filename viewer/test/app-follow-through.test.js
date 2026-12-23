@@ -469,3 +469,66 @@ test('a held transcript read leaves the thread writable and a later message inva
   assert.equal(f.recoveries().length, 0);
   assert.match(f.submits[1], /Second thought/);
 });
+
+test('agy refusal recovery defers follow-through, preserves reply visibility, and closes cleanly on exhaustion', async () => {
+  const f = await fixture({
+    cli: 'agy', provider: 'gemini',
+    sessions: [{
+      name: LEAD, role: 'lead', cli: 'agy', provider: 'gemini', account: 'default-gemini',
+      transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'interrupt'], versionString: '1.6.2' },
+      live: true, ready: true, status: 'ready', turn_ended: true, queue: [],
+      session_instance: 'pane-1', pane_generation: 1,
+      _lead_input_enrollment: { session: LEAD, session_instance: 'pane-1', pane_generation: 1, state: 'committed', id: 'pane-1', protocol: 1, account: 'default-gemini' },
+    }],
+  }, { enrolled: true });
+
+  await f.say('Check the logs');
+  assert.equal(f.submits.length, 1);
+  assert.equal((await f.lead()).turn_visibility, 'public');
+
+  // Recoverable refusal defers follow-through (no ended_at, no follow-through recovery prompt) and sends refusal follow-up preserving public reply visibility
+  const turn1 = (await f.lead()).active_completion_hold.turn_id;
+  await f.event('turn-ended', {
+    delivery_id: 'ft-ref-1', session_instance: 'pane-1', pane_generation: 1, account: 'default-gemini',
+    native_outcome: 'completed', receipt_turn_id: turn1,
+    native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_shell'] },
+  });
+  assert.equal(f.submits.length, 2);
+  assert.match(f.submits[1], /^\[wc:from app\] run_command is not available/);
+  assert.equal((await f.lead()).turn_visibility, 'public');
+  assert.equal((await f.records())[0].ended_at, undefined);
+  assert.equal((await f.records())[0].budget, 1);
+  await f.tick();
+  assert.equal(f.recoveries().length, 0);
+
+  // Clean end after refusal recovery evaluates follow-through normally
+  const turn2 = (await f.lead()).active_completion_hold.turn_id;
+  await f.event('turn-ended', {
+    delivery_id: 'ft-clean-1', session_instance: 'pane-1', pane_generation: 1, account: 'default-gemini',
+    native_outcome: 'completed', receipt_turn_id: turn2,
+  });
+  assert.ok((await f.records())[0].ended_at);
+  await f.tick();
+  assert.equal(f.recoveries().length, 1);
+
+  // Exhaustion failure interrupts live follow-through so timer cannot send a 4th automatic prompt
+  const turn3 = (await f.lead()).active_completion_hold.turn_id;
+  await f.event('turn-ended', {
+    delivery_id: 'ft-clean-2', session_instance: 'pane-1', pane_generation: 1, account: 'default-gemini',
+    native_outcome: 'completed', receipt_turn_id: turn3,
+  });
+  await f.say('Second request');
+  const turn4 = (await f.lead()).active_completion_hold.turn_id;
+  await f.event('turn-failed', {
+    delivery_id: 'ft-fail-1', session_instance: 'pane-1', pane_generation: 1, account: 'default-gemini',
+    native_outcome: 'failed', receipt_turn_id: turn4,
+    error: 'Antigravity ended the turn after refusing run_command. The automatic retry limit was reached',
+    native_refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
+  });
+  const secondRecord = (await f.records()).at(-1);
+  assert.equal(secondRecord.interrupted, 'failed');
+  assert.equal(secondRecord.budget, 0);
+  const countBefore = f.submits.length;
+  await f.tick();
+  assert.equal(f.submits.length, countBefore);
+});

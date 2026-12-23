@@ -20,7 +20,12 @@ module.exports = function acp(config, cli, versionString) {
         || (['wheelchair_session_list', 'wheelchair_session_history'].includes(args.ToolName) && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
     return args.ToolName;
   }
-  let next = 0, request, sid, active, cancellation, text = '';
+  function refusalLabel(tool, scopedName) {
+    if (scopedName) return scopedName;
+    const raw = typeof tool?.name === 'string' ? tool.name.trim() : '';
+    return /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(raw) ? raw : 'a tool';
+  }
+  let next = 0, request, sid, active, cancellation, refusal = null, text = '';
   const rpc = (method, params) => ({ jsonrpc: '2.0', method, params, id: ++next });
   function init(send, method, params) {
     request = rpc(method, params);
@@ -41,6 +46,7 @@ module.exports = function acp(config, cli, versionString) {
         const entry = approvals.get(permission);
         if (!entry || !turn || turn !== run.turn) throw Error('stale permission');
         approvals.delete(permission);
+        if (cli === 'agy' && decision !== 'allow') refusal = { tool: refusalLabel(null, entry.name), declined: true };
         const outcome = decision === 'allow' ? { outcome: 'selected', optionId: entry.optionId } : { outcome: 'cancelled' };
         entry.submit = id;
         return { jsonrpc: '2.0', id: entry.id, result: { outcome } };
@@ -50,6 +56,7 @@ module.exports = function acp(config, cli, versionString) {
         return { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: sid } };
       }
       if (active) throw Error('session busy');
+      refusal = null;
       const packet = rpc('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text }] });
       active = { submit: id, id: packet.id };
       return packet;
@@ -77,6 +84,9 @@ module.exports = function acp(config, cli, versionString) {
             approvals.set(permission, entry);
             emit({ type: 'permission', turn: run.turn, permission });
             return;
+          }
+          if (method === 'session/request_permission' && cli === 'agy' && active && params?.sessionId === sid) {
+            refusal = { tool: refusalLabel(tool), declined: false };
           }
           send({ jsonrpc: '2.0', id, ...(method === 'session/request_permission'
             ? { result: { outcome: { outcome: 'cancelled' } } }
@@ -151,7 +161,9 @@ module.exports = function acp(config, cli, versionString) {
       }
       if (!active || id !== active.id) return;
       const { submit } = active;
+      const promptRefusal = cli === 'agy' ? refusal : null;
       active = null;
+      refusal = null;
       for (const entry of calls.values()) if (entry.submit) run.receipt(emit, entry.submit);
       approvals.clear();
       calls.clear();
@@ -167,7 +179,8 @@ module.exports = function acp(config, cli, versionString) {
       const cancelled = result?.stopReason === 'cancelled';
       if (cancellation && cancelled) run.receipt(emit, cancellation);
       run.message(emit, text);
-      run.end(emit, cancelled ? 'interrupted' : result?.stopReason === 'end_turn' ? 'completed' : 'failed');
+      const status = cancelled ? 'interrupted' : !error && result?.stopReason === 'end_turn' ? 'completed' : 'failed';
+      run.end(emit, status, status === 'completed' && promptRefusal ? { refusal: promptRefusal } : undefined);
       cancellation = null;
       text = '';
     },

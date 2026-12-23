@@ -295,7 +295,49 @@ function refreshProjectTools(thread) {
   stored.card_names = names;
 }
 
-const isPublicEntry = (entry) => !helperRecovery.privateEntry(entry) && !entry.private_comparison_report && !['consultation', 'initialize', followThrough.SOURCE, 'follow_update'].includes(entry.source) && !isPlanningNotice(entry);
+const REFUSAL_RECOVERY_SOURCE = 'native_refusal';
+const REFUSAL_CONTEXT_TOOLS = new Set(['wheelchair_read_context', 'wheelchair_ack_context']);
+
+function refusalFollowUpText(refusal) {
+  const rawTool = typeof refusal?.tool === 'string' ? refusal.tool.trim() : '';
+  const tool = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(rawTool) ? rawTool : 'a tool';
+  const tools = [...new Set((Array.isArray(refusal?.tools) ? refusal.tools : [])
+    .filter(name => typeof name === 'string' && /^wheelchair_[a-z0-9_]+$/.test(name) && !REFUSAL_CONTEXT_TOOLS.has(name)))];
+  const toolsClause = tools.length
+    ? ` Use your available Wheelchair tools instead (${tools.join(', ')}).`
+    : ' Use only the Wheelchair tools available in this session.';
+  const intro = refusal?.declined === true
+    ? `[wc:from app] The user declined ${tool}. Carry on with your current task without repeating that action or any completed work.`
+    : `[wc:from app] ${tool} is not available in this session and calling it ended your turn. Carry on with your current task without repeating that action or any completed work.`;
+  return `${intro}${toolsClause} If the task cannot continue without that action, stop and report through your role's normal path (a blocked result, a question to your starter, or your final answer saying why) rather than trying something similar.`;
+}
+
+function isRealQueuedInput(entry, ignoreId = null) {
+  if (!entry || (ignoreId && entry.id === ignoreId)) return false;
+  if (entry.source === REFUSAL_RECOVERY_SOURCE || entry.source === followThrough.SOURCE) return false;
+  if (entry.quiet === 'agent') return false;
+  return true;
+}
+
+function isPinnedQueueEntry(entry) {
+  return Boolean(
+    isUnresolvedPinnedEntry(entry)
+    || (entry?._lead_input && entry._lead_input.state !== 'no_effect' && leadInput.hasUnresolvedEntryReceipt(entry)),
+  );
+}
+
+function dropUnpinnedRefusalFollowUps(thread, target) {
+  if (!Array.isArray(target?.queue)) return false;
+  const before = target.queue.length;
+  target.queue = target.queue.filter(entry => entry.source !== REFUSAL_RECOVERY_SOURCE || isPinnedQueueEntry(entry));
+  if (target.queue.length !== before) {
+    if (thread?.queues) thread.queues[target.name] = target.queue;
+    return true;
+  }
+  return false;
+}
+
+const isPublicEntry = (entry) => !helperRecovery.privateEntry(entry) && !entry.private_comparison_report && !['consultation', 'initialize', followThrough.SOURCE, 'follow_update', REFUSAL_RECOVERY_SOURCE].includes(entry.source) && !isPlanningNotice(entry);
 
 function refusedBeforeTypingWrite(entry) {
   const receipt = entry._lead_input;
@@ -305,7 +347,7 @@ function refusedBeforeTypingWrite(entry) {
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  const { _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, _helper_card_id, follow, follow_id, inherited, ...rest } = entry;
+  const { _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, _helper_card_id, _refusal_origin, follow, follow_id, inherited, ...rest } = entry;
   const publicEntry = require('./project-lead-attachments.js').publicStructuredEntry(rest);
   // Keep the private reservation for retry. The app uses the public ID to mark uncertain delivery.
   if (_message_start_submit || refusedBeforeTypingWrite(entry)) delete publicEntry.submit_id;
@@ -333,6 +375,7 @@ function publicSession(session) {
   delete value._native_stop;
   delete value._native_build_limit;
   delete value._native_verifier_turn;
+  delete value._native_refusal_handled;
   if (session.transport === 'native') {
     const key = require('./native-control').turnKey(session);
     if (key) value.native_turn = { key, stopping: session._native_stop?.key === key };
@@ -1520,6 +1563,9 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   if (require('./handoff.js').frozen(hub, thread)) return target;
   target.queue ||= [];
   thread.queues ||= {};
+  if (source !== REFUSAL_RECOVERY_SOURCE && source !== followThrough.SOURCE && quietTag !== 'agent') {
+    dropUnpinnedRefusalFollowUps(thread, target);
+  }
   const message = { id: crypto.randomUUID(), text, source, at: new Date().toISOString(), ...(source === 'follow_update' ? { private: true } : {}), ...(quietTag ? { quiet: quietTag } : {}), ...(about ? { about } : {}), ...(autoGroup === true ? { auto_group: true } : {}), ...(restartContext === true ? { restart_context: true } : {}) };
   onEnqueued?.(message);
   if (source !== 'follow_update') {
@@ -1744,7 +1790,7 @@ function splitState(hub) {
 
 function publishSubmission(thread, target, entry, record, text, show) {
   // Project leads do not participate in ordinary follow-through. Their automatic limit continuation still needs a trailer.
-  if (helperRecovery.privateEntry(entry) || (thread.project_lead && entry.source === 'app' && entry.text === 'Continue.')) {
+  if (helperRecovery.privateEntry(entry) || (thread.project_lead && ((entry.source === 'app' && entry.text === 'Continue.') || entry.source === REFUSAL_RECOVERY_SOURCE))) {
     return require('./follow-through-publication.js').appendTrailer(thread, text, { show, ref: entry.submit_id });
   }
   return followThrough.publish(thread, target, entry, record, text, { show });
@@ -2008,15 +2054,17 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     let completionApplied = false;
     let followEndAccepted = false;
     let completionReason = null;
+    let deliveryTargets = [];
     if (res.completion) {
       const matchesReceipt = Boolean(res.turn_id && res.completion.receipt_turn_id === res.turn_id);
       const applied = await event(hub, { ...res.completion, thread_id: thread.id }, new Date().toISOString(), {
         deliver: false, thread, skipDefer: matchesReceipt, skipFollowBoundary: matchesReceipt && res.turn_state === 'ended', receiptResult: true,
-        receiptSubmitId: initializing ? next.submit_id : null,
+        receiptSubmitId: initializing ? next.submit_id : null, settlingEntryId: next.id,
       });
       completionApplied = applied?.deferred !== true;
-      followEndAccepted = applied?.accepted_turn_end === true;
+      followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
       completionReason = applied?.follow_end_reason || null;
+      if (Array.isArray(applied?.delivery_targets)) deliveryTargets = applied.delivery_targets;
     }
     await leadInput.settleAcceptedEntry(hub, thread, target, next, {
       submitted: next._lead_input.text,
@@ -2042,6 +2090,11 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
       beginTurn(target, target.turn_started_at);
     }
     await hub.save(thread);
+    if (res.turn_state === 'ended' && deliveryTargets.length && !hub.closed) {
+      for (const name of deliveryTargets) {
+        setImmediate(() => { if (!hub.closed) wakeOrdinary(hub, thread.id, name).catch(() => {}); });
+      }
+    }
     return true;
   }
 
@@ -2350,9 +2403,17 @@ async function filterDeliveryHead(hub, thread, target, midTurn = false) {
     const invalidConsultation = head.source === 'consultation' && (!hub.consultations.has(head.request_id) || Date.now() >= head.deadline);
     const pinnedFollow = head._lead_input && head._lead_input.state !== 'no_effect' && leadInput.hasUnresolvedEntryReceipt(head);
     const staleFollow = head.source === followThrough.SOURCE && !pinnedFollow && !followThrough.mayDispatch(thread, target, head, { midTurn });
+    const staleRefusal = head.source === REFUSAL_RECOVERY_SOURCE && !pinnedFollow && (
+      midTurn || !target.live || target.finished || target._native_stop || target.restart_hold
+      || succession.gateClosed(target) || thread.archived || thread._archive_input_hold
+      || !head._refusal_origin
+      || head._refusal_origin.session_instance !== target.session_instance
+      || head._refusal_origin.pane_generation !== target.pane_generation
+      || target.queue.some((entry) => entry !== head && isRealQueuedInput(entry))
+    );
     const deferredUnreservedFollowUpdate = head.source === 'follow_update' && !head.submit_id && !head._lead_input
       && target.queue.some((entry) => entry.source !== 'follow_update');
-    if (!obsoleteGroup && !invalidConsultation && !staleFollow && !deferredUnreservedFollowUpdate) break;
+    if (!obsoleteGroup && !invalidConsultation && !staleFollow && !staleRefusal && !deferredUnreservedFollowUpdate) break;
     if (staleFollow) followThrough.drop(thread, head);
     target.queue.shift(); thread.queues[target.name] = target.queue; dropped = true;
   }
@@ -3099,7 +3160,7 @@ async function recordDelivery(hub, thread, target, next, {
   }
   thread.sent ||= [];
   helperRecovery.accepted(thread, target, next);
-  if (!helperRecovery.privateEntry(next) && !next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE && next.source !== 'follow_update') {
+  if (!helperRecovery.privateEntry(next) && !next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE && next.source !== 'follow_update' && next.source !== REFUSAL_RECOVERY_SOURCE) {
     if (submitResult?.transcript_record && next.submit_id) {
       leadInput.recordTranscriptCoordinate(thread, next.submit_id, submitResult.transcript_record);
     }
@@ -3423,7 +3484,7 @@ function matchesStartupCompletion(target, payload) {
     && Number.isInteger(target.pane_generation) && payload.pane_generation === target.pane_generation;
 }
 
-async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null, skipRecoveryStage = false, authenticateMachine = null } = {}) {
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null, settlingEntryId = null, skipRecoveryStage = false, authenticateMachine = null } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
   const requiresRecoveryAuthority = authenticateMachine && (payload.report_lookup !== undefined || payload.type === 'verifier-report-unresolved'
     || thread.comparison_rounds?.some(round => round.slots?.some(slot => slot._recovery?.state === 'pending' && slot._recovery.child.name === payload.session)));
@@ -3861,6 +3922,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
+      dropUnpinnedRefusalFollowUps(thread, target);
     }
     if (target.role === 'lead' && (payload.native_limit || payload.native_context_failed || payload.native_auth_failed) && payload.native_outcome === 'failed' && target.transport === 'native') {
       // A failed turn consumed its submission. Preserve subsequent input and
@@ -3872,7 +3934,31 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       }
     } else if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (target.started_by) {
-        const starter = await enqueue(hub, thread, resolveLeadRecipient(thread, target.started_by), `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`, 'app', false, { save: false, deliver: false });
+        const starterName = resolveLeadRecipient(thread, target.started_by);
+        const starterSession = thread.sessions.find((s) => s.name === starterName);
+        const isComparisonVerifierRefusal = Boolean(target.role === 'verifier' && target.comparison_report && payload.native_refusal);
+        const failText = isComparisonVerifierRefusal
+          ? `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}. This comparison verifier is pinned to its launch turn and cannot recover on a later turn; reconcile and replace round ${target.comparison_report.round_id} slot ${target.comparison_report.slot} attempt ${target.attempt_id} using the comparison recovery procedure.`
+          : `[wc:from app] your session ${target.name}'s turn failed: ${payload.error}`;
+        const escalateQuiet = Boolean(payload.native_refusal && quiet.watched(target) && target.owes_reply && !target.finished);
+        if (escalateQuiet) {
+          delete target.quiet_check_at;
+          for (const s of thread.sessions) {
+            if (!s.queue) continue;
+            s.queue = s.queue.filter(q => !(s.name === target.name && q.quiet === 'agent' && !isPinnedQueueEntry(q))
+              && !(q.quiet === 'starter' && q.about === target.name && !isPinnedQueueEntry(q)));
+            if (thread.queues) thread.queues[s.name] = s.queue;
+          }
+          if (!starterSession?.live) {
+            if ((target.quiet_stage || 0) !== 3) quiet.alert(hub, thread, target, 'dead');
+          } else {
+            if ((target.quiet_stage || 0) < 2) target.quiet_stage = 2;
+            delete target.quiet_starter_at;
+          }
+        }
+        const quietOpts = escalateQuiet && starterSession?.live && (target.quiet_stage || 0) === 2
+          ? { quiet: 'starter', about: target.name } : {};
+        const starter = await enqueue(hub, thread, starterName, failText, 'app', false, { save: false, deliver: false, ...quietOpts });
         deliveryTargets.add(starter.name);
       } else if (target.role === 'lead' && !endedRestartIdentity && !succession.gateClosed(target)) {
         addCard(thread, { kind: 'needs', title: "The lead's turn failed", reason: 'lead_turn_failure', body: `${payload.error}. The lead is still running: reply in the thread to have it try again.` }, { system: true, session: target.name });
@@ -3938,11 +4024,18 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       markIdleIfFresh(target);
     }
   }
+  const recoverableRefusal = Boolean(
+    turnEnded && !effectiveStaleTurnEnd && !lateIdleEnd && !stalePaneEvent && !payload.interrupted
+    && target.transport === 'native' && connectors.manifest(target.cli)?.nativeRefusalRecovery
+    && payload.native_outcome === 'completed' && payload.native_refusal?.outcome === 'recoverable'
+    && payload.receipt_turn_id && target.session_instance && target.pane_generation != null
+  );
   if (turnEnded) {
     if (!effectiveStaleTurnEnd && !lateIdleEnd) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
+      if (payload.interrupted) dropUnpinnedRefusalFollowUps(thread, target);
     }
     if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
       if (hasContextTokens) target.context_tokens = payload.context_tokens;
@@ -3956,12 +4049,54 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         }
       }
     }
-    if (structured || !stalePaneEvent) {
+    if ((structured || !stalePaneEvent) && !recoverableRefusal) {
       const reportTarget = payload.interrupted || (!lateIdleEnd && !structured && (limitEnded || Date.parse(target.limited_until) > Date.now())) ? null : await deliverReport(hub, thread, target, payload);
       if (reportWork && reportTarget) { reportWork.state = 'settled'; delete reportWork.reason; delete reportWork.observed_unresolved; }
       if (reportTarget?.name) deliveryTargets.add(reportTarget.name);
     }
-    if (!effectiveStaleTurnEnd && !lateIdleEnd && !payload.interrupted) quiet.arm(hub, target);
+    if (!effectiveStaleTurnEnd && !lateIdleEnd && !payload.interrupted && !recoverableRefusal) quiet.arm(hub, target);
+    if (recoverableRefusal) {
+      delete target.quiet_check_at;
+      delete target.follow_check_at;
+      if (Array.isArray(target.queue)) {
+        target.queue = target.queue.filter(entry => !(entry.quiet === 'agent' && !isPinnedQueueEntry(entry)));
+        if (thread.queues) thread.queues[target.name] = target.queue;
+      }
+      const originKey = `${target.session_instance}:${target.pane_generation}:${payload.receipt_turn_id}`;
+      target._native_refusal_handled ||= [];
+      if (!target._native_refusal_handled.includes(originKey)) {
+        target._native_refusal_handled = [...target._native_refusal_handled, originKey].slice(-200);
+        const canFollowUp = target.live && !target.finished && !target._native_stop && !target.restart_hold
+          && !thread.archived && !thread._archive_input_hold && !require('./handoff.js').frozen(hub, thread)
+          && !succession.gateClosed(target) && !endedRestartIdentity
+          && !(target.queue || []).some(entry => isRealQueuedInput(entry, settlingEntryId))
+          && !(target.queue || []).some(entry => entry.source === REFUSAL_RECOVERY_SOURCE && entry._refusal_origin?.key === originKey);
+        if (canFollowUp) {
+          target.queue ||= [];
+          for (const item of target.queue) {
+            if (item.source === followThrough.SOURCE && !isPinnedQueueEntry(item)) followThrough.drop(thread, item);
+          }
+          target.queue = target.queue.filter(item => item.source !== followThrough.SOURCE || isPinnedQueueEntry(item));
+          const followUpEntry = {
+            id: crypto.randomUUID(),
+            text: refusalFollowUpText(payload.native_refusal),
+            source: REFUSAL_RECOVERY_SOURCE,
+            at: new Date().toISOString(),
+            ...(target.role === 'lead' ? { private: target.turn_visibility !== 'public' } : {}),
+            _refusal_origin: {
+              key: originKey,
+              session_instance: target.session_instance,
+              pane_generation: target.pane_generation,
+              turn_id: payload.receipt_turn_id,
+            },
+          };
+          target.queue.push(followUpEntry);
+          thread.queues ||= {};
+          thread.queues[target.name] = target.queue;
+          deliveryTargets.add(target.name);
+        }
+      }
+    }
   }
   if (type === 'compact-ended') {
     target.compacting = false;
@@ -4071,7 +4206,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (!wasInitializing && target.role === 'lead' && !endedRestartIdentity && appliedTurnEnd) {
     const reason = followEndReason;
     if (reason) followThrough.interrupt(thread, target, reason);
-    else if (!stalePaneEvent && !skipFollowBoundary) followThrough.boundary(hub, thread, target);
+    else if (!stalePaneEvent && !skipFollowBoundary && !recoverableRefusal) followThrough.boundary(hub, thread, target);
     // A completed turn whose hold had already lapsed leaves the expiry sweep nothing to clear.
     if (reason === 'limit' && structured && turnEnded && payload.quota_interrupted !== true && !payload.interrupted
       && !target.limited_until && !target.recovery) followThrough.wake(hub, thread);
@@ -4142,7 +4277,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (compact) {
     const turnEndedAt = target.turn_ended_at;
     setImmediate(() => requestCompact(hub, thread.id, target.name, turnEndedAt, thread.machine).catch(() => {}));
-    return { ok: true, ...(receiptResult ? { accepted_turn_end: appliedTurnEnd && !stalePaneEvent, follow_end_reason: followEndReason } : {}) };
+    return {
+    ok: true,
+    ...(receiptResult ? {
+      accepted_turn_end: appliedTurnEnd && !stalePaneEvent,
+      follow_end_reason: followEndReason,
+      ...(recoverableRefusal ? { recoverable_refusal: true } : {}),
+      ...(deliveryTargets.size ? { delivery_targets: [...deliveryTargets] } : {}),
+    } : {}),
+  };
   }
   if (pendingSwitch) setImmediate(() => requestSwitch(hub, thread.id, target.name, pendingSwitch.id, pendingSwitch.from, pendingSwitch.account, pendingSwitch.request).catch(() => {}));
   else if (target.recovery && !target.restart_hold) setImmediate(() => hub.withThread(thread.id, async () => {
@@ -4171,7 +4314,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       ...(promptResult.stale ? { stale: true } : {}),
     };
   }
-  return { ok: true, ...(receiptResult ? { accepted_turn_end: appliedTurnEnd && !stalePaneEvent, follow_end_reason: followEndReason } : {}) };
+  return {
+    ok: true,
+    ...(receiptResult ? {
+      accepted_turn_end: appliedTurnEnd && !stalePaneEvent,
+      follow_end_reason: followEndReason,
+      ...(recoverableRefusal ? { recoverable_refusal: true } : {}),
+      ...(deliveryTargets.size ? { delivery_targets: [...deliveryTargets] } : {}),
+    } : {}),
+  };
 }
 
 async function verificationOpen(hub, threadId, payload) {
@@ -4774,6 +4925,7 @@ async function finishManagedStop(hub, thread, target, result, proof, { unexpecte
   leadRecovery.clearOnStop(thread, target);
   delete target.managed_turn_generation;
   delete target.managed_turn_guard;
+  dropUnpinnedRefusalFollowUps(thread, target);
   refreshProjectTools(thread);
   quiet.reset(thread, target, true);
   if (wasLive && (result?.end_reason || unexpected)) await notifyEnded(hub, thread, target);
@@ -4865,6 +5017,9 @@ function needsQueueRetry(thread) {
       || target.deferred_switch || (!target.live && leadInput.hasInheritedPermissionHold(thread, target))
       || target._follow_update_turn?.state === 'active'
       || target._follow_update_detached?.some(leadInput.hasUnresolvedEntryReceipt)
+    )) return true;
+    if (target.transport === 'native' && (
+      leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
     )) return true;
     if (target.restart_hold) return false;
     if (target.live && (target.recovery || target.pending_submit_reconcile || target.limit_resume === true)) return true;
@@ -5086,6 +5241,7 @@ async function pollDead(hub) {
           leadRecovery.clearOnStop(thread, target);
           delete target.managed_turn_generation;
           delete target.managed_turn_guard;
+          dropUnpinnedRefusalFollowUps(thread, target);
           quiet.reset(thread, target, true);
           changed = true;
           if (!promotedExit || !await succession.recordPromotedExit(hub, thread, target)) await notifyEnded(hub, thread, target);
@@ -5262,29 +5418,31 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   const applyCompletion = async (h, t, target, completion, receiptSubmitId = null) => {
     return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, receiptSubmitId });
   };
-  const applyReceiptCompletion = async (h, t, target, completion, receipt, receiptSubmitId = null) => {
+  const applyReceiptCompletion = async (h, t, target, completion, receipt, receiptSubmitId = null, settlingEntryId = null) => {
     const sameEndedTurn = receipt?.turn_state === 'ended' && receipt.turn_id && receipt.turn_id === (completion.receipt_turn_id || completion.turn_id);
-    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, skipFollowBoundary: Boolean(sameEndedTurn), receiptResult: true, receiptSubmitId });
+    return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, skipFollowBoundary: Boolean(sameEndedTurn), receiptResult: true, receiptSubmitId, settlingEntryId });
   };
 
   for (const target of thread.sessions || []) {
-    if (target.role !== 'lead') continue;
+    if (target.role !== 'lead' && target.transport !== 'native') continue;
     // The live ordinary dispatch still owns this reservation. A compatibility receipt
     // can show the paste before the submit reply delivers its managed turn generation.
     if (target.name === pendingOrdinary?.name) continue;
-    const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
-    const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target)
-      && !liveRestart.isEndedRestartIdentity(thread, target.name);
-    const hasConfirmedStopWork = target.legacy_completion_hold
-      || inheritedPermissionHold
-      || queue.some(entry => entry?._lead_input?.protocol === 'legacy' && entry._lead_input.state === 'no_effect');
-    if (hasConfirmedStopWork && target.live === false && target.ended_at
-        && await confirmOriginalStopped(hub, thread, target)) {
-      if (inheritedPermissionHold) {
-        liveRestart.closeSessionHolds(thread, target.name);
-        changed = true;
+    if (target.role === 'lead') {
+      const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
+      const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target)
+        && !liveRestart.isEndedRestartIdentity(thread, target.name);
+      const hasConfirmedStopWork = target.legacy_completion_hold
+        || inheritedPermissionHold
+        || queue.some(entry => entry?._lead_input?.protocol === 'legacy' && entry._lead_input.state === 'no_effect');
+      if (hasConfirmedStopWork && target.live === false && target.ended_at
+          && await confirmOriginalStopped(hub, thread, target)) {
+        if (inheritedPermissionHold) {
+          liveRestart.closeSessionHolds(thread, target.name);
+          changed = true;
+        }
+        if (leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
       }
-      if (leadInput.retireStoppedLegacyHold(target, thread)) changed = true;
     }
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion: applyReceiptCompletion,
@@ -5303,7 +5461,7 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
     });
     if (res.changed) changed = true;
 
-    if (!target.live && target.active_submit_id && await leadRecovery.refreshActiveSubmit(hub, thread, target)) {
+    if (target.role === 'lead' && !target.live && target.active_submit_id && await leadRecovery.refreshActiveSubmit(hub, thread, target)) {
       changed = true;
     }
 
@@ -5311,7 +5469,7 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
       changed = true;
     }
 
-    if (target._follow_update_turn?.state === 'active'
+    if (target.role === 'lead' && target._follow_update_turn?.state === 'active'
         && await require('./project-follow-delivery.js').reconcileActiveTurn(hub, thread, target)) {
       changed = true;
     }

@@ -21,6 +21,7 @@ const PRIVATE_THREAD_FIELDS = new Set([
 const PRIVATE_SESSION_FIELDS = new Set([
   '_lead_input_enrollment',
   '_native_verifier_turn',
+  '_native_refusal_handled',
   'active_completion_hold',
   'legacy_completion_hold',
   'active_turns',
@@ -952,9 +953,9 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       let followEndAccepted = false;
       let completionReason = null;
       if (lookup.completion && helpers.applyCompletion) {
-        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null);
+        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null, entry.id);
         completionApplied = true;
-        followEndAccepted = applied?.accepted_turn_end === true;
+        followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
         completionReason = applied?.follow_end_reason || null;
       }
       await settleAcceptedEntry(hub, thread, target, entry, {
@@ -1018,9 +1019,9 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
         let followEndAccepted = false;
         let completionReason = null;
         if (finalized.completion && helpers.applyCompletion) {
-          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null);
+          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null, entry.id);
           completionApplied = true;
-          followEndAccepted = applied?.accepted_turn_end === true;
+          followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
           completionReason = applied?.follow_end_reason || null;
         }
         await settleAcceptedEntry(hub, thread, target, entry, {

@@ -719,3 +719,134 @@ test('Antigravity native adapter accepts 1.6.x patch updates and rejects unsuppo
     assert.throws(() => factory({ ...base, versionString }), /unsupported native configuration/);
   }
 });
+
+test('agy ACP observes unscoped and scoped refusals on end_turn while leaving Kimi unchanged', () => {
+  function boot(cli, versionString, extra = {}) {
+    const adapter = connectors.machine(cli).native({
+      cli, versionString, sandbox: 'read-only', cwd: '/fixture',
+      permissionMode: 'auto', agentTools: 'messaging', toolFile: '/private/tools.json', ...extra,
+    });
+    const packets = [], events = [];
+    const send = packet => packets.push(packet);
+    const receive = frame => adapter.receive(frame, send, event => events.push(event));
+    adapter.start(send);
+    receive({ id: packets[0].id, result: { protocolVersion: 1 } });
+    receive({ id: packets[1].id, result: { sessionId: 'sid' } });
+    events.length = 0;
+    return { adapter, packets, events, receive };
+  }
+
+  // 1. agy unscoped refusal before any session/update, multiple refusals (last wins), label fallback
+  {
+    const { adapter, packets, events, receive } = boot('agy', '1.6.2');
+    const p1 = adapter.encode({ op: 'submit', id: 's1', text: 'go' });
+    // Stale session refusal is ignored
+    receive({ id: 10, method: 'session/request_permission', params: { sessionId: 'other', toolCall: { name: 'run_command' } } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    // Unscoped refusal before first update
+    receive({ id: 11, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command', args: { command: 'rm -rf /secret' } } } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    receive({ id: p1.id, result: { stopReason: 'end_turn' } });
+    const settled1 = events.find(e => e.type === 'settled');
+    assert.equal(settled1.status, 'completed');
+    assert.deepEqual(settled1.refusal, { tool: 'run_command', declined: false });
+    assert.doesNotMatch(JSON.stringify(events), /rm -rf|secret/);
+
+    // Multiple refusals keep the last; unsafe label falls back to 'a tool'
+    events.length = 0;
+    const p2 = adapter.encode({ op: 'submit', id: 's2', text: 'go again' });
+    receive({ id: 12, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: 13, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'bad command with spaces; cat /etc/passwd' } } });
+    receive({ id: p2.id, result: { stopReason: 'end_turn' } });
+    const settled2 = events.find(e => e.type === 'settled');
+    assert.deepEqual(settled2.refusal, { tool: 'a tool', declined: false });
+    assert.doesNotMatch(JSON.stringify(events), /passwd/);
+
+    // Next clean prompt does not inherit prior refusal
+    events.length = 0;
+    const p3 = adapter.encode({ op: 'submit', id: 's3', text: 'clean' });
+    receive({ id: p3.id, result: { stopReason: 'end_turn' } });
+    const settled3 = events.find(e => e.type === 'settled');
+    assert.equal(settled3.status, 'completed');
+    assert.equal(settled3.refusal, undefined);
+
+    // Cancelled / error stopReasons do not attach refusal
+    events.length = 0;
+    const p4 = adapter.encode({ op: 'submit', id: 's4', text: 'cancel' });
+    receive({ id: 14, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: p4.id, result: { stopReason: 'cancelled' } });
+    const settled4 = events.find(e => e.type === 'settled');
+    assert.equal(settled4.status, 'interrupted');
+    assert.equal(settled4.refusal, undefined);
+
+    events.length = 0;
+    const p5 = adapter.encode({ op: 'submit', id: 's5', text: 'err' });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } } } });
+    receive({ id: 15, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: p5.id, error: { code: -32000, message: 'boom' } });
+    const settled5 = events.find(e => e.type === 'settled');
+    assert.equal(settled5.status, 'failed');
+    assert.equal(settled5.refusal, undefined);
+  }
+
+  // 2. agy scoped deny via answer op records declined: true; allowed tool does not
+  {
+    const { adapter, events, receive } = boot('agy', '1.6.2');
+    const p1 = adapter.encode({ op: 'submit', id: 'd1', text: 'work' });
+    const args = { Arguments: { to: 'wc-a', text: 'hi', asks: false }, ServerName: 'wheelchair', ToolName: 'wheelchair_message' };
+    const tool = { toolCallId: 'c1', name: 'call_mcp_tool', args, rawInput: args };
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool, sessionUpdate: 'tool_call' } } });
+    receive({ id: 21, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+    const perm = events.find(e => e.type === 'permission');
+    assert.ok(perm);
+    adapter.encode({ op: 'answer', id: 'ans1', permission: perm.permission, turn: perm.turn, decision: 'deny' });
+    receive({ id: p1.id, result: { stopReason: 'end_turn' } });
+    const settled = events.find(e => e.type === 'settled');
+    assert.equal(settled.status, 'completed');
+    assert.deepEqual(settled.refusal, { tool: 'wheelchair_message', declined: true });
+
+    // Allowed scoped tool does NOT record refusal
+    events.length = 0;
+    const p2 = adapter.encode({ op: 'submit', id: 'd2', text: 'allow' });
+    const tool2 = { toolCallId: 'c2', name: 'call_mcp_tool', args, rawInput: args };
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { ...tool2, sessionUpdate: 'tool_call' } } });
+    receive({ id: 22, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: tool2, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+    const perm2 = events.find(e => e.type === 'permission');
+    adapter.encode({ op: 'answer', id: 'ans2', permission: perm2.permission, turn: perm2.turn, decision: 'allow' });
+    receive({ id: p2.id, result: { stopReason: 'end_turn' } });
+    const settled2 = events.find(e => e.type === 'settled');
+    assert.equal(settled2.status, 'completed');
+    assert.equal(settled2.refusal, undefined);
+  }
+
+  // 3. agy saveReport role skips saveReport and missingReport on refusal-ended end_turn
+  {
+    let saved = 0;
+    const { adapter, events, receive } = boot('agy', '1.6.2', {
+      saveReport: () => { saved++; return null; },
+    });
+    const p1 = adapter.encode({ op: 'submit', id: 'r1', text: 'verify' });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'partial' } } } });
+    receive({ id: 31, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: p1.id, result: { stopReason: 'end_turn' } });
+    const settled = events.find(e => e.type === 'settled');
+    assert.equal(saved, 0);
+    assert.equal(settled.status, 'completed');
+    assert.equal(settled.missingReport, undefined);
+    assert.deepEqual(settled.refusal, { tool: 'run_command', declined: false });
+  }
+
+  // 4. Kimi exchange is completely unchanged
+  {
+    const { adapter, packets, events, receive } = boot('kimi', '2.10.1');
+    const p1 = adapter.encode({ op: 'submit', id: 'k1', text: 'go' });
+    receive({ id: 41, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    assert.equal(packets.at(-1).result.outcome.outcome, 'cancelled');
+    receive({ id: p1.id, result: { stopReason: 'end_turn' } });
+    const settled = events.find(e => e.type === 'settled');
+    assert.equal(settled.status, 'completed');
+    assert.equal(settled.refusal, undefined);
+    assert.equal(connectors.machine('kimi').native.roleInput({ role: 'lead', brief: 'hi' }, 'wc-k', 'rules'),
+      '[wc:role] Role: lead\nSession: wc-k\n\nrules\n\nhi');
+  }
+});
