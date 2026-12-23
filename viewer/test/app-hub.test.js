@@ -119,6 +119,7 @@ test('verification gaps retain the last card of each sequence in chat and compac
     const build = { stage: 'build', done: 0, total: 1 };
     const gap = (summary) => [{ id: 'G1', summary, detail: 'Evidence', outcome: 'fixing' }];
     const fixing = (summary) => ({ stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 0, gaps: gap(summary) });
+    const review = await post({ stage: 'review', pass: 1, phase: 'checking' });
     const build1 = await post(build);
     const early = await post(fixing('Early'));
     const pass1 = await post(fixing('First'));
@@ -132,7 +133,7 @@ test('verification gaps retain the last card of each sequence in chat and compac
     const compact = require('../app/compact.js').projectChat(result, { mode: 'latest', pending: [], pendingAt: [] });
     const ids = result.cards.map(c => c.id), rows = compact.page.rows.map(row => row.card_id);
     for (const id of [pass1, passAgain, checking]) { assert.ok(ids.includes(id)); assert.ok(rows.includes(id)); }
-    for (const id of [build1, build2, early]) { assert.ok(!ids.includes(id)); assert.ok(!rows.includes(id)); }
+    for (const id of [review, build1, build2, early]) { assert.ok(!ids.includes(id)); assert.ok(!rows.includes(id)); }
     assert.equal(result.pinned.find(c => c.kind === 'progress').id, checking);
   });
 });
