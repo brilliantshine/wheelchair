@@ -51,6 +51,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D26 | Soft check-in after round 6 answered "Talk about it" (card bb2e2b47-e396-f36d-54c4-ca3280d691eb). Pending follow-up: a `question` card on shrinking the "Open a follow-up" corner for builds and failing PRs, round 6. | Collin chose to discuss instead of running round 7. | user |
 | D27 | "Open a follow-up" on a failed-check repair, someone else's PR or a build ends this thread's work and asks Collin to archive it; Archive stops every agent and keeps the work. The sub-lead stop rule, the inherited-children exception and the build Log line (D23–D25) are removed. After-done fixes keep the drop. Settles the D26 follow-up (card 51302c6d-31c2-e08f-7c28-9f8323f46924). | Collin picked "Follow-up, then archive". | user |
 | D28 | Round 7: the "Afterwards" hold applies only to the three archive paths; an after-done thread resumes as a normal done thread after the drop. Recovery finishes every pending step (progress, sub-lead reply, Archive card). The Archive card is reposted only if withdrawn unanswered. The someone-else's-PR range also excludes default-branch commits. | Round 7 findings. | review-round-7 |
+| D29 | Round 8: an after-done "Open a follow-up" answer settles the originating fix request (follow-through recorded done with the stub; restart treats the stub as its linked follow-up). The Archive card is never withdrawn during the hold and posted later only if never posted. | Round 8 findings. | review-round-8 |
+| D30 | Capped review: eight rounds used. Final target Spec is the commit that adds this entry. Carried Check Once Built rows: 1. | Round 8 left one major, fixed by a focused edit with no design change; no blocking, major or mandatory defect remains unresolved. | review-round-8 |
 
 ## Spec
 
@@ -133,11 +135,16 @@ must-fix in every plan mode and never deferrable hardening (D9).
     recovered (a stub already created for that question is reused, never reposted) and
     finishes whichever steps above are not yet done (progress retraction, the after-done
     drop, the reply to a waiting sub-lead, the Archive `needs` card).
-    - After-done fix: once the drop is done, the thread carries on as an ordinary done thread.
+    - After-done fix: the "Open a follow-up" answer settles the fix request it came from (a
+      "Fix it now" press or an approved chat request): the lead records that request's
+      follow-through as `done` with the stub card, and restart recovery treats the stub as
+      that request's linked follow-up, so it never replays the press or resumes the dropped
+      fix. Once the drop is done the thread carries on as an ordinary done thread and takes
+      new requests normally.
     - Failed-check repair, someone else's PR or build: on any later notice (a dead or failed
       session, a pending readiness wait) the lead resumes nothing and starts or replaces no
-      session. It posts the Archive `needs` card again only if that card was withdrawn without
-      Collin answering it; a card Collin closed is not reposted. This lasts until Collin
+      session. The lead never withdraws the Archive `needs` card while the hold lasts, and posts
+      it on a later notice only if none was ever posted. This lasts until Collin
       archives the thread or a later request about that problem is approved under "Following
       through".
 - **Record:** the answered card is the approval and exists before any stopgap edit. The audit
@@ -244,6 +251,7 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | After-done fix, Collin picks "Open a follow-up", then the lead restarts (before or after the drop's revert): the new lead posts no second stub, does not replay the "Fix it now" press, does not resume or push the dropped fix, and still accepts a new fix request afterwards. | review-round-8 |
 
 ## Review Rounds
 
@@ -396,14 +404,16 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ### Round 8 — 2026-12-23
 
-**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
-**Input:** the Spec at the commit adding this entry. **State:** reserved.
+**Input:** `5c6e1f71a72a41ca1d0ad788ea740dd1cc44817e`. **Outcome:** unclean.
 
 **Changed since Round 7:** diff `fb8c71fc1..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2 "Afterwards" split: recovery finishes every pending step; after-done threads resume normally after the drop; the archive hold applies only to repair, someone else's PR and build, and the Archive card is reposted only if withdrawn unanswered. S5 someone-else's-PR range is `<checked> ^origin/<head branch> ^origin/<default branch>` non-merge commits plus conflict hunks. D28.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Archive repost rule described a case that never happens | upheld | S2: never withdrawn, posted only if never posted |
+| mechanics | major | After-done "Fix it now" press could be replayed or the dropped fix resumed after restart | upheld | S2 after-done bullet (D29); Check Once Built #1 |
 
 ## Implementation Tasks
 
@@ -411,6 +421,8 @@ must-fix in every plan mode and never deferrable hardening (D9).
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- Cap path: candidate revision = the commit adding D30 (scope: Spec S1–S6 as of that commit; expected results: IDEA.md What good looks like; carried checks: Check Once Built #1). Move-to-build question receipt: pending.
 
 - Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb. Answered "Talk about it" (D26); follow-up question receipt: 51302c6d-31c2-e08f-7c28-9f8323f46924; settled (D27).
 
