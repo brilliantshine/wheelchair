@@ -37,6 +37,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | A long checker text is cut with "…" rather than refusing the card | A long GAP line must never block posting the progress card | defaulted |
 | 11 | Every re-post of a pass stays in chat as today; no folding of duplicate cards | Out of scope; changes how all progress history shows | defaulted |
 | 12 | Mockups agreed: gallery version gv-00a6c1f4-f495-467a-abc8-68c487451824, group ga-e4600086-6c3f-438c-95ba-6fbb36f38230, question ccfca10a-5171-cfe7-e461-d49bec50a103. Files in order: 4f1db695-d3ef-40ab-84b7-2e8e40a59422 `docs/plans/verification-gap-details/artifacts/mockup-verify-folded-v2.html` (Phone: folded pin and closed gaps, 390×844); d99c7f0b-d71a-4568-bf05-bd7f9e036fb3 `.../mockup-verify-expanded-v2.html` (Phone: expanded gaps and checker wording, 390×844); c0004175-6a6e-4715-ad58-ce80fb4ef1d9 `.../mockup-verify-history-v2.html` (Phone: earlier and later verification passes, 390×844); 112beb10-46e9-4aa2-8af9-b663005d8246 `.../mockup-verify-desktop-v2.html` (Desktop: expanded gaps in thread, 1280×800). The v2 set replaces the first draft's text arrows with the build dropdown's chevron icon, at Collin's request | Collin approved the redrawn set | user |
+| 13 | Supersedes 11 in part: a replaced verify progress card that carries `gaps` stays in the chat when it is the last card of its pass; other replaced progress cards stay hidden as today | The chat drops replaced cards (`viewer/app/chat.js:628`), so earlier passes would vanish; keeping only each pass's last card avoids one chat card per re-post | review-round-1 |
+| 14 | With `gaps`, `found` is the number of listed gaps (every outcome) and `fixed` the number marked fixed | One count rule for every list, including all-deferred passes and a waiting gap later deferred; matches the agreed history mockup ("2 gaps, 1 fixed" over one fixed and one rare row). Without `gaps`, counts work as today | review-round-1 |
+| 15 | A non-baseline full-run failure is listed as a gap like a checker's gap | It is what stopped the pass; leaving it out would hide the real reason | review-round-1 |
 
 ## Spec
 
@@ -46,11 +49,11 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 - `id`: non-empty, at most 40 characters, unique in the array; stable across re-posts within a pass.
 - `summary`: one line, 1–200 characters: the judging agent's plain-words description for Collin.
-- `detail`: 1–1200 characters, newlines allowed: the checker's GAP text verbatim, cut by the poster with a trailing `…` when longer.
+- `detail`: 1–1200 characters, newlines allowed: the checker's GAP text verbatim, cut by the poster with a trailing `…` when longer. For a full-run failure (Decision 15) it is the failing suite and test names and the first error lines from the run's log.
 - `outcome`: `fixing`, `fixed`, `rare`, `deferred`, `waiting` or `left`.
 
 Cross-checks in `validate` (`viewer/app/card.js`, `kind === 'progress'` block):
-- `phase: fixing` with `gaps`: `found` equals the count of `fixing`/`fixed`/`waiting`/`left` items and `fixed` equals the count of `fixed`; otherwise refused with `progress counts are invalid`.
+- `phase: fixing` with `gaps`: `found` equals the number of items and `fixed` equals the number whose outcome is `fixed`; otherwise refused with `progress counts are invalid`. Today's rule that `fixing` needs `found >= 1` holds automatically.
 - `phase: clean` with `gaps`: every outcome is `rare` or `deferred`; verify `clean` stays count-free as today.
 - A card without `gaps` validates exactly as today.
 
@@ -63,20 +66,27 @@ In `viewer/app/cards.js` `addCard`, alongside the build `tasks` carry-over: when
 - A gap sent to remediation (or, for the lead's own fixes, to its fix) starts `fixing` and becomes `fixed` in the re-post that raises `fixed`.
 - A rare-path gap is `rare`; a lighter-mode deferred gap is `deferred`. Both appear on the pass's `fixing` card if it has one, and on its `clean` card.
 - A gap that survives two fix attempts becomes `waiting` while the question is with Collin, then `left` (shipped as it is, or fix dropped), `deferred`, or back to `fixing`.
+- A pass whose gaps are all deferred (lighter mode) or all rare and that still does not pass is shown on a `fixing` card with every gap listed (Decision 14), posted before the next attempt's `checking` card. A `waiting` gap later deferred or left is re-posted the same way.
+- A non-baseline full-run failure after a verifier PASS is added to that pass's list as one gap (`fixing`), alongside any `rare` or `deferred` gaps already judged, and handled like any other.
 - A pass with no gaps carries no `gaps`.
 
 ### S4. Protocol edits
 
-- `protocol/app/cards.md` progress table: one row for `gaps` stating S1's shape, limits, count rules and the S2 carry-over; one sentence saying the thread shows an expandable gap list on verify cards that carry it, pinned and in chat.
+- `protocol/app/cards.md` progress table: one row for `gaps` stating S1's shape, limits, count rules and the S2 carry-over. Replace in place the sentence saying verify cards render without a dropdown (`protocol/app/cards.md:113-115`) with one saying verify cards that carry `gaps` show an expandable gap list, pinned and in chat, and each pass's last card stays in the chat.
 - `protocol/app/sub-lead.md`, Finishing and verifying:
   - Step 3: after merging and judging, give each gap an id and one plain line for Collin; keep the verifier's text as its detail.
   - Step 4 (PASS): the `clean` card carries any `rare` gaps.
   - Step 4a: deferred gaps are listed `deferred`; on "Defer them and finish" the `clean` card lists them as `deferred` (plus any `rare`).
-  - Step 5: post `phase: fixing` with `gaps` (remediation gaps `fixing`, plus this pass's `rare`/`deferred`); on each accepted remediation task re-post with that gap `fixed`.
+  - Step 4 full-run failure: list it as a gap per S3.
+  - Step 4a all-deferred: before starting the re-check, post the pass's `fixing` card with every gap `deferred` (S3).
+  - Step 5: replace in place the sentence that sets `found` to the remediation gaps (`protocol/app/sub-lead.md:435-438`): post `phase: fixing` with `gaps` (remediation gaps `fixing`, plus this pass's `rare`/`deferred`), counts per Decision 14; on each accepted remediation task re-post with that gap `fixed`.
   - Step 6: re-post with the surviving gap `waiting`; the next re-post after Collin answers follows S3.
-- `protocol/app/lead.md` §1 small-fix bullet: when its verifier reports gaps, judge them (`realism.md`) and post `phase: fixing` with `gaps` per S3, marking a gap `fixed` when its fix is committed; the `clean` card carries any `rare` gaps. After-done fixes, PR repairs and someone else's PR already follow step 1's progress steps; where a section restates the progress steps separately, point it at step 1 rather than repeating the rule.
+- `protocol/app/lead.md` §1 small-fix bullet: when its verifier reports gaps, judge them (`realism.md`) and post `phase: fixing` with `gaps` per S3, marking a gap `fixed` when its fix is committed; the `clean` card carries any `rare` gaps. After-done fixes, PR repairs, someone else's PR and the **Final-tip gate** (`protocol/app/lead.md`, step 8) follow the same rule: name the Final-tip gate explicitly; where a section restates the progress steps separately, point it at step 1 rather than repeating the rule. A full-run failure on any of these is listed as a gap per S3.
 
 ### S5. Viewer
+
+Chat history: in `viewer/app/chat.js` (the `publicCards` filter, `:628`), a replaced `progress` card with `stage: verify` and `gaps` stays in the chat when no later `progress` card with `stage: verify` has the same `pass`. All other replaced cards stay hidden as today. So each pass keeps exactly one card in chat: its last.
+
 
 Owner: `viewer/pages/thread.js` `renderCard`, `progress` case, plus its stylesheet. A verify progress card with `gaps` gets the same fold control as the build task list, pinned and in chat, each with its own open state. The control has `aria-expanded` and `aria-controls` pointing at `progress-gaps-pin` or `progress-gaps-chat-<card id>`.
 
@@ -97,12 +107,13 @@ Owner: `viewer/pages/thread.js` `renderCard`, `progress` case, plus its styleshe
 
 ### S6. Guide
 
-Update the user-guide entry covering progress cards (`docs/guide/`, via `docs/guide/README.md`) to say verification passes list their gaps.
+Update the user-guide entry covering progress cards in `docs/guide/` to say verification passes list their gaps, and update its index `docs/guide/README.md` in the same change (CONTRIBUTING.md, Editing conventions).
 
 ### Owners
 
 - `viewer/app/card.js` `validate`: the `gaps` field and every count and phase rule. Callers: the `card.js` CLI and the hub (`viewer/app/cards.js:343`).
 - `viewer/app/cards.js` `addCard`: the lead re-post carry-over (S2).
+- `viewer/app/chat.js` chat projection: which replaced verify cards stay in chat (S5).
 - `viewer/pages/thread.js` `renderCard` progress case and its stylesheet: rendering.
 - `protocol/app/cards.md`: the field contract. `protocol/app/sub-lead.md` steps 3–6 and `protocol/app/lead.md` §1: who posts what, when.
 
@@ -118,7 +129,8 @@ Changing how gaps are judged or the attempt budget; acting on gaps from the card
 3. Mismatched `found`/`fixed` vs outcome tallies are refused with `progress counts are invalid`.
 4. `clean` with a `fixing` or `waiting` outcome is refused; `clean` with `rare`/`deferred` is accepted.
 5. Limits refused: 51 items, duplicate `id`, a 201-character or multi-line `summary`, a 1201-character `detail`, an unknown outcome, an extra item key.
-6. After a re-post, the earlier card is `replaced` and keeps its own list.
+6. After a re-post, the earlier card is `replaced` and keeps its own list. In the chat projection, the last card of pass 1 is present after pass 2 starts; an earlier re-post of pass 1 is not; a replaced build or review progress card is not.
+6a. A `fixing` card whose gaps are all `deferred`, with `found` equal to the item count and `fixed: 0`, is accepted.
 7. Carry-over: a lead re-post with no `gaps`, same pass and phase, live build sub-lead, copies `gaps`/`found`/`fixed` (seed the old pin with distinct counts); a different pass or no live sub-lead copies nothing.
 
 `viewer/test/app-threads.spec.js` (Playwright), extending the progress dropdown tests:
@@ -129,17 +141,21 @@ Changing how gaps are judged or the attempt budget; acting on gaps from the card
 
 Commands:
 - `npm --prefix viewer test -- test/app-hub.test.js`
+- `npm --prefix viewer test -- test/protocol-rules.test.js`
 - `npm --prefix viewer run test:browser -- app-threads.spec.js`
+- Plus every focused command `node test-support/pick-tests.js --base <merge-base>` selects for the changed files.
 
 ## Deferred
 
 | # | Item | Why it can wait | Source | Notes for the follow-up |
 |---|------|-----------------|--------|-------------------------|
+| D1 | A replacement sub-lead recovers an interrupted pass's gap list and publishes any missing outcome before advancing | Only matters when the sub-lead dies between a saved decision and its card; the next pass still shows. Worst case an old row reads "Being fixed" | review-round-1 | Rebuild from the pinned card, REMEDIATION-N.md and PLAN.md Deferred/Accepted Risks; keep gap ids; re-post the pass's last card before the next `checking` (`protocol/app/sub-lead.md:40-62`) |
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A pass with more than 50 merged gaps cannot list them all | Rare path: verifiers do not raise that many in ordinary builds | review-round-1 |
 
 ## Check Once Built
 
@@ -150,14 +166,25 @@ Commands:
 
 ### Round 1 — 2026-12-23
 
-**Lanes:** intent lens (claude); mechanics lens (other family); cross-family: yes.
+**Lanes:** intent lens (gpt); mechanics lens (gpt); cross-family: no (the intent start moved to gpt).
 
-**Input:** `8e0d415e3888d3ddf319a58b62b3a9611724dacf`. **State:** reserved.
+**Input:** `8e0d415e3888d3ddf319a58b62b3a9611724dacf`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | blocking | Earlier passes vanish: chat drops replaced cards (`viewer/app/chat.js:628`) | upheld | Decision 13; S5 chat projection; test 6 |
+| intent + mechanics | blocking | All-deferred pass has no valid card before the re-check | upheld | Decision 14; S3; S4 step 4a; test 6a |
+| mechanics | blocking | Waiting gap later deferred leaves zero counted gaps | upheld | Decision 14 (found = all listed gaps) |
+| intent + mechanics | major | Full-run failure after a verifier PASS has no list entry | upheld | Decision 15; S1 detail; S3; S4 |
+| mechanics | major | Interrupted pass not recovered after a sub-lead restart | upheld → Deferred | D1 (hardening: stale label only) |
+| mechanics | major | Final-tip gate not covered | upheld | S4 lead bullet names it |
+| intent | minor | History mockup count vs tally rule | upheld | Decision 14 makes them agree |
+| intent + mechanics | minor | Guide index not required | upheld | S6 |
+| intent + mechanics | minor | Validation omits protocol-rules and picker-selected checks | upheld | Validation commands |
+| mechanics | minor | Old sentences contradict new rules | upheld | S4 replace-in-place for cards.md and sub-lead.md step 5 |
+| mechanics | minor | More than 50 gaps | accepted-risk (rare) | Accepted Risks |
 
 ## Implementation Tasks
 
