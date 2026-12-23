@@ -12,21 +12,24 @@ Comparison commit (merge-base with origin/main): `3fffafc3365caa8c00986da6c9c717
 
 ## Spec coverage
 
+Line references are to the tree after Remediation 1 (`3141803fb` and later plan-only commits).
+
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| Native project-lead `thread` returns a compact overview through the authenticated project-lead route; machine-selected variant, ordinary callers unchanged | this run | `machine/lib/native/special.js:55` (own description), `:145` (sends `thread-overview`); `viewer/app/project-lead-actions.js:259`, `:333`, `:342` | `machine/test/project-lead-delegation.test.js:838`; `viewer/test/app-project-lead-parity.test.js:1438` (CLI `thread` unchanged) |
-| CLI `thread <id>` and assistant reads keep their contracts | this run (refactor only) | `viewer/app/assistant-actions.js:84` `threadRow`, `:101` `threadDetail` (moved code), thread branch unchanged in output | `app-project-lead-parity.test.js:1438`; existing suites `project-lead.test.js`, `app-chat.test.js` |
-| Prioritize identity, status, waiting card IDs/summaries, lead status, verified unopened-stub context and attachments; bounded projection with omission/clipping markers; link to full thread; < 512 KiB well-formed UTF-8, clipped at character boundaries | this run | `viewer/app/project-lead-overview.js:7-21` (limits, 450 KiB), `:28` `clipChars`, `:40` `clipBytes`, `:134-232` `overview` incl. byte guard `:220` | tests 1, 5, 6 at `app-project-lead-parity.test.js:1221`, `:1327`, `:1344` |
-| Up to 30 recent items only from an existing bounded, already-parsed public chat projection, validated within budget; no full collection, no cold reads, no new cache | this run | `project-lead-overview.js:71` `cachedEntry` (exact keys: compact latest gzip/identity, then plain gzip/identity, via `viewer/app/chat-cache.js:427` `chatCacheKey`, also used by `conditionalChat` at `:448`), `:84` `decodeBody`, `:93-131` `cachedHistory` (existing `validateCachedEntry` raced against 3 s budget via `within` `:49`) | tests 2, 3, 4, 11, 12, 13, 14 (`:1250`, `:1266`, `:1312`, `:1469`, `:1483`, `:1495`, `:1508`) |
-| Mark history partial or unavailable; a fresh read includes details once a safe projection exists; page link not presented as complete history | this run | `project-lead-overview.js:67` (`unavailable` with reason `not-loaded`/`stale`/`timed-out`), `:131` (`complete`/`partial`, `source`), `note` field in `overview` | tests 3, 15 (`:1266`, `:1521`) |
-| Preserve existing eligibility of pre-import messages; project scope and sanitization on every call including cached data | this run | `cachedHistory` applies cutoff only with `policy.filterImported` and `policy.cleanChat` per item; `overview` calls `policy.target` and `policy.include` | tests 7, 10 (`:1371`, `:1457`) |
-| Follow-update scope for the overview equals `thread` | this run | `viewer/app/project-lead-actions.js:259`; `machine/service.js:8809` (read-only allowlist) | `app-project-lead-parity.test.js:1396`; `machine/test/project-lead-delegation.test.js:913`, `:945` |
-| Native escalation surface exposes only question, needs, resolve, retract; others rejected locally; machine-derived identity | this run | `machine/lib/native/tools.js:14`, `:65-66`, `:89` (project-lead list), `:281` (local kind guard), `:462-468` (validate, delivery_id, route `cards`) | `project-lead-delegation.test.js:756`, `:771` |
-| Confirmed close returns target and outcome; queued/unconfirmed never claim closed; duplicate returns already-recorded with target and delivery id | this run | `machine/lib/native/tools.js:584-594` `projectLeadCardResult`, `:703` | `project-lead-delegation.test.js:785` |
-| Delegated follow update posts visible question/needs; later turn closes; read-only/quiet/out-of-scope denials kept | this run (tool) / pre-existing (admission) | native tool above; admission `machine/service.js` cards route project-lead branch (~`:8597-8611`), `viewer/app/cards.js:292-326` | `project-lead-delegation.test.js:876` |
-| Six actions discovered and forwarded through scoped dispatch | pre-existing (declarations, `78e4ad997`); this run (dispatch tests) | `machine/lib/native/special.js:60-84` | `project-lead-delegation.test.js:854` |
+| Native project-lead `thread` returns a compact overview through the authenticated project-lead route; machine-selected variant, ordinary callers unchanged | this run | `machine/lib/native/special.js:55` (own description), `:145` (sends `thread-overview`); `viewer/app/project-lead-actions.js:131-135` (read path), `:264`, `:338`, `:347` | `machine/test/project-lead-delegation.test.js:895`; `viewer/test/app-project-lead-parity.test.js:1452` (CLI `thread` unchanged) |
+| CLI `thread <id>` and assistant reads keep their contracts | this run (refactor only) | `viewer/app/assistant-actions.js:84` `threadRow`, `:101` `threadDetail` (moved code); thread branch output unchanged | `viewer/test/app-project-lead-parity.test.js:1452`; existing suites `project-lead.test.js`, `app-chat.test.js` |
+| Prioritize identity, status, waiting card IDs/summaries, lead status, verified unopened-stub context and attachments; bounded projection with omission/clipping markers; link to full thread; < 512 KiB well-formed UTF-8 clipped at character boundaries | this run | `viewer/app/project-lead-overview.js:7-21` (limits, 450 KiB), `:28` `clipChars`, `:40` `clipBytes`, `:142` `overview`, byte guard `:234` | `viewer/test/app-project-lead-parity.test.js:1228`, `:1341`, `:1358` (tests 1, 5, 6) |
+| Bounded time: status lookups share one budget (also inside `listThreads`); the read does not queue behind the project action fence | this run (Remediation 1) | `viewer/app/project-lead-overview.js:142` onward (`raceStatus`); `viewer/app/routes.js:1197-1199` (`options.currentStatus`); `viewer/app/project-lead-actions.js:131-135` | `viewer/test/app-project-lead-parity.test.js:1548`, `:1573` (tests 16, 17) |
+| Up to 30 recent items only from an existing bounded, already-parsed public chat projection, proved current in memory; no full collection, cold transcript or sent-spill read, no new cache | this run | `viewer/app/project-lead-overview.js:71` `cachedEntry` (exact keys: compact latest gzip/identity, then plain gzip/identity, via `viewer/app/chat-cache.js:427` `chatCacheKey`, also used by `conditionalChat`), `:84` `decodeBody`, `:96-139` `cachedHistory` (expiry, snapshot identity and the existing `isDynamicProofCurrent`, `viewer/app/chat-cache.js:315`) | `viewer/test/app-project-lead-parity.test.js:1260`, `:1276`, `:1326`, `:1483`, `:1497`, `:1509`, `:1522`, `:1596` (tests 2, 3, 4, 11-14, 18) |
+| Mark history partial or unavailable; a fresh read includes details once a safe projection exists; page link not presented as complete history | this run | `viewer/app/project-lead-overview.js:67` (`unavailable` with `not-loaded`/`stale`/`timed-out`), `:139` (`complete`/`partial`, `source`), `note` field in `overview` | `viewer/test/app-project-lead-parity.test.js:1276`, `:1535` (tests 3, 15) |
+| Preserve existing eligibility of pre-import messages; project scope and sanitization on every call including cached data | this run | `cachedHistory` applies the cutoff only with `policy.filterImported` and `policy.cleanChat` per item; `overview` calls `policy.target` and `policy.include` | `viewer/test/app-project-lead-parity.test.js:1385`, `:1471` (tests 7, 10) |
+| Follow-update scope for the overview equals `thread` | this run | `viewer/app/project-lead-actions.js:264`; `machine/service.js:8809` (read-only allowlist) | `viewer/test/app-project-lead-parity.test.js:1410`; `machine/test/project-lead-delegation.test.js:976`, `:1008` |
+| Native escalation surface exposes only question, needs, resolve, retract; others rejected locally; machine-derived identity | this run | `machine/lib/native/tools.js:14`, `:65-66`, `:89` (project-lead list), `:281` (local kind guard), `:462-468` (validate, delivery_id, route `cards`) | `machine/test/project-lead-delegation.test.js:756`, `:771` |
+| Confirmed close returns target and outcome; queued/unconfirmed never claim closed; duplicate returns already-recorded with target and delivery id; hub failure or timeout returns unconfirmed, not a tool error | this run (+ Remediation 1) | `machine/lib/native/tools.js:584` `projectLeadCardResult`, `:600` `projectLeadCardDelivery`, `:621`, `:720` | `machine/test/project-lead-delegation.test.js:785`, `:838`, `:876`, `:889` |
+| Delegated follow update posts visible question/needs; later turn closes; read-only/quiet/out-of-scope denials kept | this run (tool) / pre-existing (admission) | native tool above; admission in `machine/service.js` cards route project-lead branch (about `:8597-8611`), `viewer/app/cards.js:292-326` | `machine/test/project-lead-delegation.test.js:933` |
+| Six actions discovered and forwarded through scoped dispatch | pre-existing (declarations, `78e4ad997`); this run (dispatch tests) | `machine/lib/native/special.js:60-84` | `machine/test/project-lead-delegation.test.js:911` |
 | Compare machine revision and fresh tool listing with affected session; record builds and results; recovery handoff | this run (sub-lead check, no code) | — | "Live tool-list check" below |
-| Update project-lead tool contract and guide entry | this run | `protocol/app/project-lead.md:105`, `:109`; `docs/guide/assistant-and-project-lead.md:77`, `:79`, `:117`; `docs/guide/projects-and-tools.md:53` | cited lines checked by sub-lead; line counts unchanged |
+| Update project-lead tool contract, guide entry and index | this run | `protocol/app/project-lead.md:105`, `:109`; `docs/guide/assistant-and-project-lead.md:77`, `:79`, `:117`; `docs/guide/projects-and-tools.md:53`; `docs/guide/README.md:92`, `:96` | cited lines checked by sub-lead; line counts unchanged |
 
 ## Deviations from plan
 
@@ -107,3 +110,35 @@ Not yet run; the full run starts after the verifiers pass.
 - A running native project lead keeps its old tool list until restarted.
 
 ## Remediation rounds
+
+### Remediation 1 (verification attempt 1, FAIL, 7 gaps; see REMEDIATION-1.md)
+
+| Gap | Fix | Commit(s) |
+|-----|-----|-----------|
+| 1. Overview missed the deadline behind `listThreads`' status lookup and the action fence | `listThreads` takes `options.currentStatus`; the overview passes a status lookup raced against one shared budget; `thread-overview` skips the action fence and still goes through admission (R1a) | 172ac414f, 67a37fcbe, 13a8fa4a9 (merged in 8551a0f2f) |
+| 2. Cache validation could start cold transcript or sent-spill reads | Validation is in memory only: expiry, snapshot identity and `isDynamicProofCurrent`; `validateCachedEntry` is no longer called (R1a) | 172ac414f, a25ab0487 |
+| 3. An unconfirmed close showed as a generic tool error | Project-lead card 5xx, deadline, oversize or unreadable answers return `{ok:false, status:'unconfirmed', card, delivery_id}`; a session abort still throws (R1b) | 1334ba3e6 (merged in 31434e319) |
+| 4. Guide implied the thread page has the complete history | Guide wording names the import limit (R1c) | 67e20c19a (merged in 9c160b3df) |
+| 5. Recovery steps put authorization after the installer | Authorization precedes every restart step; the installer's own restarts are cited (`install.sh:477-481`) | cd8c9d694, 2b7f6e302 |
+| 6. Guide index not updated | Two "Includes ..." notes in `docs/guide/README.md:92`, `:96` (R1c) | 67e20c19a |
+| 7. Slow tests: multi-megabyte stress input and real timeout wait | Unicode fixture under 1 MB that still trips the byte guard; the real default-budget wait is replaced by constant assertions (R1a) | cba2919bd |
+
+Guide `Source:` references shifted by R1a were remapped with a difflib line map from `31434e319` and spot-checked (`docs/guide/threads.md`, `stubs.md`, `projects-and-tools.md`, `agents-and-models.md`, `assistant-and-project-lead.md`).
+
+Validation on `3141803fb` (code identical to `cba2919bd`):
+
+```
+$ npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js test/app-chat.test.js   (at cba2919bd)
+exit 0
+# tests 315
+# pass 315
+# fail 0
+
+$ node --test machine/test/native-runner.test.js machine/test/project-lead-delegation.test.js   (at 3141803fb)
+# tests 117
+# pass 117
+# fail 0
+```
+
+Break-it checks, from the R1a and R1b reports: removing the `listThreads` status option fails test 16; restoring the fence fails test 17; ignoring `isDynamicProofCurrent` fails test 18; restoring `validateCachedEntry` fails tests 3 and 18 (the verifier's `/transcript?tail=1` request); R1b's three breaks each fail their intended tests.
+
