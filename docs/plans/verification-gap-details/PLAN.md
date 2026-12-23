@@ -234,7 +234,7 @@ Commands:
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Hub side of `gaps`: S1 validation, S2 lead carry-over, S5 chat-history helper; tests 1–7, 6a | viewer/app/card.js, cards.js, chat.js, compact.js (if needed); viewer/test/app-hub.test.js | standard xhigh (gpt, gpt-6.1-terra); rung 2: effort raised after attempt 1 returned no work | wc-dafd5f1b987d-worker-3 | `npm --prefix viewer test -- test/app-hub.test.js`; protocol-rules; picker Node commands | done |
-| T2 | Viewer rendering of verify gap lists (S5 render), per v2 mockups; tests 8–11 (after T1) | viewer/pages/thread.js renderCard progress case, viewer/pages/thread.css; viewer/test/app-threads.spec.js | standard (gpt, gpt-6.1-terra) | wc-dafd5f1b987d-worker-4 | `npm --prefix viewer run test:browser -- app-threads.spec.js`; picker commands | in_progress |
+| T2 | Viewer rendering of verify gap lists (S5 render), per v2 mockups; tests 8–11 (after T1) | viewer/pages/thread.js renderCard progress case, viewer/pages/thread.css; viewer/test/app-threads.spec.js | standard xhigh (gpt, gpt-6.1-terra); rung 2: effort raised after attempt 1 returned no work | wc-dafd5f1b987d-worker-5 | `npm --prefix viewer run test:browser -- app-threads.spec.js`; picker commands | in_progress |
 | T3 | Protocol and guide edits (S4, S6) | protocol/app/cards.md, sub-lead.md, lead.md; docs/guide/cards.md, docs/guide/README.md, `Source:` reference lines in any docs/guide/*.md; viewer/test/protocol-rules.test.js | standard (gpt, gpt-6.1-terra) | wc-dafd5f1b987d-worker-2 | `npm --prefix viewer test -- test/protocol-rules.test.js`; picker commands | in_progress |
 
 ## Log
@@ -246,3 +246,4 @@ Commands:
 - 2026-12-23 — Choice: T1, viewer/test/app-hub.test.js: phase, count, outcome and limit checks grouped in one test; carry-over tested through `addCard` directly, history through the API.
 - 2026-12-23 — Choice: T1, viewer/app/chat.js: `chatCardSelector` keeps card ids in one reverse pass shared by both chat lists.
 - 2026-12-23 — T1 accepted (band: scout; no scout tool available, read by me under the no-scout fallback): re-ran app-hub (78 pass). I moved a comment the helper had displaced and added the replaced review-card case Validation 6 names.
+- 2026-12-23 — T2 attempt 1 (wc-dafd5f1b987d-worker-4) reported it could not complete and changed no files; brief rewritten to work in committed steps, restarted at Standard with effort xhigh as wc-dafd5f1b987d-worker-5.
