@@ -1,6 +1,6 @@
 ---
 slug: verification-gap-details
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -80,10 +80,20 @@ In `viewer/app/cards.js` `addCard`, alongside the build `tasks` carry-over: when
 
 Owner: `viewer/pages/thread.js` `renderCard`, `progress` case, plus its stylesheet. A verify progress card with `gaps` gets the same fold control as the build task list, pinned and in chat, each with its own open state. The control has `aria-expanded` and `aria-controls` pointing at `progress-gaps-pin` or `progress-gaps-chat-<card id>`.
 
-- Open: one row per gap with its outcome in words ("Being fixed", "Fixed", "Set aside: too rare", "Saved for the follow-up", "Waiting on you", "Left as is") and its `summary`. The `detail` sits behind a per-row disclosure, shown as plain text with line breaks kept, never as HTML or markdown.
+- Open: one row per gap with its outcome in words ("Being fixed", "Fixed", "Set aside as too rare", "Saved for the follow-up", "Waiting on you", "Left as is") and its `summary`. The `detail` sits behind a per-row "Show checker’s wording" / "Hide checker’s wording" disclosure using the same chevron icon as the fold control (`icon('M6 9l6 6 6-6', 16)`, `viewer/pages/thread.js:5471`), never a text arrow; shown as plain text with line breaks kept, never as HTML or markdown.
 - Rows fit a phone with no horizontal overflow.
 - Cards without `gaps`, `checking` cards and review cards render exactly as today. The folded line text is unchanged. `viewer/app/peers.js` is unchanged.
-- Layout and styling follow the agreed mockups (table added once agreed).
+- Every arrow (fold control and per-row disclosure) is the build dropdown's SVG chevron, rotated when open as `.is-open .progress-toggle svg` does (`viewer/pages/thread.css:763-764`); no text characters.
+- Layout and styling follow the agreed mockups. Sample gap text in them is illustrative.
+
+#### Mockups
+
+| File | Screen / state | Size |
+|------|----------------|------|
+| `docs/plans/verification-gap-details/artifacts/mockup-verify-folded-v2.html` | Phone: folded pin and closed gaps | 390×844 |
+| `docs/plans/verification-gap-details/artifacts/mockup-verify-expanded-v2.html` | Phone: expanded gaps and checker wording | 390×844 |
+| `docs/plans/verification-gap-details/artifacts/mockup-verify-history-v2.html` | Phone: earlier and later verification passes | 390×844 |
+| `docs/plans/verification-gap-details/artifacts/mockup-verify-desktop-v2.html` | Desktop: expanded gaps in thread | 1280×800 |
 
 ### S6. Guide
 
