@@ -86,6 +86,8 @@ None recorded.
 
 ### Round 2 — 2026-12-23
 
+**Lanes:** intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
+
 **Input:** `5af31d92d3e1200a8e7f52f6b80049c494302c37`.
 **State:** reserved
 
