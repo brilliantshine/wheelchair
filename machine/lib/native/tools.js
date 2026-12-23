@@ -11,6 +11,7 @@ const consent = { type: 'object', properties: { ...decision.properties,
   actions: { type: 'object', additionalProperties: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } } },
   required: ['record', 'proof', 'actions'], additionalProperties: false };
 const leadCardKinds = ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract'];
+const projectLeadCardKinds = ['question', 'needs', 'resolve', 'retract'];
 const roles = ['mapper', 'designer', 'reviewer', 'researcher', 'verifier', 'sub-lead'];
 function tool(name, description, properties, required = Object.keys(properties)) {
   return { name: 'wheelchair_' + name, description, inputSchema: {
@@ -61,6 +62,8 @@ const screenTool = tool('screen', 'Control a virtual display for GUI/browser tes
 const winTool = tool('win', 'Use the WSL Windows bridge (info, sync, run, start, status, windows, shot, stop, path).',
   { op: { ...string, enum: ['info', 'sync', 'run', 'start', 'status', 'windows', 'shot', 'stop', 'path'] },
     args: { type: 'array', items: string } }, ['op']);
+const projectLeadCard = tool('card', 'Post a question or needs card in your project chat, or resolve or retract one of its open cards. Pass kind and the card JSON in payload.',
+  { kind: { ...string, enum: projectLeadCardKinds }, payload: { type: 'object' } });
 
 const verifierSlot = { type: 'integer', enum: [1, 2] };
 const verifierTarget = { attempt: string, round: string, slot: verifierSlot };
@@ -83,7 +86,7 @@ function available(mode, repos, shell = false) {
   if (entries.length) {
     const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image, readAttachment];
     if (mode === 'project-lead') {
-      allowed.push(specs.find(t => t.name === 'wheelchair_session_list'), recoveryRead, recoverySettle);
+      allowed.push(specs.find(t => t.name === 'wheelchair_session_list'), recoveryRead, recoverySettle, projectLeadCard);
       allowed.push(tool('session_start', 'Start a read-only researcher.',
         { role: { type: 'string', enum: ['researcher'] }, attempt: string, title: string, brief: string }));
     }
@@ -274,6 +277,9 @@ function schemaValueValid(prop, value) {
 
 function request(config, name, args, key) {
   const { agentTools: mode, buildRepos: repos } = config;
+  // A project lead posts only these kinds. Refuse any other before the schema check or a network call.
+  if (mode === 'project-lead' && name === 'wheelchair_card' && !projectLeadCardKinds.includes(args?.kind))
+    throw Error('a project lead may only post question, needs, resolve or retract cards');
   const schema = available(mode, repos, config.coordinatorShell).find(spec => spec.name === name)?.inputSchema;
   const allowEmptyString = (field) => (name === 'wheelchair_edit' && field === 'content')
     || (name === 'wheelchair_project_lead_edit_stub' && ['context', 'expected_text'].includes(field));
@@ -453,6 +459,13 @@ function request(config, name, args, key) {
         || !require('../../../viewer/app/card').validate('question', args, 'lead').ok
         || (args.consent && !args.consent.proof)) throw Error('invalid question');
   }
+  if (name === 'wheelchair_card' && mode === 'project-lead') {
+    // The same check card.js makes. The machine stamps thread and follow-update identity.
+    const checked = require('../../../viewer/app/card').validate(args.kind, args.payload);
+    if (!checked.ok) throw Error('invalid ' + args.kind + ' card: ' + checked.reason);
+    const delivery_id = [key.slice(0, 8), key.slice(8, 12), key.slice(12, 16), key.slice(16, 20), key.slice(20, 32)].join('-');
+    return { route: 'cards', body: { ...checked.card, kind: args.kind, delivery_id }, shape: 'project-lead-card' };
+  }
   if (name === 'wheelchair_card') {
     const checked = require('../../../viewer/app/card').validate(args.kind, args.payload, 'lead');
     if (!checked.ok) throw Error('invalid ' + args.kind + ' card: ' + checked.reason);
@@ -566,6 +579,33 @@ function sessionInfo(session) {
   return info;
 }
 
+// A project lead's card reports only what the answer proves. A queued, repeated
+// or unproven close never claims that the card closed.
+function projectLeadCardResult(body, value) {
+  const close = body.kind === 'resolve' || body.kind === 'retract';
+  const pending = { card: close ? body.card : null, delivery_id: body.delivery_id };
+  if (value?.duplicate === true) return { ok: true, status: 'already-recorded', ...pending };
+  if (value?.spooled) return close ? { ok: true, status: 'queued', ...pending } : { ok: true, status: 'queued', id: value.id };
+  if (close) {
+    const outcome = body.kind === 'resolve' ? 'resolved' : 'retracted';
+    return value?.[outcome] === body.card ? { ok: true, status: outcome, card: body.card } : { ok: true, status: 'unconfirmed', ...pending };
+  }
+  return typeof value?.id === 'string' && value.id ? { ok: true, status: 'posted', id: value.id } : { ok: true, status: 'unconfirmed', ...pending };
+}
+
+// A project lead's card may have reached the hub even when its answer did not
+// come back: a 5xx, the request deadline, or an oversize or unreadable answer.
+// Report that as unconfirmed instead of a broken tool. Refusals keep their own
+// shape inside send, and only the session's own shutdown still throws.
+async function projectLeadCardDelivery(body, signal, send) {
+  try { return await send(); }
+  catch (error) {
+    if (signal.aborted) throw error;
+    const close = body.kind === 'resolve' || body.kind === 'retract';
+    return JSON.stringify({ ok: false, status: 'unconfirmed', card: close ? body.card : null, delivery_id: body.delivery_id });
+  }
+}
+
 function create(config, journal, signal, context, checkSignal) {
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
@@ -577,7 +617,11 @@ function create(config, journal, signal, context, checkSignal) {
   const merging = new Map();
   let checking = false;
   const shell = config.coordinatorShell && require('./shell').create(config, signal, checkSignal);
-  async function dispatch(route, body, turn) {
+  async function dispatch(route, body, turn, shape) {
+    if (shape === 'project-lead-card') return projectLeadCardDelivery(body, signal, () => relay(route, body, turn, shape));
+    return relay(route, body, turn, shape);
+  }
+  async function relay(route, body, turn, shape) {
     if (route === 'shell') {
       if (!body.job) {
         const auth = await dispatch('git', { operation: 'authorize-coordinator-shell' }).then(JSON.parse).catch(() => null);
@@ -673,6 +717,7 @@ function create(config, journal, signal, context, checkSignal) {
       if (value.ok !== true || value.spooled) throw Error('unconfirmed disposition');
       return JSON.stringify({ ok: true });
     }
+    if (route === 'cards' && shape === 'project-lead-card') return JSON.stringify(projectLeadCardResult(body, value));
     if (route === 'cards') return JSON.stringify({
       id: value.id, queued: !!value.spooled,
       ...(typeof value.head === 'string' ? { head: value.head } : {}),
@@ -711,7 +756,7 @@ function create(config, journal, signal, context, checkSignal) {
     if (name === 'wheelchair_read_context') return context.read(turn, args);
     if (name === 'wheelchair_ack_context') return context.acknowledge(turn, args);
     const key = digest([journal.identity, turn, callId]);
-    const { route, body, read } = request(config, name, args, key);
+    const { route, body, read, shape } = request(config, name, args, key);
     if (route === 'snapshot') return require('./snapshot').read(config, body);
     if (read || (route === 'session' && ['history', 'list', 'planning-result'].includes(body.action))) return dispatch(route, body);
     const hash = digest(body);
@@ -741,7 +786,7 @@ function create(config, journal, signal, context, checkSignal) {
     // Providers may send both merges at once. Keep the responses in
     // execution order so an earlier response cannot reopen a finished merge.
     const before = grouped && merging.get(body.name);
-    const send = () => dispatch(route, body, turn);
+    const send = () => dispatch(route, body, turn, shape);
     const result = (before ? before.then(send) : send()).then(text => {
       if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
       return text;

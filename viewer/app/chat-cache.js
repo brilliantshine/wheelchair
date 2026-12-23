@@ -312,11 +312,13 @@ function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } 
   };
 }
 
-async function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex) {
+// `options.pollingThreads`: polling rows the caller already scanned in this request; the delegation lookup uses
+// them instead of scanning every thread again.
+async function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex, options = {}) {
   const now = typeof hub.now === 'function' ? hub.now() : Date.now();
   if (deps.expiresAt !== null && deps.expiresAt !== undefined && now >= deps.expiresAt) return false;
   if (thread.assistant && (!noticeIndex?.isReady() || noticeIndex.version !== deps.noticeVersion)) return false;
-  if (canReadDelegation(hub, deps.isSpecial) && (await require('./project-delegation.js').cacheKeyForTarget(hub, id)) !== deps.delegationKey) return false;
+  if (canReadDelegation(hub, deps.isSpecial) && (await require('./project-delegation.js').cacheKeyForTarget(hub, id, { threads: options.pollingThreads })) !== deps.delegationKey) return false;
   if (Boolean(hub.runningHandoffOps?.has(id)) !== deps.runningHandoffOp) return false;
   if ((hub.uploadsInFlight?.get(id) || 0) !== deps.uploadsInFlight) return false;
   if (JSON.stringify(hub.handoffStatus?.get(id) ?? null) !== deps.handoffStatusJson) return false;
@@ -423,6 +425,11 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   return { valid: true, thread };
 }
 
+/** The cache key for one chat representation: thread id, normalized compact query (if any) and encoding. */
+function chatCacheKey(id, compact, encoding) {
+  return id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
+}
+
 /**
  * Compute a conditional chat response (`304` or `200` with strong ETag and exact JSON bytes).
  * Falls back to a non-304 `200` response whenever cache or notice index is unavailable/unseeded.
@@ -440,7 +447,7 @@ async function conditionalChat(hub, id, {
 } = {}) {
   const remotePlan = require('./remote-plan.js');
   const searching = compact?.mode === 'search';
-  const cacheKey = id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
+  const cacheKey = chatCacheKey(id, compact, encoding);
   const representation = encoding === 'gzip' ? { encoding } : {};
   const sequence = compact && cache ? cache.revisions.begin() : 0;
   let startToken = cache && !searching ? cache.beginRead(cacheKey) : null;
@@ -615,6 +622,7 @@ async function conditionalChat(hub, id, {
 module.exports = {
   ChatResponseCache,
   captureDynamicSample,
+  chatCacheKey,
   computeEtag,
   conditionalChat,
   createChatCache,
@@ -622,4 +630,5 @@ module.exports = {
   etagMatches,
   serializeChatJson,
   serializeChatResponse,
+  isDynamicProofCurrent,
 };

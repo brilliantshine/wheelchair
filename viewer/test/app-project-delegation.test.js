@@ -2339,3 +2339,36 @@ test('schedules read redacts another project’s text', async t => {
   const result = await require('../app/project-lead-actions.js').dispatch(hub, { action: 'schedules', calling_session: 'wc-scheduled-read' }, 'hub');
   assert.equal(result.schedules.length, 1); assert.doesNotMatch(JSON.stringify(result), new RegExp(outside.id)); assert.doesNotMatch(JSON.stringify(result), /other-delegation-project/);
 });
+
+test('R4a 31. publicForTarget with the caller\'s polling rows matches the scanning lookup and scans nothing itself', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const src = await seedThread(c, { title: 'Rows Target' });
+  const absent = await seedThread(c, { title: 'Never driven' });
+  const pl = await createProjectLead(c);
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  let scans = 0;
+  // The no-option lookup scans as before; the same lookup given those rows must return the same and scan nothing.
+  const compare = async (id) => {
+    const threads = await hub.pollingThreads();
+    const plain = await projectDelegation.publicForTarget(hub, id);
+    const plainKey = await projectDelegation.cacheKeyForTarget(hub, id);
+    const { pollingThreads, allThreads } = hub;
+    hub.pollingThreads = function (...args) { scans += 1; return pollingThreads.apply(this, args); };
+    hub.allThreads = function (...args) { scans += 1; return allThreads.apply(this, args); };
+    try {
+      assert.deepEqual(await projectDelegation.publicForTarget(hub, id, { threads }), plain);
+      assert.equal(await projectDelegation.cacheKeyForTarget(hub, id, { threads }), plainKey);
+    } finally { delete hub.pollingThreads; delete hub.allThreads; }
+    return plain;
+  };
+  await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'plan_ready', nowIso: '2026-12-14T01:00:00.000Z' });
+  const active = await compare(src.id);
+  assert.equal(active.project_lead_thread_id, pl);
+  assert.equal(active.status, 'active');
+  assert.equal(await compare(absent.id), null);
+  await projectDelegation.stopFromUi(hub, pl, src.id, { nowIso: '2026-12-14T01:10:00.000Z' });
+  assert.equal(await compare(src.id), null);
+  assert.equal(scans, 0, 'the lookup used the given rows');
+});

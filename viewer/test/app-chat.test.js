@@ -399,7 +399,7 @@ test('stamped chat polls share parsed items and invalidate them when parser cont
     assert.equal(parses, 1);
     assert.equal(routes[1], '/v1/sessions/lead/transcript?known=g%3A4&tail=1');
     const entry = hub.transcripts.get('m/lead');
-    assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
+    assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'provedAt', 'thread'].sort());
     assert.equal(Object.hasOwn(entry, 'text'), false);
     thread.parent_title = 'Second';
     assert.equal((await chat.chat(hub, 't')).items[0].text, 'Started from Second');
@@ -626,7 +626,7 @@ test('ended transcript TTL revalidates on expiry, context change, prune, and fai
   const hub = { now: () => time, call: async (_, route) => { calls++; if (fail) throw new Error('offline'); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
   const thread = { id: 't', machine: 'm' }; const session = { name: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01' };
   const first = await sessionChatItems(hub, thread, session); const entry = hub.transcripts.get('m/lead');
-  assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'thread'].sort());
+  assert.deepEqual(Object.keys(entry).sort(), ['end', 'gen', 'hash', 'lastRead', 'parsed', 'parsedKey', 'provedAt', 'thread'].sort());
   time = 29999; assert.strictEqual(await sessionChatItems(hub, thread, session), first); assert.equal(calls, 1);
   time = 30000; await sessionChatItems(hub, thread, session); assert.equal(calls, 2);
   thread.parent_title = 'changed'; await sessionChatItems(hub, thread, session); assert.equal(calls, 3);
@@ -634,6 +634,24 @@ test('ended transcript TTL revalidates on expiry, context change, prune, and fai
   fail = false; await sessionChatItems(hub, thread, session); assert.equal(calls, 5);
   time += 30000; fail = true; await sessionChatItems(hub, thread, session); assert.equal(calls, 6);
   fail = false; await sessionChatItems(hub, thread, session); assert.equal(calls, 7);
+});
+
+test('a transcript entry advances provedAt only on a machine-confirmed read, while a fallback moves lastRead', async () => {
+  const { sessionChatItems } = require('../app/chat.js'); let time = 1000, fail = false;
+  const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: 'hello' } }]);
+  const hub = { now: () => time, call: async (_, route) => { if (fail) throw new Error('offline'); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 1 } : { data: raw, gen: 'g', end: 1 }; } };
+  const thread = { id: 't', machine: 'm' }; const session = { name: 'lead', cli: 'claude', live: true };
+  const first = await sessionChatItems(hub, thread, session); const entry = hub.transcripts.get('m/lead');
+  assert.equal(entry.provedAt, 1000);
+  time = 2000;
+  assert.strictEqual(await sessionChatItems(hub, thread, session), first);
+  assert.equal(entry.provedAt, 2000, 'an unchanged reply proves the stored entry again');
+  assert.equal(entry.lastRead, 2000);
+  time = 3000; fail = true;
+  assert.strictEqual(await sessionChatItems(hub, thread, session), first);
+  assert.strictEqual(hub.transcripts.get('m/lead'), entry);
+  assert.equal(entry.lastRead, 3000, 'the fallback still touches the entry');
+  assert.equal(entry.provedAt, 2000, 'a failed read does not advance provedAt');
 });
 
 test('chat exposes text-free take-back records and defaults to an empty list', async () => {

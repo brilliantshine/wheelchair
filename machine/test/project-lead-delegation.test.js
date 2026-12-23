@@ -10,7 +10,9 @@ const { spawnSync } = require('node:child_process');
 const { MachineService } = require('../service.js');
 const leadInput = require('../lib/lead-input');
 const connectors = require('../../connectors');
-const { makeTemp } = require('../../test-support/run-dir');
+const { makeTemp, makeTempSync } = require('../../test-support/run-dir');
+const { Journal } = require('../lib/native/journal');
+const nativeTools = require('../lib/native/tools');
 
 const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
 const readyClaude = 'auto mode on\n❯ Try anything\n';
@@ -725,5 +727,301 @@ test('schedule conflict fields relay unchanged to the agent', async () => {
     const s = seedEnrolledLead(env, { name: 'wc-conflict', threadId: 'conflict', token: 'tok-conflict', protocol: 2 });
     const result = await api(env, 'POST', '/v1/agent/project-lead', { action: 'schedule-cancel', schedule_id: 's', handoffs: [] }, { 'x-wheelchair-session-token': s.token });
     assert.equal(result.status, 409); assert.deepEqual(result.body, conflict);
+  } finally { await env.close(); await hub.close(); }
+});
+
+// Native project-lead tools: the escalation card, the bounded overview read and the six project actions.
+function nativeLead(t, env = {}, mode = 'project-lead') {
+  const journal = new Journal(makeTempSync('native-pl-tools-'), { version: 1, name: 'wc-pl-native-lead', instance: 'one', generation: 1 });
+  t.after(() => journal.close());
+  return nativeTools.create({ agentTools: mode, env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok', ...env } },
+    journal, new AbortController().signal);
+}
+
+function mockFetch(t, answer) {
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    const [status, value] = answer(body);
+    return Response.json(value, { status });
+  });
+  return calls;
+}
+
+const plQuestion = { fits: 'Fits the followed thread', question: 'Ship the fix now?', leaning: 'a', why: 'The build passed',
+  options: [{ id: 'a', label: 'Ship it', consequence: 'Merges now' }, { id: 'b', label: 'Wait', consequence: 'Holds the merge' }] };
+const plClose = card => ({ card, note: 'Settled in chat' });
+
+test('native project-lead tools list wheelchair_card with exactly four kinds; other profiles do not gain it', () => {
+  const { available } = nativeTools;
+  const card = available('project-lead').find(s => s.name === 'wheelchair_card');
+  assert.ok(card, 'project-lead missing wheelchair_card');
+  assert.deepEqual(card.inputSchema.properties.kind.enum, ['question', 'needs', 'resolve', 'retract']);
+  assert.deepEqual(card.inputSchema.required, ['kind', 'payload']);
+  assert.equal(card.description, 'Post a question or needs card in your project chat, or resolve or retract one of its open cards. Pass kind and the card JSON in payload.');
+  for (const mode of ['assistant', 'worker', 'mapper', 'designer', 'sub-lead', 'build-lead', 'researcher', 'verifier', 'messaging', 'read']) {
+    assert.ok(!available(mode).some(s => s.name === 'wheelchair_card'), mode + ' gained wheelchair_card');
+  }
+  const leadCard = available('lead').find(s => s.name === 'wheelchair_card');
+  assert.deepEqual(leadCard.inputSchema.properties.kind.enum, ['done', 'post_verify', 'package_done', 'idea', 'offer', 'deferred', 'needs', 'stub', 'progress', 'check', 'artifact', 'diagram', 'lesson', 'title', 'resolve', 'retract']);
+  assert.match(leadCard.description, /^Post a Wheelchair lead card/);
+});
+
+test('native project-lead wheelchair_card rejects other kinds and machine-owned fields locally with no network request', async t => {
+  const calls = mockFetch(t, () => [200, { id: 'x' }]);
+  const pl = nativeLead(t);
+  for (const kind of ['done', 'stub', 'title', 'file', 'progress', 'lesson']) {
+    await assert.rejects(pl('t', 'k-' + kind, 'wheelchair_card', { kind, payload: { title: 'x' } }),
+      /a project lead may only post question, needs, resolve or retract cards/, kind);
+  }
+  for (const field of ['thread_id', 'follow_update_submit_id', 'delivery_id']) {
+    await assert.rejects(pl('t', 'f-' + field, 'wheelchair_card', { kind: 'needs', payload: { title: 'Need input', body: 'Pick one', [field]: 'forged' } }),
+      new RegExp('invalid needs card: unknown field: ' + field));
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('native project-lead wheelchair_card reports posted, queued, resolved, retracted, already-recorded and unconfirmed only from the answer', async t => {
+  let reply;
+  const calls = mockFetch(t, body => reply(body));
+  const pl = nativeLead(t);
+  const call = async (id, kind, payload) => JSON.parse(await pl('t', id, 'wheelchair_card', { kind, payload }));
+  const sentId = () => calls.at(-1).body.delivery_id;
+
+  reply = () => [202, { id: 'q-1' }];
+  assert.deepEqual(await call('c1', 'question', plQuestion), { ok: true, status: 'posted', id: 'q-1' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/cards');
+  assert.equal(calls.at(-1).body.kind, 'question');
+  assert.equal(calls.at(-1).body.question, 'Ship the fix now?');
+  assert.match(sentId(), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.equal(calls.at(-1).body.thread_id, undefined);
+  assert.equal(calls.at(-1).body.follow_update_submit_id, undefined);
+
+  // The machine spools with { ok, spooled, id: delivery_id } (machine/service.js /v1/agent/cards).
+  reply = body => [202, { ok: true, spooled: true, id: body.delivery_id }];
+  assert.deepEqual(await call('c2', 'needs', { title: 'Need a key', body: 'Add the token' }), { ok: true, status: 'queued', id: sentId() });
+  assert.deepEqual(await call('c3', 'resolve', plClose('q-2')), { ok: true, status: 'queued', card: 'q-2', delivery_id: sentId() });
+  assert.deepEqual(await call('c4', 'retract', plClose('q-2')), { ok: true, status: 'queued', card: 'q-2', delivery_id: sentId() });
+
+  // The hub's own close answers (viewer/app/cards.js acceptCard).
+  reply = body => [202, { ok: true, resolved: body.card }];
+  assert.deepEqual(await call('c5', 'resolve', plClose('q-1')), { ok: true, status: 'resolved', card: 'q-1' });
+  reply = body => [202, { ok: true, retracted: body.card }];
+  assert.deepEqual(await call('c6', 'retract', plClose('n-1')), { ok: true, status: 'retracted', card: 'n-1' });
+
+  // A repeated delivery id: the hub answers { ok, duplicate, id: delivery_id } and proves no close.
+  reply = body => [200, { ok: true, duplicate: true, id: body.delivery_id }];
+  assert.deepEqual(await call('c7', 'resolve', plClose('q-3')), { ok: true, status: 'already-recorded', card: 'q-3', delivery_id: sentId() });
+  assert.deepEqual(await call('c8', 'question', plQuestion), { ok: true, status: 'already-recorded', card: null, delivery_id: sentId() });
+
+  reply = () => [200, { ok: true }];
+  assert.deepEqual(await call('c9', 'resolve', plClose('q-4')), { ok: true, status: 'unconfirmed', card: 'q-4', delivery_id: sentId() });
+  assert.deepEqual(await call('c10', 'question', plQuestion), { ok: true, status: 'unconfirmed', card: null, delivery_id: sentId() });
+  reply = () => [202, { ok: true, resolved: 'another-card' }];
+  assert.deepEqual(await call('c11', 'resolve', plClose('q-5')), { ok: true, status: 'unconfirmed', card: 'q-5', delivery_id: sentId() });
+  reply = body => [202, { ok: true, retracted: body.card }];
+  assert.deepEqual(await call('c12', 'resolve', plClose('q-6')), { ok: true, status: 'unconfirmed', card: 'q-6', delivery_id: sentId() });
+
+  reply = () => [403, { error: 'project lead cannot post cards during a follow-update turn' }];
+  assert.deepEqual(await call('c13', 'needs', { title: 'Need input', body: 'Pick one' }),
+    { ok: false, status: 'refused', reason: 'project lead cannot post cards during a follow-update turn' });
+  reply = () => [409, { error: 'a follow-update turn may not post cards' }];
+  assert.deepEqual(await call('c14', 'retract', plClose('q-1')), { ok: false, status: 'refused', reason: 'a follow-update turn may not post cards' });
+
+  // An ordinary lead's card answer keeps its existing shape.
+  const lead = nativeLead(t, {}, 'lead');
+  reply = body => [202, { ok: true, resolved: body.card }];
+  assert.deepEqual(JSON.parse(await lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') })), { queued: false });
+});
+
+test('native project-lead wheelchair_card answers unconfirmed, not a tool failure, when the relay cannot prove delivery', async t => {
+  let respond;
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return respond(init);
+  });
+  const pl = nativeLead(t);
+  const call = async (id, kind, payload) => JSON.parse(await pl('t', id, 'wheelchair_card', { kind, payload }));
+  const sentId = () => calls.at(-1).body.delivery_id;
+
+  // The machine's synchronous relay answers 503 when the hub is unreachable (machine/service.js /v1/agent/cards).
+  respond = () => Response.json({ error: 'the app is unreachable; the resolve card was not recorded; try again in a minute' }, { status: 503 });
+  const resolve = await call('u1', 'resolve', plClose('q-1'));
+  assert.deepEqual(resolve, { ok: false, status: 'unconfirmed', card: 'q-1', delivery_id: sentId() });
+  assert.equal(Object.hasOwn(resolve, 'resolved'), false);
+  respond = () => Response.json({ error: 'bad gateway' }, { status: 502 });
+  assert.deepEqual(await call('u2', 'retract', plClose('n-1')), { ok: false, status: 'unconfirmed', card: 'n-1', delivery_id: sentId() });
+  respond = () => Response.json({ error: 'internal' }, { status: 500 });
+  assert.deepEqual(await call('u3', 'question', plQuestion), { ok: false, status: 'unconfirmed', card: null, delivery_id: sentId() });
+  respond = () => Response.json({ error: 'timeout' }, { status: 504 });
+  assert.deepEqual(await call('u4', 'needs', { title: 'Need a key', body: 'Add the token' }), { ok: false, status: 'unconfirmed', card: null, delivery_id: sentId() });
+
+  // The request deadline fires: AbortSignal.timeout rejects fetch with a TimeoutError.
+  respond = () => Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  assert.deepEqual(await call('u5', 'resolve', plClose('q-2')), { ok: false, status: 'unconfirmed', card: 'q-2', delivery_id: sentId() });
+
+  // An answer that is not JSON, or larger than the cap, proves nothing either.
+  respond = () => new Response('<html>proxy error</html>', { status: 200 });
+  assert.deepEqual(await call('u6', 'retract', plClose('q-3')), { ok: false, status: 'unconfirmed', card: 'q-3', delivery_id: sentId() });
+  respond = () => new Response(JSON.stringify({ ok: true, resolved: 'q-4', pad: 'x'.repeat(600 * 1024) }), { status: 200 });
+  assert.deepEqual(await call('u7', 'resolve', plClose('q-4')), { ok: false, status: 'unconfirmed', card: 'q-4', delivery_id: sentId() });
+
+  // Refusals keep their own shape.
+  respond = () => Response.json({ error: 'no such card' }, { status: 404 });
+  assert.deepEqual(await call('u8', 'resolve', plClose('q-5')), { ok: false, status: 'refused', reason: 'no such card' });
+});
+
+test('native project-lead wheelchair_card still throws when the session shuts down mid-request', async t => {
+  const stop = new AbortController();
+  const journal = new Journal(makeTempSync('native-pl-tools-'), { version: 1, name: 'wc-pl-native-lead', instance: 'one', generation: 1 });
+  t.after(() => journal.close());
+  const pl = nativeTools.create({ agentTools: 'project-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } },
+    journal, stop.signal);
+  t.mock.method(global, 'fetch', async () => {
+    stop.abort();
+    throw stop.signal.reason;
+  });
+  await assert.rejects(pl('t', 's1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') }), { name: 'AbortError' });
+});
+
+test('an ordinary lead wheelchair_card answered 503 still throws unconfirmed tool request', async t => {
+  mockFetch(t, () => [503, { error: 'the app is unreachable; the resolve card was not recorded; try again in a minute' }]);
+  const lead = nativeLead(t, {}, 'lead');
+  await assert.rejects(lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') }), /unconfirmed tool request/);
+});
+
+test('native project-lead thread forwards thread-overview; assistant thread still forwards thread', async t => {
+  const calls = mockFetch(t, () => [200, { ok: true }]);
+  const pl = nativeLead(t);
+  const asst = nativeLead(t, {}, 'assistant');
+  await pl('t', 'r1', 'wheelchair_project_lead_thread', { thread: 'abc123456789' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/project-lead');
+  assert.deepEqual(calls.at(-1).body, { action: 'thread-overview', thread: 'abc123456789' });
+  await asst('t', 'r2', 'wheelchair_assistant_thread', { thread: 'abc123456789' });
+  assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/assistant');
+  assert.deepEqual(calls.at(-1).body, { action: 'thread', thread: 'abc123456789' });
+  const listed = (mode, name) => nativeTools.available(mode).find(s => s.name === name);
+  assert.equal(listed('project-lead', 'wheelchair_project_lead_thread').description, 'Read a bounded overview of a thread in this project: status, waiting cards, lead state, and recent messages when already available. Use `wc.js project-lead thread <id>` for full detail; its url opens the thread page, which shows the history available there.');
+  assert.equal(listed('assistant', 'wheelchair_assistant_thread').description, 'Read recent messages and cards from a thread.');
+  assert.equal(nativeTools.automaticTool('wheelchair_project_lead_thread', 'auto'), true);
+});
+
+test('native project-lead lists and forwards save-idea, board-move, board-group, edit-stub, memory-save and memory-correct', async t => {
+  const names = new Set(nativeTools.available('project-lead').map(s => s.name));
+  const calls = mockFetch(t, () => [200, { ok: true }]);
+  const pl = nativeLead(t);
+  const cases = [
+    ['save_idea', { message: 'Add dark mode', title: 'Dark mode', lane: 'later', group: 'g-1', verification: 'quick' }],
+    ['board_move', { moves: [{ thread: 'abc123456789', lane: 'now', group: null }, { thread: 'def123456789', if_auto: true }] }],
+    ['board_group', { op: 'rename', group: 'g-1', name: 'Frontend' }],
+    ['edit_stub', { thread: 'abc123456789', title: 'New title', context: '', expected_title: 'Old title', expected_text: '' }],
+    ['memory_save', { payload: { request_id: 'r1', category: 'fact', text: 'Uses SQLite', source: { type: 'repo', path: 'README.md' } } }],
+    ['memory_correct', { payload: { request_id: 'r2', entry: 'm-1', text: 'Uses Postgres', reason: 'The user corrected it' } }],
+  ];
+  for (const [action, args] of cases) {
+    const name = 'wheelchair_project_lead_' + action;
+    assert.ok(names.has(name), 'missing ' + name);
+    await pl('t', 'six-' + action, name, args);
+    assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/project-lead', name);
+    assert.deepEqual(calls.at(-1).body, { ...args, action: action.replace(/_/g, '-') }, name);
+  }
+  assert.equal(calls.length, cases.length);
+});
+
+test('native project-lead card posts a question in a delegated follow update with the stamped id, is refused read-only, and resolves in a later ordinary turn', async t => {
+  const root = await temp();
+  const hub = await hubServer({ answer: (request, body) => (body.kind === 'resolve' ? { ok: true, resolved: body.card } : { id: 'q-del' }) });
+  const env = await service(root, { pane: readyClaude, config: { hub_url: hub.url } });
+  try {
+    const s = seedEnrolledLead(env, { name: 'wc-native-esc', threadId: 'nativeesc', token: 'tok-native-esc', protocol: 2 });
+    const pl = nativeLead(t, { WHEELCHAIR_MACHINE_ORIGIN: env.base, WHEELCHAIR_SESSION_TOKEN: s.token });
+    s.lead_input.receipts['del-n'] = {
+      id: 'del-n', kind: 'follow_update', follow_update_delegated: true,
+      disposition: 'accepted', turn_state: 'active', transcript_record: { offset: 1 },
+    };
+    const posted = JSON.parse(await pl('turn-1', 'q', 'wheelchair_card', { kind: 'question', payload: plQuestion }));
+    assert.deepEqual(posted, { ok: true, status: 'posted', id: 'q-del' });
+    const relayed = hub.calls.at(-1);
+    assert.equal(relayed.url, '/api/machine/cards');
+    assert.equal(relayed.body.kind, 'question');
+    assert.equal(relayed.body.follow_update_submit_id, 'del-n');
+    assert.equal(relayed.body.thread_id, 'nativeesc');
+    assert.equal(relayed.body.session, 'wc-native-esc');
+
+    s.lead_input.receipts['del-n'].follow_update_delegated = false;
+    const before = hub.calls.length;
+    const refused = JSON.parse(await pl('turn-1', 'n', 'wheelchair_card', { kind: 'needs', payload: { title: 'Need input', body: 'Pick one' } }));
+    assert.deepEqual(refused, { ok: false, status: 'refused', reason: 'project lead cannot post cards during a follow-update turn' });
+    assert.equal(hub.calls.length, before);
+
+    s.lead_input.receipts = {};
+    const closed = JSON.parse(await pl('turn-2', 'r', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-del') }));
+    assert.deepEqual(closed, { ok: true, status: 'resolved', card: 'q-del' });
+    const resolve = hub.calls.at(-1);
+    assert.equal(resolve.body.kind, 'resolve');
+    assert.equal(resolve.body.card, 'q-del');
+    assert.equal(resolve.body.thread_id, 'nativeesc');
+    assert.equal(resolve.body.follow_update_submit_id, undefined);
+
+    // The hub is unreachable: the machine's synchronous relay answers 503 and the native card says unconfirmed, not a broken tool.
+    await hub.close();
+    const unproven = JSON.parse(await pl('turn-3', 'r2', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-del') }));
+    assert.match(unproven.delivery_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.deepEqual(unproven, { ok: false, status: 'unconfirmed', card: 'q-del', delivery_id: unproven.delivery_id });
+  } finally { await env.close(); await hub.close(); }
+});
+
+test('thread-overview passes the project-lead relay in a delegated follow update and is refused for a helper, like thread', async () => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { pane: readyClaude, config: { hub_url: hub.url } });
+  try {
+    const s = seedEnrolledLead(env, { name: 'wc-overview', threadId: 'overview', token: 'tok-overview', protocol: 2 });
+    s.lead_input.receipts['del-o'] = {
+      id: 'del-o', kind: 'follow_update', follow_update_delegated: true,
+      disposition: 'accepted', turn_state: 'active', transcript_record: { offset: 1 },
+    };
+    env.instance.sessions['wc-overview-helper'] = {
+      name: 'wc-overview-helper', role: 'researcher', cli: 'claude', account: 'default',
+      thread_id: 'overview', token: 'tok-overview-helper', project_lead_helper: true,
+      session_instance: 'ovh-inst', pane_generation: 1, status: 'ready', worktree: root,
+    };
+    for (const action of ['thread', 'thread-overview']) {
+      const res = await api(env, 'POST', '/v1/agent/project-lead', { action, thread: 'abc123456789' }, { 'x-wheelchair-session-token': s.token });
+      assert.equal(res.status, 200, action);
+      assert.equal(hub.calls.at(-1).url, '/api/machine/project-lead');
+      assert.equal(hub.calls.at(-1).body.action, action);
+      assert.equal(hub.calls.at(-1).body.follow_update_submit_id, 'del-o');
+      const before = hub.calls.length;
+      const helper = await api(env, 'POST', '/v1/agent/project-lead', { action, thread: 'abc123456789' }, { 'x-wheelchair-session-token': 'tok-overview-helper' });
+      assert.equal(helper.status, 403, action);
+      assert.equal(hub.calls.length, before);
+    }
+  } finally { await env.close(); await hub.close(); }
+});
+
+// The read-only follow-update allow-list in machine/service.js (/v1/agent/project-lead) must admit
+// thread-overview wherever it admits thread. The build lead owns that one-line change; remove
+// `todo` when it lands.
+test('thread-overview passes the project-lead relay in a read-only follow update, like thread', async () => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = await service(root, { pane: readyClaude, config: { hub_url: hub.url } });
+  try {
+    const s = seedEnrolledLead(env, { name: 'wc-overview-ro', threadId: 'overviewro', token: 'tok-overview-ro', protocol: 2 });
+    s.lead_input.receipts['ro-o'] = {
+      id: 'ro-o', kind: 'follow_update', follow_update_delegated: false,
+      disposition: 'accepted', turn_state: 'active', transcript_record: { offset: 1 },
+    };
+    for (const action of ['thread', 'thread-overview']) {
+      const res = await api(env, 'POST', '/v1/agent/project-lead', { action, thread: 'abc123456789', follow_update_submit_id: 'spoofed' }, { 'x-wheelchair-session-token': s.token });
+      assert.equal(res.status, 200, action);
+      assert.equal(hub.calls.at(-1).body.action, action);
+      assert.equal(hub.calls.at(-1).body.follow_update_submit_id, undefined);
+    }
+    const refused = await api(env, 'POST', '/v1/agent/project-lead', { action: 'message', thread: 'abc123456789', text: 'hi' }, { 'x-wheelchair-session-token': s.token });
+    assert.equal(refused.status, 403);
   } finally { await env.close(); await hub.close(); }
 });
