@@ -2072,6 +2072,61 @@ test('compact revision index rejects stale request publication', () => {
   assert.equal(index.revision('t', null, [...row('new'), { key: 'b', item: { text: 'append' } }], index.begin()), current);
 });
 
+test('chat cache rechecks pending discovery after alias changes and a saved slug', async t => {
+  const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
+  const cache = new ChatResponseCache();
+  let thread = deepFreeze({
+    id: 'discovery', machine: 'workstation', slug: null,
+    sessions: [], cards: [], queues: {}, pinned: {},
+  });
+  // An old record can contain the field. The projection must ignore it for target PRs.
+  const target = deepFreeze({ ...thread, id: 'target', target_pr: { url: 'https://example.test/pull/1' }, plan_discovery_pending: true });
+  const registry = { workstation: {}, another: {} };
+  let localMachine = 'another';
+  const hub = {
+    threadSnapshot: async id => id === target.id ? target : thread,
+    state: {
+      settings: async () => null,
+      machines: async () => registry,
+      resolveMachine: async (machines, name) => machines[name === 'hub' ? localMachine : name],
+    },
+    client: { call: async () => ({}) },
+  };
+  const read = (id, ifNoneMatch) => conditionalChat(hub, id, { cache, ifNoneMatch });
+  const parse = response => JSON.parse(response.bodyBytes).thread;
+
+  const remote = await read(thread.id);
+  assert.equal(remote.status, 200);
+  assert.equal(parse(remote).plan_discovery_pending, true);
+  const hit = await read(thread.id, remote.etag);
+  assert.equal(hit.status, 304);
+  assert.equal(hit.cacheHit, true);
+  t.diagnostic(`Pending conditional read returned ${hit.status} with cacheHit=${hit.cacheHit}`);
+  assert.equal(Object.hasOwn(parse(await read(target.id)), 'plan_discovery_pending'), false);
+
+  localMachine = 'workstation';
+  const local = await read(thread.id, remote.etag);
+  assert.equal(local.status, 200);
+  assert.equal(Object.hasOwn(parse(local), 'plan_discovery_pending'), false);
+  assert.equal((await read(thread.id, local.etag)).cacheHit, true);
+
+  localMachine = 'another';
+  const pending = await read(thread.id, local.etag);
+  assert.equal(pending.status, 200);
+  assert.equal(pending.etag, remote.etag);
+  assert.equal(parse(pending).plan_discovery_pending, true);
+  assert.equal((await read(thread.id, pending.etag)).cacheHit, true);
+
+  thread = deepFreeze({ ...thread, slug: 'example' });
+  const fresh = await read(thread.id, pending.etag);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.cacheHit, false);
+  assert.notEqual(fresh.etag, pending.etag);
+  assert.equal(parse(fresh).slug, 'example');
+  assert.equal(Object.hasOwn(parse(fresh), 'plan_discovery_pending'), false);
+  t.diagnostic(`Saved snapshot returned ${fresh.status} with cacheHit=${fresh.cacheHit}, a fresh ETag, and slug ${parse(fresh).slug}`);
+});
+
 test('chat cache bounds variants and invalidates all variants for a thread', () => {
   const { ChatResponseCache } = require('../app/chat-cache.js');
   const cache = new ChatResponseCache({ maxEntries: 2 });

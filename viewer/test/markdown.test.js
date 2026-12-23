@@ -287,3 +287,34 @@ test('nested bullet list with a fenced code block stays nested inside its number
     assert.equal(ol.children[1].textContent, 'Second');
   });
 });
+
+test('chat plan anchors carry the original href and rendered conversation, keeping visible text', () => {
+  withFakeDocument(doc => {
+    const owner = 'conversation&test';
+    const traced = '/some/checkout/wc/abc/docs/plans/draft/PLAN.md:42';
+    const encoded = 'docs/plans/%64raft/PLAN.md?x=y';
+    const canonical = '/wheelchair/app/doc?thread=abc&file=PLAN.md';
+    const outside = 'https://example.com/docs/plans/draft/PLAN.md';
+    const generic = 'other/docs/plans/draft/PLAN.md';
+    const source = [
+      `- **[draft](${traced})**`,
+      `- [relative](${encoded})`,
+      `- [canonical](${canonical})`,
+      `- [outside](${outside})`,
+      `- [generic](${generic})`,
+      '- [blocked](javascript:alert)',
+    ].join('\n');
+    const root = doc.createElement('div');
+    chatMd.render(source, root, owner);
+    const items = root.children[0].children;
+    const wrapped = href => '/wheelchair/app/doc?owner=' + encodeURIComponent(owner) + '&path=' + encodeURIComponent(href);
+    assert.equal(items[0].children[0].children[0].href, wrapped(traced));
+    assert.equal(items[1].children[0].href, wrapped(encoded));
+    assert.equal(items[2].children[0].href, canonical);
+    assert.equal(items[3].children[0].href, outside);
+    assert.equal(items[3].children[0].target, '_blank');
+    assert.equal(items[4].children[0].href, generic);
+    assert.equal(items[5].children[0].tagName, '#text');
+    assert.equal(chatMd.text(source), 'draft\nrelative\ncanonical\noutside\ngeneric\nblocked');
+  });
+});

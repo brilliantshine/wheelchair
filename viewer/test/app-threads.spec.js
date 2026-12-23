@@ -4,6 +4,7 @@
 // phone width and desktop width against a real viewer server and the fake machine service.
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
@@ -1897,4 +1898,81 @@ test.describe('follow-up scope disclosure', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     for (const id of ids) { const card = page.locator(`#card-${id}`); await expect(card.locator('.opt')).toHaveCount(2); await expect(card.locator('[data-option="b"] .cons')).toHaveText(phone.options[1].consequence); await expect(card.locator('details')).toHaveCount(0); await expect(card.getByRole('textbox', { name: 'Answer in your own words' })).toBeVisible(); }
   });
+});
+
+test('chat opens the reported draft, relative, canonical, and Codex links', async ({ page }) => {
+  await signIn(page, ctx);
+  const owner = await ctx.make({ cli: 'claude' });
+  const targetId = '6797facb6cb2';
+  expect(owner.id).not.toBe(targetId);
+  const targetSlug = 'thread-' + targetId;
+  const checkout = '/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc/' + targetId;
+  const trace = checkout + '/docs/plans/' + targetSlug + '/PLAN.md';
+  const repo = await makeTemp('reported-plan-');
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args]);
+  git('init', '-q', '-b', 'draft');
+  const targetDir = path.join(repo, 'docs/plans', targetSlug);
+  await fs.mkdir(targetDir, { recursive: true });
+  await fs.writeFile(path.join(targetDir, 'PLAN.md'), '# Reported draft\n');
+  git('add', '.');
+  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'Save draft');
+  await fs.writeFile(path.join(ctx.state, 'threads', targetId + '.json'), JSON.stringify({
+    id: targetId, title: 'Reported thread', machine: 'hub', project: repo, worktree: checkout,
+    branch: 'draft', slug: targetSlug, archived: true, cards: [], sessions: [],
+  }));
+
+  const own = await makeTemp('chat-plan-');
+  const ownDir = path.join(own, 'docs/plans/owner-plan');
+  await fs.mkdir(ownDir, { recursive: true });
+  await fs.writeFile(path.join(ownDir, 'PLAN.md'), '# Conversation plan\n');
+  await fs.writeFile(path.join(ownDir, 'IDEA.md'), '# Conversation idea\n');
+  await ctx.patch(owner.id, t => { t.worktree = own; t.slug = 'owner-plan'; });
+  const canonical = '/wheelchair/app/doc?thread=' + owner.id + '&file=IDEA.md';
+  const invalid = 'docs/plans/../plans/owner-plan/PLAN.md';
+  const externalHref = `${ctx.server.url}/whoami?q=docs/plans/owner-plan/PLAN.md`;
+  const links = [
+    `[draft plan](${trace})`,
+    '[relative plan](./docs/plans/owner-plan/PLAN.md)',
+    `[canonical idea](${canonical})`,
+    `[Codex location](${trace}:42)`,
+    `[unavailable plan](${invalid})`,
+    `[external site](${externalHref})`,
+  ];
+  await ctx.timedTranscript(owner.id, [
+    ['human', 'Show me the plans.', '2026-01-01T00:00:00.000Z'],
+    ['assistant', links.join('\n'), '2026-01-01T00:01:00.000Z'],
+  ]);
+
+  const conversation = `${ctx.server.url}/app/thread?id=${owner.id}`;
+  await page.goto(conversation);
+  const link = name => page.locator('#chat').getByRole('link', { name, exact: true });
+  for (const [label, id, file, heading] of [
+    ['draft plan', targetId, 'PLAN.md', 'Reported draft'],
+    ['relative plan', owner.id, 'PLAN.md', 'Conversation plan'],
+    ['canonical idea', owner.id, 'IDEA.md', 'Conversation idea'],
+    ['Codex location', targetId, 'PLAN.md', 'Reported draft'],
+  ]) {
+    if (label === 'canonical idea') await expect(link(label)).toHaveAttribute('href', canonical);
+    await link(label).click();
+    await expect(page).toHaveURL(`${ctx.server.url}/app/doc?thread=${id}&file=${file}`);
+    await expect(page.locator('#content h1')).toHaveText(heading);
+    await page.goBack();
+    await expect(page).toHaveURL(conversation);
+  }
+
+  const external = link('external site');
+  await expect(external).toHaveAttribute('href', externalHref);
+  await expect(external).toHaveAttribute('target', '_blank');
+  const [externalTab] = await Promise.all([page.waitForEvent('popup'), external.click()]);
+  await expect(externalTab).toHaveURL(externalHref);
+  await externalTab.close();
+  const resolution = page.waitForResponse(res => new URL(res.url()).pathname.endsWith('/doc-link'));
+  await link('unavailable plan').click();
+  const rejected = await resolution;
+  expect(new URL(rejected.url()).searchParams.get('path')).toBe(invalid);
+  expect(rejected.status()).toBe(404);
+  await expect(page.locator('#message')).toHaveText('This document is unavailable.');
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Download' })).toBeHidden();
+  await expect(page.getByRole('link', { name: /Back to the thread/ })).toHaveAttribute('href', '/wheelchair/app/thread?id=' + owner.id);
 });

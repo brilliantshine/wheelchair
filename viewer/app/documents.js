@@ -1,5 +1,5 @@
 'use strict';
-const { primaryRepo } = require('./multi-repo.js');
+const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -10,6 +10,68 @@ const git = promisify(execFile);
 const FILES = ['MAP.md', 'IDEA.md', 'PLAN.md'];
 const cache = new Map();
 const validSlug = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(slug) && slug !== '.' && slug !== '..';
+const validThreadId = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(id);
+
+function parseLink(href) {
+  // The query value has already been decoded once. Compare literal path segments.
+  if (!href || /[%\\?#\u0000-\u001f\u007f]/.test(href)) return null;
+  const text = href.replace(/:[0-9]+$/, '');
+  if (text.includes(':')) return null;
+  const absolute = text.startsWith('/');
+  const parts = text.replace(/^(\/|\.\/)/, '').split('/');
+  if (parts.some(part => !part || part === '.' || part === '..')) return null;
+  const [docs, plans, slug, file] = parts.slice(-4);
+  if (docs !== 'docs' || plans !== 'plans' || !validSlug(slug) || !FILES.includes(file)) return null;
+  if (!absolute) return parts.length === 4 ? { slug, file } : null;
+
+  const checkout = parts.slice(0, -4);
+  const worktree = '/' + checkout.join('/');
+  const single = checkout.at(-2) === 'wc' && validThreadId(checkout.at(-1));
+  const multi = checkout.at(-3) === 'workspaces' && validThreadId(checkout.at(-2));
+  if (single && multi) return null;
+  if (single) {
+    return { slug, file, worktree, id: checkout.at(-1), alias: null };
+  }
+  if (multi) {
+    return { slug, file, worktree, id: checkout.at(-2), alias: checkout.at(-1) };
+  }
+  return null;
+}
+
+function matchesCheckout(thread, link) {
+  if (!link.worktree) return true;
+  // Archive and export keep the own checkout field when its identity is known.
+  // Archive receipts can also include worker checkouts and do not identify the primary.
+  const repo = primaryRepo(thread);
+  if (isMultiRepoThread(thread) && repo.alias !== thread.multi_repo.primary) return false;
+  return repo.alias === link.alias && repo.worktree === link.worktree;
+}
+
+async function resolveLink(hub, ownerId, href) {
+  const missing = () => appError(404, 'document not found');
+  if (!validThreadId(ownerId)) throw missing();
+  const owner = await hub.threadSnapshot(ownerId);
+  const link = parseLink(href);
+  if (!link) throw missing();
+  let thread = link.id && link.id !== owner.id ? await hub.threadSnapshot(link.id) : owner;
+  if (!matchesCheckout(thread, link)) throw missing();
+
+  if (!thread.slug && !thread.target_pr) {
+    const remote = require('./remote-plan.js');
+    if (await remote.isRemote(hub, thread)) {
+      remote.refresh(hub, thread);
+      return { pending: true };
+    }
+    const views = require('./views.js');
+    const slug = await views.discoverSlug(thread, hub);
+    if (validSlug(slug)) {
+      const saved = await views.recordSlug(hub, structuredClone(thread), slug);
+      if (saved) thread = await hub.threadSnapshot(thread.id);
+    }
+  }
+  if (thread.slug !== link.slug || !matchesCheckout(thread, link)) throw missing();
+  return { thread: thread.id, file: link.file };
+}
 
 async function eligible(thread, file) {
   if (!validSlug(thread.slug) || !primaryRepo(thread).worktree || !FILES.includes(file)) return null;
@@ -74,4 +136,4 @@ async function list(thread, hub) {
   return cache.get(key);
 }
 function clearCache() { cache.clear(); }
-module.exports = { clearCache, FILES, eligible, list, readLive, retainedFile, validSlug };
+module.exports = { clearCache, FILES, eligible, list, readLive, resolveLink, retainedFile, validSlug };

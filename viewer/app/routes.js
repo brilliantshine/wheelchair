@@ -1455,6 +1455,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     }
     return send(response, 200, result);
   }
+  if (request.method === 'GET' && bits[2] === 'doc-link' && bits.length === 3) {
+    const paths = url.searchParams.getAll('path');
+    return send(response, 200, await require('./documents.js').resolveLink(hub, id, paths.length === 1 ? paths[0] : null));
+  }
   if (request.method === 'GET' && bits[2] === 'docs.zip' && bits.length === 3) {
     const thread = await hub.thread(id), documents = require('./documents.js'), remote = require('./remote-plan.js');
     if (!documents.validSlug(thread.slug)) throw appError(404, 'document not found');
