@@ -47,6 +47,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D22 | Keep the current too-big design (D20): Collin is asked "Ship a labelled stopgap" or "Open a follow-up" everywhere except a small fix before edits; choosing the follow-up stops this thread's work on that problem, including ending a build without a pull request. Settles the D21 follow-up (card 19881315-37b5-7076-ccae-61c04ecca7f4). | Collin picked "Ask me: stopgap or stop". | user |
 | D23 | "Open a follow-up" execution: after-done stubs depend on the parent; others do not. A build stop goes through the sub-lead (it stops its own children) and leaves a PLAN.md Log line; on restart the answered card takes precedence over build and readiness recovery. Progress is retracted. | Round 4: restart could resume a stopped build or readiness, children kept running, and after-done follow-ups lacked the parent's code. | review-round-4 |
 | D24 | Round 5 tightening: sub-lead.md gets a "stop the build" rule (stop children without waiting, then a blocked result); if the sub-lead is gone the lead points Collin at Archive, which stops every session. Restart precedence also covers after-done fixes, reuses Split-style stub recovery, and ends once a later request about the same problem is approved. Someone else's-PR stubs stay independent. The thread's own fix commits are found by their `Cause:` / `Stopgap:` lines, so no list needs saving. | Round 5 findings; each fix reuses an existing mechanism instead of adding a new record. | review-round-5 |
+| D25 | D24 refined: on someone else's PR the audit covers only what the push would add (`origin/<head branch>..<checked commit>`, merges for conflict hunks only), found from git, not commit messages. The sub-lead's stop covers inherited children and is a named exception to its stop-after-result rule. A stop answer also blocks live replacement of a dead sub-lead. | Round 6: message markers were unreliable proof of authorship; inherited children and live death notices could resume or outlive a stopped build. | review-round-6 |
 
 ## Spec
 
@@ -134,7 +135,9 @@ must-fix in every plan mode and never deferrable hardening (D9).
     build recovery, after-done fix recovery and PR readiness recovery: the lead finds or posts
     its stub the same way a "Split it off" stub is recovered (a stub already created for that
     question is reused, never reposted), finishes the steps above that are not yet done, and
-    resumes none of those paths. The answer covers only the problem it was asked about until
+    resumes none of those paths. The same holds while the lead is running: a failure or death
+    notice for the build sub-lead after that answer never starts a replacement; the lead stops
+    it if still live and points Collin at Archive as above. The answer covers only the problem it was asked about until
     a later request about that problem is approved under "Following through"; that new work
     is not stopped by the old answer.
 - **Record:** the answered card is the approval and exists before any stopgap edit. The audit
@@ -169,9 +172,11 @@ must-fix in every plan mode and never deferrable hardening (D9).
 - Remediation briefs (step 5) tell the worker to write the cause note first, put it in the
   commit and in a **Cause** section of its report, and change what the note blames.
 - **Stopping a build for a follow-up** (new in `sub-lead.md`): on the lead's message to stop
-  the build, stop every live worker, verifier and researcher you started without waiting for
-  their results, then send a `result` with `outcome: blocked` saying the build stopped for a
-  follow-up. Start nothing more.
+  the build, stop every live worker, verifier and researcher in this build, including any
+  inherited from an earlier sub-lead, without waiting for their results; this is the one
+  exception to "You may stop sessions you started, once their `result` arrives", and that
+  sentence is amended to name it. Then send a `result` with `outcome: blocked` saying the build
+  stopped for a follow-up. Start nothing more.
 - Worker review ("A finished worker is a claim", step 1 list): add (4) any band-aid or named
   shortcut the diff introduces and any new rule outside its Owners-list owner, unless covered
   by an approved stopgap. Either is sent back.
@@ -189,14 +194,11 @@ must-fix in every plan mode and never deferrable hardening (D9).
   or prescribing a named shortcut is a finding (usual severity ladder).
 - `verifier.md`, **audit range**: judge only changes this thread made. On the thread's own
   branch, the diff from the merge-base with the default branch to the checked commit. On someone
-  else's PR, everything the thread's own fix commits added, changed or removed, plus the
-  conflict-resolution hunks of the thread's merge commits (never the rest of a merge, which
-  is author or default-branch code). The thread's own fix commits are the non-merge commits
-  whose message carries a `Cause:` or `Stopgap:` line, found in the checked history, so the
-  set survives author pushes and restarts. Judge them as the code stands at the checked
-  commit, including existing code a removal newly relies on: a
-  shortcut a later thread commit removed is not a gap. Author commits are
-  never audited.
+  else's PR, only what this push would add: `origin/<head branch>..<checked commit>`, where a
+  merge commit in that range counts only for its conflict-resolution hunks (the rest of a merge
+  is author or default-branch code). Earlier thread pushes were audited before they went out,
+  so author commits are never audited, and the range is found from git alone, not from
+  commit messages.
 - `verifier.md`, **Full** (every check except steps-only): for a fix, read its cause note (brief
   or commit message). A missing note, or one failing the band-aid test in `realism.md`, is
   `GAP: cause — <what is wrong> — <evidence>`. For every change, report each named shortcut
@@ -363,14 +365,21 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ### Round 6 — 2026-12-23
 
-**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
-**Input:** the Spec at the commit adding this entry. **State:** reserved.
+**Input:** `8b4bcefd3d9c615700655c0ad155ff200390205c`. **Outcome:** unclean.
 
 **Changed since Round 5:** diff `e25d6cd3d..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2: `depends_on_parent` true only for an after-done fix on this thread's own PR; pronoun wording; build stop goes through a new sub-lead rule, with Archive as the fallback when the sub-lead is gone; restart precedence covers after-done fixes, reuses Split-style stub recovery, and lapses once a later request is approved. S4: new sub-lead "Stopping a build for a follow-up" rule. S5: the thread's own fix commits are identified by `Cause:` / `Stopgap:` lines; merge commits count only for conflict hunks. D24.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | `Cause:` markers also match author commits from other wheelchair threads | upheld | S5: range is `origin/<head>..checked` (D25) |
+| intent | minor | A thread commit without a marker escaped the audit | upheld | same fix |
+| intent | minor | Thread merges not identifiable | upheld | same fix: merges in range, conflict hunks only |
+| intent | minor | Stop-without-result contradicted an existing sub-lead sentence | upheld | S4 names and amends it |
+| mechanics | blocking | Markers as authorship proof | upheld (dup) | S5 (D25) |
+| mechanics | blocking | Replacement sub-lead left inherited children running | upheld | S4 covers inherited children |
+| mechanics | blocking | Live death notice could restart a stopped build | upheld | S2 live rule |
 
 ## Implementation Tasks
 
@@ -378,5 +387,7 @@ must-fix in every plan mode and never deferrable hardening (D9).
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: pending.
 
 - Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: 828d509d-b79f-0d2b-7213-756b96ef64f9. Answered "Talk about it" (D21); follow-up question receipt: 19881315-37b5-7076-ccae-61c04ecca7f4; settled (D22).
