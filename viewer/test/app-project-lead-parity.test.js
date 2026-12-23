@@ -1161,3 +1161,275 @@ test('16. a route retry that arrives while a project-lead retry is being admitte
   assert.deepEqual(results.map((r) => r.ok), [true, true]);
   assert.equal(dispatched, 1);
 });
+
+// thread-overview: the bounded native project-lead read (plan thread-11075c7c41de, T1).
+const OVERVIEW_PROJECT = '/tmp/overview-project';
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const codePoints = (value) => Array.from(value).length;
+
+async function overviewFixture() {
+  const hub = new Hub({ stateDir: await makeDir('project-lead-overview-') });
+  await hub.state.init();
+  await require('../app/settings.js').update(hub, (value) => { value.project_leads = 'on'; });
+  hub.machines = async () => ({ hub: { name: 'hub' }, remote: { name: 'remote' } });
+  const source = { ...emptyThread({ machine: 'hub', project: OVERVIEW_PROJECT }), project_lead: true, active_lead: 'overview-pl' };
+  source.sessions = [{ name: 'overview-pl', role: 'lead', live: true, ready: true, status: 'ready', machine: 'hub', worktree: `/machine/worktrees/overview/project-lead-${source.id}` }];
+  const local = { ...emptyThread({ machine: 'hub', project: OVERVIEW_PROJECT }), title: 'Overview target' };
+  local.sessions = [{ name: 'overview-local-lead', role: 'lead', cli: 'claude', live: true, ready: true, status: 'ready' }];
+  const outside = { ...emptyThread({ machine: 'remote', project: OVERVIEW_PROJECT }), title: 'Outside overview title' };
+  for (const record of [source, local, outside]) await hub.save(record);
+  // The fake machine serves Claude transcript rows for the target's lead; `stalled` makes its transcript route never answer.
+  const machine = { rows: [], gen: 'g1', stalled: false, transcriptCalls: 0 };
+  hub.call = async (_name, route) => {
+    if (!route.includes('/transcript')) return { ok: true };
+    machine.transcriptCalls += 1;
+    if (machine.stalled) return new Promise(() => {});
+    const data = machine.rows.map(([text, at]) => JSON.stringify({ type: 'user', origin: { kind: 'human' }, ...(at ? { timestamp: at } : {}), message: { content: text } })).join('\n');
+    const end = Buffer.byteLength(data);
+    return route.includes(`known=${machine.gen}:`) ? { unchanged: true, gen: machine.gen, end } : { data, gen: machine.gen, end };
+  };
+  hub.chat = async () => { throw new Error('the overview must not assemble chat'); };
+  const call = (action, extra = {}, deps) => projectLeadActions.dispatch(hub, { calling_session: 'overview-pl', action, ...extra }, 'hub', deps);
+  const fast = { overview: { historyBudgetMs: 1000, statusBudgetMs: 1000 } };
+  // Load the thread through the conditional chat read behind the thread page, which fills the existing cache.
+  const loadPage = async (id) => {
+    assert.equal((await hub.conditionalChat(id)).status, 200);
+    assert.ok(hub.chatCache.entries.has(id), 'the page read cached the thread');
+  };
+  return { hub, local, outside, machine, call, fast, loadPage };
+}
+
+test('thread-overview 1. large Unicode fields stay under the byte cap as well-formed UTF-8 with every waiting ID', async (t) => {
+  const { hub, local, machine, call, fast, loadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  const questions = Array.from({ length: 20 }, (_, i) => ({ id: `big-q-${i}`, kind: 'question', question: `q${i}` + '🎉'.repeat(50_000) }));
+  local.title = 'a' + '😀𝄞'.repeat(100_000);
+  local.cards = questions;
+  local.queues = { 'overview-local-lead': Array.from({ length: 15 }, (_, i) => ({ text: `queued ${i} ` + '🚀'.repeat(20_000) })) };
+  await hub.save(local);
+  machine.rows = Array.from({ length: 30 }, (_, i) => [`message ${i} ` + '🌍'.repeat(5_000)]);
+  await loadPage(local.id);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  const json = JSON.stringify(result);
+  assert.ok(Buffer.byteLength(json, 'utf8') <= 450 * 1024, `serialized ${Buffer.byteLength(json, 'utf8')} bytes`);
+  assert.deepEqual(JSON.parse(Buffer.from(json, 'utf8').toString('utf8')), result);
+  assert.equal(LONE_SURROGATE.test(json), false);
+  assert.deepEqual(result.waiting.map((w) => w.id), questions.map((q) => q.id));
+  assert.equal(codePoints(result.title), 1000);
+  assert.ok(result.title.endsWith('…'));
+  assert.ok(result.waiting.every((w) => codePoints(w.text) <= 500));
+  assert.ok(result.cards.every((card) => codePoints(card.title) <= 300));
+  assert.equal(result.queued.length, 10);
+  assert.equal(result.history.status, 'partial');
+  assert.ok(result.recent.length > 0 && result.recent.length < 30);
+  assert.ok(result.recent.at(-1).text.startsWith('message 29 '));
+  assert.equal(result.omitted.queued, 5);
+  assert.equal(result.omitted.recent, 30 - result.recent.length);
+  for (const field of ['title', 'waiting.text', 'cards.title', 'queued', 'recent.text']) assert.ok(result.clipped.includes(field), field);
+});
+
+test('thread-overview 2. many ended lead sessions and no cached chat return quickly without transcript reads', async (t) => {
+  const { hub, local, machine, call } = await overviewFixture();
+  t.after(() => hub.close());
+  local.sessions = Array.from({ length: 200 }, (_, i) => ({ name: `overview-old-lead-${i}`, role: 'lead', cli: 'claude', live: false, status: 'stopped', ended_at: '2026-12-01T00:00:00.000Z' }));
+  local.cards = [{ id: 'many-q', kind: 'question', question: 'Which one?' }];
+  await hub.save(local);
+  const started = Date.now();
+  const result = await call('thread-overview', { thread: local.id });
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.equal(machine.transcriptCalls, 0);
+  assert.deepEqual(result.history, { status: 'unavailable', reason: 'not-loaded' });
+  assert.deepEqual(result.recent, []);
+  assert.equal(result.lead_live, false);
+  assert.deepEqual(result.waiting.map((w) => w.id), ['many-q']);
+});
+
+test('thread-overview 3. stalled history returns waiting IDs in time, and a later page load supplies recent messages', { timeout: 20000 }, async (t) => {
+  const { hub, local, machine, call, fast, loadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  local.cards = [{ id: 'cold-q', kind: 'question', question: 'Ship it?' }, { id: 'cold-n', kind: 'needs', title: 'Need a key' }];
+  await hub.save(local);
+  machine.rows = [['first message'], ['second message']];
+  machine.stalled = true;
+  let started = Date.now();
+  const cold = await call('thread-overview', { thread: local.id }, fast);
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(cold.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
+  assert.deepEqual(cold.history, { status: 'unavailable', reason: 'not-loaded' });
+  assert.deepEqual(cold.recent, []);
+  assert.equal(machine.transcriptCalls, 0);
+
+  machine.stalled = false;
+  await loadPage(local.id);
+  const warm = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(warm.recent.map((item) => [item.type, item.session, item.text]), [['human', 'overview-local-lead', 'first message'], ['human', 'overview-local-lead', 'second message']]);
+  assert.deepEqual(warm.history, { status: 'complete' });
+  assert.deepEqual(warm.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
+
+  // With the default budgets, a cached entry whose validation stalls on the transcript route is abandoned in time.
+  machine.stalled = true;
+  started = Date.now();
+  const stalled = await call('thread-overview', { thread: local.id });
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 10000, `took ${elapsed} ms`);
+  assert.deepEqual(stalled.history, { status: 'unavailable', reason: 'timed-out' });
+  assert.deepEqual(stalled.recent, []);
+  assert.deepEqual(stalled.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
+});
+
+test('thread-overview 4. a stale cached chat entry is not used and waiting IDs still return', async (t) => {
+  const { hub, local, machine, call, fast, loadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = [['old message']];
+  await loadPage(local.id);
+  const entry = hub.chatCache.entries.get(local.id);
+  await hub.save({ ...local, cards: [{ id: 'late-q', kind: 'question', question: 'Changed after caching?' }] });
+  // Keep the pre-change entry, as a page read that raced the write could have left it.
+  hub.chatCache.entries.set(local.id, entry);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.history, { status: 'unavailable', reason: 'stale' });
+  assert.deepEqual(result.recent, []);
+  assert.deepEqual(result.waiting.map((w) => w.id), ['late-q']);
+});
+
+test('thread-overview 5. crowded waiting cards and queues are bounded with waiting cards first', async (t) => {
+  const { hub, local, call, fast } = await overviewFixture();
+  t.after(() => hub.close());
+  const plain = Array.from({ length: 5 }, (_, i) => ({ id: `art-${i}`, kind: 'artifact', title: `Artifact ${i}` }));
+  const asks = Array.from({ length: 60 }, (_, i) => ({ id: `ask-${i}`, kind: i % 2 ? 'needs' : 'question', ...(i % 2 ? { title: `Needs ${i}` } : { question: `Question ${i}` }) }));
+  local.cards = [...plain, ...asks];
+  local.queues = { 'overview-local-lead': Array.from({ length: 40 }, (_, i) => ({ text: `queued ${i}` })) };
+  await hub.save(local);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.waiting.map((w) => w.id), asks.slice(0, 25).map((card) => card.id));
+  assert.deepEqual(result.cards.map((card) => card.id), asks.slice(0, 25).map((card) => card.id));
+  assert.deepEqual(result.cards.slice(0, 2), [{ id: 'ask-0', kind: 'question', title: 'Question 0' }, { id: 'ask-1', kind: 'needs', title: 'Needs 1' }]);
+  assert.deepEqual(result.queued, Array.from({ length: 10 }, (_, i) => `queued ${i}`));
+  assert.deepEqual(result.omitted, { waiting: 35, cards: 40, queued: 30 });
+  assert.equal(result.clipped, undefined);
+});
+
+test('thread-overview 6. a verified unopened stub keeps the thread read context and attachments; an opened thread omits them', async (t) => {
+  const { hub, local, call, fast } = await overviewFixture();
+  t.after(() => hub.close());
+  hub.chat = async () => ({ items: [] });
+  const stub = { ...emptyThread({ machine: 'hub', project: OVERVIEW_PROJECT }), stub: true, sessions: [], context: 'Place this stub on the board.', uploaded_files: ['/tmp/overview/a.png', '/tmp/overview/b.pdf'] };
+  await hub.save(stub);
+  const full = await call('thread', { thread: stub.id });
+  const brief = await call('thread-overview', { thread: stub.id }, fast);
+  assert.equal(full.context, 'Place this stub on the board.');
+  assert.equal(brief.context, full.context);
+  assert.deepEqual(brief.attachments, ['/tmp/overview/a.png', '/tmp/overview/b.pdf']);
+  assert.deepEqual(brief.attachments, full.attachments);
+
+  await hub.save({ ...stub, context: 'é' + 'x'.repeat(20_000), uploaded_files: Array.from({ length: 60 }, (_, i) => `/tmp/overview/file-${i}.png`) });
+  const big = await call('thread-overview', { thread: stub.id }, fast);
+  const fullBig = await call('thread', { thread: stub.id });
+  assert.ok(Buffer.byteLength(big.context, 'utf8') <= 16 * 1024);
+  assert.ok(fullBig.context.startsWith(big.context.slice(0, -1)));
+  assert.deepEqual(big.attachments, fullBig.attachments.slice(0, 50));
+  assert.equal(big.omitted.attachments, 10);
+  assert.ok(big.clipped.includes('context'));
+
+  const opened = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(Object.hasOwn(opened, 'context'), false);
+  assert.equal(Object.hasOwn(opened, 'attachments'), false);
+});
+
+test('thread-overview 7. project scope refusals and card cleaning match the thread read', async (t) => {
+  const { hub, local, outside, call, fast } = await overviewFixture();
+  t.after(() => hub.close());
+  hub.chat = async () => ({ items: [] });
+  for (const id of [outside.id, 'missing-thread']) {
+    const full = await call('thread', { thread: id }).catch((error) => error);
+    const brief = await call('thread-overview', { thread: id }, fast).catch((error) => error);
+    assert.equal(full.status, 403);
+    assert.deepEqual([brief.status, brief.message], [full.status, full.message]);
+  }
+  local.cards = [
+    { id: 'leak-q', kind: 'question', question: `Merge ${outside.id} first?` },
+    { id: 'leak-a', kind: 'artifact', title: `Notes for ${outside.id}`, text: 'local text' },
+    { id: 'safe-q', kind: 'question', question: 'Local question' },
+  ];
+  await hub.save(local);
+  const full = await call('thread', { thread: local.id });
+  const brief = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(JSON.stringify(brief).includes(outside.id), false);
+  assert.deepEqual(brief.cards.map((card) => card.id).sort(), full.cards.map((card) => card.id).sort());
+  assert.deepEqual(brief.waiting, full.waiting);
+  assert.deepEqual(brief.cards.find((card) => card.id === 'leak-q'), { id: 'leak-q', kind: 'question', title: null });
+  assert.deepEqual(brief.cards.find((card) => card.id === 'leak-a'), { id: 'leak-a', kind: 'artifact', title: 'local text' });
+});
+
+test('thread-overview 8. follow-update turns may read thread-overview exactly where they may read thread', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const src = await seedThread(c, { title: 'Overview scope source' });
+  const other = await seedThread(c, { title: 'Overview other source' });
+  const pl = await createProjectLead(c);
+  const { hub } = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  hub.call = async () => ({ ok: true });
+  hub.chat = async () => ({ items: [] });
+  const del = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+  await hub.updateThread(pl, (doc) => {
+    addReadyLead(doc, 'wc-pl-ov');
+    doc.sessions.find((s) => s.name === 'wc-pl-ov')._follow_update_turn = {
+      submit_id: 'sub-ov',
+      protocol: 'enrolled',
+      follow_update_delegated: true,
+      delegated_targets: [{ thread_id: src.id, delegation_id: del.delegation.delegation_id }],
+      state: 'active',
+      at: '2026-12-14T01:00:00.000Z',
+    };
+  });
+  const dispatch = (action, extra) => projectLeadActions.dispatch(hub, { calling_session: 'wc-pl-ov', action, ...extra }, 'hub', { overview: { historyBudgetMs: 1000, statusBudgetMs: 1000 } });
+  // The turns are fenced: a delegated turn may not act on another thread and a read-only turn may not act at all.
+  await assert.rejects(dispatch('dismiss', { thread: other.id, card: 'none', follow_update_submit_id: 'sub-ov' }), { status: 403, message: 'follow update turns may only act on the delegated thread' });
+  await assert.rejects(dispatch('dismiss', { thread: src.id, card: 'none', follow_update_submit_id: 'sub-wrong' }), { status: 403, message: 'follow update turns are read-only' });
+  for (const submit of ['sub-ov', 'sub-wrong']) {
+    for (const target of [src.id, other.id]) {
+      assert.equal((await dispatch('thread', { thread: target, follow_update_submit_id: submit })).id, target);
+      assert.equal((await dispatch('thread-overview', { thread: target, follow_update_submit_id: submit })).id, target);
+    }
+  }
+  const stale = { calling_session: 'wc-pl-ended', action: 'thread', thread: src.id, follow_update_submit_id: 'sub-ov' };
+  for (const action of ['thread', 'thread-overview']) {
+    await assert.rejects(projectLeadActions.dispatch(hub, { ...stale, action }, 'hub'), { status: 403, message: 'only a project lead may do that' });
+  }
+  await require('../app/settings.js').update(hub, (value) => { value.project_leads = 'off'; });
+  for (const action of ['thread', 'thread-overview']) {
+    await assert.rejects(dispatch(action, { thread: src.id, follow_update_submit_id: 'sub-ov' }), { status: 403, message: 'project leads are off' });
+  }
+});
+
+test('thread-overview 9. the CLI thread read keeps its full cards, queued and recent fields', async (t) => {
+  const { hub, local, call, fast } = await overviewFixture();
+  t.after(() => hub.close());
+  const question = { id: 'cli-q', kind: 'question', question: 'Full question text', options: ['A', 'B'] };
+  local.cards = [question];
+  local.queues = { 'overview-local-lead': [{ text: 'queued for lead' }] };
+  await hub.save(local);
+  hub.chat = async () => ({ thread: local, items: [{ type: 'human', text: 'hello', at: '2026-12-14T00:00:00.000Z' }, { type: 'tool', text: 'hidden' }] });
+  const full = await call('thread', { thread: local.id });
+  assert.deepEqual(full.cards, [question]);
+  assert.deepEqual(full.queued, ['queued for lead']);
+  assert.deepEqual(full.recent, [{ type: 'human', text: 'hello', at: '2026-12-14T00:00:00.000Z' }]);
+  assert.deepEqual(full.waiting, [{ id: 'cli-q', kind: 'question', text: 'Full question text' }]);
+  for (const field of ['history', 'omitted', 'clipped', 'note']) assert.equal(Object.hasOwn(full, field), false, field);
+  const brief = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(brief.cards, [{ id: 'cli-q', kind: 'question', title: 'Full question text' }]);
+  await assert.rejects(assistantActions.run(hub, { action: 'thread-overview', thread: local.id }, { include: () => true, target: async () => {} }), { status: 400, message: 'unsupported assistant action' });
+});
+
+test('thread-overview 10. eligible pre-import messages in the cached page stay in recent history', async (t) => {
+  const { hub, local, machine, call, fast, loadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  local.imported = { at: '2026-04-01T12:00:00.000Z' };
+  await hub.save(local);
+  machine.rows = [['before import', '2026-04-01T11:00:00.000Z'], ['after import', '2026-04-01T13:00:00.000Z']];
+  await loadPage(local.id);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.recent.map((item) => [item.text, item.at]), [['before import', '2026-04-01T11:00:00.000Z'], ['after import', '2026-04-01T13:00:00.000Z']]);
+  assert.deepEqual(result.history, { status: 'complete' });
+});
