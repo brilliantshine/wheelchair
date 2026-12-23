@@ -74,9 +74,9 @@ Source: `viewer/pages/assistant-popup.js:411-438`, `viewer/pages/assistant-popup
 
 ### What can a project lead do?
 
-It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work.
+It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work. For a busy thread its quick read shows the status, the cards waiting on you and recent messages when the thread page already has them loaded; the thread page has the rest.
 
-Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:137`, `protocol/app/project-lead.md:62`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:135`, `protocol/app/project-lead.md:170`
+Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:137`, `protocol/app/project-lead.md:62`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:135`, `protocol/app/project-lead.md:170`, `protocol/app/project-lead.md:105`, `viewer/app/project-lead-overview.js:93-131`, `machine/lib/native/special.js:55`
 
 ### How do I see which threads a project lead follows, and what is Resume chat?
 
@@ -114,7 +114,7 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:228-243`, `protocol/app/project-lead.md:110`, `protocol/app/project-lead.md:157`, `viewer/app/project-lead-actions.js:260-270`, `viewer/app/project-lead-actions.js:589`, `viewer/app/assistant-actions.js:193-196`
+Source: `protocol/app/project-lead.md:228-243`, `protocol/app/project-lead.md:107-109`, `protocol/app/project-lead.md:157`, `viewer/app/project-lead-actions.js:260-270`, `viewer/app/project-lead-actions.js:590`, `viewer/app/assistant-actions.js:206-209`, `machine/lib/native/tools.js:14`
 
 ### Can a project lead start its own research helpers?
 
@@ -148,13 +148,13 @@ Source: `viewer/app/project-lead.js:418-451`, `protocol/app/project-lead.md:104`
 
 It cannot edit project files, make git changes, change live Settings or act in another project. Ask the personal assistant about cross-project actions or live settings. Sudo, reach and permit cards, which request root commands or permissions to contact another project's lead or push to someone else's proposed change, Run a command cards and private credential requests need you to act.
 
-Source: `protocol/app/project-lead.md:16`, `protocol/app/project-lead.md:83`, `protocol/app/project-lead.md:110`
+Source: `protocol/app/project-lead.md:16`, `protocol/app/project-lead.md:83`, `protocol/app/project-lead.md:111`
 
 ### How do I tell a message from my project lead from one I typed?
 
 In the thread a project lead messaged, its messages are tagged **From your project lead**, and a card it pressed reads **Your project lead: <press>**. A card it answered carries **by your project lead**, including on check cards. The personal assistant keeps its own **From your assistant** and **by your assistant** labels. The lead reading the thread treats these as your instruction passed on through your project lead. A project lead still cannot press sudo, Run a command, private credential, reach or permit cards. A restart or archive it asks for is still shown as the assistant’s.
 
-Source: `protocol/app/project-lead.md:110`, `protocol/app/lead.md:27`, `viewer/pages/thread.js:3200-3201`, `viewer/pages/thread.js:3985-3986`, `viewer/pages/assistant-popup.js:920-923`, `viewer/pages/assistant-popup.js:1064`
+Source: `protocol/app/project-lead.md:111`, `protocol/app/lead.md:27`, `viewer/pages/thread.js:3200-3201`, `viewer/pages/thread.js:3985-3986`, `viewer/pages/assistant-popup.js:920-923`, `viewer/pages/assistant-popup.js:1064`
 
 ### What happens to my message while the project lead is not running?
 
