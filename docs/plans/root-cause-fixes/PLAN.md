@@ -294,4 +294,4 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ## Log
 
-- Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: pending.
+- Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: 828d509d-b79f-0d2b-7213-756b96ef64f9.
