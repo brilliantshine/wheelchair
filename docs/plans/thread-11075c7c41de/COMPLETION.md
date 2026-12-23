@@ -36,7 +36,7 @@ Comparison commit (merge-base with origin/main): `3fffafc3365caa8c00986da6c9c717
 
 ## Routers
 
-None — this change moved no ownership. New file `viewer/app/project-lead-overview.js` sits under `viewer/app/`; `viewer/AGENTS.md` lists directories and key files, not every app module (unchecked for an exhaustive file table: verifier may confirm).
+`viewer/AGENTS.md:101`: new row for `app/project-lead-overview.js` (bounded native project-lead thread overview), added by the sub-lead beside `app/project-lead-actions.js`. No ownership moved between directories.
 
 ## Validation evidence
 
