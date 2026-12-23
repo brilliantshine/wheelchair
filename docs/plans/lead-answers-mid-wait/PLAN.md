@@ -193,7 +193,7 @@ None.
 
 **Pending review decision (round 3):** split offer. The Codex steer-visibility part (Spec 2 Codex bullet and its tests) drew upheld blocking or major findings in rounds 1, 2 and 3; nothing else drew any in round 3. Intent: offer to move it to its own thread before allocating round 4. Question card id: 4b9399f7-f970-c34b-d1a6-793f86b7047c. **Answered:** Split it off (D10).
 
-**Stub handoff (outstanding):** post `stub` with `review_approval` 4b9399f7-f970-c34b-d1a6-793f86b7047c, title "Show GPT leads' answers while they wait", `depends_on_parent: true`, group "Assistant & project leads", summary exactly as saved on the question card. Stub card id: (to be recorded).
+**Stub handoff (complete):** post `stub` with `review_approval` 4b9399f7-f970-c34b-d1a6-793f86b7047c, title "Show GPT leads' answers while they wait", `depends_on_parent: true`, group "Assistant & project leads", summary exactly as saved on the question card. Stub card id: 7b0a7474-3be3-c902-28fc-5334fb70be3f.
 
 ## Implementation Tasks
 
