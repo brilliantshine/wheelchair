@@ -32,7 +32,7 @@ None.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | `AGENTS.md:28-29` and `CONTRIBUTING.md:71-73` name the Mac CI job | update wording once the job layout is settled | no | folded into Spec item 4 |
+| W1 | `AGENTS.md:28-29` and `CONTRIBUTING.md:71-73` name the Mac CI job | update wording once the job layout is settled | no | folded into Spec §5 |
 
 ## Decision Log
 
@@ -45,67 +45,82 @@ None.
 | D5 | Add `workflow_dispatch` so anyone can run the full workflow (including Apple Silicon) on any branch by hand | Gives a way to check Apple Silicon before merge when it matters, at no cost to PRs | defaulted |
 | D6 | No automatic rerun when Apple Silicon gets no runner on `main`; the cancel stays visible on `main` and can be rerun by hand | Auto-rerun needs extra permissions and loop guards for a post-merge signal; not worth it now | defaulted |
 | D7 | Rename the workflow file to `.github/workflows/ci.yml`, workflow name `CI` | It no longer holds only Mac jobs | defaulted |
+| D8 | One Mac job (runner list chosen by event) and one portable-suite script, instead of copies per job | Round 1: copies would break CONTRIBUTING's "Keep rules in one place" and let runners drift | review-round-1 |
 
 ## Spec
 
-Owners: none (no new rules or saved state in Wheelchair code; the workflow file owns which
-jobs run where).
+Owners:
+- Which jobs run on which event (Linux always; Intel Mac always; Apple Silicon only on
+  `main` pushes and manual runs): `.github/workflows/ci.yml`. Callers: GitHub Actions.
+- The list of portable suite commands: `test-support/portable-suites.sh` (new). Callers: the
+  `linux` job and the `macos` job in `ci.yml`.
+- The Mac step list: the single `macos` job in `ci.yml`, shared by both Mac runners through
+  its matrix.
 
 ### 1. Workflow file
 
-Replace `.github/workflows/macos.yml` with `.github/workflows/ci.yml` (delete the old file
-via the rename; no other workflow files exist). Top level:
+Replace `.github/workflows/macos.yml` with `.github/workflows/ci.yml` (a rename; no other
+workflow files exist). Top level:
 
 - `name: CI`
 - `on:` `pull_request`, `push` to `main`, and `workflow_dispatch` (no inputs).
 - `permissions: contents: read`.
 
-It has exactly three jobs, `linux`, `macos-intel` and `macos-arm`, none depending on another
-(no `needs:`), so a queued Mac job never delays the Linux result.
+It has exactly two jobs, `linux` and `macos`, with no `needs:` between them, so a queued Mac
+run never delays the Linux result.
 
-### 2. `linux` job (every event)
+### 2. Portable suite script
+
+New executable `test-support/portable-suites.sh` (`#!/bin/bash`, `set -euo pipefail`) runs
+exactly the five commands from today's "Run portable suites" step, in the same order:
+`bash sensitivity/test/run.sh`, `bash codex/test/run.sh`, `bash install/test/run.sh`,
+`node --test machine/test/aside-turns.test.js`, and
+`node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/supervised-run.test.js test-support/test/run-dir.test.js`.
+It `cd`s to the repository root (the directory above its own) first, and must run under
+macOS bash 3.2 and BSD tools as well as Linux. This is the only place the list lives.
+
+### 3. `linux` job (every event)
 
 - `runs-on: ubuntu-latest`, `timeout-minutes: 20`.
-- Steps: `actions/checkout@v7`; `actions/setup-node@v7` with `node-version: 20`; then one
-  step named `Run portable suites` running exactly the five commands from today's
-  "Run portable suites" step, in the same order:
-  `bash sensitivity/test/run.sh`, `bash codex/test/run.sh`, `bash install/test/run.sh`,
-  `node --test machine/test/aside-turns.test.js`, and the `supervised-run.js` command for
-  `test-support/test/supervised-run.test.js test-support/test/run-dir.test.js`.
-- No macOS shims, no Homebrew, no tmux install unless a suite fails without tmux on the
-  runner (then add `sudo apt-get install -y tmux` before the suites and say so in the Log).
+- Steps: `actions/checkout@v7`; `actions/setup-node@v7` with `node-version: 20`; a step named
+  `Run portable suites` running `bash test-support/portable-suites.sh`.
+- No macOS shims and no Homebrew. If a suite fails on the runner only because tmux is
+  missing, add `sudo apt-get install -y tmux` before the suites and say so in the Log.
 
-### 3. Mac jobs
+### 4. `macos` job
 
-Both Mac jobs run the **same steps as today's `macos` job, unchanged and in the same
-order** (checkout, setup-node 20, `brew install tmux`, the bash 3.2 / BSD sed shim step
-with its assertions, the portable suites, the native provider/runner tests with
-`TMPDIR: /private/tmp`, fake CLIs, `./install.sh --serve` with
-`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'`, `test-support/macos/check.sh`, and the
-failure-only log print), `timeout-minutes: 30`. Write the steps out in full in both jobs,
-identical apart from `runs-on` and `if:` (no matrix or YAML anchors, so each job reads on
-its own).
+One job, `timeout-minutes: 30`, with
+`strategy: { fail-fast: false, matrix: { os: <list> } }` and `runs-on: ${{ matrix.os }}`, where
+the list is
+`${{ fromJSON(github.event_name == 'pull_request' && '["macos-15-intel"]' || '["macos-15-intel","macos-latest"]') }}`.
+So pull requests run only the Intel Mac; `main` pushes and manual runs run Intel and Apple
+Silicon side by side, and one failing does not cancel the other.
 
-- `macos-intel`: `runs-on: macos-15-intel`, runs on every event.
-- `macos-arm`: `runs-on: macos-latest`,
-  `if: github.event_name != 'pull_request'` — runs on pushes to `main` and manual runs, and
-  shows as skipped on pull requests.
+Its steps are today's `macos` job steps, unchanged and in the same order (checkout,
+setup-node 20, `brew install tmux`, the bash 3.2 / BSD sed shim step with its assertions,
+the portable suites, the native provider/runner tests with `TMPDIR: /private/tmp`, fake
+CLIs, `./install.sh --serve` with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'`,
+`test-support/macos/check.sh`, and the failure-only log print), except the "Run portable
+suites" step now runs `bash test-support/portable-suites.sh`, which runs under the shimmed
+bash 3.2 on `PATH`.
 
-Expected pull-request check list: `linux`, `macos-intel`, and `macos-arm` as skipped.
-Wheelchair readiness (`viewer/app/pr-wait.py`, `viewer/app/pr-gate.js`,
-`viewer/app/auto-merge.js`) already treats skipped as passing and queued as pending; no
-code change there.
+Expected pull-request checks: `linux` and `macos (macos-15-intel)`. Wheelchair readiness
+(`viewer/app/pr-wait.py`, `viewer/app/pr-gate.js`, `viewer/app/auto-merge.js`) judges checks
+by state only, treating queued as pending; no code change there.
 
-### 4. Docs
+### 5. Docs and maps
 
 - `AGENTS.md` root router: the row `.github/workflows/macos.yml | — | Mac CI job` becomes
-  `.github/workflows/ci.yml | — | CI: Linux portable suites on every run; Intel Mac on every
-  run; Apple Silicon Mac on main pushes and manual runs`. The `test-support/` row's "Mac CI
-  checks" wording stays.
-- `CONTRIBUTING.md:71-73`: say the CI workflow is `.github/workflows/ci.yml`, list the three
-  jobs as above in one or two sentences, note Apple Silicon runs only after merge (or via
-  "Run workflow" on the Actions tab), and keep the sentence about
-  `test-support/macos/check.sh` and its fakes.
+  `.github/workflows/ci.yml | — | CI: portable suites on Linux; Mac checks on Intel for every
+  run and on Apple Silicon for main pushes and manual runs`. Add `portable-suites.sh` (the
+  portable suite list shared by Linux and Mac CI) to the `test-support/` row.
+- `CONTRIBUTING.md:71-73`: name `.github/workflows/ci.yml` and its two jobs as above in one
+  or two sentences, and say Apple Silicon runs only after merge, or by hand from the Actions
+  tab's "Run workflow" (this works once `ci.yml` is on `main`, for someone with write
+  access). Keep the sentence about `test-support/macos/check.sh` and its fakes.
+- `test-support/test-map.json`: if `node test-support/pick-tests.js` does not select the
+  five portable suites for a change to `test-support/portable-suites.sh`, add an entry that
+  does, following the file's existing entries.
 
 ### Non-goals
 
@@ -115,35 +130,51 @@ code change there.
 
 ### Validation
 
-- `python3 -c "import yaml,sys; d=yaml.safe_load(open('.github/workflows/ci.yml')); j=d['jobs']; assert set(j)=={'linux','macos-intel','macos-arm'}; assert all('needs' not in v for v in j.values()); print('ok')"`
-  (PyYAML; if absent, `node -e` with the repo's YAML dependency if one exists, else inspect
-  by hand and say so).
+- `python3 -c "import yaml; d=yaml.safe_load(open('.github/workflows/ci.yml')); j=d['jobs']; assert set(j)=={'linux','macos'}; assert all('needs' not in v for v in j.values()); print('ok')"`
+  (if PyYAML is absent, inspect by hand and say so). Also run
+  `actionlint .github/workflows/ci.yml` if `actionlint` is installed.
 - `test ! -e .github/workflows/macos.yml`.
-- Diff the step lists of `macos-intel` and `macos-arm` against the old `macos` job
-  (`git show <merge-base>:.github/workflows/macos.yml`): identical steps.
-- The portable suites pass on Linux:
-  `bash sensitivity/test/run.sh && bash codex/test/run.sh && bash install/test/run.sh && node --test machine/test/aside-turns.test.js && node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/supervised-run.test.js test-support/test/run-dir.test.js`.
+- Compare the `macos` job's steps with the old job
+  (`git show <merge-base>:.github/workflows/macos.yml`): identical apart from the portable
+  suites step calling the script.
+- `bash test-support/portable-suites.sh` passes on Linux.
 - `grep -rn 'macos.yml' AGENTS.md CONTRIBUTING.md` prints nothing.
+- `npm --prefix viewer test -- test/protocol-rules.test.js` passes.
 - On the pull request itself (checked by the lead during PR readiness, not by a verifier):
-  `linux` and `macos-intel` complete successfully and `macos-arm` shows as skipped.
+  `linux` and `macos (macos-15-intel)` complete successfully.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| GitHub is retiring its Intel Mac runners (`macos-15-intel` is expected to be the last, around August 2027, unconfirmed). When it goes, PR Mac checks lose their runner and this setup needs revisiting | Collin chose Intel on PRs (D3) knowing it has a limited life; the fix then is a one-line runner change | review-round-1 |
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+| C1 | The `macos` runner list is only `macos-15-intel` for `pull_request`, and `macos-15-intel` plus `macos-latest` for `push` and `workflow_dispatch`. The PR run shows the first; after merge, the first `main` push run shows both Mac entries scheduled | review-round-1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-23
 
-**Lanes:** intent: claude; mechanics: other family; cross-family: yes (pending start).
+**Lanes:** intent: claude; mechanics: other family; cross-family: yes (claude-opus-5-5; gpt-6.2-sol).
 
-**Input:** Spec as committed in the reservation commit. **State:** reserved.
+**Input:** `6fbc607ff`.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent + mechanics | minor / blocking | Mac steps and portable commands written out twice; can drift; breaks "Keep rules in one place" | upheld (major: repo law) | D8; Spec §2, §4 |
+| intent | minor | Intel runner retirement not recorded | accepted-risk | Accepted Risks row |
+| mechanics | minor | Owners said none | upheld | Owners list |
+| mechanics | minor | Manual run needs `ci.yml` on `main` and write access | upheld | Spec §5 |
+| mechanics | minor | protocol-rules test missing from validation | upheld | Validation |
+| mechanics | minor | `main` push / manual run triggers unproven by the PR run | check-once-built | C1 |
+
+**Outcome:** unclean. 5 counted findings, all resolved in the Spec.
 
 ## Implementation Tasks
 
