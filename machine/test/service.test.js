@@ -1065,6 +1065,87 @@ test('status lists other tmux sessions read-only and typing into them is refused
     } finally { await env.close(); }
   });
 });
+test('failed and unknown legacy helper stops preserve the original message-start chain', async () => {
+  const env = await service(await temp(), {
+    pane: readyAuto,
+    ownBin: true,
+    // Landing requires two pane observations, each of which runs multiple tmux shims.
+    serviceOptions: { pasteLandTimeoutMs: 5000, pastePollMs: 10 },
+  });
+  try {
+    const name = 'wc-t-worker';
+    const roster = async () => {
+      const result = await api(env, 'GET', '/v1/sessions', undefined, hubHeader);
+      assert.equal(result.status, 200);
+      return result.body.find(item => item.name === name);
+    };
+    const tmux = path.join(env.fake.bin, 'tmux');
+    const shim = await fs.readFile(tmux, 'utf8');
+    await fs.writeFile(tmux, shim.replace('  tmux:list-sessions)',
+      '  tmux:kill-session) exit "${FAKE_KILL_EXIT:-0}" ;;\n  tmux:list-sessions)'));
+    const transcript = path.join(path.dirname(env.state), 'helper.jsonl');
+    await write(transcript, '{"type":"prior"}\n');
+    const started = await start(env, { role: 'worker', permission_mode: 'auto' });
+    assert.equal(started.name, name);
+    const session = env.instance.sessions[name];
+    session.source_transcript = transcript;
+    const binding = { session_instance: session.session_instance, pane_generation: session.pane_generation };
+    const route = `/v1/sessions/${name}`;
+    const messageStart = `${route}/message-start/v1`;
+    const input = { version: 1, ...binding, chain_id: 'original', attempt_id: 'original',
+      text: 'Resume this message', kind: 'initial', window_ms: 60000 };
+    const status = `${messageStart}/status?version=1&session_instance=${binding.session_instance}&chain_id=original&attempt_id=original`;
+    const stop = () => api(env, 'DELETE', route, undefined, hubHeader);
+    const tool = new AbortController();
+    const pendingPaste = { id: 'existing-submit' };
+    const journal = env.instance.messageStartFile(binding.session_instance);
+
+    await withEnv({ FAKE_SESSIONS: name, FAKE_KILL_EXIT: '1' }, async () => {
+      const initial = await api(env, 'POST', `${messageStart}/submit`, input, hubHeader);
+      assert.equal(initial.status, 200, JSON.stringify(initial.body));
+      assert.equal(initial.body.state, 'watching', JSON.stringify(initial.body));
+      const savedChain = await fs.readFile(journal, 'utf8');
+      env.instance.pendingPastes.set(name, pendingPaste);
+      (env.instance.toolRuns ||= new Map()).set(name, new Set([tool]));
+      const identity = { name, thread_id: 't', ...binding };
+      assert.deepEqual(await stop(), { status: 202, body: { pending: true, state: 'running', ...identity } });
+      await withEnv({ FAKE_LS_ERR: 'fake tmux connection failure' }, async () => {
+        assert.deepEqual(await stop(), { status: 202, body: { pending: true, state: 'unknown', ...identity } });
+        assert.equal((await roster()).running, undefined);
+      });
+
+      const observed = await roster();
+      for (const [field, value] of Object.entries({ ...identity, managed: true, running: true, status: 'ready' })) {
+        assert.equal(observed[field], value, field);
+      }
+      assert.equal(observed.stopped_at, undefined);
+      assert.equal(env.instance.pendingPastes.get(name), pendingPaste);
+      assert.equal(tool.signal.aborted, false);
+      assert.equal(await fs.readFile(journal, 'utf8'), savedChain);
+      const savedSession = JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[name];
+      assert.equal(savedSession.status, 'ready');
+      assert.equal(savedSession.stopped_at, undefined);
+
+      await fs.appendFile(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' },
+        sessionId: session.cli_session_id, uuid: 'original-turn', message: { role: 'user', content: input.text } }) + '\n');
+      const resumed = await api(env, 'GET', `${status}&scan=1`, undefined, hubHeader);
+      assert.equal(resumed.status, 200);
+      assert.equal(resumed.body.state, 'started');
+      assert.deepEqual(resumed.body.verdicts.map(verdict => [verdict.attempt_id, verdict.state, verdict.turn_id]),
+        [['original', 'started', 'original-turn']]);
+      const commands = await log(env);
+      assert.equal(commands.split('\n').filter(line => line === `tmux kill-session -t =${name}`).length, 2);
+      assert.equal(commands.split('\n').filter(line => line.startsWith('tmux send-keys ') && line.endsWith(' Enter')).length, 1);
+    });
+
+    await withEnv({ FAKE_SESSIONS: `${name}-2` }, async () => {
+      assert.deepEqual(await stop(), { status: 200, body: { ok: true } });
+      assert.equal((await roster()).running, false);
+      assert.equal(env.instance.pendingPastes.has(name), false);
+      assert.equal(tool.signal.aborted, true);
+    });
+  } finally { await env.close(); }
+});
 test('a live wc-* tmux session missing from sessions.json is rebuilt and tokenless', async () => {
   await withEnv({ FAKE_SESSIONS: 'wc-abc-worker-2 other' }, async () => {
     const env = await service(await temp()); try {
@@ -1075,7 +1156,9 @@ test('a live wc-* tmux session missing from sessions.json is rebuilt and tokenle
       assert.equal((await api(env, 'GET', '/v1/sessions/wc-abc-worker-2/pane', undefined, hubHeader)).status, 200);
       assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'idea' }, {})).status, 401);
       assert.equal(JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'))['wc-abc-worker-2'].recovered, true);
-      assert.equal((await api(env, 'DELETE', '/v1/sessions/wc-abc-worker-2', undefined, hubHeader)).status, 200);
+      await withEnv({ FAKE_SESSIONS: 'other' }, async () => {
+        assert.equal((await api(env, 'DELETE', '/v1/sessions/wc-abc-worker-2', undefined, hubHeader)).status, 200);
+      });
     } finally { await env.close(); }
   });
 });

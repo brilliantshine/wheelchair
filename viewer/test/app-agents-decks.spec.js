@@ -14,6 +14,36 @@ const node = (name, role, i, extra = {}) => ({ name, role, display_title: `${rol
 const reviewer = (r, k = 0, extra = {}) => node(`rev-${r}-${k}`, 'reviewer', r * 2 + k, { round: r, ...extra });
 const lead = (children, rounds = { review: {} }) => ({ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'p', stage: 'review', counts: { total: children.length + 1 }, rounds, asides: [], session: { name: 'lead-a', role: 'lead', display_title: 'Lead', live: true, state: 'working', created_at: at(0), children } });
 
+test.describe('helper recovery details', () => {
+  test.use({ viewport: VIEWPORTS.desktop });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+
+  test('shows private recovery only in the stopped helper details', async ({ page }) => {
+    await installPollHook(page);
+    const helper = node('w1', 'worker', 1, { helper_recovery: { pending: 2, state: 'owned' } });
+    await page.route('**/api/agents', route => route.fulfill({ json: { leads: [lead([helper])], machines: [] } }));
+    await openPage(page, context, '/app/agents?lead=a&agent=w1');
+    const detail = page.locator('.agents-side-status');
+    const tile = page.locator('[data-session="w1"] .agents-status');
+    await expect(detail).toHaveText('Finished · 2 items pending private recovery');
+    await expect(tile).toHaveText('Finished');
+    if (process.env.WC_SHOT_DIR) {
+      await page.screenshot({ path: `${process.env.WC_SHOT_DIR}/helper-recovery-owned.png` });
+    }
+    helper.helper_recovery = { pending: 1, state: 'waiting' };
+    await triggerPolls(page);
+    await expect(detail).toHaveText('Finished · 1 item pending private recovery (waiting for a lead)');
+    if (process.env.WC_SHOT_DIR) {
+      await page.screenshot({ path: `${process.env.WC_SHOT_DIR}/helper-recovery-waiting.png` });
+    }
+    delete helper.helper_recovery;
+    await triggerPolls(page);
+    await expect(detail).toHaveText('Finished');
+    await page.locator('[data-session="lead-a"]').click();
+    await expect(detail).toHaveText('Working');
+  });
+});
+
 for (const [label, viewport] of Object.entries(VIEWPORTS)) {
   test.describe(label, () => {
     test.use({ viewport });

@@ -547,6 +547,20 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     if (checked.card.kind === 'permit' && require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'permit is only supported on single-repo threads');
     if (checked.card.kind === 'permit') Object.assign(checked.card, await checkPermit(hub, thread, checked.card));
 
+    const helperRecovery = require('./helper-recovery.js');
+    const sameThreadRecipient = checked.card.kind === 'message'
+      && thread.sessions.find(item => item.name === resolveLeadRecipient(thread, checked.card.to));
+    if (helperRecovery.helper(sameThreadRecipient) && !sameThreadRecipient.live && !helperRecovery.terminal(sameThreadRecipient)) {
+      const roster = await hub.call(thread.machine, '/v1/sessions', 'GET').catch(() => null);
+      const remote = helperRecovery.exactObservation(thread, sameThreadRecipient, roster);
+      if (remote?.running === false) {
+        if (remote.end_reason) sameThreadRecipient.end_reason = remote.end_reason;
+        helperRecovery.capture(thread, sameThreadRecipient, helperRecovery.rosterProof(sameThreadRecipient, remote));
+      }
+    }
+    if (helperRecovery.terminal(sameThreadRecipient)) {
+      return { refusalStatus: 409, refusal: `Cannot send a message to ${sameThreadRecipient.name}. That helper has ended.` };
+    }
     let crossThread = null;
     if (checked.card.kind === 'message' && !thread.sessions.some((item) => item.name === checked.card.to) && session.role === 'lead') {
       const peers = require('./peers.js');
@@ -800,6 +814,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const message = {
         text: `[wc:from ${session.name}] ${card.asks === true ? `[question ${card.id}] ` : ''}${card.text}`,
         source: 'session',
+        _helper_card_id: card.id,
         _message_sender: { name: session.name, session_instance: session.session_instance || null },
         at: new Date().toISOString(),
         ...(target.role === 'designer' ? { [DESIGNER_FEEDBACK_MARKER]: isEligibleDesignerFeedback(thread, session, target) } : {}),
@@ -819,8 +834,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         const buildResult = session.role === 'sub-lead' && target.role === 'lead' && card.task === 'build' && card.outcome === 'done'
           && (card.commit || card.commits);
         const comparisonNotice = comparisonReservation ? `\n\nComparison result ${card.id} in cohort ${comparisonReservation.entry.binding.acceptance_id}.` : '';
-        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${session.role === 'designer' && card.task === 'mockups' ? ` [result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}${comparisonNotice}`, source: 'result', _message_sender: { name: session.name, session_instance: session.session_instance || null }, at: new Date().toISOString(), ...(comparisonReservation ? { private_comparison_report: true } : {}) });
+        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${session.role === 'designer' && card.task === 'mockups' ? ` [result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}${comparisonNotice}`, source: 'result', _helper_card_id: card.id, _message_sender: { name: session.name, session_instance: session.session_instance || null }, at: new Date().toISOString(), ...(comparisonReservation ? { private_comparison_report: true } : {}) });
         thread.queues[target.name] = target.queue;
+        helperRecovery.capture(thread, target);
         targetName = target.name;
       }
     }
@@ -841,7 +857,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       if (pendingClosing !== null) await require('./packages.js').assertClosing(hub, previous, pendingClosing);
     },
   } : undefined);
-  if (result.refusal) throw appError(422, result.refusal);
+  if (result.refusal) throw appError(result.refusalStatus || 422, result.refusal);
   if (result.replay) return Object.defineProperty(result.replay, REPLAY, { value: true });
   if (result._privateSecretCancel) {
     return { ...result.card, _privateSecretCancel: result._privateSecretCancel };

@@ -17,6 +17,12 @@ function tool(name, description, properties, required = Object.keys(properties))
     type: 'object', properties, required, additionalProperties: false,
   } };
 }
+const recoveryRead = tool('recovery_read', 'Read private recovery for an ended helper you currently supervise.', { name: string });
+const recoverySettle = tool('recovery_settle', 'Settle one private recovery item using its current owner revision. For escalation supply decision. For handoff supply replacement, attempt and context.',
+  { name: string, item: string, revision: string,
+    disposition: { ...string, enum: ['stale', 'handled', 'escalation', 'handoff'] },
+    reason: string, decision: string, replacement: string, attempt: string, context: string },
+  ['name', 'item', 'revision', 'disposition', 'reason']);
 const specs = [
   tool('read_context', 'Read a page of the current private handoff. Start at page zero.',
     { id: string, page: { type: 'integer', minimum: 0 } }),
@@ -77,7 +83,7 @@ function available(mode, repos, shell = false) {
   if (entries.length) {
     const allowed = [...specs.filter(t => t.name.endsWith('_context')), file, image, readAttachment];
     if (mode === 'project-lead') {
-      allowed.push(specs.find(t => t.name === 'wheelchair_session_list'));
+      allowed.push(specs.find(t => t.name === 'wheelchair_session_list'), recoveryRead, recoverySettle);
       allowed.push(tool('session_start', 'Start a read-only researcher.',
         { role: { type: 'string', enum: ['researcher'] }, attempt: string, title: string, brief: string }));
     }
@@ -203,6 +209,7 @@ function available(mode, repos, shell = false) {
       ['action']),
     projectToolsTool, screenTool, winTool,
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
+    recoveryRead, recoverySettle,
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
       decision, objections: { type: 'array', items: { type: 'object', additionalProperties: false,
@@ -236,6 +243,7 @@ function available(mode, repos, shell = false) {
       { result_id: string, entries: { type: 'array', items: { type: 'object' } } }),
     tool('publish_comparisons', 'Publish grouped comparison evidence for a checkpoint_id and cohort_id.',
       { checkpoint_id: string, cohort_id: string, reports: { type: 'array', minItems: 1, items: { type: 'object' } } }),
+    recoveryRead, recoverySettle,
     ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
   if (['worker', 'mapper', 'designer'].includes(mode)) return [readAttachment,
     ...(mode !== 'designer' ? [lessonTool] : []),
@@ -244,7 +252,9 @@ function available(mode, repos, shell = false) {
     ...specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name)),
     ...(mode === 'researcher' ? [readAttachment] : []),
   ];
-  if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message')];
+  // Selection grants the messaging profile only to leads.
+  if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message'),
+    recoveryRead, recoverySettle];
   if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
 }
@@ -502,6 +512,16 @@ function request(config, name, args, key) {
     if (!/^[A-Za-z0-9._-]{1,128}$/.test(args.attempt) || args.pass < 1) throw Error('invalid round');
     return { route: 'session', body: { action: 'verification-open', ...args } };
   }
+  if (name === recoveryRead.name || name === recoverySettle.name) {
+    const read = name === recoveryRead.name;
+    const handoff = args.disposition === 'handoff';
+    const escalation = args.disposition === 'escalation';
+    if (!validId(args.name) || (!read && (!validId(args.item) || !validId(args.revision)
+        || args.reason.length > 2000 || (escalation ? !validId(args.decision) : args.decision !== undefined)
+        || (handoff ? (!validId(args.replacement) || !validId(args.attempt) || !args.context || args.context.length > 16000)
+          : [args.replacement, args.attempt, args.context].some(value => value !== undefined))))) throw Error('invalid recovery request');
+    return { route: 'session', body: { action: read ? 'recovery-read' : 'recovery-settle', ...args }, read };
+  }
   if (name === 'wheelchair_session_stop') {
     if (!validId(args.name)) throw Error('invalid session');
     return { route: 'session', body: { action: 'stop', name: args.name } };
@@ -589,6 +609,7 @@ function create(config, journal, signal, context, checkSignal) {
     const attachmentRefused = route === 'attachment' && [400, 403, 404, 409, 422].includes(response.status);
     const specialRefused = ['project-lead', 'assistant'].includes(route) && [400, 404, 409, 422].includes(response.status);
     const cardOrCompareRefused = ((route === 'cards' && body.kind !== 'disposition') || route.startsWith('comparisons/')
+      || (route === 'session' && ['recovery-read', 'recovery-settle'].includes(body.action))
       || (route === 'git' && ['fetch', 'commit', 'merge', 'cherry-pick', 'revert', 'push', 'pr', 'worktree-remove'].includes(body.operation))
       || ['board', 'package', 'private-tool', 'tools/run', 'screen', 'win'].includes(route))
       && [400, 403, 404, 409, 422].includes(response.status);
@@ -774,7 +795,7 @@ const routine = new Set([
   'wheelchair_session_history', 'wheelchair_leads', 'wheelchair_snapshot',
   'wheelchair_read_document', 'wheelchair_read_attachment', 'wheelchair_planning_read',
   'wheelchair_worker_report', 'wheelchair_verification_report', 'wheelchair_comparison_status',
-  'wheelchair_disposition',
+  'wheelchair_disposition', recoveryRead.name, recoverySettle.name,
 ]);
 for (const role of ['assistant', 'project-lead']) {
   for (const entry of special.entries(role)) {

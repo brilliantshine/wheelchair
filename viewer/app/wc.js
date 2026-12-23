@@ -96,6 +96,20 @@ function gitRequest(operation, tail) {
 }
 
 function sessionRequest(operation, tail) {
+  if (operation === 'recovery') {
+    const [verb, name, ...args] = tail;
+    if (verb === 'read' && name && !args.length) return { path: '/session', body: { action: 'recovery-read', name } };
+    const parsed = flags(args);
+    const fields = ['item', 'revision', 'disposition', 'reason'];
+    if (parsed.disposition === 'escalation') fields.push('decision');
+    if (parsed.disposition === 'handoff') fields.push('replacement', 'attempt', 'context');
+    if (verb !== 'settle' || !name || parsed._.length || fields.some(field => !parsed[field] || parsed[field].startsWith('--'))
+      || Object.keys(parsed).some(key => key !== '_' && !fields.includes(key))
+      || !['stale', 'handled', 'escalation', 'handoff'].includes(parsed.disposition)) {
+      throw new Error('usage: session recovery read <helper> | session recovery settle <helper> --item ID --revision REV --disposition stale|handled|escalation|handoff --reason TEXT [--decision ID | --replacement NAME --attempt ID --context TEXT]');
+    }
+    return { path: '/session', body: { action: 'recovery-settle', name, ...Object.fromEntries(fields.map(field => [field, parsed[field]])) } };
+  }
   if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede', 'verification-open', 'verification-omit', 'verification-reconcile', 'verification-report', 'verification-settle'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
@@ -431,7 +445,7 @@ async function main(argv) {
         : group === 'win'
           ? winRequest(operation, tail)
       : null;
-  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
+  if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead <threads|thread|start|message|press|restart|archive|refresh|board|board-group|board-move|save-idea|consult-reply|follow|unfollow|follows|follow-history|schedules|schedule-create|schedule-change|schedule-cancel|schedule-quiet|delegate|stop-delegation|delegations|dismiss|open-stub|edit-stub|verification|live-restart|retry-delivery|memory|memory-save|memory-correct>|package|session <start|stop|list|recovery|leads [--all-projects]>|screen|win …');
   const memory = group === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(operation);
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
   const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'attachments', 'handoffs', 'follows', 'follow-history', 'delegations', 'memory', 'schedules'] : [])].includes(operation)))

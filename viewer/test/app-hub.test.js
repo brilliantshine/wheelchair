@@ -744,8 +744,9 @@ test('allows a lead to stop a session it started', async () => {
       name: sublead.name,
     });
     assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { ok: true });
     assert.equal(context.machine.sessions.get(sublead.name).running, false);
-  });
+  }, { machine: { identityRoles: ['sub-lead'] } });
 });
 
 test('starts a replacement lead after the old lead ends', async () => {
@@ -801,7 +802,7 @@ test('puts restart context ahead of transferred queued messages', async () => {
   });
 });
 
-test('reports a dead worker to its starter', async () => {
+test('reports a dead sub-lead privately to its starter', async () => {
   await withContext(async (context) => {
     const made = await thread(context);
     const lead = made.sessions[0];
@@ -811,11 +812,19 @@ test('reports a dead worker to its starter', async () => {
     await hub.init();
     try {
       await hub.pollDead();
+      const ended = (await hub.thread(made.id)).sessions.find(item => item.name === sublead.name);
+      assert.equal(ended.live, false);
+      assert.ok(ended.ended_at);
       await event(context, made.id, lead.name, 'turn-ended');
       await waitForSubmitted(context, lead.name);
-      assert.match(context.machine.sessions.get(lead.name).submits[0], /session .* ended/);
+      const notice = context.machine.sessions.get(lead.name).submits[0];
+      assert.ok(notice.startsWith('[wc:from app]'));
+      assert.ok(notice.includes(`your session ${sublead.name} ended`));
+      const chat = await api(context, `/threads/${made.id}/chat`);
+      assert.equal(chat.status, 200);
+      assert.equal(JSON.stringify(chat.body).includes(`your session ${sublead.name} ended`), false);
     } finally { await hub.close(); }
-  });
+  }, { machine: { identityRoles: ['sub-lead'] } });
 });
 
 test('raises Sessions ended when the lead dies', async () => {

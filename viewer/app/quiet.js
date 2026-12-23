@@ -33,6 +33,7 @@ function alert(hub, thread, s, reason) {
 }
 function needsCheck(thread) {
   if (!thread || thread.archived || !Array.isArray(thread.sessions)) return false;
+  if (require('./helper-recovery.js').needsWork(thread)) return true;
   return thread.sessions.some((s) => {
     if (!s || s.switching) return false;
     if (s.quiet_check_at) return true;
@@ -62,6 +63,9 @@ async function checkQuiet(hub) {
       if (thread.archived) return;
       const { enqueue, deliver, isCompacting } = require('./sessions.js');
       let changed = false; const targets = new Set();
+      if (!require('./handoff.js').frozen(hub, thread) && !thread._archive_input_hold) {
+        changed = await require('./helper-recovery.js').reconcile(hub, thread);
+      }
       for (const s of thread.sessions) {
         if (s.switching || isCompacting(s)) continue;
         const stage = s.quiet_stage || 0;

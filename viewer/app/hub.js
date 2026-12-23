@@ -422,6 +422,19 @@ class Hub {
   async sessionRequest(payload, authenticatedMachine, transport = {}) {
     const thread = await threads.threadBySession(this, payload.calling_session);
     const caller = thread.sessions.find(session => session.name === payload.calling_session);
+    if (['recovery-read', 'recovery-settle'].includes(payload.action)) {
+      if (!authenticatedMachine || await authenticatedMachine() !== await require('./settings.js').canonicalMachine(this, thread.machine)) {
+        throw appError(403, 'helper recovery machine authority required');
+      }
+      return this.withThread(thread.id, async () => {
+        const fresh = await this.thread(thread.id);
+        const author = fresh.sessions.find(item => item.name === caller?.name);
+        if (!author?.live || author.session_instance !== caller.session_instance || fresh.machine !== thread.machine) {
+          throw appError(403, 'recovery caller changed or ended');
+        }
+        return require('./helper-recovery.js').request(this, fresh, author, payload);
+      });
+    }
     const comparisonStart = payload.action === 'start' && (caller?.comparison_build?.mode === 'comparison'
       || (payload.role === 'sub-lead' && thread.cards?.some(card => card._comparison_build?.mode === 'comparison')));
     const verification = typeof payload.action === 'string' && payload.action.startsWith('verification-');

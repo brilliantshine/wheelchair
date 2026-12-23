@@ -643,7 +643,9 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
     ? deliveredStyleVersion
     : (entry._lead_input?.style_version ?? undefined);
 
-  if (!alreadySent && !entry.private_comparison_report && entry.source !== 'consultation') {
+  const helperRecovery = require('./helper-recovery.js');
+  helperRecovery.accepted(thread, target, entry, at);
+  if (!alreadySent && !helperRecovery.privateEntry(entry) && !entry.private_comparison_report && entry.source !== 'consultation') {
     thread.sent ||= [];
     const payloadText = submitted ?? entry._lead_input?.text ?? entry.text;
     const visibleText = stripStyleTrailer(payloadText);
@@ -853,6 +855,7 @@ function clearEntryReservation(entry, { preservePriority = false } = {}) {
 async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   if (require('./typing-transfers.js').active(hub, thread.id, target?.name)) return { changed: false, unresolved: true };
   if (!target || (target.role !== 'lead' && target.transport !== 'native')) return { changed: false, unresolved: false };
+  const helperRecovery = require('./helper-recovery.js');
   const queue = sessionQueue(thread, target);
   let changed = false;
   let unresolved = false;
@@ -935,6 +938,11 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       if (transfers.hold(thread, target, entry)) { changed = true; i--; }
       continue;
     }
+    if (helperRecovery.refusedReceipt(thread, target, entry, lookup)) {
+      changed = true;
+      i--;
+      continue;
+    }
     const disp = lookup?.disposition;
     const initializing = entry.source === 'initialize' && entry.submit_id === target.init_gate?.submit_id;
     if (disp === 'accepted') {
@@ -981,6 +989,11 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       } catch {
         unresolved = true;
         break;
+      }
+      if (helperRecovery.refusedReceipt(thread, target, entry, finalized)) {
+        changed = true;
+        i--;
+        continue;
       }
       const finalDisp = finalized?.disposition;
       if (finalDisp === 'unsent') {
