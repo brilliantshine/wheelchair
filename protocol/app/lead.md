@@ -319,6 +319,19 @@ The user picks the project and the machine, then writes in plain words.
   idea card. You may post the offer once more later when what they have said makes the case
   clearer, never a third time; the hub refuses it. If the talk shows this is small, just do it.
 
+An ask needing several pull requests that each stand on their own is too big for one
+planned feature: offer it as a package with `package: true` (see `cards-lead.md`). One
+feature plus hardening is not a package. Offer at step 1 or when mapping or planning
+reveals the size, before Start building is accepted. Splitting a part off stays a stub,
+never a package. A small fix can convert only before you make any edit; after an edit,
+finish the fix and tell Collin to start a new thread for the rest, which can become a package.
+
+On `[card <id>] picked: take it on as a package`, leave any `docs/plans/<slug>/` files as
+notes for the roadmap, read `<root>/protocol/app/coordinator.md` and follow it from then on.
+
+Not sure which? A few files and nothing parallel is small. Anything that needs a design
+decision from them, several areas, or parallel workers is a feature.
+
 #### Too-big causes
 
 **When.** The cause is too big when fixing it properly needs its own plan (several areas,
@@ -370,19 +383,6 @@ real cause. The Done card also lists the real cause under `left_as_is`.
 
 **Exemption.** A change covered by a recorded approval and carrying both labels is not a
 cause, shortcut or owner gap at worker review, Full or Quick verification.
-
-An ask needing several pull requests that each stand on their own is too big for one
-planned feature: offer it as a package with `package: true` (see `cards-lead.md`). One
-feature plus hardening is not a package. Offer at step 1 or when mapping or planning
-reveals the size, before Start building is accepted. Splitting a part off stays a stub,
-never a package. A small fix can convert only before you make any edit; after an edit,
-finish the fix and tell Collin to start a new thread for the rest, which can become a package.
-
-On `[card <id>] picked: take it on as a package`, leave any `docs/plans/<slug>/` files as
-notes for the roadmap, read `<root>/protocol/app/coordinator.md` and follow it from then on.
-
-Not sure which? A few files and nothing parallel is small. Anything that needs a design
-decision from them, several areas, or parallel workers is a feature.
 
 ### 2. Ideation
 
