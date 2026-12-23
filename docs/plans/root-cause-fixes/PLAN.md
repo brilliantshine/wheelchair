@@ -41,6 +41,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D16 | Workers get the "Fixing the cause" text verbatim in every brief instead of reading realism.md. | Round 1: workers never read realism.md; briefs already carry what a worker needs, so the rule keeps one source. | review-round-1 |
 | D17 | `Why it broke:` covers every lead-made fix since the previous Done card, including failed-check repairs; build remediation is not listed. | Round 1: the first Spec dropped repairs, narrowing D10. | review-round-1 |
 | D18 | The shortcut audit on someone else's PR covers only this thread's own commits and conflict resolutions. | Round 1: the merge-base range would blame the author's commits. | review-round-1 |
+| D19 | D15 refined: "too big" means fixing the cause needs its own plan; smaller causes outside a boundary go through existing routes. The non-stopgap option outside a small fix is "Open a follow-up", posting the stub at once; in a build the affected behaviour becomes an Accepted Risk `Left for follow-up` so the build finishes. The answered card is the pre-edit approval; commit or Log line is the audit record. The exemption also covers owner gaps. | Round 2: the old trigger turned ordinary cross-boundary fixes into user questions, and "Don't fix it here" left builds and after-done fixes with no way to finish or reach the follow-up. | review-round-2 |
 
 ## Spec
 
@@ -60,7 +61,7 @@ Each new rule has exactly one owner; other files point to it and do not restate 
 | Too-big cause and the approved stopgap (trigger, choice, record, labels, exemption) | `protocol/app/lead.md`, new subsection "Too-big causes" in step 1 | `sub-lead.md`, `worker.md`, `verifier.md`, `realism.md` always-fixed bullet |
 | How a checker judges cause and shortcuts, and the audit range | `protocol/app/verifier.md` | lead and sub-lead verifier briefs |
 | The Owners list in a Spec | `protocol/templates/PLAN.md` (Spec section text) | `lead.md` step 4 item 6, `reviewer.md`, `verifier.md` |
-| `Why it broke:` on the Done card | `protocol/app/lead.md`, "Making the pull request mergeable" step 3 | small fix, step 9, someone else's PR |
+| `Why it broke:` on the Done card | `protocol/app/lead.md`, opening paragraph of "Making the pull request mergeable" | small fix, step 9, someone else's PR |
 
 ### S1. Fixing the cause (`realism.md`)
 
@@ -91,29 +92,36 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ### S2. Too-big causes (`lead.md`, step 1)
 
-- **When:** the cause is clearly bigger than the fix: fixing it would need its own plan, or it
-  lies outside the thread's approved Spec or file ownership. The lead judges this on its own
-  fix paths; during a build a worker reports it to the sub-lead (the existing outside-change
-  ask), and the sub-lead sends it to the lead as a `message` with `asks: true`. Nobody patches
-  around it meanwhile.
+- **When:** fixing the cause properly would need its own plan (several areas, a design
+  decision, or parallel work). A small cause outside one worker's files or outside the Spec's
+  letter is not too big: on its own fix paths the lead just fixes it there; in a build the
+  sub-lead routes it through its existing tools (another task, or a message to the lead when
+  the Spec does not cover it). During a build a worker reports a cause outside its boundary
+  to the sub-lead (the existing outside-change ask); only the sub-lead decides it is too big
+  and then sends it to the lead as a `message` with `asks: true`. Nobody patches around it
+  meanwhile.
 - **The choice:** a `question` card explaining the cause in plain words, with two options:
   - On a small fix before any edit: **Take it into planning** (the lead then posts the
     planning `offer` card) or **Ship a labelled stopgap**.
-  - Everywhere else: **Ship a labelled stopgap** or **Don't fix it here**. "Don't fix it
-    here" drops an after-done or repair fix (`wc.js git revert` of its commits, as the
-    existing drop does) or, in a build, is handled like "Stop here" on a step-up question
-    (the task is reported blocked).
-  In both cases the real cause goes in the Done card's `left_as_is`, so its existing "Start a
-  thread about it" button opens the proper fix.
-- **Record**, written before the stopgap is: in a planned build the lead messages the sub-lead,
-  which commits a PLAN.md Log line `Stopgap approved: <cause> (card <id>)`; on other paths the
-  stopgap commit message carries `Stopgap: <cause> (approved on card <id>)`. Every later worker,
-  verifier, retry or replacement brief from that starter names each approved stopgap, read
-  from these records.
+  - Everywhere else (after-done fix, failed-check repair, someone else's PR, build): **Ship a
+    labelled stopgap** or **Open a follow-up**. The second is bound with
+    `review_stub: {type: "proposal", option, stub}` describing the proper fix; on that answer
+    the lead posts the `stub` with `review_approval` at once, so the follow-up never depends on
+    a later Done card. This thread then does not fix that cause: an after-done or repair fix
+    is dropped (the existing `wc.js git revert` drop), and in a build the lead messages the
+    sub-lead, which commits an Accepted Risks row `Left for follow-up: <affected Spec behaviour>
+    (card <id>)` with round `user`, so verifiers treat it as out of scope and the build can
+    finish. A failed check left failing keeps the existing readiness budget and its `needs`
+    card.
+- **Record:** the answered card is the approval and exists before any stopgap edit. The audit
+  record follows: in a build the sub-lead commits a PLAN.md Log line
+  `Stopgap approved: <cause> (card <id>)`; on other paths the stopgap commit message carries
+  `Stopgap: <cause> (approved on card <id>)`. Every later worker, verifier, retry or replacement
+  brief from that starter names each approved stopgap and its card, read from these records.
 - **Labels:** the commit message line above and a one-line code comment at the stopgap naming
-  the real cause.
+  the real cause. The Done card also lists the real cause under `left_as_is`.
 - **Exemption:** a change covered by a recorded approval and carrying both labels is not a
-  band-aid or shortcut gap at worker review, Full or Quick verification.
+  cause, shortcut or owner gap at worker review, Full or Quick verification.
 
 ### S3. Lead fix paths and the Done card (`lead.md`)
 
@@ -123,8 +131,9 @@ must-fix in every plan mode and never deferrable hardening (D9).
 - **Push it as it is:** the existing surviving-gap choice is unchanged. When a surviving gap is
   a band-aid, shortcut or owner gap and the user pushes it as it is, the Done card also lists
   that gap under `left_as_is`.
-- **`Why it broke:`** (owned by "Making the pull request mergeable" step 3): the `done.note`
-  starts with `Why it broke:` and one to three plain lines per fix made since the previous
+- **`Why it broke:`** (owned by a new paragraph at the top of "Making the pull request
+  mergeable" that applies to every `done` the lead posts, single-repo, multi-repo or after a
+  merge): the `done.note` starts with `Why it broke:` and one to three plain lines per fix made since the previous
   Done card (or the thread start): small fix, after-done fix, fix to someone else's PR, and
   each failed-check repair. Build remediation is not listed.
 - Step 4 item 6: the Spec includes the Owners list required by `protocol/templates/PLAN.md`.
@@ -138,6 +147,9 @@ must-fix in every plan mode and never deferrable hardening (D9).
 - Worker review ("A finished worker is a claim", step 1 list): add (4) any band-aid or named
   shortcut the diff introduces and any new rule outside its Owners-list owner, unless covered
   by an approved stopgap. Either is sent back.
+- A worker's report of a cause outside its boundary is triaged by the sub-lead: route a small
+  one through its existing tools; send only a too-big one (`lead.md`, Too-big causes) to the
+  lead.
 - `worker.md`: follow the cause and shortcut rules in your brief and put each new rule in its
   named owner. When the cause of a problem or the right home for a rule is outside your
   ownership boundary, ask (the existing outside-change ask) naming it; never patch around it
@@ -148,11 +160,13 @@ must-fix in every plan mode and never deferrable hardening (D9).
 - `reviewer.md` mechanics lens: a Spec missing the Owners list, naming two owners for one rule,
   or prescribing a named shortcut is a finding (usual severity ladder).
 - `verifier.md`, **audit range**: judge only changes this thread made. On the thread's own
-  branch, merge-base with the default branch to the checked commit. On someone else's PR, the
-  thread's own non-merge commits since the author head it last merged in, plus its conflict
-  resolutions; the brief names that base. Author commits are never audited.
+  branch, the diff from the merge-base with the default branch to the checked commit. On someone
+  else's PR, the lines the thread's own commits and conflict resolutions added or changed since
+  the author head it last merged in (the brief names that base), judged as they stand at the
+  checked commit: a shortcut a later thread commit removed is not a gap. Author commits are
+  never audited.
 - `verifier.md`, **Full** (every check except steps-only): for a fix, read its cause note (brief
-  or commit message) and apply the band-aid test in `realism.md`:
+  or commit message). A missing note, or one failing the band-aid test in `realism.md`, is
   `GAP: cause — <what is wrong> — <evidence>`. For every change, report each named shortcut
   as `GAP: shortcut <n> — <what> — <file:line>` and each new rule outside its Owners-list owner
   as `GAP: owner — <rule> — <file:line>`. Apply the stopgap exemption (`lead.md`).
@@ -231,14 +245,23 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ### Round 2 — 2026-12-23
 
-**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
-**Input:** the Spec at the commit adding this entry (parent `173e6e660`). **State:** reserved.
+**Input:** `0e894dc5c3924431113707939c9f83785b4f0caa`. **Outcome:** unclean.
 
 **Changed since Round 1:** diff `a55c69fc4..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. Owners table reworked (Owners-list rule now owned by the template; new rows for Too-big causes and `Why it broke:`). S1 adds an explicit band-aid definition. S2 is new: Too-big causes (trigger, per-path options, durable record, labels, exemption). S3 adds push-as-is listing and widens `Why it broke:` to failed-check repairs. S4 workers get "Fixing the cause" verbatim in briefs. S5 adds the audit range for someone else's PR and keeps full cause judgment in Quick. S6 adds the guide Source: refresh. Validation adds `bash machine/test/run.sh machine/test/service.test.js`. Decisions D15–D18.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Trigger too wide: any outside-boundary cause became a user question | upheld | S2 When (D19) |
+| intent | major | "Don't fix it here" left a build unable to finish | upheld | S2: Accepted Risks row, stub at once (D19) |
+| intent | minor | Sub-lead didn't triage before asking the lead | upheld | S2 When, S4 triage bullet |
+| mechanics | blocking | Pre-edit record impossible on small-fix path | upheld | S2 Record: card is the approval |
+| mechanics | blocking | Stopgap still failed as an owner gap | upheld | S2 exemption covers owner gaps |
+| mechanics | blocking | Missing cause note no longer a gap | upheld | S5 Full |
+| mechanics | major | "Don't fix it here" follow-up depended on a Done card that may never come | upheld | S2 Open a follow-up posts the stub at once |
+| mechanics | major | Someone-else's-PR audit kept rejecting fixed commits | upheld | S5 judged at the checked commit |
+| mechanics | major | `Why it broke:` skipped multi-repo and merged Done | upheld | S3 owner moved to section opening |
 
 ## Implementation Tasks
 
