@@ -77,6 +77,9 @@ For multi-repo lighter-mode “Defer them and finish”, persist the target map 
 
 ## Decomposing and briefing
 
+Every worker brief carries the text of `realism.md`, Fixing the cause, verbatim, plus the
+Spec’s Owners list and any approved stopgaps.
+
 Read Prior Work before decomposing. Items marked `pre-existing` do not become briefs and
 their code is not touched. Items marked `partial` get a brief that names what exists and
 asks the worker to complete it.
@@ -175,6 +178,12 @@ Record each task's lane in the table: the tier plus the resolved model
 
 ## While workers run
 
+Triage a worker’s report of a cause outside its boundary: route a small one through existing
+tools (another task, or a message to the lead when the Spec does not cover it). Send only a
+too-big one (`lead.md`, Too-big causes) to the lead as a `message` with `asks: true`.
+When a stopgap is approved in a build, commit the PLAN.md Log line
+`Stopgap approved: <cause> (card <id>)`; see `lead.md`, Too-big causes, Record.
+
 - Only the lead asks the user for sudo. If a task needs a command run as root, yours or a worker's, send the lead a `message` with `asks: true` and the exact command (full paths, no `~`, the actual commands rather than a script an agent wrote), what it changes and why; never run `sudo` yourself.
 
 - If a command you or a worker cannot run, or that needs the user's say-so, is needed, send the lead a `message` with `asks: true` and the exact command, what it does and why, including what blocked the agent.
@@ -226,7 +235,9 @@ A worker's `result` card is a claim, not a fact. When one arrives:
    or risky change (including newly invented per-round/per-gap/per-fix test files, hardcoded
    multi-second sleeps, unshared per-test server/repo spawns where a resettable harness
    exists, or redundant slow browser/E2E tests for pure logic); (2) whether the file state the report claims matches the diff; and
-   (3) every choice the diff makes that the brief did not dictate. Open only flagged lines,
+   (3) every choice the diff makes that the brief did not dictate; and (4) any band-aid or
+   named shortcut the diff introduces and any new rule outside its Owners-list owner, unless
+   covered by an approved stopgap. Send either back. Open only flagged lines,
    then decide whether to merge or send back.
 2. Read its report, `docs/plans/<slug>/reports/<task>.md` on its branch, including the
    closing choices section. Record each choice as a Log line in PLAN.md of the form
@@ -448,7 +459,9 @@ already run, not a whole-suite run; elsewhere run the full validation):
    accepted remediation task.
    With two verifiers, merge duplicate gaps before counting them. Write
    `docs/plans/<slug>/REMEDIATION-N.md` (N is the verification attempt):
-   the gap list verbatim, then one task per gap in the brief format. Route to the same
+   the gap list verbatim, then one task per gap in the brief format. Remediation briefs tell
+   the worker to write the cause note first, put it in the commit and in a **Cause** section
+   of its report, and change what the note blames. Route to the same
    provider that built the work, using `--provider <that provider>` from `session list`'s
    `sessions`. Add a `pending` Implementation Tasks row for each newly assigned
    remediation task and commit PLAN.md before its first dispatch. Use the same ID in

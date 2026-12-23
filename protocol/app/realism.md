@@ -16,7 +16,9 @@ How likely a problem must be before it is chased. It applies in every plan mode.
   outcomes are `minor`.
 - **Always fixed, however rare**: secret or token leaks, permission or sandbox bypass,
   building the wrong thing, anything a Spec validation command checks, silent loss of
-  the user's work in normal use, breaking the project's repo law in this change.
+  the user's work in normal use, breaking the project's repo law in this change; a band-aid
+  or named shortcut this change introduces, except a stopgap the user approved (`lead.md`,
+  Too-big causes).
 - **Unsure**: report it as normal use and say why it might be rare. The judge decides: the
   lead for review findings and for its own verifiers; the sub-lead for build verification.
 - **Pulled-back items**: a finding or gap about an item the user pulled back from Deferred is
@@ -38,3 +40,24 @@ How likely a problem must be before it is chased. It applies in every plan mode.
   rules (including concrete serious design failures and required validation). Check once
   built rows are recorded in the plan's Check Once Built section, validated by an assigned
   task or the sub-lead during the build, and checked by verifiers against the real build.
+
+## Fixing the cause
+
+- **What counts as a fix:** any change made because something behaves wrong: a lead small fix,
+  an after-done fix, a repair of a failed pull-request check, a fix to someone else's pull
+  request, and a build remediation task. Resolving a merge conflict is not a fix.
+- **The cause note**, written before the edit: what actually went wrong (a skipped step, a
+  wrong value, a missing check, in plain words, not the symptom); where (`file:line` or the
+  rule); and why the fix goes there rather than where the symptom showed. One line for an
+  obvious fix (a typo, a wrong constant), a few lines otherwise. It goes in full in the fix
+  commit's message body after a line `Cause:`.
+- **Band-aid:** a fix whose note names a symptom rather than a cause, or whose change leaves
+  the named cause in place (for example by catching or correcting its effect downstream).
+- **Named shortcuts** a change must not introduce: (1) a rule or decision written in a second
+  place instead of using its owner; (2) logic placed in a caller instead of the owner the Spec
+  names or the code already has; (3) a special case for one input or state that exists to
+  dodge a bug rather than express a Spec rule; (4) a retry, sleep, broad catch, default or
+  fallback that hides a failure whose cause is in this project's code. Retrying a genuinely
+  unreliable outside service, or a special case the Spec asks for, is not a shortcut.
+- **Scope is not quality.** The realism bar decides which cases are handled; it never permits
+  handling a case with a band-aid or shortcut.

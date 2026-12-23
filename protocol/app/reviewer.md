@@ -31,7 +31,9 @@ cannot work without as a finding against its deferral.
 ## The two lenses
 
 - **Mechanics lens.** Attack the Spec: ambiguity a worker could misread, missing lifecycle
-  and edge cases, contradictions with the current code, unverifiable success criteria.
+  and edge cases, contradictions with the current code, unverifiable success criteria. A Spec
+  missing the Owners list, naming two owners for one rule, or prescribing a named shortcut
+  (`realism.md`, Fixing the cause) is a finding, using the usual severity ladder.
 - **Intent lens**, measured against IDEA.md. Is this the right and simplest shape for the
   stated problem? Is there a simpler design that meets the same goal? Has the Spec drifted
   from the idea: solving a different problem, or reaching past the stated non-goals? Also
