@@ -76,6 +76,7 @@ async function scriptedFixture(t, { sender = false } = {}) {
     live: true, ready: true, status: 'ready', turn_ended: true, session_instance: 'original', pane_generation: 1, queue: [] };
   const author = { name: `wc-${thread.id}-sub-lead`, role: 'sub-lead', live: true, ready: true,
     status: 'ready', turn_ended: false, session_instance: 'sender', queue: [] };
+  if (sender) target.started_by = author.name;
   thread.sessions = sender ? [target, author] : [target];
   thread.queues = { [target.name]: target.queue };
   const calls = [];
@@ -111,6 +112,7 @@ async function scriptedFixture(t, { sender = false } = {}) {
   };
   hub.call = async (_machine, route, method, body) => {
     calls.push({ route, method, body: body && structuredClone(body) });
+    if (route === '/v1/sessions' && f.roster) return f.roster;
     if (route.endsWith('/capability')) return { version: 1, supported: true, session_instance: 'original', pane_generation: 1 };
     if (route.includes('/status?')) return f.status(Object.fromEntries(new URL(route, 'http://machine.test').searchParams));
     if (route.endsWith('/v1/submit')) return f.submit(body);
@@ -178,7 +180,7 @@ test('empty queue status applies proof after an old transport receipt and hides 
   assert.equal(f.calls.filter(item => item.route.endsWith('/v1/ack')).length, 1);
 });
 
-test('automatic retry respects independent holds and deduplicates failure and stopped notices', async t => {
+test('automatic retry respects independent holds and exact exit moves the failed start into private recovery once', async t => {
   const f = await scriptedFixture(t, { sender: true });
   await f.enqueue();
   await f.tick();
@@ -202,14 +204,42 @@ test('automatic retry respects independent holds and deduplicates failure and st
   assert.equal(failedCards(saved).length, 1);
   assert.equal(saved.sessions[1].queue.length, 1);
   assert.equal(saved.sessions[1].queue[0].source, 'app');
-  await f.edit((_thread, target) => { target.live = false; });
-  f.status = identity => f.result(identity, 'stopped');
-  await f.tick();
-  await f.tick();
+  const [warning] = failedCards(saved);
+  const chain = saved.sessions[0]._message_start;
+  assert.equal(chain.chain_id, initial.chain_id);
+  assert.equal(chain.current, retry.attempt_id);
+  assert.equal(chain.settled, false);
+  assert.ok(chain.attempts[retry.attempt_id].dispatched_at);
+  assert.equal(warning.answered || false, false);
+
+  const exit = { name: f.target.name, thread_id: f.thread.id, managed: true, running: false,
+    session_instance: initial.session_instance, pane_generation: f.target.pane_generation };
+  f.roster = [{ ...exit, pane_generation: exit.pane_generation + 1 }, { name: f.author.name, running: true }];
+  await f.hub.pollDead();
   saved = await f.read();
+  assert.equal(saved.sessions[0].live, true);
+  assert.equal(saved.sessions[0]._helper_recovery, undefined);
+  assert.equal(failedCards(saved)[0].answered || false, false);
+
+  f.roster[0] = exit;
+  await f.hub.pollDead();
+  await f.tick();
+  await f.hub.pollDead();
+  saved = await f.read();
+  const retired = saved.sessions[0];
+  assert.equal(retired.live, false);
+  assert.equal(retired.status, 'ended');
+  assert.equal(retired.queue.length, 0);
+  assert.deepEqual(retired._helper_recovery.proof, { kind: 'roster', name: exit.name,
+    instance: exit.session_instance, attempt: null, pane_generation: exit.pane_generation });
+  assert.deepEqual(retired._helper_recovery.items.map(({ id, text, delivery }) => ({ id, text, delivery })),
+    [{ id: chain.entry.id, text: 'original payload', delivery: 'uncertain' }]);
   assert.equal(failedCards(saved).length, 1);
-  assert.match(failedCards(saved)[0].body, /stopped/);
+  assert.equal(failedCards(saved)[0].id, warning.id);
+  assert.equal(failedCards(saved)[0].answered, true);
   assert.equal(saved.sessions[1].queue.length, 2);
+  assert.equal(saved.sessions[1].queue.filter(entry => entry.source === 'helper_recovery_notice'
+    && entry.about === f.target.name).length, 1);
   assert.equal(watchedSubmits(f).length, 2);
 });
 

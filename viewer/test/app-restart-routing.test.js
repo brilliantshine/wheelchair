@@ -362,9 +362,10 @@ test('delivered eligible designer feedback reopens across sender restart while l
 
 test('child report, turn-failed, and session-ended notices route via resolveLeadRecipient without mutating started_by', async () => {
   const { hub, thread, deliveredTargets } = await fixture();
+  const childIdentity = { name: 'worker-child', session_instance: 'child-instance', pane_generation: 1 };
   thread.sessions.push(
     { name: 'verifier-1', role: 'verifier', live: true, started_by: 'lead-1', queue: [] },
-    { name: 'worker-child', role: 'worker', live: true, started_by: 'lead-1', queue: [] },
+    { ...childIdentity, role: 'worker', live: true, started_by: 'lead-1', queue: [] },
     { name: 'sub-1', role: 'sub-lead', live: false, queue: [] },
     { name: 'sub-2', role: 'sub-lead', live: true, queue: [] },
     { name: 'researcher-1', role: 'researcher', live: true, started_by: 'sub-1', queue: [] },
@@ -413,7 +414,7 @@ test('child report, turn-failed, and session-ended notices route via resolveLead
         { name: 'lead-2', managed: true, running: true },
         { name: 'worker-1', managed: true, running: true },
         { name: 'sub-2', managed: true, running: true },
-        { name: 'worker-child', managed: true, status: 'stopped', running: false, end_reason: 'crashed' },
+        { ...childIdentity, thread_id: thread.id, managed: true, status: 'stopped', running: false, end_reason: 'crashed' },
       ];
     }
     return {};
@@ -425,7 +426,13 @@ test('child report, turn-failed, and session-ended notices route via resolveLead
     return !current.sessions.find(s => s.name === 'worker-child').live && current;
   }, 'the stopped child to be recorded');
   assert.equal(saved.sessions.find((s) => s.name === 'worker-child').started_by, 'lead-1');
-  assert.ok(saved.sessions.find((s) => s.name === 'lead-2').queue.some((m) => m.text.includes('worker-child ended: crashed')));
+  const child = saved.sessions.find(s => s.name === childIdentity.name);
+  assert.equal(child.status, 'ended');
+  assert.equal(child._helper_recovery.owner.name, 'lead-2');
+  assert.deepEqual(child._helper_recovery.items.map(({ type, reason }) => ({ type, reason })),
+    [{ type: 'exit', reason: 'crashed' }]);
+  assert.ok(saved.sessions.find(s => s.name === 'lead-2').queue.some(
+    m => m.source === 'helper_recovery_notice' && m.about === child.name && m.private === true));
 });
 
 // --- Planning drafts across lead replacement (responsive-lead-planning S3) -------------

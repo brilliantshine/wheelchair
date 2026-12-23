@@ -4762,7 +4762,7 @@ async function finishManagedStop(hub, thread, target, result, proof, { unexpecte
   endTurn(target, target.ended_at);
   target.live = false;
   if (target.internal_agents?.length) require('./internal-agents.js').markRecovered(target, target.ended_at);
-  target.status = 'stopped';
+  target.status = unexpected ? 'ended' : 'stopped';
   if (proof) {
     delete target._helper_stop_pending;
     helperRecovery.capture(thread, target, proof);
