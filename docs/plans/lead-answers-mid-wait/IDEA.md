@@ -31,6 +31,7 @@ cancels what the lead was waiting on.
 
 - Changing how Stop or Stop and send behave.
 - Making terminal (non-native) leads answer mid-wait.
+- Showing GPT leads' mid-wait answers when the turn started privately: split to its own thread ("Show GPT leads' answers while they wait").
 
 ## Constraints
 
