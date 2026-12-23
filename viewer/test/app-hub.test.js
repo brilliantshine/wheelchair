@@ -112,6 +112,31 @@ test('verification gaps persist in storage and chat snapshot', async () => {
   });
 });
 
+test('verification gaps retain the last card of each sequence in chat and compact rows', async () => {
+  await withContext(async (context) => {
+    const made = await thread(context), lead = made.sessions[0];
+    const post = async (value) => { const r = await card(context, made.id, lead.name, { kind: 'progress', machines: [], choice_waiting: false, ...value }); assert.equal(r.status, 202); return r.body.id; };
+    const build = { stage: 'build', done: 0, total: 1 };
+    const gap = (summary) => [{ id: 'G1', summary, detail: 'Evidence', outcome: 'fixing' }];
+    const fixing = (summary) => ({ stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 0, gaps: gap(summary) });
+    const build1 = await post(build);
+    const early = await post(fixing('Early'));
+    const pass1 = await post(fixing('First'));
+    const build2 = await post(build);
+    const passAgain = await post(fixing('Second sequence'));
+    const checking = await post({ stage: 'verify', pass: 2, phase: 'checking' });
+    const stored = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.id}.json`), 'utf8'));
+    assert.equal(stored.cards.find(c => c.id === early).replaced, true);
+    assert.deepEqual(stored.cards.find(c => c.id === early).gaps, gap('Early'));
+    const result = (await api(context, `/threads/${made.id}/chat`)).body;
+    const compact = require('../app/compact.js').projectChat(result, { mode: 'latest', pending: [], pendingAt: [] });
+    const ids = result.cards.map(c => c.id), rows = compact.page.rows.map(row => row.card_id);
+    for (const id of [pass1, passAgain, checking]) { assert.ok(ids.includes(id)); assert.ok(rows.includes(id)); }
+    for (const id of [build1, build2, early]) { assert.ok(!ids.includes(id)); assert.ok(!rows.includes(id)); }
+    assert.equal(result.pinned.find(c => c.kind === 'progress').id, checking);
+  });
+});
+
 test('progress tasks validate their shape and counts', () => {
   const task = { id: 'T1', title: 'First', status: 'done' };
   const build = { kind: 'progress', stage: 'build', done: 1, total: 1, machines: [], choice_waiting: false, tasks: [task] };
