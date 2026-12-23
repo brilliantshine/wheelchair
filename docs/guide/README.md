@@ -89,11 +89,11 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [When does the assistant consult a project lead?](assistant-and-project-lead.md#when-does-the-assistant-consult-a-project-lead)
 - [What happens when a card press from the assistant is queued?](assistant-and-project-lead.md#what-happens-when-a-card-press-from-the-assistant-is-queued)
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new) Covers the selected conversation’s unread dot.
-- [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
+- [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do) Includes the quick thread read for busy threads.
 - [How do I see which threads a project lead follows, and what is Resume chat?](assistant-and-project-lead.md#how-do-i-see-which-threads-a-project-lead-follows-and-what-is-resume-chat)
 - [How do I schedule work for a project lead?](assistant-and-project-lead.md#how-do-i-schedule-work-for-a-project-lead) Includes editing, cancellation, missed and unconfirmed runs.
 - [How do I hand a thread to the project lead, and how do I stop it?](assistant-and-project-lead.md#how-do-i-hand-a-thread-to-the-project-lead-and-how-do-i-stop-it)
-- [What will and won't a project lead do on a handed-off thread?](assistant-and-project-lead.md#what-will-and-wont-a-project-lead-do-on-a-handed-off-thread)
+- [What will and won't a project lead do on a handed-off thread?](assistant-and-project-lead.md#what-will-and-wont-a-project-lead-do-on-a-handed-off-thread) Includes escalation cards it posts in project chat.
 - [Can a project lead start its own research helpers?](assistant-and-project-lead.md#can-a-project-lead-start-its-own-research-helpers)
 - [What does a project lead remember, and how can I correct it?](assistant-and-project-lead.md#what-does-a-project-lead-remember-and-how-can-i-correct-it)
 - [Can I send files to a project lead or ask it to pass them on?](assistant-and-project-lead.md#can-i-send-files-to-a-project-lead-or-ask-it-to-pass-them-on)
