@@ -1,6 +1,6 @@
 ---
 slug: root-cause-fixes
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -61,6 +61,20 @@ machine code changes. The verifier report keeps its `COMMIT:` / `VERDICT:` / `GA
 new gap kinds use new words only in the `<spec item>` slot, which no code parses
 (`viewer/app/sessions.js:1405` reads only `VERDICT: BLOCKED`;
 `machine/lib/comparison-report.js:112` reads only bracketed GAP ids).
+
+```mermaid
+flowchart TD
+  A[Something behaves wrong] --> B[Write the cause note: what broke, where, why the fix goes there]
+  B --> C{Cause needs its own plan?}
+  C -- no --> D[Fix the cause; note in commit]
+  C -- yes --> E{Collin picks}
+  E -- labelled stopgap --> F[Stopgap: commit line + code comment]
+  E -- planning / follow-up --> G[Stub or planning offer; this thread stops on it]
+  D --> H[Checker: band-aid test, named shortcuts, Owners list]
+  F --> H
+  H -- gap --> B
+  H -- pass --> I[Done card: Why it broke]
+```
 
 ### Owners
 
@@ -422,7 +436,7 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ## Log
 
-- Cap path: candidate revision = the commit adding D30 (scope: Spec S1–S6 as of that commit; expected results: IDEA.md What good looks like; carried checks: Check Once Built #1). Candidate commit ae79036d85ba480ffa433cb5534b0ab46a7fe027. Move-to-build question receipt: 12c563da-a27a-4ba4-11c7-693fffadcbc3.
+- Cap path: candidate revision = the commit adding D30 (scope: Spec S1–S6 as of that commit; expected results: IDEA.md What good looks like; carried checks: Check Once Built #1). Candidate commit ae79036d85ba480ffa433cb5534b0ab46a7fe027. Move-to-build question receipt: 12c563da-a27a-4ba4-11c7-693fffadcbc3, answered Move to build. Approval candidate: this commit (Spec unchanged from ae79036d8 except the Mermaid diagram). Approval card receipt: pending.
 
 - Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb. Answered "Talk about it" (D26); follow-up question receipt: 51302c6d-31c2-e08f-7c28-9f8323f46924; settled (D27).
 
