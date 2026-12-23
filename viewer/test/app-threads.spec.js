@@ -1281,7 +1281,7 @@ for (const [label, size] of SIZES) {
 test.describe('verification gap dropdown', () => {
   test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-  const gaps = ['fixing', 'fixed', 'rare', 'deferred', 'waiting', 'left'].map((outcome, i) => ({ id: `G${i}`, summary: `Summary ${i}`, detail: i ? `Detail ${i}` : 'line one\n<b>x</b>', outcome }));
+  const gaps = ['fixing', 'fixed', 'rare', 'deferred', 'waiting', 'left'].map((outcome, i) => ({ id: i === 0 ? 'constructor' : `G${i}`, summary: `Summary ${i}`, detail: i ? `Detail ${i}` : 'line one\n<b>x</b>', outcome }));
   const base = { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 6, fixed: 1, machines: [], choice_waiting: false, gaps };
   const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
 
@@ -1295,7 +1295,7 @@ test.describe('verification gap dropdown', () => {
     await expect(list.locator('.progress-gap-status')).toHaveText(['Being fixed', 'Fixed', 'Set aside as too rare', 'Saved for the follow-up', 'Waiting on you', 'Left as is']);
     const buttons = list.locator('.progress-gap-disclosure'); const first = buttons.first();
     await expect(first.locator('svg')).toHaveCount(1); expect(await first.textContent()).not.toMatch(/[▸▾›→]/);
-    await expect(first).toHaveText('Show checker’s wording'); await first.click();
+    await expect(first).toHaveAttribute('aria-expanded', 'false'); await expect(first).toHaveText('Show checker’s wording'); await first.click();
     await expect(first).toHaveAttribute('aria-expanded', 'true'); await expect(first).toHaveText('Hide checker’s wording');
     const detailId = await first.getAttribute('aria-controls'); const detail = pin.locator('#' + detailId);
     await expect(detail).toHaveText('line one\n<b>x</b>'); await expect(detail.locator('b')).toHaveCount(0);
