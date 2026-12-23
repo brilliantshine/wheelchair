@@ -943,7 +943,7 @@
   let stubBase = null, stubDraft = null, stubConflict = null, stubRecovery = null;
   let ideaOpen = false;
   let deferredOpen = false;
-  let progressOpen = false, chatProgressOpen = {}, gapProgressOpen = false, chatGapProgressOpen = {};
+  let progressOpen = false, chatProgressOpen = {}, gapProgressOpen = false, chatGapProgressOpen = {}, pinnedGapDetails = {}, chatGapDetails = {};
   // Whether the pinned strip is folded to one line. A per-viewer convenience, so it lives in
   // this browser only; storage that throws (private window, blocked site data) just means open.
   const PINS_KEY = 'wheelchair.pinsFolded';
@@ -2744,7 +2744,7 @@
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.archive_available_files, t.archive_retained_worktree, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'needs' && cardHasTerminal(card),
-      card.kind === 'progress' ? [Boolean(chatProgressOpen[card.id]), Boolean(chatGapProgressOpen[card.id])] : null,
+      card.kind === 'progress' ? [Boolean(chatProgressOpen[card.id]), Boolean(chatGapProgressOpen[card.id]), chatGapDetails[card.id]] : null,
       card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
   }
@@ -5485,7 +5485,21 @@
               const top = el('div', 'progress-gap-top');
               const mark = el('span', 'progress-gap-mark', marks[gap.outcome]); mark.setAttribute('aria-hidden', 'true');
               top.append(mark, el('span', 'progress-gap-summary', gap.summary), el('span', 'progress-gap-status', labels[gap.outcome]));
-              row.appendChild(top); list.appendChild(row);
+              row.appendChild(top);
+              const state = inPinned ? pinnedGapDetails : chatGapDetails;
+              const detailOpen = Boolean(state[card.id]?.[gap.id]);
+              const detailId = listId + '-detail-' + encodeURIComponent(gap.id);
+              const disclosure = button(detailOpen ? 'Hide checker’s wording' : 'Show checker’s wording', 'progress-gap-disclosure', () => {
+                const focused = document.activeElement === disclosure;
+                state[card.id] = { ...state[card.id], [gap.id]: !detailOpen };
+                render({ keepPlace: !inPinned });
+                if (focused) document.querySelector('#' + CSS.escape(detailId))?.previousElementSibling?.focus({ preventScroll: true });
+              });
+              disclosure.setAttribute('aria-expanded', String(detailOpen));
+              disclosure.setAttribute('aria-controls', detailId);
+              disclosure.prepend(icon('M6 9l6 6 6-6', 16));
+              const detail = el('div', 'progress-gap-detail', gap.detail); detail.id = detailId; detail.hidden = !detailOpen;
+              row.append(disclosure, detail); list.appendChild(row);
             }
             box.appendChild(list);
             break;
@@ -6454,7 +6468,7 @@
     const followUpdate = followUpdateOf();
     sync('delegation', [t.project_lead, t.assistant, t.project_lead_delegation, delegationStopping, delegationStopError], renderDelegationBar);
     sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state], renderDead);
-    sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
+    sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, gapProgressOpen, pinnedGapDetails, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
     if (!skipChat) {
@@ -6466,7 +6480,7 @@
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), Boolean(followUpdateOf()?.blocks_send_now), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, chatGapProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), Boolean(followUpdateOf()?.blocks_send_now), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, chatGapProgressOpen, chatGapDetails, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
