@@ -100,7 +100,7 @@ None.
 **Non-goals.** No change to Stop / Stop and send, steer delivery or timing, `shell_wait`'s 60-second poll, Antigravity or terminal leads. No new card kind or card field. No hub transcript read per tool call.
 
 **Validation** (targeted; extend existing files):
-- `node --test machine/test/native-runner.test.js` with a steer-capable test adapter: an `answered` disposition followed by a tool call gets reminder (a); no reminder when reported text contained the reply before or after the disposition; one reminder per item; a steered message followed by a tool call with no text gets reminder (b), and text closes it; a call in flight when the item opened is unchanged; an adapter without `steer` gets no reminders; items clear at turn end.
+- `node --test machine/test/native-runner.test.js` with a steer-capable test adapter: an `answered` disposition followed by a tool call gets reminder (a); no reminder when reported text contained the reply before or after the disposition; one reminder per eligible tool call and at most 3 per item; a steered message followed by a tool call with no text gets reminder (b), and text closes it; a call in flight when the item opened is unchanged; items clear at turn end.
 - `node --test machine/test/native-providers.test.js`: the Claude adapter reports mid-turn `assistant` text to `agentTool.text` with the active turn; the Codex adapter does the same for `agentMessage`; neither journals it.
 - `npm --prefix viewer test -- test/app-follow-through-publication.test.js`: native steered user input into a private turn is recorded `'chat'` and its replies render; terminal mid-turn input stays `'input'`; a saved `'input'` record renders as before; `after` inheritance is skipped for a turn marked `steered` (its own trailer, if any, decides; saved `'input'` and `'private'` trailers stay hidden); a `[wc:reply-due]` paragraph is stripped from tool detail.
 - `npm --prefix viewer test -- test/app-follow-through.test.js`: a steered record whose reply appears after its own input settles `answered` with no continuation queued; the turn's opening input still follows the shared rule.
@@ -174,9 +174,9 @@ None.
 
 ### Round 3 — 2026-12-23
 
-**Lanes:** intent — claude; mechanics — non-claude; cross-family: yes.
+**Lanes:** intent — claude / claude-opus-5-5; mechanics — gpt / gpt-6.2-sol; cross-family: yes.
 
-**Input:** `18db06b9`. **State:** reserved.
+**Input:** `18db06b9`. **Outcome:** unclean.
 
 **Changed since Round 2** (diff `4658bed7..18db06b9`, PLAN.md only):
 - Spec 2 Codex: a later user row is a steer only when its text matches a recorded `send_now` delivery for that session; unmatched rows stay rejected; negative fixture case.
@@ -184,6 +184,16 @@ None.
 - Spec 5: activation keyed on a connector-owned `reportsText` adapter member passed to `tools.create`; an open item nudges each tool call while open, at most 3 times.
 - Spec 7: steer acceptance signal returned only after journaling and when reserved and event turns match the active turn; late receipts open no item.
 - Validation: `after` skipping keyed on `steered`; new runner cases (reportsText gate, repeat nudge cap, late receipt).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | major | Codex steer match names machine receipts the hub parser cannot reach; a re-parse after delivery would drop the match | upheld (major) | Pending split decision (Codex visibility) |
+| mechanics | blocking | Native deliveries are not in that receipt store; native receipts omit text and intent; cached parse not invalidated | upheld (blocking) — `machine/lib/native/lead.js:126`, `viewer/app/lead-input.js:668` | Pending split decision (Codex visibility) |
+| mechanics | major | Same-session text match does not identify one row (duplicates across or within turns) | upheld (major) — `connectors/codex/hub.js:49` | Pending split decision (Codex visibility) |
+| intent | minor | Validation still says an adapter without `steer` gets no reminders; the gate is now `reportsText` | upheld | Bullet removed |
+| mechanics | minor | Validation still says one reminder per item; Spec 5 allows 3 | upheld | Reworded |
+
+**Pending review decision (round 3):** split offer. The Codex steer-visibility part (Spec 2 Codex bullet and its tests) drew upheld blocking or major findings in rounds 1, 2 and 3; nothing else drew any in round 3. Intent: offer to move it to its own thread before allocating round 4. Question card id: (to be recorded).
 
 ## Implementation Tasks
 
