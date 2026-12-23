@@ -193,7 +193,7 @@ None.
 | intent | minor | Validation still says an adapter without `steer` gets no reminders; the gate is now `reportsText` | upheld | Bullet removed |
 | mechanics | minor | Validation still says one reminder per item; Spec 5 allows 3 | upheld | Reworded |
 
-**Pending review decision (round 3):** split offer. The Codex steer-visibility part (Spec 2 Codex bullet and its tests) drew upheld blocking or major findings in rounds 1, 2 and 3; nothing else drew any in round 3. Intent: offer to move it to its own thread before allocating round 4. Question card id: (to be recorded).
+**Pending review decision (round 3):** split offer. The Codex steer-visibility part (Spec 2 Codex bullet and its tests) drew upheld blocking or major findings in rounds 1, 2 and 3; nothing else drew any in round 3. Intent: offer to move it to its own thread before allocating round 4. Question card id: 4b9399f7-f970-c34b-d1a6-793f86b7047c.
 
 ## Implementation Tasks
 
