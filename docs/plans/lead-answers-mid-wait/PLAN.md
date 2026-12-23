@@ -145,6 +145,22 @@ None.
 | mechanics | minor | Guide edit conditional; repo law needs page and index | upheld | Spec 9 names threads.md sections and README entries |
 | mechanics | minor | Repo law requires reviewing rendered protocol output | upheld | Validation step added |
 
+### Round 2 — 2026-12-23
+
+**Lanes:** intent — claude; mechanics — non-claude; cross-family: yes.
+
+**Input:** `4658bed7`. **State:** reserved.
+
+**Changed since Round 1** (diff `c743a8e2..4658bed7`, PLAN.md only):
+- Finding 7: Codex steered input is dropped by `connectors/codex/hub.js:145` today.
+- Spec 1: steered turns skip `after` inheritance via the parser's `steered` flag; trailer-less (project-lead) steered turns are public.
+- Spec 2: Codex parser bullet added (steered second user row becomes its own turn; captured fixture).
+- Spec 5: safety net active only for Claude and Codex adapters.
+- Spec 7: `Runtime.observe` returns acceptance of a new steer receipt; runner uses only that.
+- Spec 4 wording (POLICY and lead.md): one quick read-only status check allowed before the answer.
+- Spec 9: names `docs/guide/threads.md` sections and README entries.
+- Validation: Codex parser, project-lead steered render, duplicate receipt, Pi adapter, rendered-protocol review.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
