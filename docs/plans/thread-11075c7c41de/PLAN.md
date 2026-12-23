@@ -60,3 +60,13 @@ None recorded.
 
 ## Review Rounds
 
+
+### Round 1 — 2026-12-23
+
+**Input:** `71d076cd6422526f3aafc5888cd54307b2b67372`.
+**State:** reserved
+
+**Changed since Round 0:** Initial whole-Spec review.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
