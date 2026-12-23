@@ -101,7 +101,27 @@ Picker (`node test-support/pick-tests.js --base 3fffafc33`) selects: viewer-node
 
 ### Full run and later checks
 
-Not yet run; the full run starts after the verifiers pass.
+Verification attempt 6 (verifier `wc-11075c7c41de-verifier-6`, gpt) passed on `a63d514b74c9f09ec9a98ff4d11a873cb4b84ae4`. The full run tested `f7a417ddf9223e6a75e61ccc6dda2b870e509821`, which differs from it only by one PLAN.md Log line.
+
+The first full run, `bash test-support/full-run.sh <scratch>/fullrun-f7a417ddf`, had `machine exit 1`. Three machine files failed under parallel load: `machine/test/service.test.js`, `machine/test/screen.test.js` and `machine/test/switch-http.test.js`. This branch changes none of them; its only machine-side change in their area is one allowlist line in `machine/service.js`. Rerun alone with `bash machine/test/run.sh` on those three files, they gave exit 0, 227 passed and 0 failed.
+
+The full run was then repeated on the same commit (cached passing files were reused):
+
+```
+$ bash test-support/full-run.sh <scratch>/fullrun2-f7a417ddf
+commit f7a417ddf9223e6a75e61ccc6dda2b870e509821
+suite viewer-browser exit 0 seconds 0
+suite viewer-node exit 0 seconds 11
+suite machine exit 0 seconds 56
+suite test-support exit 0 seconds 43
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+```
+
+In the first run of this commit, `viewer-browser` (653 s), `viewer-node` (263 s) and `test-support` (62 s) all exited 0. Every later commit on this branch changes only `docs/plans/`.
 
 ## Known gaps / residual risks
 
