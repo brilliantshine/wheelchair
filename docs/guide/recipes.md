@@ -12,7 +12,7 @@ Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/ne
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:314`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:436`, `protocol/app/lead.md:446`, `protocol/app/lead.md:889`
+Source: `protocol/app/lead.md:315`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:436`, `protocol/app/lead.md:446`, `protocol/app/lead.md:889`
 
 ### How do I work on two things at once in the same project?
 
