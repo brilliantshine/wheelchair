@@ -195,6 +195,17 @@ None.
 
 **Stub handoff (complete):** post `stub` with `review_approval` 4b9399f7-f970-c34b-d1a6-793f86b7047c, title "Show GPT leads' answers while they wait", `depends_on_parent: true`, group "Assistant & project leads", summary exactly as saved on the question card. Stub card id: 7b0a7474-3be3-c902-28fc-5334fb70be3f.
 
+### Round 4 — 2026-12-23
+
+**Lanes:** intent — claude; mechanics — non-claude; cross-family: yes.
+
+**Input:** `3d7e1cab`. **State:** reserved.
+
+**Changed since Round 3** (diff `18db06b9..3d7e1cab`, PLAN.md and IDEA.md):
+- D10 split: Spec 2 Codex bullet and the Codex parser test removed; `connectors/codex/hub.js` unchanged; C2 removed; IDEA Not doing gains GPT mid-wait visibility.
+- Behaviour paragraph and Spec 9 guide text now say GPT leads answer but the answer can stay hidden until the turn ends.
+- Validation: runner bullet allows one reminder per eligible call, at most 3 per item; the stale "adapter without `steer`" case removed.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
