@@ -48,6 +48,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D23 | "Open a follow-up" execution: after-done stubs depend on the parent; others do not. A build stop goes through the sub-lead (it stops its own children) and leaves a PLAN.md Log line; on restart the answered card takes precedence over build and readiness recovery. Progress is retracted. | Round 4: restart could resume a stopped build or readiness, children kept running, and after-done follow-ups lacked the parent's code. | review-round-4 |
 | D24 | Round 5 tightening: sub-lead.md gets a "stop the build" rule (stop children without waiting, then a blocked result); if the sub-lead is gone the lead points Collin at Archive, which stops every session. Restart precedence also covers after-done fixes, reuses Split-style stub recovery, and ends once a later request about the same problem is approved. Someone else's-PR stubs stay independent. The thread's own fix commits are found by their `Cause:` / `Stopgap:` lines, so no list needs saving. | Round 5 findings; each fix reuses an existing mechanism instead of adding a new record. | review-round-5 |
 | D25 | D24 refined: on someone else's PR the audit covers only what the push would add (`origin/<head branch>..<checked commit>`, merges for conflict hunks only), found from git, not commit messages. The sub-lead's stop covers inherited children and is a named exception to its stop-after-result rule. A stop answer also blocks live replacement of a dead sub-lead. | Round 6: message markers were unreliable proof of authorship; inherited children and live death notices could resume or outlive a stopped build. | review-round-6 |
+| D26 | Soft check-in after round 6 answered "Talk about it" (card bb2e2b47-e396-f36d-54c4-ca3280d691eb). Pending follow-up: a `question` card on shrinking the "Open a follow-up" corner for builds and failing PRs, round 6. | Collin chose to discuss instead of running round 7. | user |
 
 ## Spec
 
@@ -388,6 +389,6 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ## Log
 
-- Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb.
+- Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb. Answered "Talk about it" (D26); follow-up question receipt: pending.
 
 - Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: 828d509d-b79f-0d2b-7213-756b96ef64f9. Answered "Talk about it" (D21); follow-up question receipt: 19881315-37b5-7076-ccae-61c04ecca7f4; settled (D22).
