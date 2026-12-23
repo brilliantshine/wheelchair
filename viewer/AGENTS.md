@@ -98,6 +98,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/package-completion.js` | Current merge evidence and reopened work for owned package members. |
 | `app/packages.js` | Package roadmap, member actions, and durable finish reconciliation after Archive and handoff ownership settle. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
+| `app/project-lead-overview.js` | Bounded native project-lead thread overview: waiting cards, stub context, and recent chat only from a valid existing chat cache entry. |
 | `app/project-lead-handoffs.js` | Durable project-lead file handoff operations, machine copy dispatch, pair-limit reservations, and target queue/receipt recovery. |
 | `app/project-lead-attachment-history.js` | Paginated project-lead sent-attachment history lookup and trusted reference resolution across current and spilled turns. |
 | `test/project-lead-handoffs.test.js`, `test/project-lead-attachment-history.test.js` | Focused project-lead handoff transaction, reservation, and attachment-history lookup fixtures. |
