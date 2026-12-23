@@ -216,3 +216,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Choice: R4a, parity test 30: the other project's lead and the plain threads are saved after the delegation, so they sort ahead of the match and their re-reads are counted.
 - 2026-12-23 — Choice: R4a, parity tests: polling-file reads are counted by wrapping `hub.state._pollingFile`.
 - 2026-12-23 — Choice: R4a, chat-cache.js sent as a patch rather than retyped whole.
+- 2026-12-23 — Remediation 4 complete (1/1 gap; 1 rare path accepted). Verification attempt 5: round 70c61da5 opened; verifier wc-11075c7c41de-verifier-5 (gpt) checks 4ea8b81e6 with picker base 82d4cf7f6.
