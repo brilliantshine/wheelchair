@@ -29,7 +29,7 @@ function create(active) {
     text(turn, text) {
       if (!active || typeof text !== 'string' || !text) return;
       const current = state(turn);
-      current.text = Buffer.concat([current.text, Buffer.from(text)]).subarray(-65536);
+      current.text = Buffer.from(Buffer.concat([current.text, Buffer.from(text)]).subarray(-65536));
       const all = normalize(current.text.toString('utf8'));
       current.items = current.items.filter(item => item.reply && !all.includes(item.reply));
     },
