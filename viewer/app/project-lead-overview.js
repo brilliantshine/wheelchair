@@ -17,6 +17,8 @@ const LIMITS = {
   attachments: 50,
   recent: 30,
   recentText: 4000,
+  peerLog: 10,
+  peerLogText: 500,
   responseBytes: 450 * 1024,
 };
 const HISTORY_BUDGET_MS = 3000;
@@ -68,16 +70,17 @@ const unavailable = (reason) => ({ history: { status: 'unavailable', reason }, i
 
 // The thread page reads the compact latest page and the browser asks for gzip; the full chat read is the
 // fallback. Exact keys only, in this order: no scan of the cache, and pending variants are never read.
-function cachedEntry(hub, id) {
+function cachedEntries(hub, id) {
   const entries = hub.chatCache?.entries;
-  if (!entries) return null;
+  if (!entries) return [];
   const { chatCacheKey } = require('./chat-cache.js');
   const latest = require('./compact.js').normalizeQuery(new URLSearchParams({ compact: '1' }));
+  const found = [];
   for (const [compact, encoding, source] of [[latest, 'gzip', 'compact'], [latest, 'identity', 'compact'], [undefined, 'gzip', 'full'], [undefined, 'identity', 'full']]) {
     const entry = entries.get(chatCacheKey(id, compact, encoding));
-    if (entry) return { entry, encoding, source };
+    if (entry) found.push({ entry, encoding, source });
   }
-  return null;
+  return found;
 }
 
 // The stored bytes are already bounded by the cache's own size limit; check them before decoding.
@@ -90,34 +93,48 @@ function decodeBody(entry, encoding) {
   } catch { return null; }
 }
 
-// Validation uses only in-memory proofs: the entry has not expired, the unlocked snapshot is the very object the
-// entry was built from, and the cache's own dynamic proof (parsed transcripts still in memory) holds. It never
-// reads a transcript, the sent spill or the machine, so a cold or evicted source is stale rather than reloaded.
-async function cachedHistory(hub, id, snapshot, policy, budgetMs) {
-  const found = cachedEntry(hub, id);
-  const entry = found?.entry;
-  if (!entry?.bodyBytes || !entry.deps) return unavailable('not-loaded');
+// Check one entry with in-memory proofs only: the entry has not expired, the unlocked snapshot is the very object the
+// entry was built from, and the cache's own dynamic proof (parsed transcripts still in memory) holds. It never reads a
+// transcript, the sent spill or the machine, so a cold or evicted source is stale rather than reloaded. Returns the
+// decoded body and its items, or `{ failed: 'stale' | 'timed-out' }`.
+async function checkEntry(hub, id, snapshot, policy, found, ms) {
+  const { entry, source } = found;
   const now = typeof hub.now === 'function' ? hub.now() : Date.now();
-  if (entry.expiresAt !== null && entry.expiresAt !== undefined && now >= entry.expiresAt) return unavailable('stale');
+  if (entry.expiresAt !== null && entry.expiresAt !== undefined && now >= entry.expiresAt) return { failed: 'stale' };
   const ref = entry.deps.threadRef;
   const expected = ref instanceof WeakRef ? ref.deref() : ref;
-  if (!snapshot || !expected || snapshot !== expected) return unavailable('stale');
+  if (!snapshot || !expected || snapshot !== expected) return { failed: 'stale' };
   const { isDynamicProofCurrent } = require('./chat-cache.js');
-  const check = await within(() => isDynamicProofCurrent(hub, id, snapshot, { ...entry.deps, expiresAt: entry.expiresAt }, hub.assistantNotices), budgetMs);
-  if (check.timedOut || check.error) return unavailable('timed-out');
-  if (check.value !== true) return unavailable('stale');
-  const { source } = found;
+  const check = await within(() => isDynamicProofCurrent(hub, id, snapshot, { ...entry.deps, expiresAt: entry.expiresAt }, hub.assistantNotices), ms);
+  if (check.timedOut || check.error) return { failed: 'timed-out' };
+  if (check.value !== true) return { failed: 'stale' };
   const body = decodeBody(entry, found.encoding);
-  if (!body || typeof body !== 'object') return unavailable('stale');
+  if (!body || typeof body !== 'object') return { failed: 'stale' };
   let all;
   if (source === 'compact') {
-    if (!body.page || typeof body.page !== 'object' || !Array.isArray(body.page.rows)) return unavailable('stale');
+    if (!body.page || typeof body.page !== 'object' || !Array.isArray(body.page.rows)) return { failed: 'stale' };
     all = body.page.rows.filter((row) => row?.item && typeof row.item === 'object').map((row) => row.item);
   } else {
-    if (!Array.isArray(body.items)) return unavailable('stale');
+    if (!Array.isArray(body.items)) return { failed: 'stale' };
     all = body.items;
   }
-  if (body.thread && (body.thread.id !== id || !policy.include(body.thread))) return unavailable('stale');
+  if (body.thread && (body.thread.id !== id || !policy.include(body.thread))) return { failed: 'stale' };
+  return { body, all };
+}
+
+// Try the exact keys in order and use the first entry that passes every proof. The proofs share one budget.
+async function cachedHistory(hub, id, snapshot, policy, budgetMs) {
+  const deadline = Date.now() + budgetMs;
+  let existed = false, timedOut = false, chosen = null;
+  for (const found of cachedEntries(hub, id)) {
+    if (!found.entry.bodyBytes || !found.entry.deps) continue;
+    existed = true;
+    const checked = await checkEntry(hub, id, snapshot, policy, found, Math.max(0, deadline - Date.now()));
+    if (checked.failed === 'timed-out') timedOut = true;
+    if (!checked.failed) { chosen = { ...checked, source: found.source }; break; }
+  }
+  if (!chosen) return unavailable(timedOut ? 'timed-out' : existed ? 'stale' : 'not-loaded');
+  const { body, all, source } = chosen;
   const cutoff = policy.filterImported ? Date.parse((body.thread || snapshot)?.imported?.at) : NaN;
   const relevant = all.filter((item) => {
     if (!CHAT_TYPES.includes(item?.type)) return false;
@@ -207,6 +224,13 @@ async function overview(hub, input, policy, options = {}) {
   const queued = Array.isArray(detail.queued) ? detail.queued : [];
   result.queued = bound('queued', queued, LIMITS.queued).map((text) => typeof text === 'string' ? clip('queued', text, LIMITS.queuedText) : text);
 
+  // Peer history comes from the cleaned row, as in the thread read: the newest entries, with texts clipped.
+  const peerRows = Array.isArray(row.peer_log) ? row.peer_log : [];
+  if (peerRows.length) {
+    if (peerRows.length > LIMITS.peerLog) omitted.peer_log = peerRows.length - LIMITS.peerLog;
+    result.peer_log = peerRows.slice(-LIMITS.peerLog).map((entry) => entry && typeof entry === 'object' && typeof entry.text === 'string' ? { ...entry, text: clip('peer_log.text', entry.text, LIMITS.peerLogText) } : entry);
+  }
+
   if (typeof detail.context === 'string') {
     result.context = clipBytes(detail.context, LIMITS.contextBytes);
     if (result.context !== detail.context) clipped.add('context');
@@ -222,7 +246,8 @@ async function overview(hub, input, policy, options = {}) {
   });
   result.history = history;
 
-  // Fit the serialized response: drop oldest history first, then queue texts, then cards that are not waiting.
+  // Fit the serialized response: drop oldest history first, then queue texts, then the oldest peer history, then
+  // cards that are not waiting.
   const finish = () => {
     const out = { ...result };
     if (Object.keys(omitted).length) out.omitted = { ...omitted };
@@ -239,6 +264,9 @@ async function overview(hub, input, policy, options = {}) {
     } else if (result.queued.length) {
       result.queued.pop();
       drop('queued');
+    } else if (result.peer_log?.length) {
+      result.peer_log.shift();
+      drop('peer_log');
     } else {
       const index = result.cards.findLastIndex((card) => !waitingIds.has(card.id));
       if (index === -1) break;
