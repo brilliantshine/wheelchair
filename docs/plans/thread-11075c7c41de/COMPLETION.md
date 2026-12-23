@@ -18,10 +18,10 @@ Line references are to the tree after Remediation 1 (`3141803fb` and later plan-
 |-----------|--------|----------------------------|--------------|
 | Native project-lead `thread` returns a compact overview through the authenticated project-lead route; machine-selected variant, ordinary callers unchanged | this run | `machine/lib/native/special.js:55` (own description), `:145` (sends `thread-overview`); `viewer/app/project-lead-actions.js:131-135` (read path), `:264`, `:338`, `:347` | `machine/test/project-lead-delegation.test.js:895`; `viewer/test/app-project-lead-parity.test.js:1452` (CLI `thread` unchanged) |
 | CLI `thread <id>` and assistant reads keep their contracts | this run (refactor only) | `viewer/app/assistant-actions.js:84` `threadRow`, `:101` `threadDetail` (moved code); thread branch output unchanged | `viewer/test/app-project-lead-parity.test.js:1452`; existing suites `project-lead.test.js`, `app-chat.test.js` |
-| Prioritize identity, status, waiting card IDs/summaries, lead status, verified unopened-stub context and attachments; bounded projection with omission/clipping markers; link to full thread; < 512 KiB well-formed UTF-8 clipped at character boundaries | this run | `viewer/app/project-lead-overview.js:7-21` (limits, 450 KiB), `:28` `clipChars`, `:40` `clipBytes`, `:159` `overview`, peer history `:227-232` (newest 10, text clipped to 500, `omitted.peer_log`), byte guard `:249-276` | `viewer/test/app-project-lead-parity.test.js:1228`, `:1341`, `:1358`, `:1676`, `:1696`, `:1713` (tests 1, 5, 6, 21-23) |
-| Bounded time: status lookups share one budget (also inside `listThreads`); the read does not queue behind the project action fence | this run (Remediation 1) | `viewer/app/project-lead-overview.js:142` onward (`raceStatus`); `viewer/app/routes.js:1197-1199` (`options.currentStatus`); `viewer/app/project-lead-actions.js:131-135` | `viewer/test/app-project-lead-parity.test.js:1548`, `:1573` (tests 16, 17) |
-| Up to 30 recent items only from an existing bounded, already-parsed public chat projection, proved current in memory; no full collection, cold transcript or sent-spill read, no new cache | this run | `viewer/app/project-lead-overview.js:73` `cachedEntries` (exact keys: compact latest gzip/identity, then plain gzip/identity; the first entry that passes every proof is used (Remediation 2), via `viewer/app/chat-cache.js:427` `chatCacheKey`, also used by `conditionalChat`), `:87` `decodeBody`, `:100` `checkEntry`, `:126-167` `cachedHistory` (expiry, snapshot identity and the existing `isDynamicProofCurrent`, `viewer/app/chat-cache.js:315`) | `viewer/test/app-project-lead-parity.test.js:1260`, `:1276`, `:1326`, `:1483`, `:1497`, `:1509`, `:1522`, `:1596`, `:1620`, `:1640` (tests 2, 3, 4, 11-14, 18, 19, 20) |
-| Mark history partial or unavailable; a fresh read includes details once a safe projection exists; page link not presented as complete history | this run | `viewer/app/project-lead-overview.js:69` (`unavailable` with `not-loaded`/`stale`/`timed-out`), `:126-167` (`complete`/`partial`, `source`; a live lead gives `partial` with `reason: 'as-of'` and `as_of`, `:156-165` (Remediation 3); no passing entry gives `timed-out`, `stale` or `not-loaded`), `note` field in `overview` | `viewer/test/app-project-lead-parity.test.js:1276`, `:1535`, `:1640`, `:1743`, `:1763`, `:1777`, `:1804` (tests 3, 15, 20, 24-27) |
+| Prioritize identity, status, waiting card IDs/summaries, lead status, verified unopened-stub context and attachments; bounded projection with omission/clipping markers; link to full thread; < 512 KiB well-formed UTF-8 clipped at character boundaries | this run | `viewer/app/project-lead-overview.js:7-21` (limits, 450 KiB), `:28` `clipChars`, `:40` `clipBytes`, `:172` `overview`, peer history `:243-249` (newest 10, text clipped to 500, `omitted.peer_log`), byte guard `:265-295` | `viewer/test/app-project-lead-parity.test.js:1228`, `:1341`, `:1358`, `:1676`, `:1696`, `:1713` (tests 1, 5, 6, 21-23) |
+| Bounded time: status lookups share one budget (also inside `listThreads`); the read does not queue behind the project action fence | this run (Remediation 1) | `viewer/app/project-lead-overview.js:172` onward (`raceStatus`); `viewer/app/routes.js:1200-1202` (`options.currentStatus`); `viewer/app/project-lead-actions.js:131-135` | `viewer/test/app-project-lead-parity.test.js:1548`, `:1573` (tests 16, 17) |
+| Up to 30 recent items only from an existing bounded, already-parsed public chat projection, proved current in memory; no full collection, cold transcript or sent-spill read, no new cache | this run | `viewer/app/project-lead-overview.js:73` `cachedEntries` (exact keys: compact latest gzip/identity, then plain gzip/identity; the first entry that passes every proof is used (Remediation 2), via `viewer/app/chat-cache.js:429` `chatCacheKey`, also used by `conditionalChat`), `:87` `decodeBody`, `:101` `checkEntry`, `:128-170` `cachedHistory` (expiry, snapshot identity and the existing `isDynamicProofCurrent`, `viewer/app/chat-cache.js:317`) | `viewer/test/app-project-lead-parity.test.js:1260`, `:1276`, `:1326`, `:1483`, `:1497`, `:1509`, `:1522`, `:1596`, `:1620`, `:1640` (tests 2, 3, 4, 11-14, 18, 19, 20) |
+| Mark history partial or unavailable; a fresh read includes details once a safe projection exists; page link not presented as complete history | this run | `viewer/app/project-lead-overview.js:69` (`unavailable` with `not-loaded`/`stale`/`timed-out`), `:128-170` (`complete`/`partial`, `source`; a live lead gives `partial` with `reason: 'as-of'` and `as_of`, `:159-168` (Remediation 3); no passing entry gives `timed-out`, `stale` or `not-loaded`), `note` field in `overview` | `viewer/test/app-project-lead-parity.test.js:1276`, `:1535`, `:1640`, `:1743`, `:1763`, `:1777`, `:1804` (tests 3, 15, 20, 24-27) |
 | Preserve existing eligibility of pre-import messages; project scope and sanitization on every call including cached data | this run | `cachedHistory` applies the cutoff only with `policy.filterImported` and `policy.cleanChat` per item; `overview` calls `policy.target` and `policy.include` | `viewer/test/app-project-lead-parity.test.js:1385`, `:1471` (tests 7, 10) |
 | Follow-update scope for the overview equals `thread` | this run | `viewer/app/project-lead-actions.js:264`; `machine/service.js:8809` (read-only allowlist) | `viewer/test/app-project-lead-parity.test.js:1410`; `machine/test/project-lead-delegation.test.js:976`, `:1008` |
 | Native escalation surface exposes only question, needs, resolve, retract; others rejected locally; machine-derived identity | this run | `machine/lib/native/tools.js:14`, `:65-66`, `:89` (project-lead list), `:281` (local kind guard), `:462-468` (validate, delivery_id, route `cards`) | `machine/test/project-lead-delegation.test.js:756`, `:771` |
@@ -191,3 +191,33 @@ Break-it checks, from the R3a report:
 - Setting `as_of` to the call time fails the same 11.
 - Counting ended leads as live fails test 25.
 - Dropping `reason` and `as_of` in the byte guard fails test 27.
+
+### Remediation 4 (verification attempt 4, FAIL, 2 gaps; see REMEDIATION-4.md)
+
+| Gap | Outcome | Commit(s) |
+|-----|---------|-----------|
+| 1. Plan-slug discovery in `listThreads` can delay the overview | Rare path (a hung local git or filesystem), recorded in PLAN.md Accepted Risks #2, round `verification-4`; the lead agreed | 6cb221100 |
+| 2. The history proof's delegation lookup rescanned every thread record | The lead ruled it must-fix. `listThreads` passes its raw scanned rows to `options.onPollingThreads` (`viewer/app/routes.js:1169-1172`). The overview keeps them (`viewer/app/project-lead-overview.js:186-191`) and passes them through `isDynamicProofCurrent`'s new `options.pollingThreads` (`viewer/app/chat-cache.js:315-321`) to `publicForTarget(hub, id, { threads })` (`viewer/app/project-delegation.js:481-490`). Candidate project leads are still re-read fresh, and the delegation key comparison is unchanged. Without rows, history is `unavailable`/`not-loaded` (`viewer/app/project-lead-overview.js:128-129`). Existing callers are unchanged (R4a) | 4dcbad9a3, f85c1469a (merged in 6ee6d8446), plus the worker's patches applied by the sub-lead |
+
+The worker's patches for `routes.js`, `chat-cache.js` and both test files were read in full. Each passed `git apply --check`, and the resulting sha256 matched the worker's (`b6131846…`, `31cebc07…`, `fca1773e…`, `06d9f0be…`). Guide `Source:` lines shifted by R4a were remapped with a difflib line map from `eef671178` (threads.md, stubs.md, projects-and-tools.md, agents-and-models.md, assistant-and-project-lead.md).
+
+Tests:
+
+- `viewer/test/app-project-lead-parity.test.js:1851` (28): with 20 unrelated threads, the proof makes 0 scans and 0 polling-file reads. Before the fix it made 1 scan and 23 reads.
+- `:1870` (29): a delegation added, updated or stopped after caching gives `stale`.
+- `:1896` (30): a project-lead row with no polling facts is still re-read, and only project-lead rows are re-read.
+- `viewer/test/app-project-delegation.test.js:2343` (31): with rows passed in, the result matches the scanning lookup and makes no scan.
+
+```
+$ npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js test/app-chat.test.js   (after the R4a patches)
+exit 0
+# tests 328
+# pass 328
+# fail 0
+```
+
+Break-it checks, from the R4a report:
+
+- If `publicForTarget` ignores the given rows, tests 28 and 31 fail (the probe counts 1 scan and 23 file reads).
+- If the proof skips the delegation key when rows are given, test 29 fails.
+- If candidates with missing facts are skipped, test 30 fails.
