@@ -85,6 +85,33 @@ test('validates progress stages and their counts', () => {
   assert.equal(validate('progress', { ...review, phase: 'clean', found: 2, fixed: 1 }).reason, 'progress counts are invalid');
 });
 
+test('verification gaps validate phases, counts, outcomes and limits', () => {
+  const gap = { id: 'G1', summary: 'Issue', detail: 'Evidence\nmore', outcome: 'deferred' };
+  const base = { stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 0, machines: [], choice_waiting: false, gaps: [gap] };
+  const check = (value) => validate('progress', value);
+  assert.equal(check(base).ok, true); // all deferred
+  for (const value of [{ ...base, stage: 'build', done: 0, total: 1, pass: undefined, phase: undefined, found: undefined, fixed: undefined }, { ...base, stage: 'review' }, { ...base, phase: 'checking', found: undefined, fixed: undefined }]) assert.equal(check(value).ok, false);
+  for (const counts of [{ found: 2, fixed: 0 }, { found: 1, fixed: 1 }]) assert.equal(check({ ...base, ...counts }).reason, 'progress counts are invalid');
+  for (const outcome of ['fixing', 'waiting']) assert.equal(check({ ...base, phase: 'clean', found: undefined, fixed: undefined, gaps: [{ ...gap, outcome }] }).ok, false);
+  for (const outcome of ['rare', 'deferred']) assert.equal(check({ ...base, phase: 'clean', found: undefined, fixed: undefined, gaps: [{ ...gap, outcome }] }).ok, true);
+  const fifty = Array.from({ length: 50 }, (_, i) => ({ ...gap, id: String(i), summary: 's'.repeat(200), detail: 'd'.repeat(1200) }));
+  assert.equal(check({ ...base, found: 50, gaps: fifty }).ok, true);
+  const bad = [[...fifty, { ...gap, id: 'extra' }], [gap, gap], [{ ...gap, summary: 'x'.repeat(201) }], [{ ...gap, summary: 'a\nb' }], [{ ...gap, detail: 'x'.repeat(1201) }], [{ ...gap, outcome: 'unknown' }], [{ ...gap, extra: true }]];
+  for (const gaps of bad) assert.equal(check({ ...base, gaps }).reason, 'invalid or missing field: gaps');
+});
+
+test('verification gaps persist in storage and chat snapshot', async () => {
+  await withContext(async (context) => {
+    const made = await thread(context), lead = made.sessions[0];
+    const gaps = [{ id: 'G1', summary: 'Problem', detail: 'Checker text', outcome: 'fixed' }];
+    const posted = await card(context, made.id, lead.name, { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 1, machines: [], choice_waiting: false, gaps });
+    assert.equal(posted.status, 202);
+    const stored = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.id}.json`), 'utf8'));
+    assert.deepEqual(stored.cards.find(item => item.id === posted.body.id).gaps, gaps);
+    assert.deepEqual((await api(context, `/threads/${made.id}/chat`)).body.cards.find(item => item.id === posted.body.id).gaps, gaps);
+  });
+});
+
 test('progress tasks validate their shape and counts', () => {
   const task = { id: 'T1', title: 'First', status: 'done' };
   const build = { kind: 'progress', stage: 'build', done: 1, total: 1, machines: [], choice_waiting: false, tasks: [task] };
