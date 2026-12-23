@@ -44,6 +44,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D19 | D15 refined: "too big" means fixing the cause needs its own plan; smaller causes outside a boundary go through existing routes. The non-stopgap option outside a small fix is "Open a follow-up", posting the stub at once; in a build the affected behaviour becomes an Accepted Risk `Left for follow-up` so the build finishes. The answered card is the pre-edit approval; commit or Log line is the audit record. The exemption also covers owner gaps. | Round 2: the old trigger turned ordinary cross-boundary fixes into user questions, and "Don't fix it here" left builds and after-done fixes with no way to finish or reach the follow-up. | review-round-2 |
 | D20 | D19 refined: "Open a follow-up" ends this thread's work on that problem on every path (after-done: drop; repair or someone else's PR: push nothing more, no Done; build: stop the sub-lead, no PR). The Accepted Risks `Left for follow-up` row is removed. The follow-up stub never depends on this thread. | Round 3: leaving behaviour broken inside a build left open tasks and validation, and a dependent follow-up could wait on the PR it was meant to unblock. Cutting the in-build carve-out removes all three. | review-round-3 |
 | D21 | Soft check-in after round 3 answered "Talk about it" (card 828d509d-b79f-0d2b-7213-756b96ef64f9). Pending follow-up: a `question` card on how too-big causes are handled in builds and failing pull requests, round 3. | Collin chose to discuss instead of running round 4. | user |
+| D22 | Keep the current too-big design (D20): Collin is asked "Ship a labelled stopgap" or "Open a follow-up" everywhere except a small fix before edits; choosing the follow-up stops this thread's work on that problem, including ending a build without a pull request. Settles the D21 follow-up (card 19881315-37b5-7076-ccae-61c04ecca7f4). | Collin picked "Ask me: stopgap or stop". | user |
 
 ## Spec
 
@@ -288,6 +289,18 @@ must-fix in every plan mode and never deferrable hardening (D9).
 | mechanics | major | Dependent follow-up could wait on the PR it unblocks | upheld | S2 `depends_on_parent: false` |
 | mechanics | major | Deletion-only fix escaped the someone-else's-PR audit | upheld | S5 audit includes removals and code they rely on |
 
+
+### Round 4 — 2026-12-23
+
+**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+
+**Input:** the Spec at the commit adding this entry. **State:** reserved.
+
+**Changed since Round 3:** diff `a9af5a6d1..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2 "Open a follow-up" now ends this thread's work on the problem on every path (after-done: drop, reverting only existing fix commits; failed-check repair or someone else's PR: push nothing more, no Done, readiness wait ends; build: stop the sub-lead, no PR); the stub has `depends_on_parent: false`; the Accepted Risks `Left for follow-up` row is gone. S5 someone-else's-PR audit includes removals and existing code they rely on. D20–D22.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
@@ -295,4 +308,4 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ## Log
 
-- Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: 828d509d-b79f-0d2b-7213-756b96ef64f9. Answered "Talk about it" (D21); follow-up question receipt: 19881315-37b5-7076-ccae-61c04ecca7f4.
+- Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: 828d509d-b79f-0d2b-7213-756b96ef64f9. Answered "Talk about it" (D21); follow-up question receipt: 19881315-37b5-7076-ccae-61c04ecca7f4; settled (D22).
