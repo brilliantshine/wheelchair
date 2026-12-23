@@ -593,6 +593,19 @@ function projectLeadCardResult(body, value) {
   return typeof value?.id === 'string' && value.id ? { ok: true, status: 'posted', id: value.id } : { ok: true, status: 'unconfirmed', ...pending };
 }
 
+// A project lead's card may have reached the hub even when its answer did not
+// come back: a 5xx, the request deadline, or an oversize or unreadable answer.
+// Report that as unconfirmed instead of a broken tool. Refusals keep their own
+// shape inside send, and only the session's own shutdown still throws.
+async function projectLeadCardDelivery(body, signal, send) {
+  try { return await send(); }
+  catch (error) {
+    if (signal.aborted) throw error;
+    const close = body.kind === 'resolve' || body.kind === 'retract';
+    return JSON.stringify({ ok: false, status: 'unconfirmed', card: close ? body.card : null, delivery_id: body.delivery_id });
+  }
+}
+
 function create(config, journal, signal, context, checkSignal) {
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
@@ -605,6 +618,10 @@ function create(config, journal, signal, context, checkSignal) {
   let checking = false;
   const shell = config.coordinatorShell && require('./shell').create(config, signal, checkSignal);
   async function dispatch(route, body, turn, shape) {
+    if (shape === 'project-lead-card') return projectLeadCardDelivery(body, signal, () => relay(route, body, turn, shape));
+    return relay(route, body, turn, shape);
+  }
+  async function relay(route, body, turn, shape) {
     if (route === 'shell') {
       if (!body.job) {
         const auth = await dispatch('git', { operation: 'authorize-coordinator-shell' }).then(JSON.parse).catch(() => null);

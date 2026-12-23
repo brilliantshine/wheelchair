@@ -835,6 +835,63 @@ test('native project-lead wheelchair_card reports posted, queued, resolved, retr
   assert.deepEqual(JSON.parse(await lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') })), { queued: false });
 });
 
+test('native project-lead wheelchair_card answers unconfirmed, not a tool failure, when the relay cannot prove delivery', async t => {
+  let respond;
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return respond(init);
+  });
+  const pl = nativeLead(t);
+  const call = async (id, kind, payload) => JSON.parse(await pl('t', id, 'wheelchair_card', { kind, payload }));
+  const sentId = () => calls.at(-1).body.delivery_id;
+
+  // The machine's synchronous relay answers 503 when the hub is unreachable (machine/service.js /v1/agent/cards).
+  respond = () => Response.json({ error: 'the app is unreachable; the resolve card was not recorded; try again in a minute' }, { status: 503 });
+  const resolve = await call('u1', 'resolve', plClose('q-1'));
+  assert.deepEqual(resolve, { ok: false, status: 'unconfirmed', card: 'q-1', delivery_id: sentId() });
+  assert.equal(Object.hasOwn(resolve, 'resolved'), false);
+  respond = () => Response.json({ error: 'bad gateway' }, { status: 502 });
+  assert.deepEqual(await call('u2', 'retract', plClose('n-1')), { ok: false, status: 'unconfirmed', card: 'n-1', delivery_id: sentId() });
+  respond = () => Response.json({ error: 'internal' }, { status: 500 });
+  assert.deepEqual(await call('u3', 'question', plQuestion), { ok: false, status: 'unconfirmed', card: null, delivery_id: sentId() });
+  respond = () => Response.json({ error: 'timeout' }, { status: 504 });
+  assert.deepEqual(await call('u4', 'needs', { title: 'Need a key', body: 'Add the token' }), { ok: false, status: 'unconfirmed', card: null, delivery_id: sentId() });
+
+  // The request deadline fires: AbortSignal.timeout rejects fetch with a TimeoutError.
+  respond = () => Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  assert.deepEqual(await call('u5', 'resolve', plClose('q-2')), { ok: false, status: 'unconfirmed', card: 'q-2', delivery_id: sentId() });
+
+  // An answer that is not JSON, or larger than the cap, proves nothing either.
+  respond = () => new Response('<html>proxy error</html>', { status: 200 });
+  assert.deepEqual(await call('u6', 'retract', plClose('q-3')), { ok: false, status: 'unconfirmed', card: 'q-3', delivery_id: sentId() });
+  respond = () => new Response(JSON.stringify({ ok: true, resolved: 'q-4', pad: 'x'.repeat(600 * 1024) }), { status: 200 });
+  assert.deepEqual(await call('u7', 'resolve', plClose('q-4')), { ok: false, status: 'unconfirmed', card: 'q-4', delivery_id: sentId() });
+
+  // Refusals keep their own shape.
+  respond = () => Response.json({ error: 'no such card' }, { status: 404 });
+  assert.deepEqual(await call('u8', 'resolve', plClose('q-5')), { ok: false, status: 'refused', reason: 'no such card' });
+});
+
+test('native project-lead wheelchair_card still throws when the session shuts down mid-request', async t => {
+  const stop = new AbortController();
+  const journal = new Journal(makeTempSync('native-pl-tools-'), { version: 1, name: 'wc-pl-native-lead', instance: 'one', generation: 1 });
+  t.after(() => journal.close());
+  const pl = nativeTools.create({ agentTools: 'project-lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } },
+    journal, stop.signal);
+  t.mock.method(global, 'fetch', async () => {
+    stop.abort();
+    throw stop.signal.reason;
+  });
+  await assert.rejects(pl('t', 's1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') }), { name: 'AbortError' });
+});
+
+test('an ordinary lead wheelchair_card answered 503 still throws unconfirmed tool request', async t => {
+  mockFetch(t, () => [503, { error: 'the app is unreachable; the resolve card was not recorded; try again in a minute' }]);
+  const lead = nativeLead(t, {}, 'lead');
+  await assert.rejects(lead('t', 'l1', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-1') }), /unconfirmed tool request/);
+});
+
 test('native project-lead thread forwards thread-overview; assistant thread still forwards thread', async t => {
   const calls = mockFetch(t, () => [200, { ok: true }]);
   const pl = nativeLead(t);
@@ -907,6 +964,12 @@ test('native project-lead card posts a question in a delegated follow update wit
     assert.equal(resolve.body.card, 'q-del');
     assert.equal(resolve.body.thread_id, 'nativeesc');
     assert.equal(resolve.body.follow_update_submit_id, undefined);
+
+    // The hub is unreachable: the machine's synchronous relay answers 503 and the native card says unconfirmed, not a broken tool.
+    await hub.close();
+    const unproven = JSON.parse(await pl('turn-3', 'r2', 'wheelchair_card', { kind: 'resolve', payload: plClose('q-del') }));
+    assert.match(unproven.delivery_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.deepEqual(unproven, { ok: false, status: 'unconfirmed', card: 'q-del', delivery_id: unproven.delivery_id });
   } finally { await env.close(); await hub.close(); }
 });
 
