@@ -176,6 +176,28 @@ by state only, treating queued as pending; no code change there.
 
 **Outcome:** unclean. 5 counted findings, all resolved in the Spec.
 
+### Round 2 — 2026-12-23
+
+**Lanes:** intent: claude; mechanics: other family; cross-family: yes.
+
+**Input:** `852fd1c15`. **State:** reserved.
+
+**Changed since Round 1:** (diff `6fbc607ff..852fd1c15` of PLAN.md)
+- Owners list added.
+- §1: two jobs (`linux`, `macos`) instead of three.
+- §2 new: `test-support/portable-suites.sh` holds the one portable suite list.
+- §3: `linux` job calls the script.
+- §4: one `macos` job whose runner list depends on the event (Intel only on PRs; Intel and
+  Apple Silicon on `main` pushes and manual runs), `fail-fast: false`; portable step calls
+  the script.
+- §5: AGENTS.md/CONTRIBUTING wording updated; manual-run prerequisites; possible
+  `test-map.json` entry.
+- Validation: two-job check, step comparison, script run, protocol-rules test.
+- D8, Accepted Risk (Intel retirement), Check Once Built C1.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
