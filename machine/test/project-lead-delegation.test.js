@@ -903,7 +903,7 @@ test('native project-lead thread forwards thread-overview; assistant thread stil
   assert.equal(calls.at(-1).url, 'http://localhost/v1/agent/assistant');
   assert.deepEqual(calls.at(-1).body, { action: 'thread', thread: 'abc123456789' });
   const listed = (mode, name) => nativeTools.available(mode).find(s => s.name === name);
-  assert.equal(listed('project-lead', 'wheelchair_project_lead_thread').description, 'Read a bounded overview of a thread in this project: status, waiting cards, lead state, and recent messages when already available. Use its url or `wc.js project-lead thread <id>` for full detail.');
+  assert.equal(listed('project-lead', 'wheelchair_project_lead_thread').description, 'Read a bounded overview of a thread in this project: status, waiting cards, lead state, and recent messages when already available. Use `wc.js project-lead thread <id>` for full detail; its url opens the thread page, which shows the history available there.');
   assert.equal(listed('assistant', 'wheelchair_assistant_thread').description, 'Read recent messages and cards from a thread.');
   assert.equal(nativeTools.automaticTool('wheelchair_project_lead_thread', 'auto'), true);
 });
