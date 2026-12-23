@@ -433,8 +433,8 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky: lead.md S2 Too-big causes, S3 cause-note pointers, push-as-is `left_as_is`, `Why it broke:` paragraph, step 4 Owners list; Check Once Built #1 holds | `protocol/app/lead.md` | standard | — | grep anchors; `npm --prefix viewer test -- test/protocol-rules.test.js`; `git diff --check` | pending |
-| T2 | realism.md S1 Fixing the cause + always-fixed; sub-lead.md and worker.md S4; reviewer.md and verifier.md S5; template Owners list (S6) | `protocol/app/{realism,sub-lead,worker,reviewer,verifier}.md`, `protocol/templates/PLAN.md` | standard | — | grep anchors; `npm --prefix viewer test -- test/protocol-rules.test.js`; `git diff --check` | pending |
+| T1 | tricky: lead.md S2 Too-big causes, S3 cause-note pointers, push-as-is `left_as_is`, `Why it broke:` paragraph, step 4 Owners list; Check Once Built #1 holds | `protocol/app/lead.md` | standard / gpt-6.1-terra | wc-b206865f28a7-worker-2 | grep anchors; `npm --prefix viewer test -- test/protocol-rules.test.js`; `git diff --check` | in_progress |
+| T2 | realism.md S1 Fixing the cause + always-fixed; sub-lead.md and worker.md S4; reviewer.md and verifier.md S5; template Owners list (S6) | `protocol/app/{realism,sub-lead,worker,reviewer,verifier}.md`, `protocol/templates/PLAN.md` | standard / gpt-6.1-terra | wc-b206865f28a7-worker | grep anchors; `npm --prefix viewer test -- test/protocol-rules.test.js`; `git diff --check` | in_progress |
 | T3 | After T1+T2: extend protocol-rules.test.js (Spec Validation), update guide answers and README (S6), script-driven remap of every displaced guide `Source:` line | `viewer/test/protocol-rules.test.js`, `docs/guide/` | standard | — | Spec Validation commands; Source: remap check | pending |
 
 ## Log
