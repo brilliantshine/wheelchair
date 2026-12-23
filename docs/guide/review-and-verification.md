@@ -24,7 +24,7 @@ Source: `protocol/app/lead.md:254-268`, `protocol/app/lead.md:270-276`, `protoco
 
 For a fix, the checker reads the cause note and checks that it names the cause and the fix removes it. For changes it checks for four shortcuts: duplicate rules, logic in the wrong owner, bug-dodging special cases, and retries or fallbacks that hide project failures. It also checks new rules against the Owners list. Quick applies the same cause check but looks for shortcuts and owners only in the diff; Skip has no checker. Approved labelled stopgaps are exempt.
 
-Source: `protocol/app/realism.md:49-61`, `protocol/app/verifier.md:50-54`, `protocol/app/verifier.md:141-146`, `protocol/app/lead.md:369-372`
+Source: `protocol/app/realism.md:49-61`, `protocol/app/verifier.md:50-54`, `protocol/app/verifier.md:141-146`, `protocol/app/lead.md:382-385`
 
 ### Does a docs or prompt fix run the full test suite again?
 
