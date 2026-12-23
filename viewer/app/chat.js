@@ -381,8 +381,8 @@ function lastAssistantText(cli, raw, turnId, entryId) {
   return connectors.manifest(cli) ? connectors.hub(cli).readReport(raw, { turn_id: turnId, entry_id: entryId }).text : '';
 }
 
-// Threads from before an answered offer and a started build left the pin still carry them there.
-// Select history in one reverse pass, considering the next progress card in thread order.
+// Which cards the chat lists: live cards, plus a replaced verify progress card with gaps unless
+// the next progress card re-posts the same pass (its last card stays as history). One reverse pass.
 function chatCardSelector(cards) {
   const kept = new Set();
   let nextProgress;
@@ -395,6 +395,7 @@ function chatCardSelector(cards) {
   return (card) => kept.has(card.id);
 }
 
+// Threads from before an answered offer and a started build left the pin still carry them there.
 function shownPins(thread) {
   const built = thread.cards.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
   return Object.values(thread.pinned || {}).filter((card) => {
