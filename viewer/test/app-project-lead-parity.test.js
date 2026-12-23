@@ -1819,3 +1819,100 @@ test('thread-overview 27. the byte guard keeps the as-of reason and time on a li
   assert.ok(result.omitted.recent >= 1 && result.recent.length < 6);
   assert.deepEqual(result.history, expected);
 });
+
+// Counts hub-wide thread scans, polling-file reads and thread re-reads made only while the overview's cache proof
+// runs. `mapRows` changes the polling rows the proof is given.
+function countProofReads(t, hub, { mapRows } = {}) {
+  const chatCache = require('../app/chat-cache.js');
+  const counts = { proofs: 0, scans: 0, files: 0, snapshots: [] };
+  let inProof = 0;
+  const original = chatCache.isDynamicProofCurrent;
+  chatCache.isDynamicProofCurrent = async (proofHub, id, thread, deps, notices, options = {}) => {
+    counts.proofs += 1;
+    inProof += 1;
+    const rows = mapRows && Array.isArray(options.pollingThreads) ? mapRows(options.pollingThreads) : options.pollingThreads;
+    try { return await original(proofHub, id, thread, deps, notices, { ...options, pollingThreads: rows }); } finally { inProof -= 1; }
+  };
+  const { pollingThreads, allThreads, threadSnapshot } = hub;
+  const pollingFile = hub.state._pollingFile;
+  hub.pollingThreads = function (...args) { if (inProof) counts.scans += 1; return pollingThreads.apply(this, args); };
+  hub.allThreads = function (...args) { if (inProof) counts.scans += 1; return allThreads.apply(this, args); };
+  hub.threadSnapshot = function (id, ...args) { if (inProof) counts.snapshots.push(id); return threadSnapshot.call(this, id, ...args); };
+  hub.state._pollingFile = function (...args) { if (inProof) counts.files += 1; return pollingFile.apply(this, args); };
+  t.after(() => {
+    chatCache.isDynamicProofCurrent = original;
+    delete hub.pollingThreads; delete hub.allThreads; delete hub.threadSnapshot; delete hub.state._pollingFile;
+  });
+  return counts;
+}
+const overviewProjectLead = async (hub) => (await hub.pollingThreads()).find((row) => row.project_lead && row.project === OVERVIEW_PROJECT);
+const cachedDelegationKey = (hub, id) => hub.chatCache.entries.get(require('../app/chat-cache.js').chatCacheKey(id, COMPACT_LATEST, 'gzip')).deps.delegationKey;
+
+test('thread-overview 28. the history proof reuses the overview\'s polling rows and reads no unrelated thread', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  // Twenty unrelated threads: half in other projects (some on another machine), half in the same project with no delegation.
+  for (let i = 0; i < 20; i++) {
+    const project = i % 2 ? OVERVIEW_PROJECT : `/tmp/overview-unrelated-${i}`;
+    await hub.save({ ...emptyThread({ machine: i % 4 === 0 ? 'remote' : 'hub', project }), title: `Unrelated ${i}` });
+  }
+  machine.rows = [['cached one'], ['cached two']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const counts = countProofReads(t, hub);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  // Before the fix this proof made one scan and 23 polling-file reads.
+  assert.deepEqual(counts, { proofs: 1, scans: 0, files: 0, snapshots: [local.id] });
+  assert.equal(result.lead_live, true);
+  assert.deepEqual(result.recent.map((item) => item.text), ['cached one', 'cached two']);
+  assert.deepEqual(result.history, asOfHistory(hub, local, 'compact'));
+});
+
+test('thread-overview 29. a delegation added, changed or stopped after the page was cached makes cached history stale', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  const pl = await overviewProjectLead(hub);
+  machine.rows = [['cached message']];
+  // Cache the page, check the overview uses it, change the delegation with no page poll, then expect stale.
+  const warmThenStale = async (change, label) => {
+    assert.equal((await loadThreadPage(local.id)).status, 200);
+    const warm = await call('thread-overview', { thread: local.id }, fast);
+    assert.deepEqual(warm.recent.map((item) => item.text), ['cached message'], `${label}: warm before the change`);
+    assert.deepEqual(warm.history, asOfHistory(hub, local, 'compact'), `${label}: warm before the change`);
+    const key = cachedDelegationKey(hub, local.id);
+    await change();
+    const stale = await call('thread-overview', { thread: local.id }, fast);
+    assert.deepEqual(stale.history, { status: 'unavailable', reason: 'stale' }, label);
+    assert.deepEqual(stale.recent, [], label);
+    return key;
+  };
+  const before = await warmThenStale(() => projectDelegation.delegate(hub, pl.id, local.id, { target_finish: 'plan_ready', nowIso: '2026-12-14T01:00:00.000Z' }), 'added');
+  assert.equal(before, '');
+  const active = await warmThenStale(() => projectDelegation.delegate(hub, pl.id, local.id, { target_finish: 'pr_built', nowIso: '2026-12-14T01:05:00.000Z' }), 'updated');
+  assert.notEqual(active, '');
+  const updated = await warmThenStale(() => projectDelegation.stopFromUi(hub, pl.id, local.id, { nowIso: '2026-12-14T01:10:00.000Z' }), 'stopped');
+  assert.notEqual(updated, active);
+});
+
+test('thread-overview 30. a project-lead row without polling facts is re-read fresh, so its delegation is still seen', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  const pl = await overviewProjectLead(hub);
+  await projectDelegation.delegate(hub, pl.id, local.id, { target_finish: 'plan_ready', nowIso: '2026-12-14T01:00:00.000Z' });
+  // Saved after the delegation, so these rows come first: another project's lead and plain threads.
+  const otherPl = { ...emptyThread({ machine: 'hub', project: '/tmp/overview-other-project' }), project_lead: true };
+  await hub.save(otherPl);
+  for (let i = 0; i < 5; i++) await hub.save({ ...emptyThread({ machine: 'hub', project: OVERVIEW_PROJECT }), title: `Plain ${i}` });
+  machine.rows = [['delegated message']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const key = cachedDelegationKey(hub, local.id);
+  assert.notEqual(key, '', 'the page was cached while the delegation was active');
+  assert.equal(await projectDelegation.cacheKeyForTarget(hub, local.id), key, 'the full lookup sees the same delegation');
+  const { POLLING_FACTS } = require('../app/polling.js');
+  // The proof gets the overview's rows with every row's polling facts missing.
+  const counts = countProofReads(t, hub, { mapRows: (rows) => rows.map((row) => { const copy = { ...row }; delete copy[POLLING_FACTS]; return copy; }) });
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  // The target, then only project-lead rows until the delegating lead matches; plain rows are skipped in memory.
+  assert.deepEqual(counts, { proofs: 1, scans: 0, files: 0, snapshots: [local.id, otherPl.id, pl.id] });
+  assert.deepEqual(result.recent.map((item) => item.text), ['delegated message']);
+  assert.deepEqual(result.history, asOfHistory(hub, local, 'compact'));
+});
