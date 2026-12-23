@@ -52,7 +52,7 @@ const profiles = {
   },
   'project-lead': {
     ...shared,
-    thread: ['Read a bounded overview of a thread in this project: status, waiting cards, lead state, and recent messages when already available. Use its url or `wc.js project-lead thread <id>` for full detail.',
+    thread: ['Read a bounded overview of a thread in this project: status, waiting cards, lead state, and recent messages when already available. Use `wc.js project-lead thread <id>` for full detail; its url opens the thread page, which shows the history available there.',
       { thread: string }, ['thread']],
     message: ['Send a message to the lead of a thread. For file handoffs supply both operation_key and attachment_refs.',
       { thread: string, text: string, operation_key: string, attachment_refs: ids }, ['thread', 'text']],
