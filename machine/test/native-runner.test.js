@@ -3507,3 +3507,21 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   assert.equal(rec.completion['last-assistant-message'], 'VERDICT: PASS world');
   assert.match(fs.readFileSync(promptLog, 'utf8'), /wheelchair_check/);
 });
+
+
+test('steer acceptance is returned once after journaling and never after settlement', t => {
+  const journal = new Journal(makeTempSync('native-steer-receipt-'), identity);
+  t.after(() => journal.close());
+  const runtime = new Runtime(journal, { capabilities: ['steer'], encode: x => x }, () => {});
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  runtime.observe({ type: 'started', turn: 'turn-one' });
+  runtime.command({ op: 'steer', id: 'first', turn: 'turn-one', text: 'hello' });
+  const event = { type: 'receipt', submit: 'first', turn: 'turn-one', outcome: 'accepted' };
+  assert.deepEqual(runtime.observe(event), { accepted: 'steer', turn: 'turn-one' });
+  assert.equal(journal.receipts.get('first').outcome, 'accepted');
+  assert.equal(runtime.observe(event), undefined);
+  runtime.command({ op: 'steer', id: 'late', turn: 'turn-one', text: 'later' });
+  runtime.observe({ type: 'settled', turn: 'turn-one', status: 'completed' });
+  assert.equal(runtime.observe({ ...event, submit: 'late' }), undefined);
+  assert.equal(journal.receipts.get('late').outcome, 'accepted');
+});
