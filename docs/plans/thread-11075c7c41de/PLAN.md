@@ -138,3 +138,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Build started from approved revision d1d4afc43; repo law `CONTRIBUTING.md` read at merge-base 3fffafc33 (origin/main, includes parity commit 78e4ad997).
 - 2026-12-23 — Decomposed into T1 (hub), T2 (machine/native), T3 (docs, after T1 and T2). T1 and T2 have disjoint boundaries and run in parallel.
 - 2026-12-23 — Guarded build launches refuse `wc.js session start --tier`; workers started through the build worker tool, which pins tier top. T1 and T2 dispatched on claude (claude-opus-5-5).
+- 2026-12-23 — T1 brief amended at the lead's request: the overview looks up the thread page's compact latest cache keys (gzip and identity) by exact key before the plain keys, records `history.source`, and test 3 populates the cache through the real page chat route.
