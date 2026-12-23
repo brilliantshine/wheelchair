@@ -26,18 +26,25 @@ created: 2026-12-23
 
 ## Open Questions
 
-### Q1: What happens when no Apple Silicon Mac is free?
-- **Context:** awaiting runner research (supported Intel labels and their retirement dates,
-  Apple Silicon labels, whether a later job can react to an earlier job's acquisition
-  cancel). A cancelled check fails Wheelchair readiness, so any design where an Apple
-  Silicon job can still end `cancelled` keeps the PR not-ready.
-- **Options:** to be filled after research.
-- **Recommendation:** pending.
-
-### Q2: Does a PR count as ready on the Linux check alone, or wait for the Mac too?
-- **Context:** depends on Q1.
-- **Options:** pending.
-- **Recommendation:** pending.
+### Q1: Which Macs run on pull requests, and what does a PR wait for?
+- **Context:** research (2026-12-23) found GitHub's standard labels: Apple Silicon
+  `macos-latest`, `macos-15`, `macos-26`; Intel `macos-15-intel`, `macos-26-intel`
+  (retirement dates unconfirmed; GitHub is phasing out Intel). The repo is public, so
+  standard runners are free. PR #415's rollup shows the acquisition-cancelled job as
+  `macos COMPLETED CANCELLED`, and its run concluded `failure`, so Wheelchair sees it as a
+  failed check. Whether a dependent job reliably starts after an acquisition cancel is
+  unproven.
+- **Options:**
+  - A. PRs run Linux + Intel Mac; Apple Silicon runs on each push to `main`. No Wheelchair
+    code change. Apple Silicon-only breakage shows after merge, not before. Intel's label
+    has a limited life.
+  - B. PRs run Linux + Intel Mac + Apple Silicon; Wheelchair readiness learns to treat a
+    runner-never-acquired Apple Silicon cancel as "not run" rather than failed. Keeps
+    Apple Silicon on PRs when capacity allows; needs a Wheelchair readiness change.
+  - C. PRs run Linux + Apple Silicon only, with an automatic rerun when no runner was
+    acquired. Keeps the current gap: a PR can wait hours with no Mac result.
+- **Recommendation:** A. It removes the stall with no change to Wheelchair's readiness
+  rules, and Apple Silicon is still checked on every merge.
 
 ## Watch List
 
