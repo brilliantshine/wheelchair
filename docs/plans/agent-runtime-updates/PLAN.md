@@ -182,6 +182,17 @@ Machine names: everywhere below, a machine is identified by its canonical config
 | mechanics | major | Inherited sub-lead written explicit | upheld | Same as intent row 2 |
 | mechanics | minor | Harness status not live-refreshed | upheld | A4 data moves to `settings.describe`; starts and finishes bump the settings revision |
 
+### Round 3 — 2026-12-23
+
+**Lanes:** intent; mechanics; cross-family: yes.
+
+**Input:** `f04d065ad8f7b0f3bbceea9a0651d80fc753f8c4`. **State:** reserved.
+
+**Changed since Round 2:** `git diff 6fd5aefd6d416ef88c7eed2928fd3179fde44c97 f04d065ad8f7b0f3bbceea9a0651d80fc753f8c4 -- docs/plans/agent-runtime-updates/PLAN.md`. Summary: A1 switch wording and data via `settings.describe`; A2 attempt evidence (`job_started_at`, refused POST, revision bumps); A3 replaced by a machine-side 45-second launch wait in the session-start and aside-turn handlers (Decision 14); A4 data source; B3 `follow` under one lock, state file `<pins>.follow.json`, held-back tiers stay (Decision 15), inherited sub-lead untouched; Owners and Validation updated; new Accepted Risk.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
