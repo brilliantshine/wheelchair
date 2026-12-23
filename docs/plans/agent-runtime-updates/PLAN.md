@@ -208,4 +208,4 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 ## Log
 
-- Round 3 unclean: third unclean round since Collin's last decision; soft check-in pending (needs card) before round 4.
+- Round 3 unclean: third unclean round since Collin's last decision; soft check-in pending before round 4. Needs card: d4a64c1e-f1d9-0fea-e89c-cb25fcb5495f.
