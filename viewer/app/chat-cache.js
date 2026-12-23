@@ -312,11 +312,13 @@ function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } 
   };
 }
 
-async function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex) {
+// `options.pollingThreads`: polling rows the caller already scanned in this request; the delegation lookup uses
+// them instead of scanning every thread again.
+async function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex, options = {}) {
   const now = typeof hub.now === 'function' ? hub.now() : Date.now();
   if (deps.expiresAt !== null && deps.expiresAt !== undefined && now >= deps.expiresAt) return false;
   if (thread.assistant && (!noticeIndex?.isReady() || noticeIndex.version !== deps.noticeVersion)) return false;
-  if (canReadDelegation(hub, deps.isSpecial) && (await require('./project-delegation.js').cacheKeyForTarget(hub, id)) !== deps.delegationKey) return false;
+  if (canReadDelegation(hub, deps.isSpecial) && (await require('./project-delegation.js').cacheKeyForTarget(hub, id, { threads: options.pollingThreads })) !== deps.delegationKey) return false;
   if (Boolean(hub.runningHandoffOps?.has(id)) !== deps.runningHandoffOp) return false;
   if ((hub.uploadsInFlight?.get(id) || 0) !== deps.uploadsInFlight) return false;
   if (JSON.stringify(hub.handoffStatus?.get(id) ?? null) !== deps.handoffStatusJson) return false;
