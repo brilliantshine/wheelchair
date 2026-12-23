@@ -79,14 +79,21 @@ function addCard(thread, card, meta = {}) {
   if (card.kind === 'post_verify') record.state = 'running';
   if (SINGLETONS.has(card.kind)) {
     const old = [...thread.cards].reverse().find((item) => item.kind === card.kind && !item.replaced && !item.retracted_at);
+    const leadWithSublead = (meta.role === 'lead' || (thread.sessions || []).some((session) => session.name === meta.session && session.role === 'lead'))
+      && (thread.sessions || []).some((session) => session.role === 'sub-lead' && session.live && session.purpose !== 'planning');
     if (card.kind === 'progress' && (card.stage === undefined || card.stage === 'build')
         && old && (old.stage === undefined || old.stage === 'build') && Array.isArray(old.tasks)
-        && (meta.role === 'lead' || (thread.sessions || []).some((session) => session.name === meta.session && session.role === 'lead'))
-        && card.tasks === undefined && (thread.sessions || []).some((session) => session.role === 'sub-lead' && session.live && session.purpose !== 'planning')) {
+        && card.tasks === undefined && leadWithSublead) {
       record.done = old.done;
       record.total = old.total;
       record.machines = [...old.machines];
       record.tasks = old.tasks.map((task) => ({ ...task }));
+    }
+    if (card.kind === 'progress' && card.stage === 'verify' && card.gaps === undefined && leadWithSublead
+        && old && old.stage === 'verify' && old.pass === card.pass && old.phase === card.phase && Array.isArray(old.gaps)) {
+      record.gaps = old.gaps.map((gap) => ({ ...gap }));
+      if (old.found !== undefined) record.found = old.found;
+      if (old.fixed !== undefined) record.fixed = old.fixed;
     }
     // An answered offer is history: a second offer leaves it in the conversation.
     if (old && !(card.kind === 'offer' && old.answered)) old.replaced = true;

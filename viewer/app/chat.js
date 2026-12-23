@@ -382,6 +382,19 @@ function lastAssistantText(cli, raw, turnId, entryId) {
 }
 
 // Threads from before an answered offer and a started build left the pin still carry them there.
+// Select history in one reverse pass, considering the next progress card in thread order.
+function chatCardSelector(cards) {
+  const kept = new Set();
+  let nextProgress;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const card = cards[i];
+    const repost = nextProgress && nextProgress.stage === 'verify' && nextProgress.pass === card.pass && ['fixing', 'clean'].includes(nextProgress.phase);
+    if (!card.replaced || (card.kind === 'progress' && card.stage === 'verify' && Array.isArray(card.gaps) && !repost)) kept.add(card.id);
+    if (card.kind === 'progress') nextProgress = card;
+  }
+  return (card) => kept.has(card.id);
+}
+
 function shownPins(thread) {
   const built = thread.cards.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
   return Object.values(thread.pinned || {}).filter((card) => {
@@ -625,7 +638,8 @@ function assembleChatFromDeps(hub, deps, sample) {
   const groupedCardIds = comparisons.groupedIds(thread);
   const privateResultIds = new Set((thread._comparison_results || []).map(result => result.id));
   const comparisonRows = comparisons.rows(thread, cards);
-  const publicCards = cards.filter((card) => !card.replaced && !(card.kind === 'result' && (privateResultIds.has(card.id) || card._comparison_private_report))).map((card) => {
+  const keptInChat = chatCardSelector(cards);
+  const publicCards = cards.filter((card) => keptInChat(card) && !(card.kind === 'result' && (privateResultIds.has(card.id) || card._comparison_private_report))).map((card) => {
     if (groupedCardIds.has(card.id)) return comparisons.publicCard(card);
     if (!card.mockups) return card;
     const { mockups, ...rest } = card, settled = approvals.get(card.id);
@@ -695,7 +709,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     items: shown,
     comparison_rows: comparisonRows,
     comparison_card_ids: [...groupedCardIds],
-    cards: publicCards.filter((card) => !card.replaced),
+    cards: publicCards.filter(keptInChat),
     pinned: shownPins(thread).map((card) => publicCards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)

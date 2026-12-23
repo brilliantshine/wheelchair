@@ -85,6 +85,58 @@ test('validates progress stages and their counts', () => {
   assert.equal(validate('progress', { ...review, phase: 'clean', found: 2, fixed: 1 }).reason, 'progress counts are invalid');
 });
 
+test('verification gaps validate phases, counts, outcomes and limits', () => {
+  const gap = { id: 'G1', summary: 'Issue', detail: 'Evidence\nmore', outcome: 'deferred' };
+  const base = { stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 0, machines: [], choice_waiting: false, gaps: [gap] };
+  const check = (value) => validate('progress', value);
+  assert.equal(check(base).ok, true); // all deferred
+  for (const value of [{ ...base, stage: 'build', done: 0, total: 1, pass: undefined, phase: undefined, found: undefined, fixed: undefined }, { ...base, stage: 'review' }, { ...base, phase: 'checking', found: undefined, fixed: undefined }]) assert.equal(check(value).ok, false);
+  for (const counts of [{ found: 2, fixed: 0 }, { found: 1, fixed: 1 }]) assert.equal(check({ ...base, ...counts }).reason, 'progress counts are invalid');
+  for (const outcome of ['fixing', 'waiting']) assert.equal(check({ ...base, phase: 'clean', found: undefined, fixed: undefined, gaps: [{ ...gap, outcome }] }).ok, false);
+  for (const outcome of ['rare', 'deferred']) assert.equal(check({ ...base, phase: 'clean', found: undefined, fixed: undefined, gaps: [{ ...gap, outcome }] }).ok, true);
+  const fifty = Array.from({ length: 50 }, (_, i) => ({ ...gap, id: String(i), summary: 's'.repeat(200), detail: 'd'.repeat(1200) }));
+  assert.equal(check({ ...base, found: 50, gaps: fifty }).ok, true);
+  const bad = [[...fifty, { ...gap, id: 'extra' }], [gap, gap], [{ ...gap, summary: 'x'.repeat(201) }], [{ ...gap, summary: 'a\nb' }], [{ ...gap, detail: 'x'.repeat(1201) }], [{ ...gap, outcome: 'unknown' }], [{ ...gap, extra: true }]];
+  for (const gaps of bad) assert.equal(check({ ...base, gaps }).reason, 'invalid or missing field: gaps');
+});
+
+test('verification gaps persist in storage and chat snapshot', async () => {
+  await withContext(async (context) => {
+    const made = await thread(context), lead = made.sessions[0];
+    const gaps = [{ id: 'G1', summary: 'Problem', detail: 'Checker text', outcome: 'fixed' }];
+    const posted = await card(context, made.id, lead.name, { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 1, machines: [], choice_waiting: false, gaps });
+    assert.equal(posted.status, 202);
+    const stored = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.id}.json`), 'utf8'));
+    assert.deepEqual(stored.cards.find(item => item.id === posted.body.id).gaps, gaps);
+    assert.deepEqual((await api(context, `/threads/${made.id}/chat`)).body.cards.find(item => item.id === posted.body.id).gaps, gaps);
+  });
+});
+
+test('verification gaps retain the last card of each sequence in chat and compact rows', async () => {
+  await withContext(async (context) => {
+    const made = await thread(context), lead = made.sessions[0];
+    const post = async (value) => { const r = await card(context, made.id, lead.name, { kind: 'progress', machines: [], choice_waiting: false, ...value }); assert.equal(r.status, 202); return r.body.id; };
+    const build = { stage: 'build', done: 0, total: 1 };
+    const gap = (summary) => [{ id: 'G1', summary, detail: 'Evidence', outcome: 'fixing' }];
+    const fixing = (summary) => ({ stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 0, gaps: gap(summary) });
+    const build1 = await post(build);
+    const early = await post(fixing('Early'));
+    const pass1 = await post(fixing('First'));
+    const build2 = await post(build);
+    const passAgain = await post(fixing('Second sequence'));
+    const checking = await post({ stage: 'verify', pass: 2, phase: 'checking' });
+    const stored = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.id}.json`), 'utf8'));
+    assert.equal(stored.cards.find(c => c.id === early).replaced, true);
+    assert.deepEqual(stored.cards.find(c => c.id === early).gaps, gap('Early'));
+    const result = (await api(context, `/threads/${made.id}/chat`)).body;
+    const compact = require('../app/compact.js').projectChat(result, { mode: 'latest', pending: [], pendingAt: [] });
+    const ids = result.cards.map(c => c.id), rows = compact.page.rows.map(row => row.card_id);
+    for (const id of [pass1, passAgain, checking]) { assert.ok(ids.includes(id)); assert.ok(rows.includes(id)); }
+    for (const id of [build1, build2, early]) { assert.ok(!ids.includes(id)); assert.ok(!rows.includes(id)); }
+    assert.equal(result.pinned.find(c => c.kind === 'progress').id, checking);
+  });
+});
+
 test('progress tasks validate their shape and counts', () => {
   const task = { id: 'T1', title: 'First', status: 'done' };
   const build = { kind: 'progress', stage: 'build', done: 1, total: 1, machines: [], choice_waiting: false, tasks: [task] };
@@ -147,6 +199,21 @@ test('lead progress retains a live sub-lead snapshot, but replaces it without a 
     assert.equal(pin.total, 1);
     assert.equal(Object.hasOwn(pin, 'tasks'), false);
     assert.equal(thread.pinned.progress, pin);
+  }
+});
+
+test('lead verify repost carries gaps and counts only for the same live pass', () => {
+  const { addCard } = require('../app/cards.js');
+  const gaps = [{ id: 'G1', summary: 'Issue', detail: 'Evidence', outcome: 'fixed' }];
+  const base = { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 1, gaps, machines: [], choice_waiting: false };
+  for (const [sessions, pass, copies] of [[[{ role: 'sub-lead', live: true }], 1, true], [[{ role: 'sub-lead', live: true }], 2, false], [[], 1, false]]) {
+    const t = { cards: [], pinned: {}, sessions };
+    const old = addCard(t, base);
+    const next = addCard(t, { ...base, pass, found: 3, fixed: 0, gaps: undefined }, { role: 'lead' });
+    if (copies) {
+      assert.deepEqual([next.gaps, next.found, next.fixed], [gaps, 1, 1]);
+      assert.notEqual(next.gaps, old.gaps); assert.notEqual(next.gaps[0], old.gaps[0]);
+    } else { assert.equal(next.gaps, undefined); assert.equal(next.found, 3); assert.equal(next.fixed, 0); }
   }
 });
 
