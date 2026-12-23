@@ -72,7 +72,7 @@ function available(mode, repos, shell = false) {
   if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
     return [...available(mode, repos),
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
-      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
+      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running. If a user message arrives while you wait, answer it in visible text first, then call this again with the same job.', { job: string })];
   }
   if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
     ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
@@ -170,7 +170,7 @@ function available(mode, repos, shell = false) {
       { all_projects: { type: 'boolean' } }, []),
     tool('reach', 'Ask the user to allow messages with a lead in another project. Use its thread ID. Wait for the allow decision before messaging.',
       { thread: string, why: string }),
-    tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and then send it verbatim in chat. For waiting, name a card or agent.',
+    tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and write that answer verbatim as visible text before your next tool call. For waiting, name a card or agent.',
       { id: string, proof: string, outcome: { ...string, enum: ['answered', 'done', 'waiting', 'working', 'stopped'] },
         reply: string, card: string, agent: string, head: string,
         action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } },
@@ -606,7 +606,8 @@ async function projectLeadCardDelivery(body, signal, send) {
   }
 }
 
-function create(config, journal, signal, context, checkSignal) {
+function create(config, journal, signal, context, checkSignal, reportsText = false) {
+  const replyDue = require('./reply-due').create(reportsText === true && !!config.agentTools);
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
   const calls = new Map();
@@ -750,7 +751,7 @@ function create(config, journal, signal, context, checkSignal) {
     return JSON.stringify(value);
   }
 
-  const execute = async (turn, callId, name, args) => {
+  const dispatchCall = async (turn, callId, name, args, current) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
     if (!available(config.agentTools, config.buildRepos, config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
     if (name === 'wheelchair_read_context') return context.read(turn, args);
@@ -789,6 +790,7 @@ function create(config, journal, signal, context, checkSignal) {
     const send = () => dispatch(route, body, turn, shape);
     const result = (before ? before.then(send) : send()).then(text => {
       if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
+      if (name === 'wheelchair_disposition' && args.outcome === 'answered') replyDue.answered(turn, current, args.reply);
       return text;
     });
     if (grouped) {
@@ -800,6 +802,14 @@ function create(config, journal, signal, context, checkSignal) {
     if (write) writes.set(write, calls.get(key));
     return result;
   };
+  const execute = async (turn, callId, name, args) => {
+    const started = replyDue.start(turn);
+    const result = await dispatchCall(turn, callId, name, args, started.state);
+    return replyDue.append(result, started.reminders);
+  };
+  execute.text = replyDue.text;
+  execute.steered = replyDue.steered;
+  execute.settled = replyDue.settled;
   if (shell) execute.activity = shell.activity;
   return execute;
 }
