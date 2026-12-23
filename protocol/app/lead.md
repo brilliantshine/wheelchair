@@ -299,6 +299,7 @@ The user picks the project and the machine, then writes in plain words.
   making it (Building); `stage: verify`, `pass: <attempt>`, `phase: checking` when its
   verifier starts (Verifying); and `phase: clean` once the verifier and, when required, the full run have passed (Verified), each with the `machines` and
   `choice_waiting` every progress card needs. The
+  Judge verifier gaps by `realism.md`; post `phase: fixing` with the whole pass list as `gaps`, giving each gap a stable id, a plain one-line summary and the verifier’s GAP text as detail; mark fixes `fixing`, rare paths `rare`, and each fix `fixed` when committed. Set `found` to all listed gaps and `fixed` to those marked `fixed`. Include rare gaps on `clean`; a pass with no gaps omits `gaps`. A full-run failure is one `fixing` gap, with failing suite and test names and first error lines as detail. For a surviving gap re-post `waiting` while Collin decides, then `left`, `deferred` or `fixing` as answered. If all gaps are rare and the pass still fails, post them on `fixing` before the next attempt. Apply these progress steps to after-done fixes, PR repairs and someone else’s PR too.
   `done` card then shows it as Done. Read `review_families` and the lead's provider in
   `sessions` from `session list`. Start a verifier on that commit with
   `--not-provider <the provider the lead runs on>` if `review_families` is `both`, or no
@@ -985,6 +986,7 @@ After the sub-lead's `result` and once it is stopped:
 4. For `full`, run step 10 after PR readiness and before `done`; post `check` after `done` when post-verification finishes.
 
 **Final-tip gate** (`full` only, in each repository with a `Test picker and full run` heading).
+The Final-tip gate has its own progress sequence: when starting a verifier or full run post verify `checking` at pass 1 (2 for a retry); list every failure, including a full-run failure without a fresh verifier, on that pass’s `fixing` card as in step 1, and post `clean` when the gate passes. In multi-repo, use one gate sequence for all members; each pass lists every member’s gaps, each detail naming its repository.
 The build was verified before your `status: done` commit, so decide coverage again for the
 commit you are about to push (`repo-law.md`, Full-run coverage), from the evidence in
 `COMPLETION.md` or this thread's run logs. If it is covered, push. If a listed focused command
@@ -1053,11 +1055,7 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
   first. An approved follow-up uses an independent `stub` with that exact `decision`.
 - `OPEN`: offer **Fix it**. When parallel workers would be needed, offer **Open a
   follow-up** instead. After approval for an in-place fix, record the accepted `working`
-  action and fix it yourself in this worktree and branch. Post `progress` with
-  `stage: build`, `done: 0`, `total: 1`, `machines: []` and `choice_waiting: false`
-  when starting. When the verifier starts, post `stage: verify`, `pass: <attempt>`,
-  `phase: checking`, with `machines: []` and `choice_waiting: false`. Post `phase: clean`
-  once the verifier and any required full run pass. Retract the active `progress` if the
+  action and fix it yourself in this worktree and branch. Follow step 1’s progress steps for the fix and verification. Retract the active `progress` if the
   fix is dropped or reverted, handed off to a stub, or ends without a new `done` card.
   Before editing, write the cause note (`realism.md`, Fixing the cause), put it in the fix
   commit and include it in the verifier brief. See **Making the pull request mergeable** for
@@ -1280,12 +1278,8 @@ On a restart of a `full` planned build with committed `status: done`, its saved 
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
-For single-PR and multi-repo repairs, immediately when beginning a repair for conflicts,
-behind, a failed check or a non-fast-forward head change, post `progress` with
-`stage: build`, `done: 0`, `total: 1`, `machines: []` and `choice_waiting: false`.
-For `full` or `quick`, when starting the repair verifier post `stage: verify`,
-`pass: <attempt>`, `phase: checking`, `machines: []` and `choice_waiting: false`;
-post `phase: clean` only after the verifier and any required post-verifier full run pass.
+For single-PR and multi-repo repairs, follow step 1’s progress steps for conflicts,
+behind, a failed check or a non-fast-forward head change.
 Never post `verify/clean` in `skip` mode: leave progress at `build` until `done` is accepted.
 
 0. **Windows.** Start a new 30-minute window whenever a push of yours that adds commits succeeds (the first
