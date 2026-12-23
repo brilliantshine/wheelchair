@@ -49,6 +49,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D24 | Round 5 tightening: sub-lead.md gets a "stop the build" rule (stop children without waiting, then a blocked result); if the sub-lead is gone the lead points Collin at Archive, which stops every session. Restart precedence also covers after-done fixes, reuses Split-style stub recovery, and ends once a later request about the same problem is approved. Someone else's-PR stubs stay independent. The thread's own fix commits are found by their `Cause:` / `Stopgap:` lines, so no list needs saving. | Round 5 findings; each fix reuses an existing mechanism instead of adding a new record. | review-round-5 |
 | D25 | D24 refined: on someone else's PR the audit covers only what the push would add (`origin/<head branch>..<checked commit>`, merges for conflict hunks only), found from git, not commit messages. The sub-lead's stop covers inherited children and is a named exception to its stop-after-result rule. A stop answer also blocks live replacement of a dead sub-lead. | Round 6: message markers were unreliable proof of authorship; inherited children and live death notices could resume or outlive a stopped build. | review-round-6 |
 | D26 | Soft check-in after round 6 answered "Talk about it" (card bb2e2b47-e396-f36d-54c4-ca3280d691eb). Pending follow-up: a `question` card on shrinking the "Open a follow-up" corner for builds and failing PRs, round 6. | Collin chose to discuss instead of running round 7. | user |
+| D27 | "Open a follow-up" on a failed-check repair, someone else's PR or a build ends this thread's work and asks Collin to archive it; Archive stops every agent and keeps the work. The sub-lead stop rule, the inherited-children exception and the build Log line (D23–D25) are removed. After-done fixes keep the drop. Settles the D26 follow-up (card 51302c6d-31c2-e08f-7c28-9f8323f46924). | Collin picked "Follow-up, then archive". | user |
 
 ## Spec
 
@@ -121,26 +122,19 @@ must-fix in every plan mode and never deferrable hardening (D9).
     stopped work, and this thread stops working on the problem:
     - after-done fix: any fix commits already made are dropped (the existing `wc.js git revert`
       drop); with none, nothing is reverted. The earlier Done card stands.
-    - failed-check repair or someone else's PR: nothing more is pushed; unpushed fix commits
-      stay local. The lead says in a reply what state the PR and its checks are in, that
-      Collin can merge or close it, and that Collin can ask this thread to pick it up again
-      later (a new request under "Following through"). No Done card is posted and the
-      readiness wait ends.
-    - build: the lead messages the sub-lead to stop the build (`sub-lead.md`); on its
-      `outcome: blocked` result the lead stops the sub-lead. If the sub-lead has died or does
-      not answer, the lead stops it and tells Collin that archiving the thread stops any
-      worker or verifier still running. Then the lead commits a PLAN.md Log line
-      `Build stopped for follow-up: card <id>, stub <id>`. No pull request is opened; the lead
-      says the thread can be archived once the follow-up has what it needs.
-  - **After a restart**, a too-big question answered "Open a follow-up" takes precedence over
-    build recovery, after-done fix recovery and PR readiness recovery: the lead finds or posts
-    its stub the same way a "Split it off" stub is recovered (a stub already created for that
-    question is reused, never reposted), finishes the steps above that are not yet done, and
-    resumes none of those paths. The same holds while the lead is running: a failure or death
-    notice for the build sub-lead after that answer never starts a replacement; the lead stops
-    it if still live and points Collin at Archive as above. The answer covers only the problem it was asked about until
-    a later request about that problem is approved under "Following through"; that new work
-    is not stopped by the old answer.
+    - failed-check repair, someone else's PR, or build: this thread does no more work. The
+      lead pushes nothing more, answers a waiting sub-lead with "the build ends here: start
+      nothing new and wait", and posts a `needs` card asking Collin to archive the thread,
+      saying what state the work and any PR are in (a PR stays open for Collin to merge or
+      close). Archive stops every agent and keeps the work, so the rules stop nothing by hand.
+  - **Afterwards**, including after a restart or on any later notice (a dead or failed
+    session, a pending readiness wait), a too-big question answered "Open a follow-up" takes
+    precedence: the lead finds or posts its stub the same way a "Split it off" stub is
+    recovered (a stub already created for that question is reused, never reposted), finishes
+    the after-done drop if it is not done, and otherwise resumes nothing, starts and replaces
+    no session, and points Collin at the Archive `needs` card (posting it again only if it is
+    no longer open). This lasts until Collin archives the thread or a later request about
+    that problem is approved under "Following through".
 - **Record:** the answered card is the approval and exists before any stopgap edit. The audit
   record follows: in a build the sub-lead commits a PLAN.md Log line
   `Stopgap approved: <cause> (card <id>)`; on other paths the stopgap commit message carries
@@ -172,12 +166,6 @@ must-fix in every plan mode and never deferrable hardening (D9).
   not read `realism.md`), plus the Spec's Owners list and any approved stopgaps.
 - Remediation briefs (step 5) tell the worker to write the cause note first, put it in the
   commit and in a **Cause** section of its report, and change what the note blames.
-- **Stopping a build for a follow-up** (new in `sub-lead.md`): on the lead's message to stop
-  the build, stop every live worker, verifier and researcher in this build, including any
-  inherited from an earlier sub-lead, without waiting for their results; this is the one
-  exception to "You may stop sessions you started, once their `result` arrives", and that
-  sentence is amended to name it. Then send a `result` with `outcome: blocked` saying the build
-  stopped for a follow-up. Start nothing more.
 - Worker review ("A finished worker is a claim", step 1 list): add (4) any band-aid or named
   shortcut the diff introduces and any new rule outside its Owners-list owner, unless covered
   by an approved stopgap. Either is sent back.
@@ -382,6 +370,18 @@ must-fix in every plan mode and never deferrable hardening (D9).
 | mechanics | blocking | Replacement sub-lead left inherited children running | upheld | S4 covers inherited children |
 | mechanics | blocking | Live death notice could restart a stopped build | upheld | S2 live rule |
 
+
+### Round 7 — 2026-12-23
+
+**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+
+**Input:** the Spec at the commit adding this entry. **State:** reserved.
+
+**Changed since Round 6:** diff `8b4bcefd3..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2: for a failed-check repair, someone else's PR or a build, "Open a follow-up" now ends the thread's work and posts a `needs` card asking Collin to archive (Archive stops every agent); the "Afterwards" rule replaces the restart and live-notice rules (no session started or replaced, nothing resumed). S4: the sub-lead "Stopping a build for a follow-up" rule is removed. S5 (round 6 fix): someone-else's-PR audit range is `origin/<head branch>..<checked commit>`, merges for conflict hunks only. D25–D27.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
@@ -389,6 +389,6 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ## Log
 
-- Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb. Answered "Talk about it" (D26); follow-up question receipt: 51302c6d-31c2-e08f-7c28-9f8323f46924.
+- Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb. Answered "Talk about it" (D26); follow-up question receipt: 51302c6d-31c2-e08f-7c28-9f8323f46924; settled (D27).
 
 - Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: 828d509d-b79f-0d2b-7213-756b96ef64f9. Answered "Talk about it" (D21); follow-up question receipt: 19881315-37b5-7076-ccae-61c04ecca7f4; settled (D22).
