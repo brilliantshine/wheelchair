@@ -532,3 +532,38 @@ test('agy refusal recovery defers follow-through, preserves reply visibility, an
   await f.tick();
   assert.equal(f.submits.length, countBefore);
 });
+
+test('native Claude steers settle their own replies while opening input stays shared', async () => {
+  const f = await fixture({}, { enrolled: true });
+  await f.change((thread, lead) => { lead.transport = 'native'; lead.cli_session_id = 'native-session'; });
+  await f.say('Opening');
+  for (const text of ['First steer', 'Second steer']) {
+    await f.say(text);
+    const at = (await f.lead()).queue[0].at;
+    await f.hub.withThread(ID, async () => sessions.sendNow(f.hub, await f.read(), at));
+  }
+  const records = await f.records();
+  assert.equal(records[0].shared, true);
+  assert.deepEqual(records.slice(1).map(r => [r.steered, r.shared]), [[true, undefined], [true, undefined]]);
+  for (const [index, reply] of [[1, 'First answer.'], [2, 'Second answer.']]) {
+    await f.change(thread => follow.dispose(f.hub, thread, follow.verifyReceipt(thread, LEAD, receipt(f.submits[index])), { outcome: 'answered', reply }));
+  }
+  const rows = [{ type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: f.submits[0] } }];
+  for (const [index, reply] of [[1, 'First answer.'], [2, 'Second answer.']]) {
+    rows.push({ type: 'attachment', entrypoint: 'sdk-cli', sessionId: 'native-session', isSidechain: false, attachment: { type: 'queued_command', commandMode: 'prompt', hostsOwnTurn: true, delivery_id: `delivery-${index}`, prompt: f.submits[index] } });
+    rows.push({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: reply }] } });
+  }
+  f.transcript = rows.map(JSON.stringify).join('\n');
+  await f.end(); await f.tick();
+  assert.deepEqual((await f.records()).slice(1).map(r => r.state), ['settled', 'settled']);
+  assert.equal(f.recoveries().length, 1); // opening input remains shared
+});
+
+test('Codex native mid-turn input retains the shared continuation rule', () => {
+  const thread = {};
+  const target = { name: LEAD, role: 'lead', cli: 'codex', transport: 'native' };
+  const entry = { id: 'entry', submit_id: 'submit', source: 'user', text: 'Status?' };
+  const record = follow.reserve(thread, target, entry, { midTurn: true });
+  assert.equal(record.shared, true);
+  assert.equal(record.steered, undefined);
+});

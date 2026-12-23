@@ -48,10 +48,17 @@ function appendChat(state, raw, offset, thread, sessionName) {
     && row.entrypoint === 'sdk-cli' && row.turnOrigin === 'sdk' && row.rowSource === 'local'
     && row.promptSource === 'sdk' && row.message?.role === 'user' && typeof row.message.content === 'string'
     && !row.origin && !row.isSidechain && !row.isMeta && !row.isSynthetic && !!row.uuid;
+  const steeredInput = row => native?.cli_session_id && row.sessionId === native.cli_session_id
+    && row.entrypoint === 'sdk-cli' && !row.isSidechain && row.type === 'attachment'
+    && row.attachment?.type === 'queued_command' && row.attachment.commandMode === 'prompt'
+    && !row.attachment.origin && row.attachment.hostsOwnTurn === true
+    && typeof row.attachment.delivery_id === 'string' && typeof row.attachment.prompt === 'string';
   for (const rec of transcriptRowRecords(raw, offset)) {
     const row = rec.row;
     if (row.type === 'user' && (row.origin?.kind === 'human' || streamInput(row))) {
       state.turns.push({ human: unwrap(textOf(row.message?.content)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++) });
+    } else if (steeredInput(row)) {
+      state.turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++), after: state.turns.at(-1), steered: true });
     } else if (isClaudeMidTurnHuman(row)) {
       state.turns.push({ human: unwrap(textOf(row.attachment.prompt)), replies: [], at: itemAt(row), coord: claudeCoord(rec, row, state.ordinal++), after: state.turns.at(-1) });
     } else {

@@ -227,7 +227,7 @@ function foldResults(calls, found) {
   for (const [id, result] of found) {
     const call = calls.get(id);
     if (call) {
-      const output = resultText(result);
+      const output = resultText(result).replace(/(?:^|\n\s*\n)\[wc:reply-due\][^\n]*(?=\n\s*\n|$)/g, '');
       if (FOLLOW_CALL.test(output) || PLANNING_OUTPUT.test(output)) call.item.internal = true;
       if (call.item.text === 'Project memory' || memoryCall(output)) memoryTool(call.item);
       else if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(output)) consultationTool(call.item);
@@ -297,13 +297,13 @@ function renderTurn(turn, thread) {
   // Keep the registered trailer identity private along with transcript coordinates.
   const coord = published.hash && turn.coord ? { ...turn.coord, publicationHash: published.hash } : turn.coord;
   if (published.truncated) {
-    turn.repliesHidden = published.show === 'private' || published.show === 'input' || Boolean(turn.after?.repliesHidden);
+    turn.repliesHidden = published.show === 'private' || published.show === 'input' || Boolean(!turn.steered && turn.after?.repliesHidden);
     return turn.repliesHidden ? [] : publicReplies(turn.replies);
   }
   // Publication rules remain authoritative even for a receipt-bound user message.
   const literal = (!published.show || published.show === 'chat' || published.show === 'input') && thread?.literalStructuredTurn?.(turn);
   if (literal) {
-    turn.repliesHidden = published.show === 'input' || Boolean(turn.after?.repliesHidden);
+    turn.repliesHidden = published.show === 'input' || Boolean(!turn.steered && turn.after?.repliesHidden);
     return [attachTranscriptRecord({ type: 'human', text: literal.text, at: turn.at }, coord),
       ...(turn.repliesHidden ? [] : publicReplies(turn.replies))];
   }
@@ -313,7 +313,7 @@ function renderTurn(turn, thread) {
   const hidden = published.show === 'private' || trustedFollowUpdate || (published.show !== 'replies'
     && (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ') || humanText.startsWith(FOLLOW_PROMPT)));
   // `after` is the turn this input landed in the middle of: its output cannot be told apart.
-  turn.repliesHidden = hidden || published.show === 'input' || Boolean(turn.after?.repliesHidden);
+  turn.repliesHidden = hidden || published.show === 'input' || Boolean(!turn.steered && turn.after?.repliesHidden);
   if (hidden) return [];
   const replies = turn.repliesHidden ? [] : publicReplies(turn.replies);
   if (published.show === 'replies') return replies;
