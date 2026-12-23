@@ -134,7 +134,7 @@ None recorded.
 | R1a | Remediation 1 gaps 1, 2, 7: overview status lookup bounded inside listThreads, no action fence for thread-overview, in-memory-only cache validation, test hygiene | `viewer/app/project-lead-overview.js`, `viewer/app/project-lead-actions.js`, `viewer/app/routes.js` (listThreads option), `viewer/test/app-project-lead-parity.test.js` | top (guarded build launch) claude-opus-5-5 | wc-11075c7c41de-worker-5 | `npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js test/app-chat.test.js` | done |
 | R1b | Remediation 1 gap 3: unconfirmed project-lead card delivery on 5xx/timeout instead of a generic error | `machine/lib/native/tools.js`, `machine/test/project-lead-delegation.test.js` | top (guarded build launch) claude-opus-5-5 | wc-11075c7c41de-worker-6 | `node --test machine/test/native-runner.test.js machine/test/project-lead-delegation.test.js` | done |
 | R1c | Remediation 1 gaps 4, 6: guide wording about the thread page and guide index | `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md` | top (guarded build launch) claude-opus-5-5 | wc-11075c7c41de-worker-7 | line counts unchanged | done |
-
+| R2a | Remediation 2 gaps 1, 2: first valid cache entry wins; bounded peer_log with omission marker | `viewer/app/project-lead-overview.js`, `viewer/test/app-project-lead-parity.test.js` | top (guarded build launch) claude | — | `npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js test/app-chat.test.js` | pending |
 Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-list comparison and recovery handoff are sub-lead-owned, recorded in `COMPLETION.md`.
 
 ## Log
@@ -184,3 +184,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Choice: R1a, chat-cache.js: the validateCachedEntry export is replaced by isDynamicProofCurrent (nothing else imported it).
 - 2026-12-23 — Choice: R1a, app-project-lead-parity.test.js: test 16 uses a 1000 ms status budget with a 2500 ms bound; test 17 also proves the fence is held by a queued fenced `threads` action.
 - 2026-12-23 — Remediation 1 complete (7/7 gaps). Verification attempt 2: round 3b2c04aa opened, verifier wc-11075c7c41de-verifier-2 (gpt) checks df90d324e with picker base e9cc90055.
+- 2026-12-23 — Verification attempt 2 FAIL with 4 gaps (REMEDIATION-2.md); none judged a rare path. The sub-lead fixed gap 3 (native tool description, bae7b89d1 and test assertion cc6ce4adc, machine focused 117/117) and gap 4 plus stale COMPLETION notes (2ce56401d). R2a takes gaps 1 and 2. This is the first fix attempt for each of these gaps.
