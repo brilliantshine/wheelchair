@@ -2,7 +2,13 @@
 slug: verification-gap-details
 date: 2026-12-23
 implemented-by: "standard xhigh (gpt-6.1-terra) for T1 and T2; standard (gpt-6.1-terra) for T3; sub-lead claude-opus-5-5 for small follow-ups"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon (gemini), blocked by sandbox; replaced
+    checks: gpt-6.1-terra
+  - round: 1
+    lane: claude-opus-5-5 (claude)
+    checks: gpt-6.1-terra
 ---
 
 # Completion Report — See the gaps each verification pass found
@@ -67,9 +73,34 @@ Workers' picker-selected runs: T1 ran the picker's viewer Node set (1707 pass) a
 
 Check Once Built: the plan has no rows.
 
+### Verification attempt 1
+
+Both verifiers ran in an isolated check sandbox. It had no `viewer/node_modules`, no Playwright, no network, and a one-commit copy with no git history. The first verifier was Gemini (gemini-4-neon), replaced in the same slot by Claude (claude-opus-5-5). Each ran `npm --prefix viewer test -- test/app-hub.test.js` (78 pass) and `npm --prefix viewer test -- test/protocol-rules.test.js` (86 pass); the Gemini verifier also ran app-chat, app-status and app-thread-helpers (128 pass). Each read the code and protocol against S1–S6 and found no gaps. **No verifier ran the browser suite, the test picker, the merge-base repo-law diff or the mockup screenshots.** Both reported `VERDICT: BLOCKED` for that reason. At the lead's direction this attempt counts as a pass with no gaps. The browser, picker and mockup evidence comes from my own runs on the real worktree, listed below with their commits:
+
+- Browser: `npm --prefix viewer run test:browser -- app-threads.spec.js` 157 passed, plus the Firefox-tagged phone test, at `aab171a54`. Commits after it touch only `docs/plans/`, so the code is the same as `c63ed1c73`. The whole browser suite passed in the full run below at `c63ed1c73`.
+- Picker: `node test-support/pick-tests.js --base 81a833a132d2c35536c8706d3dbfa91048f5f7ef` at `c63ed1c73` selects every suite: viewer Node, viewer browser, machine, test-support, sensitivity, codex, install, sudo-helper (both commands) and secret-helper (both commands). These are the same commands the full run executes, so the full run below is their result on `c63ed1c73`.
+- Mockups: T2's captures at `3ce448b57`. `git diff 3ce448b57 c63ed1c73 -- viewer/pages viewer/app` is empty, so they show what `c63ed1c73` renders. They were compared with the four v2 mockups and published with the T2 checkpoint and the attempt-1 comparison checkpoint. The only difference is the existing pinned-strip Show control (see Deviations).
+
 ### Full run and later checks
 
-Not run yet: the full run starts after the verifiers pass.
+Full run (`bash test-support/full-run.sh`, content-addressed cache on), `summary.txt` unedited:
+
+```text
+commit c63ed1c735070a29f5ff905b95d9737aef741618
+suite viewer-browser exit 0 seconds 0
+suite viewer-node exit 0 seconds 12
+suite machine exit 0 seconds 29
+suite test-support exit 0 seconds 45
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
+
+An earlier full run on the same commit had `suite machine exit 1`. The failing test was in `machine/test/folder-tools-launch.test.js`, which also failed under load during T3's picker run (ENOENT reading `git-pid`). Run alone on `c63ed1c73` it passed (`# pass 51 / # fail 0`), and the rerun above passed every suite. It is a load-sensitive test this change does not touch; no machine file changed.
+
+Focused checks on later commits: none. The full run tested the verified commit `c63ed1c73`.
 
 ## Known gaps / residual risks
 
