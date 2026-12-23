@@ -1,6 +1,6 @@
 ---
 slug: verification-gap-details
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -44,6 +44,18 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 17 | The lead's Final-tip gate is its own verification sequence: its first verifier or full run posts a verify `checking` card at pass 1, and a failure is that pass's gap | Gives a gate full-run failure without a fresh verifier a pass to belong to | review-round-2 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[Checker reports gaps for a pass] --> B[Build lead or thread lead judges each gap]
+  B --> C[Posts the pass's progress card with its gap list and each gap's outcome]
+  C --> D{Every gap settled?}
+  D -- "fix in progress" --> E[Re-post same pass as each gap is fixed]
+  E --> D
+  D -- "pass ends" --> F[Next pass or the fix starts a new card]
+  F --> G[Earlier pass's last card stays in the chat, list still expandable]
+  C --> H[Pinned line shows counts; tap to open the list]
+```
 
 ### S1. The `gaps` field
 
