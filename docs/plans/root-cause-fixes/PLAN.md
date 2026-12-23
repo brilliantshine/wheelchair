@@ -50,6 +50,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D25 | D24 refined: on someone else's PR the audit covers only what the push would add (`origin/<head branch>..<checked commit>`, merges for conflict hunks only), found from git, not commit messages. The sub-lead's stop covers inherited children and is a named exception to its stop-after-result rule. A stop answer also blocks live replacement of a dead sub-lead. | Round 6: message markers were unreliable proof of authorship; inherited children and live death notices could resume or outlive a stopped build. | review-round-6 |
 | D26 | Soft check-in after round 6 answered "Talk about it" (card bb2e2b47-e396-f36d-54c4-ca3280d691eb). Pending follow-up: a `question` card on shrinking the "Open a follow-up" corner for builds and failing PRs, round 6. | Collin chose to discuss instead of running round 7. | user |
 | D27 | "Open a follow-up" on a failed-check repair, someone else's PR or a build ends this thread's work and asks Collin to archive it; Archive stops every agent and keeps the work. The sub-lead stop rule, the inherited-children exception and the build Log line (D23–D25) are removed. After-done fixes keep the drop. Settles the D26 follow-up (card 51302c6d-31c2-e08f-7c28-9f8323f46924). | Collin picked "Follow-up, then archive". | user |
+| D28 | Round 7: the "Afterwards" hold applies only to the three archive paths; an after-done thread resumes as a normal done thread after the drop. Recovery finishes every pending step (progress, sub-lead reply, Archive card). The Archive card is reposted only if withdrawn unanswered. The someone-else's-PR range also excludes default-branch commits. | Round 7 findings. | review-round-7 |
 
 ## Spec
 
@@ -127,14 +128,18 @@ must-fix in every plan mode and never deferrable hardening (D9).
       nothing new and wait", and posts a `needs` card asking Collin to archive the thread,
       saying what state the work and any PR are in (a PR stays open for Collin to merge or
       close). Archive stops every agent and keeps the work, so the rules stop nothing by hand.
-  - **Afterwards**, including after a restart or on any later notice (a dead or failed
-    session, a pending readiness wait), a too-big question answered "Open a follow-up" takes
-    precedence: the lead finds or posts its stub the same way a "Split it off" stub is
-    recovered (a stub already created for that question is reused, never reposted), finishes
-    the after-done drop if it is not done, and otherwise resumes nothing, starts and replaces
-    no session, and points Collin at the Archive `needs` card (posting it again only if it is
-    no longer open). This lasts until Collin archives the thread or a later request about
-    that problem is approved under "Following through".
+  - **Afterwards**, including after a restart, a too-big question answered "Open a follow-up"
+    takes precedence: the lead finds or posts its stub the same way a "Split it off" stub is
+    recovered (a stub already created for that question is reused, never reposted) and
+    finishes whichever steps above are not yet done (progress retraction, the after-done
+    drop, the reply to a waiting sub-lead, the Archive `needs` card).
+    - After-done fix: once the drop is done, the thread carries on as an ordinary done thread.
+    - Failed-check repair, someone else's PR or build: on any later notice (a dead or failed
+      session, a pending readiness wait) the lead resumes nothing and starts or replaces no
+      session. It posts the Archive `needs` card again only if that card was withdrawn without
+      Collin answering it; a card Collin closed is not reposted. This lasts until Collin
+      archives the thread or a later request about that problem is approved under "Following
+      through".
 - **Record:** the answered card is the approval and exists before any stopgap edit. The audit
   record follows: in a build the sub-lead commits a PLAN.md Log line
   `Stopgap approved: <cause> (card <id>)`; on other paths the stopgap commit message carries
@@ -183,9 +188,10 @@ must-fix in every plan mode and never deferrable hardening (D9).
   or prescribing a named shortcut is a finding (usual severity ladder).
 - `verifier.md`, **audit range**: judge only changes this thread made. On the thread's own
   branch, the diff from the merge-base with the default branch to the checked commit. On someone
-  else's PR, only what this push would add: `origin/<head branch>..<checked commit>`, where a
-  merge commit in that range counts only for its conflict-resolution hunks (the rest of a merge
-  is author or default-branch code). Earlier thread pushes were audited before they went out,
+  else's PR, only what this push would add that came from this thread: the non-merge commits
+  in `<checked commit> ^origin/<head branch> ^origin/<default branch>`, plus the
+  conflict-resolution hunks of merge commits in that range (the rest of a merge, and any
+  default-branch commit the import brought in, is author or default-branch code). Earlier thread pushes were audited before they went out,
   so author commits are never audited, and the range is found from git alone, not from
   commit messages.
 - `verifier.md`, **Full** (every check except steps-only): for a fix, read its cause note (brief
@@ -373,11 +379,28 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ### Round 7 — 2026-12-23
 
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
+
+**Input:** `fb8c71fc10f050d50078833399067ecba647ef31`. **Outcome:** unclean.
+
+**Changed since Round 6:** diff `8b4bcefd3..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2: for a failed-check repair, someone else's PR or a build, "Open a follow-up" now ends the thread's work and posts a `needs` card asking Collin to archive (Archive stops every agent); the "Afterwards" rule replaces the restart and live-notice rules (no session started or replaced, nothing resumed). S4: the sub-lead "Stopping a build for a follow-up" rule is removed. S5 (round 6 fix): someone-else's-PR audit range is `origin/<head branch>..<checked commit>`, merges for conflict hunks only. D25–D27.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| mechanics | blocking | Audit range included default-branch commits brought in by the import | upheld | S5 excludes `origin/<default branch>` |
+| mechanics | major | Recovery could skip the sub-lead reply and progress retraction | upheld | S2 Afterwards lists every pending step |
+| mechanics | minor | Archive reminder reached after-done threads | upheld (dup of intent major) | S2 |
+| intent | major | "Afterwards" hold broke D27 for after-done fixes | upheld | S2: after-done resumes as a normal done thread (D28) |
+| intent | minor | Archive card reposted after Collin closed it | upheld | S2: repost only if withdrawn unanswered |
+
+
+### Round 8 — 2026-12-23
+
 **Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
 
 **Input:** the Spec at the commit adding this entry. **State:** reserved.
 
-**Changed since Round 6:** diff `8b4bcefd3..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2: for a failed-check repair, someone else's PR or a build, "Open a follow-up" now ends the thread's work and posts a `needs` card asking Collin to archive (Archive stops every agent); the "Afterwards" rule replaces the restart and live-notice rules (no session started or replaced, nothing resumed). S4: the sub-lead "Stopping a build for a follow-up" rule is removed. S5 (round 6 fix): someone-else's-PR audit range is `origin/<head branch>..<checked commit>`, merges for conflict hunks only. D25–D27.
+**Changed since Round 7:** diff `fb8c71fc1..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2 "Afterwards" split: recovery finishes every pending step; after-done threads resume normally after the drop; the archive hold applies only to repair, someone else's PR and build, and the Archive card is reposted only if withdrawn unanswered. S5 someone-else's-PR range is `<checked> ^origin/<head branch> ^origin/<default branch>` non-merge commits plus conflict hunks. D28.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
