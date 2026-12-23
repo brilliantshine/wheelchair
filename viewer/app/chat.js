@@ -268,6 +268,8 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
           if (fallback) return { items: fallback.items, proved: false };
         }
         current.lastRead = now();
+        // The machine confirmed the stored entry: only a confirmed read advances provedAt, never a fallback.
+        current.provedAt = now();
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
       }
@@ -282,14 +284,17 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
       const current = store.get(key);
       // A visibility change can affect previously rendered turns. Reparse from the start in that case.
       if (valid && current?.state && current.gen === result.gen && compatibleParse(current, parsedKey, view) && current.end >= result.start) {
-        if (result.end <= current.end) return { items: current.parsed, proved: result.end === current.end };
+        if (result.end <= current.end) {
+          if (result.end === current.end) current.provedAt = now();
+          return { items: current.parsed, proved: result.end === current.end };
+        }
         // A concurrent poll may have applied some of this proved range already.
         const suffix = current.end === result.start ? result.data
           : Buffer.from(result.data).subarray(current.end - result.start).toString('utf8');
         const publication = parsedPublication.get(current) || new Map();
         const followUpdates = parsedFollowUpdates.get(current) || new Map();
         const parsed = adapter.appendChat(current.state, suffix, current.end, trackPublication(view, publication, followUpdates), session.name);
-        const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now() };
+        const stored = { ...current, end: result.end, hash: null, parsed, lastRead: now(), provedAt: now() };
         if (publication.size) parsedPublication.set(stored, publication);
         if (followUpdates.size) parsedFollowUpdates.set(stored, followUpdates);
         publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
@@ -312,6 +317,7 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
       }
       if (currentCompatible && current.gen === result.gen && typeof current.end === 'number' && typeof result.end === 'number' && result.end < current.end) {
         current.lastRead = now();
+        current.provedAt = now();
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
       }
@@ -338,7 +344,7 @@ async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
         state = adapter.createChatState();
         parsed = adapter.appendChat(state, result.data, 0, parseView, session.name);
       } else parsed = module.exports.transcriptItems(session.cli, result.data, parseView, session.name);
-      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), thread: thread.id };
+      const stored = { gen: result.gen, end: result.end, hash, parsedKey, parsed, ...(state ? { state } : {}), lastRead: now(), provedAt: now(), thread: thread.id };
       if (publication.size) parsedPublication.set(stored, publication);
       if (followUpdates.size) parsedFollowUpdates.set(stored, followUpdates);
       publishedReads.set(stored, Math.max(sequence, publishedReads.get(current) || 0));
