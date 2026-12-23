@@ -46,6 +46,7 @@ None.
 | D6 | No automatic rerun when Apple Silicon gets no runner on `main`; the cancel stays visible on `main` and can be rerun by hand | Auto-rerun needs extra permissions and loop guards for a post-merge signal; not worth it now | defaulted |
 | D7 | Rename the workflow file to `.github/workflows/ci.yml`, workflow name `CI` | It no longer holds only Mac jobs | defaulted |
 | D8 | One Mac job (runner list chosen by event) and one portable-suite script, instead of copies per job | Round 1: copies would break CONTRIBUTING's "Keep rules in one place" and let runners drift | review-round-1 |
+| D9 | On the Intel Mac, install tmux from MacPorts (pinned MacPorts 2.12.7 Sequoia package); Apple Silicon keeps Homebrew | PR #417's Intel job timed out: Homebrew dropped Intel support in September 2026 and built tmux and its dependencies from source. Collin's pick on card 47487d99 over "no Mac on PRs" and "Apple Silicon on PRs again" | user |
 
 ## Spec
 
@@ -112,7 +113,8 @@ So pull requests run only the Intel Mac; `main` pushes and manual runs run Intel
 Silicon side by side, and one failing does not cancel the other.
 
 Its steps are today's `macos` job steps, unchanged and in the same order (checkout,
-setup-node 20, `brew install tmux`, the bash 3.2 / BSD sed shim step with its assertions,
+setup-node 20, tmux install (Homebrew on Apple Silicon; on `macos-15-intel`, MacPorts from
+its pinned 2.12.7 Sequoia package, per D9), the bash 3.2 / BSD sed shim step with its assertions,
 the portable suites, the native provider/runner tests with `TMPDIR: /private/tmp`, fake
 CLIs, `./install.sh --serve` with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'`,
 `test-support/macos/check.sh`, and the failure-only log print), except the "Run portable
@@ -223,6 +225,8 @@ by state only, treating queued as pending; no code change there.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-23: PR #417 run 51452479047: `linux` passed in 83 s; `macos (macos-15-intel)` got a runner at once but was cancelled at the 30-minute limit inside `brew install tmux` (Homebrew built 7 formulae from source on Intel). Repaired per D9.
 
 - 2026-12-23: Independent verifier (gpt-6.2-sol) passed commit 84b4b9311: every Spec item, local validation, C1 by inspection. Full run on the final tip follows before push.
 

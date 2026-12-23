@@ -32,7 +32,20 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-      - run: brew install tmux
+      - name: Install tmux (Homebrew)
+        if: matrix.os != 'macos-15-intel'
+        run: brew install tmux
+      # Homebrew stopped shipping Intel bottles in September 2026 and builds tmux from
+      # source there, past the job timeout. MacPorts still ships Intel binaries.
+      - name: Install tmux (MacPorts, Intel)
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/macports.pkg" https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
+          sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
+          echo /opt/local/bin >> "$GITHUB_PATH"
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N install tmux
+          /opt/local/bin/tmux -V
       - name: Use macOS Bash and BSD tools
         run: |
           mkdir -p "$RUNNER_TEMP/wheelchair-shims"
