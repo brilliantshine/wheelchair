@@ -10,7 +10,7 @@ Source: `protocol/app/lead.md:974`, `protocol/app/lead.md:976`, `protocol/app/le
 
 If a failed check needs a fix, Done includes **Why it broke:**. When its cause needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. A follow-up stops the thread and asks you to archive it.
 
-Source: `protocol/app/lead.md:324-344`, `protocol/app/lead.md:1261-1264`
+Source: `protocol/app/lead.md:337-357`, `protocol/app/lead.md:1261-1264`
 
 ### How do I turn on automatic merging?
 
@@ -62,4 +62,4 @@ Source: `protocol/app/lead.md:1032-1040`, `protocol/app/lead.md:1044-1051`, `pro
 
 A fix records its cause in the commit and Done explains **Why it broke:**. If the cause needs its own plan, choose a labelled stopgap or a follow-up; choosing the follow-up drops the in-place fix.
 
-Source: `protocol/app/lead.md:1062-1064`, `protocol/app/lead.md:324-344`, `protocol/app/lead.md:1261-1264`
+Source: `protocol/app/lead.md:1062-1064`, `protocol/app/lead.md:337-357`, `protocol/app/lead.md:1261-1264`
