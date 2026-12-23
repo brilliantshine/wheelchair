@@ -203,6 +203,17 @@ Commands:
 | mechanics | major | Final-tip gate full run without a fresh verifier has no pass | upheld | Decision 17; S4 |
 | mechanics | minor | Step 4a still says count and list only remaining gaps | upheld | S4 step 4a replace-in-place |
 
+### Round 3 — 2026-12-23
+
+**Lanes:** intent lens; mechanics lens.
+
+**Input:** `e977a066703cb0b6d1338563f9140bcdbf7e8039`. **State:** reserved.
+
+**Changed since Round 2:** diff `883df77a8..e977a0667` on PLAN.md: Decisions 16–17; S5 chat-history rule (re-post of the same pass, one helper for both filters in `viewer/app/chat.js`); S4 Final-tip gate as its own sequence; S4 step 4a replace-in-place; test 6 timeline rows and two-sequence case.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
