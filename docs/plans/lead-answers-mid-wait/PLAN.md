@@ -11,23 +11,31 @@ created: 2026-12-23
 ## Findings (2026-12-23)
 
 1. **Claude sees a steered message at the next tool boundary.** Live run of `claude -p --input-format stream-json` (haiku, three sequential `sleep 15` Bash calls; a second user message written 4 s into the first): the message was replayed right after the first tool result (t=16.1 s), the model wrote "PINEAPPLE" at t=17.8 s, then carried on with calls two and three in the same turn.
-2. **The real incident (thread b206865f28a7, PR #414, 2026-12-23 13:23–13:31 UTC).** Transcript `~/.local/state/wheelchair/transcripts/b206865f28a7/wc-b206865f28a7-lead.jsonl`. Each of Collin's three messages reached the lead within 30–60 s, wrapped as "The user sent a new message while you were working: …". Each time the lead ran a quick read-only check (`gh pr view`), posted a `disposition` with `outcome: answered` and a `reply` sentence, **wrote no visible text**, and went straight back to `wheelchair_shell_wait`. The visible answers came only after the turn ended, when the app's follow-through nudge fired (13:31:57, 13:32:35) because the reply sentence was never found in chat.
+2. **The real incident (thread b206865f28a7, PR #414, 2026-12-23 13:23–13:31 UTC).** Transcript `~/.local/state/wheelchair/transcripts/b206865f28a7/wc-b206865f28a7-lead.jsonl`. The turn began from a hidden sub-lead result. Each of Collin's three messages reached the lead within 30–60 s, wrapped as "The user sent a new message while you were working: …". Each time the lead ran a quick read-only check (`gh pr view`), posted a `disposition` with `outcome: answered` and a `reply` sentence, **wrote no visible text**, and went straight back to `wheelchair_shell_wait`. The visible answers came only after the turn ended, when the app's follow-through continuation fired (13:31:57, 13:32:35).
 3. **Why the lead did that.** Its instructions push the visible answer to the end of the turn: the follow-through block says "After posting the card, send that answer in chat", lesson Lb27106 says "make your full answer the final visible text of the turn", and `machine/lib/native/lead.js:3-5` says "repeat shell_wait until exit … do not end the turn while waiting". Nothing tells it to answer before the next tool call.
-4. **Codex** steers through app-server `turn/steer` (`connectors/codex/native.js:61`); timing to be confirmed once built.
-5. **Antigravity** cannot steer (`connectors/native-acp.js:37`, `:59`); a message to a busy Antigravity lead waits for the turn end.
+4. **Mid-turn text is hidden on purpose (W2).** `viewer/app/follow-through-publication.js` `inputShow()` returns `'input'` for a mid-turn input into a turn not known to be public, and `connectors/hub-common.js` `renderTurn()` hides every reply after it (`repliesHidden = hidden || published.show === 'input' || turn.after?.repliesHidden`). A turn started by a hidden input (`[wc:from …]`, continuation, role) is `turn_visibility: 'private'` (`follow-through.js` `delivered()`). So even a visible mid-wait answer would have been hidden, and the 13:21:40 status text never showed.
+5. **Native Claude steered rows are not recognised as turns.** The incident's steered message is a `queued_command` attachment with `commandMode: 'prompt'`, `rowSource: 'local'`, `hostsOwnTurn: true`, `delivery_id`, and **no `origin`**. `connectors/claude/hub.js:19` only treats `queued_command` as human when `origin.kind === 'human'`, so the trailer is never found and replies fall into the previous hidden turn.
+6. **A mid-turn answer can never settle its record.** `follow-through.js` `delivered()` sets `record.shared = true` for every mid-turn delivery, and `weigh()` then only accepts `recovery_receipt`; the end-of-turn continuation ("Output from that shared turn cannot count as its answer…") always fires, costing a repeated message.
+7. **Codex** steers through app-server `turn/steer` (`connectors/codex/native.js:61`); the steered input is a `response_item` user message, its own turn in `connectors/codex/hub.js`; mid-turn text arrives as `agentMessage` items. Timing to be confirmed once built.
+8. **Antigravity** cannot steer (`connectors/native-acp.js:37`, `:59`).
+9. **Project leads have no follow-through records or disposition tool** (`follow-through.js` `eligible()` excludes `special(thread)`; `viewer/app/assistant.js` `special` = assistant or project lead).
+10. **Every native lead tool call goes through `machine/lib/native/tools.js` `create()` → `execute()`** (Claude via MCP in `runner.js` `serveConnection`, Codex via `item/tool/call`). `wheelchair_shell`/`shell_wait` run locally on the machine; the hub never sees them. Claude's native adapter reports text only at `result` (turn end) today (`connectors/claude/native.js`).
 
 ## Open Questions
 
-None open. Pending: W2, W3 (being investigated with the Spec draft).
+### Q3: Should the safety net also cover a lead that doesn't record an answer at all?
+- **Context:** D4's net fires when a lead records an answer and then skips saying it. Project leads have no answer records (Finding 9), so under D4 alone they get the new rules but no net. A thread lead that records nothing is also only caught at turn end.
+- **Options:** (a) D4 only: net triggers on a recorded answer; (b) also trigger on "your message reached the lead mid-turn and it has written nothing since" (Spec 5b).
+- **Recommendation:** (b). Covers project leads and leads that skip the record, for the same small cost.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | MAP.md | Native Antigravity has no steer capability; a message to a busy Antigravity lead always waits for the turn end | no | Settled: D3 |
-| W2 | MAP.md | Whether text a lead writes mid-turn is shown in the thread right away, or only when the turn ends. In the incident, mid-turn text at 13:21:40 ("I'm still waiting on GitHub's Mac test job…") does not appear in Collin's screenshot taken later in that turn | no | |
-| W3 | MAP.md | Project-lead rules require a memory lookup before each substantive request and limit unsolicited speech (`protocol/app/project-lead.md:27`, `:98`); how that fits a quick mid-wait reply | no | |
-| W4 | Findings 3 | Lead lesson Lb27106 ("final visible text of the turn") conflicts with answering mid-turn; replace it when the rule lands | no | |
+| W1 | MAP.md | Native Antigravity has no steer capability | no | Settled: D3 |
+| W2 | MAP.md | Whether mid-turn lead text is shown in the thread | no | Settled: Finding 4, Spec 1–2, D5 |
+| W3 | MAP.md | Project-lead memory lookup and speech limits vs a quick mid-wait answer | no | Settled: D7, Spec 4 |
+| W4 | Findings 3 | Lead lesson Lb27106 conflicts with answering mid-turn | no | Settled: Spec 10 |
 
 ## Decision Log
 
@@ -37,15 +45,82 @@ None open. Pending: W2, W3 (being investigated with the Spec draft).
 | D2 | Q1 settled by evidence: the cause is lead behaviour (answer recorded privately, no visible text before resuming the wait), not delivery. Fix the rules and how mid-turn text reaches the thread | Findings 1–3 | defaulted |
 | D3 | Antigravity leads keep waiting for the turn end; no cancel-and-resubmit workaround | It cannot steer, and interrupting would cancel the lead's wait, which IDEA rules out; IDEA allows "as far as each AI allows" | defaulted |
 | D4 | Rules plus an app safety net: leads are told to write the answer before their next tool call, and if a lead records an answer then makes another tool call without the reply having appeared in visible text, the app's tool response tells it to write the answer now | Collin picked it (card 299c9983); a slip costs about a minute instead of many | user |
+| D5 | Once Collin messages a native lead mid-turn, the rest of that turn is public (show `'chat'`), not just the lead's text. Private tool calls stay hidden by the existing checks | Planning comparison: a fourth visibility value that publishes only text would touch parser, cache and trailer recording for little gain; seeing the lead's steps after you spoke is expected behaviour | defaulted |
+| D6 | Safety-net owner is the machine tool host (`machine/lib/native/reply-due.js`), not the hub. Alternative considered: hub decides at disposition time and the machine appends — rejected because the hub never sees `shell_wait` calls (Finding 10), the reply is usually not written yet when the disposition is posted, so the machine would need to watch text anyway (two owners of one rule), and it does nothing for project leads | Planning comparison against f4f70451, Findings 9–10 | defaulted |
+| D7 | Project leads answer a mid-turn status question ("is it done?", "are you there?") at once, without the memory lookup; a new substantive request mid-turn gets the lookup first, or a one-line "I'll take it up when the current work ends" | The memory rule would delay a quick status answer; the speech limit does not conflict | defaulted |
+| D8 | A mid-turn answer settles its own follow-through record (no end-of-turn repeat) | Finding 6: otherwise every mid-wait answer still costs a repeated message, normal use | defaulted |
 
 ## Spec
 
-To be written once the open questions are settled.
+**Behaviour.** When a native Claude or GPT lead (thread lead or project lead) receives a user message in the middle of a turn, it writes a visible answer before its next tool call, and the answer shows in the thread within seconds. It then resumes what it was doing (for a running job, `wheelchair_shell_wait` again with the same job). If it slips, the result of its next tool call tells it to write the answer now. Antigravity and terminal leads are unchanged.
+
+1. **Replies after a steered message are public.** A native lead's user input delivered into a running turn (`midTurn` and target transport `native`) is recorded with show `'chat'` instead of `'input'` (`inputShow` in `viewer/app/follow-through-publication.js`, applied by `follow-through.js` `publication()`/`delivered()`). From that input to the next input, the lead's text and tool steps follow normal public rules; private tool calls stay hidden through the existing `privateCall`/`internal` checks. In `connectors/hub-common.js` `renderTurn`, a turn whose trailer is registered as `'chat'` does not inherit `turn.after?.repliesHidden`. Terminal leads and Antigravity keep `'input'`. Saved `'input'` records render as before. Update the comments on `inputShow` and `publication`.
+2. **Native Claude steered rows become their own turn.** `connectors/claude/hub.js` treats a `queued_command` attachment with `commandMode: 'prompt'`, no `origin`, `hostsOwnTurn: true` and a `delivery_id`, in a native launch's own conversation, as a human turn carrying its prompt and trailer — scoped the same way `streamInput` is scoped today. Tool results, harness notices and `queued_command` rows without these fields never start a turn. Add a fixture with this exact shape (Finding 5) to the parser test.
+3. **A steered record settles from its own reply.** `follow-through.js` `delivered()` sets `record.steered = true` when `midTurn` and the target is native. `weigh()` uses `record.receipts` for a steered record, so its claim settles when its reply sentence appears in the public replies after its own input. Records that only shared a turn (the turn's opening input) keep today's rule. An answered mid-wait message gets no end-of-turn continuation.
+4. **Rules.** Exact wording:
+   - `viewer/app/follow-through.js` POLICY, second line: replace "After posting the card, send that answer in chat." with "Write the answer as plain visible text, and post the card right before or after it, before any other tool call. If this message reached you while you were working, answer it in visible text before your next tool call, then resume what you were doing (for a running job, call wheelchair_shell_wait again with the same job)." Keep the rest of the line. The compact receipt policy (`compactReceipt`) carries it unchanged.
+   - `machine/lib/native/tools.js` `wheelchair_disposition` description: "Record the private follow-through id and proof. For answered, include one sentence in reply and write that answer verbatim as visible text before your next tool call. For waiting, name a card or agent."
+   - `tools.js` `wheelchair_shell_wait` description: append "If a user message arrives while you wait, answer it in visible text first, then call this again with the same job."
+   - `machine/lib/native/lead.js` `shellInstructions`: after "…or end the turn while waiting." add "A user message can reach you between tool calls while you wait. Answer it in visible text before your next tool call, then resume shell_wait with the same job."
+   - `protocol/app/lead.md` "How you talk to the user", after the "A reply is shown unless…" bullet: "- A user message can reach you mid-turn, between tool calls, for example while you wait on a job. Answer it in visible text before your next tool call: for a status question, the current status; for a request, what you will do and when (a consent card if it needs one). Then carry on. From that message on, what you write in that turn is shown."
+   - `protocol/app/lead.md` "Close each record": replace "then send the actual answer in chat" with "and write the actual answer as visible text before your next tool call".
+   - `protocol/app/project-lead.md` "Project memory", after the first paragraph: "A message that reaches you mid-turn and asks about the work in progress (\"is it done?\", \"are you there?\") is not a new substantive request: answer it at once in visible text from what you know, without a memory lookup. A new substantive request that arrives mid-turn: call `memory` first, then answer before your next other tool call, or say in one line that you will take it up when the current work ends."
+   - `protocol/app/project-lead.md` "Speak only in reply…" bullet: add "A visible answer to a message that arrived mid-turn is a reply, and is due before your next tool call."
+5. **Safety net, owner `machine/lib/native/reply-due.js` (new).** In-memory, per turn.
+   - **Active** only when the adapter advertises `steer` (`runtime.adapter.capabilities`) and the session has agent tools; Antigravity never sees it.
+   - **Opens an item:** (a) a `wheelchair_disposition` call with `outcome: 'answered'` and a `reply`, once the hub accepts it, unless the turn's reported text already contains the reply (whitespace-normalised substring, as in `weigh`). (b) *[pending Q3]* an accepted steer receipt for the current turn.
+   - **Closes an item:** (a) assistant text reported for the same turn containing the reply; (b) any non-empty assistant text reported after the steer receipt (closes all steer items opened before it).
+   - **Nudge:** the first tool call that *starts* after an item opened, while it is still open, gets the reminder appended to its result (string results: appended; `{content:[…]}` results: a pushed text item). A call already in flight when the item opened is not modified. Each item nudges once, then closes. Items clear at turn end. A disposition posted via `card.js` in the shell is not seen; only (b) covers that.
+   - **Reminder text:** (a) `[wc:reply-due] You recorded an answer but have not written it to the user. Write it now as plain text before your next tool call, then carry on.` (b) `[wc:reply-due] The user's message that reached you during this turn has no visible answer yet. Answer it now as plain text before your next tool call, then carry on (for a running job, call wheelchair_shell_wait again with the same job).`
+6. **Text reporting.** `connectors/claude/native.js` passes the text of each `assistant` frame of the active turn to `agentTool.text(turn, text)`; `connectors/codex/native.js` does the same for each completed `agentMessage`. Memory only: a bounded buffer of the last 64 KiB per turn, never journaled or sent to the hub.
+7. **Steer wiring** *[pending Q3]*. `machine/lib/native/runner.js` calls `agentTool.steered(turn)` after `runtime.observe` accepts a receipt whose journal op is `steer`.
+8. **The reminder never shows in chat.** `connectors/hub-common.js` (`foldResults`) removes a `[wc:reply-due]` paragraph from a tool result before building its detail.
+9. **Guide.** Update the `docs/guide/` page that covers messaging a busy lead (find it via `docs/guide/README.md`; add an entry if none fits): native Claude and GPT leads answer within about a minute while they wait; Antigravity leads answer when the turn ends; Stop and send still cancels the wait.
+10. **Lesson.** At completion the lead replaces lead lesson Lb27106 with "Answer every user message in visible text: one that arrives mid-turn before your next tool call, one that starts a turn as the turn's final visible text." If it is marked "edited by the user", raise it with Collin instead.
+
+**Owners**
+- Mid-turn publication rule: `viewer/app/follow-through-publication.js` (`inputShow`). Callers: `follow-through.js` `publication`, `delivered`.
+- Rendering of steered turns and reminder stripping: `connectors/hub-common.js`. Callers: each `connectors/*/hub.js`.
+- Native Claude steered row shape: `connectors/claude/hub.js`.
+- `record.steered` and its settlement: `viewer/app/follow-through.js` (`delivered`, `weigh`).
+- Reply-due state and reminder text: `machine/lib/native/reply-due.js`. Callers: `tools.js` `create`/`execute`, `runner.js`.
+- Text reporting: `connectors/claude/native.js`, `connectors/codex/native.js`.
+- Rule wording: `protocol/app/lead.md`, `protocol/app/project-lead.md`, `follow-through.js` POLICY, `tools.js` descriptions, `lead.js` `shellInstructions`.
+- Router: add `reply-due.js` to `machine/AGENTS.md` if it lists native files.
+
+**Edge cases**
+- Several messages in a row: each steer opens its own item; text after the latest steer closes all earlier steer items. Disposition items match their own sentence; each record settles from its own input's replies.
+- A message asking for real work: one visible line saying what the lead will do and when, plus a consent card where Following through needs one. No work starts mid-wait without consent.
+- A status question ("is it done?", "hello?"): answer with the current status, even if unchanged. A quick read-only check first is fine; a reminder rides on that check's result if no text came before it.
+- Disposition posted after the text: no item opens.
+- Hidden `[wc:from]`, result, role and continuation messages are never steered (`lead.js` `submit` refuses `send_now` unless `kind: 'user'`) and open no item.
+- Project-lead follow-update turns: `protocol.js` refuses steering while `this.follow` is set; the message waits for the turn end (unchanged).
+- Antigravity and terminal leads: unchanged.
+
+**Non-goals.** No change to Stop / Stop and send, steer delivery or timing, `shell_wait`'s 60-second poll, Antigravity or terminal leads. No new card kind or card field. No hub transcript read per tool call.
+
+**Validation** (targeted; extend existing files):
+- `node --test machine/test/native-runner.test.js` with a steer-capable test adapter: an `answered` disposition followed by a tool call gets reminder (a); no reminder when reported text contained the reply before or after the disposition; one reminder per item; *[Q3]* a steered message followed by a tool call with no text gets reminder (b), and text closes it; a call in flight when the item opened is unchanged; an adapter without `steer` gets no reminders; items clear at turn end.
+- `node --test machine/test/native-providers.test.js`: the Claude adapter reports mid-turn `assistant` text to `agentTool.text` with the active turn; the Codex adapter does the same for `agentMessage`; neither journals it.
+- `npm --prefix viewer test -- test/app-follow-through-publication.test.js`: native steered user input into a private turn is recorded `'chat'` and its replies render; terminal mid-turn input stays `'input'`; a saved `'input'` record renders as before; `after` inheritance is skipped only for a `'chat'` trailer; a `[wc:reply-due]` paragraph is stripped from tool detail.
+- `npm --prefix viewer test -- test/app-follow-through.test.js`: a steered record whose reply appears after its own input settles `answered` with no continuation queued; the turn's opening input still follows the shared rule.
+- The Claude hub parser test file (`viewer/test/connectors-*.test.js` or `viewer/test/app-chat.test.js`, whichever holds `connectors/claude/hub.js` parsing cases): the Finding 5 `queued_command` shape in a native conversation parses as its own turn with its trailer; one without `hostsOwnTurn`/`delivery_id` does not.
+- If a viewer test pins lead.md, project-lead.md or POLICY wording, run that file.
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Claude's MCP tool request can reach the runner a moment before the stdout frame with the text written just before it, producing one unneeded reminder | Sub-second race; worst outcome is one extra reminder line the lead ignores | planning |
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+| C1 | A native Claude thread lead is in `shell_wait` inside a turn started by a hidden result; Collin sends "is it done?". A visible answer appears in the thread within about 60 s while the turn continues, and the wait resumes with the same job; no end-of-turn repeat follows | planning |
+| C2 | Same as C1 for a GPT (Codex) lead | planning |
+| C3 | Mid-turn lead text appears in the thread within about 10 s of being written, not only at turn end (the machine's transcript copy is updated during the turn) | planning |
+| C4 | A native project lead messaged mid-turn gives a visible reply within about 60 s (delivery eligibility for project leads in `viewer/app/sessions.js`) | planning |
 
 ## Review Rounds
 
