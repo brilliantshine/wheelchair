@@ -12,11 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q1: What happens when the real cause is too big to fix in this change?
-- **Context:** Some causes are a design flaw in another area, far bigger than the fix asked for. Today the agent would patch locally without saying so.
-- **Options:** (a) The fixer stops and asks Collin: fix the cause properly (maybe as a plan), or ship a clearly labelled stopgap plus an offered follow-up. (b) Always ship the stopgap and open a follow-up automatically. (c) Always fix the cause, however big.
-- **Recommendation:** (a). Collin decides when it costs more; the stopgap is never silent.
-
 ### Q2: Do the cause and shortcut checks apply in lighter modes and Quick verification?
 - **Context:** Two-part and proof-of-concept plans defer hardening; Quick verification checks only main behavior and obvious wiring (protocol/app/verifier.md:127).
 - **Options:** (a) Always must-fix in every mode and level (except Skip, which has no checker). (b) Thorough and Full only. (c) Must-fix in every mode; Quick checks only the cause note, not a full shortcut audit.
@@ -50,6 +45,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D5 | A worker that finds the cause outside its files reports it to the sub-lead (the existing ask, protocol/app/worker.md:44) and never patches around it inside its own files. | Patching inside the boundary is one source of band-aids. | defaulted |
 | D6 | Reviewers and checkers get a named list of shortcuts: a rule duplicated in a second place, logic put in a caller instead of its owner, a special case for one input, and a retry, sleep, broad catch or fallback that hides a failure instead of fixing it. | Gives them something concrete to look for; Collin can see the list in the Spec. | defaulted |
 | D7 | realism.md gains a sentence: the realism bar decides which cases we handle, never how well a handled case is built. | The scope rules can be misread as "build it the quick way". | defaulted |
+| D8 | When the real cause is too big to fix in this change, the fixer stops and asks Collin: fix the cause properly (possibly as its own plan), or ship a clearly labelled stopgap with a follow-up thread offered. A stopgap is never shipped unlabelled. | Collin picked "Stop and ask me" (card 816f4480). | user |
 
 ## Spec
 
