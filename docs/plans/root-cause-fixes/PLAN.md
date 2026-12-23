@@ -12,11 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q3: Where does Collin read the cause note?
-- **Context:** A small fix has no plan documents. The note must be readable later and by the checker.
-- **Options:** (a) In the commit message and the Done card's note. (b) In the pull request description. (c) Only in the checker's brief.
-- **Recommendation:** (a).
-
 ### Q4: How much does a plan have to say about where things live?
 - **Context:** Today the Spec names owners only for consequential choices (protocol/app/lead.md:435).
 - **Options:** (a) Every Spec has an "Owners" list: each new rule or piece of state and the part of the code that owns it, one line each; a design comparison only when the owner is genuinely unclear. (b) Keep today's rule and only add the shortcut check.
@@ -42,6 +37,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D7 | realism.md gains a sentence: the realism bar decides which cases we handle, never how well a handled case is built. | The scope rules can be misread as "build it the quick way". | defaulted |
 | D8 | When the real cause is too big to fix in this change, the fixer stops and asks Collin: fix the cause properly (possibly as its own plan), or ship a clearly labelled stopgap with a follow-up thread offered. A stopgap is never shipped unlabelled. | Collin picked "Stop and ask me" (card 816f4480). | user |
 | D9 | Band-aids and shortcuts are must-fix in every plan mode (never deferrable hardening). Full verification checks the cause note against the fix and audits for the named shortcuts; Quick verification confirms the cause note matches the fix and flags obvious shortcuts without hunting; Skip has no checker. | Collin picked "Always, lighter when quick" (card 75307acd). | user |
+| D10 | The cause note lives in the fix commit message in full, and the Done card shows a one-to-three line "Why it broke" summary for each fix it reports. | Collin picked "Done card + commit" (card e2adaf3d). | user |
 
 ## Spec
 
