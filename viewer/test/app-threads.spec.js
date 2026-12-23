@@ -1278,6 +1278,60 @@ for (const [label, size] of SIZES) {
   });
 }
 
+test.describe('verification gap dropdown', () => {
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  const gaps = ['fixing', 'fixed', 'rare', 'deferred', 'waiting', 'left'].map((outcome, i) => ({ id: `G${i}`, summary: `Summary ${i}`, detail: i ? `Detail ${i}` : 'line one\n<b>x</b>', outcome }));
+  const base = { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 6, fixed: 1, machines: [], choice_waiting: false, gaps };
+  const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+
+  test('pinned verification gaps and checker wording expand independently', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' }); await ctx.post(made.id, base); await open(page, made.id);
+    const pin = page.locator('#pinned'); const toggle = pin.locator('.progress-toggle'); const list = pin.locator('#progress-gaps-pin');
+    await expect(toggle).toHaveAttribute('aria-controls', 'progress-gaps-pin'); await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle.locator('svg')).toHaveCount(1); expect(await toggle.textContent()).not.toMatch(/[▸▾›→]/);
+    await toggle.click(); await expect(list).toBeVisible();
+    await expect(list.locator('.progress-gap-summary')).toHaveText(gaps.map(g => g.summary));
+    await expect(list.locator('.progress-gap-status')).toHaveText(['Being fixed', 'Fixed', 'Set aside as too rare', 'Saved for the follow-up', 'Waiting on you', 'Left as is']);
+    const buttons = list.locator('.progress-gap-disclosure'); const first = buttons.first();
+    await expect(first.locator('svg')).toHaveCount(1); expect(await first.textContent()).not.toMatch(/[▸▾›→]/);
+    await expect(first).toHaveText('Show checker’s wording'); await first.click();
+    await expect(first).toHaveAttribute('aria-expanded', 'true'); await expect(first).toHaveText('Hide checker’s wording');
+    const detailId = await first.getAttribute('aria-controls'); const detail = pin.locator('#' + detailId);
+    await expect(detail).toHaveText('line one\n<b>x</b>'); await expect(detail.locator('b')).toHaveCount(0);
+    await expect(buttons.nth(1)).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click(); await expect(list).toBeHidden(); await toggle.click(); await expect(detail).toBeVisible();
+    const chat = page.locator('#chat .card-progress').first(); await expect(chat.locator('.progress-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await chat.locator('.progress-toggle').click(); await expect(chat.locator('.progress-gap-disclosure').first()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('earlier verification pass keeps its own expandable chat list', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' }); const first = await ctx.post(made.id, base); await open(page, made.id);
+    await ctx.post(made.id, { kind: 'progress', stage: 'verify', pass: 2, phase: 'checking', machines: [], choice_waiting: false });
+    await expect(page.locator('#pinned .progress-label')).toHaveText('Verifying');
+    const old = page.locator(`#chat #card-${first.id}`); await expect(old).toBeVisible(); await old.locator('.progress-toggle').click();
+    await expect(old.locator('.progress-gap-summary')).toHaveText(gaps.map(g => g.summary));
+    const ids = await page.locator('[id^="progress-gaps-"]').evaluateAll(els => els.map(el => el.id)); expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test('verification without gaps and review have no gap toggle', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    await ctx.post(made.id, { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 0, machines: [], choice_waiting: false }); await open(page, made.id);
+    await expect(page.locator('#pinned .card-progress')).toContainText('Verifying'); await expect(page.locator('.card-progress .progress-toggle')).toHaveCount(0);
+    await ctx.post(made.id, { kind: 'progress', stage: 'review', pass: 1, phase: 'checking', machines: [], choice_waiting: false });
+    await expect(page.locator('#pinned .card-progress')).toContainText('Reviewing'); await expect(page.locator('.card-progress .progress-toggle')).toHaveCount(0);
+  });
+
+  test('phone verification gap detail fits without horizontal overflow', { tag: '@firefox' }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 }); const made = await ctx.make({ cli: 'claude' });
+    await ctx.post(made.id, { ...base, gaps: gaps.map((g, i) => i ? g : { ...g, detail: 'longtoken'.repeat(100) }) }); await open(page, made.id);
+    const pin = page.locator('#pinned'); await pin.locator('.progress-toggle').click(); await pin.locator('.progress-gap-disclosure').first().click();
+    await expect(pin.locator('.progress-gap-detail').first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await pin.locator('.card-progress').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+});
+
 test.describe('working indicator', () => {
   test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
 
