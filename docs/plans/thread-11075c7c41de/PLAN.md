@@ -228,3 +228,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Choice: R5a, parity fixture: adds a `machine.failing` flag; the call is counted before it throws.
 - 2026-12-23 — Choice: R5a, parity test 26: clears provedAt instead of lastRead.
 - 2026-12-23 — Remediation 5 complete (1/1 gap; 1 rare path accepted). Verification attempt 6: round 4ce12a60 opened; verifier wc-11075c7c41de-verifier-6 (gpt) checks a63d514b7 with picker base 4ea8b81e6.
+- 2026-12-23 — Verification attempt 6 PASS on a63d514b7. The full run on f7a417ddf passed (all suites exit 0) after one rerun for three unrelated machine files that failed under load and passed alone. 3 rare paths accepted in total.
