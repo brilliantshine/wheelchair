@@ -18,10 +18,10 @@ Line references are to the tree after Remediation 1 (`3141803fb` and later plan-
 |-----------|--------|----------------------------|--------------|
 | Native project-lead `thread` returns a compact overview through the authenticated project-lead route; machine-selected variant, ordinary callers unchanged | this run | `machine/lib/native/special.js:55` (own description), `:145` (sends `thread-overview`); `viewer/app/project-lead-actions.js:131-135` (read path), `:264`, `:338`, `:347` | `machine/test/project-lead-delegation.test.js:895`; `viewer/test/app-project-lead-parity.test.js:1452` (CLI `thread` unchanged) |
 | CLI `thread <id>` and assistant reads keep their contracts | this run (refactor only) | `viewer/app/assistant-actions.js:84` `threadRow`, `:101` `threadDetail` (moved code); thread branch output unchanged | `viewer/test/app-project-lead-parity.test.js:1452`; existing suites `project-lead.test.js`, `app-chat.test.js` |
-| Prioritize identity, status, waiting card IDs/summaries, lead status, verified unopened-stub context and attachments; bounded projection with omission/clipping markers; link to full thread; < 512 KiB well-formed UTF-8 clipped at character boundaries | this run | `viewer/app/project-lead-overview.js:7-21` (limits, 450 KiB), `:28` `clipChars`, `:40` `clipBytes`, `:142` `overview`, byte guard `:234` | `viewer/test/app-project-lead-parity.test.js:1228`, `:1341`, `:1358` (tests 1, 5, 6) |
+| Prioritize identity, status, waiting card IDs/summaries, lead status, verified unopened-stub context and attachments; bounded projection with omission/clipping markers; link to full thread; < 512 KiB well-formed UTF-8 clipped at character boundaries | this run | `viewer/app/project-lead-overview.js:7-21` (limits, 450 KiB), `:28` `clipChars`, `:40` `clipBytes`, `:159` `overview`, peer history `:227-232` (newest 10, text clipped to 500, `omitted.peer_log`), byte guard `:249-276` | `viewer/test/app-project-lead-parity.test.js:1228`, `:1341`, `:1358`, `:1676`, `:1696`, `:1713` (tests 1, 5, 6, 21-23) |
 | Bounded time: status lookups share one budget (also inside `listThreads`); the read does not queue behind the project action fence | this run (Remediation 1) | `viewer/app/project-lead-overview.js:142` onward (`raceStatus`); `viewer/app/routes.js:1197-1199` (`options.currentStatus`); `viewer/app/project-lead-actions.js:131-135` | `viewer/test/app-project-lead-parity.test.js:1548`, `:1573` (tests 16, 17) |
-| Up to 30 recent items only from an existing bounded, already-parsed public chat projection, proved current in memory; no full collection, cold transcript or sent-spill read, no new cache | this run | `viewer/app/project-lead-overview.js:71` `cachedEntry` (exact keys: compact latest gzip/identity, then plain gzip/identity, via `viewer/app/chat-cache.js:427` `chatCacheKey`, also used by `conditionalChat`), `:84` `decodeBody`, `:96-139` `cachedHistory` (expiry, snapshot identity and the existing `isDynamicProofCurrent`, `viewer/app/chat-cache.js:315`) | `viewer/test/app-project-lead-parity.test.js:1260`, `:1276`, `:1326`, `:1483`, `:1497`, `:1509`, `:1522`, `:1596` (tests 2, 3, 4, 11-14, 18) |
-| Mark history partial or unavailable; a fresh read includes details once a safe projection exists; page link not presented as complete history | this run | `viewer/app/project-lead-overview.js:67` (`unavailable` with `not-loaded`/`stale`/`timed-out`), `:139` (`complete`/`partial`, `source`), `note` field in `overview` | `viewer/test/app-project-lead-parity.test.js:1276`, `:1535` (tests 3, 15) |
+| Up to 30 recent items only from an existing bounded, already-parsed public chat projection, proved current in memory; no full collection, cold transcript or sent-spill read, no new cache | this run | `viewer/app/project-lead-overview.js:73` `cachedEntries` (exact keys: compact latest gzip/identity, then plain gzip/identity; the first entry that passes every proof is used (Remediation 2), via `viewer/app/chat-cache.js:427` `chatCacheKey`, also used by `conditionalChat`), `:87` `decodeBody`, `:100` `checkEntry`, `:126-157` `cachedHistory` (expiry, snapshot identity and the existing `isDynamicProofCurrent`, `viewer/app/chat-cache.js:315`) | `viewer/test/app-project-lead-parity.test.js:1260`, `:1276`, `:1326`, `:1483`, `:1497`, `:1509`, `:1522`, `:1596`, `:1620`, `:1640` (tests 2, 3, 4, 11-14, 18, 19, 20) |
+| Mark history partial or unavailable; a fresh read includes details once a safe projection exists; page link not presented as complete history | this run | `viewer/app/project-lead-overview.js:69` (`unavailable` with `not-loaded`/`stale`/`timed-out`), `:126-157` (`complete`/`partial`, `source`; no passing entry gives `timed-out`, `stale` or `not-loaded`), `note` field in `overview` | `viewer/test/app-project-lead-parity.test.js:1276`, `:1535`, `:1640` (tests 3, 15, 20) |
 | Preserve existing eligibility of pre-import messages; project scope and sanitization on every call including cached data | this run | `cachedHistory` applies the cutoff only with `policy.filterImported` and `policy.cleanChat` per item; `overview` calls `policy.target` and `policy.include` | `viewer/test/app-project-lead-parity.test.js:1385`, `:1471` (tests 7, 10) |
 | Follow-update scope for the overview equals `thread` | this run | `viewer/app/project-lead-actions.js:264`; `machine/service.js:8809` (read-only allowlist) | `viewer/test/app-project-lead-parity.test.js:1410`; `machine/test/project-lead-delegation.test.js:976`, `:1008` |
 | Native escalation surface exposes only question, needs, resolve, retract; others rejected locally; machine-derived identity | this run | `machine/lib/native/tools.js:14`, `:65-66`, `:89` (project-lead list), `:281` (local kind guard), `:462-468` (validate, delivery_id, route `cards`) | `machine/test/project-lead-delegation.test.js:756`, `:771` |
@@ -142,3 +142,28 @@ $ node --test machine/test/native-runner.test.js machine/test/project-lead-deleg
 
 Break-it checks, from the R1a and R1b reports: removing the `listThreads` status option fails test 16; restoring the fence fails test 17; ignoring `isDynamicProofCurrent` fails test 18; restoring `validateCachedEntry` fails tests 3 and 18 (the verifier's `/transcript?tail=1` request); R1b's three breaks each fail their intended tests.
 
+### Remediation 2 (verification attempt 2, FAIL, 4 gaps; see REMEDIATION-2.md)
+
+| Gap | Fix | Commit(s) |
+|-----|-----|-----------|
+| 1. A stale compact entry hid a fresh plain entry | The overview tries all four exact keys in order and uses the first that passes every in-memory proof. The proofs share one history budget. If none passes, it reports `timed-out`, `stale` or `not-loaded` (R2a) | 8a4622c9e (merged in dc22c6c14), tests dae7e58e2 |
+| 2. `peer_log` dropped with no omission marker | The overview carries the cleaned row's `peer_log`: newest 10 entries, text clipped to 500 code points, `omitted.peer_log`, `clipped` naming `peer_log.text`. The byte guard drops peer entries after queued texts and before non-waiting cards (R2a) | 8a4622c9e, dae7e58e2 |
+| 3. Native tool description promised "full detail" from the url | The description points to `wc.js project-lead thread <id>` for full detail; the url opens the thread page with the history available there | bae7b89d1, cc6ce4adc |
+| 4. Recovery steps named the wrong restart control | **Restart** in the popup or Agents **Restart lead**, then **Confirm restart** | 2ce56401d |
+
+The R2a tests were applied from the worker's patch: its 121 appended lines were read in full, and the resulting sha256 `b2a656076303b39ff0f9758930f9750ec59edf80b933f6a15a9760b105af8007` matched. The guide Source line now reads `project-lead-overview.js:100-157` (73b9f4e8e).
+
+```
+$ npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js test/app-chat.test.js   (at dae7e58e2)
+exit 0
+# tests 320
+# pass 320
+# fail 0
+
+$ node --test machine/test/native-runner.test.js machine/test/project-lead-delegation.test.js   (at cc6ce4adc)
+# tests 117
+# pass 117
+# fail 0
+```
+
+Break-it checks, from the R2a report: stopping at the first existing entry fails test 19. Giving each proof the full budget fails test 20 (2007 ms against 1000 ms), and so does reporting `not-loaded` when entries existed. Omitting, mis-slicing, not clipping, or reading uncleaned `peer_log` fails tests 21 and 22. Dropping cards before peer history, or the newest peer entry first, fails test 23.
