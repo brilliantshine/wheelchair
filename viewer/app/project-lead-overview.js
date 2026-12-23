@@ -153,6 +153,16 @@ async function cachedHistory(hub, id, snapshot, policy, budgetMs) {
   } else items = relevant.slice(-LIMITS.recent);
   // A compact page holds only the newest rows; when it has older rows and too few eligible items, say so.
   const truncated = source === 'compact' && body.page.older != null && items.length < LIMITS.recent;
+  // A live lead's transcript can advance without a page read, so cached history is only as of the hub's last
+  // read of those transcripts: the oldest lastRead, left out when any live lead has no readable time. Live is
+  // the complement of the chat read's `ended` (chat.js). No machine call or transcript read is made here.
+  const live = (snapshot.sessions || []).filter((session) => session?.role === 'lead' && !(session.live === false && session.ended_at));
+  if (live.length) {
+    const times = live.map((session) => hub.transcripts?.get(`${snapshot.machine}/${session.name}`)?.lastRead);
+    const history = { status: 'partial', source, reason: 'as-of' };
+    if (times.every((time) => Number.isFinite(time))) history.as_of = new Date(Math.min(...times)).toISOString();
+    return { history, items };
+  }
   return { history: { status: truncated ? 'partial' : 'complete', source }, items };
 }
 
@@ -260,7 +270,8 @@ async function overview(hub, input, policy, options = {}) {
     if (result.recent.length) {
       result.recent.shift();
       drop('recent');
-      result.history = { status: 'partial', source: history.source };
+      // Trimming makes history partial; any as-of reason and time still apply.
+      result.history = { ...history, status: 'partial' };
     } else if (result.queued.length) {
       result.queued.pop();
       drop('queued');
