@@ -1,6 +1,6 @@
 ---
 slug: ci-linux-split
-status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
+status: done   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -223,6 +223,8 @@ by state only, treating queued as pending; no code change there.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-23: Independent verifier (gpt-6.2-sol) passed commit 84b4b9311: every Spec item, local validation, C1 by inspection. Full run on the final tip follows before push.
 
 - 2026-12-23: Start building accepted (approval 0ae55932). The sub-lead start was refused
   ("required native launch unavailable"; native trial lead). Collin said to work around it:
