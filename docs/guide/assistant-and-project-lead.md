@@ -74,9 +74,9 @@ Source: `viewer/pages/assistant-popup.js:411-438`, `viewer/pages/assistant-popup
 
 ### What can a project lead do?
 
-It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work. For a busy thread its quick read shows the status, the cards waiting on you and recent messages when the thread page already has them loaded. Open the thread page for more of the history it holds; for an imported thread, that page may not include messages from before the import.
+It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work. For a busy thread its quick read shows the status, the cards waiting on you and recent messages when the thread page already has them loaded. For a thread whose lead is still working, those messages may be a little behind. Open the thread page for more of the history it holds; for an imported thread, that page may not include messages from before the import.
 
-Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:137`, `protocol/app/project-lead.md:62`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:135`, `protocol/app/project-lead.md:170`, `protocol/app/project-lead.md:105`, `viewer/app/project-lead-overview.js:100-157`, `machine/lib/native/special.js:55`
+Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:137`, `protocol/app/project-lead.md:62`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:135`, `protocol/app/project-lead.md:170`, `protocol/app/project-lead.md:105`, `viewer/app/project-lead-overview.js:126-167`, `machine/lib/native/special.js:55`
 
 ### How do I see which threads a project lead follows, and what is Resume chat?
 
@@ -176,4 +176,4 @@ Source: `viewer/app/project-lead.js:318-358`, `viewer/app/project-lead.js:297-30
 
 If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
 
-Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:602-611`, `viewer/app/hub.js:612-616`, `viewer/pages/thread.js:2599`, `viewer/pages/thread.js:2610`, `viewer/pages/assistant-popup.js:1186`, `viewer/pages/assistant-popup.js:1194`
+Source: `viewer/app/project-lead.js:237-244`, `viewer/app/hub.js:602-611`, `viewer/app/hub.js:612-616`, `viewer/pages/thread.js:2600`, `viewer/pages/thread.js:2610`, `viewer/pages/assistant-popup.js:1186`, `viewer/pages/assistant-popup.js:1194`
