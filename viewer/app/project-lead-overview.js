@@ -95,9 +95,10 @@ function decodeBody(entry, encoding) {
 
 // Check one entry with in-memory proofs only: the entry has not expired, the unlocked snapshot is the very object the
 // entry was built from, and the cache's own dynamic proof (parsed transcripts still in memory) holds. It never reads a
-// transcript, the sent spill or the machine, so a cold or evicted source is stale rather than reloaded. Returns the
+// transcript, the sent spill or the machine, so a cold or evicted source is stale rather than reloaded. The delegation
+// lookup reuses the polling rows this request already scanned, so the proof makes no hub-wide scan. Returns the
 // decoded body and its items, or `{ failed: 'stale' | 'timed-out' }`.
-async function checkEntry(hub, id, snapshot, policy, found, ms) {
+async function checkEntry(hub, id, snapshot, policy, found, ms, pollingThreads) {
   const { entry, source } = found;
   const now = typeof hub.now === 'function' ? hub.now() : Date.now();
   if (entry.expiresAt !== null && entry.expiresAt !== undefined && now >= entry.expiresAt) return { failed: 'stale' };
@@ -105,7 +106,7 @@ async function checkEntry(hub, id, snapshot, policy, found, ms) {
   const expected = ref instanceof WeakRef ? ref.deref() : ref;
   if (!snapshot || !expected || snapshot !== expected) return { failed: 'stale' };
   const { isDynamicProofCurrent } = require('./chat-cache.js');
-  const check = await within(() => isDynamicProofCurrent(hub, id, snapshot, { ...entry.deps, expiresAt: entry.expiresAt }, hub.assistantNotices), ms);
+  const check = await within(() => isDynamicProofCurrent(hub, id, snapshot, { ...entry.deps, expiresAt: entry.expiresAt }, hub.assistantNotices, { pollingThreads }), ms);
   if (check.timedOut || check.error) return { failed: 'timed-out' };
   if (check.value !== true) return { failed: 'stale' };
   const body = decodeBody(entry, found.encoding);
@@ -123,13 +124,15 @@ async function checkEntry(hub, id, snapshot, policy, found, ms) {
 }
 
 // Try the exact keys in order and use the first entry that passes every proof. The proofs share one budget.
-async function cachedHistory(hub, id, snapshot, policy, budgetMs) {
+// Without this request's polling rows no proof runs: the proof would otherwise scan every thread.
+async function cachedHistory(hub, id, snapshot, policy, budgetMs, pollingThreads) {
+  if (!Array.isArray(pollingThreads)) return unavailable('not-loaded');
   const deadline = Date.now() + budgetMs;
   let existed = false, timedOut = false, chosen = null;
   for (const found of cachedEntries(hub, id)) {
     if (!found.entry.bodyBytes || !found.entry.deps) continue;
     existed = true;
-    const checked = await checkEntry(hub, id, snapshot, policy, found, Math.max(0, deadline - Date.now()));
+    const checked = await checkEntry(hub, id, snapshot, policy, found, Math.max(0, deadline - Date.now()), pollingThreads);
     if (checked.failed === 'timed-out') timedOut = true;
     if (!checked.failed) { chosen = { ...checked, source: found.source }; break; }
   }
@@ -180,8 +183,11 @@ async function overview(hub, input, policy, options = {}) {
     const outcome = await within(() => views.currentStatus(hub, target, lookup), Math.max(0, statusDeadline - Date.now()));
     return outcome.timedOut || outcome.error ? fallback : outcome.value;
   };
+  // The list's own scan of the polling rows, kept for the history proof's delegation lookup.
+  let pollingThreads;
   const list = await require('./routes.js').listThreads(hub, true, {
     include: (t) => t.id === id && policy.include(t),
+    onPollingThreads: (rows) => { pollingThreads = rows; },
     currentStatus: (target) => raceStatus(target, { list: true }, null),
   });
   const summary = list.find((row) => row.id === id);
@@ -191,7 +197,7 @@ async function overview(hub, input, policy, options = {}) {
   const currentStatus = (target) => raceStatus(target, undefined, summary.last_status);
   const { row, cleanedCards } = await threadRow(hub, policy, summary, snapshot, { currentStatus });
   const detail = await threadDetail(hub, policy, snapshot);
-  const { history, items } = await cachedHistory(hub, id, snapshot, policy, historyBudgetMs);
+  const { history, items } = await cachedHistory(hub, id, snapshot, policy, historyBudgetMs, pollingThreads);
 
   const clipped = new Set();
   const omitted = {};
