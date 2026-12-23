@@ -325,6 +325,18 @@ must-fix in every plan mode and never deferrable hardening (D9).
 | intent | minor | Progress card not retracted | upheld | S2 |
 | intent | minor | No route back to readiness later | upheld | S2: a later request under Following through |
 
+
+### Round 5 — 2026-12-23
+
+**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+
+**Input:** the Spec at the commit adding this entry. **State:** reserved.
+
+**Changed since Round 4:** diff `c58b22b6b..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2 "Open a follow-up": `depends_on_parent` true for after-done, false otherwise; progress retracted; repair/someone-else's PR reply states actual PR and check state, unpushed commits stay local, later pick-up is a new request; build stop goes through the sub-lead stopping its own children, then a PLAN.md Log line; new "After a restart" precedence rule. S5 audit uses the brief's list of the thread's own commit ids. S6 adds the planned-build and readiness guide answers. D23.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
