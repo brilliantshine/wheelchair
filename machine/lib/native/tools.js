@@ -72,7 +72,7 @@ function available(mode, repos, shell = false) {
   if (shell === true && !repos && ['lead', 'planning-lead', 'lead-docs', 'planning-lead-docs', 'build-integrator-docs', 'build-lead-docs'].includes(mode)) {
     return [...available(mode, repos),
       tool('shell', 'Run Bash in the trusted thread checkout as the local user. Use this for shell commands, tests, Git, gh and wc.js. Output is the last 32 KiB. For long commands use shell_wait until exit, without ending the turn.', { command: string }),
-      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running.', { job: string })];
+      tool('shell_wait', 'Wait up to 60 seconds for this turn’s shell job. Repeat with the same job while running. If a user message arrives while you wait, answer it in visible text first, then call this again with the same job.', { job: string })];
   }
   if (mode === 'sandbox-worker') return [...available('build-worker', repos).filter(t => t.name !== 'wheelchair_git_commit'),
     ...available('sandbox-verifier').filter(t => t.name === 'wheelchair_check'),
@@ -170,7 +170,7 @@ function available(mode, repos, shell = false) {
       { all_projects: { type: 'boolean' } }, []),
     tool('reach', 'Ask the user to allow messages with a lead in another project. Use its thread ID. Wait for the allow decision before messaging.',
       { thread: string, why: string }),
-    tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and then send it verbatim in chat. For waiting, name a card or agent.',
+    tool('disposition', 'Record the private follow-through id and proof. For answered, include one sentence in reply and write that answer verbatim as visible text before your next tool call. For waiting, name a card or agent.',
       { id: string, proof: string, outcome: { ...string, enum: ['answered', 'done', 'waiting', 'working', 'stopped'] },
         reply: string, card: string, agent: string, head: string,
         action: { ...string, enum: ['plan', 'fix', 'follow-up'] }, consent: { ...string, enum: ['plan', 'fix', 'follow-up', 'none'] } },

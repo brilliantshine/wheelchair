@@ -2,7 +2,7 @@
 
 const shellInstructions = '\n\nOn this trusted checkout use wheelchair_shell for shell commands, including Git, gh and full tests. '
   + 'Use the existing wc.js and card.js commands for role operations without a dedicated tool. '
-  + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting.';
+  + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting. A user message can reach you between tool calls while you wait. Answer it in visible text before your next tool call (one quick read-only check to get the status may come first), then resume shell_wait with the same job.';
 
 const CONTEXT_TOOLS = new Set(['wheelchair_read_context', 'wheelchair_ack_context']);
 function nativeToolSteering(toolNames, displayName = 'Antigravity') {
