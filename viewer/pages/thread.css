@@ -1446,6 +1446,7 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
   .head-search-direct { width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
 }
 
+#chat > .card-progress:has(.progress-gaps) { padding: 0; }
 .card-progress .progress-gaps { padding: 3px 14px 7px; }
 .progress-gap { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.45; min-width: 0; }
 .progress-gap:last-child { border: 0; }
