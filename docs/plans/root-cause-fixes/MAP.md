@@ -1,6 +1,6 @@
 # Root-cause fixes: current flow
 
-Checked against 47d5f9f8ed3c052d3f79aa2120203bde0a6f392c.
+Checked against 31f98b107c3b37f06742578a3f7fb33310e91cc6.
 
 ```text
 reported problem -> lead fix or planned worker task -> commit
@@ -35,3 +35,21 @@ The realism bar fixes normal-use problems and certain always-fixed categories; r
 The guide describes small fixes and their selected verification level (docs/guide/threads.md:136; docs/guide/recipes.md:5), Full/Quick/Skip and remediation escalation (docs/guide/review-and-verification.md:13; docs/guide/review-and-verification.md:31), and after-done fixes (docs/guide/pull-requests.md:48). It lists completion and remediation documents (docs/guide/threads.md:204).
 
 Not checked: external repositories, historical plan documents or runtime behavior beyond the cited format searches; no existing area maps were refreshed.
+
+## New builds: ownership and shortcuts
+
+```text
+idea -> Spec and ownership choices -> plan review -> bounded worker tasks
+     -> task review and integration -> planned verification -> completion
+```
+
+- The lead confirms the idea, creates PLAN.md, records answers and folds consequences into the Spec; its final pass gives a fresh agent behavior, boundaries, edge cases, non-goals and concrete validation (protocol/app/lead.md:384; protocol/app/lead.md:393; protocol/app/lead.md:406; protocol/templates/PLAN.md:44). These general requirements do not explicitly name an owner for every new rule.
+- For a consequential credible ownership choice, the lead uses a planning assignment to compare owners, caller duties, trade-offs and alternatives; an established clear owner is used directly. The lead records the choice and names its owner, callers and preservation constraints in the Spec (protocol/app/lead.md:435; protocol/app/lead.md:442; protocol/app/lead.md:488). The planning sub-lead drafts against saved inputs and provides evidence and trade-offs; the lead owns the actual Spec and decisions (protocol/app/planning-sub-lead.md:9; protocol/app/planning-sub-lead.md:19; protocol/app/planning-sub-lead.md:36).
+- The optional user-requested engineering pilot adds an initial estimate and fixed follow-up, compares boundaries, and puts promised boundaries in the Spec. A fresh worker later tries the follow-up without design hints, and the sub-lead assesses finding, changing and checking the owner; this trial is not an ordinary gate (protocol/app/engineering-pilot.md:3; protocol/app/engineering-pilot.md:13; protocol/app/engineering-pilot.md:28; protocol/app/engineering-pilot.md:36; protocol/app/engineering-pilot.md:42; protocol/app/engineering-pilot.md:50).
+- Mechanics reviewers attack ambiguity, missing cases, contradictions and untestable criteria; intent reviewers ask whether the design is simplest and serves the idea, and flag redundant test layers (protocol/app/reviewer.md:31). Severity is based on worker consequences: wrong or unimplementable is blocking, serious normal-use loss or inability to proceed is major, and optional improvements and other issues are minor (protocol/app/reviewer.md:58). Neither lens explicitly names duplicated production rules or bolted-on special cases as such.
+- The build sub-lead decomposes the Spec into objectives, file boundaries and validation, and gives workers a brief; parallel tasks must have disjoint boundaries (protocol/app/sub-lead.md:102; protocol/app/sub-lead.md:115; protocol/app/sub-lead.md:126). A worker must stay in its named files and ask for an outside change rather than make it (protocol/app/worker.md:44). The sub-lead reruns validation and compares the brief, Spec, report and diff for deviations, risky changes and undirected choices before accepting or sending back (protocol/app/sub-lead.md:216; protocol/app/sub-lead.md:225).
+- Full planned verification reads the code for each Spec item, checks letter and intent, and, when ownership is promised, requires source evidence for the owner and all covered callers; tests alone cannot establish placement. It also checks the idea's non-goals and what good looks like (protocol/app/verifier.md:38; protocol/app/verifier.md:43; protocol/app/verifier.md:88). Quick checks main behavior and obvious wiring rather than exhaustive edge and regression checks; Skip has no verifier (protocol/app/verifier.md:127; protocol/app/sub-lead.md:308). The placement check is conditional on a Spec promise, not an explicit general shortcut audit.
+- The realism bar fixes normal-use problems and sends genuinely rare paths to Accepted Risks; minor includes optional improvements and small consequences (protocol/app/realism.md:5; protocol/app/realism.md:9; protocol/app/realism.md:27; protocol/app/reviewer.md:68). This scope and severity wording could discourage structural improvements whose immediate user consequence is hard to demonstrate; it does not explicitly say to build quickly.
+- CONTRIBUTING.md places canonical workflow rules in protocol, requires rules in one place and routers to track ownership, and directs tests to reuse fixtures and avoid duplicate layers; these are specific repository conventions, not a general production-logic placement rule (CONTRIBUTING.md:14; CONTRIBUTING.md:43; CONTRIBUTING.md:105). User-facing planning and review descriptions are in docs/guide/threads.md:202, docs/guide/review-and-verification.md:7 and docs/guide/recipes.md:61; the latter also describes the optional pilot (docs/guide/recipes.md:63).
+
+Not checked for this section: other repositories, historical plans, or production implementation outside the cited protocol and guide.
