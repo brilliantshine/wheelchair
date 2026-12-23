@@ -137,11 +137,19 @@ Source: `viewer/pages/md.js:177`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
+Before a small fix, the lead writes a cause note in the fix commit. Done includes **Why it broke:**. If the cause needs its own plan, the lead asks you to take it into planning or ship a labelled stopgap.
+
+Source: `protocol/app/lead.md:294-297`, `protocol/app/lead.md:322-334`, `protocol/app/lead.md:1261-1264`
+
 Source: `protocol/app/lead.md:293`, `protocol/app/lead.md:314`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
+
+If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
+
+Source: `protocol/app/lead.md:324-344`
 
 Source: `protocol/app/lead.md:368`, `protocol/app/lead.md:383`, `protocol/app/lead.md:393`, `protocol/app/lead.md:593`, `protocol/app/lead.md:829`, `protocol/app/lead.md:842`, `protocol/app/lead.md:870`, `protocol/app/lead.md:918`
 
