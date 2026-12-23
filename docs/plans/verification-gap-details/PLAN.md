@@ -148,6 +148,17 @@ Commands:
 
 ## Review Rounds
 
+### Round 1 — 2026-12-23
+
+**Lanes:** intent lens (claude); mechanics lens (other family); cross-family: yes.
+
+**Input:** `8e0d415e3888d3ddf319a58b62b3a9611724dacf`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
