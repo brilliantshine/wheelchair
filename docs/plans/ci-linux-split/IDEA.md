@@ -1,7 +1,7 @@
 ---
 slug: ci-linux-split
 status: draft   # draft | confirmed
-mode: thorough   # thorough | two-part | proof-of-concept (pending Collin's answer)
+mode: thorough   # thorough | two-part | proof-of-concept
 created: 2026-12-23
 ---
 
