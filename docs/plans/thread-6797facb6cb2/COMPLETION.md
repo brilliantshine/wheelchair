@@ -83,7 +83,7 @@ Confirmed planning retirement and spontaneous sub-lead exit delivered the privat
 
 ### Full run and later checks
 
-Independent verification and the full suite are pending.
+Independent verification pass 2 reported PASS on `d4904a3a6d8784a34cb84286730ab5c0132f6657`. Both Spec commands passed independently (165 machine and 238 viewer checks). The adjacent and agent detail Node checks passed (186). The picker found only whole suites. The sandbox could not nest two native-runner checks, and the host ran all 87 on the pin successfully. The comparison commit contains both older round-named fixture files noted by the verifier. No new test file was added.
 
 ## Known gaps / residual risks
 
@@ -91,4 +91,35 @@ The carried check used the real authenticated stop handler with fake tmux and Cl
 
 ## Remediation rounds
 
-None before independent verification.
+### Round 2 — Full run follow-up
+
+The first verifier hit a namespace limit in an extra command. The second verifier passed on the same pin. The first host full run then failed:
+
+```text
+commit d4904a3a6d8784a34cb84286730ab5c0132f6657
+suite viewer-browser exit 1 seconds 707
+suite viewer-node exit 1 seconds 290
+suite machine exit 1 seconds 197
+suite test-support exit 0 seconds 77
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 1
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
+
+Failed commit and next picker base: `d4904a3a6d8784a34cb84286730ab5c0132f6657`. Independent comparison commit: `83b0aee826bc7c1d4bea2f7b8399d81e19cb4b14`.
+
+- T6 owns the confirmed-stop lifecycle differences in `viewer/test/app-kimi-hub.test.js`, `app-ended.test.js`, `app-hub-runtime.test.js`, `app-post-verify.test.js`, `app-message-start.test.js`, and `app-restart-routing.test.js`. Those six existing files produced 11 failures on the pin and passed on the comparison commit. Preserve unexpected exit semantics and the existing cancellation, reply, and restart entry points. Correct test doubles that make an exact stop unobservable or expect a superseded public helper warning.
+- T7 owns the fixture failures in `machine/test/service.test.js`, `screen.test.js`, `win-service.test.js`, `kimi-turns.test.js`, and `session-compaction.test.js`. The pin reproduced eight failures during an isolated rerun and the comparison commit passed all equivalent fixtures. The new service check passed in isolation. Give its paste observation enough deterministic time while preserving all Check 4 assertions.
+- T8 owns four mapper and designer start failures in `viewer/test/app-planning-remote-single.test.js`. The pin reproduced HTTP 503 where the comparison commit passed. The stream role tool list is constrained by the production role profile and launch fixture.
+- The host full run recorded a Chromium-only visibility timeout for `#card-history-239` in `viewer/test/app-chat-stability.spec.js`, “an anchored reader can jump to latest after a multi-page append.” The named case passed on the pin and comparison commit when rerun with Chromium alone. Include the browser file in the new verification and require the next full run.
+
+Retry commands for the next verification:
+
+```bash
+npm --prefix viewer test -- test/app-kimi-hub.test.js test/app-ended.test.js test/app-hub-runtime.test.js test/app-post-verify.test.js test/app-message-start.test.js test/app-restart-routing.test.js test/app-planning-remote-single.test.js
+node --test machine/test/service.test.js machine/test/screen.test.js machine/test/win-service.test.js machine/test/kimi-turns.test.js machine/test/session-compaction.test.js
+npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js
+```
+
