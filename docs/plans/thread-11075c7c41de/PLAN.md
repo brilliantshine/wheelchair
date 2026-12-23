@@ -183,3 +183,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Choice: R1a, project-lead-overview.js: an expired entry or a snapshot mismatch reports stale.
 - 2026-12-23 — Choice: R1a, chat-cache.js: the validateCachedEntry export is replaced by isDynamicProofCurrent (nothing else imported it).
 - 2026-12-23 — Choice: R1a, app-project-lead-parity.test.js: test 16 uses a 1000 ms status budget with a 2500 ms bound; test 17 also proves the fence is held by a queued fenced `threads` action.
+- 2026-12-23 — Remediation 1 complete (7/7 gaps). Verification attempt 2: round 3b2c04aa opened, verifier wc-11075c7c41de-verifier-2 (gpt) checks df90d324e with picker base e9cc90055.
