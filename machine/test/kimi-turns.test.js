@@ -86,10 +86,14 @@ test('protocol versions must be well formed and respect the full minimum', async
   }
 });
 test('fatal stop refuses input and waits for confirmed absence', async () => {
-  const { machine, session } = setup(); session.end_reason = 'lost'; const targets = []; let listingFails = true;
+  const { machine, session } = setup(); Object.assign(session, { role: 'worker', end_reason: 'lost', session_instance: 'fatal-worker', pane_generation: 2 }); const targets = []; let listingFails = true;
   machine.tmux = args => { targets.push(args); if (args[0] === 'list-sessions') return listingFails ? { ok:false, stderr:'failure', status:1 } : { ok:true, stdout:`${session.name}-2\n` }; return { ok:false, stderr:'gone' }; };
   machine.liveTmux = MachineService.prototype.liveTmux; machine.log = () => {};
-  assert.deepEqual(await machine.stop(session.name), { pending: true, end_reason: 'lost' }); assert.equal(session.status, 'ready');
+  assert.deepEqual(await machine.stop(session.name), {
+    pending: true, state: 'unknown', name: session.name, thread_id: 'abc',
+    session_instance: 'fatal-worker', pane_generation: 2, end_reason: 'lost',
+  });
+  assert.equal(session.status, 'ready');
   assert.throws(() => machine.raw(session.name, 'x'), /lost/); await assert.rejects(machine.submit(session.name, 'x'), /lost/);
   assert.deepEqual(targets, [['kill-session','-t',`=${session.name}`],['list-sessions','-F','#S']]);
   listingFails = false; await machine.stop(session.name); assert.equal(session.status, 'stopped');
@@ -238,7 +242,7 @@ test('HTTP pending stop, archive and hook preserve pending session and its workt
   const machine = new MachineService({ win: noWsl, stateDir: root, host:'127.0.0.1', port, secretFile:secret });
   machine.liveTmux = () => new Set(); await machine.listen();
   const worktree = path.join(root, 'work'); fs.mkdirSync(worktree);
-  const session = { name:'wc-abc-worker', thread_id:'abc', cli:'kimi', status:'ready', token:'token', end_reason:'lost', worktree, created_worktree:true, role:'worker' };
+  const session = { name:'wc-abc-worker', thread_id:'abc', cli:'kimi', status:'ready', token:'token', end_reason:'lost', worktree, created_worktree:true, role:'worker', session_instance:'http-worker', pane_generation:2 };
   machine.sessions[session.name] = session;
   const otherWorktree = path.join(root, 'other'); fs.mkdirSync(otherWorktree);
   const other = { name:'wc-abc-worker-2', thread_id:'abc', cli:'claude', status:'stopped', worktree:otherWorktree, created_worktree:true, role:'worker' }; machine.sessions[other.name] = other; let calls = [];
@@ -251,7 +255,11 @@ test('HTTP pending stop, archive and hook preserve pending session and its workt
   machine.liveTmux = () => new Set([session.name, pending.name]);
   const request = (route, method, body, token = 'secret') => fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { [token === 'token' ? 'x-wheelchair-session-token' : 'x-wheelchair-machine-secret']:token, 'content-type':'application/json' }, ...(body ? { body:JSON.stringify(body) } : {}) });
   try {
-    let response = await request('/v1/sessions/wc-abc-worker','DELETE'); assert.equal(response.status,202); assert.deepEqual(await response.json(), {pending:true,end_reason:'lost'});
+    let response = await request('/v1/sessions/wc-abc-worker','DELETE'); assert.equal(response.status,202);
+    assert.deepEqual(await response.json(), {
+      pending: true, state: 'running', name: session.name, thread_id: 'abc',
+      session_instance: 'http-worker', pane_generation: 2, end_reason: 'lost',
+    });
     response = await request('/v1/archive','POST',{thread_id:'abc'}); assert.equal(response.status,200); const result = await response.json();
     assert.deepEqual(result, { pending:true, pending_sessions:[session.name,pending.name], stopped:[finished.name], committed:[], removed:[], kept:[{worktree,reason:'lost'},{worktree:pendingWorktree,reason:'pending too'}] });
     assert.equal(machine.sessions[session.name],session); assert.equal(machine.sessions[other.name],other); assert.equal(finished.status,'stopped');

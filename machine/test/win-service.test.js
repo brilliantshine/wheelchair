@@ -36,6 +36,15 @@ async function service(wsl = true, options = {}) {
   const listen = await port();
   const winEnv = createWinEnv({ mount, runRoot, env: { ...process.env } });
   const instance = new MachineService({ stateDir: state, host: '127.0.0.1', port: listen, secretFile: secret, win: { procRoot, etcRoot, runRoot, winEnv, ...options } });
+  const tmux = instance.tmux.bind(instance);
+  instance.tmux = args => {
+    const result = tmux(args);
+    if (result.ok && args[0] === 'kill-session' && args[1] === '-t' && args[2]?.startsWith('=')) {
+      const name = args[2].slice(1);
+      process.env.FAKE_SESSIONS = process.env.FAKE_SESSIONS.split(/\s+/).filter(entry => entry && entry !== name).join(' ');
+    }
+    return result;
+  };
   await instance.listen();
   return { root, state, mount, exe, log, instance, base: `http://127.0.0.1:${listen}`, async close() { await Promise.allSettled([...instance.win.stopTasks.values()].map(v => v.task)); await Promise.allSettled([...instance.win.readying.values(), ...instance.win.running.values()]); await new Promise(r => instance.server.close(r)); for (const key of Object.keys(process.env)) if (!(key in prior)) delete process.env[key]; Object.assign(process.env, prior); } };
 }
@@ -91,7 +100,9 @@ test('stop and merge remove copies and archive waits for final reconciliation', 
     const workerDir = path.join(e.root, 'worker'); git(main, 'worktree', 'add', '-b', 'worker', workerDir);
     const sub = await start(e, 'sub-lead', main); const worker = await start(e, 'worker', workerDir); e.instance.sessions[worker.name].created_worktree = true;
     assert.equal((await win(e, 'worker-token', 'sync')).status, 200); const copy = (await win(e, 'worker-token', 'info')).body.copy_linux;
-    e.instance.sessions[worker.name].status = 'stopped'; const removed = await e.instance.removeWorkerWorktree(sub, worker.name, main); assert.equal(removed.ok, true); assert.equal(fs.existsSync(copy), false);
+    assert.equal(e.instance.tmux(['kill-session', '-t', `=${worker.name}`]).ok, true);
+    e.instance.sessions[worker.name].status = 'stopped';
+    const removed = await e.instance.removeWorkerWorktree(sub, worker.name, main); assert.equal(removed.ok, true); assert.equal(fs.existsSync(copy), false);
     assert.equal((await win(e, 'sub-lead-token', 'sync')).status, 200); const leadCopy = (await win(e, 'sub-lead-token', 'info')).body.copy_linux;
     let done; const syncGate = new Promise(r => { done = r; }); const original = e.instance.win.sync.bind(e.instance.win); e.instance.win.sync = async ctx => { await syncGate; return original(ctx); };
     const first = await e.instance.archive('test'); assert.equal(first.pending, true); assert.ok(first.pending_sessions.includes(sub.name)); done(); await Promise.all([...e.instance.win.stopTasks.values()].map(v => v.task));

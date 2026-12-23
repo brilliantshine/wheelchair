@@ -66,8 +66,21 @@ else if (name === 'codex') { const i = args.indexOf('--'); if (i >= 0) cp.spawnS
   service.screens.openboxReadyMs = 1500;
   service.screens.stopEscalationMs = 100;
   service.screens.ctlTimeoutMs = 250;
-  service.config = { host: '127.0.0.1', port: 1 }; service.liveTmux = () => new Set(Object.values(service.sessions).filter(s => s.status !== 'stopped').map(s => s.name));
-  function session(name, thread = 'thread', cli = 'claude') { return service.sessions[name] = { name, role: 'worker', cli, thread_id: thread, status: 'ready', token: name, worktree: root, account_dir: null }; }
+  const live = new Set();
+  const tmux = service.tmux.bind(service);
+  service.config = { host: '127.0.0.1', port: 1 };
+  service.liveTmux = () => new Set(live);
+  service.tmux = args => {
+    const result = tmux(args);
+    if (result.ok && args[0] === 'kill-session' && args[1] === '-t' && args[2]?.startsWith('=')) {
+      live.delete(args[2].slice(1));
+    }
+    return result;
+  };
+  function session(name, thread = 'thread', cli = 'claude') {
+    live.add(name);
+    return service.sessions[name] = { name, role: 'worker', cli, thread_id: thread, status: 'ready', token: name, worktree: root, account_dir: null };
+  }
   const a = session('wc-thread-worker'); const server = http.createServer((req, res) => service.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   async function call(op, args = [], who = a) { const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/agent/screen`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': who.token }, body: JSON.stringify({ op, args }) }); return { status: res.status, body: await res.json() }; }
   return { root, bin, service, a, session, call, settings, async configure(value) { await fsp.writeFile(settings, JSON.stringify(value)); }, async calls() { try { return (await fsp.readFile(log, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse); } catch { return []; } }, async close() { service.screens.stopTimers(); await new Promise(resolve => server.close(resolve)); Object.assign(process.env, previous); } };

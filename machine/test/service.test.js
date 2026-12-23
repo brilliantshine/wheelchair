@@ -1066,7 +1066,12 @@ test('status lists other tmux sessions read-only and typing into them is refused
   });
 });
 test('failed and unknown legacy helper stops preserve the original message-start chain', async () => {
-  const env = await service(await temp(), { pane: readyAuto, ownBin: true });
+  const env = await service(await temp(), {
+    pane: readyAuto,
+    ownBin: true,
+    // Landing requires two pane observations, each of which runs multiple tmux shims.
+    serviceOptions: { pasteLandTimeoutMs: 5000, pastePollMs: 10 },
+  });
   try {
     const name = 'wc-t-worker';
     const roster = async () => {
