@@ -389,6 +389,6 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ## Log
 
-- Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb. Answered "Talk about it" (D26); follow-up question receipt: pending.
+- Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb. Answered "Talk about it" (D26); follow-up question receipt: 51302c6d-31c2-e08f-7c28-9f8323f46924.
 
 - Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: 828d509d-b79f-0d2b-7213-756b96ef64f9. Answered "Talk about it" (D21); follow-up question receipt: 19881315-37b5-7076-ccae-61c04ecca7f4; settled (D22).
