@@ -1301,14 +1301,17 @@ test.describe('verification gap dropdown', () => {
     await expect(detail).toHaveText('line one\n<b>x</b>'); await expect(detail.locator('b')).toHaveCount(0);
     await expect(buttons.nth(1)).toHaveAttribute('aria-expanded', 'false');
     await toggle.click(); await expect(list).toBeHidden(); await toggle.click(); await expect(detail).toBeVisible();
+    await toggle.click();
     const chat = page.locator('#chat .card-progress').first(); await expect(chat.locator('.progress-toggle')).toHaveAttribute('aria-expanded', 'false');
     await chat.locator('.progress-toggle').click(); await expect(chat.locator('.progress-gap-disclosure').first()).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('earlier verification pass keeps its own expandable chat list', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude' }); const first = await ctx.post(made.id, base); await open(page, made.id);
+    await expect(page.locator('[id^="progress-gaps-"]')).toHaveCount(14);
+    const initialIds = await page.locator('[id^="progress-gaps-"]').evaluateAll(els => els.map(el => el.id)); expect(new Set(initialIds).size).toBe(initialIds.length);
     await ctx.post(made.id, { kind: 'progress', stage: 'verify', pass: 2, phase: 'checking', machines: [], choice_waiting: false });
-    await expect(page.locator('#pinned .progress-label')).toHaveText('Verifying');
+    await expect(page.locator('#pinned .progress-text')).toContainText('attempt 2');
     const old = page.locator(`#chat #card-${first.id}`); await expect(old).toBeVisible(); await old.locator('.progress-toggle').click();
     await expect(old.locator('.progress-gap-summary')).toHaveText(gaps.map(g => g.summary));
     const ids = await page.locator('[id^="progress-gaps-"]').evaluateAll(els => els.map(el => el.id)); expect(new Set(ids).size).toBe(ids.length);
