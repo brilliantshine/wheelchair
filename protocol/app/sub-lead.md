@@ -395,7 +395,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    `cards.md` and retry. The checkpoint does not wait for final delivery or change triage. For a pre-upgrade standalone build,
    post each reported screenshot as an `image` card with its named mockup instead. Then merge
    all their GAP lines into one list (duplicates merged) and judge each by `realism.md`, whether
-   or not it starts `Rare path:`. Give each gap an id and a plain one-line `summary` for Collin; keep the verifier’s GAP text as `detail`. Write each
+   or not it starts `Rare path:`. Give each gap an id and a plain one-line `summary` for the user; keep the verifier’s GAP text as `detail`. Write each
    rare path to PLAN.md Accepted Risks with round `verification-N` and a one-line reason,
    and commit; that PLAN.md-only record commit needs no re-verification. The attempt's
    outcome is decided on the merged list after that; rare gaps never go to remediation or
@@ -471,7 +471,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    history, and start a fresh verifier (a new attempt).
 6. **The same gap surviving two fix attempts is a plan defect, not an implementation
    defect.** Do not try a third. Send the lead a `message` with `asks: true` naming the gap
-   and its evidence; the lead brings it to the user. Re-post the surviving gap as `waiting`; after Collin answers re-post it as `left` (shipped as is, fix dropped or left unpublished), `deferred`, or `fixing`. The lead sets
+   and its evidence; the lead brings it to the user. Re-post the surviving gap as `waiting`; after the user answers re-post it as `left` (shipped as is, fix dropped or left unpublished), `deferred`, or `fixing`. The lead sets
    `choice_waiting` for the question. Stop your work and wait.
 
 The `result` summary names how many rare paths were accepted.
