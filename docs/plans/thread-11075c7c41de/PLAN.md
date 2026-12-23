@@ -1,6 +1,6 @@
 ---
 slug: thread-11075c7c41de
-status: ready-for-review
+status: approved
 created: 2026-12-23
 ---
 
@@ -24,22 +24,35 @@ None.
 | 2 | Bound project-lead detail reads before transport and return continuation information. | Increasing the response cap alone leaves transcript fan-out and oversized individual entries. | defaulted |
 | 3 | Add a narrow native escalation surface over the existing machine and hub card path. | Those layers already know which project chat and turn are authorized. | defaulted |
 | 4 | Verify the six existing native actions with the actual discovery and dispatch path. | The parity commit is present on main, and its fixture passes. The affected running session's tool list remains unverified. | defaulted |
-
 | 5 | Use a bounded native thread overview with explicit omissions and a link to the full thread. | The project-lead CLI promises full card and queue details. The native overview can remain useful when a transcript cannot be safely decoded within its budget. | review-round-1 |
 | 6 | Include the supported update or restart steps when version evidence shows the running tool list is stale. | Fresh discovery and the affected session's tool list can differ. | review-round-1 |
 
+| 7 | Use existing bounded, already-reconciled chat projections for optional recent history. | The native overview is useful without new transcript parsing or cache infrastructure. | review-round-2 |
+
 ## Spec
+
+```mermaid
+flowchart TD
+  A[Native project-lead tool call] --> B{Which action?}
+  B -->|Read a thread| C[Check project access and return a bounded overview]
+  C --> D{Safe recent chat available?}
+  D -->|Yes| E[Include eligible recent messages]
+  D -->|No| F[Mark history as partial or unavailable]
+  B -->|Raise or close a card| G[Check project chat and follow-update permissions]
+  G --> H[Return the card delivery outcome]
+  B -->|Board, ideas, stubs or memory| I[Use the existing scoped project action]
+```
 
 ### Busy thread detail reads
 
 - Make the native project-lead `thread` call return a compact overview through the authenticated project-lead route. Preserve useful small-thread detail and eligible pre-import messages. The existing CLI `thread <id>` and assistant reads retain their current response contracts. Use a machine-selected native variant or a separate authenticated read operation so ordinary callers do not opt into the compact response implicitly.
 - Always prioritize the authorized thread identity and status, current waiting card identifiers and summaries, lead status, and verified unopened-stub context and attachment references within the response budget. Use an explicit summary projection. Bound the number and size of card, queue, peer, imported-history and attachment fields and mark omissions or clipping. Include a link to the full authorized thread for remaining detail. Return a well-formed serialized UTF-8 response below the existing 512 KiB native cap, with clipping at character boundaries.
-- Include up to 30 recent eligible chat items when the existing visibility and sent-message reconciliation can be preserved within the request budget. Use complete parsed sources or verified parser checkpoints and preserve attachment references and existing project-lead visibility rules. A missing or unreadable source must not be replaced by raw transcript text or unmatched durable inputs. Apply separate limits before reading a cold transcript or sent spill, a shared byte and source-count budget, and a request deadline below the native transport deadline. Skip a source that cannot be processed safely within those limits. The compact path must not call the full cold chat collector. Reuse a complete cached projection when available and still valid under the existing visibility checks.
-- Mark when recent history is partial or unavailable and keep the current overview useful. A fresh read retries temporarily unavailable sources within the same limits. The full thread link remains available for old, oversized, and unavailable ranges. The native overview has no pagination cursor, so an incomplete read cannot move past a missing range. Apply project scope and sanitization on every call, including for previously cached data.
+- Include up to 30 recent eligible chat items from an existing bounded, already-parsed public chat projection when it is available and its thread identity, visibility and freshness can be established within the request budget. Preserve existing sent-message reconciliation and allowed attachment references. Reuse existing cache and projection behavior. If obtaining or validating the projection would require full chat collection, a cold transcript or sent-spill read, or unbounded fan-out, skip recent history and return the overview. Do not add parser checkpoints, transcript indexes, or a parallel cache for this feature.
+- Mark when recent history is partial or unavailable. A fresh read can include eligible details once an existing safe projection is available. The thread page link shows history available in that page, which can exclude pre-import transcript rows; do not present it as a complete copy of omitted history. The existing CLI remains the full project-lead read where it is supported. Apply project scope and sanitization on every call, including for cached data.
 
 ### Escalation in project chat
 
-- Expose only question, needs, resolve and retract from the native project-lead role's escalation surface. Reuse existing card validation, delivery identity, and machine/hub project-lead card admission. Reject other card types locally and keep thread and follow-submit identity machine-derived. Resolve and retract use the existing eligible-card rules and target only the project lead's own chat. A confirmed close returns the target card ID and the resolved or retracted outcome. A queued or unconfirmed delivery returns its actual state without claiming that the card closed.
+- Expose only question, needs, resolve and retract from the native project-lead role's escalation surface. Reuse existing card validation, delivery identity, and machine/hub project-lead card admission. Reject other card types locally and keep thread and follow-submit identity machine-derived. Resolve and retract use the existing eligible-card rules and target only the project lead's own chat. A confirmed close returns the target card ID and the resolved or retracted outcome. A queued or unconfirmed delivery returns its actual state without claiming that the card closed. If a repeated delivery is acknowledged only as a duplicate, return an explicit already-recorded delivery state with the requested target ID and delivery ID. Report a confirmed close outcome only when the stored or returned result proves it.
 - A delegated follow update can post a question or needs that is visible in project chat although its plain response stays hidden. A later authorized turn can close the card. Read-only follow updates, quiet scheduled turns and stale or out-of-scope identities retain their existing denials. Provider transport changes outside the native path are out of scope.
 
 ### Existing project actions
@@ -51,7 +64,7 @@ None.
 
 - `node --test machine/test/native-runner.test.js machine/test/project-lead-delegation.test.js`
 - `npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js`
-- Use the existing project-lead fixtures for scoped history pagination and denied-card coverage. Follow the repo's test picker for touched paths. Update the project-lead tool contract and the matching guide entry and index if the user-facing instructions change.
+- Extend the existing project-lead fixtures for bounded overview and denied-card coverage. Cover a response with large Unicode fields, many historical sessions, crowded waiting cards and queues, and an unavailable or stale projection. Assert the actual serialized byte limit, useful waiting IDs and omission markers, compatible ordinary CLI fields, existing eligibility of pre-import messages when the source includes them, and a confirmed close, duplicate delivery and pending close response. Follow the repo's test picker for touched paths. Update the project-lead tool contract and the matching guide entry and index if the user-facing instructions change.
 
 ## Accepted Risks
 
@@ -59,7 +72,9 @@ None recorded.
 
 ## Check Once Built
 
-None recorded.
+| # | What to check | Round |
+|---|---|---|
+| 1 | With cold or stalled history, the native overview returns current waiting card IDs and a missing-history marker before the ten-second transport deadline. On a fresh call after an eligible existing projection becomes available, the overview includes its recent messages. | review-round-2 |
 
 ## Review Rounds
 
@@ -89,9 +104,16 @@ None recorded.
 **Lanes:** intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
 
 **Input:** `5af31d92d3e1200a8e7f52f6b80049c494302c37`.
-**State:** reserved
+**Outcome:** clean
 
 **Changed since Round 1:** Bounded native overview preserves the CLI contract and existing visibility. Added partial-history recovery, close acknowledgments, and a stale-tool recovery handoff.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Optional recent chat could introduce new parser checkpoints and caches. | upheld | Use only existing proven projections and mark unavailable history. |
+| Intent | minor | Validation still calls for native pagination. | upheld | Specify overview, omission and CLI compatibility checks. |
+| Intent | minor | Decision Log rows were split from the table. | upheld | Remove the blank line. |
+| Mechanics | minor | The thread page can omit pre-import transcript rows. | upheld | State the link's limit and preserve the existing CLI option. |
+| Mechanics | minor | Duplicate card delivery leaves closure acknowledgment ambiguous. | upheld | Return an explicit duplicate state and require proof for confirmed closure. |
+| Mechanics | minor | Busy-thread checks no longer named the cases that exercise the byte limit. | upheld | Restore those cases as overview checks. |
+| Mechanics | minor | Check once built: cold history must not hide waiting card IDs or consume the native deadline. | check-once-built | Added scenario 1. |
