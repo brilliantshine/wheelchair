@@ -1,6 +1,6 @@
 ---
 slug: ci-linux-split
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -57,6 +57,15 @@ Owners:
 - The Mac step list: the single `macos` job in `ci.yml`, shared by both Mac runners through
   its matrix.
 
+```mermaid
+flowchart LR
+  E{Event} -->|pull request| PR[linux + macos: Intel]
+  E -->|push to main / manual run| M[linux + macos: Intel and Apple Silicon]
+  PR --> S[test-support/portable-suites.sh]
+  M --> S
+  PR --> R[Wheelchair readiness: every check by state]
+```
+
 ### 1. Workflow file
 
 Replace `.github/workflows/macos.yml` with `.github/workflows/ci.yml` (a rename; no other
@@ -89,10 +98,16 @@ macOS bash 3.2 and BSD tools as well as Linux. This is the only place the list l
 
 ### 4. `macos` job
 
-One job, `timeout-minutes: 30`, with
-`strategy: { fail-fast: false, matrix: { os: <list> } }` and `runs-on: ${{ matrix.os }}`, where
-the list is
-`${{ fromJSON(github.event_name == 'pull_request' && '["macos-15-intel"]' || '["macos-15-intel","macos-latest"]') }}`.
+One job, `timeout-minutes: 30`, `runs-on: ${{ matrix.os }}`, and this strategy, written in
+block style (the inline `{ ... }` form with this expression is invalid YAML):
+
+```yaml
+strategy:
+  fail-fast: false
+  matrix:
+    os: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15-intel"]' || '["macos-15-intel","macos-latest"]') }}
+```
+
 So pull requests run only the Intel Mac; `main` pushes and manual runs run Intel and Apple
 Silicon side by side, and one failing does not cancel the other.
 
@@ -118,9 +133,8 @@ by state only, treating queued as pending; no code change there.
   or two sentences, and say Apple Silicon runs only after merge, or by hand from the Actions
   tab's "Run workflow" (this works once `ci.yml` is on `main`, for someone with write
   access). Keep the sentence about `test-support/macos/check.sh` and its fakes.
-- `test-support/test-map.json`: if `node test-support/pick-tests.js` does not select the
-  five portable suites for a change to `test-support/portable-suites.sh`, add an entry that
-  does, following the file's existing entries.
+- No `test-support/test-map.json` change: its existing `test-support/**` entry already
+  selects every suite the script runs, and CI runs the script itself on every PR.
 
 ### Non-goals
 
@@ -178,9 +192,9 @@ by state only, treating queued as pending; no code change there.
 
 ### Round 2 — 2026-12-23
 
-**Lanes:** intent: claude; mechanics: other family; cross-family: yes.
+**Lanes:** intent: claude-opus-5-5; mechanics: gpt-6.2-sol; cross-family: yes.
 
-**Input:** `852fd1c15`. **State:** reserved.
+**Input:** `852fd1c15`.
 
 **Changed since Round 1:** (diff `6fbc607ff..852fd1c15` of PLAN.md)
 - Owners list added.
@@ -197,6 +211,11 @@ by state only, treating queued as pending; no code change there.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Conditional `test-map.json` bullet can never fire and invites a duplicate entry | upheld | §5 bullet replaced: no map change |
+| mechanics | minor | Inline `strategy` mapping with the matrix expression is invalid YAML | upheld | §4 gives block-style YAML |
+| mechanics | minor | Picker never runs the wrapper script itself | declined | CI runs the script on every PR in both jobs, so a broken wrapper fails the PR; the picker already selects every suite it wraps |
+
+**Outcome:** clean. 2 counted findings, both resolved.
 
 ## Implementation Tasks
 
@@ -204,6 +223,8 @@ by state only, treating queued as pending; no code change there.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-23: Ready check: hub and machine answer (session list ok); Codex preflight passes (token fresh); claude and gpt sessions start on this machine.
 
 - 2026-12-23: mapper sessions lacked a session token and could not post results; MAP.md
   commits 5d4e99ca2 and 2aec9b308 were adopted as is.
