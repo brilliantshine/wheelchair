@@ -3563,6 +3563,11 @@ test('reply-due follows disposition text, call start order, turn boundaries and 
   run.steered('t7');
   run.text('t7', 'Answer');
   assert.equal(has(await list('t7')), 0);
+  for (const [turn, blank] of [['t8', '\n\n'], ['t9', '   ']]) {
+    run.steered(turn);
+    run.text(turn, blank);
+    assert.equal(has(await list(turn)), 1);
+  }
   const inactive = create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal, null, null, false);
   inactive.steered('off');
   await inactive('off', 'off-d', 'wheelchair_disposition', record);

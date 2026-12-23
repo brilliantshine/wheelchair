@@ -27,7 +27,7 @@ function create(active) {
       if (needle && !normalize(current.text.toString('utf8')).includes(needle)) current.items.push({ reply: needle, count: 0 });
     },
     text(turn, text) {
-      if (!active || typeof text !== 'string' || !text) return;
+      if (!active || typeof text !== 'string' || !normalize(text)) return;
       const current = state(turn);
       current.text = Buffer.from(Buffer.concat([current.text, Buffer.from(text)]).subarray(-65536));
       const all = normalize(current.text.toString('utf8'));
