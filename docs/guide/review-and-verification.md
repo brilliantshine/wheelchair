@@ -18,13 +18,13 @@ Source: `protocol/app/reviewer.md:35-36`, `protocol/templates/PLAN.md:46-47`
 
 **Full** checks the work against the plan or request and runs the project’s full test suite where required. A project full run is the project’s prescribed whole-suite test run. **Quick** uses a verifier, an agent that checks the work, for the main behavior and targeted checks, without the full run or exhaustive edge and regression checks. **Skip** starts no verifier or full run; planned-build task checks and assigned or integrated **Check Once Built** build checks still run.
 
-For a fix, the checker reads the cause note and checks that it names the cause and the fix removes it. For changes it checks for four shortcuts: duplicate rules, logic in the wrong owner, bug-dodging special cases, and retries or fallbacks that hide project failures. It also checks new rules against the Owners list. Quick applies the same cause check but looks for shortcuts and owners only in the diff; Skip has no checker. Approved labelled stopgaps are exempt.
-
-Source: `protocol/app/realism.md:49-61`, `protocol/app/verifier.md:50-54`, `protocol/app/verifier.md:141-146`, `protocol/app/lead.md:369-372`
-
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
 Source: `protocol/app/lead.md:254-268`, `protocol/app/lead.md:270-276`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:127`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:304-332`, `protocol/app/lead.md:1090-1093`, `viewer/app/auto-merge.js:32`
+
+For a fix, the checker reads the cause note and checks that it names the cause and the fix removes it. For changes it checks for four shortcuts: duplicate rules, logic in the wrong owner, bug-dodging special cases, and retries or fallbacks that hide project failures. It also checks new rules against the Owners list. Quick applies the same cause check but looks for shortcuts and owners only in the diff; Skip has no checker. Approved labelled stopgaps are exempt.
+
+Source: `protocol/app/realism.md:49-61`, `protocol/app/verifier.md:50-54`, `protocol/app/verifier.md:141-146`, `protocol/app/lead.md:369-372`
 
 ### Does a docs or prompt fix run the full test suite again?
 
