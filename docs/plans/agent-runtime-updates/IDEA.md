@@ -1,7 +1,7 @@
 ---
 slug: agent-runtime-updates
 status: draft   # draft | confirmed
-mode: thorough   # thorough | two-part | proof-of-concept
+mode: two-part   # thorough | two-part | proof-of-concept
 created: 2026-12-23
 ---
 
@@ -18,7 +18,7 @@ model in this family" instead of one exact name, so a new minor model release (O
 
 - The agent programs go stale. Wheelchair installs them but never updates them. Claude
   Code's own updater is off on this machine and Codex (installed through npm) never
-  updates itself. Today Claude Code is three weeks old and Codex is two releases behind.
+  updates itself. Today Claude Code is about a week behind and Codex is two releases behind.
 - Models go stale. Wheelchair starts agents on the exact model name pinned for each tier,
   so a new Opus is never used until someone changes the pin by hand. GPT at least shows a
   "newer model available" note; Claude doesn't.
