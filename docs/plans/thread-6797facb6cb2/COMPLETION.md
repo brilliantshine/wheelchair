@@ -2,7 +2,10 @@
 slug: thread-6797facb6cb2
 date: 2026-12-22
 implemented-by: gpt-6.2-sol
-verified-by: []
+verified-by:
+  - round: 2
+    lane: claude-opus-5-5
+    checks: gpt-6.2-sol on d4904a3a6d8784a34cb84286730ab5c0132f6657
 ---
 
 # Completion Report — Recover messages when a helper stops
@@ -123,3 +126,12 @@ node --test machine/test/service.test.js machine/test/screen.test.js machine/tes
 npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js
 ```
 
+Accepted remediation revisions:
+
+| Task | Revision | Independently repeated checks |
+|---|---|---|
+| T6 | `182289d06d8667b97e1b0f81aeac77dcd7cae883` | 80 lifecycle checks and 238 approved viewer checks passed. Exact unexpected exit preserves the ended status. Explicit Stop retains the stopped status. |
+| T7 | `fb7a1add671105a8190fe98983b23c00109f2836` | 267 machine checks passed with one existing Openbox skip. Check 4 passed with the actual authenticated Stop and an adequately budgeted fake pane observation. |
+| T8 | `cd97a479f3cb8b93f3e643842a5915656753fc80` | 87 native-runner checks and 22 remote planning checks passed. Exact existing mapper and designer tool profiles were restored. |
+
+The complete 45-case chat stability browser file passed on both the original pin and the comparison revision when run separately. The original full-run failure stays recorded until the final full run covers the repaired candidate.
