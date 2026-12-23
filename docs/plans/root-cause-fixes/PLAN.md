@@ -228,6 +228,18 @@ must-fix in every plan mode and never deferrable hardening (D9).
 | mechanics | minor | machine/test/service.test.js missing from validation | upheld | added |
 | mechanics | minor | Guide index and Source: refresh | upheld (dup) | S6 |
 
+
+### Round 2 — 2026-12-23
+
+**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+
+**Input:** the Spec at the commit adding this entry (parent `173e6e660`). **State:** reserved.
+
+**Changed since Round 1:** diff `a55c69fc4..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. Owners table reworked (Owners-list rule now owned by the template; new rows for Too-big causes and `Why it broke:`). S1 adds an explicit band-aid definition. S2 is new: Too-big causes (trigger, per-path options, durable record, labels, exemption). S3 adds push-as-is listing and widens `Why it broke:` to failed-check repairs. S4 workers get "Fixing the cause" verbatim in briefs. S5 adds the audit range for someone else's PR and keeps full cause judgment in Quick. S6 adds the guide Source: refresh. Validation adds `bash machine/test/run.sh machine/test/service.test.js`. Decisions D15–D18.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
