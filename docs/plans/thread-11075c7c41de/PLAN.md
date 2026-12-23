@@ -192,3 +192,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Choice: R2a, overview byte guard: when every peer entry is dropped, peer_log stays as an empty array, with the count in omitted.peer_log.
 - 2026-12-23 — Choice: R2a, overview response: peer_log sits after queued and before context.
 - 2026-12-23 — Choice: R2a, parity test 23: lowers the exported LIMITS.responseBytes and restores it, instead of building a 450 KB fixture.
+- 2026-12-23 — Remediation 2 complete (4/4 gaps). Verification attempt 3: round f23c1f33 opened; verifier wc-11075c7c41de-verifier-3 (gpt) checks 25e203a75 with picker base df90d324e.
