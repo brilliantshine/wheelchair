@@ -117,3 +117,23 @@ None recorded.
 | Mechanics | minor | Duplicate card delivery leaves closure acknowledgment ambiguous. | upheld | Return an explicit duplicate state and require proof for confirmed closure. |
 | Mechanics | minor | Busy-thread checks no longer named the cases that exercise the byte limit. | upheld | Restore those cases as overview checks. |
 | Mechanics | minor | Check once built: cold history must not hide waiting card IDs or consume the native deadline. | check-once-built | Added scenario 1. |
+
+## Prior Work
+
+- Native discovery declarations for save-idea, board-move, board-group, edit-stub, memory-save and memory-correct: `pre-existing` (`machine/lib/native/special.js:60-82`, parity commit `78e4ad997` on main). T2 extends only their dispatch test coverage.
+- Machine and hub project-lead card admission for question, needs, resolve and retract, including delegated follow-update stamping: `pre-existing` (`machine/service.js:8597`, `viewer/app/cards.js:292`). T2 adds only the native tool over it.
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Hub `thread-overview` action: bounded overview with cached-only recent history (Check Once Built 1) | `viewer/app/project-lead-overview.js` (new), `viewer/app/project-lead-actions.js`, `viewer/app/assistant-actions.js` (helper extraction), `viewer/app/chat-cache.js` (export), `viewer/test/project-lead.test.js`, `viewer/test/app-project-lead-parity.test.js`, `viewer/test/app-project-delegation.test.js` | standard (hub ladder) | — | `npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js`; picker commands | pending |
+| T2 | Native project-lead `wheelchair_card` escalation tool, `thread` → `thread-overview` routing, six-action dispatch parity | `machine/lib/native/special.js`, `machine/lib/native/tools.js`, `machine/service.js` (relay admit only), `machine/test/native-runner.test.js`, `machine/test/project-lead-delegation.test.js`, `viewer/test/app-native-special.test.js` | standard (hub ladder) | — | `node --test machine/test/native-runner.test.js machine/test/project-lead-delegation.test.js`; `npm --prefix viewer test -- test/app-native-special.test.js`; picker commands | pending |
+| T3 | Update project-lead tool contract and guide entry/index for the native overview and escalation tool (after T1, T2) | `protocol/app/project-lead.md`, `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md` | standard (hub ladder) | — | Source: line references checked against merged tree | pending |
+
+Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-list comparison and recovery handoff are sub-lead-owned, recorded in `COMPLETION.md`.
+
+## Log
+
+- 2026-12-23 — Build started from approved revision d1d4afc43; repo law `CONTRIBUTING.md` read at merge-base 3fffafc33 (origin/main, includes parity commit 78e4ad997).
+- 2026-12-23 — Decomposed into T1 (hub), T2 (machine/native), T3 (docs, after T1 and T2). T1 and T2 have disjoint boundaries and run in parallel.
