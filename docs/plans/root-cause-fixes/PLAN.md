@@ -12,11 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q2: Do the cause and shortcut checks apply in lighter modes and Quick verification?
-- **Context:** Two-part and proof-of-concept plans defer hardening; Quick verification checks only main behavior and obvious wiring (protocol/app/verifier.md:127).
-- **Options:** (a) Always must-fix in every mode and level (except Skip, which has no checker). (b) Thorough and Full only. (c) Must-fix in every mode; Quick checks only the cause note, not a full shortcut audit.
-- **Recommendation:** (c).
-
 ### Q3: Where does Collin read the cause note?
 - **Context:** A small fix has no plan documents. The note must be readable later and by the checker.
 - **Options:** (a) In the commit message and the Done card's note. (b) In the pull request description. (c) Only in the checker's brief.
@@ -46,6 +41,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D6 | Reviewers and checkers get a named list of shortcuts: a rule duplicated in a second place, logic put in a caller instead of its owner, a special case for one input, and a retry, sleep, broad catch or fallback that hides a failure instead of fixing it. | Gives them something concrete to look for; Collin can see the list in the Spec. | defaulted |
 | D7 | realism.md gains a sentence: the realism bar decides which cases we handle, never how well a handled case is built. | The scope rules can be misread as "build it the quick way". | defaulted |
 | D8 | When the real cause is too big to fix in this change, the fixer stops and asks Collin: fix the cause properly (possibly as its own plan), or ship a clearly labelled stopgap with a follow-up thread offered. A stopgap is never shipped unlabelled. | Collin picked "Stop and ask me" (card 816f4480). | user |
+| D9 | Band-aids and shortcuts are must-fix in every plan mode (never deferrable hardening). Full verification checks the cause note against the fix and audits for the named shortcuts; Quick verification confirms the cause note matches the fix and flags obvious shortcuts without hunting; Skip has no checker. | Collin picked "Always, lighter when quick" (card 75307acd). | user |
 
 ## Spec
 
