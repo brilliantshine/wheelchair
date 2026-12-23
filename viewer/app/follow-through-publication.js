@@ -12,7 +12,7 @@ const { isPlanningNotice } = require('./planning-contract.js');
 
 const { PRIVATE_THREAD_FIELDS: PROJECT_LEAD_PRIVATE_FIELDS, PRIVATE_ENTRY_FIELDS, isStructuredRecord, publicStructuredEntry } = require('./project-lead-attachments.js');
 
-const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', '_refusal_origin', '_native_refusal_handled', 'receipt_binding', 'transcript_record', '_receipt_transcript_records', '_follow_update_delivery', '_follow_update_turn', '_follow_update_detached', '_follow_update_publications', '_project_follow_journal', '_project_follows', '_project_follow_pending', '_project_follow_ops', '_project_follow_recovery', '_project_delegations', '_project_schedules', '_project_schedule_runs', '_project_stopped_threads', '_project_lead_notices', ...PROJECT_LEAD_PRIVATE_FIELDS, ...PRIVATE_ENTRY_FIELDS];
+const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', '_refusal_origin', '_native_refusal_handled', '_empty_turn_origin', '_native_empty_turn_handled', '_native_empty_turn_streak', '_last_turn_source', 'receipt_binding', 'transcript_record', '_receipt_transcript_records', '_follow_update_delivery', '_follow_update_turn', '_follow_update_detached', '_follow_update_publications', '_project_follow_journal', '_project_follows', '_project_follow_pending', '_project_follow_ops', '_project_follow_recovery', '_project_delegations', '_project_schedules', '_project_schedule_runs', '_project_stopped_threads', '_project_lead_notices', ...PROJECT_LEAD_PRIVATE_FIELDS, ...PRIVATE_ENTRY_FIELDS];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
 
 function newToken() {
@@ -106,7 +106,7 @@ function transcriptEvidence(cli, raw, { ref, thread, sessionName } = {}) {
 }
 
 function internalEntry(entry) {
-  return Boolean(require('./helper-recovery.js').privateEntry(entry) || entry?.source === 'follow-through' || entry?.source === 'follow_update' || entry?.source === 'native_refusal' || isPlanningNotice(entry)
+  return Boolean(require('./helper-recovery.js').privateEntry(entry) || entry?.source === 'follow-through' || entry?.source === 'follow_update' || entry?.source === 'native_refusal' || entry?.source === 'native_empty_turn' || isPlanningNotice(entry)
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
 }
 

@@ -3382,5 +3382,128 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   assert.doesNotMatch(sandboxVerifier, /wheelchair_edit|wheelchair_shell/);
 
   const kimiPrompt = await capturePrompt('kimi', '2.10.1', { role: 'lead', agentTools: 'lead', coordinatorShell: false });
-  assert.doesNotMatch(kimiPrompt, /Antigravity built-in shell/);
+  assert.match(kimiPrompt, /Kimi Code built-in shell/);
+  assert.doesNotMatch(kimiPrompt, /Antigravity/);
+});
+
+test('protocol marks zero-output completed turns with emptyOutput and completion surfaces native_empty_output, native_missing_report, and Kimi refusal label', () => {
+  const { Runtime } = require('../lib/native/protocol');
+  const { Journal } = require('../lib/native/journal');
+  const lead = require('../lib/native/lead');
+  const dir = makeTempSync('native-empty-proto-');
+  const launch = { version: 1, name: 'wc-empty-1', instance: 'inst-e', generation: 1 };
+  const journal = new Journal(dir, launch);
+  const adapter = { capabilities: ['submit'], versionString: '1.0', encode: c => c };
+  const runtime = new Runtime(journal, adapter, () => {});
+  runtime.observe({ type: 'ready', conversation: 'conv-e' });
+
+  // 1. Completed turn with no message emits emptyOutput: true
+  runtime.command({ op: 'submit', id: 's-empty', text: 'hi' });
+  runtime.observe({ type: 'started', turn: 't-empty' });
+  runtime.observe({ type: 'receipt', submit: 's-empty', turn: 't-empty', outcome: 'accepted' });
+  runtime.observe({ type: 'settled', turn: 't-empty', status: 'completed' });
+  const emptyRow = runtime.command({ op: 'turn', turn: 't-empty' });
+  assert.equal(emptyRow.emptyOutput, true);
+  const handle = { launch, thread: 'th-e', account: 'acct', cli: 'kimi' };
+  const emptyComp = lead.completion(handle, emptyRow);
+  assert.equal(emptyComp.type, 'turn-ended');
+  assert.equal(emptyComp.native_empty_output, true);
+
+  // 2. Completed turn with non-empty message does not emit emptyOutput
+  runtime.command({ op: 'submit', id: 's-ok', text: 'hi2' });
+  runtime.observe({ type: 'started', turn: 't-ok' });
+  runtime.observe({ type: 'receipt', submit: 's-ok', turn: 't-ok', outcome: 'accepted' });
+  runtime.observe({ type: 'message', turn: 't-ok', item: 'm-1', digest: require('node:crypto').createHash('sha256').update('hello').digest('hex') });
+  runtime.observe({ type: 'settled', turn: 't-ok', status: 'completed' });
+  const okRow = runtime.command({ op: 'turn', turn: 't-ok' });
+  assert.equal(okRow.emptyOutput, undefined);
+  assert.equal(lead.completion(handle, okRow).native_empty_output, undefined);
+
+  // 3. missingReport surfaces native_missing_report and Kimi refusal uses Kimi Code display name
+  const missComp = lead.completion(handle, { seq: 99, turn: 't-miss', status: 'failed', missingReport: true, at: new Date().toISOString() });
+  assert.equal(missComp.type, 'turn-failed');
+  assert.equal(missComp.native_missing_report, true);
+  assert.match(missComp.error, /No verified final answer/);
+  const kimiRefusal = lead.completion(handle, {
+    seq: 100, turn: 't-ref', status: 'failed', at: new Date().toISOString(),
+    refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
+  });
+  assert.match(kimiRefusal.error, /^Kimi Code ended the turn after refusing run_command/);
+});
+
+test('standalone lead-started non-Codex verifier receives sandbox-verifier and wheelchair_check when sandbox is configured', async t => {
+  if (process.platform !== 'linux') return;
+  const bwrap = fs.existsSync('/home/collin/.local/lib/wheelchair/bubblewrap-0.12.0/bwrap')
+    ? '/home/collin/.local/lib/wheelchair/bubblewrap-0.12.0/bwrap'
+    : fs.existsSync('/usr/bin/bwrap') ? '/usr/bin/bwrap' : null;
+  if (!bwrap) return;
+  const root = makeTempSync('native-standalone-ver-');
+  const repo = path.join(root, 'repo');
+  const wt = path.join(root, 'wt');
+  const stateDir = path.join(root, 'state');
+  fs.mkdirSync(repo, { recursive: true });
+  fs.mkdirSync(stateDir, { recursive: true });
+  const git = (cwd, ...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git(repo, 'init', '-b', 'main');
+  git(repo, 'config', 'user.email', 'test@example.com');
+  git(repo, 'config', 'user.name', 'Test');
+  fs.writeFileSync(path.join(repo, 'hello.txt'), 'world\n');
+  git(repo, 'add', 'hello.txt');
+  git(repo, 'commit', '-m', 'init');
+  const head = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'worktree', 'add', '--detach', wt, head);
+
+  const fakeAcp = path.join(root, 'fake-acp');
+  const promptLog = path.join(root, 'prompt.txt');
+  fs.writeFileSync(fakeAcp, `#!${process.execPath}
+const fs = require('node:fs');
+const send = packet => console.log(JSON.stringify(packet));
+let client;
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') {
+    const [mod, cfg] = msg.params.mcpServers[0].args;
+    client = require(mod).connect(cfg);
+    return send({ id: msg.id, result: { sessionId: 's-sv' } });
+  }
+  if (msg.method !== 'session/prompt') return;
+  fs.writeFileSync(${JSON.stringify(promptLog)}, msg.params.prompt[0].text);
+  send({ method: 'session/update', params: { sessionId: 's-sv', update: { sessionUpdate: 'tool_call', toolCallId: 'tc1' } } });
+  const check = await client.execute('wheelchair_check', { command: 'cat hello.txt' });
+  const out = JSON.parse(check.content[0].text);
+  send({ method: 'session/update', params: { sessionId: 's-sv', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'VERDICT: PASS ' + out.output.trim() } } } });
+  send({ id: msg.id, result: { stopReason: 'end_turn' } });
+});
+`, { mode: 0o700 });
+
+  const lead = require('../lib/native/lead');
+  const service = new MachineService({
+    stateDir,
+    nativePilotProject: repo,
+    nativePilotChildren: true,
+    nativePilotBuilds: true,
+    nativePilotProviders: ['agy'],
+    nativePilotSandbox: bwrap,
+  });
+  const adapter = { ...require('../../connectors').machine('agy'), resolveCli: () => fakeAcp };
+  service.cliStatus = () => ({ version: '1.6.2' });
+  service.launchEnv = () => [['WHEELCHAIR_MACHINE_ORIGIN', 'http://127.0.0.1:1']];
+  const session = {
+    name: 'wc-sv-verifier', role: 'verifier', cli: 'agy', account: 'default-gemini', thread_id: 'sv', token: 'tok',
+    worktree: wt, created_worktree: true, branch: 'wc/sv', permission_mode: 'bypass',
+    session_instance: 'i-sv', pane_generation: 1,
+  };
+  const promptPath = path.join(stateDir, 'prompts', session.name + '.md');
+  fs.mkdirSync(path.dirname(promptPath), { recursive: true });
+  fs.writeFileSync(promptPath, 'Verify the worktree.');
+  t.after(() => until(() => service.nativeOwners.stopThread('sv')));
+  await lead.start(service, session, { role: 'verifier', brief: 'check hello.txt', project_dir: repo }, adapter, promptPath, 'Verify the worktree.', 'verifier');
+  const handle = service.nativeOwners.owners.get(session.name);
+  assert.ok(handle.agyTools.includes('wheelchair_check'));
+  await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+  const rec = await lead.receipt(service.nativeOwners, handle, 'role-i-sv');
+  assert.equal(rec.completion.type, 'turn-ended');
+  assert.equal(rec.completion['last-assistant-message'], 'VERDICT: PASS world');
+  assert.match(fs.readFileSync(promptLog, 'utf8'), /wheelchair_check/);
 });

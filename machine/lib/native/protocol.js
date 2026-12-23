@@ -1,6 +1,8 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const { digest, validId } = require('./journal');
+const EMPTY_DIGEST = createHash('sha256').update('').digest('hex');
 
 class Runtime {
   constructor(journal, adapter, write, context = null, options = {}) {
@@ -14,6 +16,7 @@ class Runtime {
     this.follow = null;
     this.initializing = false;
     this.refusalStreak = 0;
+    this.turnHasOutput = false;
     this.permissions = new Set();
     this.answered = new Set();
     this.turns = new Map();
@@ -119,12 +122,14 @@ class Runtime {
       if (this.turn) throw Error('overlapping turns');
       this.turn = turn;
       this.work = 'active';
+      this.turnHasOutput = false;
     } else if (type === 'command_started' || type === 'command_finished') {
       if (!turn || turn !== this.turn || !/^[a-f0-9]{64}$/.test(event.item)) return;
       if (type === 'command_started') this.commands.add(event.item);
       else this.commands.delete(event.item);
     } else if (type === 'message') {
       if (!turn || !validId(event.item) || !/^[0-9a-f]{64}$/.test(event.digest)) throw Error('invalid message coordinate');
+      if (turn === this.turn && event.digest !== EMPTY_DIGEST) this.turnHasOutput = true;
     } else if (type === 'permission') {
       if (!turn || turn !== this.turn || !validId(event.permission)) throw Error('unbound permission');
       if (this.permissions.has(event.permission) || this.answered.has(event.permission)) return;
@@ -140,6 +145,7 @@ class Runtime {
       const wasCancelling = this.work === 'cancelling';
       const wasFollow = Boolean(this.follow);
       const wasInitializing = this.initializing;
+      const hadOutput = this.turnHasOutput;
       const unconfirmedContext = Boolean(this.context?.pending && this.context.pending.turn === turn && !this.context.pending.confirmed);
       if (this.follow) event = { ...event, followId: this.follow.id };
       if (event.refusal) {
@@ -170,8 +176,13 @@ class Runtime {
       } else {
         this.refusalStreak = 0;
       }
+      if (event.status === 'completed' && !hadOutput && !event.refusal && !event.report
+          && !event.missingReport && !event.missingContext && !wasCancelling && !unconfirmedContext) {
+        event = { ...event, emptyOutput: true };
+      }
       this.follow = null;
       this.initializing = false;
+      this.turnHasOutput = false;
       this.checkController?.abort();
       this.checkController = null;
       this.turn = null;
