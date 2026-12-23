@@ -232,8 +232,7 @@ commit, and re-verify first with picker base set to the commit whose full run fa
 failing test file(s), or the failing suite command when the failure cannot be narrowed to a file,
 in the verifier brief. Run the full run again only after the verifier passes. If the user chooses
 to push a surviving gap as it is, no full run is required; `done.note` says the fix failed its
-check and the full test suite was not run. A band-aid, shortcut or owner gap pushed as it is
-also goes under the Done card's `left_as_is`. Pushing a covered commit needs no new full run.
+check and the full test suite was not run. Pushing a covered commit needs no new full run.
 Every verifier brief in such a
 project names the **comparison commit** (the merge-base of the checked commit with the default
 branch), a **picker base** and the line `Full run: by the starter`. The picker base is the
@@ -1262,7 +1261,8 @@ body names the current done head counts as its check card: post no other.
 Every `done` you post, including multi-repo and after a merge, starts `done.note` with
 `Why it broke:` and one to three plain lines per fix since the previous Done card or thread
 start: small fixes, after-done fixes, fixes to someone else's PR and each failed-check repair.
-Do not list build remediation.
+Do not list build remediation. When the user chose to push a band-aid, shortcut or owner gap
+as it is, list it under `left_as_is` too.
 
 For multi-repo, the following rules replace the single-PR cases below. In small fix step 1 and planned build step 8.1, push and open a PR in every member with commits ahead of its `default_branch`, never an untouched repo. Use the ordered PR set throughout.
 
