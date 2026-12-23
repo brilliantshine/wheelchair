@@ -5487,7 +5487,7 @@
               top.append(mark, el('span', 'progress-gap-summary', gap.summary), el('span', 'progress-gap-status', labels[gap.outcome]));
               row.appendChild(top);
               const state = inPinned ? pinnedGapDetails : chatGapDetails;
-              const detailOpen = Boolean(state[card.id]?.[gap.id]);
+              const detailOpen = Boolean(state[card.id] && Object.hasOwn(state[card.id], gap.id) && state[card.id][gap.id]);
               const detailId = listId + '-detail-' + encodeURIComponent(gap.id);
               const disclosure = button(detailOpen ? 'Hide checker’s wording' : 'Show checker’s wording', 'progress-gap-disclosure', () => {
                 const focused = document.activeElement === disclosure;
