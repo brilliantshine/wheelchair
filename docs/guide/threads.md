@@ -41,9 +41,11 @@ The strip above the message box shows how many helpers are working, whether any 
 
 An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, a helper that ended its turn without sending the expected report and has stayed quiet after a reminder, or, for an idle helper, **An agent is stuck on its screen**. That last reason means the helper's screen needs you and messages for it are held; see [what if a quiet agent does not get my queued messages?](#what-if-a-quiet-agent-does-not-get-my-queued-messages).
 
+If a native Antigravity agent tries a blocked built-in tool (such as `run_command`), Antigravity ends that turn at once. Wheelchair automatically sends up to two short follow-up turns so the agent can carry on with its allowed Wheelchair tools; after a third refusal in a row (or immediately for a comparison verifier, a restarted lead's first setup turn, or a restricted project follow-update), Wheelchair reports the turn as failed naming the refused tool instead of letting the agent look idle.
+
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:84`, `viewer/pages/thread.js:7035`, `viewer/pages/thread.js:7045`, `viewer/pages/thread.js:7047`, `viewer/pages/thread.js:7102`, `viewer/app/agents.js:264`, `viewer/app/agents.js:268`, `viewer/app/agents.js:271`
+Source: `viewer/pages/thread.html:84`, `viewer/pages/thread.js:7035`, `viewer/pages/thread.js:7045`, `viewer/pages/thread.js:7047`, `viewer/pages/thread.js:7102`, `viewer/app/agents.js:264`, `viewer/app/agents.js:268`, `viewer/app/agents.js:271`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:125-165`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3905-4080`
 
 ## How do I try a thread in my own copy?
 
@@ -253,9 +255,9 @@ Source: `connectors/codex/machine.js:580`, `machine/lib/structured-turns.js:194`
 
 ### What if the new lead cannot finish starting?
 
-The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
+The thread shows **The new lead could not finish starting** and holds queued work. When a native Antigravity lead's setup turn ends because of a refused tool, the card names that refusal. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:5475`
+Source: `viewer/app/succession.js:550-568`, `viewer/app/succession.js:1040-1055`, `viewer/pages/thread.js:5475`
 
 ### Can I take control of a native agent?
 

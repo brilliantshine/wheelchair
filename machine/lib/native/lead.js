@@ -4,6 +4,36 @@ const shellInstructions = '\n\nOn this trusted checkout use wheelchair_shell for
   + 'Use the existing wc.js and card.js commands for role operations without a dedicated tool. '
   + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting.';
 
+const CONTEXT_TOOLS = new Set(['wheelchair_read_context', 'wheelchair_ack_context']);
+function agyToolSteering(toolNames) {
+  const list = [...new Set((Array.isArray(toolNames) ? toolNames : [])
+    .filter(name => typeof name === 'string' && /^wheelchair_[a-z0-9_]+$/.test(name) && !CONTEXT_TOOLS.has(name)))];
+  const has = name => list.includes(name);
+  const parts = [];
+  if (has('wheelchair_shell')) {
+    parts.push(has('wheelchair_shell_wait')
+      ? 'wheelchair_shell and wheelchair_shell_wait for shell commands (including wc.js and card.js)'
+      : 'wheelchair_shell for shell commands');
+  }
+  if (has('wheelchair_check')) parts.push('wheelchair_check for sandboxed commands and checks');
+  if (has('wheelchair_edit')) parts.push('wheelchair_edit for file edits');
+  if (has('wheelchair_snapshot')) parts.push('wheelchair_snapshot for reading committed files');
+  const docTools = ['wheelchair_read_document', 'wheelchair_document'].filter(has);
+  if (docTools.length) parts.push(docTools.join(' and ') + ' for plan documents');
+  if (has('wheelchair_read_attachment')) parts.push('wheelchair_read_attachment for attachments and images');
+  const workflowTools = list.filter(name => ![
+    'wheelchair_shell', 'wheelchair_shell_wait', 'wheelchair_check', 'wheelchair_edit',
+    'wheelchair_snapshot', 'wheelchair_read_document', 'wheelchair_document', 'wheelchair_read_attachment',
+  ].includes(name));
+  if (workflowTools.length) parts.push(workflowTools.join(', '));
+  const useLine = parts.length
+    ? ` Use Wheelchair's tools for this session: ${parts.join('; ')}.`
+    : ' Use only the tools exposed by Wheelchair for this session.';
+  return '\n\nAntigravity built-in shell, file editing, and file browsing tools (such as run_command) are blocked in this session and will end your turn immediately.'
+    + useLine
+    + ' If your available Wheelchair tools cannot perform an action your task requires, stop and report the limitation through your role\'s normal reporting path instead of calling a built-in tool.';
+}
+
 // The existing authenticated lead-input API carries native launch identity in
 // session_instance and pane_generation. Terminal evidence never participates.
 const { setTimeout: delay } = require('node:timers/promises');
@@ -20,16 +50,47 @@ function deliveryId(handle, row) {
   return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join('-');
 }
 
+function refusalError(row) {
+  const refusal = row.refusal;
+  if (!refusal) return null;
+  const tool = typeof refusal.tool === 'string' && refusal.tool ? refusal.tool : 'a tool';
+  const action = refusal.declined ? `after the user declined ${tool}` : `after refusing ${tool}`;
+  if (row.missingContext || refusal.outcome === 'context') {
+    return `Antigravity ended the turn ${action} before confirming the handoff`;
+  }
+  if (refusal.outcome === 'not_retried') {
+    return `Antigravity ended the turn ${action}. This kind of turn is not retried automatically`;
+  }
+  return `Antigravity ended the turn ${action}. The automatic retry limit was reached`;
+}
+
 function completion(handle, row) {
+  const refusal = row.refusal;
+  const refusalPayload = refusal ? {
+    tool: typeof refusal.tool === 'string' && refusal.tool ? refusal.tool : 'a tool',
+    declined: Boolean(refusal.declined),
+    outcome: refusal.outcome,
+    ...(Number.isInteger(refusal.attempt) ? { attempt: refusal.attempt } : {}),
+    ...(refusal.comparisonVerifier ? { comparison_verifier: true } : {}),
+    ...(refusal.outcome === 'recoverable' && Array.isArray(handle.agyTools) ? { tools: handle.agyTools } : {}),
+  } : null;
+  const error = row.status === 'failed'
+    ? (row.authenticationFailed ? 'Provider authentication failed'
+      : row.limited ? 'The provider reported a usage limit'
+        : refusal ? refusalError(row)
+          : row.missingReport ? 'No verified final answer for this assignment'
+            : row.missingContext ? 'The lead did not confirm the handoff'
+              : 'Native turn failed')
+    : null;
   return {
     ...scope(handle), delivery_id: deliveryId(handle, row), thread_id: handle.thread, session: handle.launch.name,
     type: row.status === 'failed' ? 'turn-failed' : 'turn-ended',
-    ...(row.status === 'failed' ? { error: 'Native turn failed' } : {}),
+    ...(error ? { error } : {}),
     ...(row.report && row.status === 'completed' ? { 'last-assistant-message': require('./report').read(handle, row) } : {}),
-    ...(row.missingReport ? { error: 'No verified final answer for this assignment' } : {}),
-    ...(row.missingContext ? { native_context_failed: true, error: 'The lead did not confirm the handoff' } : {}),
-    ...(row.authenticationFailed ? { native_auth_failed: true, error: 'Provider authentication failed' } : {}),
-    ...(row.limited ? { native_limit: true, error: 'The provider reported a usage limit' } : {}),
+    ...(row.missingContext ? { native_context_failed: true } : {}),
+    ...(row.authenticationFailed ? { native_auth_failed: true } : {}),
+    ...(row.limited ? { native_limit: true } : {}),
+    ...(refusalPayload ? { native_refusal: refusalPayload } : {}),
     ...(row.status === 'interrupted' ? { interrupted: true } : {}),
     ...(row.followId ? { follow_update: { submit_id: row.followId, state: 'consumed', turn_ended: true } } : {}),
     native_outcome: row.status, receipt_turn_id: row.turn, observed_at: row.at,
@@ -120,6 +181,7 @@ async function submit(owners, handle, input, timeout, initial = false) {
       text = adapter.native.roleInput ? adapter.native.roleInput(initial, launch.name, role)
         : adapter.firstMessage(initial, prompt, launch.name);
       if (handle.coordinatorShell) text += shellInstructions;
+      if (require('../../../connectors').manifest(handle.cli)?.nativeRefusalRecovery) text += agyToolSteering(handle.agyTools);
     }
     await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text, initialize,
       ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
@@ -373,6 +435,11 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     config.reviewCommands = false;
     if (first) first += shellInstructions;
   }
+  if (require('../../../connectors').manifest(cli)?.nativeRefusalRecovery && first && !input.idle_start) {
+    const agyTools = config.agentTools
+      ? require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(t => t.name) : [];
+    first += agyToolSteering(agyTools);
+  }
   // Reject incompatible CLI configurations before a durable launch reservation.
   // Once published, a missing runner cannot prove the command never ran.
   try { adapter.native(config); }
@@ -420,4 +487,4 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   return session;
 }
 
-module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, consultation, pump, interrupt, answer };
+module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, consultation, pump, interrupt, answer, completion, agyToolSteering };

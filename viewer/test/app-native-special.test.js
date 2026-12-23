@@ -397,3 +397,75 @@ for (const native of [true, false]) {
     }
   });
 }
+
+test('agy restricted project follow-update refusal creates no ordinary prompt and marks schedule run interrupted on event and receipt paths', async () => {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+  const followDelivery = require('../app/project-follow-delivery');
+
+  for (const mode of ['event', 'receipt']) {
+    const hub = new Hub({ stateDir: await makeDir('app-special-agy-' + mode + '-') });
+    await hub.state.init();
+    const submits = [];
+    const threadId = 'pl-' + mode;
+    const leadName = 'wc-' + threadId + '-lead';
+    const submitId = 'fu-' + mode;
+    const runId = 'run-' + mode;
+    const refusalCompletion = {
+      thread_id: threadId, session: leadName, type: 'turn-failed', delivery_id: 'del-' + mode,
+      session_instance: 'inst-pl', pane_generation: 1, account: 'default-gemini',
+      native_outcome: 'failed', receipt_turn_id: 'turn-' + mode,
+      error: 'Antigravity ended the turn after refusing run_command. This kind of turn is not retried automatically',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'not_retried' },
+      follow_update: { submit_id: submitId, state: 'consumed', turn_ended: true },
+    };
+    hub.call = async (_m, route, method, body) => {
+      if (method === 'GET' && route.includes('/receipts/')) {
+        return {
+          id: submitId, disposition: 'accepted', turn_id: 'turn-' + mode, turn_state: 'ended',
+          session_instance: 'inst-pl', pane_generation: 1, account: 'default-gemini',
+          follow_update: { submit_id: submitId, state: 'consumed', turn_ended: true },
+          completion: refusalCompletion,
+        };
+      }
+      if (method === 'POST' && route.endsWith('/submit')) {
+        submits.push(body);
+        return { id: body.id, disposition: 'accepted', turn_id: 'turn-extra', turn_state: 'active' };
+      }
+      return { ok: true };
+    };
+    await hub.save({
+      id: threadId, project_lead: true, project: '/tmp/p', machine: 'hub', title: 'Project lead',
+      provider: 'gemini', cli: 'agy', cards: [], queues: {}, sent: [], delivered_ids: [], asides: [],
+      active_lead: leadName,
+      _project_schedule_runs: {
+        [runId]: { run_id: runId, schedule_id: 'sched-1', session: leadName, state: 'running', started_at: new Date().toISOString() },
+      },
+      sessions: [{
+        name: leadName, role: 'lead', cli: 'agy', provider: 'gemini', account: 'default-gemini',
+        transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'interrupt'], versionString: '1.6.2' },
+        live: true, ready: true, status: 'ready', turn_ended: false, queue: [],
+        follow_update_protocol: 2, session_instance: 'inst-pl', pane_generation: 1,
+        _lead_input_enrollment: { session: leadName, session_instance: 'inst-pl', pane_generation: 1, state: 'committed', id: 'inst-pl', protocol: 1, account: 'default-gemini' },
+        _follow_update_turn: { submit_id: submitId, state: 'active', schedule_run_id: runId, started_at: new Date().toISOString() },
+      }],
+    });
+
+    if (mode === 'event') {
+      await hub.withThread(threadId, () => sessions.event(hub, refusalCompletion));
+    } else {
+      await hub.withThread(threadId, async () => {
+        const t = await hub.thread(threadId);
+        await followDelivery.reconcileActiveTurn(hub, t, t.sessions[0]);
+        await hub.save(t);
+      });
+    }
+
+    const saved = await hub.thread(threadId);
+    assert.equal(saved._project_schedule_runs[runId].state, 'settled');
+    assert.equal(saved._project_schedule_runs[runId].outcome, 'interrupted');
+    assert.equal(saved.sessions[0].queue.length, 0);
+    assert.equal(submits.length, 0);
+  }
+});

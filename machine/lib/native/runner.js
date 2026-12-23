@@ -81,8 +81,10 @@ function launch(root, config) {
   let socketDir;
   try { socketDir = fs.mkdtempSync(path.join(base, 'wc-')); }
   catch (error) { fs.rmdirSync(staging); throw error; }
+  const agyTools = connectors.manifest(config.cli)?.nativeRefusalRecovery && config.agentTools
+    ? require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(t => t.name) : undefined;
   const handle = { launch, documentBinding: config.documentBinding, workerCheckout, verifierCheckout, buildBinding: config.buildBinding, planningAttempt: config.planningAttempt,
-    coordinatorShell: config.coordinatorShell, restartProject: config.restartProject, restartSpecial: config.restartSpecial, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
+    coordinatorShell: config.coordinatorShell, ...(agyTools ? { agyTools } : {}), restartProject: config.restartProject, restartSpecial: config.restartSpecial, restartWorkspace: config.restartWorkspace, role: config.role, roleDigest: config.roleDigest,
     restartAttempt: config.restartAttempt, thread: config.thread, account: config.account, cli: config.cli,
     directory, socket: path.join(socketDir, 'rpc'), key: crypto.randomBytes(32).toString('hex') };
   try {
@@ -163,7 +165,9 @@ function serve({ handle, config }) {
     if (blocked || stopping) throw Error('CLI unavailable');
     blocked = !child.stdin.write(JSON.stringify(packet) + '\n');
   };
-  const runtime = new Runtime(journal, adapter, send, context);
+  const runtime = new Runtime(journal, adapter, send, context, {
+    comparisonVerifier: Boolean(config.role === 'verifier' && config.buildBinding),
+  });
   const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context,
     turn => runtime.checkSignal(turn)) : null;
   const signal = sig => {

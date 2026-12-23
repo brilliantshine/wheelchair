@@ -85,4 +85,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, isQuiet, arm, reset, checkQuiet, needsCheck };
+module.exports = { watched, waiting, isQuiet, arm, reset, alert, checkQuiet, needsCheck };

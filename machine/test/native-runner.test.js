@@ -3032,3 +3032,311 @@ test('native wc.js parity tools cover git, board, package, private_tool, project
   await until(() => service.nativeOwners.stop(handle.launch));
   assert.equal(service.isAgentLive(session), false);
 });
+
+test('agy ACP runner classifies refusal streaks, reset, deny, interrupt, context gate, non-retried turns and replay', async t => {
+  const lead = require('../lib/native/lead');
+  const root = makeTempSync('native-agy-refusal-');
+  const bin = path.join(root, 'agy');
+  fs.writeFileSync(bin, `#!${process.execPath}
+const send = packet => console.log(JSON.stringify(packet));
+const pending = new Map();
+let reqId = 100;
+let activePrompt = null;
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 'agy-room' } });
+  if (msg.method === 'session/cancel' && activePrompt) {
+    const p = activePrompt;
+    activePrompt = null;
+    send({ id: p.id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  if (msg.id != null && pending.has(msg.id)) {
+    const entry = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (entry.finishAfterAnswer) {
+      activePrompt = null;
+      send({ id: entry.promptId, result: { stopReason: 'end_turn' } });
+    }
+    return;
+  }
+  if (msg.method !== 'session/prompt') return;
+  const text = msg.params.prompt[0].text;
+  activePrompt = { id: msg.id, text };
+  send({ method: 'session/update', params: { sessionId: 'agy-room', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'working' } } } });
+  if (text.includes('MODE:refuse') || text.includes('Read private handoff')) {
+    const pid = ++reqId;
+    pending.set(pid, { promptId: msg.id, finishAfterAnswer: true });
+    send({ id: pid, method: 'session/request_permission', params: { sessionId: 'agy-room', toolCall: { name: 'run_command', args: { command: 'echo secret' } }, options: [{ kind: 'allow_once', optionId: 'allow' }, { kind: 'reject_once', optionId: 'deny' }] } });
+    return;
+  }
+  if (text.includes('MODE:interrupt')) {
+    const pid = ++reqId;
+    pending.set(pid, { promptId: msg.id, finishAfterAnswer: false });
+    send({ id: pid, method: 'session/request_permission', params: { sessionId: 'agy-room', toolCall: { name: 'run_command' }, options: [{ kind: 'allow_once', optionId: 'allow' }] } });
+    return;
+  }
+  if (text.includes('MODE:deny')) {
+    const args = { Arguments: { to: 'wc-a', text: 'hi', asks: false }, ServerName: 'wheelchair', ToolName: 'wheelchair_message' };
+    const toolCall = { toolCallId: 'call-' + msg.id, name: 'call_mcp_tool', args, rawInput: args };
+    send({ method: 'session/update', params: { sessionId: 'agy-room', update: { ...toolCall, sessionUpdate: 'tool_call' } } });
+    const pid = ++reqId;
+    pending.set(pid, { promptId: msg.id, finishAfterAnswer: true });
+    send({ id: pid, method: 'session/request_permission', params: { sessionId: 'agy-room', toolCall, options: [{ kind: 'allow_once', optionId: 'once' }] } });
+    return;
+  }
+  activePrompt = null;
+  send({ id: msg.id, result: { stopReason: 'end_turn' } });
+});
+`, { mode: 0o700 });
+
+  async function spawnAgy(name, extra = {}) {
+    const ownersDir = path.join(root, 'owners-' + name);
+    fs.mkdirSync(ownersDir, { recursive: true });
+    const cfg = {
+      version: 1, name, instance: 'inst-' + name, generation: 1,
+      thread: 'thr-agy', role: extra.role || 'lead', cli: 'agy', executable: bin,
+      account: 'default-gemini', versionString: '1.6.2', sandbox: 'read-only',
+      cwd: root, env: { PATH: process.env.PATH }, permissionMode: extra.permissionMode || 'bypass',
+      agentTools: extra.agentTools || 'messaging', ...extra,
+    };
+    const handle = launch(ownersDir, cfg);
+    t.after(async () => {
+      try { await call(handle, { op: 'stop' }); } catch {}
+    });
+    await until(async () => call(handle, { op: 'inspect' }).then(s => s.work === 'idle').catch(() => false));
+    const owners = { command: (l, c) => call(handle, c), saved: () => ({ process: 'running' }) };
+    return { handle, owners };
+  }
+
+  // 1. Two recoverable refusals, non-retried turns don't touch streak, third fails, clean turn resets, deny + interrupt + reconnect/replay
+  {
+    const { handle, owners } = await spawnAgy('wc-agy-streak', { agentTools: 'messaging', permissionMode: 'auto' });
+    async function runPrompt(id, text, extra = {}) {
+      await call(handle, { op: 'submit', id, text, ...extra });
+      await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+      const rec = await lead.receipt(owners, handle, id);
+      const turn = await call(handle, { op: 'turn', turn: rec.turn_id });
+      return { rec, turn, comp: lead.completion(handle, turn) };
+    }
+    const r1 = await runPrompt('p1', 'MODE:refuse');
+    assert.equal(r1.turn.status, 'completed');
+    assert.deepEqual(r1.turn.refusal, { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1 });
+    assert.equal(r1.comp.type, 'turn-ended');
+    assert.equal(r1.comp.native_refusal.outcome, 'recoverable');
+    assert.equal(r1.comp.native_refusal.attempt, 1);
+    assert.ok(r1.comp.native_refusal.tools.includes('wheelchair_message'));
+    assert.equal(r1.rec.completion.native_refusal.attempt, 1);
+
+    const r2 = await runPrompt('p2', 'MODE:refuse');
+    assert.equal(r2.turn.status, 'completed');
+    assert.equal(r2.turn.refusal.attempt, 2);
+
+    const rf = await runPrompt('pf', 'MODE:refuse', { follow: 'read-only' });
+    assert.equal(rf.turn.status, 'failed');
+    assert.equal(rf.turn.refusal.outcome, 'not_retried');
+    assert.match(rf.comp.error, /Antigravity ended the turn after refusing run_command\. This kind of turn is not retried automatically/);
+    assert.equal(rf.rec.completion.error, rf.comp.error);
+
+    const ri = await runPrompt('pi', 'MODE:refuse', { initialize: true });
+    assert.equal(ri.turn.status, 'failed');
+    assert.equal(ri.turn.refusal.outcome, 'not_retried');
+    assert.match(ri.comp.error, /not retried automatically/);
+
+    const r3 = await runPrompt('p3', 'MODE:refuse');
+    assert.equal(r3.turn.status, 'failed');
+    assert.deepEqual(r3.turn.refusal, { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 });
+    assert.equal(r3.comp.type, 'turn-failed');
+    assert.match(r3.comp.error, /Antigravity ended the turn after refusing run_command\. The automatic retry limit was reached/);
+    assert.equal(r3.rec.completion.error, r3.comp.error);
+
+    const clean = await runPrompt('p4', 'MODE:clean');
+    assert.equal(clean.turn.status, 'completed');
+    assert.equal(clean.turn.refusal, undefined);
+
+    await call(handle, { op: 'submit', id: 'p5', text: 'MODE:deny' });
+    const blocked = await until(async () => {
+      const state = await call(handle, { op: 'inspect' });
+      return state.work === 'blocked' && state;
+    });
+    await call(handle, { op: 'answer', id: 'ans-deny', turn: blocked.turn, permission: blocked.permissions[0], decision: 'deny' });
+    await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+    const r5rec = await lead.receipt(owners, handle, 'p5');
+    assert.equal(r5rec.completion.type, 'turn-ended');
+    assert.deepEqual(r5rec.completion.native_refusal, {
+      tool: 'wheelchair_message', declined: true, outcome: 'recoverable', attempt: 1, tools: handle.agyTools,
+    });
+
+    await call(handle, { op: 'submit', id: 'p6', text: 'MODE:interrupt' });
+    const active = await until(async () => {
+      const state = await call(handle, { op: 'inspect' });
+      return state.work === 'active' && state.turn && state;
+    });
+    await delay(40);
+    await call(handle, { op: 'interrupt', id: 'stop-1', turn: active.turn });
+    await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+    const r6rec = await lead.receipt(owners, handle, 'p6');
+    assert.equal(r6rec.completion.type, 'turn-ended');
+    assert.equal(r6rec.completion.interrupted, true);
+    assert.equal(r6rec.completion.native_refusal, undefined);
+
+    const r7 = await runPrompt('p7', 'MODE:refuse');
+    assert.equal(r7.turn.refusal.attempt, 1);
+
+    const reconnected = reconnect(path.join(root, 'owners-wc-agy-streak'), handle.launch);
+    const replayed = await call(reconnected, { op: 'replay', after: 0 });
+    const settledRows = replayed.events.filter(e => e.type === 'settled');
+    assert.equal(settledRows.find(e => e.turn === r3.turn.turn).refusal.outcome, 'limit_reached');
+    assert.equal(settledRows.find(e => e.turn === r7.turn.turn).refusal.attempt, 1);
+  }
+
+  // 2. Fresh launch starts at 0, saveReport skips missingReport during recovery, comparison verifier fails at once
+  {
+    const { handle, owners } = await spawnAgy('wc-agy-reviewer', { role: 'reviewer', agentTools: 'reviewer' });
+    await call(handle, { op: 'submit', id: 'rev1', text: 'MODE:refuse' });
+    await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+    const rec = await lead.receipt(owners, handle, 'rev1');
+    assert.equal(rec.completion.type, 'turn-ended');
+    assert.equal(rec.completion.native_refusal.outcome, 'recoverable');
+    assert.equal(rec.completion.native_refusal.attempt, 1);
+    assert.equal(rec.completion.error, undefined);
+
+    const cmp = await spawnAgy('wc-agy-verifier', { role: 'verifier', agentTools: 'verifier', buildBinding: 'bind-1' });
+    await call(cmp.handle, { op: 'submit', id: 'ver1', text: 'MODE:refuse' });
+    await until(async () => (await call(cmp.handle, { op: 'inspect' })).work === 'settled');
+    const vrec = await lead.receipt(cmp.owners, cmp.handle, 'ver1');
+    assert.equal(vrec.completion.type, 'turn-failed');
+    assert.equal(vrec.completion.native_refusal.outcome, 'not_retried');
+    assert.equal(vrec.completion.native_refusal.comparison_verifier, true);
+    assert.match(vrec.completion.error, /not retried automatically/);
+  }
+
+  // 3. Unconfirmed private handoff + refusal keeps handoff gate closed and names the refusal
+  {
+    const { handle, owners } = await spawnAgy('wc-agy-ctx', { agentTools: 'messaging' });
+    const large = 'MODE:refuse ' + 'x'.repeat(20000);
+    await call(handle, { op: 'submit', id: 'ctx1', text: large, context: true, initialize: true });
+    await until(async () => (await call(handle, { op: 'inspect' })).work === 'settled');
+    const rec = await lead.receipt(owners, handle, 'ctx1');
+    assert.equal(rec.completion.type, 'turn-failed');
+    assert.equal(rec.completion.native_context_failed, true);
+    assert.equal(rec.completion.native_refusal.outcome, 'context');
+    assert.match(rec.completion.error, /after refusing run_command before confirming the handoff/);
+    await assert.rejects(call(handle, { op: 'submit', id: 'ctx2', text: 'MODE:clean' }), /context acknowledgement pending/);
+  }
+});
+
+test('agy first-prompt steering names only admitted profile tools for immediate and delayed starts while Kimi is unchanged', async t => {
+  const root = makeTempSync('native-agy-steer-');
+  const fakeAcp = path.join(root, 'fake-acp');
+  fs.writeFileSync(fakeAcp, `#!${process.execPath}
+const fs = require('node:fs');
+const send = packet => console.log(JSON.stringify(packet));
+let client;
+require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') return send({ id: msg.id, result: { protocolVersion: 1 } });
+  if (msg.method === 'session/new') {
+    if (msg.params.mcpServers?.[0]) {
+      const [mod, cfg] = msg.params.mcpServers[0].args;
+      client = require(mod).connect(cfg);
+    }
+    return send({ id: msg.id, result: { sessionId: 's1' } });
+  }
+  if (msg.method !== 'session/prompt') return;
+  try {
+    let body = msg.params.prompt[0].text;
+    const m = body.match(/private handoff ([a-f0-9-]+)/);
+    if (m && client) {
+      body = '';
+      for (let page = 0; ; page++) {
+        const r = await client.execute('wheelchair_read_context', { id: m[1], page });
+        const part = JSON.parse(r.content[0].text);
+        body += part.text;
+        if (part.final) break;
+      }
+      await client.execute('wheelchair_ack_context', { id: m[1], marker: body.trim().split(' ').at(-1) });
+    }
+    fs.writeFileSync(process.env.PROMPT_LOG, body);
+    send({ method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+    send({ id: msg.id, result: { stopReason: 'end_turn' } });
+  } catch (err) {
+    fs.writeFileSync(process.env.PROMPT_LOG + '.err', String(err?.stack || err));
+  }
+});
+`, { mode: 0o700 });
+
+  const lead = require('../lib/native/lead');
+  async function capturePrompt(cli, version, { role, agentTools, coordinatorShell = false, idleStart = false, planning = false }) {
+    const dir = makeTempSync('native-steer-case-');
+    const logFile = path.join(dir, 'prompt.txt');
+    const service = new MachineService({
+      stateDir: dir,
+      nativePilotProject: dir,
+      nativePilotBuilds: coordinatorShell,
+      nativeShellProjects: coordinatorShell ? [dir] : [],
+      nativePilotProviders: [cli],
+    });
+    const adapter = { ...require('../../connectors').machine(cli), resolveCli: () => fakeAcp };
+    service.cliStatus = () => ({ version });
+    service.launchEnv = () => [['WHEELCHAIR_MACHINE_ORIGIN', 'http://127.0.0.1:1'], ['PROMPT_LOG', logFile]];
+    const session = {
+      name: 'wc-steer-' + role, role, cli, account: 'acct', thread_id: 'steer', token: 'tok',
+      worktree: dir, branch: 'wc/steer', permission_mode: 'bypass',
+      session_instance: 'i-' + role, pane_generation: 1,
+      ...(planning ? { input_commit: 'a'.repeat(40) } : {}),
+      ...(idleStart ? { idle_start: true, restart_attempt: 'r1' } : {}),
+    };
+    const input = {
+      role, brief: 'do task', project_dir: dir,
+      ...(planning ? { attempt_id: 'plan-1' } : {}),
+      ...(idleStart ? { idle_start: true } : {}),
+    };
+    const promptPath = path.join(dir, 'prompts', session.name + '.md');
+    fs.mkdirSync(path.dirname(promptPath), { recursive: true });
+    fs.writeFileSync(promptPath, 'Role instructions.');
+    t.after(() => until(() => service.nativeOwners.stopThread(session.thread_id)));
+    await lead.start(service, session, input, adapter, promptPath, 'Role instructions.', agentTools);
+    if (idleStart) {
+      const handle = service.nativeOwners.owners.get(session.name);
+      await service.succession(session.name, { action: 'activate', attempt_id: 'r1', thread_id: session.thread_id });
+      const status = await lead.status(service.nativeOwners, handle);
+      await lead.submit(service.nativeOwners, handle, { ...status, id: 'init-1', text: 'do task', intent: 'ordinary', kind: 'initialize' });
+    }
+    await until(async () => fs.existsSync(logFile));
+    return fs.readFileSync(logFile, 'utf8');
+  }
+
+  const planningPrompt = await capturePrompt('agy', '1.6.2', { role: 'sub-lead', agentTools: 'planning', planning: true });
+  assert.match(planningPrompt, /Antigravity built-in shell/);
+  assert.match(planningPrompt, /wheelchair_snapshot/);
+  assert.match(planningPrompt, /wheelchair_planning_result/);
+  assert.doesNotMatch(planningPrompt, /wheelchair_shell/);
+  assert.doesNotMatch(planningPrompt, /wheelchair_edit/);
+
+  const leadNoShell = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: false });
+  assert.match(leadNoShell, /Antigravity built-in shell/);
+  assert.doesNotMatch(leadNoShell, /wheelchair_shell/);
+
+  const leadShell = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true });
+  assert.match(leadShell, /wheelchair_shell and wheelchair_shell_wait/);
+
+  const delayedLead = await capturePrompt('agy', '1.6.2', { role: 'lead', agentTools: 'lead', coordinatorShell: true, idleStart: true });
+  assert.match(delayedLead, /Antigravity built-in shell/);
+  assert.match(delayedLead, /wheelchair_shell and wheelchair_shell_wait/);
+
+  const { available } = require('../lib/native/tools');
+  const sandboxWorker = lead.agyToolSteering(available('sandbox-worker').map(tool => tool.name));
+  assert.match(sandboxWorker, /wheelchair_edit/);
+  assert.match(sandboxWorker, /wheelchair_check/);
+  assert.match(sandboxWorker, /wheelchair_build_result/);
+  assert.doesNotMatch(sandboxWorker, /wheelchair_shell/);
+
+  const sandboxVerifier = lead.agyToolSteering(available('sandbox-verifier').map(tool => tool.name));
+  assert.match(sandboxVerifier, /wheelchair_check/);
+  assert.doesNotMatch(sandboxVerifier, /wheelchair_edit|wheelchair_shell/);
+
+  const kimiPrompt = await capturePrompt('kimi', '2.10.1', { role: 'lead', agentTools: 'lead', coordinatorShell: false });
+  assert.doesNotMatch(kimiPrompt, /Antigravity built-in shell/);
+});

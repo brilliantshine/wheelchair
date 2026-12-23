@@ -535,9 +535,9 @@ async function promote(hub, threadId, attemptId) {
   });
 }
 
-function recoverInitialization(lead, reason) {
+function recoverInitialization(lead, reason, { detail = false } = {}) {
   if (lead.init_gate?.state !== 'pending') return false;
-  Object.assign(lead.init_gate, { state: 'recovering', failure: reason });
+  Object.assign(lead.init_gate, { state: 'recovering', failure: reason, ...(detail ? { failure_detail: reason } : {}) });
   return true;
 }
 
@@ -557,6 +557,9 @@ function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, recei
   if (!ownsTurn) return;
   if (payload.interrupted || payload.quota_interrupted || payload.submission?.state === 'aborted'
       || payload.type === 'turn-failed' || payload.type === 'limit-hit') {
+    if (payload.type === 'turn-failed' && payload.native_refusal && typeof payload.error === 'string' && payload.error.trim()) {
+      return recoverInitialization(lead, payload.error.trim(), { detail: true });
+    }
     return recoverInitialization(lead, 'initialization did not complete');
   }
   if (!['turn-ended', 'turn_ended', 'turn ended'].includes(payload.type)) return;
@@ -1038,9 +1041,12 @@ function syncRecoveryNotice(thread) {
     }
   }
   if (closed || gate.state !== 'recovering' || gate.notice_id) return;
+  const body = gate.failure_detail
+    ? `${gate.failure_detail}. Queued work is held until the lead finishes starting.`
+    : 'Queued work is held until the lead finishes starting.';
   const card = addCard(thread, {
     kind: 'needs', reason: 'initialization_recovery', title: 'The new lead could not finish starting',
-    body: 'Queued work is held until the lead finishes starting.',
+    body,
     init_submit_id: gate.submit_id,
   }, { system: true, session: lead.name });
   gate.notice_id = card.id;

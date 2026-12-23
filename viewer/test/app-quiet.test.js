@@ -183,3 +183,91 @@ test('compaction suppresses quiet nudges and escalation', async () => {
   await quiet.checkQuiet(hub);
   assert.equal(worker.quiet_stage, 2); assert.deepEqual(thread.cards, []);
 });
+
+test('agy recoverable refusal suppresses quiet checks and refusal exhaustion escalates through the quiet ladder', async () => {
+  const { makeDir } = require('./helpers/server.js');
+  const sessions = require('../app/sessions.js');
+  const quiet = require('../app/quiet.js');
+  const hub = new Hub({ stateDir: await makeDir('app-quiet-agy-') });
+  await hub.state.init();
+  hub.quietGraceMs = 10;
+  hub.quietEscalateMs = 30;
+  const submits = [];
+  hub.call = async (_m, route, method, body) => {
+    if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(route)) {
+      const name = decodeURIComponent(route.split('/').pop());
+      const t = await hub.thread('q1');
+      const s = t.sessions.find(x => x.name === name);
+      return { protocol: 1, enrolled: true, enrollment_id: s.session_instance, session_instance: s.session_instance, pane_generation: 1, account: s.account, turn_id: s.turn_ended ? null : 'active', idle_boundary: s.turn_ended ? 'idle' : null, native_work: s.turn_ended ? 'settled' : 'active' };
+    }
+    if (method === 'POST' && route.endsWith('/submit')) {
+      const name = decodeURIComponent(route.split('/')[3]);
+      submits.push({ name, text: body.text });
+      return { id: body.id, disposition: 'accepted', turn_id: 'turn-' + submits.length, turn_state: 'active', session_instance: body.session_instance, pane_generation: 1, account: body.account };
+    }
+    return { ok: true };
+  };
+  const mk = (name, role, extra = {}) => ({
+    name, role, cli: 'agy', provider: 'gemini', account: 'default-gemini',
+    transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'interrupt'], versionString: '1.6.2' },
+    live: true, ready: true, status: 'ready', turn_ended: true, queue: [],
+    session_instance: 'i-' + name, pane_generation: 1,
+    _lead_input_enrollment: { session: name, session_instance: 'i-' + name, pane_generation: 1, state: 'committed', id: 'i-' + name, protocol: 1, account: 'default-gemini' },
+    ...extra,
+  });
+  const lead = mk('wc-q1-lead', 'lead');
+  const child = mk('wc-q1-sub', 'sub-lead', { started_by: lead.name, owes_reply: true, turn_ended: false, quiet_check_at: new Date(0).toISOString() });
+  await hub.save({ id: 'q1', machine: 'hub', project: '/tmp/p', cli: 'agy', provider: 'gemini', title: 'Q', cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], active_lead: lead.name, sessions: [lead, child] });
+
+  // Recoverable refusal clears quiet_check_at and sends only refusal recovery, not a quiet nudge
+  await hub.withThread('q1', () => sessions.event(hub, {
+    thread_id: 'q1', session: child.name, type: 'turn-ended', delivery_id: 'q-rec-1',
+    session_instance: child.session_instance, pane_generation: 1, account: 'default-gemini',
+    native_outcome: 'completed', receipt_turn_id: 'qt-1',
+    native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_snapshot'] },
+  }));
+  await quiet.checkQuiet(hub);
+  assert.equal(submits.filter(s => s.name === child.name).length, 1);
+  assert.match(submits[0].text, /run_command is not available/);
+  assert.equal((await hub.thread('q1')).sessions[1].quiet_stage || 0, 0);
+
+  // Clean end without report resumes normal quiet arming
+  const followTurnId = (await hub.thread('q1')).sessions[1].active_completion_hold?.turn_id || 'turn-1';
+  await hub.withThread('q1', () => sessions.event(hub, {
+    thread_id: 'q1', session: child.name, type: 'turn-ended', delivery_id: 'q-clean-1',
+    session_instance: child.session_instance, pane_generation: 1, account: 'default-gemini',
+    native_outcome: 'completed', receipt_turn_id: followTurnId,
+  }));
+  assert.ok((await hub.thread('q1')).sessions[1].quiet_check_at);
+
+  // Refusal exhaustion on owing child sends one starter failure notice and starts quiet escalation timer
+  await hub.withThread('q1', () => sessions.event(hub, {
+    thread_id: 'q1', session: child.name, type: 'turn-failed', delivery_id: 'q-fail-1',
+    session_instance: child.session_instance, pane_generation: 1, account: 'default-gemini',
+    native_outcome: 'failed', receipt_turn_id: 'qt-3',
+    error: 'Antigravity ended the turn after refusing run_command. The automatic retry limit was reached',
+    native_refusal: { tool: 'run_command', declined: false, outcome: 'limit_reached', attempt: 3 },
+  }));
+  const starterNotices = submits.filter(s => s.name === lead.name);
+  assert.equal(starterNotices.length, 1);
+  assert.match(starterNotices[0].text, /after refusing run_command\. The automatic retry limit was reached/);
+  const mid = (await hub.thread('q1')).sessions[1];
+  assert.equal(mid.quiet_stage, 2);
+  assert.ok(mid.quiet_starter_at);
+  await delay(50);
+  await quiet.checkQuiet(hub);
+  const after = await hub.thread('q1');
+  const qCard = after.cards.find(c => c.reason === 'quiet_agent');
+  assert.ok(qCard);
+  assert.equal(after.sessions[1].quiet_stage, 3);
+
+  // Valid result closes the quiet card and resets stage
+  await hub.withThread('q1', async () => {
+    const t = await hub.thread('q1');
+    quiet.reset(t, t.sessions[1]);
+    await hub.save(t);
+  });
+  const resetThread = await hub.thread('q1');
+  assert.equal(resetThread.cards.find(c => c.id === qCard.id).answered, true);
+  assert.equal(resetThread.sessions[1].quiet_stage, 0);
+});
