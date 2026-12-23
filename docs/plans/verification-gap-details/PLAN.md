@@ -67,7 +67,7 @@ In `viewer/app/cards.js` `addCard`, alongside the build `tasks` carry-over: when
 
 - A gap sent to remediation (or, for the lead's own fixes, to its fix) starts `fixing` and becomes `fixed` in the re-post that raises `fixed`.
 - A rare-path gap is `rare`; a lighter-mode deferred gap is `deferred`. Both appear on the pass's `fixing` card if it has one, and on its `clean` card.
-- A gap that survives two fix attempts becomes `waiting` while the question is with Collin, then `left` (shipped as it is, or fix dropped), `deferred`, or back to `fixing`.
+- A gap that survives two fix attempts becomes `waiting` while the question is with Collin, then `left` (shipped as it is, fix dropped, or left unpublished), `deferred`, or back to `fixing`.
 - A pass whose gaps are all deferred (lighter mode) or all rare and that still does not pass is shown on a `fixing` card with every gap listed (Decision 14), posted before the next attempt's `checking` card. A `waiting` gap later deferred or left is re-posted the same way.
 - A non-baseline full-run failure after a verifier PASS is added to that pass's list as one gap (`fixing`), alongside any `rare` or `deferred` gaps already judged, and handled like any other.
 - A pass with no gaps carries no `gaps`.
@@ -83,7 +83,7 @@ In `viewer/app/cards.js` `addCard`, alongside the build `tasks` carry-over: when
   - Step 4a: replace in place "count and list only those gaps" (`protocol/app/sub-lead.md:437`): deferred gaps stay in the pass's list and count (Decision 14), and only the remaining gaps go to remediation. All-deferred: before starting the re-check, post the pass's `fixing` card with every gap `deferred` (S3).
   - Step 5: replace in place the sentence that sets `found` to the remediation gaps (`protocol/app/sub-lead.md:435-438`): post `phase: fixing` with `gaps` (remediation gaps `fixing`, plus this pass's `rare`/`deferred`), counts per Decision 14; on each accepted remediation task re-post with that gap `fixed`.
   - Step 6: re-post with the surviving gap `waiting`; the next re-post after Collin answers follows S3.
-- `protocol/app/lead.md` §1 small-fix bullet: when its verifier reports gaps, judge them (`realism.md`) and post `phase: fixing` with `gaps` per S3, marking a gap `fixed` when its fix is committed; the `clean` card carries any `rare` gaps. After-done fixes, PR repairs, someone else's PR and the **Final-tip gate** (`protocol/app/lead.md`, step 8) follow the same rule: name the Final-tip gate explicitly; where a section restates the progress steps separately, point it at step 1 rather than repeating the rule. A full-run failure on any of these is listed as a gap per S3. The Final-tip gate is its own sequence (Decision 17): when it starts a verifier or a full run, post a verify `checking` card at pass 1 (then 2 for a retry); a failure, including a full run with no fresh verifier, is listed on that pass's `fixing` card.
+- `protocol/app/lead.md` §1 small-fix bullet: when its verifier reports gaps, judge them (`realism.md`) and post `phase: fixing` with `gaps` per S3, marking a gap `fixed` when its fix is committed; the `clean` card carries any `rare` gaps. After-done fixes, PR repairs, someone else's PR and the **Final-tip gate** (`protocol/app/lead.md`, step 8) follow the same rule: name the Final-tip gate explicitly; where a section restates the progress steps separately, point it at step 1 rather than repeating the rule. A full-run failure on any of these is listed as a gap per S3. The Final-tip gate is its own sequence (Decision 17): when it starts a verifier or a full run, post a verify `checking` card at pass 1 (then 2 for a retry); a failure, including a full run with no fresh verifier, is listed on that pass's `fixing` card; post `phase: clean` once the gate passes. In a multi-repo build the gate is one sequence for all members: a pass covers every member checked in it, and its card lists every member's gaps, each `detail` naming the repository.
 
 ### S5. Viewer
 
@@ -205,14 +205,17 @@ Commands:
 
 ### Round 3 — 2026-12-23
 
-**Lanes:** intent lens; mechanics lens.
+**Lanes:** intent lens (claude); mechanics lens (gpt); cross-family: yes.
 
-**Input:** `e977a066703cb0b6d1338563f9140bcdbf7e8039`. **State:** reserved.
+**Input:** `e977a066703cb0b6d1338563f9140bcdbf7e8039`. **Outcome:** clean.
 
 **Changed since Round 2:** diff `883df77a8..e977a0667` on PLAN.md: Decisions 16–17; S5 chat-history rule (re-post of the same pass, one helper for both filters in `viewer/app/chat.js`); S4 Final-tip gate as its own sequence; S4 step 4a replace-in-place; test 6 timeline rows and two-sequence case.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Final-tip gate never posts `clean`, leaving a "checking" card as the newest line | upheld | S4 gate posts `clean` on pass |
+| mechanics | major | Multi-repo member gates could share pass numbers and hide each other's cards | downgraded to minor: display only, loses no work or decision; multi-repo is uncommon | S4: one gate sequence for all members |
+| mechanics | minor | "Leave it unpublished" has no terminal outcome | upheld | S3 `left` includes left unpublished |
 
 ## Implementation Tasks
 
