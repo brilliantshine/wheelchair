@@ -1166,6 +1166,8 @@ test('16. a route retry that arrives while a project-lead retry is being admitte
 const OVERVIEW_PROJECT = '/tmp/overview-project';
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const codePoints = (value) => Array.from(value).length;
+// The thread page's own request, GET <thread>/chat?compact=1, normalized as the chat route does.
+const COMPACT_LATEST = require('../app/compact.js').normalizeQuery(new URLSearchParams({ compact: '1' }));
 
 async function overviewFixture() {
   const hub = new Hub({ stateDir: await makeDir('project-lead-overview-') });
@@ -1178,12 +1180,13 @@ async function overviewFixture() {
   local.sessions = [{ name: 'overview-local-lead', role: 'lead', cli: 'claude', live: true, ready: true, status: 'ready' }];
   const outside = { ...emptyThread({ machine: 'remote', project: OVERVIEW_PROJECT }), title: 'Outside overview title' };
   for (const record of [source, local, outside]) await hub.save(record);
-  // The fake machine serves Claude transcript rows for the target's lead; `stalled` makes its transcript route never answer.
-  const machine = { rows: [], gen: 'g1', stalled: false, transcriptCalls: 0 };
+  // The fake machine serves Claude transcript rows for the target's lead; `stalled` holds its transcript route until `release()`.
+  const machine = { rows: [], gen: 'g1', stalled: false, transcriptCalls: 0, held: [] };
+  machine.release = () => { for (const resume of machine.held.splice(0)) resume(); };
   hub.call = async (_name, route) => {
     if (!route.includes('/transcript')) return { ok: true };
     machine.transcriptCalls += 1;
-    if (machine.stalled) return new Promise(() => {});
+    if (machine.stalled) await new Promise((resolve) => machine.held.push(resolve));
     const data = machine.rows.map(([text, at]) => JSON.stringify({ type: 'user', origin: { kind: 'human' }, ...(at ? { timestamp: at } : {}), message: { content: text } })).join('\n');
     const end = Buffer.byteLength(data);
     return route.includes(`known=${machine.gen}:`) ? { unchanged: true, gen: machine.gen, end } : { data, gen: machine.gen, end };
@@ -1191,12 +1194,28 @@ async function overviewFixture() {
   hub.chat = async () => { throw new Error('the overview must not assemble chat'); };
   const call = (action, extra = {}, deps) => projectLeadActions.dispatch(hub, { calling_session: 'overview-pl', action, ...extra }, 'hub', deps);
   const fast = { overview: { historyBudgetMs: 1000, statusBudgetMs: 1000 } };
-  // Load the thread through the conditional chat read behind the thread page, which fills the existing cache.
+  // Load the thread through the plain conditional chat read, which fills the full (non-compact) identity cache entry.
   const loadPage = async (id) => {
     assert.equal((await hub.conditionalChat(id)).status, 200);
     assert.ok(hub.chatCache.entries.has(id), 'the page read cached the thread');
   };
-  return { hub, local, outside, machine, call, fast, loadPage };
+  // Load the thread as the thread page does: through the real chat route in routes.js, compact and gzip by default.
+  const loadThreadPage = async (id, { compact = true, gzip = true, query = '' } = {}) => {
+    const { PassThrough } = require('node:stream');
+    const request = Object.assign(new PassThrough(), { method: 'GET', headers: gzip ? { 'accept-encoding': 'gzip' } : {} });
+    request.end();
+    const sent = { status: 0, headers: {} };
+    const response = {
+      getHeader: () => undefined,
+      setHeader() {},
+      writeHead(status, headers = {}) { sent.status = status; sent.headers = headers; },
+      end() {},
+    };
+    const search = compact ? `?compact=1${query}` : '';
+    await require('../app/routes.js').handle(hub, request, response, new URL(`http://localhost/wheelchair/api/threads/${id}/chat${search}`), false);
+    return sent;
+  };
+  return { hub, local, outside, machine, call, fast, loadPage, loadThreadPage };
 }
 
 test('thread-overview 1. large Unicode fields stay under the byte cap as well-formed UTF-8 with every waiting ID', async (t) => {
@@ -1244,26 +1263,39 @@ test('thread-overview 2. many ended lead sessions and no cached chat return quic
   assert.deepEqual(result.waiting.map((w) => w.id), ['many-q']);
 });
 
-test('thread-overview 3. stalled history returns waiting IDs in time, and a later page load supplies recent messages', { timeout: 20000 }, async (t) => {
-  const { hub, local, machine, call, fast, loadPage } = await overviewFixture();
-  t.after(() => hub.close());
+test('thread-overview 3. stalled history returns waiting IDs in time, and the thread page gzip compact read then supplies recent messages', { timeout: 20000 }, async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => { machine.stalled = false; machine.release(); return hub.close(); });
   local.cards = [{ id: 'cold-q', kind: 'question', question: 'Ship it?' }, { id: 'cold-n', kind: 'needs', title: 'Need a key' }];
   await hub.save(local);
   machine.rows = [['first message'], ['second message']];
   machine.stalled = true;
+  // The thread page's request is in flight, held on the stalled transcript route.
+  const page = loadThreadPage(local.id);
+  for (const deadline = Date.now() + 5000; !machine.held.length && Date.now() < deadline;) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(machine.held.length, 1, 'the page request reached the stalled transcript route');
+  const callsBefore = machine.transcriptCalls;
   let started = Date.now();
   const cold = await call('thread-overview', { thread: local.id }, fast);
   assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
   assert.deepEqual(cold.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
   assert.deepEqual(cold.history, { status: 'unavailable', reason: 'not-loaded' });
   assert.deepEqual(cold.recent, []);
-  assert.equal(machine.transcriptCalls, 0);
+  assert.equal(machine.transcriptCalls, callsBefore, 'the overview made no transcript request');
 
+  // The route answers and the page request completes, caching the compact latest page under its gzip key.
   machine.stalled = false;
-  await loadPage(local.id);
+  machine.release();
+  const sent = await page;
+  assert.equal(sent.status, 200);
+  assert.equal(sent.headers['content-encoding'], 'gzip');
+  const gzipKey = local.id + '\0' + JSON.stringify(COMPACT_LATEST) + '\0gzip';
+  assert.equal(require('../app/chat-cache.js').chatCacheKey(local.id, COMPACT_LATEST, 'gzip'), gzipKey);
+  assert.ok(hub.chatCache.entries.has(gzipKey), 'the thread page read cached the compact gzip page');
+  assert.equal(hub.chatCache.entries.has(local.id), false, 'no plain entry exists');
   const warm = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(warm.recent.map((item) => [item.type, item.session, item.text]), [['human', 'overview-local-lead', 'first message'], ['human', 'overview-local-lead', 'second message']]);
-  assert.deepEqual(warm.history, { status: 'complete' });
+  assert.deepEqual(warm.history, { status: 'complete', source: 'compact' });
   assert.deepEqual(warm.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
 
   // With the default budgets, a cached entry whose validation stalls on the transcript route is abandoned in time.
@@ -1431,5 +1463,70 @@ test('thread-overview 10. eligible pre-import messages in the cached page stay i
   await loadPage(local.id);
   const result = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(result.recent.map((item) => [item.text, item.at]), [['before import', '2026-04-01T11:00:00.000Z'], ['after import', '2026-04-01T13:00:00.000Z']]);
-  assert.deepEqual(result.history, { status: 'complete' });
+  assert.deepEqual(result.history, { status: 'complete', source: 'full' });
+});
+
+test('thread-overview 11. an identity compact thread page read supplies recent messages', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = [['identity one'], ['identity two']];
+  const sent = await loadThreadPage(local.id, { gzip: false });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.headers['content-encoding'], undefined);
+  assert.ok(hub.chatCache.entries.has(local.id + '\0' + JSON.stringify(COMPACT_LATEST)), 'the page read cached the identity compact page');
+  assert.equal(hub.chatCache.entries.size, 1);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.recent.map((item) => item.text), ['identity one', 'identity two']);
+  assert.deepEqual(result.history, { status: 'complete', source: 'compact' });
+});
+
+test('thread-overview 12. a plain full chat entry from the non-compact route is still used', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = [['plain one'], ['plain two']];
+  assert.equal((await loadThreadPage(local.id, { compact: false })).status, 200);
+  assert.ok(hub.chatCache.entries.has(local.id + '\0gzip'), 'the full read cached its gzip body');
+  assert.equal(hub.chatCache.entries.size, 1);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.recent.map((item) => item.text), ['plain one', 'plain two']);
+  assert.deepEqual(result.history, { status: 'complete', source: 'full' });
+});
+
+test('thread-overview 13. a compact page read with pending sends is not used', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = [['pending one']];
+  assert.equal((await loadThreadPage(local.id, { query: '&pending=q-unconfirmed' })).status, 200);
+  const pendingQuery = require('../app/compact.js').normalizeQuery(new URLSearchParams('compact=1&pending=q-unconfirmed'));
+  assert.ok(hub.chatCache.entries.has(require('../app/chat-cache.js').chatCacheKey(local.id, pendingQuery, 'gzip')), 'the pending page was cached');
+  assert.equal(hub.chatCache.entries.size, 1);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.history, { status: 'unavailable', reason: 'not-loaded' });
+  assert.deepEqual(result.recent, []);
+});
+
+test('thread-overview 14. a compact gzip page wins over a plain entry for the same thread', async (t) => {
+  const { hub, local, machine, call, fast, loadPage, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = [['shared one'], ['shared two']];
+  await loadPage(local.id);
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  assert.ok(hub.chatCache.entries.has(local.id));
+  assert.ok(hub.chatCache.entries.has(require('../app/chat-cache.js').chatCacheKey(local.id, COMPACT_LATEST, 'gzip')));
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.recent.map((item) => item.text), ['shared one', 'shared two']);
+  assert.deepEqual(result.history, { status: 'complete', source: 'compact' });
+});
+
+test('thread-overview 15. a compact page with older rows and few messages reports partial history', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = Array.from({ length: 20 }, (_, i) => [`early ${i}`, new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()]);
+  // Later cards fill most of the 50-row latest page, so only the newest five messages are on it.
+  local.cards = Array.from({ length: 45 }, (_, i) => ({ id: `late-art-${i}`, kind: 'artifact', title: `Artifact ${i}`, at: new Date(Date.UTC(2026, 0, 2, 0, i)).toISOString() }));
+  await hub.save(local);
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.recent.map((item) => item.text), ['early 15', 'early 16', 'early 17', 'early 18', 'early 19']);
+  assert.deepEqual(result.history, { status: 'partial', source: 'compact' });
 });
