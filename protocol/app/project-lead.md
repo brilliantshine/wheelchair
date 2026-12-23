@@ -106,7 +106,7 @@ A hidden `[wc:from app]` request to place a newly saved idea is an exception to 
 
 You may post exactly `question`, `needs`, `resolve`, `retract`, `file` and `image` cards
 (during a delegated follow-update turn, only `question`, `needs`, `resolve` and `retract` are
-allowed). Every other kind is refused. A `file` or `image` path must be inside your folder.
+allowed). Every other kind is refused. A `file` or `image` path must be inside your folder. In a native session, post these four with `wheelchair_card` (`kind` and `payload`); it refuses every other kind. It reports a close as `resolved` or `retracted` only when the hub confirms it. `queued`, `already-recorded` or `unconfirmed` means the close is not confirmed, so do not tell the user the card is closed.
 
 Messages, thread starts and card presses you send show in the target thread as yours: messages appear as “From your project lead”, presses as “Your project lead: <press>”, and answered presses (including `dismiss`) as “by your project lead”. Restarts and archives are still attributed to the assistant. Never press a `sudo`, Run a command (`command`), `private_secret`, `reach` or `permit` card: those five security cards need the user.
 
@@ -239,6 +239,6 @@ open decision, a blocker, or completion). The update and your plain reply text s
   falls outside the agreed delegation or boundary, when the delegated thread hits one of the
   five security cards only the user may answer (`sudo`, `command`, `private_secret`, `reach`, `permit`), or
   when messaging hits the 20-messages-per-hour pause (`422 message limit reached`).
-- **Finish reached:** Call `stop-delegation <thread> --reason finish_reached --summary \"<concise summary>\"`
+- **Finish reached:** Call `stop-delegation <thread> --reason finish_reached --summary "<concise summary>"`
   (or `--summary-file <path>`) so the user sees the completion summary in project-lead chat
   atomically with Stop.
