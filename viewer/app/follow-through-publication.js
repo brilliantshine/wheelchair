@@ -70,9 +70,9 @@ function visibilityOf(entry) {
 }
 
 // What a user input must be recorded as. Sent into a running turn that is not known to be public,
-// its own text shows and the output after it stays private.
-function inputShow({ midTurn, turnEnded, turnVisibility }) {
-  return midTurn && !turnEnded && turnVisibility !== 'public' ? 'input' : 'chat';
+// its own text shows and the output after it stays private, unless the connector hosts steers as turns.
+function inputShow({ midTurn, turnEnded, turnVisibility, steeredTurns }) {
+  return midTurn && !steeredTurns && !turnEnded && turnVisibility !== 'public' ? 'input' : 'chat';
 }
 
 // What the lead's transcript shows for the submission whose trailer names `ref` as its `ref`, `id`
