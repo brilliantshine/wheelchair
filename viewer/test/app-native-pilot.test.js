@@ -938,4 +938,49 @@ test('native Antigravity refusal follow-up, pre-emption, dedupe, fast receipt, e
     assert.match(recCard.body, /after refusing run_command\. This kind of turn is not retried automatically/);
     assert.match(recCard.body, /Queued work is held until the lead finishes starting/);
   }
+
+  // 6. Non-refusal native comparison verifier failure (e.g. missingReport on Codex) still directs starter to comparison recovery; Kimi recoverable refusal retries
+  {
+    const lead = agySession('wc-t7-lead', 'lead', { turn_ended: true });
+    const codexVerifier = {
+      name: 'wc-t7-ver', role: 'verifier', cli: 'codex', provider: 'gpt', account: 'work1',
+      transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'steer', 'interrupt'], versionString: '0.178.0' },
+      live: true, ready: true, status: 'ready', turn_ended: false, queue: [],
+      started_by: lead.name, owes_reply: true, attempt_id: 'att-v7',
+      comparison_report: { round_id: 'round-7', slot: 1 }, _native_verifier_turn: 'v7-turn-1',
+      session_instance: 'inst-v7', pane_generation: 1,
+      _lead_input_enrollment: { session: 'wc-t7-ver', session_instance: 'inst-v7', pane_generation: 1, state: 'committed', id: 'inst-v7', protocol: 1, account: 'work1' },
+    };
+    const kimiHelper = {
+      name: 'wc-t7-kimi', role: 'sub-lead', cli: 'kimi', provider: 'kimi', account: 'default-kimi',
+      transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'interrupt', 'answer'], versionString: '2.10.1' },
+      live: true, ready: true, status: 'ready', turn_ended: false, queue: [],
+      started_by: lead.name, owes_reply: true,
+      session_instance: 'inst-k7', pane_generation: 1,
+      _lead_input_enrollment: { session: 'wc-t7-kimi', session_instance: 'inst-k7', pane_generation: 1, state: 'committed', id: 'inst-k7', protocol: 1, account: 'default-kimi' },
+    };
+    const { hub, submits } = await makeHub(baseThread('t7', [lead, codexVerifier, kimiHelper]));
+
+    await hub.withThread('t7', () => sessions.event(hub, {
+      thread_id: 't7', session: codexVerifier.name, type: 'turn-failed', delivery_id: 'fail-v7',
+      session_instance: codexVerifier.session_instance, pane_generation: 1, account: 'work1',
+      native_outcome: 'failed', native_missing_report: true, receipt_turn_id: 'v7-turn-1',
+      error: 'No verified final answer for this assignment',
+    }));
+    const vNotice = submits.find(s => s.text.includes(codexVerifier.name));
+    assert.ok(vNotice);
+    assert.match(vNotice.text, /No verified final answer for this assignment/);
+    assert.match(vNotice.text, /comparison recovery procedure/);
+    assert.match(vNotice.text, /round round-7 slot 1 attempt att-v7/);
+
+    await hub.withThread('t7', () => sessions.event(hub, {
+      thread_id: 't7', session: kimiHelper.name, type: 'turn-ended', delivery_id: 'kimi-ref-1',
+      session_instance: kimiHelper.session_instance, pane_generation: 1, account: 'default-kimi',
+      native_outcome: 'completed', receipt_turn_id: 'k7-turn-1',
+      native_refusal: { tool: 'run_command', declined: false, outcome: 'recoverable', attempt: 1, tools: ['wheelchair_snapshot'] },
+    }));
+    const kimiRetry = submits.find(s => s.text.includes('run_command is not available'));
+    assert.ok(kimiRetry);
+    assert.match(kimiRetry.text, /wheelchair_snapshot/);
+  }
 });

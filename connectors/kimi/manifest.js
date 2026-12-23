@@ -10,6 +10,7 @@ module.exports = {
   "singleAccount": false,
   "readOnlyHelper": false,
   "nativeAcp": true,
+  "nativeRefusalRecovery": true,
   "capabilities": {
     "runtimeCompact": false,
     "usageProbe": true,

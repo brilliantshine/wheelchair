@@ -74,7 +74,7 @@ function capture(thread, target, proof) {
     ? [{ ...chain.entry, submit_id: chain.current }] : [];
   let changed = created || queue.length > 0;
   for (const entry of [...detachedWatch, ...queue]) {
-    if (entry.source === 'native_refusal') continue;
+    if (entry.source === 'native_refusal' || entry.source === 'native_empty_turn') continue;
     if (entry.source === NOTICE) {
       const custody = noticeFor(thread, target, entry);
       if (custody?.state === 'queued') {

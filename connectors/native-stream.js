@@ -27,7 +27,7 @@ module.exports = function stream(config, versionString) {
     },
     message(emit, text, progress = false) {
       if (config.saveReport && turn) finalAnswer = progress ? undefined : text?.trim();
-      if (turn && text) emit({ type: 'message', turn, ...(progress ? { progress } : {}), item: randomUUID(),
+      if (turn && text && text.trim()) emit({ type: 'message', turn, ...(progress ? { progress } : {}), item: randomUUID(),
         digest: createHash('sha256').update(text.trim()).digest('hex') });
     },
     end(emit, status, failure) {

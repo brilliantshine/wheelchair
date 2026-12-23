@@ -5,7 +5,7 @@ const shellInstructions = '\n\nOn this trusted checkout use wheelchair_shell for
   + 'When running is true, use wheelchair_shell_wait with the job ID until exit. Do not run the same command again or end the turn while waiting.';
 
 const CONTEXT_TOOLS = new Set(['wheelchair_read_context', 'wheelchair_ack_context']);
-function agyToolSteering(toolNames) {
+function nativeToolSteering(toolNames, displayName = 'Antigravity') {
   const list = [...new Set((Array.isArray(toolNames) ? toolNames : [])
     .filter(name => typeof name === 'string' && /^wheelchair_[a-z0-9_]+$/.test(name) && !CONTEXT_TOOLS.has(name)))];
   const has = name => list.includes(name);
@@ -29,10 +29,11 @@ function agyToolSteering(toolNames) {
   const useLine = parts.length
     ? ` Use Wheelchair's tools for this session: ${parts.join('; ')}.`
     : ' Use only the tools exposed by Wheelchair for this session.';
-  return '\n\nAntigravity built-in shell, file editing, and file browsing tools (such as run_command) are blocked in this session and will end your turn immediately.'
+  return `\n\n${displayName} built-in shell, file editing, and file browsing tools (such as run_command) are blocked in this session and will end your turn immediately.`
     + useLine
     + ' If your available Wheelchair tools cannot perform an action your task requires, stop and report the limitation through your role\'s normal reporting path instead of calling a built-in tool.';
 }
+const agyToolSteering = nativeToolSteering;
 
 // The existing authenticated lead-input API carries native launch identity in
 // session_instance and pane_generation. Terminal evidence never participates.
@@ -50,21 +51,22 @@ function deliveryId(handle, row) {
   return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join('-');
 }
 
-function refusalError(row) {
+function refusalError(row, displayName = 'Antigravity') {
   const refusal = row.refusal;
   if (!refusal) return null;
   const tool = typeof refusal.tool === 'string' && refusal.tool ? refusal.tool : 'a tool';
   const action = refusal.declined ? `after the user declined ${tool}` : `after refusing ${tool}`;
   if (row.missingContext || refusal.outcome === 'context') {
-    return `Antigravity ended the turn ${action} before confirming the handoff`;
+    return `${displayName} ended the turn ${action} before confirming the handoff`;
   }
   if (refusal.outcome === 'not_retried') {
-    return `Antigravity ended the turn ${action}. This kind of turn is not retried automatically`;
+    return `${displayName} ended the turn ${action}. This kind of turn is not retried automatically`;
   }
-  return `Antigravity ended the turn ${action}. The automatic retry limit was reached`;
+  return `${displayName} ended the turn ${action}. The automatic retry limit was reached`;
 }
 
 function completion(handle, row) {
+  const displayName = (handle?.cli && require('../../../connectors').manifest(handle.cli)?.displayName) || 'The provider';
   const refusal = row.refusal;
   const refusalPayload = refusal ? {
     tool: typeof refusal.tool === 'string' && refusal.tool ? refusal.tool : 'a tool',
@@ -77,7 +79,7 @@ function completion(handle, row) {
   const error = row.status === 'failed'
     ? (row.authenticationFailed ? 'Provider authentication failed'
       : row.limited ? 'The provider reported a usage limit'
-        : refusal ? refusalError(row)
+        : refusal ? refusalError(row, displayName)
           : row.missingReport ? 'No verified final answer for this assignment'
             : row.missingContext ? 'The lead did not confirm the handoff'
               : 'Native turn failed')
@@ -88,6 +90,8 @@ function completion(handle, row) {
     ...(error ? { error } : {}),
     ...(row.report && row.status === 'completed' ? { 'last-assistant-message': require('./report').read(handle, row) } : {}),
     ...(row.missingContext ? { native_context_failed: true } : {}),
+    ...(row.missingReport ? { native_missing_report: true } : {}),
+    ...(row.emptyOutput ? { native_empty_output: true } : {}),
     ...(row.authenticationFailed ? { native_auth_failed: true } : {}),
     ...(row.limited ? { native_limit: true } : {}),
     ...(refusalPayload ? { native_refusal: refusalPayload } : {}),
@@ -181,7 +185,8 @@ async function submit(owners, handle, input, timeout, initial = false) {
       text = adapter.native.roleInput ? adapter.native.roleInput(initial, launch.name, role)
         : adapter.firstMessage(initial, prompt, launch.name);
       if (handle.coordinatorShell) text += shellInstructions;
-      if (require('../../../connectors').manifest(handle.cli)?.nativeRefusalRecovery) text += agyToolSteering(handle.agyTools);
+      const manifest = require('../../../connectors').manifest(handle.cli);
+      if (manifest?.nativeRefusalRecovery) text += nativeToolSteering(handle.agyTools, manifest.displayName);
     }
     await owners.command(launch, { op: steering ? 'steer' : 'submit', id: input.id, text, initialize,
       ...(follow ? { follow: input.follow_update_delegated ? 'delegated' : 'read-only' } : {}),
@@ -424,6 +429,19 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
       session.verifier_replacement = { launch: 'prepared', stop: null };
     }
   }
+  if (!session.comparison_launch && agentTools === 'verifier' && !adapter.native.pilotLead
+      && session.created_worktree && require('./check').enabled(service.options.nativePilotSandbox)) {
+    config.agentTools = 'sandbox-verifier';
+    config.standaloneVerifier = true;
+    config.sandbox = 'read-only';
+    config.check = await require('./check').prepare(session, session.native_project, service.options.nativePilotSandbox);
+    if (session.repos) {
+      config.buildRepos = Object.keys(session.repos);
+      first += '\n\nEach checkout is under its repository alias: ' + config.buildRepos.join(', ') + '.';
+    }
+    first += '\n\nRun checks with wheelchair_check. Each command starts from a fresh isolated copy of the pinned commit. '
+      + 'No network, host files, previous revisions or installed project dependencies are available. State any gaps in your report.';
+  }
   if (session.native_plan) {
     config.documentPlan = session.native_plan;
     config.documentBinding = require('./documents').binding(session);
@@ -435,10 +453,11 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
     config.reviewCommands = false;
     if (first) first += shellInstructions;
   }
-  if (require('../../../connectors').manifest(cli)?.nativeRefusalRecovery && first && !input.idle_start) {
+  const manifest = require('../../../connectors').manifest(cli);
+  if (manifest?.nativeRefusalRecovery && first && !input.idle_start) {
     const agyTools = config.agentTools
       ? require('./tools').available(config.agentTools, config.buildRepos, config.coordinatorShell).map(t => t.name) : [];
-    first += agyToolSteering(agyTools);
+    first += nativeToolSteering(agyTools, manifest.displayName);
   }
   // Reject incompatible CLI configurations before a durable launch reservation.
   // Once published, a missing runner cannot prove the command never ran.
@@ -487,4 +506,4 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   return session;
 }
 
-module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, consultation, pump, interrupt, answer, completion, agyToolSteering };
+module.exports = { deliveryId, start, status, receipt, finalizeReceipt, submit, consultation, pump, interrupt, answer, completion, agyToolSteering, nativeToolSteering };

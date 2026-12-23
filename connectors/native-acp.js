@@ -20,6 +20,7 @@ module.exports = function acp(config, cli, versionString) {
         || (['wheelchair_session_list', 'wheelchair_session_history'].includes(args.ToolName) && !['{}', 'null', '"{}"'].includes(JSON.stringify(args.Arguments)))) return;
     return args.ToolName;
   }
+  const refusalRecovery = Boolean(require('./index').manifest(cli)?.nativeRefusalRecovery);
   function refusalLabel(tool, scopedName) {
     if (scopedName) return scopedName;
     const raw = typeof tool?.name === 'string' ? tool.name.trim() : '';
@@ -46,7 +47,7 @@ module.exports = function acp(config, cli, versionString) {
         const entry = approvals.get(permission);
         if (!entry || !turn || turn !== run.turn) throw Error('stale permission');
         approvals.delete(permission);
-        if (cli === 'agy' && decision !== 'allow') refusal = { tool: refusalLabel(null, entry.name), declined: true };
+        if (refusalRecovery && decision !== 'allow') refusal = { tool: refusalLabel(null, entry.name), declined: true };
         const outcome = decision === 'allow' ? { outcome: 'selected', optionId: entry.optionId } : { outcome: 'cancelled' };
         entry.submit = id;
         return { jsonrpc: '2.0', id: entry.id, result: { outcome } };
@@ -85,7 +86,15 @@ module.exports = function acp(config, cli, versionString) {
             emit({ type: 'permission', turn: run.turn, permission });
             return;
           }
-          if (method === 'session/request_permission' && cli === 'agy' && active && params?.sessionId === sid) {
+          if (method === 'session/request_permission' && refusalRecovery && active && params?.sessionId === sid) {
+            if (text) {
+              if (!run.turn) {
+                run.begin(emit);
+                run.receipt(emit, active.submit);
+              }
+              run.message(emit, text, true);
+              text = '';
+            }
             refusal = { tool: refusalLabel(tool), declined: false };
           }
           send({ jsonrpc: '2.0', id, ...(method === 'session/request_permission'
@@ -116,6 +125,7 @@ module.exports = function acp(config, cli, versionString) {
           text = '';
         }
         if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
+          if (refusal && update.content.text.trim()) refusal = null;
           text += update.content.text;
           if (text.length > 1048576) throw Error('oversized ACP response');
         }
@@ -161,7 +171,7 @@ module.exports = function acp(config, cli, versionString) {
       }
       if (!active || id !== active.id) return;
       const { submit } = active;
-      const promptRefusal = cli === 'agy' ? refusal : null;
+      const promptRefusal = refusalRecovery ? refusal : null;
       active = null;
       refusal = null;
       for (const entry of calls.values()) if (entry.submit) run.receipt(emit, entry.submit);
@@ -177,10 +187,12 @@ module.exports = function acp(config, cli, versionString) {
         run.receipt(emit, submit);
       }
       const cancelled = result?.stopReason === 'cancelled';
-      if (cancellation && cancelled) run.receipt(emit, cancellation);
+      const requestedCancel = Boolean(cancellation && cancelled);
+      if (requestedCancel) run.receipt(emit, cancellation);
       run.message(emit, text);
-      const status = cancelled ? 'interrupted' : !error && result?.stopReason === 'end_turn' ? 'completed' : 'failed';
-      run.end(emit, status, status === 'completed' && promptRefusal ? { refusal: promptRefusal } : undefined);
+      const refusalEnded = Boolean(!error && promptRefusal && (result?.stopReason === 'end_turn' || (cancelled && !cancellation)));
+      const status = requestedCancel ? 'interrupted' : (!error && result?.stopReason === 'end_turn') || refusalEnded ? 'completed' : 'failed';
+      run.end(emit, status, refusalEnded ? { refusal: promptRefusal } : undefined);
       cancellation = null;
       text = '';
     },

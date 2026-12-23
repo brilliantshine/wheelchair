@@ -22,6 +22,9 @@ const PRIVATE_SESSION_FIELDS = new Set([
   '_lead_input_enrollment',
   '_native_verifier_turn',
   '_native_refusal_handled',
+  '_native_empty_turn_handled',
+  '_native_empty_turn_streak',
+  '_last_turn_source',
   'active_completion_hold',
   'legacy_completion_hold',
   'active_turns',
@@ -610,6 +613,9 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   at = new Date().toISOString(),
 } = {}) {
   const submitId = entry.submit_id;
+  if (target.role === 'lead' && entry.source && entry.source !== 'consultation') {
+    target._last_turn_source = entry.source;
+  }
   if (['user', 'card'].includes(entry.source)) {
     require('./project-follow-delivery.js').clearTurnAuthority(target);
   } else {
@@ -953,7 +959,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       let followEndAccepted = false;
       let completionReason = null;
       if (lookup.completion && helpers.applyCompletion) {
-        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null, entry.id);
+        const applied = await helpers.applyCompletion(hub, thread, target, lookup.completion, lookup, initializing ? entry.submit_id : null, entry.id, entry.source || null);
         completionApplied = true;
         followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
         completionReason = applied?.follow_end_reason || null;
@@ -1019,7 +1025,7 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
         let followEndAccepted = false;
         let completionReason = null;
         if (finalized.completion && helpers.applyCompletion) {
-          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null, entry.id);
+          const applied = await helpers.applyCompletion(hub, thread, target, finalized.completion, finalized, initializing ? entry.submit_id : null, entry.id, entry.source || null);
           completionApplied = true;
           followEndAccepted = applied?.accepted_turn_end === true && applied?.recoverable_refusal !== true;
           completionReason = applied?.follow_end_reason || null;

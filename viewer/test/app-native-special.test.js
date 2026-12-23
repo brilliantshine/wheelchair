@@ -469,3 +469,86 @@ test('agy restricted project follow-update refusal creates no ordinary prompt an
     assert.equal(submits.length, 0);
   }
 });
+
+test('assistant and project-lead empty-output user turns retry once, then post a needs card that closes on non-empty reply', async () => {
+  const { makeDir } = require('./helpers/server');
+  const { Hub } = require('../app/hub');
+  const sessions = require('../app/sessions');
+
+  for (const kind of ['assistant', 'project_lead']) {
+    const hub = new Hub({ stateDir: await makeDir('app-special-empty-' + kind + '-') });
+    await hub.state.init();
+    if (kind === 'project_lead') await hub.state.saveSettings({ project_leads: 'on' });
+    const submits = [];
+    const threadId = 'sp-' + kind.replace('_', '-');
+    const leadName = 'wc-' + threadId + '-lead';
+    hub.call = async (_m, route, method, body) => {
+      if (method === 'POST' && route.endsWith('/submit')) {
+        submits.push(body);
+        return { id: body.id, disposition: 'accepted', turn_id: 'turn-sub-' + submits.length, turn_state: 'active', session_instance: body.session_instance, pane_generation: 1, account: body.account };
+      }
+      return { ok: true };
+    };
+    await hub.save({
+      id: threadId, [kind]: true, ...(kind === 'project_lead' ? { project: '/tmp/p' } : {}), machine: 'hub', title: 'Special',
+      provider: 'claude', cli: 'claude', cards: [], queues: {}, sent: [], delivered_ids: [], asides: [],
+      active_lead: leadName,
+      sessions: [{
+        name: leadName, role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude',
+        transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'interrupt'], versionString: '2.1.348' },
+        live: true, ready: true, status: 'ready', turn_ended: false, queue: [],
+        session_instance: 'inst-sp', pane_generation: 1, _last_turn_source: 'user',
+        _lead_input_enrollment: { session: leadName, session_instance: 'inst-sp', pane_generation: 1, state: 'committed', id: 'inst-sp', protocol: 1, account: 'default-claude' },
+      }],
+    });
+
+    // 1. First empty user turn triggers one bounded private retry
+    await hub.withThread(threadId, () => sessions.event(hub, {
+      thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: 'emp-1',
+      session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
+      native_outcome: 'completed', native_empty_output: true, receipt_turn_id: 'turn-user-1',
+    }));
+    assert.equal(submits.length, 1);
+    assert.match(submits[0].text, /ended without any visible reply/);
+    const afterFirst = await hub.thread(threadId);
+    assert.equal(afterFirst.cards.some(c => c.reason === 'lead_empty_turn'), false);
+    const pub = sessions.publicSession(afterFirst.sessions[0]);
+    assert.equal(pub._native_empty_turn_streak, undefined);
+    assert.equal(pub._native_empty_turn_handled, undefined);
+    assert.equal(pub._last_turn_source, undefined);
+
+    // 2. Second consecutive empty turn posts a visible needs card and stops retrying
+    await hub.withThread(threadId, () => sessions.event(hub, {
+      thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: 'emp-2',
+      session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
+      native_outcome: 'completed', native_empty_output: true, receipt_turn_id: 'turn-sub-1',
+    }));
+    assert.equal(submits.length, 1);
+    const afterSecond = await hub.thread(threadId);
+    const card = afterSecond.cards.find(c => c.reason === 'lead_empty_turn');
+    assert.ok(card);
+    assert.equal(card.answered, false);
+
+    // 3. Subsequent non-empty reply closes the card
+    await hub.withThread(threadId, () => sessions.event(hub, {
+      thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: 'ok-3',
+      session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
+      native_outcome: 'completed', receipt_turn_id: 'turn-user-2',
+    }));
+    assert.equal((await hub.thread(threadId)).cards.find(c => c.id === card.id).answered, true);
+
+    // 4. Empty follow_update turn does NOT trigger empty-turn retry
+    await hub.withThread(threadId, async () => {
+      const t = await hub.thread(threadId);
+      t.sessions[0]._last_turn_source = 'follow_update';
+      await hub.save(t);
+    });
+    await hub.withThread(threadId, () => sessions.event(hub, {
+      thread_id: threadId, session: leadName, type: 'turn-ended', delivery_id: 'fu-emp-4',
+      session_instance: 'inst-sp', pane_generation: 1, account: 'default-claude',
+      native_outcome: 'completed', native_empty_output: true, receipt_turn_id: 'turn-fu-1',
+      follow_update: { submit_id: 'fu-1', state: 'consumed', turn_ended: true },
+    }));
+    assert.equal(submits.length, 1);
+  }
+});

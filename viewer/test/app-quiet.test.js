@@ -278,4 +278,35 @@ test('agy recoverable refusal suppresses quiet checks and refusal exhaustion esc
   const resetThread = await hub.thread('q1');
   assert.equal(resetThread.cards.find(c => c.id === qCard.id).answered, true);
   assert.equal(resetThread.sessions[1].quiet_stage, 0);
+
+  // Non-refusal native missingReport turn-failed on an owing verifier also escalates through quiet
+  const ver = {
+    name: 'wc-q1-ver', role: 'verifier', cli: 'codex', provider: 'gpt', account: 'work1',
+    transport: 'native', native_runtime: { version: 1, capabilities: ['submit', 'steer', 'interrupt'], versionString: '0.178.0' },
+    live: true, ready: true, status: 'ready', turn_ended: false, queue: [],
+    started_by: lead.name, owes_reply: true, session_instance: 'i-ver', pane_generation: 1,
+    _lead_input_enrollment: { session: 'wc-q1-ver', session_instance: 'i-ver', pane_generation: 1, state: 'committed', id: 'i-ver', protocol: 1, account: 'work1' },
+  };
+  await hub.withThread('q1', async () => {
+    const t = await hub.thread('q1');
+    t.sessions[0].turn_ended = true;
+    delete t.sessions[0].active_completion_hold;
+    delete t.sessions[0].active_turns;
+    t.sessions.push(ver);
+    await hub.save(t);
+  });
+  await hub.withThread('q1', () => sessions.event(hub, {
+    thread_id: 'q1', session: ver.name, type: 'turn-failed', delivery_id: 'q-miss-1',
+    session_instance: ver.session_instance, pane_generation: 1, account: 'work1',
+    native_outcome: 'failed', native_missing_report: true, receipt_turn_id: 'vt-1',
+    error: 'No verified final answer for this assignment',
+  }));
+  const midVer = (await hub.thread('q1')).sessions.find(s => s.name === ver.name);
+  assert.equal(midVer.quiet_stage, 2);
+  assert.ok(midVer.quiet_starter_at);
+  await delay(50);
+  await quiet.checkQuiet(hub);
+  const afterVer = await hub.thread('q1');
+  assert.equal(afterVer.sessions.find(s => s.name === ver.name).quiet_stage, 3);
+  assert.ok(afterVer.cards.some(c => c.reason === 'quiet_agent' && c.session === ver.name));
 });

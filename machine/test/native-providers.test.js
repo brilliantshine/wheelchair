@@ -280,6 +280,12 @@ for (const [cli, versionString] of [['kimi', '2.10.1'], ['agy', '1.5.32'], ['pi'
       assert.throws(() => adapter.native({ ...writer, check: isolated.check }));
       assert.throws(() => adapter.native({ ...writer, sandbox: 'workspace-write' }));
       assert.throws(() => adapter.native({ ...isolated, buildBinding: null }));
+    const standalone = { ...config, role: 'verifier', agentTools: 'sandbox-verifier', standaloneVerifier: true,
+      check: { binary: gate.nativePilotSandbox, root: config.cwd, revision: verifier.comparison_report.revision } };
+    assert.ok(adapter.native(standalone));
+    assert.throws(() => adapter.native({ ...standalone, buildBinding: null }));
+    assert.throws(() => adapter.native({ ...standalone, role: 'worker', agentTools: 'sandbox-worker',
+      check: { ...standalone.check, branch: 'work' } }));
     }
     for (const change of [{ role: 'worker' }, { role: 'verifier' }, { comparison_capture_grant: {} }, { thread_id: 'other' }])
       assert.equal(choose(change), null);
@@ -720,7 +726,7 @@ test('Antigravity native adapter accepts 1.6.x patch updates and rejects unsuppo
   }
 });
 
-test('agy ACP observes unscoped and scoped refusals on end_turn while leaving Kimi unchanged', () => {
+test('agy and kimi ACP observe unscoped, scoped, post-refusal text and cancelled stopReason accurately', () => {
   function boot(cli, versionString, extra = {}) {
     const adapter = connectors.machine(cli).native({
       cli, versionString, sandbox: 'read-only', cwd: '/fixture',
@@ -736,7 +742,7 @@ test('agy ACP observes unscoped and scoped refusals on end_turn while leaving Ki
     return { adapter, packets, events, receive };
   }
 
-  // 1. agy unscoped refusal before any session/update, multiple refusals (last wins), label fallback
+  // 1. agy unscoped refusal before any session/update, multiple refusals (last wins), label fallback, requested vs unrequested cancel
   {
     const { adapter, packets, events, receive } = boot('agy', '1.6.2');
     const p1 = adapter.encode({ op: 'submit', id: 's1', text: 'go' });
@@ -770,14 +776,32 @@ test('agy ACP observes unscoped and scoped refusals on end_turn while leaving Ki
     assert.equal(settled3.status, 'completed');
     assert.equal(settled3.refusal, undefined);
 
-    // Cancelled / error stopReasons do not attach refusal
+    // Requested interrupt + cancelled stopReason settles as interrupted with no refusal
     events.length = 0;
     const p4 = adapter.encode({ op: 'submit', id: 's4', text: 'cancel' });
     receive({ id: 14, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    adapter.encode({ op: 'interrupt', id: 'int4' });
     receive({ id: p4.id, result: { stopReason: 'cancelled' } });
     const settled4 = events.find(e => e.type === 'settled');
     assert.equal(settled4.status, 'interrupted');
     assert.equal(settled4.refusal, undefined);
+
+    // Unrequested cancelled stopReason after refusal still triggers refusal recovery
+    events.length = 0;
+    const p4b = adapter.encode({ op: 'submit', id: 's4b', text: 'unrequested-refusal-cancel' });
+    receive({ id: 141, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ id: p4b.id, result: { stopReason: 'cancelled' } });
+    const settled4b = events.find(e => e.type === 'settled');
+    assert.equal(settled4b.status, 'completed');
+    assert.deepEqual(settled4b.refusal, { tool: 'run_command', declined: false });
+
+    // Unrequested cancelled stopReason without refusal settles as failed (never silently interrupted)
+    events.length = 0;
+    const p4c = adapter.encode({ op: 'submit', id: 's4c', text: 'unrequested-cancel' });
+    receive({ id: p4c.id, result: { stopReason: 'cancelled' } });
+    const settled4c = events.find(e => e.type === 'settled');
+    assert.equal(settled4c.status, 'failed');
+    assert.equal(settled4c.refusal, undefined);
 
     events.length = 0;
     const p5 = adapter.encode({ op: 'submit', id: 's5', text: 'err' });
@@ -819,24 +843,37 @@ test('agy ACP observes unscoped and scoped refusals on end_turn while leaving Ki
     assert.equal(settled2.refusal, undefined);
   }
 
-  // 3. agy saveReport role skips saveReport and missingReport on refusal-ended end_turn
+  // 3. saveReport skips on refusal with only pre-refusal text, but saves when real text arrives AFTER refusal
   {
-    let saved = 0;
+    const savedTexts = [];
     const { adapter, events, receive } = boot('agy', '1.6.2', {
-      saveReport: () => { saved++; return null; },
+      saveReport: (_turn, text) => { savedTexts.push(text); return text ? 'rep-hash' : null; },
     });
     const p1 = adapter.encode({ op: 'submit', id: 'r1', text: 'verify' });
     receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'partial' } } } });
     receive({ id: 31, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
     receive({ id: p1.id, result: { stopReason: 'end_turn' } });
     const settled = events.find(e => e.type === 'settled');
-    assert.equal(saved, 0);
+    assert.equal(savedTexts.length, 0);
     assert.equal(settled.status, 'completed');
     assert.equal(settled.missingReport, undefined);
     assert.deepEqual(settled.refusal, { tool: 'run_command', declined: false });
+
+    // Real text streamed AFTER a refusal clears the refusal and preserves the final report
+    events.length = 0;
+    const p2 = adapter.encode({ op: 'submit', id: 'r2', text: 'verify-recovered' });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'before tool' } } } });
+    receive({ id: 32, method: 'session/request_permission', params: { sessionId: 'sid', toolCall: { name: 'run_command' } } });
+    receive({ method: 'session/update', params: { sessionId: 'sid', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'VERDICT: BLOCKED' } } } });
+    receive({ id: p2.id, result: { stopReason: 'end_turn' } });
+    const settled2 = events.find(e => e.type === 'settled');
+    assert.deepEqual(savedTexts, ['VERDICT: BLOCKED']);
+    assert.equal(settled2.status, 'completed');
+    assert.equal(settled2.report, 'rep-hash');
+    assert.equal(settled2.refusal, undefined);
   }
 
-  // 4. Kimi exchange is completely unchanged
+  // 4. Kimi shares ACP refusal tracking and unrequested-cancel handling
   {
     const { adapter, packets, events, receive } = boot('kimi', '2.10.1');
     const p1 = adapter.encode({ op: 'submit', id: 'k1', text: 'go' });
@@ -845,8 +882,11 @@ test('agy ACP observes unscoped and scoped refusals on end_turn while leaving Ki
     receive({ id: p1.id, result: { stopReason: 'end_turn' } });
     const settled = events.find(e => e.type === 'settled');
     assert.equal(settled.status, 'completed');
-    assert.equal(settled.refusal, undefined);
-    assert.equal(connectors.machine('kimi').native.roleInput({ role: 'lead', brief: 'hi' }, 'wc-k', 'rules'),
-      '[wc:role] Role: lead\nSession: wc-k\n\nrules\n\nhi');
+    assert.deepEqual(settled.refusal, { tool: 'run_command', declined: false });
+
+    events.length = 0;
+    const p2 = adapter.encode({ op: 'submit', id: 'k2', text: 'unrequested-cancel' });
+    receive({ id: p2.id, result: { stopReason: 'cancelled' } });
+    assert.equal(events.find(e => e.type === 'settled').status, 'failed');
   }
 });
