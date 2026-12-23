@@ -436,7 +436,7 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ## Log
 
-- Cap path: candidate revision = the commit adding D30 (scope: Spec S1–S6 as of that commit; expected results: IDEA.md What good looks like; carried checks: Check Once Built #1). Candidate commit ae79036d85ba480ffa433cb5534b0ab46a7fe027. Move-to-build question receipt: 12c563da-a27a-4ba4-11c7-693fffadcbc3, answered Move to build. Approval candidate: this commit (Spec unchanged from ae79036d8 except the Mermaid diagram). Approval card receipt: pending.
+- Cap path: candidate revision = the commit adding D30 (scope: Spec S1–S6 as of that commit; expected results: IDEA.md What good looks like; carried checks: Check Once Built #1). Candidate commit ae79036d85ba480ffa433cb5534b0ab46a7fe027. Move-to-build question receipt: 12c563da-a27a-4ba4-11c7-693fffadcbc3, answered Move to build. Approval candidate: this commit (Spec unchanged from ae79036d8 except the Mermaid diagram). Approval card receipt: 3de93685-dfe6-7df7-3047-cc194e29010a (candidate bec31f5dfd517d3a6df3ca64f7d1853c8d0f86f3). Ready check: hub and machine answered, claude and codex installed, Codex preflight passed.
 
 - Pending review decision: soft check-in `needs` card after round 6 (rounds 4–6 unclean since D22). Card receipt: bb2e2b47-e396-f36d-54c4-ca3280d691eb. Answered "Talk about it" (D26); follow-up question receipt: 51302c6d-31c2-e08f-7c28-9f8323f46924; settled (D27).
 
