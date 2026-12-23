@@ -74,9 +74,9 @@ Source: `viewer/pages/assistant-popup.js:411-438`, `viewer/pages/assistant-popup
 
 ### What can a project lead do?
 
-It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work.
+It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work. For a busy thread its quick read shows the status, the cards waiting on you and recent messages when the thread page already has them loaded; the thread page has the rest.
 
-Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:137`, `protocol/app/project-lead.md:62`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:135`, `protocol/app/project-lead.md:170`
+Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:137`, `protocol/app/project-lead.md:62`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:135`, `protocol/app/project-lead.md:170`, `protocol/app/project-lead.md:105`, `viewer/app/project-lead-overview.js:93-131`, `machine/lib/native/special.js:55`
 
 ### How do I see which threads a project lead follows, and what is Resume chat?
 
@@ -170,7 +170,7 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/project-lead.js:318-358`, `viewer/app/project-lead.js:297-309`, `viewer/app/project-lead.js:312-345`, `viewer/app/project-follow-recovery.js:1028-1099`, `viewer/app/threads.js:731-753`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:6202`, `viewer/pages/settings.js:2526`
+Source: `viewer/app/project-lead.js:318-358`, `viewer/app/project-lead.js:297-309`, `viewer/app/project-lead.js:312-345`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/app/threads.js:731-753`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:6202`, `viewer/pages/settings.js:2526`
 
 ### Where do I see a failed start, and how do I restart?
 
