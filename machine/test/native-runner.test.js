@@ -608,6 +608,8 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
     assert.equal(options.redirect, 'error');
     if (calls.at(-1).body.kind === 'disposition')
       return Response.json({ ok: true, spooled: calls.at(-1).body.id === 'queued' });
+    if (calls.at(-1).body.name === 'wc-wrong-owner')
+      return Response.json({ error: 'only the current live recovery owner may read' }, { status: 403 });
     if (calls.at(-1).body.text === 'lost response') throw Error('offline');
     return Response.json({ id: 'posted', sessions: [{ name: 'helper', token: 'private', waiting_reason: 'obsolete' }, { name: 'builder', ...wait }],
       session: { name: 'builder', ...wait, token: 'private', pending_start: { brief: 'private' } } });
@@ -647,6 +649,40 @@ test('agent tools restrict their destinations, bind effects to call IDs and keep
     assert.deepEqual(result.session, { name: 'builder', ...wait });
     assert.match(result.delivery, /End your turn/);
   }
+  const { available } = require('../lib/native/tools');
+  for (const mode of ['lead', 'planning-lead-docs', 'sub-lead', 'build-integrator-docs', 'messaging', 'project-lead']) {
+    const names = available(mode).map(tool => tool.name);
+    assert.ok(names.includes('wheelchair_recovery_read'), mode);
+    assert.ok(names.includes('wheelchair_recovery_settle'), mode);
+    assert.ok(!names.includes('wheelchair_shell'), mode);
+  }
+  for (const mode of ['planning', 'planning-reader', 'read', 'assistant', 'verifier', 'worker', 'worker-write', 'build-worker', 'sandbox-worker']) {
+    assert.ok(!available(mode).some(tool => tool.name.startsWith('wheelchair_recovery_')), mode);
+  }
+  const owner = create({ agentTools: 'sub-lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'synthetic-token',
+  } }, journal, controller.signal);
+  const recovery = { name: 'wc-ended', item: 'item-1', revision: 'revision-1', disposition: 'escalation',
+    decision: 'card-1', reason: 'Task needs a decision' };
+  const beforeRecovery = calls.length;
+  await assert.rejects(owner('turn', 'invalid-owner', 'wheelchair_recovery_read',
+    { name: 'wc-ended', calling_session: 'wc-other' }), /invalid/);
+  await assert.rejects(owner('turn', 'no-card', 'wheelchair_recovery_settle',
+    { ...recovery, decision: '' }), /invalid/);
+  await assert.rejects(owner('turn', 'extra-context', 'wheelchair_recovery_settle',
+    { ...recovery, context: 'not a handoff' }), /invalid/);
+  assert.equal(calls.length, beforeRecovery);
+  await owner('turn', 'recovery-read', 'wheelchair_recovery_read', { name: 'wc-ended' });
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session',
+    body: { action: 'recovery-read', name: 'wc-ended' } });
+  const settleRecovery = () => owner('turn', 'recovery-settle', 'wheelchair_recovery_settle', recovery);
+  await settleRecovery();
+  assert.deepEqual(calls.at(-1), { url: 'http://localhost/v1/agent/session',
+    body: { action: 'recovery-settle', ...recovery } });
+  await settleRecovery();
+  assert.equal(calls.length, beforeRecovery + 2);
+  assert.deepEqual(JSON.parse(await owner('turn', 'wrong-owner', 'wheelchair_recovery_read', { name: 'wc-wrong-owner' })),
+    { ok: false, status: 'refused', reason: 'only the current live recovery owner may read' });
   await run('turn', 'peers', 'wheelchair_leads', {});
   assert.deepEqual(calls.at(-1).body, { action: 'leads', all_projects: false });
   await run('turn', 'peers', 'wheelchair_leads', { all_projects: true });
@@ -1992,13 +2028,21 @@ test('native helpers see committed sources only in the enrolled lead repositorie
     assert.ok(streamProfile(helper));
     assert.equal(streamProfile({ ...helper, documentBinding: null }), false);
     assert.equal(streamProfile({ ...helper, role: 'worker' }), false);
-    assert.deepEqual(available(agentTools).map(t => t.name), [
-      ...available(role + '-docs').map(t => t.name), 'wheelchair_snapshot']);
+    const roleTools = [
+      'wheelchair_read_attachment', ...(role === 'mapper' ? ['wheelchair_lesson'] : []),
+      'wheelchair_read_context', 'wheelchair_ack_context', 'wheelchair_session_list',
+      'wheelchair_result', 'wheelchair_message'];
+    const authorTools = [...roleTools, 'wheelchair_read_document', 'wheelchair_document',
+      ...(role === 'designer' ? ['wheelchair_mockups'] : [])];
+    assert.deepEqual(available(role).map(t => t.name), roleTools);
+    assert.deepEqual(available(role + '-docs').map(t => t.name), authorTools);
+    assert.deepEqual(available(agentTools).map(t => t.name), [...authorTools, 'wheelchair_snapshot']);
     const call = create(helper, { identity: 'fixture' }, new AbortController().signal);
     await assert.rejects(call('turn', 'write', 'wheelchair_document', { file: 'docs/plans/other/'
       + (role === 'mapper' ? 'MAP.md' : 'artifacts/mockup-test.html'), base: 'a'.repeat(40),
       content: 'test', message: 'test' }), /invalid document arguments/);
     await assert.rejects(call('turn', 'start', 'wheelchair_session_start', {}), /tool unavailable/);
+    await assert.rejects(call('turn', 'recovery', 'wheelchair_recovery_read', { name: 'wc-ended' }), /tool unavailable/);
   }
   for (const override of [{ role: 'verifier' }, { roleFile: null }, { sandbox: 'workspace-write' },
     { buildBinding: 'unexpected' }, { sourceSnapshot: null }]) assert.equal(assigned({ ...config, ...override }), false);

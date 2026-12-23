@@ -17,8 +17,16 @@ async function setup() {
   const session = { name: 'wc-test', cli: 'agy', status: 'ready', thread_id: 't', source_transcript: file, agy_conversation_id: 'c' };
   service.sessions[session.name] = session; service.persistSessions = async () => {};
   let pane = idle; const calls = [], events = [];
-  service.pane = () => pane; service.liveTmux = () => new Set(['wc-test']);
-  service.tmux = args => { calls.push(args); return { ok: true }; }; service.emitEvent = async e => events.push(e);
+  const live = new Set([session.name]);
+  service.pane = () => pane; service.liveTmux = () => new Set(live);
+  service.tmux = args => {
+    calls.push(args);
+    if (args[0] === 'kill-session' && args[1] === '-t' && args[2]?.startsWith('=')) {
+      live.delete(args[2].slice(1));
+    }
+    return { ok: true };
+  };
+  service.emitEvent = async e => events.push(e);
   service.compactPollMs = 10; service.compactIdleWaitMs = 0;
   return { service, session, file, calls, events, setPane: p => { pane = p; } };
 }
@@ -256,7 +264,9 @@ test('account switch passes the original limit to the resumed launch', async t =
 test('stopping during compaction releases the hub lock before the callback', async t => {
   const e = await setup();
   const sessions = require('../../viewer/app/sessions');
-  const target = { name: 'wc-test', role: 'worker', started_by: 'wc-lead', live: true, ready: true, status: 'ready', compacting: true, compacting_since: new Date().toISOString(), queue: [] };
+  const launch = { session_instance: 'compacting-worker', pane_generation: 1 };
+  Object.assign(e.session, launch);
+  const target = { name: 'wc-test', ...launch, role: 'worker', started_by: 'wc-lead', live: true, ready: true, status: 'ready', compacting: true, compacting_since: new Date().toISOString(), queue: [] };
   const caller = { name: 'wc-lead', role: 'lead', live: true, queue: [] };
   const thread = { id: 't', machine: 'machine', sessions: [caller, target], cards: [], queues: {}, sent: [] };
   let lock = Promise.resolve(), eventDone;

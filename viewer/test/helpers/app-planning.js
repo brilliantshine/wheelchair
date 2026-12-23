@@ -36,6 +36,7 @@ async function proxy(machine) {
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(value));
     };
+    if (headers['x-wheelchair-machine-secret'] !== machine.secret) return reply(401, { error: 'machine secret required' });
     control.calls.push({ method: request.method, path: request.url, body });
     const url = new URL(request.url, 'http://machine');
     if (request.url === '/v1/planning-input') {
@@ -107,7 +108,7 @@ async function until(check, label = 'condition', timeout = 10_000) {
 
 async function withPlanning(body) {
   const env = { WHEELCHAIR_QUEUE_RETRY_MS: '100' };
-  const context = await setup({ env });
+  const context = await setup({ env, machine: { identityRoles: ['sub-lead'] } });
   const machine = await proxy(context.machine);
   const world = { context, machine, until };
   try {

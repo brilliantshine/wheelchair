@@ -427,3 +427,20 @@ The authenticated legacy comparison completion carries `report_lookup:{event_id}
 Full chat includes `comparison_rows` and `comparison_card_ids`. Compact chat has ordered `{key,kind:"comparison",comparison}` rows and accepts `row=comparison:<group>` for a group or `row=comparison:<group>:<entry>` for the exact entry. `card=<id>` opens the entry containing the Built image. A target resolving to an entry includes `comparison_target` with its group and public entry fields. Public chat omits private bindings, custody paths, receipts, reporter identities and launch fields.
 
 `GET /threads/:id/comparison/:group/:entry/{mockup,download}` requires normal browser read authentication and resolves the published entry's exact authorized mockup. A successful response uses sandboxed HTML headers and `no-store`; download is an attachment. A preview request with `X-Wheelchair-Inline: 1` receives the authorized HTML with a restrictive meta CSP and any refresh directives removed. The browser mounts that response directly in a sandboxed frame. Inactive, absent, unsafe or changed targets return 404, while temporary source failures return 503. A previously pinned exact source can remain readable while its group is visible; a first pin cannot occur on a closed thread. Generic `GET /threads/:id/files/:file` returns 404 for reserved comparison names until an active published image card references them (or the archived keep list authorizes them), and uses `no-store` for those files.
+
+### Stopped helper recovery
+
+Machine-authenticated `POST /api/machine/session` accepts `action: recovery-read`
+and `action: recovery-settle`. The machine supplies the authenticated caller's
+session. Both actions take `name` for the ended helper in the caller's thread.
+Read returns `{session, revision, items}` to the live recovery owner. The item
+carries queue provenance, delivery certainty, a proven card ID when available
+and any recorded outcome.
+
+Settle takes `item`, `revision`, `disposition` and `reason`. Escalation also takes
+`decision`. Handoff also takes `replacement`, `attempt` and `context`. New
+settlements require current ownership and revision. Exact retries by the original
+live caller return the same receipt. The queue and handoff receipt are saved in
+one thread transaction. See [Stopped helper recovery](../../protocol/app/cards.md#stopped-helper-recovery)
+for the CLI, native tools and disposition contract. Public session and queue projections omit
+the records and private notices.

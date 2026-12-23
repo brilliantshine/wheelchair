@@ -530,3 +530,6 @@ the exact historical report with `wc.js session verification-report --verificati
 round, can inform the fresh check, and cannot count as its verdict. Later owners use the same
 status and checks; no historical session notification is sent. Keep report text, source
 paths and handles out of public chat and diagnostics.
+
+When Wheelchair sends a private helper-recovery notice, follow
+[Stopped helper recovery](cards.md#stopped-helper-recovery).

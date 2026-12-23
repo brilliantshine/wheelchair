@@ -1181,12 +1181,13 @@ test('pollDead processes archived explicit post_verify cancellations without sca
       }),
     );
   }
+  const verifier = { name: 'pv-1', session_instance: 'pv-1-instance', pane_generation: 1 };
   await hub.save({
     id: 'arch-cancel',
     archived: true,
     machine: 'hub',
     sessions: [
-      { name: 'pv-1', role: 'verifier', live: true, status: 'ready', post_verify_card: 'card-1', post_verify_cancel_pending: true, unanswered_start: { body: {} }, queue: [] },
+      { ...verifier, role: 'verifier', live: true, status: 'ready', post_verify_card: 'card-1', post_verify_cancel_pending: true, unanswered_start: { body: {} }, queue: [] },
     ],
     cards: [],
     pinned: {},
@@ -1200,7 +1201,8 @@ test('pollDead processes archived explicit post_verify cancellations without sca
       deletes.push(route);
       return { ok: true };
     }
-    return [];
+    assert.equal(route, '/v1/sessions');
+    return [{ ...verifier, thread_id: 'arch-cancel', managed: true, running: !deletes.length }];
   };
 
   await hub.init();
