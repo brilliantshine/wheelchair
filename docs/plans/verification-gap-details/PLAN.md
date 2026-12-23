@@ -234,7 +234,7 @@ Commands:
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | Hub side of `gaps`: S1 validation, S2 lead carry-over, S5 chat-history helper; tests 1–7, 6a | viewer/app/card.js, cards.js, chat.js, compact.js (if needed); viewer/test/app-hub.test.js | standard xhigh (gpt, gpt-6.1-terra); rung 2: effort raised after attempt 1 returned no work | wc-dafd5f1b987d-worker-3 | `npm --prefix viewer test -- test/app-hub.test.js`; protocol-rules; picker Node commands | done |
-| T2 | Viewer rendering of verify gap lists (S5 render), per v2 mockups; tests 8–11 (after T1) | viewer/pages/thread.js renderCard progress case, viewer/pages/thread.css; viewer/test/app-threads.spec.js | standard (gpt, gpt-6.1-terra) | (starting) | `npm --prefix viewer run test:browser -- app-threads.spec.js`; picker commands | pending |
+| T2 | Viewer rendering of verify gap lists (S5 render), per v2 mockups; tests 8–11 (after T1) | viewer/pages/thread.js renderCard progress case, viewer/pages/thread.css; viewer/test/app-threads.spec.js | standard (gpt, gpt-6.1-terra) | wc-dafd5f1b987d-worker-4 | `npm --prefix viewer run test:browser -- app-threads.spec.js`; picker commands | in_progress |
 | T3 | Protocol and guide edits (S4, S6) | protocol/app/cards.md, sub-lead.md, lead.md; docs/guide/cards.md, docs/guide/README.md, `Source:` reference lines in any docs/guide/*.md; viewer/test/protocol-rules.test.js | standard (gpt, gpt-6.1-terra) | wc-dafd5f1b987d-worker-2 | `npm --prefix viewer test -- test/protocol-rules.test.js`; picker commands | in_progress |
 
 ## Log
