@@ -282,8 +282,8 @@ flowchart TD
 | T4 | Refresh guide source references for changed code (tricky) | docs/guide existing answers only | gpt-6.2-sol | wc-6797facb6cb2-worker-4 | Script-driven line mapping and citation audit | done |
 | T5 | Validate established helper lifecycle fixtures with exact exit evidence (tricky) | Adjacent existing viewer lifecycle fixtures and their test helpers, no production code | gpt-6.2-sol | wc-6797facb6cb2-worker-7 | Adjacent helper stop and restart Node checks | done |
 | T6 | Preserve hub lifecycle behavior and bring old stop fixtures up to the exact proof contract (tricky) | viewer/app/sessions.js and existing six failing lifecycle tests and test helpers when required | gpt-6.2-sol | wc-6797facb6cb2-worker-11 | Ended, Kimi hub, post-verify, runtime, message-start and restart-routing focused tests | done |
-| T7 | Make machine stop fixtures observe confirmed exit under load (tricky) | Existing machine service, screen, Win, Kimi and session compaction fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-9 | Five failed machine test files and Check Once Built 4 | in_progress |
-| T8 | Scope native recovery tools to roles that can own recovery (tricky) | machine/lib/native/tools.js and existing native runner and remote planning test fixtures only | gpt-6.2-sol | wc-6797facb6cb2-worker-10 | Native runner and four remote stream mapper/designer launch checks | in_progress |
+| T7 | Make machine stop fixtures observe confirmed exit under load (tricky) | Existing machine service, screen, Win, Kimi and session compaction fixtures | gpt-6.2-sol | wc-6797facb6cb2-worker-9 | Five failed machine test files and Check Once Built 4 | done |
+| T8 | Scope native recovery tools to roles that can own recovery (tricky) | machine/lib/native/tools.js and existing native runner and remote planning test fixtures only | gpt-6.2-sol | wc-6797facb6cb2-worker-10 | Native runner and four remote stream mapper/designer launch checks | done |
 
 ## Log
 
@@ -357,3 +357,16 @@ The map was checked against pinned local code. Its remote freshness check could 
 - 2026-12-22 — Choice: T6, `viewer/test/app-post-verify.test.js` shares verifier identity and stopped roster builders across the three cancellation fixtures and models the thrown DELETE with an exact still-running record.
 - 2026-12-22 — Choice: T6, `viewer/test/app-restart-routing.test.js` checks private ownership, reason and notice separately for the historical child.
 - 2026-12-22 — Choice: T6, Validation reruns Check Once Built 4 in isolation after its first run failed during the initial paste while both viewer suites ran.
+
+- 2026-12-22 — T7 accepted (band: self) at fb7a1add671105a8190fe98983b23c00109f2836. Independently reran 268 cases with 267 passes, zero failures and one existing Openbox skip. Check Once Built 4 passed with its original evidence and exact Stop assertions.
+- 2026-12-22 — Choice: T7, `machine/test/service.test.js` uses a 5,000 ms landing deadline and 10 ms polling for this fixture. The existing two-observation guard and fake pane stay in use.
+- 2026-12-22 — Choice: T7, `machine/test/kimi-turns.test.js` gives the two pending cases distinct instance IDs and uses pane generation 2 to require an explicit generation in each response.
+- 2026-12-22 — Choice: T7, `machine/test/screen.test.js` wraps the existing logging shim and serves roster snapshots from a fixture-local set.
+- 2026-12-22 — Choice: T7, `machine/test/win-service.test.js` keeps the existing environment-backed roster and updates it after an exact successful kill. The merge case invokes that shim before marking the old worker stopped.
+- 2026-12-22 — Choice: T7, `machine/test/session-compaction.test.js` seeds a fixture-local roster, updates it in the recording tmux fake, and shares a synthetic instance and pane generation between the hub and machine records.
+
+- 2026-12-22 — T8 accepted (band: self) at cd97a479f3cb8b93f3e643842a5915656753fc80. Independently reran all 87 native-runner cases and all 22 remote planning cases. The four mapper and designer launches passed while recovery remained available to supervising profiles.
+- 2026-12-22 — Choice: T8, `machine/lib/native/tools.js` grants recovery explicitly at the supervising profile definitions so derived coordinator profiles inherit it through their existing composition.
+- 2026-12-22 — Choice: T8, `machine/lib/native/tools.js` preserves recovery for the messaging profile because selection reserves that profile for leads, and restores the baseline inventory for the read-only profile.
+- 2026-12-22 — Choice: T8, `machine/test/native-runner.test.js` uses a sub-lead for the existing recovery route and deduplication assertions and extends the established helper fixture with ordered allowlists and a direct recovery refusal.
+- 2026-12-22 — Choice: T8, Validation ran the entire remote planning file directly on the host and compared restricted profiles against the passing baseline in memory.
