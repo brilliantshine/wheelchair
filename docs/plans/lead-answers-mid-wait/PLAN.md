@@ -253,3 +253,5 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-23: Ready check: hub and machine answer; claude 2.1.348 and codex-cli 0.178.0 installed; Codex preflight token fresh. Approval card 7e5e8b7e-2081-8060-46a1-e3b67e404f50.
