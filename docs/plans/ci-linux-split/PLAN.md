@@ -1,6 +1,6 @@
 ---
 slug: ci-linux-split
-status: approved   # planning | ready-for-review | approved | implementing | verifying | done
+status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -223,6 +223,14 @@ by state only, treating queued as pending; no code change there.
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-23: Start building accepted (approval 0ae55932). The sub-lead start was refused
+  ("required native launch unavailable"; native trial lead). Collin said to work around it:
+  the lead implemented the Spec directly (one small change) and hands it to an independent
+  verifier. Collin will open a separate thread for the launch problem.
+- 2026-12-23: C1 checked by reading: the `macos` matrix expression gives `["macos-15-intel"]`
+  for `pull_request`, otherwise both runners; `actionlint` passes. Local:
+  `bash test-support/portable-suites.sh` exit 0 (Linux), protocol-rules test passes.
 
 - 2026-12-23: Ready check: hub and machine answer (session list ok); Codex preflight passes (token fresh); claude and gpt sessions start on this machine.
 
