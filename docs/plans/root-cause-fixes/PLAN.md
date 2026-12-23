@@ -263,6 +263,18 @@ must-fix in every plan mode and never deferrable hardening (D9).
 | mechanics | major | Someone-else's-PR audit kept rejecting fixed commits | upheld | S5 judged at the checked commit |
 | mechanics | major | `Why it broke:` skipped multi-repo and merged Done | upheld | S3 owner moved to section opening |
 
+
+### Round 3 — 2026-12-23
+
+**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+
+**Input:** the Spec at the commit adding this entry (parent `c304ddb69`). **State:** reserved.
+
+**Changed since Round 2:** diff `0e894dc5c..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2 rewritten: "too big" now means needs its own plan; sub-lead triages first; outside a small fix the options are "Ship a labelled stopgap" or "Open a follow-up" (stub posted at once via review_stub proposal; in a build an Accepted Risks row `Left for follow-up` lets the build finish); the answered card is the pre-edit approval; the exemption covers owner gaps. S3 `Why it broke:` owner moved to the opening of "Making the pull request mergeable" (every done). S4 adds sub-lead triage of outside-boundary causes. S5: missing note is a cause gap; someone-else's-PR audit judges surviving lines at the checked commit. D19.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
