@@ -1,6 +1,6 @@
 ---
 slug: lead-answers-mid-wait
-status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
+status: verifying   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -286,3 +286,4 @@ flowchart TD
 - 2026-12-23 — Choice: T4, docs/guide/*: references into lead.md and project-lead.md shifted by the Spec 4 edits were remapped too, not only references into code.
 - 2026-12-23 — T4 accepted (band: scout, read by me: no scout available) after three worker attempts and my own Source remap; `node --test viewer/test/protocol-rules.test.js` 86/86. Rendered text: lead.md "How you talk to the user" mid-turn bullet and "Close each record", project-lead.md Project memory paragraph and Speak-only addition, and the POLICY second line read as Spec 4 says; the follow-through block still tells the lead to post `disposition` and write the answer.
 - 2026-12-23: Worker branches wc-916193a68604-w4 (worker-5, T1 attempt 2) and wc-916193a68604-w6 (worker-8, T5 attempt 1) hold rejected work and are not merged, so their worktrees stay until the lead removes them.
+- 2026-12-23: All tasks done; COMPLETION.md written; status verifying. Comparison commit 81a833a132d2c35536c8706d3dbfa91048f5f7ef (merge-base with origin/main after fetch); picker base the same.
