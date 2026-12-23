@@ -423,6 +423,11 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   return { valid: true, thread };
 }
 
+/** The cache key for one chat representation: thread id, normalized compact query (if any) and encoding. */
+function chatCacheKey(id, compact, encoding) {
+  return id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
+}
+
 /**
  * Compute a conditional chat response (`304` or `200` with strong ETag and exact JSON bytes).
  * Falls back to a non-304 `200` response whenever cache or notice index is unavailable/unseeded.
@@ -440,7 +445,7 @@ async function conditionalChat(hub, id, {
 } = {}) {
   const remotePlan = require('./remote-plan.js');
   const searching = compact?.mode === 'search';
-  const cacheKey = id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
+  const cacheKey = chatCacheKey(id, compact, encoding);
   const representation = encoding === 'gzip' ? { encoding } : {};
   const sequence = compact && cache ? cache.revisions.begin() : 0;
   let startToken = cache && !searching ? cache.beginRead(cacheKey) : null;
@@ -615,6 +620,7 @@ async function conditionalChat(hub, id, {
 module.exports = {
   ChatResponseCache,
   captureDynamicSample,
+  chatCacheKey,
   computeEtag,
   conditionalChat,
   createChatCache,
