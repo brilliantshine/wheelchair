@@ -18,10 +18,7 @@ created: 2026-12-23
 
 ## Open Questions
 
-### Q2: Rules only, or rules plus an app safety net?
-- **Context:** The fix is to tell leads to write the answer as visible text before their next tool call when a message arrives mid-turn. Models mostly follow such rules but not always. The app already notices an "answered" record whose reply sentence never appeared in chat, but only acts at turn end.
-- **Options:** (a) rules only; (b) rules plus a mid-turn nudge: if a lead records an answer and makes another tool call without the reply sentence appearing in visible text, the app's tool response tells it right away to write the answer now.
-- **Recommendation:** (b). It catches a miss within one tool call instead of many minutes.
+None open. Pending: W2, W3 (being investigated with the Spec draft).
 
 ## Watch List
 
@@ -39,6 +36,7 @@ created: 2026-12-23
 | D1 | Mode: thorough | Collin picked it on the mode card | user |
 | D2 | Q1 settled by evidence: the cause is lead behaviour (answer recorded privately, no visible text before resuming the wait), not delivery. Fix the rules and how mid-turn text reaches the thread | Findings 1–3 | defaulted |
 | D3 | Antigravity leads keep waiting for the turn end; no cancel-and-resubmit workaround | It cannot steer, and interrupting would cancel the lead's wait, which IDEA rules out; IDEA allows "as far as each AI allows" | defaulted |
+| D4 | Rules plus an app safety net: leads are told to write the answer before their next tool call, and if a lead records an answer then makes another tool call without the reply having appeared in visible text, the app's tool response tells it to write the answer now | Collin picked it (card 299c9983); a slip costs about a minute instead of many | user |
 
 ## Spec
 
