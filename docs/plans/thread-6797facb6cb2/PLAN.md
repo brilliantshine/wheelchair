@@ -281,6 +281,9 @@ flowchart TD
 | T3 | Show private recovery status in agent details and update the thread guide (tricky) | viewer/app/agents.js, viewer/pages/agents.js, relevant existing viewer agents fixtures, docs/guide | gpt-6.2-sol | wc-6797facb6cb2-worker-3 | Existing agent detail checks and guide citations | done |
 | T4 | Refresh guide source references for changed code (tricky) | docs/guide existing answers only | gpt-6.2-sol | wc-6797facb6cb2-worker-4 | Script-driven line mapping and citation audit | done |
 | T5 | Validate established helper lifecycle fixtures with exact exit evidence (tricky) | Adjacent existing viewer lifecycle fixtures and their test helpers, no production code | gpt-6.2-sol | wc-6797facb6cb2-worker-7 | Adjacent helper stop and restart Node checks | done |
+| T6 | Preserve hub lifecycle behavior and bring old stop fixtures up to the exact proof contract (tricky) | viewer/app/sessions.js and existing six failing lifecycle tests and test helpers when required | gpt | — | Ended, Kimi hub, post-verify, runtime, message-start and restart-routing focused tests | pending |
+| T7 | Make machine stop fixtures observe confirmed exit under load (tricky) | Existing machine service, screen, Win, Kimi and session compaction fixtures | gpt | — | Five failed machine test files and Check Once Built 4 | pending |
+| T8 | Scope native recovery tools to roles that can own recovery (tricky) | machine/lib/native/tools.js and existing native runner and remote planning test fixtures only | gpt | — | Native runner and four remote stream mapper/designer launch checks | pending |
 
 ## Log
 
@@ -343,3 +346,5 @@ The map was checked against pinned local code. Its remote freshness check could 
 - 2026-12-22 — Choice: T5, `viewer/test/app-session-meta.test.js`: Keep the terminated reviewer in the roster and assert the confirmed-stop response before inspecting metadata.
 - 2026-12-22 — Choice: T5, Validation: Use a scratch clone of T5's assigned base with accepted T1/T3 and apply only the T2 production delta for the first run.
 - 2026-12-22 — Integrated check 4 and the entire service file passed on cd41e47cb59e08c9d8f67408b65d49b7d90399fa. The Agents Node fixtures and the Chromium recovery Details fixture passed against the real recovered-status module. Final reanchors after T2 changed only two guide citation lines.
+
+- 2026-12-22 — Independent verification round 2 passed on d4904a3a6d8784a34cb84286730ab5c0132f6657. Full-run coverage on that commit failed in viewer-node, machine, and one Chromium case. The comparison commit passed the reproduced viewer and machine fixtures. Recheck all previously failing files on the replacement candidate. The old chat stability browser case passed in isolated Chromium on both revisions. Remediation round 2 and the failed summary are recorded in COMPLETION.md, because the assigned document tool supports only PLAN.md and COMPLETION.md.
