@@ -68,6 +68,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   const initialUploadsDir = options.uploadsDir ?? null;
   let uploadsDir = initialUploadsDir;
   let preflightOk = true;
+  let statusOverride = null;
   let startOk = true;
   let stopOk = true;
   // Start the next sessions but hang up before answering, as a start slower than the hub waits.
@@ -329,6 +330,11 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       return projectsReply(response, url, projects);
     }
     if (request.method === 'GET' && url.pathname === '/v1/status') {
+      if (statusOverride) {
+        const reply = typeof statusOverride === 'function' ? await statusOverride() : statusOverride;
+        if (reply === 'drop') return response.destroy();
+        if (reply) return send(response, reply.status || 200, reply.body ?? {});
+      }
       const accounts = Array.isArray(status.accounts)
         ? status.accounts.map((a) => a.id.startsWith('default-') && status[a.cli] ? { ...a, logged_in: status[a.cli].logged_in } : a)
         : status.accounts;
@@ -372,6 +378,8 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set startOk(value) { startOk = Boolean(value); },
     get preflightOk() { return preflightOk; },
     set preflightOk(value) { preflightOk = typeof value === 'function' ? value : Boolean(value); },
+    get statusOverride() { return statusOverride; },
+    set statusOverride(value) { statusOverride = value || null; },
     get submitOk() { return submitOk; },
     set submitOk(value) { submitOk = Boolean(value); },
     get uploadsRemoved() { return uploadsRemoved; },
@@ -395,7 +403,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       }
       Object.assign(status, structuredClone(initialStatus));
       keptUploads = undefined; usageReply = { status: 200, delay: 0, reading: null };
-      refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; startOk = true;
+      refreshDelay = 0; uploadsDir = initialUploadsDir; preflightOk = true; statusOverride = null; startOk = true;
       stopOk = true; pendingRole = false; dropNextStart = 0; submitOk = true; archiveKept = [];
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
       projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true;

@@ -1148,7 +1148,10 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
   if (current && await outOfDate(hub, current)) throw appError(409, 'machine service out of date');
-  if (binding && current?.comparison_launch !== 1) {
+  if (binding && !current) {
+    throw appError(503, 'machine service status unavailable');
+  }
+  if (binding && current.comparison_launch !== 1) {
     throw appError(409, 'machine service does not support guarded build launches');
   }
   if (role === 'lead' && isMultiRepoThread(thread) && !thread.worktree && thread.sessions.some(s => s !== input._waiting && s.role === 'lead')) {

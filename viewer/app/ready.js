@@ -26,15 +26,20 @@ async function preflightFailed(hub, machine) {
   }
 }
 
-async function check(hub, thread) {
+async function checkWithStatus(hub, thread) {
   const absent = [];
   const ownProvider = thread.provider || providerOf(thread.cli);
-  if (hub.state && ownProvider && !(await settings.load(hub)).harnesses[ownProvider]) return { ok: false, missing: [`${DISPLAY_NAMES[ownProvider]} is left out in Settings`] };
+  if (hub.state && ownProvider && !(await settings.load(hub)).harnesses[ownProvider]) {
+    return { ready: { ok: false, missing: [`${DISPLAY_NAMES[ownProvider]} is left out in Settings`] }, status: null };
+  }
   let status;
   try {
     status = await hub.call(thread.machine, '/v1/status', 'GET');
   } catch {
-    return { ok: false, missing: [missing(thread.machine, 'service down')] };
+    return { ready: { ok: false, missing: [missing(thread.machine, 'service down')] }, status: null };
+  }
+  if (!status || typeof status !== 'object') {
+    return { ready: { ok: false, missing: [missing(thread.machine, 'service down')] }, status: null };
   }
 
   if (await outOfDate(hub, status)) absent.push(missing(thread.machine, 'service out of date'));
@@ -71,7 +76,11 @@ async function check(hub, thread) {
       absent.push(missing(thread.machine, line));
     }
   }
-  return { ok: absent.length === 0, missing: absent };
+  return { ready: { ok: absent.length === 0, missing: absent }, status };
+}
+
+async function check(hub, thread) {
+  return (await checkWithStatus(hub, thread)).ready;
 }
 
 function same(left, right) {
@@ -79,4 +88,4 @@ function same(left, right) {
     && JSON.stringify(left?.missing || []) === JSON.stringify(right?.missing || []);
 }
 
-module.exports = { check, outOfDate, same };
+module.exports = { check, checkWithStatus, outOfDate, same };
