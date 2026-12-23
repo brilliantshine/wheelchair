@@ -1,6 +1,6 @@
 ---
 slug: lead-answers-mid-wait
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -23,10 +23,7 @@ created: 2026-12-23
 
 ## Open Questions
 
-### Q3: Should the safety net also cover a lead that doesn't record an answer at all?
-- **Context:** D4's net fires when a lead records an answer and then skips saying it. Project leads have no answer records (Finding 9), so under D4 alone they get the new rules but no net. A thread lead that records nothing is also only caught at turn end.
-- **Options:** (a) D4 only: net triggers on a recorded answer; (b) also trigger on "your message reached the lead mid-turn and it has written nothing since" (Spec 5b).
-- **Recommendation:** (b). Covers project leads and leads that skip the record, for the same small cost.
+None.
 
 ## Watch List
 
@@ -49,6 +46,7 @@ created: 2026-12-23
 | D6 | Safety-net owner is the machine tool host (`machine/lib/native/reply-due.js`), not the hub. Alternative considered: hub decides at disposition time and the machine appends — rejected because the hub never sees `shell_wait` calls (Finding 10), the reply is usually not written yet when the disposition is posted, so the machine would need to watch text anyway (two owners of one rule), and it does nothing for project leads | Planning comparison against f4f70451, Findings 9–10 | defaulted |
 | D7 | Project leads answer a mid-turn status question ("is it done?", "are you there?") at once, without the memory lookup; a new substantive request mid-turn gets the lookup first, or a one-line "I'll take it up when the current work ends" | The memory rule would delay a quick status answer; the speech limit does not conflict | defaulted |
 | D8 | A mid-turn answer settles its own follow-through record (no end-of-turn repeat) | Finding 6: otherwise every mid-wait answer still costs a repeated message, normal use | defaulted |
+| D9 | Safety net also triggers on an accepted steer of a user message with no assistant text since (Spec 5b, 7), so project leads and leads that skip the record are covered | Collin picked it (card bfd7fc99) | user |
 
 ## Spec
 
@@ -68,12 +66,12 @@ created: 2026-12-23
    - `protocol/app/project-lead.md` "Speak only in reply…" bullet: add "A visible answer to a message that arrived mid-turn is a reply, and is due before your next tool call."
 5. **Safety net, owner `machine/lib/native/reply-due.js` (new).** In-memory, per turn.
    - **Active** only when the adapter advertises `steer` (`runtime.adapter.capabilities`) and the session has agent tools; Antigravity never sees it.
-   - **Opens an item:** (a) a `wheelchair_disposition` call with `outcome: 'answered'` and a `reply`, once the hub accepts it, unless the turn's reported text already contains the reply (whitespace-normalised substring, as in `weigh`). (b) *[pending Q3]* an accepted steer receipt for the current turn.
+   - **Opens an item:** (a) a `wheelchair_disposition` call with `outcome: 'answered'` and a `reply`, once the hub accepts it, unless the turn's reported text already contains the reply (whitespace-normalised substring, as in `weigh`). (b) an accepted steer receipt for the current turn.
    - **Closes an item:** (a) assistant text reported for the same turn containing the reply; (b) any non-empty assistant text reported after the steer receipt (closes all steer items opened before it).
    - **Nudge:** the first tool call that *starts* after an item opened, while it is still open, gets the reminder appended to its result (string results: appended; `{content:[…]}` results: a pushed text item). A call already in flight when the item opened is not modified. Each item nudges once, then closes. Items clear at turn end. A disposition posted via `card.js` in the shell is not seen; only (b) covers that.
    - **Reminder text:** (a) `[wc:reply-due] You recorded an answer but have not written it to the user. Write it now as plain text before your next tool call, then carry on.` (b) `[wc:reply-due] The user's message that reached you during this turn has no visible answer yet. Answer it now as plain text before your next tool call, then carry on (for a running job, call wheelchair_shell_wait again with the same job).`
 6. **Text reporting.** `connectors/claude/native.js` passes the text of each `assistant` frame of the active turn to `agentTool.text(turn, text)`; `connectors/codex/native.js` does the same for each completed `agentMessage`. Memory only: a bounded buffer of the last 64 KiB per turn, never journaled or sent to the hub.
-7. **Steer wiring** *[pending Q3]*. `machine/lib/native/runner.js` calls `agentTool.steered(turn)` after `runtime.observe` accepts a receipt whose journal op is `steer`.
+7. **Steer wiring**. `machine/lib/native/runner.js` calls `agentTool.steered(turn)` after `runtime.observe` accepts a receipt whose journal op is `steer`.
 8. **The reminder never shows in chat.** `connectors/hub-common.js` (`foldResults`) removes a `[wc:reply-due]` paragraph from a tool result before building its detail.
 9. **Guide.** Update the `docs/guide/` page that covers messaging a busy lead (find it via `docs/guide/README.md`; add an entry if none fits): native Claude and GPT leads answer within about a minute while they wait; Antigravity leads answer when the turn ends; Stop and send still cancels the wait.
 10. **Lesson.** At completion the lead replaces lead lesson Lb27106 with "Answer every user message in visible text: one that arrives mid-turn before your next tool call, one that starts a turn as the turn's final visible text." If it is marked "edited by the user", raise it with Collin instead.
@@ -100,7 +98,7 @@ created: 2026-12-23
 **Non-goals.** No change to Stop / Stop and send, steer delivery or timing, `shell_wait`'s 60-second poll, Antigravity or terminal leads. No new card kind or card field. No hub transcript read per tool call.
 
 **Validation** (targeted; extend existing files):
-- `node --test machine/test/native-runner.test.js` with a steer-capable test adapter: an `answered` disposition followed by a tool call gets reminder (a); no reminder when reported text contained the reply before or after the disposition; one reminder per item; *[Q3]* a steered message followed by a tool call with no text gets reminder (b), and text closes it; a call in flight when the item opened is unchanged; an adapter without `steer` gets no reminders; items clear at turn end.
+- `node --test machine/test/native-runner.test.js` with a steer-capable test adapter: an `answered` disposition followed by a tool call gets reminder (a); no reminder when reported text contained the reply before or after the disposition; one reminder per item; a steered message followed by a tool call with no text gets reminder (b), and text closes it; a call in flight when the item opened is unchanged; an adapter without `steer` gets no reminders; items clear at turn end.
 - `node --test machine/test/native-providers.test.js`: the Claude adapter reports mid-turn `assistant` text to `agentTool.text` with the active turn; the Codex adapter does the same for `agentMessage`; neither journals it.
 - `npm --prefix viewer test -- test/app-follow-through-publication.test.js`: native steered user input into a private turn is recorded `'chat'` and its replies render; terminal mid-turn input stays `'input'`; a saved `'input'` record renders as before; `after` inheritance is skipped only for a `'chat'` trailer; a `[wc:reply-due]` paragraph is stripped from tool detail.
 - `npm --prefix viewer test -- test/app-follow-through.test.js`: a steered record whose reply appears after its own input settles `answered` with no continuation queued; the turn's opening input still follows the shared rule.
@@ -123,6 +121,17 @@ created: 2026-12-23
 | C4 | A native project lead messaged mid-turn gives a visible reply within about 60 s (delivery eligibility for project leads in `viewer/app/sessions.js`) | planning |
 
 ## Review Rounds
+
+### Round 1 — 2026-12-23
+
+**Lanes:** pending.
+
+**Input:** Spec as of the commit that reserves this round. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
