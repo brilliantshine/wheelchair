@@ -12,11 +12,6 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q2: Include plan review passes too?
-- **Context:** Review findings already sit in PLAN.md Review Rounds, but the chat shows only counts and lead.md keeps findings out of the thread on purpose.
-- **Options:** verification only (as IDEA.md says); or review rounds too.
-- **Recommendation:** verification only; review can be a follow-up.
-
 ### Q3: Agree the mockups
 - **Context:** The change is visible; a designer draws the expanded pass on phone and desktop.
 
@@ -36,6 +31,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 3 | Gaps appear once a pass's outcome is known (after the lead or sub-lead judges them), not live while checkers run | Each gap must show what happened to it; that is only known after judging | defaulted |
 | 4 | Each gap shows one plain-words line written by the judging agent, with the checker's own wording behind it | IDEA.md asks for plain words; checker text is technical but useful as evidence | defaulted |
 | 5 | A pass's gaps show on its verify progress card, which expands to list them like the build task dropdown; each pass's card stays in the chat as history. No separate page | Collin picked "On the progress card" (card 2f523b51-64e7-19c1-f9fe-55da05df64af) | user |
+| 6 | Only verification passes get the gap list; plan review progress keeps showing counts and review findings stay in PLAN.md | Collin picked "Verification only" (card eebed952-0f29-7595-d82e-bccf18558634) | user |
 
 ## Spec
 
