@@ -34,6 +34,7 @@ agents own neither tmux nor the machine secret.
 | `lib/native/report.js` | Private final reports for reviewers, verifiers and researchers, verified against the launch and completed turn on replay. |
 | `lib/native/context.js` | Private per-attempt initialization and restart files, tail-marker acknowledgment and cleanup. |
 | `lib/native/special.js` | Assistant and project lead tool schemas, fixed endpoint mapping and read operations. |
+| `lib/native/reply-due.js` | In-memory per-turn reply reminders and text matching for native agent tools. |
 | `lib/native/tools.js` | Scoped native agent calls for history, session listings, lead discovery, cross-project permission requests, messages, workspace file and image cards, role-scoped child starts and results, pinned planning requests, draft lookup and closure, build progress, committed worker reports and verifier recovery. Uses fixed machine agent routes, bounds output and deduplicates effects within a runner. |
 | `lib/native/edit.js` | Authenticates a live sandbox worker and its builder, checks a clean branch and base, and commits a single named file before report acceptance. |
 | `lib/native/shell.js` | Checks local project enrollment, coordinator identity and checkout before starting Bash jobs. Tracks output, waits and cancellation per turn. |
