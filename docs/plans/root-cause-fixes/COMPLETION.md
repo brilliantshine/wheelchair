@@ -1,0 +1,96 @@
+---
+slug: root-cause-fixes
+date: 2026-12-23
+implemented-by: "standard / gpt-6.1-terra (T1, T2, T3, T4); light / gpt-6-luna (T5, applied by the sub-lead)"
+verified-by: []
+---
+
+# Completion Report — Fixes that find the cause, and builds that are solid
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence.
+
+Line numbers are at commit `815b9f7aa`.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| Owners table: each rule has one owner, others point to it | this run | owners: `protocol/app/realism.md:44`, `protocol/app/lead.md:322`, `protocol/app/verifier.md:43-53`, `protocol/templates/PLAN.md:46`, `protocol/app/lead.md:1261-1265`; pointers: `lead.md:296`, `lead.md:1062`, `lead.md:1369`, `lead.md:1471`, `sub-lead.md:80`, `sub-lead.md:185`, `reviewer.md:35-36`, `verifier.md:51`, `verifier.md:53`, `realism.md:20-21` | sub-lead diff reads (PLAN.md Log, T1/T2 accepted) |
+| S1 Fixing the cause section (what counts, cause note with `Cause:`, band-aid, shortcuts 1–4 with exceptions, scope is not quality) | this run | `protocol/app/realism.md:44-63` | `viewer/test/protocol-rules.test.js:556` |
+| S1 Always-fixed adds band-aid / named shortcut except approved stopgap | this run | `protocol/app/realism.md:17-21` | `viewer/test/protocol-rules.test.js:561` |
+| S2 Too-big causes: When | this run | `protocol/app/lead.md:324-329` | read |
+| S2 The choice (two option pairs, `review_stub`, `depends_on_parent`, stub at once, progress retraction, after-done drop, archive `needs` card and sub-lead reply) | this run | `protocol/app/lead.md:331-345` | read |
+| S2 Afterwards (precedence incl. restart, Split-style stub recovery, pending steps, after-done settles the press, hold for repair / someone else's PR / build) | this run | `protocol/app/lead.md:347-360`; restart hooks `lead.md:1213`, `lead.md:1679` | Check Once Built #1 below |
+| S2 Record (`Stopgap approved:` Log line, `Stopgap:` commit line, later briefs name stopgaps) | this run | `protocol/app/lead.md:362-366`; sub-lead pointer `sub-lead.md:184-185` | `protocol-rules.test.js:570` (`Stopgap:`) |
+| S2 Labels, Exemption | this run | `protocol/app/lead.md:368-372` | read |
+| S3 cause note on lead fix paths (small fix, after-done, failed-check repair, someone else's PR) | this run | `protocol/app/lead.md:296-297`, `:1062-1064`, `:1369-1371`, `:1471-1473` | read |
+| S3 push it as it is → `left_as_is` | this run | `protocol/app/lead.md:1264-1265` (moved by T3 from the Full-only paragraph at Verification levels) | read |
+| S3 `Why it broke:` paragraph applying to every `done` | this run | `protocol/app/lead.md:1261-1265`; pointers `:315`, `:1064`, `:1473` | `protocol-rules.test.js:570` |
+| S3 Step 4 item 6 Owners list | this run | `protocol/app/lead.md:461-462` | read |
+| S4 worker briefs carry Fixing the cause verbatim, Owners list, approved stopgaps | this run | `protocol/app/sub-lead.md:80-81` | `protocol-rules.test.js:574` |
+| S4 remediation briefs: cause note first, commit, **Cause** report section | this run | `protocol/app/sub-lead.md:462-464` | read |
+| S4 worker review item (4) | this run | `protocol/app/sub-lead.md:238-240` | read |
+| S4 sub-lead triage of outside-boundary causes | this run | `protocol/app/sub-lead.md:181-183` | read |
+| S4 worker.md: follow cause/shortcut rules, ask on outside cause, remediation **Cause** section; workers still do not read realism.md | this run | `protocol/app/worker.md:47-49`, `:117` | existing `protocol-rules.test.js:90` still passes |
+| S5 reviewer mechanics lens: Owners list, two owners, prescribed shortcut | this run | `protocol/app/reviewer.md:33-36` | read |
+| S5 verifier audit range | this run | `protocol/app/verifier.md:43-48` | read |
+| S5 verifier Full: `GAP: cause`, `GAP: shortcut <n>`, `GAP: owner`, stopgap exemption | this run | `protocol/app/verifier.md:50-54` | `protocol-rules.test.js:566` |
+| S5 verifier Quick: full cause judgment, shortcuts/owners only in the diff | this run | `protocol/app/verifier.md:145-146` | read |
+| S5 Skip: no checker, cause note still written | this run | no new text needed: Skip starts no verifier (`sub-lead.md`, Finishing and verifying); the cause note is required on every fix path by S1/S3 | read |
+| S6 template Owners list ("Owners: none") | this run | `protocol/templates/PLAN.md:46-47` | `protocol-rules.test.js:578` |
+| S6 guide: review-and-verification, threads small-fix and planned-build, pull-requests after-done and readiness | this run | `docs/guide/review-and-verification.md:13-23`, `docs/guide/threads.md:140-150`, `docs/guide/pull-requests.md:9-11`, `:61-63` | read against protocol text |
+| S6 guide README | this run | unchanged: entries' questions and summaries still describe the answers | read |
+| S6 every displaced guide `Source:` line refreshed | this run | 100+ rewrites across `docs/guide/*.md` (T4 report lists them) | sub-lead content-pairing script, below |
+
+## Deviations from plan
+
+- T5 (guide Source-line order) was committed by the sub-lead (`4cf0521a1`, `815b9f7aa`) by running the same tested script the worker ran, because the worker session could not commit (`WHEELCHAIR_SESSION_TOKEN is required`). The worker's uncommitted diff and the sub-lead's commit were compared byte for byte (`diff` of the two `git diff` outputs: identical).
+- T3's finished part was merged without a full result after `--replaces` was refused four times; the remaining guide work became T4 (PLAN.md Log).
+- Otherwise none.
+
+## Routers
+
+None — this change moved no ownership and no router named a file it touched.
+
+## Validation evidence
+
+Commands run by the sub-lead on `815b9f7aa`:
+
+```
+$ npm --prefix viewer test -- test/protocol-rules.test.js
+# tests 86
+# pass 86
+# fail 0
+
+$ bash machine/test/run.sh machine/test/service.test.js
+1..165
+# tests 165
+# pass 165
+# fail 0
+
+$ git diff --check origin/main...HEAD
+(no output, exit 0)
+
+$ awk 'prev ~ /^Source:/ && $0 ~ /^Source:/ {print FILENAME": "FNR} NF{prev=$0}' docs/guide/*.md
+(no output)
+```
+
+Test sensitivity (sub-lead, on T3's branch): replacing "special case for one input or state" in realism.md made `not ok 81 - Fixing the cause names all four shortcuts`; restored. The lead test checks only that `Too-big causes` appears in lead.md, as the Spec asks; it also matches the pointers at `lead.md:1213` and `:1679`.
+
+Guide citation check (sub-lead script `/tmp/rcf/check.py`, on T4's branch): every merge-base guide citation into an edited protocol file paired with its HEAD citation by the cited line's text: 130 checked. Differences: `lead.md:314 -> 315` (the cited line itself was rewritten; 315 holds it), `sub-lead.md:441-459 -> 452-472` (range grew by the inserted remediation sentence), and the four rewritten guide paragraphs, which were read by hand.
+
+### Check Once Built
+
+| # | Owner | Result |
+|---|-------|--------|
+| 1 | T1 (task-owned) and sub-lead read on the integrated build | Holds. Both restart entry points apply Afterwards first (`lead.md:1213`, `lead.md:1679`). No second stub: the stub is found as in Split it off recovery, reused never reposted (`lead.md:347-349`). No replay of "Fix it now": the answer records the press's follow-through as `done` with the stub and restart treats the stub as its linked follow-up (`lead.md:353-356`), and step 10's restart rule skips a press when "a linked follow-up already accepted for that check" exists (`lead.md:1236`). No resume or push of the dropped fix (`lead.md:355-356`); the step 10 "commits past that card's head: carry on" clause is in the same `unless` list, so the linked follow-up suppresses it. New requests accepted afterwards: "Once the drop is done, this is an ordinary done thread and takes new requests normally" (`lead.md:357`). |
+
+### Full run and later checks
+
+Pending: run by the sub-lead after the verifier passes.
+
+## Known gaps / residual risks
+
+- The guide's readiness answer says a failed-check repair adds `Why it broke:`; it does not describe the archive hold in detail (it says the thread stops and asks you to archive).
+
+## Remediation rounds
