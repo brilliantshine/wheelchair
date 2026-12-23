@@ -1194,7 +1194,9 @@ async function listThreads(hub, lean = true, options = {}) {
         const result = await require('./views.js').recordSlug(hub, candidate, slug, { returnRecord: true, lean });
         current = result.persisted ? result.record : { ...current, slug };
       }
-      const planStatus = current.slug ? await require('./views.js').currentStatus(hub, current, { list: true }) : null;
+      const planStatus = !current.slug ? null
+        : options.currentStatus ? await options.currentStatus(current)
+        : await require('./views.js').currentStatus(hub, current, { list: true });
       return { ...thread, ...current, _planStatus: planStatus };
     }));
     const refreshed = all.filter(Boolean);
