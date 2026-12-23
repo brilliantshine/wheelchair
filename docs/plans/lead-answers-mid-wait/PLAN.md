@@ -1,6 +1,6 @@
 ---
 slug: lead-answers-mid-wait
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -50,6 +50,17 @@ None.
 | D10 | Split off: making GPT (Codex) leads' mid-wait answers visible moves to its own thread (Spec 2 Codex bullet, its parser test and C2 removed). This thread keeps the rules and safety net for GPT leads and full visibility for Claude leads. Moved to IDEA Not doing (question card 4b9399f7-f970-c34b-d1a6-793f86b7047c) | Collin picked "Split it off": the Codex part drew upheld blocking/major findings in rounds 1-3 while the rest settled | idea-change |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[You message a busy lead] --> B[Message reaches the lead at its next break, within a minute]
+  B --> C{Lead writes an answer before its next command?}
+  C -- yes --> D[Answer shows in the thread right away, for Claude leads]
+  C -- no --> E[App adds "answer the user now" to the next command result, up to 3 times]
+  E --> C
+  D --> F[Lead goes back to waiting on the same job]
+  B -.-> G[GPT leads: same rules and nudge, but the answer may only show after the turn]
+```
 
 **Behaviour.** When a native Claude or GPT lead (thread lead or project lead) receives a user message in the middle of a turn, it writes a visible answer before its next tool call. For Claude leads the answer shows in the thread within seconds. For GPT leads the rules and safety net apply and the lead answers right away, but this plan does not promise when that answer shows: `connectors/codex/hub.js` is unchanged (D10) and today's shared-turn handling stays. It then resumes what it was doing (for a running job, `wheelchair_shell_wait` again with the same job). If it slips, the result of its next tool call tells it to write the answer now. Antigravity and terminal leads are unchanged.
 
