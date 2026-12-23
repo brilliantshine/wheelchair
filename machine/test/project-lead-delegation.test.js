@@ -942,7 +942,7 @@ test('thread-overview passes the project-lead relay in a delegated follow update
 // The read-only follow-update allow-list in machine/service.js (/v1/agent/project-lead) must admit
 // thread-overview wherever it admits thread. The build lead owns that one-line change; remove
 // `todo` when it lands.
-test('thread-overview passes the project-lead relay in a read-only follow update, like thread', { todo: 'needs thread-overview in the machine read-only allow-list' }, async () => {
+test('thread-overview passes the project-lead relay in a read-only follow update, like thread', async () => {
   const root = await temp();
   const hub = await hubServer();
   const env = await service(root, { pane: readyClaude, config: { hub_url: hub.url } });
