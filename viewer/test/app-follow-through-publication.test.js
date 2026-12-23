@@ -815,6 +815,11 @@ test('steered publication and reply-due result filtering', () => {
   const rows = transcriptItems('claude', write('claude', [['Go', [{ tool: 'Bash', input: { command: 'status' }, result: 'Status OK\n\n[wc:reply-due] Answer now.' }]]]), {}, 'lead');
   assert.match(JSON.stringify(rows), /Status OK/);
   assert.doesNotMatch(JSON.stringify(rows), /reply-due/);
+  const ownItem = transcriptItems('claude', write('claude', [['Go', [{ tool: 'Bash', input: { command: 'status' }, result: [{ type: 'text', text: 'Status OK' }, { type: 'text', text: '[wc:reply-due] Answer now.' }] }]]]), {}, 'lead');
+  assert.match(JSON.stringify(ownItem), /Status OK/);
+  assert.doesNotMatch(JSON.stringify(ownItem), /reply-due/);
+  const plain = transcriptItems('claude', write('claude', [['Go', [{ tool: 'Bash', input: { command: 'status' }, result: 'Status OK' }]]]), {}, 'lead');
+  assert.match(JSON.stringify(plain), /Status OK/);
 });
 
 test('publication respects connector and transport for mid-turn input', () => {

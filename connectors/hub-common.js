@@ -227,7 +227,10 @@ function foldResults(calls, found) {
   for (const [id, result] of found) {
     const call = calls.get(id);
     if (call) {
-      const output = resultText(result).replace(/(?:^|\n\s*\n)\[wc:reply-due\][^\n]*(?=\n\s*\n|$)/g, '');
+      const content = Array.isArray(result)
+        ? result.filter(item => !(item && item.type === 'text' && typeof item.text === 'string' && item.text.trimStart().startsWith('[wc:reply-due]')))
+        : result;
+      const output = resultText(content).replace(/(?:^|\n\s*\n)\[wc:reply-due\][^\n]*(?=\n\s*\n|$)/g, '');
       if (FOLLOW_CALL.test(output) || PLANNING_OUTPUT.test(output)) call.item.internal = true;
       if (call.item.text === 'Project memory' || memoryCall(output)) memoryTool(call.item);
       else if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(output)) consultationTool(call.item);
