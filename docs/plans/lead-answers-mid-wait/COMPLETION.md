@@ -75,3 +75,7 @@ Pending: started by the sub-lead after verifiers pass.
 - C1/C3/C4 were not run end to end against a live installed app on this code (see above).
 
 ## Remediation rounds
+
+### Remediation 1 (verification attempt 1)
+
+Gap: whitespace-only assistant text closed open steer reminder items (Spec 5 (b)). Fix (T6, light / gpt-6-luna, commit 89c4e9a32): `machine/lib/native/reply-due.js:30` returns early when the whitespace-normalised text is empty. Cause: `text()` treated any non-empty string as visible text; reply-due.js owns what counts as visible text for reminders. Test: `machine/test/native-runner.test.js` `reply-due follows disposition text, …` now asserts `"\n\n"` and `"   "` after a steer leave reminder (b) open; `node --test machine/test/native-runner.test.js` → `# pass 95`, `# fail 0` (re-run by the sub-lead on the merged branch).
