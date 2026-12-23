@@ -141,7 +141,7 @@ Source: `protocol/app/lead.md:293`, `protocol/app/lead.md:315`
 
 Before a small fix, the lead writes a cause note in the fix commit. Done includes **Why it broke:**. If the cause needs its own plan, the lead asks you to take it into planning or ship a labelled stopgap.
 
-Source: `protocol/app/lead.md:294-297`, `protocol/app/lead.md:322-334`, `protocol/app/lead.md:1261-1264`
+Source: `protocol/app/lead.md:294-297`, `protocol/app/lead.md:335-347`, `protocol/app/lead.md:1261-1264`
 
 ### What happens when a feature goes into planning?
 
@@ -151,7 +151,7 @@ Source: `protocol/app/lead.md:421`, `protocol/app/lead.md:436`, `protocol/app/le
 
 If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
 
-Source: `protocol/app/lead.md:324-344`
+Source: `protocol/app/lead.md:337-357`
 
 ### Can I keep talking while the plan is being drafted?
 
