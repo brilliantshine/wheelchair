@@ -9,20 +9,20 @@ verified-by: []
 
 Written for a hostile reviewer: every claim checkable, no claim without evidence.
 
-Line numbers are at commit `815b9f7aa`.
+Line numbers are at the remediation-1 tip (see Remediation rounds); protocol/app/lead.md lines 322–373 moved down by 13 in remediation 1, other files unchanged since `815b9f7aa`.
 
 ## Spec coverage
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| Owners table: each rule has one owner, others point to it | this run | owners: `protocol/app/realism.md:44`, `protocol/app/lead.md:322`, `protocol/app/verifier.md:43-53`, `protocol/templates/PLAN.md:46`, `protocol/app/lead.md:1261-1265`; pointers: `lead.md:296`, `lead.md:1062`, `lead.md:1369`, `lead.md:1471`, `sub-lead.md:80`, `sub-lead.md:185`, `reviewer.md:35-36`, `verifier.md:51`, `verifier.md:53`, `realism.md:20-21` | sub-lead diff reads (PLAN.md Log, T1/T2 accepted) |
+| Owners table: each rule has one owner, others point to it | this run | owners: `protocol/app/realism.md:44`, `protocol/app/lead.md:335`, `protocol/app/verifier.md:43-53`, `protocol/templates/PLAN.md:46`, `protocol/app/lead.md:1261-1265`; pointers: `lead.md:296`, `lead.md:1062`, `lead.md:1369`, `lead.md:1471`, `sub-lead.md:80`, `sub-lead.md:185`, `reviewer.md:35-36`, `verifier.md:51`, `verifier.md:53`, `realism.md:20-21` | sub-lead diff reads (PLAN.md Log, T1/T2 accepted) |
 | S1 Fixing the cause section (what counts, cause note with `Cause:`, band-aid, shortcuts 1–4 with exceptions, scope is not quality) | this run | `protocol/app/realism.md:44-63` | `viewer/test/protocol-rules.test.js:556` |
 | S1 Always-fixed adds band-aid / named shortcut except approved stopgap | this run | `protocol/app/realism.md:17-21` | `viewer/test/protocol-rules.test.js:561` |
-| S2 Too-big causes: When | this run | `protocol/app/lead.md:324-329` | read |
-| S2 The choice (two option pairs, `review_stub`, `depends_on_parent`, stub at once, progress retraction, after-done drop, archive `needs` card and sub-lead reply) | this run | `protocol/app/lead.md:331-345` | read |
-| S2 Afterwards (precedence incl. restart, Split-style stub recovery, pending steps, after-done settles the press, hold for repair / someone else's PR / build) | this run | `protocol/app/lead.md:347-360`; restart hooks `lead.md:1213`, `lead.md:1679` | Check Once Built #1 below |
-| S2 Record (`Stopgap approved:` Log line, `Stopgap:` commit line, later briefs name stopgaps) | this run | `protocol/app/lead.md:362-366`; sub-lead pointer `sub-lead.md:184-185` | `protocol-rules.test.js:570` (`Stopgap:`) |
-| S2 Labels, Exemption | this run | `protocol/app/lead.md:368-372` | read |
+| S2 Too-big causes: When | this run | `protocol/app/lead.md:337-342` | read |
+| S2 The choice (two option pairs, `review_stub`, `depends_on_parent`, stub at once, progress retraction, after-done drop, archive `needs` card and sub-lead reply) | this run | `protocol/app/lead.md:344-358` | read |
+| S2 Afterwards (precedence incl. restart, Split-style stub recovery, pending steps, after-done settles the press, hold for repair / someone else's PR / build) | this run | `protocol/app/lead.md:360-373`; restart hooks `lead.md:1213`, `lead.md:1679` | Check Once Built #1 below |
+| S2 Record (`Stopgap approved:` Log line, `Stopgap:` commit line, later briefs name stopgaps) | this run | `protocol/app/lead.md:375-379`; sub-lead pointer `sub-lead.md:184-185` | `protocol-rules.test.js:570` (`Stopgap:`) |
+| S2 Labels, Exemption | this run | `protocol/app/lead.md:381-385` | read |
 | S3 cause note on lead fix paths (small fix, after-done, failed-check repair, someone else's PR) | this run | `protocol/app/lead.md:296-297`, `:1062-1064`, `:1369-1371`, `:1471-1473` | read |
 | S3 push it as it is → `left_as_is` | this run | `protocol/app/lead.md:1264-1265` (moved by T3 from the Full-only paragraph at Verification levels) | read |
 | S3 `Why it broke:` paragraph applying to every `done` | this run | `protocol/app/lead.md:1261-1265`; pointers `:315`, `:1064`, `:1473` | `protocol-rules.test.js:570` |
@@ -83,7 +83,7 @@ Guide citation check (sub-lead script `/tmp/rcf/check.py`, on T4's branch): ever
 
 | # | Owner | Result |
 |---|-------|--------|
-| 1 | T1 (task-owned) and sub-lead read on the integrated build | Holds. Both restart entry points apply Afterwards first (`lead.md:1213`, `lead.md:1679`). No second stub: the stub is found as in Split it off recovery, reused never reposted (`lead.md:347-348`). No replay of "Fix it now": the answer records the press's follow-through as `done` with the stub and restart treats the stub as its linked follow-up (`lead.md:352-355`), and step 10's restart rule skips a press when "a linked follow-up already accepted for that check" exists (`lead.md:1235`). No resume or push of the dropped fix (`lead.md:354-355`); the step 10 "commits past that card's head: carry on" clause is in the same `unless` list, so the linked follow-up suppresses it. New requests accepted afterwards: "Once the drop is done, this is an ordinary done thread and takes new requests normally" (`lead.md:356`). |
+| 1 | T1 (task-owned) and sub-lead read on the integrated build | Holds. Both restart entry points apply Afterwards first (`lead.md:1213`, `lead.md:1679`). No second stub: the stub is found as in Split it off recovery, reused never reposted (`lead.md:360-361`). No replay of "Fix it now": the answer records the press's follow-through as `done` with the stub and restart treats the stub as its linked follow-up (`lead.md:365-368`), and step 10's restart rule skips a press when "a linked follow-up already accepted for that check" exists (`lead.md:1235`). No resume or push of the dropped fix (`lead.md:367-368`); the step 10 "commits past that card's head: carry on" clause is in the same `unless` list, so the linked follow-up suppresses it. New requests accepted afterwards: "Once the drop is done, this is an ordinary done thread and takes new requests normally" (`lead.md:369`). |
 
 ### Full run and later checks
 
@@ -94,3 +94,29 @@ Pending: run by the sub-lead after the verifier passes.
 - The guide's readiness answer says a failed-check repair adds `Why it broke:`; it does not describe the archive hold in detail (it says the thread stops and asks you to archive).
 
 ## Remediation rounds
+
+### Remediation 1 (verification attempt 1, verifier claude-opus-5-5, round f22f3d11, on `55b725955`)
+
+Two normal-use placement gaps, no rare paths (`REMEDIATION-1.md`):
+
+1. `docs/guide/review-and-verification.md`: the new cause-check paragraph and its Source sat between the Full/Quick paragraphs and their Source line. Fixed in `42c0f8029` (moved below that Source line).
+2. `protocol/app/lead.md`: `#### Too-big causes` sat in the middle of step 1, so the package rule, package press and "Not sure which?" paragraphs fell under it. Fixed in `828964c48` (those paragraphs moved above the heading; the subsection now ends step 1 at lead.md:335–385, before `### 2. Ideation` at :387) with the guide Source citations into the shifted lines renumbered in `b075c74b4`, `2c91533a9`, `bf8845c07` (lead.md:324-344 -> 337-357 three times, 369-372 -> 382-385, 322-334 -> 335-347).
+
+Who made the fix: the sub-lead, at the lead's direction, because remediation workers could not be started: every `wc.js session start --role worker --task R1` was refused by the machine with "repair task refused" (machine/lib/comparison-runtime.js:268) or "machine service does not support guarded build launches" (6 tries over about 5 minutes, with and without `--provider gpt`). Both fixes are line moves done by scripts tested first on a scratch copy (`/tmp/rcf/r1.py`, `/tmp/rcf/r2.py`). Each commit carries a `Cause:` note; `wc.js git commit` keeps only the last `-m`, so `42c0f8029`'s message is its `Cause:` text alone.
+
+Validation after the fixes:
+
+```
+$ grep -n "^#### Too-big causes\|^An ask needing several\|^Not sure which\|^### 2. Ideation" protocol/app/lead.md
+322:An ask needing several pull requests that each stand on their own is too big for one
+332:Not sure which? A few files and nothing parallel is small. Anything that needs a design
+335:#### Too-big causes
+387:### 2. Ideation
+$ awk 'prev ~ /^Source:/ && $0 ~ /^Source:/ {print FILENAME": "FNR} NF{prev=$0}' docs/guide/*.md
+(no output)
+$ npm --prefix viewer test -- test/protocol-rules.test.js
+# pass 86
+# fail 0
+$ git diff --check origin/main...HEAD
+(exit 0)
+```
