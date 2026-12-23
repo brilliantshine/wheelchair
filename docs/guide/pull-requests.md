@@ -10,7 +10,7 @@ If a failed check needs a fix, Done includes **Why it broke:**. When its cause n
 
 Source: `protocol/app/lead.md:324-344`, `protocol/app/lead.md:1261-1264`
 
-Source: `protocol/app/lead.md:920`, `protocol/app/lead.md:922`, `protocol/app/lead.md:1199`, `protocol/app/lead.md:1203`, `protocol/app/lead.md:1223`, `protocol/app/lead.md:1238`, `protocol/app/lead.md:1242`, `protocol/app/lead.md:1243`, `viewer/pages/projects.html:134-136`
+Source: `protocol/app/lead.md:974`, `protocol/app/lead.md:976`, `protocol/app/lead.md:1256`, `protocol/app/lead.md:1266`, `protocol/app/lead.md:1286`, `protocol/app/lead.md:1301`, `protocol/app/lead.md:1305`, `protocol/app/lead.md:1306`, `viewer/pages/projects.html:134-136`
 
 ### How do I turn on automatic merging?
 
@@ -22,7 +22,7 @@ Source: `viewer/app/settings.js:413`, `viewer/pages/settings.js:1378`, `viewer/p
 
 The app considers merging after a check card, the **Check it yourself** result, for the current done card. It quietly does nothing if the setting is off, the thread is an assistant or project-lead thread, verification is quick or skip, there is no check card or current done card, the check and done name different commits, the pull request is the thread's target pull request (someone else’s proposed change), that commit has already been tried, or a check step is broken. Quick and skip pull requests are left for you to merge. Skipping post-verification also omits the check card, so the app does not auto-merge and leaves merging to you. It also stops quietly if the current completion is already confirmed merged, or GitHub says the pull request is already merged or closed, or if the setting is switched off while it waits.
 
-Source: `protocol/app/lead.md:1085-1091`, `viewer/app/cards.js:865`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
+Source: `protocol/app/lead.md:1142-1148`, `viewer/app/cards.js:865`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
 
 ### When does the app tell me it cannot merge automatically?
 
@@ -62,4 +62,4 @@ A fix records its cause in the commit and Done explains **Why it broke:**. If th
 
 Source: `protocol/app/lead.md:1062-1064`, `protocol/app/lead.md:324-344`, `protocol/app/lead.md:1261-1264`
 
-Source: `protocol/app/lead.md:978-986`, `protocol/app/lead.md:990-997`, `protocol/app/lead.md:1267-1281`
+Source: `protocol/app/lead.md:1032-1040`, `protocol/app/lead.md:1044-1051`, `protocol/app/lead.md:1330-1344`
