@@ -1,6 +1,6 @@
 ---
 slug: thread-11075c7c41de
-status: planning
+status: ready-for-review
 created: 2026-12-23
 ---
 
@@ -10,27 +10,45 @@ created: 2026-12-23
 
 ## Open Questions
 
-None for the user so far.
+None.
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---|---|---|---|
-| 1 | Busy thread reads can fail | Bound work and response size while preserving access to older entries. Check existing pagination and caller compatibility. | Yes | Pending |
-| 2 | Native tool discovery omits escalation cards | Trace card visibility and closure through existing project-lead authority checks. | Yes | Pending |
-| 3 | Six reported missing actions are declared in the checkout | Verify native discovery and dispatch in the supported runtime and identify any version mismatch before changing these actions. | Yes | Pending |
+None.
 
 ## Decision Log
 
 | # | Decision | Rationale | Source |
 |---|---|---|---|
 | 1 | Use Thorough mode and cover all three reported gaps. | The user selected Thorough and confirmed the scope. | user |
+| 2 | Bound project-lead detail reads before transport and return continuation information. | Increasing the response cap alone leaves transcript fan-out and oversized individual entries. | defaulted |
+| 3 | Add a narrow native escalation surface over the existing machine and hub card path. | Those layers already know which project chat and turn are authorized. | defaulted |
+| 4 | Verify the six existing native actions with the actual discovery and dispatch path. | The parity commit is present on main, and its fixture passes. The affected running session's tool list remains unverified. | defaulted |
 
 ## Spec
 
-- Make busy thread reads usable within the existing project access rules.
-- Expose question, needs, resolve, and retract through the native project-lead tools where the existing policy permits them, including delegated follow updates.
-- Check the running tool set for save idea, board move, board group, edit stub, memory save, and memory correct. Fix any remaining gap through the existing scoped operations.
+### Busy thread detail reads
+
+- Add optional continuation to the project-lead `thread` action across native discovery and the authenticated request path. A call with only a thread ID returns the current summary and newest eligible details. Preserve ordinary small-thread fields, including waiting card IDs, unopened-stub context and attachment references under the existing policy. Keep the assistant's ordinary reads and the project board behavior compatible.
+- Bound the project-lead detail path's transcript work before the full-chat collector. Read lead history newest first through bounded batches, without opening every historical transcript just to serve the first page. A missing or slow historical source must leave available details usable and explicitly mark any unavailable portion. Use a per-request deadline with enough time to return within the native transport deadline.
+- Page chat, open cards, and queues independently where needed to keep actions usable even with a very long history. Apply existing project scope, import cutoff and safe field filtering on every request. Continuations are bound to the thread and section, use stable ordering and a tie-breaker, and have no authority of their own. Invalid or mismatched continuations return an actionable error. A new entry inserted before an existing paging boundary must not make previously eligible entries repeat or disappear.
+- Bound the serialized UTF-8 response below the existing 512 KiB cap. Clip an individually oversized field at a safe character boundary, clearly marking clipping and preserving IDs and continuation metadata. Exercise oversized Unicode records, many sessions, numerous open cards or queued entries, incomplete sources, existing small-read callers and cross-project refusal in isolated fixtures. Keep the global cap and general timeout in place.
+
+### Escalation in project chat
+
+- Expose only question, needs, resolve and retract from the native project-lead role's escalation surface. Reuse existing card validation, delivery identity, and machine/hub project-lead card admission. Reject other card types locally and keep thread and follow-submit identity machine-derived. Resolve and retract use the existing eligible-card rules and target only the project lead's own chat.
+- A delegated follow update can post a question or needs that is visible in project chat although its plain response stays hidden. A later authorized turn can close the card. Read-only follow updates, quiet scheduled turns and stale or out-of-scope identities retain their existing denials. Provider transport changes outside the native path are out of scope.
+
+### Existing project actions
+
+- Verify native discovery for save-idea, board-move, board-group, edit-stub, memory-save and memory-correct and confirm each forwards through its current scoped dispatch. Extend the existing native parity fixture for missing dispatch coverage and reuse the project-lead parity fixtures for application behavior. Keep placement, stub preconditions, and memory write proof checks in their current owners.
+- Compare the machine service revision and a fresh native project-lead tools listing with the affected session's tool list where safely observable. Record the builds and results, including checks unavailable in the current environment. If an updated session already exposes and routes all six actions, no duplicate implementation is needed. Keep state-changing checks in isolated fixtures and do not restart existing sessions or services for this investigation.
+
+### Validation
+
+- `node --test machine/test/native-runner.test.js machine/test/project-lead-delegation.test.js`
+- `npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js`
+- Use the existing project-lead fixtures for scoped history pagination and denied-card coverage. Follow the repo's test picker for touched paths. Update the project-lead tool contract and the matching guide entry and index if the user-facing instructions change.
 
 ## Accepted Risks
 
@@ -42,4 +60,3 @@ None recorded.
 
 ## Review Rounds
 
-Pending.
