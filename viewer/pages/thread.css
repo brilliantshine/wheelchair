@@ -1460,3 +1460,9 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
   .progress-gap-summary { flex: 1 1 calc(100% - 21px); }
   .progress-gap-status { margin-left: 21px; }
 }
+.progress-gap-disclosure { display: flex; align-items: center; gap: 3px; margin: 5px 0 0 21px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 11px; cursor: pointer; }
+.progress-gap-disclosure svg { flex: none; transition: transform .15s; }
+.progress-gap-disclosure[aria-expanded="true"] svg { transform: rotate(180deg); }
+.progress-gap-disclosure:focus-visible { outline: 2px solid var(--accent-vis); }
+.progress-gap-detail { margin: 8px 0 2px 21px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink-2); font: 11px/1.55 monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.progress-gap-detail[hidden] { display: none; }
