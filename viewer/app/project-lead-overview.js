@@ -66,18 +66,52 @@ function cardTitle(card) {
 
 const unavailable = (reason) => ({ history: { status: 'unavailable', reason }, items: [] });
 
+// The thread page reads the compact latest page and the browser asks for gzip; the full chat read is the
+// fallback. Exact keys only, in this order: no scan of the cache, and pending variants are never read.
+function cachedEntry(hub, id) {
+  const entries = hub.chatCache?.entries;
+  if (!entries) return null;
+  const { chatCacheKey } = require('./chat-cache.js');
+  const latest = require('./compact.js').normalizeQuery(new URLSearchParams({ compact: '1' }));
+  for (const [compact, encoding, source] of [[latest, 'gzip', 'compact'], [latest, 'identity', 'compact'], [undefined, 'gzip', 'full'], [undefined, 'identity', 'full']]) {
+    const entry = entries.get(chatCacheKey(id, compact, encoding));
+    if (entry) return { entry, encoding, source };
+  }
+  return null;
+}
+
+// The stored bytes are already bounded by the cache's own size limit; check them before decoding.
+function decodeBody(entry, encoding) {
+  const bytes = entry.bodyBytes;
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0) return null;
+  try {
+    const raw = encoding === 'gzip' ? require('node:zlib').gunzipSync(bytes) : Buffer.from(bytes);
+    return JSON.parse(raw.toString('utf8'));
+  } catch { return null; }
+}
+
 async function cachedHistory(hub, id, snapshot, policy, budgetMs) {
-  const entry = hub.chatCache?.entries?.get(id);
+  const found = cachedEntry(hub, id);
+  const entry = found?.entry;
   if (!entry?.bodyBytes || !entry.deps) return unavailable('not-loaded');
   const { validateCachedEntry } = require('./chat-cache.js');
   const check = await within(() => validateCachedEntry(hub, id, entry, { noticeIndex: hub.assistantNotices }), budgetMs);
   if (check.timedOut || check.error) return unavailable('timed-out');
   if (!check.value?.valid) return unavailable('stale');
-  let body;
-  try { body = JSON.parse(Buffer.from(entry.bodyBytes).toString('utf8')); } catch { return unavailable('stale'); }
-  if (!body || !Array.isArray(body.items) || (body.thread && (body.thread.id !== id || !policy.include(body.thread)))) return unavailable('stale');
+  const { source } = found;
+  const body = decodeBody(entry, found.encoding);
+  if (!body || typeof body !== 'object') return unavailable('stale');
+  let all;
+  if (source === 'compact') {
+    if (!body.page || typeof body.page !== 'object' || !Array.isArray(body.page.rows)) return unavailable('stale');
+    all = body.page.rows.filter((row) => row?.item && typeof row.item === 'object').map((row) => row.item);
+  } else {
+    if (!Array.isArray(body.items)) return unavailable('stale');
+    all = body.items;
+  }
+  if (body.thread && (body.thread.id !== id || !policy.include(body.thread))) return unavailable('stale');
   const cutoff = policy.filterImported ? Date.parse((body.thread || snapshot)?.imported?.at) : NaN;
-  const relevant = body.items.filter((item) => {
+  const relevant = all.filter((item) => {
     if (!CHAT_TYPES.includes(item?.type)) return false;
     if (!Number.isFinite(cutoff)) return true;
     const when = Date.parse(item.at);
@@ -92,7 +126,9 @@ async function cachedHistory(hub, id, snapshot, policy, budgetMs) {
     }
     items.reverse();
   } else items = relevant.slice(-LIMITS.recent);
-  return { history: { status: 'complete' }, items };
+  // A compact page holds only the newest rows; when it has older rows and too few eligible items, say so.
+  const truncated = source === 'compact' && body.page.older != null && items.length < LIMITS.recent;
+  return { history: { status: truncated ? 'partial' : 'complete', source }, items };
 }
 
 async function overview(hub, input, policy, options = {}) {
@@ -185,7 +221,7 @@ async function overview(hub, input, policy, options = {}) {
     if (result.recent.length) {
       result.recent.shift();
       drop('recent');
-      result.history = { status: 'partial' };
+      result.history = { status: 'partial', source: history.source };
     } else if (result.queued.length) {
       result.queued.pop();
       drop('queued');
