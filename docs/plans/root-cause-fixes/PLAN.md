@@ -46,6 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D21 | Soft check-in after round 3 answered "Talk about it" (card 828d509d-b79f-0d2b-7213-756b96ef64f9). Pending follow-up: a `question` card on how too-big causes are handled in builds and failing pull requests, round 3. | Collin chose to discuss instead of running round 4. | user |
 | D22 | Keep the current too-big design (D20): Collin is asked "Ship a labelled stopgap" or "Open a follow-up" everywhere except a small fix before edits; choosing the follow-up stops this thread's work on that problem, including ending a build without a pull request. Settles the D21 follow-up (card 19881315-37b5-7076-ccae-61c04ecca7f4). | Collin picked "Ask me: stopgap or stop". | user |
 | D23 | "Open a follow-up" execution: after-done stubs depend on the parent; others do not. A build stop goes through the sub-lead (it stops its own children) and leaves a PLAN.md Log line; on restart the answered card takes precedence over build and readiness recovery. Progress is retracted. | Round 4: restart could resume a stopped build or readiness, children kept running, and after-done follow-ups lacked the parent's code. | review-round-4 |
+| D24 | Round 5 tightening: sub-lead.md gets a "stop the build" rule (stop children without waiting, then a blocked result); if the sub-lead is gone the lead points Collin at Archive, which stops every session. Restart precedence also covers after-done fixes, reuses Split-style stub recovery, and ends once a later request about the same problem is approved. Someone else's-PR stubs stay independent. The thread's own fix commits are found by their `Cause:` / `Stopgap:` lines, so no list needs saving. | Round 5 findings; each fix reuses an existing mechanism instead of adding a new record. | review-round-5 |
 
 ## Spec
 
@@ -110,27 +111,32 @@ must-fix in every plan mode and never deferrable hardening (D9).
   - Everywhere else (after-done fix, failed-check repair, someone else's PR, build): **Ship a
     labelled stopgap** or **Open a follow-up**. The second is bound with
     `review_stub: {type: "proposal", option, stub}` describing the proper fix. Its
-    `depends_on_parent` is true for an after-done fix (the cause is usually in this thread's
-    open PR, per the Stubs rule) and false otherwise (the stub starts from the default branch;
-    its summary names this thread's branch and plan for reference). On that answer the lead
+    `depends_on_parent` is true for an after-done fix on this thread's own PR (the cause is
+    usually in that open PR) and false otherwise, including every stub from a thread fixing
+    someone else's PR (that section's existing Stubs rule); a false stub starts from the
+    default branch and its summary names this thread's branch and plan for reference. On that answer the lead
     posts the `stub` with `review_approval` at once, retracts any open `progress` card for the
     stopped work, and this thread stops working on the problem:
     - after-done fix: any fix commits already made are dropped (the existing `wc.js git revert`
       drop); with none, nothing is reverted. The earlier Done card stands.
     - failed-check repair or someone else's PR: nothing more is pushed; unpushed fix commits
       stay local. The lead says in a reply what state the PR and its checks are in, that
-      Collin can merge or close it himself, and that he can ask this thread to pick it up again
+      Collin can merge or close it, and that Collin can ask this thread to pick it up again
       later (a new request under "Following through"). No Done card is posted and the
       readiness wait ends.
-    - build: the lead messages the sub-lead to stop its workers and verifiers and then send a
-      `result` with `outcome: blocked`; on that result (or if the sub-lead has died) the lead
-      stops the sub-lead, then commits a PLAN.md Log line
+    - build: the lead messages the sub-lead to stop the build (`sub-lead.md`); on its
+      `outcome: blocked` result the lead stops the sub-lead. If the sub-lead has died or does
+      not answer, the lead stops it and tells Collin that archiving the thread stops any
+      worker or verifier still running. Then the lead commits a PLAN.md Log line
       `Build stopped for follow-up: card <id>, stub <id>`. No pull request is opened; the lead
       says the thread can be archived once the follow-up has what it needs.
   - **After a restart**, a too-big question answered "Open a follow-up" takes precedence over
-    build recovery and PR readiness recovery: the lead posts its stub if none carries that
-    card's `review_approval`, finishes the steps above that are not yet done, and resumes
-    neither the build nor the readiness wait.
+    build recovery, after-done fix recovery and PR readiness recovery: the lead finds or posts
+    its stub the same way a "Split it off" stub is recovered (a stub already created for that
+    question is reused, never reposted), finishes the steps above that are not yet done, and
+    resumes none of those paths. The answer covers only the problem it was asked about until
+    a later request about that problem is approved under "Following through"; that new work
+    is not stopped by the old answer.
 - **Record:** the answered card is the approval and exists before any stopgap edit. The audit
   record follows: in a build the sub-lead commits a PLAN.md Log line
   `Stopgap approved: <cause> (card <id>)`; on other paths the stopgap commit message carries
@@ -162,6 +168,10 @@ must-fix in every plan mode and never deferrable hardening (D9).
   not read `realism.md`), plus the Spec's Owners list and any approved stopgaps.
 - Remediation briefs (step 5) tell the worker to write the cause note first, put it in the
   commit and in a **Cause** section of its report, and change what the note blames.
+- **Stopping a build for a follow-up** (new in `sub-lead.md`): on the lead's message to stop
+  the build, stop every live worker, verifier and researcher you started without waiting for
+  their results, then send a `result` with `outcome: blocked` saying the build stopped for a
+  follow-up. Start nothing more.
 - Worker review ("A finished worker is a claim", step 1 list): add (4) any band-aid or named
   shortcut the diff introduces and any new rule outside its Owners-list owner, unless covered
   by an approved stopgap. Either is sent back.
@@ -179,9 +189,12 @@ must-fix in every plan mode and never deferrable hardening (D9).
   or prescribing a named shortcut is a finding (usual severity ladder).
 - `verifier.md`, **audit range**: judge only changes this thread made. On the thread's own
   branch, the diff from the merge-base with the default branch to the checked commit. On someone
-  else's PR, everything the thread's own commits and conflict resolutions added, changed or
-  removed (the brief lists the thread's own commit ids; author commits merged in later do not
-  hide them), judged as the code stands at the checked commit, including existing code a removal newly relies on: a
+  else's PR, everything the thread's own fix commits added, changed or removed, plus the
+  conflict-resolution hunks of the thread's merge commits (never the rest of a merge, which
+  is author or default-branch code). The thread's own fix commits are the non-merge commits
+  whose message carries a `Cause:` or `Stopgap:` line, found in the checked history, so the
+  set survives author pushes and restarts. Judge them as the code stands at the checked
+  commit, including existing code a removal newly relies on: a
   shortcut a later thread commit removed is not a gap. Author commits are
   never audited.
 - `verifier.md`, **Full** (every check except steps-only): for a fix, read its cause note (brief
@@ -328,14 +341,24 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ### Round 5 — 2026-12-23
 
-**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
-**Input:** the Spec at the commit adding this entry. **State:** reserved.
+**Input:** `e25d6cd3da5403c5c349421b2a7ea5b51e9dc6d5`. **Outcome:** unclean.
 
 **Changed since Round 4:** diff `c58b22b6b..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2 "Open a follow-up": `depends_on_parent` true for after-done, false otherwise; progress retracted; repair/someone-else's PR reply states actual PR and check state, unpushed commits stay local, later pick-up is a new request; build stop goes through the sub-lead stopping its own children, then a PLAN.md Log line; new "After a restart" precedence rule. S5 audit uses the brief's list of the thread's own commit ids. S6 adds the planned-build and readiness guide answers. D23.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | sub-lead.md had no rule to stop children before their results | upheld | S4 new sub-lead rule |
+| intent | minor | depends_on_parent clashed with the someone-else's-PR Stubs rule | upheld | S2 |
+| intent | minor | Merge commits would pull default-branch code into the audit | upheld | S5 conflict hunks only |
+| intent | minor | Pronouns assumed | upheld | S2 wording |
+| mechanics | blocking | Restart stub check used a field the hub strips | upheld | S2: Split-style recovery |
+| mechanics | blocking | Sub-lead dying before the stop left children running | upheld | S2: lead stops sub-lead, points Collin at Archive |
+| mechanics | blocking | Restart precedence missed after-done fix recovery | upheld | S2 |
+| mechanics | blocking | Someone-else's-PR after-done dependency conflict | upheld (dup of intent minor) | S2 |
+| mechanics | major | Old stop answer could block a later approved pick-up | upheld | S2: answer ends at a later approved request |
+| mechanics | major | Thread commit list had no durable source | upheld | S5: found by `Cause:` / `Stopgap:` lines |
 
 ## Implementation Tasks
 
