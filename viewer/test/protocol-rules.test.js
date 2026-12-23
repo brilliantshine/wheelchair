@@ -552,3 +552,29 @@ test('mockup replies, exact agreement and reopen are specified once across the l
   assert.match(cardsLead, /Start building is enabled only when\s+`ready\.ok` is\s*true/);
   assert.match(mockups, /Planning rules apply: no approval card exists or is posted while\s*planning/);
 });
+
+test('Fixing the cause names all four shortcuts', () => {
+  const text = read('realism').split('## Fixing the cause')[1].replace(/\s+/g, ' ');
+  for (const rule of ['rule or decision written in a second place', 'logic placed in a caller instead of the owner', 'special case for one input or state', 'retry, sleep, broad catch, default or fallback that hides a failure']) assert.ok(text.includes(rule), rule);
+});
+
+test('always fixed includes band-aids and shortcuts with the approved stopgap exception', () => {
+  const text = read('realism').split('**Always fixed, however rare**')[1].split('- **Unsure**')[0].replace(/\s+/g, ' ');
+  for (const rule of ['band-aid', 'named shortcut', 'stopgap the user approved']) assert.ok(text.includes(rule), rule);
+});
+
+test('verifier reports cause, shortcut and owner gaps', () => {
+  for (const gap of ['GAP: cause', 'GAP: shortcut', 'GAP: owner']) assert.ok(read('verifier').includes(gap));
+});
+
+test('lead covers cause summaries, stopgaps and too-big causes', () => {
+  for (const rule of ['Why it broke:', 'Stopgap:', 'Too-big causes']) assert.ok(read('lead').includes(rule));
+});
+
+test('worker briefs carry Fixing the cause', () => {
+  assert.match(read('sub-lead'), /worker brief carries the text of `realism\.md`, Fixing the cause/);
+});
+
+test('plan template names the Owners list', () => {
+  assert.match(fs.readFileSync(path.join(root, 'protocol/templates/PLAN.md'), 'utf8'), /\*\*Owners\*\* list/);
+});
