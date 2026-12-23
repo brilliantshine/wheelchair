@@ -1150,7 +1150,7 @@
   // Markdown into a container, the lead's text and card body text alike.
   function prose(cls, text) {
     const n = el('div', 'md ' + (cls || ''));
-    window.WCMarkdown.render(text, n);
+    window.WCMarkdown.render(text, n, id);
     return n;
   }
   function base(p) { return String(p || '').split('/').filter(Boolean).pop() || String(p || ''); }
@@ -3117,7 +3117,7 @@
         add(key, itemSig(it), () => {
           const lead = el('div', 'bubble assistant md');
           if (it.id) lead.dataset.messageId = it.id;
-          window.WCMarkdown.render(it.text, lead);
+          window.WCMarkdown.render(it.text, lead, id);
           return lead;
         });
         lastAssistant = true;
@@ -5334,7 +5334,7 @@
           line.appendChild(document.createTextNode(o.label));
           if (lean) line.appendChild(el('span', 'lean-tag', '· leaning'));
           b.appendChild(line);
-          const cons = el('span', 'cons'); window.WCMarkdown.inline(followUpConsequence(card, o), cons);
+          const cons = el('span', 'cons'); window.WCMarkdown.inline(followUpConsequence(card, o), cons, id);
           b.appendChild(cons);
           box.appendChild(b);
         }

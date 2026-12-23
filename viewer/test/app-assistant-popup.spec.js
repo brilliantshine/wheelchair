@@ -6,6 +6,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { makeTemp } = require('../../test-support/run-dir');
 const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, machinePost } = require('./helpers/app');
 
@@ -40,6 +41,67 @@ test.describe('assistant pop-up', () => {
   const seedAssistant = async (id, lines) => {
     await ctx.timedTranscript(id, [['human', 'hello', '2025-12-31T00:00:00.000Z'], ...lines]);
   };
+
+  test('popup links keep their conversation IDs across the Assistant and Project lead switch', async ({ page }, testInfo) => {
+    const assistant = await turnOn(page);
+    const project = await ctx.make({ cli: 'claude' });
+    await api(ctx, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+    const lead = (await api(ctx, '/project-leads', {
+      method: 'POST', body: { machine: 'hub', path: '/tmp/project' },
+    })).body.thread;
+    expect(new Set([project.id, assistant, lead]).size).toBe(3);
+
+    const repos = await makeTemp('popup-plan-');
+    const relative = 'docs/plans/popup-plan/PLAN.md';
+    const target = path.join(repos, 'wc', project.id);
+    const leadDir = path.join(repos, 'lead');
+    for (const [id, checkout, heading] of [
+      [project.id, target, 'Project target draft'],
+      [lead, leadDir, 'Project lead conversation draft'],
+    ]) {
+      const file = path.join(checkout, relative);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, '# ' + heading + '\n');
+      await ctx.patch(id, t => { t.worktree = checkout; t.slug = 'popup-plan'; });
+    }
+    await ctx.patch(lead, t => { t.sessions = [{ ...ctx.lead(project.id), name: `wc-${lead}-lead` }]; });
+    await seedAssistant(lead, [['assistant', `[lead plan](${relative})`, OLD]]);
+    const absolute = path.join(target, relative);
+    await seedAssistant(assistant, [['assistant', `[target plan](${absolute})`, OLD]]);
+    testInfo.annotations.push({ type: 'fixture IDs', description: `assistant=${assistant}, project lead=${lead}, target=${project.id}` });
+
+    await page.goto(`${ctx.server.url}/app/thread?id=${project.id}`);
+    await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    const choices = panel.locator('.lead-switch').getByRole('button');
+    const leadPlan = panel.getByRole('link', { name: 'lead plan' });
+    const targetPlan = panel.getByRole('link', { name: 'target plan' });
+    const checkOwner = async (link, owner, href) => {
+      await expect(link).toHaveAttribute('href', '/wheelchair/app/doc?owner=' + owner + '&path=' + encodeURIComponent(href));
+    };
+    await checkOwner(leadPlan, lead, relative);
+    await choices.filter({ hasText: 'Assistant' }).click();
+    await expect(leadPlan).toBeHidden();
+    await checkOwner(targetPlan, assistant, absolute);
+    await choices.filter({ hasText: /lead/i }).click();
+    await expect(targetPlan).toBeHidden();
+    await checkOwner(leadPlan, lead, relative);
+    const [leadDoc] = await Promise.all([
+      page.context().waitForEvent('page'),
+      leadPlan.click({ modifiers: ['ControlOrMeta'] }),
+    ]);
+    await expect(leadDoc).toHaveURL(`${ctx.server.url}/app/doc?thread=${lead}&file=PLAN.md`);
+    await expect(leadDoc.locator('#content h1')).toHaveText('Project lead conversation draft');
+    await leadDoc.close();
+    await choices.filter({ hasText: 'Assistant' }).click();
+    const [binding] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname.endsWith(`/threads/${assistant}/doc-link`)),
+      targetPlan.click(),
+    ]);
+    expect(binding.status()).toBe(200);
+    await expect(page).toHaveURL(`${ctx.server.url}/app/doc?thread=${project.id}&file=PLAN.md`);
+    await expect(page.locator('#content h1')).toHaveText('Project target draft');
+  });
 
   test('chat shows new replies while a restart state read is held', async ({ page }) => {
     const id = await turnOn(page);

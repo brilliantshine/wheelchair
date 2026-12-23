@@ -12,7 +12,7 @@ Source: `viewer/pages/thread.js:5606-5613`, `protocol/app/cards.md:50`, `protoco
 
 Press an option or type your own answer in the box under the options. You can also answer in the thread. A planning offer lets you choose **Take it into planning** or **Keep talking first**. The lead asks for confirmation before starting a fix, plan or follow-up from chat. Approve with the offered action’s button or a clear yes in that card’s text box. A go-ahead in chat sends you back to the card. A question gets an answer first. See [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request)
 
-Source: `protocol/app/cards-lead.md:77`, `protocol/app/cards-lead.md:78`, `protocol/app/cards-lead.md:81`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:86`, `protocol/app/lead.md:102`
+Source: `protocol/app/cards-lead.md:77`, `protocol/app/cards-lead.md:78`, `protocol/app/cards-lead.md:81`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:93`, `protocol/app/lead.md:109`
 
 ### How do I get back to a decision?
 

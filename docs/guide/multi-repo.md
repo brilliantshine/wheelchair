@@ -18,7 +18,7 @@ Source: `viewer/pages/new.html:60`, `viewer/pages/new.js:59`, `viewer/pages/new.
 
 It opens one pull request, a proposed change for review, for each repository with commits, or saved changes, ahead of its default branch. Untouched repositories get none; the pull requests are checked together.
 
-Source: `protocol/app/lead.md:1192`, `protocol/app/lead.md:1196`
+Source: `protocol/app/lead.md:1199`, `protocol/app/lead.md:1203`
 
 ### Can I export a multi-repo thread?
 

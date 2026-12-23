@@ -649,6 +649,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     if (held.length) session.queue = [...held, ...(session.queue || [])].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
   }
   delete publicThread._typing_transferred;
+  delete publicThread.plan_discovery_pending;
   if (deps.compact) {
     delete publicThread.queues;
     delete publicThread.sent;
