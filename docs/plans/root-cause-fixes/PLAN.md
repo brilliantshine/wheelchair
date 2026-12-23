@@ -437,7 +437,7 @@ must-fix in every plan mode and never deferrable hardening (D9).
 | T2 | realism.md S1 Fixing the cause + always-fixed; sub-lead.md and worker.md S4; reviewer.md and verifier.md S5; template Owners list (S6) | `protocol/app/{realism,sub-lead,worker,reviewer,verifier}.md`, `protocol/templates/PLAN.md` | standard / gpt-6.1-terra | wc-b206865f28a7-worker | grep anchors; `npm --prefix viewer test -- test/protocol-rules.test.js`; `git diff --check` | done |
 | T3 | Move the push-as-is `left_as_is` sentence into the `Why it broke:` paragraph; extend protocol-rules.test.js (Spec Validation) | `viewer/test/protocol-rules.test.js`, one sentence move in `protocol/app/lead.md` | standard / gpt-6.1-terra | wc-b206865f28a7-worker-3 | `npm --prefix viewer test -- test/protocol-rules.test.js` | done |
 | T4 | Update guide answers and README (S6), script-driven remap of every displaced guide `Source:` line | `docs/guide/` | standard / gpt-6.1-terra | wc-b206865f28a7-worker-8 | Spec Validation commands; Source: remap check | done |
-| T5 | Put each guide `Source:` line back under its own paragraph in the four places T4 inserted text | `docs/guide/pull-requests.md`, `docs/guide/threads.md` | light | — | back-to-back Source: awk check; moves-only diff; `git diff --check` | pending |
+| T5 | Put each guide `Source:` line back under its own paragraph in the four places T4 inserted text | `docs/guide/pull-requests.md`, `docs/guide/threads.md` | light / gpt-6-luna | wc-b206865f28a7-worker-9 | back-to-back Source: awk check; moves-only diff; `git diff --check` | in_progress |
 
 ## Log
 
