@@ -606,7 +606,8 @@ async function projectLeadCardDelivery(body, signal, send) {
   }
 }
 
-function create(config, journal, signal, context, checkSignal) {
+function create(config, journal, signal, context, checkSignal, reportsText = false) {
+  const replyDue = require('./reply-due').create(reportsText === true && !!config.agentTools);
   const origin = config.env.WHEELCHAIR_MACHINE_ORIGIN;
   const token = config.env.WHEELCHAIR_SESSION_TOKEN;
   const calls = new Map();
@@ -750,7 +751,7 @@ function create(config, journal, signal, context, checkSignal) {
     return JSON.stringify(value);
   }
 
-  const execute = async (turn, callId, name, args) => {
+  const dispatchCall = async (turn, callId, name, args, current) => {
     if (!token || !origin || !validId(turn) || !validId(callId) || signal.aborted) throw Error('unavailable');
     if (!available(config.agentTools, config.buildRepos, config.coordinatorShell).some(spec => spec.name === name)) throw Error('tool unavailable');
     if (name === 'wheelchair_read_context') return context.read(turn, args);
@@ -789,6 +790,7 @@ function create(config, journal, signal, context, checkSignal) {
     const send = () => dispatch(route, body, turn, shape);
     const result = (before ? before.then(send) : send()).then(text => {
       if (!signal.aborted) journal.append('tool_confirmed', { turn, key });
+      if (name === 'wheelchair_disposition' && args.outcome === 'answered') replyDue.answered(turn, current, args.reply);
       return text;
     });
     if (grouped) {
@@ -800,6 +802,14 @@ function create(config, journal, signal, context, checkSignal) {
     if (write) writes.set(write, calls.get(key));
     return result;
   };
+  const execute = async (turn, callId, name, args) => {
+    const started = replyDue.start(turn);
+    const result = await dispatchCall(turn, callId, name, args, started.state);
+    return replyDue.append(result, started.reminders);
+  };
+  execute.text = replyDue.text;
+  execute.steered = replyDue.steered;
+  execute.settled = replyDue.settled;
   if (shell) execute.activity = shell.activity;
   return execute;
 }

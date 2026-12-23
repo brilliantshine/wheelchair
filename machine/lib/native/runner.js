@@ -169,7 +169,13 @@ function serve({ handle, config }) {
     comparisonVerifier: Boolean(config.role === 'verifier' && config.buildBinding),
   });
   const agentTool = config.agentTools ? require('./tools').create(config, journal, controls.signal, context,
-    turn => runtime.checkSignal(turn)) : null;
+    turn => runtime.checkSignal(turn), adapter.reportsText) : null;
+  const observe = event => {
+    const result = runtime.observe(event);
+    if (result?.accepted === 'steer') agentTool?.steered?.(result.turn);
+    if (event.type === 'settled' && runtime.turns.get(event.turn)?.type === 'settled') agentTool?.settled?.(event.turn);
+    return result;
+  };
   const signal = sig => {
     if (!child?.pid) return;
     try { process.kill(-child.pid, sig); } catch (error) { if (error.code !== 'ESRCH') throw error; }
@@ -377,14 +383,14 @@ function serve({ handle, config }) {
     child.on('error', fail);
     child.once('close', closed);
     resumeOutput = lines(child.stdout, frame => {
-      const result = adapter.receive(frame, send, event => runtime.observe(event), agentTool);
+      const result = adapter.receive(frame, send, observe, agentTool);
       if (result?.then) result.catch(fail);
     }, fail, () => journal.pending.length >= 3072, permitted.has('wheelchair_read_attachment') ? MAX_MEDIA : MAX);
     child.once('spawn', () => {
       try {
         journal.append('launched', { pid: child.pid, runner: process.pid, cli: config.cli });
         if (!bound) { bound = true; server.listen(handle.socket); }
-        adapter.start(send, event => runtime.observe(event));
+        adapter.start(send, observe);
       } catch { fail(); }
     });
   }

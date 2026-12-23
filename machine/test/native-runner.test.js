@@ -3525,3 +3525,46 @@ test('steer acceptance is returned once after journaling and never after settlem
   assert.equal(runtime.observe({ ...event, submit: 'late' }), undefined);
   assert.equal(journal.receipts.get('late').outcome, 'accepted');
 });
+
+test('reply-due follows disposition text, call start order, turn boundaries and the nudge limit', async t => {
+  const journal = new Journal(makeTempSync('native-reply-due-'), identity);
+  t.after(() => journal.close());
+  let release;
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    if (body.action === 'history') await new Promise(resolve => { release = resolve; });
+    return Response.json(body.kind === 'disposition' ? { ok: true } : { sessions: [], events: [] });
+  });
+  const create = require('../lib/native/tools').create;
+  const run = create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal, null, null, true);
+  const record = { id: 'request', proof: 'private-proof', outcome: 'answered', reply: 'the answer' };
+  let id = 0;
+  const disposition = turn => run(turn, 'd' + ++id, 'wheelchair_disposition', record);
+  const list = turn => run(turn, 'l' + ++id, 'wheelchair_session_list', {});
+  const has = value => (value.match(/\[wc:reply-due\]/g) || []).length;
+  const inFlight = run('t1', 'history', 'wheelchair_session_history', {});
+  await disposition('t1');
+  release();
+  assert.equal(has(await inFlight), 0);
+  for (let n = 0; n < 3; n++) assert.equal(has(await list('t1')), 1);
+  assert.equal(has(await list('t1')), 0);
+  run.text('t2', 'Already wrote the\n  answer here.');
+  await disposition('t2');
+  assert.equal(has(await list('t2')), 0);
+  await disposition('t3');
+  run.text('t3', 'Here is the answer.');
+  assert.equal(has(await list('t3')), 0);
+  await disposition('t4');
+  run.settled('t4');
+  assert.equal(has(await list('t5')), 0);
+  run.steered('t6');
+  for (let n = 0; n < 3; n++) assert.equal(has(await list('t6')), 1);
+  assert.equal(has(await list('t6')), 0);
+  run.steered('t7');
+  run.text('t7', 'Answer');
+  assert.equal(has(await list('t7')), 0);
+  const inactive = create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal, null, null, false);
+  inactive.steered('off');
+  await inactive('off', 'off-d', 'wheelchair_disposition', record);
+  assert.equal(has(await inactive('off', 'off-l', 'wheelchair_session_list', {})), 0);
+});
