@@ -360,6 +360,18 @@ must-fix in every plan mode and never deferrable hardening (D9).
 | mechanics | major | Old stop answer could block a later approved pick-up | upheld | S2: answer ends at a later approved request |
 | mechanics | major | Thread commit list had no durable source | upheld | S5: found by `Cause:` / `Stopgap:` lines |
 
+
+### Round 6 — 2026-12-23
+
+**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+
+**Input:** the Spec at the commit adding this entry. **State:** reserved.
+
+**Changed since Round 5:** diff `e25d6cd3d..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2: `depends_on_parent` true only for an after-done fix on this thread's own PR; pronoun wording; build stop goes through a new sub-lead rule, with Archive as the fallback when the sub-lead is gone; restart precedence covers after-done fixes, reuses Split-style stub recovery, and lapses once a later request is approved. S4: new sub-lead "Stopping a build for a follow-up" rule. S5: the thread's own fix commits are identified by `Cause:` / `Stopgap:` lines; merge commits count only for conflict hunks. D24.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
