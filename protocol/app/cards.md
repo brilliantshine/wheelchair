@@ -102,7 +102,8 @@ The one pinned progress line. A `done` closes its work and unpins its progress. 
 | `choice_waiting` | boolean | yes, every stage | True turns the line amber with "choice for you" |
 | `pass` | integer >= 1 | `review`, `verify` | Review round or verification attempt number (`REMEDIATION-N.md`'s N + 1 for a re-verify); forbidden for `build` |
 | `phase` | `checking` \| `fixing` \| `clean` | `review`, `verify` | Checking is running reviewers or verifiers; fixing is triage and Spec fixes or remediation; clean means the review round met lead.md's clean test or verification passed. Forbidden for `build` |
-| `found`, `fixed` | integer | `fixing`; optional together for review `clean` | This pass only: `0 <= fixed <= found`; fixing requires `found >= 1`; clean requires `fixed == found`. Forbidden otherwise |
+| `found`, `fixed` | integer | `fixing`; optional together for review `clean` | This pass only: `0 <= fixed <= found`; fixing requires `found >= 1`; review clean requires `fixed == found`; verify clean has no counts. With `gaps`, fixing counts follow the rule below. Forbidden otherwise |
+| `gaps` | array of `{id, summary, detail, outcome}` | no, verify `fixing` or `clean` only | Whole current list, never a delta: 1–50 items with only these keys. `id` is non-empty, at most 40 characters, unique and stable across re-posts of a pass; `summary` is one line, 1–200 characters; `detail` is 1–1200 characters, may contain newlines and is cut with a trailing `…` by the poster. `outcome` is `fixing`, `fixed`, `rare`, `deferred`, `waiting` or `left`. On fixing, `found` equals the list length and `fixed` the number marked `fixed`; on clean, outcomes are only `rare` or `deferred`. When a lead re-posts without gaps while a non-planning sub-lead is live, a pinned verify card with gaps on the same pass and phase supplies its gaps and counts. |
 
 When present, `tasks` has 1–100 items, each with only `id`, `title` and `status`: `id`
 is a non-empty string of at most 40 characters, unique across the array; `title` is a
@@ -111,8 +112,7 @@ non-empty single-line string of at most 200 characters; and `status` is `pending
 `done` items must equal `done`. If a build exceeds 100 tasks, omit `tasks`.
 
 The thread UI shows an expandable task dropdown on build progress cards (both pinned and
-in the thread) when `tasks` is present. Cards without `tasks`, and `review` and `verify`
-cards render without a dropdown.
+in the thread) when `tasks` is present. Verify cards with `gaps` show an expandable gap list, pinned and in chat. Each pass’s last card stays in chat: a replaced verify card with gaps is kept unless the next progress card is a verify re-post of the same pass in `fixing` or `clean`. Other cards without `tasks` have no dropdown.
 
 While a planned build is implementing, a sub-lead commit of PLAN.md publishes the
 card from its Implementation Tasks table. The summary counts and expanded rows come

@@ -395,7 +395,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    `cards.md` and retry. The checkpoint does not wait for final delivery or change triage. For a pre-upgrade standalone build,
    post each reported screenshot as an `image` card with its named mockup instead. Then merge
    all their GAP lines into one list (duplicates merged) and judge each by `realism.md`, whether
-   or not it starts `Rare path:`. Write each
+   or not it starts `Rare path:`. Give each gap an id and a plain one-line `summary` for Collin; keep the verifier’s GAP text as `detail`. Write each
    rare path to PLAN.md Accepted Risks with round `verification-N` and a one-line reason,
    and commit; that PLAN.md-only record commit needs no re-verification. The attempt's
    outcome is decided on the merged list after that; rare gaps never go to remediation or
@@ -415,11 +415,11 @@ already run, not a whole-suite run; elsewhere run the full validation):
    (with its tested commit) and any failures confirmed on main and, when the run was reused,
    the candidate and each focused command's result, kept apart from the full run. The lead
    decides coverage again for the commit it pushes. Post `phase: clean`
-   only after the verifiers pass and the verified commit is covered, then send the lead a `result`
+   only after the verifiers pass and the verified commit is covered, carrying any `rare` gaps, then send the lead a `result`
    (`task` `build`, `outcome` `done`, `report` COMPLETION.md, `commit` the verified commit).
    A non-baseline full-run failure is always `must-fix`: never judge it a rare path or
    defer it as hardening in a lighter mode, including when a retry verifier reports it still
-   failing. Enter step 5 remediation for the current attempt and record the failed commit
+   failing. Add it as one `fixing` gap on this pass alongside any `rare` or `deferred` gaps; its detail names the failing suite and tests and the first error lines from the log. Enter step 5 remediation for the current attempt and record the failed commit
    and failing test file(s), or failing suite command when it cannot be narrowed to a file,
    in `REMEDIATION-N.md`. It counts toward the existing two-attempt budget. After a fix
    commits, start the next attempt in step 3 with verifiers first and those retry commands
@@ -434,11 +434,11 @@ already run, not a whole-suite run; elsewhere run the full validation):
    command, a pulled-back item or any gap on the always-fixed list in `realism.md`; those
    are `must-fix`. Save deferred gaps in PLAN.md Deferred with source
    `verification`, commit PLAN.md, then message the lead the commit and rows saved.
-   If gaps remain, run step 5 only on those; count and list only those gaps. Deferred gaps
+   Mark deferred gaps `deferred` on the pass list. If gaps remain, run step 5 only on those; deferred gaps stay in the list and count. Deferred gaps
    never count toward the two-attempt rule.
 
    If all gaps were deferred, commit `All-deferred re-check used` in the same save and
-   start a fresh verification attempt on that commit using step 3's selection rules. Use
+   post the pass’s `fixing` card with every gap `deferred`, then start a fresh verification attempt on that commit using step 3's selection rules. Use
    this re-check at most once per build. If it was already used, the lead answers per gap
    as usual, except when every gap is deferrable hardening: wait for the user's choice.
    "Fix them" sends every gap to remediation. "Defer them and finish" saves and commits
@@ -447,16 +447,14 @@ already run, not a whole-suite run; elsewhere run the full validation):
    In an opted-in project, if that commit
    is not covered (`repo-law.md`, Full-run coverage), run the full run on it before sending the build `result`. A non-baseline
    failure is `must-fix` and triggers remediation as in step 4. Record the evidence in
-   COMPLETION.md as in step 4. On pass, send the result
+   COMPLETION.md as in step 4. On pass, post `clean` with the `deferred` and any `rare` gaps, then send the result
    with outcome `done`, that commit, and a summary saying the gaps were deferred at the
    user's choice, with no further verification.
 
    A surviving gap takes precedence: save other deferred hardening first, then stop and
    message the lead as in step 6. After the user answers, act on their answer for that gap;
    other must-fix gaps go through step 5. Nothing else proceeds while they decide.
-5. **FAIL**: post `phase: fixing` with `found` equal to the distinct gaps that go to
-   remediation (never rare gaps) and `fixed: 0`; re-post as `fixed` rises with each
-   accepted remediation task.
+5. **FAIL**: post `phase: fixing` with `gaps`: remediation gaps `fixing`, plus this pass’s `rare` and `deferred` gaps. Set `found` to all listed gaps and `fixed` to those marked `fixed`; re-post with each gap marked `fixed` as its remediation task is accepted. A pass whose gaps are all rare and that still does not pass also gets a `fixing` card listing them before the next attempt.
    With two verifiers, merge duplicate gaps before counting them. Write
    `docs/plans/<slug>/REMEDIATION-N.md` (N is the verification attempt):
    the gap list verbatim, then one task per gap in the brief format. Remediation briefs tell
@@ -473,7 +471,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    history, and start a fresh verifier (a new attempt).
 6. **The same gap surviving two fix attempts is a plan defect, not an implementation
    defect.** Do not try a third. Send the lead a `message` with `asks: true` naming the gap
-   and its evidence; the lead brings it to the user. Leave the line on `fixing`; the lead sets
+   and its evidence; the lead brings it to the user. Re-post the surviving gap as `waiting`; after Collin answers re-post it as `left` (shipped as is, fix dropped or left unpublished), `deferred`, or `fixing`. The lead sets
    `choice_waiting` for the question. Stop your work and wait.
 
 The `result` summary names how many rare paths were accepted.
