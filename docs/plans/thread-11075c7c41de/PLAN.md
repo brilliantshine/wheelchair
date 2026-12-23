@@ -204,3 +204,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Choice: R3a, parity test 26: the missing store entry case deletes the entry only after the real proof passes.
 - 2026-12-23 — Choice: R3a, parity test 24: an injected `hub.now` clock shows that `as_of` is the entry's lastRead, not the call time.
 - 2026-12-23 — Choice: R3a, docs/guide/README.md left unchanged: the index note already names the quick thread read.
+- 2026-12-23 — Remediation 3 complete (1/1 gap; 1 rare path accepted). Verification attempt 4: round ff307648 opened; verifier wc-11075c7c41de-verifier-4 (gpt, attempt nplt-verifier-4c) checks 82d4cf7f6 with picker base 25e203a75. The hub refused attempts 4a and 4b while the attempt 3 verifier was still live; it was stopped and 4c started.
