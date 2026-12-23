@@ -1,6 +1,6 @@
 ---
 slug: lead-answers-mid-wait
-status: verifying   # planning | ready-for-review | approved | implementing | verifying | done
+status: verifying
 created: 2026-12-23
 ---
 
