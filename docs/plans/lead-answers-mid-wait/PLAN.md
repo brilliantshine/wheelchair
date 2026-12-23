@@ -256,7 +256,7 @@ flowchart TD
 | T3 | Steered Claude turns public and self-settling; reminder stripped (Spec 1, 2, 3, 8; POLICY wording) | `connectors/claude/manifest.js`, `connectors/contract.js`, `connectors/registry.json`, `connectors/claude/hub.js`, `connectors/hub-common.js`, `viewer/app/follow-through-publication.js`, `viewer/app/follow-through.js`, their viewer tests, `machine/test/connectors-contract.test.js` | standard / gpt-6.1-terra | wc-916193a68604-worker-3 | viewer follow-through, publication and parser tests; contract test; export `--check` | done |
 | T4 | Rule and guide wording (Spec 4 lead.md/project-lead.md, Spec 9) and guide Source remap; after T1–T3 merge | `protocol/app/lead.md`, `protocol/app/project-lead.md`, `docs/guide/` | standard / gpt-6.1-terra | wc-916193a68604-worker-12 | rendered-text review; Source line check | done |
 | T5 | Strip a `[wc:reply-due]` reminder carried as its own content item of a tool result (Spec 8 follow-up to T3) | `connectors/hub-common.js` (`foldResults`), `viewer/test/app-follow-through-publication.test.js` | light / gpt-6-luna | wc-916193a68604-worker-9 | `npm --prefix viewer test -- test/app-follow-through-publication.test.js` | done |
-| T6 | Remediation 1: whitespace-only assistant text must not close a steer reminder (Spec 5) | `machine/lib/native/reply-due.js`, `machine/test/native-runner.test.js` | light / gpt-6-luna | wc-916193a68604-worker-13 | `node --test machine/test/native-runner.test.js` | in_progress |
+| T6 | Remediation 1: whitespace-only assistant text must not close a steer reminder (Spec 5) | `machine/lib/native/reply-due.js`, `machine/test/native-runner.test.js` | light / gpt-6-luna | wc-916193a68604-worker-13 | `node --test machine/test/native-runner.test.js` | done |
 
 ## Log
 
@@ -291,3 +291,4 @@ flowchart TD
 - 2026-12-23: Verification attempt 1: round faf09afd-5bee-4eb9-9801-656ebe0894ce (1 slot), verifier wc-916193a68604-verifier (gemini-4-neon, --not-provider gpt) on 950bfc7f7.
 - 2026-12-23: Verification attempt 1 FAIL, 1 gap (whitespace-only text closes steer items; normal use, must-fix), 0 rare paths; round checkpointed (verify-1-round). REMEDIATION-1.md written; T6 added.
 - 2026-12-23: The machine refused the T6 repair start ("repair task refused") because `machine/lib/comparison-runtime.js` repairTask compares the whole `status:` value including the trailing `# planning | …` comment; removed the comment from the status line, then T6 started as wc-916193a68604-worker-13.
+- 2026-12-23 — T6 accepted (band: scout, read by me): native-runner 95/95 re-run by me; cause note in commit 89c4e9a32 and report. Worker reported no choices; none seen in the diff.
