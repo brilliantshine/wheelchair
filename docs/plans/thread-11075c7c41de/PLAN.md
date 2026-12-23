@@ -68,7 +68,9 @@ flowchart TD
 
 ## Accepted Risks
 
-None recorded.
+| # | Risk | Reason | Round |
+|---|---|---|---|
+| 1 | A native `thread` overview waits for the calling project lead's own thread lock during admission, so if another operation holds that lock for more than ten seconds the call misses the transport deadline. | Rare path: it needs the caller's own thread lock to be held for over ten seconds while that same lead is mid tool call. The verifier produced it by holding the lock by hand. Every native project-lead action had the same admission wait before this change. | verification-3 |
 
 ## Check Once Built
 
@@ -135,6 +137,7 @@ None recorded.
 | R1b | Remediation 1 gap 3: unconfirmed project-lead card delivery on 5xx/timeout instead of a generic error | `machine/lib/native/tools.js`, `machine/test/project-lead-delegation.test.js` | top (guarded build launch) claude-opus-5-5 | wc-11075c7c41de-worker-6 | `node --test machine/test/native-runner.test.js machine/test/project-lead-delegation.test.js` | done |
 | R1c | Remediation 1 gaps 4, 6: guide wording about the thread page and guide index | `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md` | top (guarded build launch) claude-opus-5-5 | wc-11075c7c41de-worker-7 | line counts unchanged | done |
 | R2a | Remediation 2 gaps 1, 2: first valid cache entry wins; bounded peer_log with omission marker | `viewer/app/project-lead-overview.js`, `viewer/test/app-project-lead-parity.test.js` | top (guarded build launch) claude | wc-11075c7c41de-worker-8 | `npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js test/app-chat.test.js` | done |
+| R3a | Remediation 3 gap 2: cached history from a thread with a live lead is marked partial as-of the hub's last transcript read | `viewer/app/project-lead-overview.js`, `viewer/test/app-project-lead-parity.test.js`, `protocol/app/project-lead.md`, `docs/guide/assistant-and-project-lead.md` | top (guarded build launch) claude | — | `npm --prefix viewer test -- test/app-project-lead-parity.test.js test/app-project-delegation.test.js test/project-lead.test.js test/app-chat.test.js` | pending |
 Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-list comparison and recovery handoff are sub-lead-owned, recorded in `COMPLETION.md`.
 
 ## Log
@@ -193,3 +196,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Choice: R2a, overview response: peer_log sits after queued and before context.
 - 2026-12-23 — Choice: R2a, parity test 23: lowers the exported LIMITS.responseBytes and restores it, instead of building a 450 KB fixture.
 - 2026-12-23 — Remediation 2 complete (4/4 gaps). Verification attempt 3: round f23c1f33 opened; verifier wc-11075c7c41de-verifier-3 (gpt) checks 25e203a75 with picker base df90d324e.
+- 2026-12-23 — Verification attempt 3 FAIL with 2 gaps (REMEDIATION-3.md). Gap 1 (admission waits on the caller's own thread lock) was judged a rare path and recorded in Accepted Risks #1. Gap 2 (cached history labelled complete while a live transcript may have advanced) goes to R3a. This is the first fix attempt for it.
