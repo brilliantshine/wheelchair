@@ -24,7 +24,6 @@ const recoverySettle = tool('recovery_settle', 'Settle one private recovery item
     reason: string, decision: string, replacement: string, attempt: string, context: string },
   ['name', 'item', 'revision', 'disposition', 'reason']);
 const specs = [
-  recoveryRead, recoverySettle,
   tool('read_context', 'Read a page of the current private handoff. Start at page zero.',
     { id: string, page: { type: 'integer', minimum: 0 } }),
   tool('ack_context', 'Confirm access to the current private handoff file.', { id: string, marker: string }),
@@ -120,7 +119,7 @@ function available(mode, repos, shell = false) {
     return [...available(mode.slice(0, -7)), tool('snapshot',
     'List a directory or read committed text at the pinned revision. Paths are repository-relative, pages start at 0 and . denotes the root.',
     { file: string, page: { type: 'integer', minimum: 0 } })];
-  if (mode === 'planning') return [...available('read').filter(t => !['wheelchair_session_history', recoveryRead.name, recoverySettle.name].includes(t.name)), readAttachment,
+  if (mode === 'planning') return [...available('read').filter(t => t.name !== 'wheelchair_session_history'), readAttachment,
     tool('planning_result', 'Return a planning draft. Give a one-line summary and the report text.',
       { outcome: { type: 'string', enum: ['done', 'blocked'] }, summary: string, report: string })];
   if (mode === 'build-integrator') return [...available('build-lead'),
@@ -210,6 +209,7 @@ function available(mode, repos, shell = false) {
       ['action']),
     projectToolsTool, screenTool, winTool,
     tool('session_stop', 'Stop a child session in this thread. Check pending status before replacing it.', { name: string }),
+    recoveryRead, recoverySettle,
     ...specs.filter(tool => !['wheelchair_result', 'wheelchair_worker_start'].includes(tool.name)),
     tool('approval', 'Ask the user to approve the committed plan. Wait for the matching start-building card answer before launching a builder.', {
       decision, objections: { type: 'array', items: { type: 'object', additionalProperties: false,
@@ -243,6 +243,7 @@ function available(mode, repos, shell = false) {
       { result_id: string, entries: { type: 'array', items: { type: 'object' } } }),
     tool('publish_comparisons', 'Publish grouped comparison evidence for a checkpoint_id and cohort_id.',
       { checkpoint_id: string, cohort_id: string, reports: { type: 'array', minItems: 1, items: { type: 'object' } } }),
+    recoveryRead, recoverySettle,
     ...specs.filter(tool => !['wheelchair_session_start', 'wheelchair_session_history'].includes(tool.name))];
   if (['worker', 'mapper', 'designer'].includes(mode)) return [readAttachment,
     ...(mode !== 'designer' ? [lessonTool] : []),
@@ -251,8 +252,10 @@ function available(mode, repos, shell = false) {
     ...specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context'].includes(tool.name)),
     ...(mode === 'researcher' ? [readAttachment] : []),
   ];
-  if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message')];
-  if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history', recoveryRead.name, recoverySettle.name].includes(tool.name));
+  // Selection grants the messaging profile only to leads.
+  if (mode === 'messaging') return [...available('read'), specs.find(t => t.name === 'wheelchair_message'),
+    recoveryRead, recoverySettle];
+  if (mode === 'read') return specs.filter(tool => ['wheelchair_ack_context', 'wheelchair_read_context', 'wheelchair_session_list', 'wheelchair_session_history'].includes(tool.name));
   return [];
 }
 
