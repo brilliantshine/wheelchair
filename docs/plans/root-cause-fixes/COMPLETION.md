@@ -2,7 +2,13 @@
 slug: root-cause-fixes
 date: 2026-12-23
 implemented-by: "standard / gpt-6.1-terra (T1, T2, T3, T4); light / gpt-6-luna (T5, applied by the sub-lead)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude-opus-5-5 (verifier)
+    checks: standard / gpt-6.1-terra, light / gpt-6-luna
+  - round: 2
+    lane: claude-opus-5-5 (verifier-2)
+    checks: standard / gpt-6.1-terra, light / gpt-6-luna, sub-lead remediation
 ---
 
 # Completion Report — Fixes that find the cause, and builds that are solid
@@ -87,7 +93,41 @@ Guide citation check (sub-lead script `/tmp/rcf/check.py`, on T4's branch): ever
 
 ### Full run and later checks
 
-Pending: run by the sub-lead after the verifier passes.
+Verified commit: `47ac4b2476729c9ac11b8ee6a6cd77f91252b5b0` (verification attempt 2, PASS).
+
+Full run (second run, passing), `bash test-support/full-run.sh /tmp/rcf/fullrun2`, default file-level cache on:
+
+```
+commit 47ac4b2476729c9ac11b8ee6a6cd77f91252b5b0
+suite viewer-browser exit 0 seconds 0
+suite viewer-node exit 0 seconds 109
+suite machine exit 0 seconds 70
+suite test-support exit 0 seconds 75
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+```
+
+Earlier full run on the same commit (failed, kept for the record):
+
+```
+commit 47ac4b2476729c9ac11b8ee6a6cd77f91252b5b0
+suite viewer-browser exit 0 seconds 228
+suite viewer-node exit 1 seconds 350
+suite machine exit 1 seconds 223
+suite test-support exit 0 seconds 51
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 69
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+```
+
+Its failures were `viewer/test/app-planning-remote-single.test.js` and `viewer/test/project-lead.test.js` (both ended at 210.8s, one failing test each), and `machine/test/screen.test.js` (one failing test). The logs keep only each file's tail, so the failing test names were not captured. Run alone on the same commit, all three passed: `node --test machine/test/screen.test.js` gave 47 pass, 0 fail; `npm --prefix viewer test -- test/app-planning-remote-single.test.js test/project-lead.test.js` gave 145 pass, 0 fail. The second full run passed them too. This change touches only Markdown and `viewer/test/protocol-rules.test.js`, so these were not confirmed on main; they are treated as load flakes, and the passing second run is the covering run.
+
+Focused checks on later commits: None (the full run's commit is the verified one; later commits only touch `docs/plans/`).
 
 ## Known gaps / residual risks
 
