@@ -127,6 +127,11 @@ async function dispatch(hub, input, machine, deps = {}) {
   if (!source) throw appError(403, 'only a project lead may do that');
   const memory = require('./project-lead-memory.js');
   if (memory.isMemoryAction(input.action)) return memory.agent(hub, source.id, input, machine);
+  // The bounded overview is a read: like memory actions it does not queue behind the project's action fence.
+  if (input.action === 'thread-overview') {
+    const current = await hub.withThread(source.id, () => memory.admittedAgent(hub, source.id, input.calling_session, machine));
+    return runAction(hub, input, current.thread, deps);
+  }
   return require('./project-lead-fence.js').withActionFence(hub, source.machine, source.project, async () => {
     const current = await hub.withThread(source.id, () => memory.admittedAgent(hub, source.id, input.calling_session, machine));
     return runAction(hub, input, current.thread, deps);

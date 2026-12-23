@@ -628,5 +628,5 @@ module.exports = {
   etagMatches,
   serializeChatJson,
   serializeChatResponse,
-  validateCachedEntry,
+  isDynamicProofCurrent,
 };

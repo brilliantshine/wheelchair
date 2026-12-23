@@ -90,14 +90,22 @@ function decodeBody(entry, encoding) {
   } catch { return null; }
 }
 
+// Validation uses only in-memory proofs: the entry has not expired, the unlocked snapshot is the very object the
+// entry was built from, and the cache's own dynamic proof (parsed transcripts still in memory) holds. It never
+// reads a transcript, the sent spill or the machine, so a cold or evicted source is stale rather than reloaded.
 async function cachedHistory(hub, id, snapshot, policy, budgetMs) {
   const found = cachedEntry(hub, id);
   const entry = found?.entry;
   if (!entry?.bodyBytes || !entry.deps) return unavailable('not-loaded');
-  const { validateCachedEntry } = require('./chat-cache.js');
-  const check = await within(() => validateCachedEntry(hub, id, entry, { noticeIndex: hub.assistantNotices }), budgetMs);
+  const now = typeof hub.now === 'function' ? hub.now() : Date.now();
+  if (entry.expiresAt !== null && entry.expiresAt !== undefined && now >= entry.expiresAt) return unavailable('stale');
+  const ref = entry.deps.threadRef;
+  const expected = ref instanceof WeakRef ? ref.deref() : ref;
+  if (!snapshot || !expected || snapshot !== expected) return unavailable('stale');
+  const { isDynamicProofCurrent } = require('./chat-cache.js');
+  const check = await within(() => isDynamicProofCurrent(hub, id, snapshot, { ...entry.deps, expiresAt: entry.expiresAt }, hub.assistantNotices), budgetMs);
   if (check.timedOut || check.error) return unavailable('timed-out');
-  if (!check.value?.valid) return unavailable('stale');
+  if (check.value !== true) return unavailable('stale');
   const { source } = found;
   const body = decodeBody(entry, found.encoding);
   if (!body || typeof body !== 'object') return unavailable('stale');
@@ -139,15 +147,21 @@ async function overview(hub, input, policy, options = {}) {
   await policy.target(id);
   const { threadRow, threadDetail } = require('./assistant-actions.js');
   const views = require('./views.js');
-  const list = await require('./routes.js').listThreads(hub, true, { include: (t) => t.id === id && policy.include(t) });
+  // Every plan-status lookup shares one deadline; an abandoned or failed lookup yields its fallback.
+  const statusDeadline = Date.now() + statusBudgetMs;
+  const raceStatus = async (target, lookup, fallback) => {
+    const outcome = await within(() => views.currentStatus(hub, target, lookup), Math.max(0, statusDeadline - Date.now()));
+    return outcome.timedOut || outcome.error ? fallback : outcome.value;
+  };
+  const list = await require('./routes.js').listThreads(hub, true, {
+    include: (t) => t.id === id && policy.include(t),
+    currentStatus: (target) => raceStatus(target, { list: true }, null),
+  });
   const summary = list.find((row) => row.id === id);
   if (!summary) throw appError(404, 'thread not found');
   const snapshot = hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.thread(id);
   if (!snapshot || !policy.include(snapshot)) throw appError(404, 'thread not found');
-  const currentStatus = async (target) => {
-    const outcome = await within(() => views.currentStatus(hub, target), statusBudgetMs);
-    return outcome.timedOut || outcome.error ? summary.last_status : outcome.value;
-  };
+  const currentStatus = (target) => raceStatus(target, undefined, summary.last_status);
   const { row, cleanedCards } = await threadRow(hub, policy, summary, snapshot, { currentStatus });
   const detail = await threadDetail(hub, policy, snapshot);
   const { history, items } = await cachedHistory(hub, id, snapshot, policy, historyBudgetMs);
@@ -236,4 +250,4 @@ async function overview(hub, input, policy, options = {}) {
   return response;
 }
 
-module.exports = { overview, clipChars, clipBytes, LIMITS };
+module.exports = { overview, clipChars, clipBytes, LIMITS, HISTORY_BUDGET_MS, STATUS_BUDGET_MS };
