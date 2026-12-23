@@ -1166,7 +1166,10 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 async function listThreads(hub, lean = true, options = {}) {
     const { POLLING_FACTS } = require('./polling.js');
     const publication = await require('./follow-up-children.js').snapshot(hub);
-    const rawVisible = (await visible(hub, lean ? await hub.pollingThreads() : await hub.allThreads())).filter(t => require('./follow-up-children.js').visible(publication, t));
+    const scanned = lean ? await hub.pollingThreads() : await hub.allThreads();
+    // The raw rows, before visibility filtering, so a caller in this request can reuse them instead of rescanning.
+    if (typeof options.onPollingThreads === 'function') options.onPollingThreads(scanned);
+    const rawVisible = (await visible(hub, scanned)).filter(t => require('./follow-up-children.js').visible(publication, t));
     const rawById = new Map(rawVisible.map((thread) => [thread.id, thread]));
     const allVisible = rawVisible.filter((thread) => !threadsModule.isUnlinkedPackageStub(thread, rawById));
     const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
