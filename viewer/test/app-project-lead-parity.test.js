@@ -1175,6 +1175,8 @@ function settleWithin(promise, ms) {
   const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`did not settle within ${ms} ms`)), ms); });
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
+// A cached page while the thread's lead is live: partial, as of the hub's last read of the lead transcript.
+const asOfHistory = (hub, thread, source, lead = 'overview-local-lead') => ({ status: 'partial', source, reason: 'as-of', as_of: new Date(hub.transcripts.get(`${thread.machine}/${lead}`).lastRead).toISOString() });
 
 async function overviewFixture() {
   const hub = new Hub({ stateDir: await makeDir('project-lead-overview-') });
@@ -1305,7 +1307,7 @@ test('thread-overview 3. stalled history returns waiting IDs in time, and the th
   assert.equal(hub.chatCache.entries.has(local.id), false, 'no plain entry exists');
   const warm = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(warm.recent.map((item) => [item.type, item.session, item.text]), [['human', 'overview-local-lead', 'first message'], ['human', 'overview-local-lead', 'second message']]);
-  assert.deepEqual(warm.history, { status: 'complete', source: 'compact' });
+  assert.deepEqual(warm.history, asOfHistory(hub, local, 'compact'));
   assert.deepEqual(warm.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
 
   // Validation is in memory only: a stalled transcript route neither delays nor blocks the warm cached page.
@@ -1314,7 +1316,7 @@ test('thread-overview 3. stalled history returns waiting IDs in time, and the th
   started = Date.now();
   const stalled = await settleWithin(call('thread-overview', { thread: local.id }, fast), 5000);
   assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
-  assert.deepEqual(stalled.history, { status: 'complete', source: 'compact' });
+  assert.deepEqual(stalled.history, asOfHistory(hub, local, 'compact'));
   assert.deepEqual(stalled.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
   assert.equal(machine.transcriptCalls, callsWarm, 'the warm overview made no transcript request');
   // The default budgets bound every wait the overview makes, with room under the ten-second native deadline.
@@ -1477,7 +1479,7 @@ test('thread-overview 10. eligible pre-import messages in the cached page stay i
   await loadPage(local.id);
   const result = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(result.recent.map((item) => [item.text, item.at]), [['before import', '2026-04-01T11:00:00.000Z'], ['after import', '2026-04-01T13:00:00.000Z']]);
-  assert.deepEqual(result.history, { status: 'complete', source: 'full' });
+  assert.deepEqual(result.history, asOfHistory(hub, local, 'full'));
 });
 
 test('thread-overview 11. an identity compact thread page read supplies recent messages', async (t) => {
@@ -1491,7 +1493,7 @@ test('thread-overview 11. an identity compact thread page read supplies recent m
   assert.equal(hub.chatCache.entries.size, 1);
   const result = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(result.recent.map((item) => item.text), ['identity one', 'identity two']);
-  assert.deepEqual(result.history, { status: 'complete', source: 'compact' });
+  assert.deepEqual(result.history, asOfHistory(hub, local, 'compact'));
 });
 
 test('thread-overview 12. a plain full chat entry from the non-compact route is still used', async (t) => {
@@ -1503,7 +1505,7 @@ test('thread-overview 12. a plain full chat entry from the non-compact route is 
   assert.equal(hub.chatCache.entries.size, 1);
   const result = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(result.recent.map((item) => item.text), ['plain one', 'plain two']);
-  assert.deepEqual(result.history, { status: 'complete', source: 'full' });
+  assert.deepEqual(result.history, asOfHistory(hub, local, 'full'));
 });
 
 test('thread-overview 13. a compact page read with pending sends is not used', async (t) => {
@@ -1529,7 +1531,7 @@ test('thread-overview 14. a compact gzip page wins over a plain entry for the sa
   assert.ok(hub.chatCache.entries.has(require('../app/chat-cache.js').chatCacheKey(local.id, COMPACT_LATEST, 'gzip')));
   const result = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(result.recent.map((item) => item.text), ['shared one', 'shared two']);
-  assert.deepEqual(result.history, { status: 'complete', source: 'compact' });
+  assert.deepEqual(result.history, asOfHistory(hub, local, 'compact'));
 });
 
 test('thread-overview 15. a compact page with older rows and few messages reports partial history', async (t) => {
@@ -1542,7 +1544,7 @@ test('thread-overview 15. a compact page with older rows and few messages report
   assert.equal((await loadThreadPage(local.id)).status, 200);
   const result = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(result.recent.map((item) => item.text), ['early 15', 'early 16', 'early 17', 'early 18', 'early 19']);
-  assert.deepEqual(result.history, { status: 'partial', source: 'compact' });
+  assert.deepEqual(result.history, asOfHistory(hub, local, 'compact'));
 });
 
 test('thread-overview 16. a stalled plan-status lookup does not hold back waiting IDs and the history marker', async (t) => {
@@ -1599,7 +1601,7 @@ test('thread-overview 18. an evicted parsed transcript makes the warm cached pag
   machine.rows = [['kept one'], ['kept two']];
   assert.equal((await loadThreadPage(local.id)).status, 200);
   const warm = await call('thread-overview', { thread: local.id }, fast);
-  assert.deepEqual(warm.history, { status: 'complete', source: 'compact' });
+  assert.deepEqual(warm.history, asOfHistory(hub, local, 'compact'));
   const key = `${local.machine}/overview-local-lead`;
   assert.ok(hub.transcripts.has(key), 'the page read parsed the lead transcript');
   hub.transcripts.delete(key);
@@ -1624,7 +1626,7 @@ test('thread-overview 19. a stale compact entry does not hide a fresh plain entr
   machine.rows = [['first message']];
   assert.equal((await loadThreadPage(local.id)).status, 200);
   const warm = await call('thread-overview', { thread: local.id }, fast);
-  assert.deepEqual(warm.history, { status: 'complete', source: 'compact' });
+  assert.deepEqual(warm.history, asOfHistory(hub, local, 'compact'));
   const compactEntry = hub.chatCache.entries.get(compactKey);
   // A new transcript message makes the compact page's proof fail; the plain page is then refreshed.
   machine.rows = [['first message'], ['second message']];
@@ -1634,7 +1636,7 @@ test('thread-overview 19. a stale compact entry does not hide a fresh plain entr
   assert.ok(hub.chatCache.entries.has(local.id + '\0gzip'), 'the plain page is cached');
   const result = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(result.recent.map((item) => item.text), ['first message', 'second message']);
-  assert.deepEqual(result.history, { status: 'complete', source: 'full' });
+  assert.deepEqual(result.history, asOfHistory(hub, local, 'full'));
 });
 
 test('thread-overview 20. no passing entry reports stale, not-loaded or timed-out within one shared budget', async (t) => {
@@ -1736,4 +1738,84 @@ test('thread-overview 23. the byte guard drops the oldest peer history after que
   assert.deepEqual(result.peer_log, base.peer_log.slice(result.omitted.peer_log));
   assert.deepEqual(result.cards, base.cards);
   assert.equal(result.omitted.cards, undefined);
+});
+
+test('thread-overview 24. a live lead\'s cached page is partial as of the hub\'s last transcript read after the transcript advances', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  let clock = Date.parse('2026-12-01T10:00:00.000Z');
+  hub.now = () => clock;
+  machine.rows = [['first message']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  assert.equal(hub.transcripts.get(`${local.machine}/overview-local-lead`).lastRead, Date.parse('2026-12-01T10:00:00.000Z'));
+  // The live transcript gains a message with no page poll, and time moves on.
+  machine.rows = [['first message'], ['second message']];
+  machine.gen = 'g2';
+  clock += 1000;
+  const callsBefore = machine.transcriptCalls;
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(machine.transcriptCalls, callsBefore, 'the overview made no transcript request');
+  assert.equal(result.lead_live, true);
+  assert.deepEqual(result.recent.map((item) => item.text), ['first message']);
+  assert.deepEqual(result.history, { status: 'partial', source: 'compact', reason: 'as-of', as_of: '2026-12-01T10:00:00.000Z' });
+});
+
+test('thread-overview 25. a cached page whose lead has ended stays complete with no as-of time', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  local.sessions = [{ ...local.sessions[0], live: false, ready: false, status: 'stopped', ended_at: '2026-12-01T00:00:00.000Z' }];
+  await hub.save(local);
+  machine.rows = [['ended one'], ['ended two']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  assert.ok(hub.transcripts.has(`${local.machine}/overview-local-lead`), 'the page read parsed the ended lead transcript');
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(result.lead_live, false);
+  assert.deepEqual(result.recent.map((item) => item.text), ['ended one', 'ended two']);
+  assert.deepEqual(result.history, { status: 'complete', source: 'compact' });
+});
+
+test('thread-overview 26. a live lead with no readable transcript read time is partial as-of with no time', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = [['kept message']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const key = `${local.machine}/overview-local-lead`;
+  const entry = hub.transcripts.get(key);
+  const lastRead = entry.lastRead;
+  // The proof checks the parsed object, not the time: a non-numeric lastRead still passes it.
+  entry.lastRead = undefined;
+  const noTime = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(noTime.recent.map((item) => item.text), ['kept message']);
+  assert.deepEqual(noTime.history, { status: 'partial', source: 'compact', reason: 'as-of' });
+  entry.lastRead = lastRead;
+  // The proof needs the store entry, so drop it only once the real proof has passed, as an eviction in between would.
+  const chatCache = require('../app/chat-cache.js');
+  const original = chatCache.isDynamicProofCurrent;
+  t.after(() => { chatCache.isDynamicProofCurrent = original; });
+  let proved = 0;
+  chatCache.isDynamicProofCurrent = async (...args) => { const ok = await original(...args); if (ok) proved += 1; hub.transcripts.delete(key); return ok; };
+  const missing = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(proved, 1, 'the real proof passed');
+  assert.equal(hub.transcripts.has(key), false);
+  assert.deepEqual(missing.recent.map((item) => item.text), ['kept message']);
+  assert.deepEqual(missing.history, { status: 'partial', source: 'compact', reason: 'as-of' });
+});
+
+test('thread-overview 27. the byte guard keeps the as-of reason and time on a live thread', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = Array.from({ length: 6 }, (_, i) => [`guard message ${i} ` + 'é'.repeat(300)]);
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const expected = asOfHistory(hub, local, 'compact');
+  const base = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(base.recent.length, 6);
+  assert.deepEqual(base.history, expected);
+  const cap = Buffer.byteLength(JSON.stringify(base), 'utf8') - 300;
+  const original = LIMITS.responseBytes;
+  t.after(() => { LIMITS.responseBytes = original; });
+  LIMITS.responseBytes = cap;
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.ok(Buffer.byteLength(JSON.stringify(result), 'utf8') <= cap);
+  assert.ok(result.omitted.recent >= 1 && result.recent.length < 6);
+  assert.deepEqual(result.history, expected);
 });
