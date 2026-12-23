@@ -7,6 +7,14 @@ const { press } = require('../app/threads');
 const { resolveThreadStatus } = require('../app/status');
 const { quietReason } = require('../app/handoff');
 const head = 'a'.repeat(40);
+function verifierIdentity(name) {
+  return { name, session_instance: `${name}-instance`, pane_generation: 1 };
+}
+
+function stoppedVerifier(thread, identity) {
+  return [{ ...identity, thread_id: thread.id, managed: true, running: false }];
+}
+
 function fixture() {
   const thread = { id: 'thread', cards: [], pinned: {}, sessions: [{ name: 'lead', role: 'lead', live: true, queue: [] }] };
   const hub = { thread: async () => thread, updateThread: async (_, fn) => fn(thread), session: (_, name) => thread.sessions.find(s => s.name === name), save: async () => {} };
@@ -62,9 +70,18 @@ test('4 CLI binding and settled waiting session are handled', async () => {
 });
 test('7 cancellation retries pending and clears unanswered on confirmed stop', async () => {
   const { cancelPostVerifySessions } = require('../app/sessions'); const f = fixture(); let pending = true;
-  f.hub.withThread = async (_, fn) => fn(); f.hub.call = async () => pending ? { pending: true } : { ok: true };
-  const target = { name: 'verify', role: 'verifier', live: true, status: 'ready', queue: [], post_verify_card: 'card', post_verify_cancel_pending: true, unanswered_start: {} }; f.thread.sessions.push(target);
+  const identity = verifierIdentity('verify');
+  f.hub.withThread = async (_, fn) => fn();
+  f.hub.call = async (_, route, method) => {
+    if (method === 'DELETE') return pending ? { pending: true } : { ok: true };
+    assert.equal(route, '/v1/sessions');
+    assert.equal(pending, false);
+    return stoppedVerifier(f.thread, identity);
+  };
+  const target = { ...identity, role: 'verifier', live: true, status: 'ready', queue: [], post_verify_card: 'card', post_verify_cancel_pending: true, unanswered_start: {} }; f.thread.sessions.push(target);
   await cancelPostVerifySessions(f.hub, f.thread.id, 'card'); assert.equal(target.post_verify_cancel_pending, true);
+  assert.equal(target.live, true);
+  assert.deepEqual(target.unanswered_start, {});
   pending = false; await cancelPostVerifySessions(f.hub, f.thread.id, 'card'); assert.equal(target.status, 'stopped'); assert.equal(target.post_verify_cancel_pending, undefined); assert.equal(target.unanswered_start, undefined);
 });
 test('8 archived post verification returns archived before withdrawn', async () => {
@@ -154,9 +171,18 @@ async function until(check) {
 
 test('integration 2: skip returns before DELETE, delivers and stops only its verifier', async () => {
   const { hub, thread } = await integrationHub(); const pv = addCard(thread, { kind: 'post_verify', head });
-  thread.sessions.push({ name: 'bound', role: 'verifier', live: true, status: 'ready', post_verify_card: pv.id, queue: [] }, { name: 'other', role: 'verifier', live: true, status: 'ready', queue: [] }); await hub.save(thread);
+  const identity = verifierIdentity('bound');
+  thread.sessions.push({ ...identity, role: 'verifier', live: true, status: 'ready', post_verify_card: pv.id, queue: [] }, { name: 'other', role: 'verifier', live: true, status: 'ready', queue: [] }); await hub.save(thread);
   let release; const gate = new Promise(resolve => { release = resolve; }); const calls = []; let completed = false;
-  hub.call = async (_, url, method, body) => { calls.push({ url, method, body }); if (method === 'DELETE') { await gate; completed = true; } return { ok: true }; };
+  hub.call = async (_, url, method, body) => {
+    calls.push({ url, method, body });
+    if (method === 'DELETE') { await gate; completed = true; }
+    if (url === '/v1/sessions') {
+      assert.equal(completed, true);
+      return stoppedVerifier(thread, identity);
+    }
+    return { ok: true };
+  };
   try {
     const result = await hub.press(thread.id, pv.id, { action: 'skip' }, 'user');
     assert.deepEqual(result, { queued: true, text: 'skipped post-verification' }); assert.equal(completed, false);
@@ -171,8 +197,19 @@ test('integration 2: skip returns before DELETE, delivers and stops only its ver
 test('integration 2: pollDead retries a thrown cancellation and clears start intent', async () => {
   const { hub, thread } = await integrationHub(); const pv = addCard(thread, { kind: 'post_verify', head });
   thread.sessions[0].live = false;
-  thread.sessions.push({ name: 'bound', role: 'verifier', live: true, status: 'ready', post_verify_card: pv.id, unanswered_start: {}, queue: [] }); await hub.save(thread);
-  let attempts = 0; hub.call = async (_, url, method) => { if (method === 'DELETE') { attempts++; if (attempts === 1) throw new Error('machine unavailable'); return { ok: true }; } return []; };
+  const identity = verifierIdentity('bound');
+  thread.sessions.push({ ...identity, role: 'verifier', live: true, status: 'ready', post_verify_card: pv.id, unanswered_start: {}, queue: [] }); await hub.save(thread);
+  let attempts = 0;
+  hub.call = async (_, url, method) => {
+    if (method === 'DELETE') {
+      attempts++;
+      if (attempts === 1) throw new Error('machine unavailable');
+      return { ok: true };
+    }
+    assert.equal(url, '/v1/sessions');
+    return attempts < 2 ? [{ ...identity, thread_id: thread.id, managed: true, running: true }]
+      : stoppedVerifier(thread, identity);
+  };
   await hub.press(thread.id, pv.id, { action: 'skip' }, 'user'); await until(() => attempts === 1);
   await until(async () => (await hub.thread(thread.id)).sessions.find(s => s.name === 'bound').post_verify_cancel_pending === true);
   await require('../app/sessions').pollDead(hub);

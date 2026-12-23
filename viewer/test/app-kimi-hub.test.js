@@ -90,69 +90,110 @@ test('turn watermark drops retries and interrupted turn releases permission with
   assert.equal(result.duplicate,true);
 });
 
+function exactRoster(thread, target, running, end_reason) {
+  return { name: target.name, managed: true, thread_id: thread.id, session_instance: target.session_instance,
+    pane_generation: target.pane_generation, running, end_reason };
+}
+
+function workerSession(name, starter) {
+  return { name, role: 'worker', started_by: starter, live: true, status: 'ready', queue: [],
+    session_instance: `${name}-instance`, pane_generation: 1 };
+}
+
+function assertPrivateExit(starter, worker, reason) {
+  assert.deepEqual(worker._helper_recovery.items.map(({ type, reason }) => ({ type, reason })),
+    [{ type: 'exit', reason }]);
+  assert.equal(worker._helper_recovery.owner.name, starter.name);
+  assert.equal(starter.queue.filter(item => item.source === 'helper_recovery_notice'
+    && item.about === worker.name && item.private === true).length, 1);
+}
+
 test('confirming listing supplies ended reasons and pending stop stays live', async () => {
   const lead = {name:'lead',role:'lead',live:true,status:'ready',queue:[]};
-  const worker = {name:'worker',role:'worker',started_by:'lead',live:true,status:'ready',queue:[]};
+  const worker = workerSession('worker', lead.name);
   const thread = {id:'t',machine:'m',sessions:[lead,worker],cards:[],queues:{}};
   let count = 0;
-  const hub = {allThreads:async()=>[thread],thread:async()=>thread,withThread:async(_id,fn)=>fn(),save:async()=>{},call:async(_m,_path,method)=> method === 'DELETE' ? {pending:true,end_reason:'pending'} : (++count === 1 ? [{name:'lead',running:false},{name:'worker',running:false}] : [{name:'lead',running:false,end_reason:'lead reason'},{name:'worker',running:false,end_reason:'worker reason'}])};
+  const hub = {
+    allThreads: async () => [thread], thread: async () => thread, withThread: async (_id, fn) => fn(), save: async () => {},
+    call: async (_machine, route, method) => {
+      if (method === 'DELETE') return { pending: true, end_reason: 'pending' };
+      assert.equal(route, '/v1/sessions');
+      const confirm = ++count > 1;
+      return [{ name: lead.name, running: false, end_reason: confirm ? 'lead reason' : undefined },
+        exactRoster(thread, worker, false, confirm ? 'worker reason' : undefined)];
+    },
+  };
   assert.equal((await sessions.stopManagedSession(hub,thread,worker)).pending,true);
   assert.equal(worker.live,true);
+  assert.equal(worker.end_reason, undefined);
   await sessions.pollDead(hub);
-  assert.match(lead.queue[0].text,/worker reason/);
+  assert.equal(worker.live, false);
+  assert.equal(worker.status, 'stopped');
+  assert.equal(worker._helper_stop_pending, undefined);
+  assert.equal(worker.end_reason, 'worker reason');
+  assert.deepEqual(worker._helper_recovery.items.map(item => item.reason), ['worker reason']);
   assert.match(thread.cards.find(c=>c.title==='Sessions ended').body,/lead reason/);
-  assert.equal(worker.end_reason,'worker reason');
 });
 
-
-test('ended workers notify their starter and only those with a reason add a card', async () => {
+test('ended workers send a private reasoned recovery notice or a generic private starter notice', async () => {
   const lead = {name:'lead',role:'lead',live:true,status:'ready',ready:false,queue:[]};
-  const withReason = {name:'worker-reason',role:'worker',started_by:'lead',live:true,status:'ready',queue:[]};
-  const withoutReason = {name:'worker-no-reason',role:'worker',started_by:'lead',live:true,status:'ready',queue:[]};
+  const withReason = workerSession('worker-reason', lead.name);
+  const withoutReason = workerSession('worker-no-reason', lead.name);
   const thread = {id:'t',machine:'m',sessions:[lead,withReason,withoutReason],cards:[],queues:{}};
   let count = 0;
-  const hub = {allThreads:async()=>[thread],thread:async()=>thread,withThread:async(_id,fn)=>fn(),save:async()=>{},call:async()=> ++count === 1
-    ? [{name:'lead',running:true},{name:'worker-reason',running:false},{name:'worker-no-reason',running:false}]
-    : [{name:'lead',running:true},{name:'worker-reason',running:false,end_reason:'lost log'},{name:'worker-no-reason',running:false}]};
+  const hub = {allThreads:async()=>[thread],thread:async()=>thread,withThread:async(_id,fn)=>fn(),save:async()=>{},call:async()=> [
+    { name: lead.name, running: true },
+    exactRoster(thread, withReason, false, ++count > 1 ? 'lost log' : undefined),
+    exactRoster(thread, withoutReason, false),
+  ]};
   await sessions.pollDead(hub);
-  assert.deepEqual(lead.queue.map(item=>item.text), [
-    '[wc:from app] your session worker-reason ended: lost log',
-    '[wc:from app] your session worker-no-reason ended',
-  ]);
-  assert.equal(thread.cards.length,1);
-  assert.equal(thread.cards[0].kind,'needs');
-  assert.equal(thread.cards[0].title,'Session ended');
-  assert.equal(thread.cards[0].body,'worker-reason ended: lost log. Its starter has been told.');
+  assert.equal(withReason.status, 'ended');
+  assert.equal(withoutReason.status, 'ended');
+  assertPrivateExit(lead, withReason, 'lost log');
+  assert.deepEqual(lead.queue.filter(item => item.source === 'helper_exit_notice').map(item => item.text),
+    ['[wc:from app] your session worker-no-reason ended']);
+  assert.equal(lead.queue.length, 2);
+  assert.equal(thread.cards.length, 0);
 });
 
 test('confirmed fatal stops notify once while ordinary stops stay silent', async () => {
   const starter = {name:'starter',role:'lead',live:true,status:'ready',ready:false,queue:[]};
-  const worker = {name:'worker',role:'worker',started_by:'starter',live:true,status:'ready',queue:[]};
+  const worker = workerSession('worker', starter.name);
   const lead = {name:'other-lead',role:'lead',live:true,status:'ready',queue:[]};
-  const ordinary = {name:'ordinary',role:'worker',started_by:'starter',live:true,status:'ready',queue:[]};
-  const thread = {id:'t',machine:'m',sessions:[starter,worker,lead,ordinary],cards:[],queues:{}};
-  const hub = {allThreads:async()=>[thread],thread:async()=>thread,withThread:async(_id,fn)=>fn(),save:async()=>{},call:async(_m,route,method)=> method === 'DELETE'
-    ? (route.endsWith('/ordinary') ? {ok:true} : {ok:true,end_reason:'lost'})
-    : [{name:'starter',running:true}]};
+  const ordinary = workerSession('ordinary', starter.name);
+  const thread = {id:'t',machine:'m',sessions:[starter,worker,lead,ordinary],active_lead:starter.name,cards:[],queues:{}};
+  const stopped = new Set();
+  const hub = {
+    allThreads: async () => [thread], thread: async () => thread, withThread: async (_id, fn) => fn(), save: async () => {},
+    call: async (_machine, route, method) => {
+      if (method === 'DELETE') {
+        const name = route.split('/').at(-1);
+        stopped.add(name);
+        return name === ordinary.name ? { ok: true } : { ok: true, end_reason: 'lost' };
+      }
+      assert.equal(route, '/v1/sessions');
+      return [{ name: starter.name, running: true },
+        exactRoster(thread, worker, !stopped.has(worker.name)),
+        exactRoster(thread, ordinary, !stopped.has(ordinary.name))];
+    },
+  };
+  assert.deepEqual(await sessions.stopManagedSession(hub,thread,worker), { ok: true });
+  assert.equal(worker.status, 'stopped');
+  assertPrivateExit(starter, worker, 'lost');
+  assert.equal(thread.cards.length, 0);
   await sessions.stopManagedSession(hub,thread,worker);
-  assert.equal(worker.end_reason,'lost');
-  assert.deepEqual(starter.queue.map(item=>item.text),['[wc:from app] your session worker ended: lost']);
-  assert.equal(thread.cards.length,1);
-  assert.equal(thread.cards[0].title,'Session ended');
-  assert.match(thread.cards[0].body,/worker ended: lost/);
-  await sessions.stopManagedSession(hub,thread,worker);
-  assert.equal(starter.queue.length,1);
-  assert.equal(thread.cards.length,1);
+  assert.equal(starter.queue.length, 1);
+  assert.equal(thread.cards.length, 0);
   await sessions.stopManagedSession(hub,thread,lead);
   assert.equal(lead.end_reason,'lost');
-  assert.equal(thread.cards.length,2);
-  assert.equal(thread.cards[1].title,'Sessions ended');
-  assert.match(thread.cards[1].body,/lost/);
-  await sessions.stopManagedSession(hub,thread,ordinary);
+  assert.equal(thread.cards.length, 1);
+  assert.equal(thread.cards[0].title,'Sessions ended');
+  assert.match(thread.cards[0].body,/lost/);
+  assert.deepEqual(await sessions.stopManagedSession(hub,thread,ordinary), { ok: true });
+  assert.equal(ordinary.status, 'stopped');
   assert.equal(ordinary.end_reason,undefined);
-  assert.equal(starter.queue.length,1);
-  assert.equal(thread.cards.length,2);
+  assert.equal(ordinary._helper_recovery.items.length, 0);
   await sessions.pollDead(hub);
-  assert.equal(starter.queue.length,1);
-  assert.equal(thread.cards.length,2);
+  assert.equal(starter.queue.length, 1);
+  assert.equal(thread.cards.length, 1);
 });
