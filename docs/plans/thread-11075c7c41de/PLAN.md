@@ -1,6 +1,6 @@
 ---
 slug: thread-11075c7c41de
-status: verifying
+status: done
 created: 2026-12-23
 ---
 
