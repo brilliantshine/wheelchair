@@ -42,6 +42,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D17 | `Why it broke:` covers every lead-made fix since the previous Done card, including failed-check repairs; build remediation is not listed. | Round 1: the first Spec dropped repairs, narrowing D10. | review-round-1 |
 | D18 | The shortcut audit on someone else's PR covers only this thread's own commits and conflict resolutions. | Round 1: the merge-base range would blame the author's commits. | review-round-1 |
 | D19 | D15 refined: "too big" means fixing the cause needs its own plan; smaller causes outside a boundary go through existing routes. The non-stopgap option outside a small fix is "Open a follow-up", posting the stub at once; in a build the affected behaviour becomes an Accepted Risk `Left for follow-up` so the build finishes. The answered card is the pre-edit approval; commit or Log line is the audit record. The exemption also covers owner gaps. | Round 2: the old trigger turned ordinary cross-boundary fixes into user questions, and "Don't fix it here" left builds and after-done fixes with no way to finish or reach the follow-up. | review-round-2 |
+| D20 | D19 refined: "Open a follow-up" ends this thread's work on that problem on every path (after-done: drop; repair or someone else's PR: push nothing more, no Done; build: stop the sub-lead, no PR). The Accepted Risks `Left for follow-up` row is removed. The follow-up stub never depends on this thread. | Round 3: leaving behaviour broken inside a build left open tasks and validation, and a dependent follow-up could wait on the PR it was meant to unblock. Cutting the in-build carve-out removes all three. | review-round-3 |
 
 ## Spec
 
@@ -105,14 +106,17 @@ must-fix in every plan mode and never deferrable hardening (D9).
     planning `offer` card) or **Ship a labelled stopgap**.
   - Everywhere else (after-done fix, failed-check repair, someone else's PR, build): **Ship a
     labelled stopgap** or **Open a follow-up**. The second is bound with
-    `review_stub: {type: "proposal", option, stub}` describing the proper fix; on that answer
-    the lead posts the `stub` with `review_approval` at once, so the follow-up never depends on
-    a later Done card. This thread then does not fix that cause: an after-done or repair fix
-    is dropped (the existing `wc.js git revert` drop), and in a build the lead messages the
-    sub-lead, which commits an Accepted Risks row `Left for follow-up: <affected Spec behaviour>
-    (card <id>)` with round `user`, so verifiers treat it as out of scope and the build can
-    finish. A failed check left failing keeps the existing readiness budget and its `needs`
-    card.
+    `review_stub: {type: "proposal", option, stub}` describing the proper fix, with
+    `depends_on_parent: false` (the stub starts from the default branch; its summary names this
+    thread's branch and plan for reference). On that answer the lead posts the `stub` with
+    `review_approval` at once, and this thread stops working on the problem:
+    - after-done fix: any fix commits already made are dropped (the existing `wc.js git revert`
+      drop); with none, nothing is reverted. The earlier Done card stands.
+    - failed-check repair or someone else's PR: nothing more is pushed. The lead says in a reply
+      that the PR stays open with the check failing and Collin can merge or close it himself;
+      no Done card is posted and the readiness wait ends.
+    - build: the lead stops the sub-lead and opens no pull request. The thread stays
+      unfinished, and the lead says it can be archived once the follow-up has what it needs.
 - **Record:** the answered card is the approval and exists before any stopgap edit. The audit
   record follows: in a build the sub-lead commits a PLAN.md Log line
   `Stopgap approved: <cause> (card <id>)`; on other paths the stopgap commit message carries
@@ -161,9 +165,10 @@ must-fix in every plan mode and never deferrable hardening (D9).
   or prescribing a named shortcut is a finding (usual severity ladder).
 - `verifier.md`, **audit range**: judge only changes this thread made. On the thread's own
   branch, the diff from the merge-base with the default branch to the checked commit. On someone
-  else's PR, the lines the thread's own commits and conflict resolutions added or changed since
-  the author head it last merged in (the brief names that base), judged as they stand at the
-  checked commit: a shortcut a later thread commit removed is not a gap. Author commits are
+  else's PR, everything the thread's own commits and conflict resolutions added, changed or
+  removed since the author head it last merged in (the brief names that base), judged as the
+  code stands at the checked commit, including existing code a removal newly relies on: a
+  shortcut a later thread commit removed is not a gap. Author commits are
   never audited.
 - `verifier.md`, **Full** (every check except steps-only): for a fix, read its cause note (brief
   or commit message). A missing note, or one failing the band-aid test in `realism.md`, is
@@ -266,14 +271,21 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 ### Round 3 — 2026-12-23
 
-**Lanes:** intent: claude; mechanics: not claude; cross-family: yes.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
-**Input:** the Spec at the commit adding this entry (parent `c304ddb69`). **State:** reserved.
+**Input:** `a9af5a6d1d5e08d992437c467e3c8ce9df47925b`. **Outcome:** unclean.
 
 **Changed since Round 2:** diff `0e894dc5c..HEAD -- docs/plans/root-cause-fixes/PLAN.md`. S2 rewritten: "too big" now means needs its own plan; sub-lead triages first; outside a small fix the options are "Ship a labelled stopgap" or "Open a follow-up" (stub posted at once via review_stub proposal; in a build an Accepted Risks row `Left for follow-up` lets the build finish); the answered card is the pre-edit approval; the exemption covers owner gaps. S3 `Why it broke:` owner moved to the opening of "Making the pull request mergeable" (every done). S4 adds sub-lead triage of outside-boundary causes. S5: missing note is a cause gap; someone-else's-PR audit judges surviving lines at the checked commit. D19.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Accepted Risks used for a normal-use deferral | upheld | row removed (D20) |
+| intent | minor | Follow-up on a failed-check repair left the thread stuck | upheld | S2: readiness wait ends, Collin told (D20) |
+| intent | minor | Revert assumed a fix commit exists | upheld | S2 "with none, nothing is reverted" |
+| mechanics | blocking | Build tasks stayed open after "Open a follow-up" | upheld | S2 build: sub-lead stopped, no PR (D20) |
+| mechanics | blocking | Spec validation for the moved behaviour unsettled | upheld | moot: no in-build carve-out (D20) |
+| mechanics | major | Dependent follow-up could wait on the PR it unblocks | upheld | S2 `depends_on_parent: false` |
+| mechanics | major | Deletion-only fix escaped the someone-else's-PR audit | upheld | S5 audit includes removals and code they rely on |
 
 ## Implementation Tasks
 
@@ -281,3 +293,5 @@ must-fix in every plan mode and never deferrable hardening (D9).
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- Pending review decision: soft check-in `needs` card after round 3 (three unclean rounds since the last user decision). Card receipt: pending.
