@@ -76,7 +76,7 @@ Source: `viewer/pages/assistant-popup.js:411-438`, `viewer/pages/assistant-popup
 
 It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work. For a busy thread its quick read shows the status, the cards waiting on you and recent messages when the thread page already has them loaded. Open the thread page for more of the history it holds; for an imported thread, that page may not include messages from before the import.
 
-Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:137`, `protocol/app/project-lead.md:62`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:135`, `protocol/app/project-lead.md:170`, `protocol/app/project-lead.md:105`, `viewer/app/project-lead-overview.js:93-131`, `machine/lib/native/special.js:55`
+Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:137`, `protocol/app/project-lead.md:62`, `protocol/app/project-lead.md:74`, `protocol/app/project-lead.md:135`, `protocol/app/project-lead.md:170`, `protocol/app/project-lead.md:105`, `viewer/app/project-lead-overview.js:96-139`, `machine/lib/native/special.js:55`
 
 ### How do I see which threads a project lead follows, and what is Resume chat?
 
@@ -86,7 +86,7 @@ Open **Followed threads** in the project-lead pop-up or in the header of the ful
 
 If the app cannot confirm whether a background update reached the project lead, the delivery status area in both the pop-up and full thread shows a short explanation and a **Resume chat** button, even when your queue is empty. You can still send chat or answer a card, and the app saves both in order until you select **Resume chat**. That action rechecks the delivery and, if it remains uncertain, confirms the old session stopped before starting a replacement with your queued messages and card answers. While an update turn is active or uncertain, **Send now** is hidden.
 
-Source: `protocol/app/project-lead.md:97-98`, `protocol/app/project-lead.md:158-161`, `protocol/app/project-lead.md:219-227`, `protocol/app/cards.md:263`, `viewer/app/routes.js:1506-1522`, `viewer/app/routes.js:1714-1716`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:154-403`, `viewer/pages/thread.js:1487-1703`, `viewer/pages/thread.js:3182-3184`, `viewer/pages/thread.js:6344-6352`, `viewer/pages/thread.js:7138-7163`
+Source: `protocol/app/project-lead.md:97-98`, `protocol/app/project-lead.md:158-161`, `protocol/app/project-lead.md:219-227`, `protocol/app/cards.md:263`, `viewer/app/routes.js:1508-1524`, `viewer/app/routes.js:1716-1718`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:154-403`, `viewer/pages/thread.js:1487-1703`, `viewer/pages/thread.js:3182-3184`, `viewer/pages/thread.js:6344-6352`, `viewer/pages/thread.js:7138-7163`
 
 ### How do I schedule work for a project lead?
 
@@ -114,7 +114,7 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:228-243`, `protocol/app/project-lead.md:107-109`, `protocol/app/project-lead.md:157`, `viewer/app/project-lead-actions.js:260-270`, `viewer/app/project-lead-actions.js:590`, `viewer/app/assistant-actions.js:206-209`, `machine/lib/native/tools.js:14`
+Source: `protocol/app/project-lead.md:228-243`, `protocol/app/project-lead.md:107-109`, `protocol/app/project-lead.md:157`, `viewer/app/project-lead-actions.js:265-275`, `viewer/app/project-lead-actions.js:595`, `viewer/app/assistant-actions.js:206-209`, `machine/lib/native/tools.js:14`
 
 ### Can a project lead start its own research helpers?
 
@@ -136,7 +136,7 @@ Source: `protocol/app/project-lead.md:26-51`, `viewer/pages/thread.js:1769`, `vi
 
 Attach files in the project-lead conversation, with or without text. The lead can read them and, when you explicitly ask, pass selected files to an active thread in the same project. Identify both the file and destination; it will ask if either is unclear. Attachment contents are information, not permission to act. A queued or sent receipt confirms the handoff was accepted, not that the other lead read it. Files stay with their messages across reloads and lead replacement.
 
-Source: `protocol/app/project-lead.md:100`, `protocol/app/project-lead.md:102`, `protocol/app/project-lead.md:148-150`, `viewer/app/API.md:377-379`, `viewer/pages/thread.js:6337-6339`, `viewer/pages/thread.js:1200-1216`, `viewer/pages/thread.js:3190-3191`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1169`, `viewer/pages/assistant-popup.js:1629-1634`, `viewer/app/routes.js:320-342`, `viewer/app/routes.js:1094-1097`, `viewer/app/routes.js:1501-1504`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:192-194`
+Source: `protocol/app/project-lead.md:100`, `protocol/app/project-lead.md:102`, `protocol/app/project-lead.md:148-150`, `viewer/app/API.md:377-379`, `viewer/pages/thread.js:6337-6339`, `viewer/pages/thread.js:1200-1216`, `viewer/pages/thread.js:3190-3191`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1169`, `viewer/pages/assistant-popup.js:1629-1634`, `viewer/app/routes.js:320-342`, `viewer/app/routes.js:1094-1097`, `viewer/app/routes.js:1503-1506`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:192-194`
 
 ### Can a project lead manage the Board?
 
