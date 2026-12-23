@@ -31,54 +31,71 @@ created: 2026-12-23
 | 8 | Each program is updated at most once a day per machine by re-running its install recipe, which fetches the newest release. No separate "is there a newer version" check. | The recipes already install latest; a daily run meets "within a day or so" and needs no per-program version API. | defaulted |
 | 9 | While a program is updating on a machine, new agents of that program on that machine wait and start when it finishes. Agents already running keep the version they started with. | A start during an npm reinstall can fail; a short wait is invisible in normal use. | defaulted |
 | 10 | Showing the actual model behind a Claude "Latest" tier moves to Deferred. GPT shows it because wheelchair picks it. | Claude resolves the family name inside Claude Code; reading it back needs transcript parsing and is not needed for the model to be used. | defaulted |
+| 11 | GPT follows minor releases by updating the exact pin itself: when discovery lists a newer model in the same family and the same major as a GPT tier's current model, wheelchair sets that tier to it (effort kept). No new pin syntax, no launch-time resolution, no GPT pin migration. A newer major stays a heads-up. Supersedes the `gpt-<major>.x-<family>` form and GPT migration in Decision 7; the behavior Collin chose on card a2578983 is unchanged. | Round 1 found the `.x` form broke heads-up parsing, needed guessed fallbacks and a separate defaults/migration story. Updating the exact pin reuses existing discovery and `set`, and Settings already shows the exact model. | review-round-1 |
+| 12 | The Claude migration edits the active pins file (`models.v2`) and records that it ran in a separate stamp file, never a comment in the pins file. Only `claude.*` lines are touched. | Round 1: `init` makes `.v2` authoritative and `rendered()` drops comments. | review-round-1 |
+| 13 | Automatic program updates only touch a program the machine launches from wheelchair's own install location for it; others are left alone and Settings says so. | Round 1: updating a second copy while agents keep launching the old one would report success falsely. | review-round-1 |
 
 ## Spec
 
 Two parts: **A. program updates** and **B. tiers that follow the newest model**.
 
+Machine names: everywhere below, a machine is identified by its canonical configured name. Session and thread records may say `hub`; convert with the same lookup `balancer.machineNameOf` uses (`viewer/app/balancer.js:127`, `hub.state.resolveMachine`) before comparing with `hub.machines()` keys or harness status keys.
+
 ### A1. Setting
-- New hub setting `agent_updates: { enabled: boolean }`, default `true`, in `viewer/app/settings.js` (load/save/describe, same pattern as `auto_update`). Saving it bumps the `harnesses` settings revision.
-- Settings → AI providers → Harnesses block (`viewer/pages/settings.js`, harness rows near `:3221`): one switch "Keep agent programs updated", line "Updates each installed program once a day, when none of its agents is mid-turn." When off, nothing is scheduled; the manual Install button is unchanged.
+- New hub setting `agent_updates: { enabled: boolean }`, default `true`, in `viewer/app/settings.js` (load, normalize, describe), saved through the existing `PUT /settings/preferences` route (`viewer/app/routes.js:866`) like `auto_update`. Saving it bumps the existing `settings` revision.
+- Settings → AI providers → Harnesses block (`viewer/pages/settings.js`): one switch "Keep agent programs updated", line "Updates each installed program once a day, when none of its agents is mid-turn." `blockSlice('harnesses', d)` includes `d.agent_updates` and `d.harness_updates` so the block live-refreshes. When off, nothing new is scheduled; an update already running finishes and is recorded; the manual Install button is unchanged.
 
 ### A2. Daily update per machine and program
 - New module `viewer/app/harness-update.js` owns scheduling and state. `hub.js` adds `harnessUpdate.tick(hub)` to the existing 60-second `waitTimer` list (`viewer/app/hub.js:198`).
-- Each tick, when `agent_updates.enabled`: for every reachable machine and every provider that is switched on and **installed** on that machine (the harness status in `viewer/app/harnesses.js` reports it found), start an update if all hold:
-  1. no update attempt for that pair finished or started in the last 24 hours;
-  2. no install job for that pair is running (machine install GET state is not `running`);
-  3. the pair is **idle**: no session on that machine with that provider is busy, and no aside with that provider on that machine is active. "Busy" is the existing per-session predicate in `viewer/app/auto-update.js:5`, extracted unchanged into an exported `sessionBusy(session)` and `asideBusy(aside)` used by both `activeTurns` and this module. A session's machine is `session.machine || thread.machine`; an aside with no recorded machine counts on the thread's machine.
-- Start = the existing hub-to-machine install route (`POST machines/<machine>/harnesses/<provider>/install`, `viewer/app/routes.js:304` → `machine/service.js:8092`). No new machine endpoint. Programs not installed are never installed by this.
-- Before starting, record the installed version (from harness status) as `version_before`. Poll the install GET each tick until not `running`; then record `finished_at`, `ok` (install state `succeeded`), `version_after` from a fresh harness status, and on failure the `explanation` or last output line as `error`.
-- State lives in a hub state file `harness-updates.json` beside other hub state, keyed `<machine>/<provider>`: `{ last_attempt_at, finished_at, ok, version_before, version_after, error }`. Write atomically. Unknown or unreadable file = empty.
-- A failed update keeps whatever the recipe left (recipes install over the old version) and retries after 24 hours. An unreachable machine is skipped that tick.
+- **Finishing runs every tick, whatever the setting.** For each recorded attempt without `finished_at`: GET the machine install state; when it is not `running`, record `finished_at`, `ok` (install state `succeeded`), `version_after` from fresh harness status, and on failure `error` (the install `explanation`, else its last output line). If the machine cannot be reached for 20 minutes after `last_attempt_at` (the install job itself stops at 15), record `ok: false`, `error: "Lost contact with <machine> during the update"`. This also resumes after a hub restart, since state is on disk.
+- **Starting**, only when `agent_updates.enabled`: for every reachable machine and every provider that is switched on, reported `installed`, and has `recipe: true` in harness status (`viewer/app/usage.js:870`), start an update if all hold:
+  1. no attempt for that pair started in the last 24 hours;
+  2. no install job for that pair is `running`;
+  3. the program is wheelchair-managed on that machine (A2a);
+  4. the pair is **idle**: no session whose canonical machine is that machine and whose provider is that provider is busy, and no such aside is active. "Busy" is the existing per-session predicate in `viewer/app/auto-update.js:5`, extracted unchanged into exported `sessionBusy(session)` and `asideBusy(aside)`, which `activeTurns` then uses. A session's machine is `session.machine || thread.machine`; an aside with no machine counts on the thread's machine.
+- Start = the existing hub-to-machine install route (`POST machines/<machine>/harnesses/<provider>/install`, `viewer/app/routes.js:304` → `machine/service.js:8092`). Record `last_attempt_at` and `version_before` before posting. No new machine endpoint. Programs not installed are never installed by this.
+- State: hub state file `harness-updates.json` beside other hub state, keyed `<canonical machine>/<provider>`: `{ last_attempt_at, finished_at, ok, version_before, version_after, error, unmanaged }`. Written atomically; unreadable = empty.
+- A failed update keeps whatever the recipe left and is retried after 24 hours. An unreachable machine is skipped that tick.
 
-### A3. Holding new agents during an update
-- While `harness-update.js` reports `updating(machine, provider)` true (attempt started, job not yet finished), a new session start for that machine and provider goes to the existing waiting state with reason "Waiting for <program label> to finish updating", and is retried by the existing `sessions.retryWaiting` loop. The check sits in the session start path in `viewer/app/sessions.js` where a pending start picks its machine. Running sessions and asides are not touched.
+### A2a. Wheelchair-managed check
+- The machine harness status already resolves the executable it launches (`machine/lib/harness-install.js:118-124` pattern; status in `machine/service.js:7460`). Add to each provider's status `managed: boolean`: true when the resolved executable's real path is inside the location that provider's recipe installs to. Each connector manifest's `install` block gains `managedPrefix` (Claude: `~/.local/share/claude`; Codex and Pi: `~/.local/lib/node_modules`, the npm `--prefix "$HOME/.local"` target; Antigravity and Kimi: the directory their install script writes, which the worker confirms from the script and records). Unmanaged pairs are recorded `unmanaged: true` and not started.
+
+### A3. Holding new launches during an update
+- `harness-update.js` exports `updating(hub, machine, provider)`: true while an attempt for that pair has no `finished_at` and started under 20 minutes ago.
+- Every path that launches a new CLI process consults it and, when true, waits using that path's existing waiting mechanism with reason "Waiting for <program label> to finish updating":
+  - session starts: in `sessions.preparePlacement` (`viewer/app/sessions.js:829`), right after `balancer.choose` picks the provider and before Codex preflight and `usage.recordChosen`; the start goes to the existing waiting state and `sessions.retryWaiting` retries it;
+  - aside turns: in the aside admission step (`viewer/app/asides.js:~316`), returning `{ state: 'waiting', reason }` like the other admission waits;
+  - live restarts (`viewer/app/live-restart.js`, before the dispatch near `:972`), using the restart's existing replacement wait.
+- New turns typed into an already running agent are not held: that program is already loaded in memory and a reinstall does not affect it.
 
 ### A4. What Settings shows
-- Each installed program row per machine shows: installed version (already shown), plus one of "Updated <relative time> (<before> → <after>)", "Checked <relative time>, already current" (before = after), "Last update failed <relative time>: <error>", "Updating…", or "Waiting for <n> agent(s) to finish". Data comes from `harness-update.js` via `harnesses.describe`.
+- Each installed program row per machine always shows its installed version (today `harnessRow` shows it only when not signed in; show it in both cases, e.g. "Signed in · 2.1.348").
+- Below it, one of: "Updated <relative time> (<before> → <after>)", "Checked <relative time>, already current" (ok and before = after), "Last update failed <relative time>: <error>", "Updating…", "Waiting for its agents to finish" (enabled, due, not idle), or "Installed outside wheelchair; update it yourself" (unmanaged). Data comes from `harness-update.js` through `harnesses.describe`, as `harness_updates`.
 
 ### B1. Claude follows the newest model
-- `connectors/claude/manifest.js` Claude `models.pins` (then regenerate `connectors/registry.json` with `node connectors/export.js`): light `haiku`, standard `sonnet`, heavy `opus`, critical `fable`, lead `opus` (efforts unchanged: none set by default). These already appear as "Latest <family>" options and are passed verbatim as `--model` (`connectors/claude/machine.js:386`).
-- `codex/model.sh` must keep treating `haiku`/`sonnet`/`opus` as values when they appear on the right of a pin line (they are `slotAliases` only on the command line). Validate with a test that `model.sh claude heavy` prints `opus` for a pin `claude.heavy = opus`.
+- `connectors/claude/manifest.js` `models.pins`: light `haiku`, standard `sonnet`, heavy `opus`, critical `fable`, lead `opus`; then regenerate `connectors/registry.json` with `node connectors/export.js`. These already appear as "Latest <family>" options and are passed verbatim as `--model` (`connectors/claude/machine.js:386`).
+- `codex/model.sh` keeps treating `haiku`/`sonnet`/`opus` as model values on the right of a pin line (they are `slotAliases` only as command arguments). Test: `claude.heavy = opus` → `model.sh claude heavy` prints `opus`.
 
-### B2. GPT follows minor releases
-- A GPT pin value of the form `gpt-<major>.x-<family>` (e.g. `gpt-6.x-sol`) means "newest listed GPT model with that major and family". `codex/model.sh gpt <slot>` (the command `sessions.resolveModel` runs, `viewer/app/sessions.js:183`) prints the resolved exact name: from `visible_models(cache)` (`codex/model.sh`, Codex's `models_cache.json`), take models matching `^gpt-<major>(\.\d+)*-<family>$`, pick the newest by the existing `newer_first`. If none match (no cache, or none listed), print `gpt-<major>-<family>`.
-- `model.sh show --json` and Settings model options include, for every family present in discovery, a choice "Latest <Family> <major>.x" with value `gpt-<major>.x-<family>`, using the newest major listed for that family. Settings shows a latest pin as "Latest Sol 6.x · now gpt-6.2-sol" using the resolved name.
-- Heads-up (`codex/model.sh:524`): for a `.x` pin, raise "newer" only when a model of that family with a **higher major** exists, pointing to `gpt-<newmajor>.x-<family>`. Exact pins keep today's behavior.
-- GPT defaults in `connectors/codex/manifest.js` (then `node connectors/export.js`): light `gpt-6.x-luna`, standard `gpt-6.x-terra`, heavy `gpt-6.x-sol`, critical `gpt-6.x-astra`, lead `gpt-6.x-sol`.
+### B2. One-time Claude pin migration
+- New `codex/model.sh migrate`, called from `install.sh` right after `model.sh init` (`install.sh:168`). Under the existing pins lock it reads the active pins (`models.v2`, which `init` guarantees) and, for each `claude.<slot>` entry whose model equals the previous built-in default for that slot (sub-lead compares with the previous lead default), sets the family name, keeping effort: `claude-haiku-5-5`→`haiku`, `claude-sonnet-5-5`→`sonnet`, `claude-opus-5-5`→`opus`, `claude-fable-5-2`→`fable`. Writes through the existing `rendered`/`atomic_write`. Other providers' lines (including `gemini-third-party`) are untouched.
+- It then writes the stamp file `<pins path>.migrated-latest` and does nothing when that file exists.
 
-### B3. One-time pin migration
-- `codex/model.sh migrate` (called from `install.sh` right after its existing `model.sh init`, `install.sh:168`) rewrites, under the existing pins lock and atomic write, each line of `~/.wheelchair/models` whose value equals the **previous** built-in default for that provider and slot (sub-lead compares against the previous lead default), keeping any `@effort`:
-  - Claude: `claude-haiku-5-5`→`haiku`, `claude-sonnet-5-5`→`sonnet`, `claude-opus-5-5`→`opus`, `claude-fable-5-2`→`fable`.
-  - GPT: previous defaults `gpt-6-luna`, `gpt-5.6-terra`, `gpt-6.1-sol`, `gpt-6-astra`, lead `gpt-6.1-sol` → `gpt-<same major>.x-<family>`.
-  - Then append `# migrated: latest-models` so it never runs twice. Other lines, `skip =` lines and comments are kept byte-for-byte.
+### B3. GPT follows minor releases
+- New `codex/model.sh follow` command. Using the existing GPT discovery (`visible_models`, `newer_first`, `model_parts`), for each GPT work tier, lead and sub-lead with an explicit or default model of the form `gpt-<version>-<family>`: if a listed, non-skipped model has the same family and the same major (first number) and is newer, set that slot to the newest such model, keeping its effort, through `write_pin`. Prints one line per change. A higher major is never applied; the existing heads-up still reports it. Disabled (`none`) slots are skipped.
+- Fresh discovery: the GPT cache path (`codex/model.sh` `paths()`, `viewer/app/settings.js:655`) becomes the most recently modified of `$CODEX_HOME/models_cache.json` (or `~/.codex/models_cache.json`) and `~/.wheelchair/accounts/*/models_cache.json`, so a hub whose Codex runs under account homes still sees new models. One helper in `codex/model.sh` owns this choice; `settings.js` gets the path from it (via `show --json` or a `cache-path` command) instead of computing its own.
+- `harness-update.js` runs `model.sh follow` (through `settingsStore.modelCommand`) once an hour when `agent_updates.enabled`, and bumps the `settings` revision when it printed a change. So the setting switch covers both program and model following.
+
+### B4. Docs and routers
+- `docs/guide/agents-and-models.md`: how Claude "Latest" tiers and GPT minor following work, and the off switch. `docs/guide/settings.md`: the new switch and status lines. `docs/guide/README.md`: index line if a new question is answered.
+- `viewer/AGENTS.md`: row for `app/harness-update.js`. `codex/AGENTS.md`: `model.sh migrate`, `follow` and the cache-path rule.
 
 ### Owners
-- Program update schedule, idle rule use and update state: `viewer/app/harness-update.js`; callers `hub.js` timer, `sessions.js` start hold, `harnesses.js` describe.
-- Per-session busy predicate: `viewer/app/auto-update.js` (`sessionBusy`, `asideBusy`); callers `auto-update.js activeTurns`, `harness-update.js`.
+- Program update schedule, idle rule use, update state and `updating()`: `viewer/app/harness-update.js`; callers `hub.js` timer, `sessions.preparePlacement`, aside admission, live restart, `harnesses.describe`.
+- Per-session busy predicate: `viewer/app/auto-update.js` (`sessionBusy`, `asideBusy`); callers `activeTurns`, `harness-update.js`.
+- Managed check: machine harness status (`machine/service.js`), from manifest `install.managedPrefix`.
 - `agent_updates` setting: `viewer/app/settings.js`; callers `harness-update.js`, Settings page.
-- GPT latest resolution, options and heads-up, pin migration: `codex/model.sh`; callers `sessions.resolveModel`, `settings.js` model options, `install.sh`.
-- Default pins: the connector manifests; `connectors/registry.json` is generated from them by `node connectors/export.js`.
+- Claude migration, GPT follow, GPT cache path: `codex/model.sh`; callers `install.sh`, `harness-update.js`, `settings.js`.
+- Default pins: the connector manifests; `connectors/registry.json` generated by `node connectors/export.js`.
 
 ### Not in this thread
 - Programs that are not installed are never installed automatically.
@@ -87,13 +104,15 @@ Two parts: **A. program updates** and **B. tiers that follow the newest model**.
 
 ### Validation
 - `npm --prefix viewer test -- test/app-auto-update.test.js` — `activeTurns` unchanged after extracting `sessionBusy`/`asideBusy`.
-- `npm --prefix viewer test -- test/app-harnesses.test.js` — extend: daily scheduling (fake clock), skips when a same-provider session on that machine is busy, runs when a busy session is on another machine or another provider, skips when switched off or not installed, records before/after/error, 24-hour retry after failure, state file round-trip.
-- `npm --prefix viewer test -- test/app-settings.test.js` — `agent_updates` default true, save and revision bump.
-- A session-start test in the existing test file that covers `sessions.retryWaiting` covering the hold: start while updating → waiting with the reason; released after the job finishes.
-- `bash codex/test/run.sh` — extend: `.x` resolution (newest minor, ignores higher major, fallback with no cache), heads-up for higher major only, family names as pin values, migration (each old default rewritten, effort kept, custom pins untouched, marker prevents a second run).
-- `npm --prefix viewer test -- test/model-options.test.js` — GPT "Latest <Family> <major>.x" options.
-- `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` — the switch and each status line render.
-- `bash install/test/run.sh` — install calls `model.sh migrate`.
+- `npm --prefix viewer test -- test/app-harnesses.test.js` — extend: daily start (fake clock); skipped when a same-provider session on that machine is busy, including a session recorded as `hub` on the hub's configured machine; runs when the busy session is on another machine or provider; skipped when switched off, not installed, `recipe` false or unmanaged; finishing recorded after the setting is turned off and after a reload of the state file; 20-minute lost-contact failure; 24-hour retry; `updating()` true only during an unfinished attempt.
+- `npm --prefix viewer test -- test/app-settings.test.js` — `agent_updates` default true, saved via preferences, `settings` revision bump.
+- `npm --prefix viewer test -- test/app-balancer.test.js` (or the existing file covering `preparePlacement`) — a start while updating goes to waiting with the reason and starts after the attempt finishes; Codex preflight not called while held.
+- The existing aside admission test file — an aside while updating waits with the reason.
+- `bash codex/test/run.sh` — extend: family names as pin values; `migrate` rewrites each old Claude default in `models.v2`, keeps effort and custom pins and `gemini-third-party`, writes the stamp and does nothing on a second run (also after a later `set`); `follow` applies the newest same-major minor, ignores higher majors and skipped models, keeps effort; cache path picks the newest of several homes.
+- Machine status `managed` flag: extend the existing machine harness status test in `machine/test/run.sh`.
+- `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` — the switch, the always-shown version and each status line render.
+- `bash install/test/run.sh` — install calls `model.sh migrate` after `init`.
+- `node connectors/export.js --check` passes.
 
 ## Deferred
 
@@ -101,6 +120,7 @@ Two parts: **A. program updates** and **B. tiers that follow the newest model**.
 |---|------|-----------------|--------|-------------------------|
 | D1 | Show the actual Claude model behind a "Latest" tier in Settings | Claude still uses the newest model; this is visibility only | planning | Read the model from Claude session transcripts (connectors/claude) and report it per tier; Decision 10 |
 | D2 | Roll back a program update that breaks agent starts | Recipes install the vendor's current release, which is normally fine; a bad release is rare and fixed by the vendor | planning | Keep the previous version (Claude keeps old versions in ~/.local/share/claude/versions; npm needs a pinned reinstall) and revert after repeated launch failures |
+| D4 | GPT minor following when Codex never runs on the hub | The hub's own or account-home Codex caches cover a hub that runs agents; remote-only Codex is uncommon | review-round-1 | Ask machines for their newest models_cache.json and merge |
 | D3 | Smarter retry after a failed update (back off, notify after repeated failures) | A daily retry already recovers transient network failures | planning | Settings already shows the failure; a needs item after N failures |
 
 ## Accepted Risks
@@ -112,14 +132,33 @@ Two parts: **A. program updates** and **B. tiers that follow the newest model**.
 
 ### Round 1 — 2026-12-23
 
-**Lanes:** intent (claude); mechanics (other family); cross-family: yes.
+**Lanes:** intent (gpt); mechanics (gemini / gemini-4-neon); cross-family: yes.
 
-**Input:** `268b498bced5fee833da8daedd094864e2991103` (Spec as committed). **State:** reserved.
+**Input:** `268b498bced5fee833da8daedd094864e2991103` (Spec as committed). **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | blocking | Update hold misses asides and live restarts; idle sessions take new turns | upheld (running sessions part declined: a loaded process is unaffected by reinstall) | A3 covers session starts, asides, live restarts |
+| intent | blocking | GPT `.x` no-cache fallback guesses model ids | upheld | Redesigned: GPT follows by updating exact pins (Decision 11); no fallback needed |
+| intent | blocking | Migration targets `models`, but `models.v2` is authoritative | upheld | B2 edits `models.v2` (Decision 12) |
+| intent | major | Value-match migration may overwrite an explicit pin equal to the old default | declined | Collin approved exactly this rule on card 613c40ec ("Tiers still on the old built-in model move to Latest too"); his entries were copied by `init` from the legacy file, so explicit vs default cannot be told apart |
+| intent | major | GPT discovery only reads the hub's `~/.codex` cache | upheld | B3 reads newest cache across `~/.codex` and account homes; remote-only Codex deferred (D4) |
+| intent | major | Update can install a second copy while agents launch the old one | upheld | A2a managed check (Decision 13) |
+| intent | major | GPT Standard default jumps major 5→6 | upheld | Moot after Decision 11: defaults unchanged, follow stays within the current major |
+| intent | minor | Guide docs missing | upheld | B4 |
+| mechanics | blocking | Migration has no effect on `models.v2` | upheld | Same as intent row 3 |
+| mechanics | major | Comment marker is dropped by `rendered()` | upheld | Stamp file (B2) |
+| mechanics | blocking | `.x` defaults crash heads-up parsing; skip does not suppress | upheld | Moot after Decision 11 |
+| mechanics | blocking | Machine name `hub` vs configured name not canonicalized | upheld | Machine names rule at top of Spec |
+| mechanics | blocking | `harnesses` revision domain does not exist | downgraded to minor | Only affects live refresh of the switch; fixed: use `settings` revision, `blockSlice` includes new data |
+| mechanics | major | Version hidden on signed-in rows | upheld | A4 shows version always |
+| mechanics | major | In-flight update stuck after restart or toggle off | upheld | A2 finishing runs every tick; 20-minute cutoff |
+| mechanics | major | Hold location must precede Codex preflight | upheld | A3 names `preparePlacement` after `balancer.choose` |
+| mechanics | major | GPT latest options/data contract unspecified | upheld | Moot after Decision 11 (no new options) |
+| mechanics | major | Guide and router updates missing | upheld | B4 |
+| mechanics | minor | Ignores `recipe` flag | upheld | A2 requires `recipe: true` |
 
 ## Implementation Tasks
 
