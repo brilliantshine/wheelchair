@@ -1168,6 +1168,13 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 const codePoints = (value) => Array.from(value).length;
 // The thread page's own request, GET <thread>/chat?compact=1, normalized as the chat route does.
 const COMPACT_LATEST = require('../app/compact.js').normalizeQuery(new URLSearchParams({ compact: '1' }));
+const { LIMITS, HISTORY_BUDGET_MS, STATUS_BUDGET_MS } = require('../app/project-lead-overview.js');
+// Settle a promise or fail at a deadline, so a regression fails the test instead of hanging the suite.
+function settleWithin(promise, ms) {
+  let timer;
+  const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`did not settle within ${ms} ms`)), ms); });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
 
 async function overviewFixture() {
   const hub = new Hub({ stateDir: await makeDir('project-lead-overview-') });
@@ -1221,12 +1228,15 @@ async function overviewFixture() {
 test('thread-overview 1. large Unicode fields stay under the byte cap as well-formed UTF-8 with every waiting ID', async (t) => {
   const { hub, local, machine, call, fast, loadPage } = await overviewFixture();
   t.after(() => hub.close());
-  const questions = Array.from({ length: 20 }, (_, i) => ({ id: `big-q-${i}`, kind: 'question', question: `q${i}` + '🎉'.repeat(50_000) }));
-  local.title = 'a' + '😀𝄞'.repeat(100_000);
+  const questions = Array.from({ length: 20 }, (_, i) => ({ id: `big-q-${i}`, kind: 'question', question: `q${i}` + '🎉'.repeat(600) }));
+  local.title = 'a' + '😀𝄞'.repeat(600);
   local.cards = questions;
-  local.queues = { 'overview-local-lead': Array.from({ length: 15 }, (_, i) => ({ text: `queued ${i} ` + '🚀'.repeat(20_000) })) };
+  local.queues = { 'overview-local-lead': Array.from({ length: 15 }, (_, i) => ({ text: `queued ${i} ` + '🚀'.repeat(1_100) })) };
   await hub.save(local);
-  machine.rows = Array.from({ length: 30 }, (_, i) => [`message ${i} ` + '🌍'.repeat(5_000)]);
+  machine.rows = Array.from({ length: 30 }, (_, i) => [`message ${i} ` + '🌍'.repeat(4_100)]);
+  const inputBytes = Buffer.byteLength(JSON.stringify([local.title, questions, local.queues, machine.rows]), 'utf8');
+  assert.ok(inputBytes < 1024 * 1024, `fixture is ${inputBytes} bytes`);
+  assert.ok(30 * LIMITS.recentText * 4 > LIMITS.responseBytes);
   await loadPage(local.id);
   const result = await call('thread-overview', { thread: local.id }, fast);
   const json = JSON.stringify(result);
@@ -1298,15 +1308,19 @@ test('thread-overview 3. stalled history returns waiting IDs in time, and the th
   assert.deepEqual(warm.history, { status: 'complete', source: 'compact' });
   assert.deepEqual(warm.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
 
-  // With the default budgets, a cached entry whose validation stalls on the transcript route is abandoned in time.
+  // Validation is in memory only: a stalled transcript route neither delays nor blocks the warm cached page.
   machine.stalled = true;
+  const callsWarm = machine.transcriptCalls;
   started = Date.now();
-  const stalled = await call('thread-overview', { thread: local.id });
-  const elapsed = Date.now() - started;
-  assert.ok(elapsed < 10000, `took ${elapsed} ms`);
-  assert.deepEqual(stalled.history, { status: 'unavailable', reason: 'timed-out' });
-  assert.deepEqual(stalled.recent, []);
+  const stalled = await settleWithin(call('thread-overview', { thread: local.id }, fast), 5000);
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(stalled.history, { status: 'complete', source: 'compact' });
   assert.deepEqual(stalled.waiting.map((w) => w.id), ['cold-q', 'cold-n']);
+  assert.equal(machine.transcriptCalls, callsWarm, 'the warm overview made no transcript request');
+  // The default budgets bound every wait the overview makes, with room under the ten-second native deadline.
+  assert.equal(HISTORY_BUDGET_MS, 3000);
+  assert.equal(STATUS_BUDGET_MS, 2000);
+  assert.ok(HISTORY_BUDGET_MS + STATUS_BUDGET_MS + 2000 < 10000);
 });
 
 test('thread-overview 4. a stale cached chat entry is not used and waiting IDs still return', async (t) => {
@@ -1529,4 +1543,76 @@ test('thread-overview 15. a compact page with older rows and few messages report
   const result = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(result.recent.map((item) => item.text), ['early 15', 'early 16', 'early 17', 'early 18', 'early 19']);
   assert.deepEqual(result.history, { status: 'partial', source: 'compact' });
+});
+
+test('thread-overview 16. a stalled plan-status lookup does not hold back waiting IDs and the history marker', async (t) => {
+  const { hub, local, call } = await overviewFixture();
+  t.after(() => hub.close());
+  const views = require('../app/views.js');
+  const original = views.currentStatus;
+  t.after(() => { views.currentStatus = original; });
+  let stalledLookups = 0;
+  // This thread's plan-status lookup never settles; every other thread's runs as usual.
+  views.currentStatus = (target, snapshot, ...rest) => {
+    if (snapshot?.id === local.id) { stalledLookups += 1; return new Promise(() => {}); }
+    return original(target, snapshot, ...rest);
+  };
+  local.slug = 'overview-stalled-plan';
+  local.cards = [{ id: 'stall-q', kind: 'question', question: 'Still waiting?' }];
+  await hub.save(local);
+  const budgets = { overview: { historyBudgetMs: 3000, statusBudgetMs: 1000 } };
+  const started = Date.now();
+  const result = await settleWithin(call('thread-overview', { thread: local.id }, budgets), 8000);
+  const elapsed = Date.now() - started;
+  assert.ok(stalledLookups >= 1, 'the stalled lookup was reached');
+  assert.ok(elapsed < 1000 + 1500, `took ${elapsed} ms; the budgets sum to 4000 ms`);
+  assert.deepEqual(result.waiting.map((w) => w.id), ['stall-q']);
+  assert.deepEqual(result.history, { status: 'unavailable', reason: 'not-loaded' });
+});
+
+test('thread-overview 17. a pending project action holding the action fence does not delay the overview', async (t) => {
+  const { hub, local, call, fast } = await overviewFixture();
+  t.after(() => hub.close());
+  local.cards = [{ id: 'fence-q', kind: 'question', question: 'Behind the fence?' }];
+  await hub.save(local);
+  let release;
+  const held = require('../app/project-lead-fence.js').withActionFence(hub, 'hub', OVERVIEW_PROJECT, () => new Promise((resolve) => { release = resolve; }));
+  t.after(() => release?.());
+  for (const deadline = Date.now() + 2000; !release && Date.now() < deadline;) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(release, 'the long action entered the fence');
+  // A fenced action queues behind it.
+  let fencedSettled = false;
+  const fenced = call('threads').catch(() => null).finally(() => { fencedSettled = true; });
+  const started = Date.now();
+  const result = await settleWithin(call('thread-overview', { thread: local.id }, fast), 5000);
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.deepEqual(result.waiting.map((w) => w.id), ['fence-q']);
+  assert.equal(fencedSettled, false, 'the fenced action is still queued');
+  release();
+  await settleWithin(held, 2000);
+  await settleWithin(fenced, 5000);
+});
+
+test('thread-overview 18. an evicted parsed transcript makes the warm cached page stale with no transcript or sent-spill read', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  machine.rows = [['kept one'], ['kept two']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const warm = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(warm.history, { status: 'complete', source: 'compact' });
+  const key = `${local.machine}/overview-local-lead`;
+  assert.ok(hub.transcripts.has(key), 'the page read parsed the lead transcript');
+  hub.transcripts.delete(key);
+  const requests = [];
+  const machineCall = hub.call;
+  hub.call = async (name, route, ...rest) => { requests.push(route); return machineCall(name, route, ...rest); };
+  let sentReads = 0;
+  const readSent = hub.state.readSent;
+  hub.state.readSent = async (...args) => { sentReads += 1; return readSent.apply(hub.state, args); };
+  const result = await settleWithin(call('thread-overview', { thread: local.id }, fast), 5000);
+  assert.ok(hub.chatCache.entries.has(require('../app/chat-cache.js').chatCacheKey(local.id, COMPACT_LATEST, 'gzip')), 'the cached page is still present');
+  assert.deepEqual(result.history, { status: 'unavailable', reason: 'stale' });
+  assert.deepEqual(result.recent, []);
+  assert.deepEqual(requests.filter((route) => route.includes('/transcript')), []);
+  assert.equal(sentReads, 0);
 });
