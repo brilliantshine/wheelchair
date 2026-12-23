@@ -433,9 +433,13 @@ must-fix in every plan mode and never deferrable hardening (D9).
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky: lead.md S2 Too-big causes, S3 cause-note pointers, push-as-is `left_as_is`, `Why it broke:` paragraph, step 4 Owners list; Check Once Built #1 holds | `protocol/app/lead.md` | standard | — | grep anchors; `npm --prefix viewer test -- test/protocol-rules.test.js`; `git diff --check` | pending |
+| T2 | realism.md S1 Fixing the cause + always-fixed; sub-lead.md and worker.md S4; reviewer.md and verifier.md S5; template Owners list (S6) | `protocol/app/{realism,sub-lead,worker,reviewer,verifier}.md`, `protocol/templates/PLAN.md` | standard | — | grep anchors; `npm --prefix viewer test -- test/protocol-rules.test.js`; `git diff --check` | pending |
+| T3 | After T1+T2: extend protocol-rules.test.js (Spec Validation), update guide answers and README (S6), script-driven remap of every displaced guide `Source:` line | `viewer/test/protocol-rules.test.js`, `docs/guide/` | standard | — | Spec Validation commands; Source: remap check | pending |
 
 ## Log
 
+- 2026-12-23 — Decomposed into T1 (lead.md), T2 (other role files and template) in parallel, then T3 (tests and guide, after both merge, since guide Source: lines depend on final protocol line numbers). Check Once Built #1 is task-owned by T1 and re-read by the sub-lead on the integrated build.
 - Build accepted: approval 3de93685-dfe6-7df7-3047-cc194e29010a
 
 - Cap path: candidate revision = the commit adding D30 (scope: Spec S1–S6 as of that commit; expected results: IDEA.md What good looks like; carried checks: Check Once Built #1). Candidate commit ae79036d85ba480ffa433cb5534b0ab46a7fe027. Move-to-build question receipt: 12c563da-a27a-4ba4-11c7-693fffadcbc3, answered Move to build. Approval candidate: this commit (Spec unchanged from ae79036d8 except the Mermaid diagram). Approval card receipt: 3de93685-dfe6-7df7-3047-cc194e29010a (candidate bec31f5dfd517d3a6df3ca64f7d1853c8d0f86f3). Ready check: hub and machine answered, claude and codex installed, Codex preflight passed.
