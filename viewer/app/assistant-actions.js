@@ -79,6 +79,40 @@ function recordPeerMessage(source, targetId, sessionName, text, at = new Date().
   require('./peer-log.js').append(source, { at, thread: targetId, direction: 'sent', session: sessionName, text });
 }
 
+// One thread's row for the threads list and thread read: cleaned summary, status, lead liveness and waiting cards.
+// `currentStatus` lets a bounded caller race the status lookup; it defaults to the plain lookup.
+async function threadRow(hub, policy, summary, snapshot, { currentStatus } = {}) {
+  const cleanVal = async (value, field) => policy.clean ? await policy.clean(value, field) : value;
+  const views = require('./views.js');
+  const openCards = (snapshot.cards || []).filter((c) => !c.replaced && !c.answered && !c.retracted_at);
+  const cleanedCards = await cleanVal(openCards, 'cards');
+  const needs = [];
+  views.addNeeds(needs, { id: snapshot.id, cards: cleanedCards });
+  const statusTarget = summary.slug && !snapshot.slug ? { ...snapshot, slug: summary.slug } : snapshot;
+  const rawStatus = statusTarget.slug ? await (currentStatus ? currentStatus(statusTarget) : views.currentStatus(hub, statusTarget)) : summary.last_status;
+  const status = policy.clean && typeof rawStatus === 'string' ? ((await policy.clean(rawStatus)) ?? null) : rawStatus;
+  const { asides, ...rest } = summary;
+  const visibleSummary = await cleanVal(rest);
+  const lead_live = (snapshot.sessions || []).some((s) => s.role === 'lead' && s.live);
+  return { row: { ...visibleSummary, last_status: status, lead_live, waiting: needs.map((n) => ({ id: n.card_id, kind: n.kind, text: policy.waitingText?.(n) || n.title.split('\n')[0] })) }, snapshot, cleanedCards };
+}
+
+// The thread read's verified unopened-stub context and attachments, and its lead queue texts, cleaned by policy.
+async function threadDetail(hub, policy, snapshot) {
+  const cleanVal = async (value, field) => policy.clean ? await policy.clean(value, field) : value;
+  const unopenedStub = require('./threads.js').isUnopenedStub(hub, snapshot);
+  const cleanedContext = unopenedStub && typeof snapshot.context === 'string' ? await cleanVal(snapshot.context) : undefined;
+  const cleanedUploads = unopenedStub && Array.isArray(snapshot.uploaded_files) ? await cleanVal(snapshot.uploaded_files) : [];
+  const attachments = Array.isArray(cleanedUploads) ? cleanedUploads.filter((p) => typeof p === 'string' && p.trim()) : [];
+  const leadSessions = (snapshot.sessions || []).filter((s) => s.role === 'lead');
+  const leadQueues = {};
+  for (const [name, queue] of Object.entries(snapshot.queues || {})) {
+    if (leadSessions.some((s) => s.name === name) && (!policy.clean || (await policy.clean(name)) !== undefined)) leadQueues[name] = queue;
+  }
+  const queued = policy.clean ? Object.values((await cleanVal(leadQueues)) || {}).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : []) : Object.values(leadQueues).flatMap((q) => q.map((e) => e.text));
+  return { context: cleanedContext, attachments, queued };
+}
+
 async function run(hub, input, policy) {
   const assistant = policy.source;
   const attribution = policy.attribution || 'assistant';
@@ -109,40 +143,19 @@ async function run(hub, input, policy) {
   }
   if (action === 'threads' || action === 'thread') {
     const readSnap = (id) => hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.thread(id);
-    const cleanVal = async (value, field) => policy.clean ? await policy.clean(value, field) : value;
     const include = action === 'threads' ? (t) => policy.include(t) && (input.archived || !t.archived) : (t) => t.id === input.thread && policy.include(t);
     const list = await routes.listThreads(hub, true, { include });
     const snapshots = await Promise.all(list.map((summary) => readSnap(summary.id)));
     const entries = [];
-    const views = require('./views.js');
     for (let i = 0; i < list.length; i++) {
       const summary = list[i], snapshot = snapshots[i];
       if (!policy.include(snapshot) || (action === 'threads' && !input.archived && snapshot.archived)) continue;
-      const openCards = (snapshot.cards || []).filter((c) => !c.replaced && !c.answered && !c.retracted_at);
-      const cleanedCards = await cleanVal(openCards, 'cards');
-      const needs = [];
-      views.addNeeds(needs, { id: snapshot.id, cards: cleanedCards });
-      const statusTarget = summary.slug && !snapshot.slug ? { ...snapshot, slug: summary.slug } : snapshot;
-      const rawStatus = statusTarget.slug ? await views.currentStatus(hub, statusTarget) : summary.last_status;
-      const status = policy.clean && typeof rawStatus === 'string' ? ((await policy.clean(rawStatus)) ?? null) : rawStatus;
-      const { asides, ...rest } = summary;
-      const visibleSummary = await cleanVal(rest);
-      const lead_live = (snapshot.sessions || []).some((s) => s.role === 'lead' && s.live);
-      entries.push({ row: { ...visibleSummary, last_status: status, lead_live, waiting: needs.map((n) => ({ id: n.card_id, kind: n.kind, text: policy.waitingText?.(n) || n.title.split('\n')[0] })) }, snapshot, cleanedCards });
+      entries.push(await threadRow(hub, policy, summary, snapshot));
     }
     if (action === 'threads') return { threads: entries.map((e) => e.row) };
     const entry = entries.find((e) => e.row.id === input.thread);
     if (!entry) throw appError(404, 'thread not found');
-    const unopenedStub = require('./threads.js').isUnopenedStub(hub, entry.snapshot);
-    const cleanedContext = unopenedStub && typeof entry.snapshot.context === 'string' ? await cleanVal(entry.snapshot.context) : undefined;
-    const cleanedUploads = unopenedStub && Array.isArray(entry.snapshot.uploaded_files) ? await cleanVal(entry.snapshot.uploaded_files) : [];
-    const attachments = Array.isArray(cleanedUploads) ? cleanedUploads.filter((p) => typeof p === 'string' && p.trim()) : [];
-    const leadSessions = (entry.snapshot.sessions || []).filter((s) => s.role === 'lead');
-    const leadQueues = {};
-    for (const [name, queue] of Object.entries(entry.snapshot.queues || {})) {
-      if (leadSessions.some((s) => s.name === name) && (!policy.clean || (await policy.clean(name)) !== undefined)) leadQueues[name] = queue;
-    }
-    const queued = policy.clean ? Object.values((await cleanVal(leadQueues)) || {}).flatMap((q) => Array.isArray(q) ? q.map((e) => e?.text).filter((t) => t !== undefined) : []) : Object.values(leadQueues).flatMap((q) => q.map((e) => e.text));
+    const { context: cleanedContext, attachments, queued } = await threadDetail(hub, policy, entry.snapshot);
     const chat = await hub.chat(input.thread);
     if (chat?.thread && !policy.include(chat.thread)) throw appError(404, 'thread not found');
     const cutoff = policy.filterImported ? Date.parse((chat?.thread || entry.snapshot)?.imported?.at) : NaN;
@@ -279,4 +292,4 @@ async function changeSetting(hub, input) {
   const [method, path, body = p => p] = routeTable[target];
   return { ok: true, result: (await routes.invokeSettings(hub, method, path(payload), body(payload))).body };
 }
-module.exports = { dispatch, run, pairBudgetStart, pairLimitState, enforcePairLimit, recordPeerMessage };
+module.exports = { dispatch, run, threadRow, threadDetail, pairBudgetStart, pairLimitState, enforcePairLimit, recordPeerMessage };
