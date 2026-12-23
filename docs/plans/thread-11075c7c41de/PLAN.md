@@ -71,6 +71,7 @@ flowchart TD
 | # | Risk | Reason | Round |
 |---|---|---|---|
 | 1 | A native `thread` overview waits for the calling project lead's own thread lock during admission, so if another operation holds that lock for more than ten seconds the call misses the transport deadline. | Rare path: it needs the caller's own thread lock to be held for over ten seconds while that same lead is mid tool call. The verifier produced it by holding the lock by hand. Every native project-lead action had the same admission wait before this change. | verification-3 |
+| 2 | Plan-slug discovery inside `listThreads` (`viewer/app/routes.js:1191`) runs before the overview's budgeted status lookup, so a hung discovery delays the overview past the ten-second deadline. | Rare path: `discoverSlug` (`viewer/app/views.js:134-140`) returns early for remote threads and otherwise runs only local fs and git on the hub's own worktree for a thread with no slug yet. A stall of over ten seconds needs a hung local git or filesystem. The verifier produced it with a stub that never settles. | verification-4 |
 
 ## Check Once Built
 
@@ -205,3 +206,4 @@ Check Once Built row 1 is task-owned by T1 (test 3 in its brief). The live tool-
 - 2026-12-23 — Choice: R3a, parity test 24: an injected `hub.now` clock shows that `as_of` is the entry's lastRead, not the call time.
 - 2026-12-23 — Choice: R3a, docs/guide/README.md left unchanged: the index note already names the quick thread read.
 - 2026-12-23 — Remediation 3 complete (1/1 gap; 1 rare path accepted). Verification attempt 4: round ff307648 opened; verifier wc-11075c7c41de-verifier-4 (gpt, attempt nplt-verifier-4c) checks 82d4cf7f6 with picker base 25e203a75. The hub refused attempts 4a and 4b while the attempt 3 verifier was still live; it was stopped and 4c started.
+- 2026-12-23 — Verification attempt 4 FAIL with 2 gaps. Gap 1 (slug discovery can delay the overview) was judged a rare path and recorded in Accepted Risks #2. Gap 2 (the reused cache proof's delegation lookup enumerates every thread's polling record) went to the lead with asks: the sub-lead recommends it is not a gap. The attempt's outcome waits for the answer.
