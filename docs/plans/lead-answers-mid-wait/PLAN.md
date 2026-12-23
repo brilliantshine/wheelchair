@@ -256,6 +256,7 @@ flowchart TD
 | T3 | Steered Claude turns public and self-settling; reminder stripped (Spec 1, 2, 3, 8; POLICY wording) | `connectors/claude/manifest.js`, `connectors/contract.js`, `connectors/registry.json`, `connectors/claude/hub.js`, `connectors/hub-common.js`, `viewer/app/follow-through-publication.js`, `viewer/app/follow-through.js`, their viewer tests, `machine/test/connectors-contract.test.js` | standard / gpt-6.1-terra | wc-916193a68604-worker-3 | viewer follow-through, publication and parser tests; contract test; export `--check` | done |
 | T4 | Rule and guide wording (Spec 4 lead.md/project-lead.md, Spec 9) and guide Source remap; after T1–T3 merge | `protocol/app/lead.md`, `protocol/app/project-lead.md`, `docs/guide/` | standard / gpt-6.1-terra | wc-916193a68604-worker-12 | rendered-text review; Source line check | done |
 | T5 | Strip a `[wc:reply-due]` reminder carried as its own content item of a tool result (Spec 8 follow-up to T3) | `connectors/hub-common.js` (`foldResults`), `viewer/test/app-follow-through-publication.test.js` | light / gpt-6-luna | wc-916193a68604-worker-9 | `npm --prefix viewer test -- test/app-follow-through-publication.test.js` | done |
+| T6 | Remediation 1: whitespace-only assistant text must not close a steer reminder (Spec 5) | `machine/lib/native/reply-due.js`, `machine/test/native-runner.test.js` | light | — | `node --test machine/test/native-runner.test.js` | pending |
 
 ## Log
 
@@ -288,3 +289,4 @@ flowchart TD
 - 2026-12-23: Worker branches wc-916193a68604-w4 (worker-5, T1 attempt 2) and wc-916193a68604-w6 (worker-8, T5 attempt 1) hold rejected work and are not merged, so their worktrees stay until the lead removes them.
 - 2026-12-23: All tasks done; COMPLETION.md written; status verifying. Comparison commit 81a833a132d2c35536c8706d3dbfa91048f5f7ef (merge-base with origin/main after fetch); picker base the same.
 - 2026-12-23: Verification attempt 1: round faf09afd-5bee-4eb9-9801-656ebe0894ce (1 slot), verifier wc-916193a68604-verifier (gemini-4-neon, --not-provider gpt) on 950bfc7f7.
+- 2026-12-23: Verification attempt 1 FAIL, 1 gap (whitespace-only text closes steer items; normal use, must-fix), 0 rare paths; round checkpointed (verify-1-round). REMEDIATION-1.md written; T6 added.
