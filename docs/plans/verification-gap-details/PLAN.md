@@ -233,5 +233,10 @@ Commands:
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Hub side of `gaps`: S1 validation, S2 lead carry-over, S5 chat-history helper; tests 1–7, 6a | viewer/app/card.js, cards.js, chat.js, compact.js (if needed); viewer/test/app-hub.test.js | standard | — | `npm --prefix viewer test -- test/app-hub.test.js`; protocol-rules; picker Node commands | pending |
+| T2 | Viewer rendering of verify gap lists (S5 render), per v2 mockups; tests 8–11 (after T1) | viewer/pages/thread.js renderCard progress case, viewer/pages/thread.css; viewer/test/app-threads.spec.js | standard | — | `npm --prefix viewer run test:browser -- app-threads.spec.js`; picker commands | pending |
+| T3 | Protocol and guide edits (S4, S6) | protocol/app/cards.md, sub-lead.md, lead.md; docs/guide/cards.md, docs/guide/README.md; viewer/test/protocol-rules.test.js | standard | — | `npm --prefix viewer test -- test/protocol-rules.test.js`; picker commands | pending |
 
 ## Log
+
+- 2026-12-23 — Build started; decomposed into T1 (hub), T2 (viewer, after T1), T3 (protocol and guide). All Spec work is this run; no pre-existing items. No Check Once Built rows. Deferred D1 out of scope.
