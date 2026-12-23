@@ -43,6 +43,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 ## Spec
 
+Include an **Owners** list: each new rule or piece of saved state, its one owning file or
+module, and its callers, one line each. Write `Owners: none` when there are none.
+
 A plan with visible work lists its agreed mockups under “Mockups” (path, screen/state, size) instead of describing the look in prose.
 
 The settled design, grown as decisions land. Bar: a fresh agent with no conversation
