@@ -1175,8 +1175,8 @@ function settleWithin(promise, ms) {
   const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`did not settle within ${ms} ms`)), ms); });
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
-// A cached page while the thread's lead is live: partial, as of the hub's last read of the lead transcript.
-const asOfHistory = (hub, thread, source, lead = 'overview-local-lead') => ({ status: 'partial', source, reason: 'as-of', as_of: new Date(hub.transcripts.get(`${thread.machine}/${lead}`).lastRead).toISOString() });
+// A cached page while the thread's lead is live: partial, as of the hub's last proved read of the lead transcript.
+const asOfHistory = (hub, thread, source, lead = 'overview-local-lead') => ({ status: 'partial', source, reason: 'as-of', as_of: new Date(hub.transcripts.get(`${thread.machine}/${lead}`).provedAt).toISOString() });
 
 async function overviewFixture() {
   const hub = new Hub({ stateDir: await makeDir('project-lead-overview-') });
@@ -1189,13 +1189,15 @@ async function overviewFixture() {
   local.sessions = [{ name: 'overview-local-lead', role: 'lead', cli: 'claude', live: true, ready: true, status: 'ready' }];
   const outside = { ...emptyThread({ machine: 'remote', project: OVERVIEW_PROJECT }), title: 'Outside overview title' };
   for (const record of [source, local, outside]) await hub.save(record);
-  // The fake machine serves Claude transcript rows for the target's lead; `stalled` holds its transcript route until `release()`.
-  const machine = { rows: [], gen: 'g1', stalled: false, transcriptCalls: 0, held: [] };
+  // The fake machine serves Claude transcript rows for the target's lead; `stalled` holds its transcript route until
+  // `release()`, and `failing` makes the transcript route throw as an unreachable machine does.
+  const machine = { rows: [], gen: 'g1', stalled: false, failing: false, transcriptCalls: 0, held: [] };
   machine.release = () => { for (const resume of machine.held.splice(0)) resume(); };
   hub.call = async (_name, route) => {
     if (!route.includes('/transcript')) return { ok: true };
     machine.transcriptCalls += 1;
     if (machine.stalled) await new Promise((resolve) => machine.held.push(resolve));
+    if (machine.failing) throw new Error('machine unreachable');
     const data = machine.rows.map(([text, at]) => JSON.stringify({ type: 'user', origin: { kind: 'human' }, ...(at ? { timestamp: at } : {}), message: { content: text } })).join('\n');
     const end = Buffer.byteLength(data);
     return route.includes(`known=${machine.gen}:`) ? { unchanged: true, gen: machine.gen, end } : { data, gen: machine.gen, end };
@@ -1747,7 +1749,7 @@ test('thread-overview 24. a live lead\'s cached page is partial as of the hub\'s
   hub.now = () => clock;
   machine.rows = [['first message']];
   assert.equal((await loadThreadPage(local.id)).status, 200);
-  assert.equal(hub.transcripts.get(`${local.machine}/overview-local-lead`).lastRead, Date.parse('2026-12-01T10:00:00.000Z'));
+  assert.equal(hub.transcripts.get(`${local.machine}/overview-local-lead`).provedAt, Date.parse('2026-12-01T10:00:00.000Z'));
   // The live transcript gains a message with no page poll, and time moves on.
   machine.rows = [['first message'], ['second message']];
   machine.gen = 'g2';
@@ -1781,13 +1783,13 @@ test('thread-overview 26. a live lead with no readable transcript read time is p
   assert.equal((await loadThreadPage(local.id)).status, 200);
   const key = `${local.machine}/overview-local-lead`;
   const entry = hub.transcripts.get(key);
-  const lastRead = entry.lastRead;
-  // The proof checks the parsed object, not the time: a non-numeric lastRead still passes it.
-  entry.lastRead = undefined;
+  const provedAt = entry.provedAt;
+  // The proof checks the parsed object, not the time: a non-numeric provedAt still passes it.
+  entry.provedAt = undefined;
   const noTime = await call('thread-overview', { thread: local.id }, fast);
   assert.deepEqual(noTime.recent.map((item) => item.text), ['kept message']);
   assert.deepEqual(noTime.history, { status: 'partial', source: 'compact', reason: 'as-of' });
-  entry.lastRead = lastRead;
+  entry.provedAt = provedAt;
   // The proof needs the store entry, so drop it only once the real proof has passed, as an eviction in between would.
   const chatCache = require('../app/chat-cache.js');
   const original = chatCache.isDynamicProofCurrent;
@@ -1915,4 +1917,71 @@ test('thread-overview 30. a project-lead row without polling facts is re-read fr
   assert.deepEqual(counts, { proofs: 1, scans: 0, files: 0, snapshots: [local.id, otherPl.id, pl.id] });
   assert.deepEqual(result.recent.map((item) => item.text), ['delegated message']);
   assert.deepEqual(result.history, asOfHistory(hub, local, 'compact'));
+});
+
+// The page poll through the real chat route while the machine transcript route fails, so the stored parse is reused.
+async function failedPoll(machine, loadThreadPage, id) {
+  machine.failing = true;
+  const callsBefore = machine.transcriptCalls;
+  await loadThreadPage(id);
+  assert.ok(machine.transcriptCalls > callsBefore, 'the page poll tried the machine transcript route');
+  machine.failing = false;
+}
+
+test('thread-overview 32. a failed transcript refresh keeps the cached page and its as-of time', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  let clock = Date.parse('2026-12-01T10:00:00.000Z');
+  hub.now = () => clock;
+  machine.rows = [['first message']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const before = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(before.recent.map((item) => item.text), ['first message']);
+  assert.deepEqual(before.history, { status: 'partial', source: 'compact', reason: 'as-of', as_of: '2026-12-01T10:00:00.000Z' });
+  // Five seconds on, the machine transcript read fails and the page poll falls back to the stored parse.
+  clock += 5000;
+  await failedPoll(machine, loadThreadPage, local.id);
+  assert.equal(hub.transcripts.get(`${local.machine}/overview-local-lead`).lastRead, clock, 'the fallback ran and touched the entry');
+  const after = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(after.recent, before.recent);
+  assert.deepEqual(after.history, before.history);
+});
+
+test('thread-overview 33. a proved transcript read after a failure advances the as-of time', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  let clock = Date.parse('2026-12-01T10:00:00.000Z');
+  hub.now = () => clock;
+  // The machine answers a conditional read of the current generation and end with an unchanged reply.
+  const machineCall = hub.call;
+  hub.call = async (name, route, ...rest) => {
+    const reply = await machineCall(name, route, ...rest);
+    return reply?.data !== undefined && route.includes(`known=${encodeURIComponent(`${reply.gen}:${reply.end}`)}`) ? { unchanged: true, gen: reply.gen, end: reply.end } : reply;
+  };
+  machine.rows = [['first message']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const key = `${local.machine}/overview-local-lead`;
+  const entry = hub.transcripts.get(key);
+  clock += 5000;
+  await failedPoll(machine, loadThreadPage, local.id);
+  assert.equal((await call('thread-overview', { thread: local.id }, fast)).history.as_of, '2026-12-01T10:00:00.000Z');
+  // The machine answers again with an unchanged transcript: the proved read time advances.
+  clock += 2000;
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  assert.equal(hub.transcripts.get(key), entry, 'the unchanged reply kept the stored entry');
+  const unchanged = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(unchanged.recent.map((item) => item.text), ['first message']);
+  assert.deepEqual(unchanged.history, { status: 'partial', source: 'compact', reason: 'as-of', as_of: '2026-12-01T10:00:07.000Z' });
+  // A line is appended. Before a poll the cached page keeps its proved time, as in test 24.
+  machine.rows = [['first message'], ['second message']];
+  machine.gen = 'g2';
+  clock += 1000;
+  const waiting = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(waiting.recent.map((item) => item.text), ['first message']);
+  assert.equal(waiting.history.as_of, '2026-12-01T10:00:07.000Z');
+  // The page poll reads the new line: the refreshed page carries it, as of that read.
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const refreshed = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(refreshed.recent.map((item) => item.text), ['first message', 'second message']);
+  assert.deepEqual(refreshed.history, { status: 'partial', source: 'compact', reason: 'as-of', as_of: '2026-12-01T10:00:08.000Z' });
 });
