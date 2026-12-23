@@ -6,6 +6,9 @@ verified-by:
   - round: 2
     lane: claude-opus-5-5
     checks: gpt-6.2-sol on d4904a3a6d8784a34cb84286730ab5c0132f6657
+  - round: 3
+    lane: claude-opus-5-5
+    checks: gpt-6.2-sol on 61cde4e65dc65e33c9c7e7c517050706ba7a3255
 ---
 
 # Completion Report — Recover messages when a helper stops
@@ -88,6 +91,28 @@ Confirmed planning retirement and spontaneous sub-lead exit delivered the privat
 
 Independent verification pass 2 reported PASS on `d4904a3a6d8784a34cb84286730ab5c0132f6657`. Both Spec commands passed independently (165 machine and 238 viewer checks). The adjacent and agent detail Node checks passed (186). The picker found only whole suites. The sandbox could not nest two native-runner checks, and the host ran all 87 on the pin successfully. The comparison commit contains both older round-named fixture files noted by the verifier. No new test file was added.
 
+
+Independent verification pass 3 reported **PASS** on `61cde4e65dc65e33c9c7e7c517050706ba7a3255`. Claude Opus 5.5 ran both Spec commands (165 machine and 238 viewer checks), the six repaired viewer lifecycle files (80 checks), and the five repaired machine files (267 passes and one existing Openbox skip). The verifier also passed the four targeted remote stream launches and the three native recovery/profile checks it could run in the isolated copy.
+
+On that same pin the starter ran the picker and the retry set on the host. The viewer selection passed 1,802 checks across 75 files. The machine selection passed 470 checks across 17 files, with one existing Openbox skip. Chromium and Firefox passed 206 checks across the five browser files, including the prior chat-stability timeout. The host selection also covered the full native-runner and remote planning files that exceeded the isolated verifier's command limit.
+
+Passing full run on the verified pin, using the repository's content-addressed cache and four Node and browser workers:
+
+```text
+commit 61cde4e65dc65e33c9c7e7c517050706ba7a3255
+suite viewer-browser exit 0 seconds 0
+suite viewer-node exit 0 seconds 34
+suite machine exit 0 seconds 0
+suite test-support exit 0 seconds 46
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+```
+
+Later focused checks: none. The exact verified commit above is the revision reported in the build result. The later documentation commit records this evidence.
+
 ## Known gaps / residual risks
 
 The carried check used the real authenticated stop handler with fake tmux and Claude transcript evidence. The suite did not kill a live provider session.
@@ -134,4 +159,21 @@ Accepted remediation revisions:
 | T7 | `fb7a1add671105a8190fe98983b23c00109f2836` | 267 machine checks passed with one existing Openbox skip. Check 4 passed with the actual authenticated Stop and an adequately budgeted fake pane observation. |
 | T8 | `cd97a479f3cb8b93f3e643842a5915656753fc80` | 87 native-runner checks and 22 remote planning checks passed. Exact existing mapper and designer tool profiles were restored. |
 
-The complete 45-case chat stability browser file passed on both the original pin and the comparison revision when run separately. The original full-run failure stays recorded until the final full run covers the repaired candidate.
+The complete 45-case chat stability browser file passed on both the original pin and the comparison revision when run separately. The original failed run remains recorded above. The final full run covers the repaired candidate.
+
+### Round 3 — Isolated timeout retry
+
+The first full run on the repaired pin completed with one viewer Node failure. `app-native-pilot.test.js`, “scratch thread creates a native lead with native children,” timed out at its 90-second test limit. Both isolated runs of the entire file then passed all three checks, on the pin and comparison commit. A second full run on the unchanged pin reran the file in 33 seconds and passed all nine suites. No source or fixture changed between those full runs.
+
+```text
+commit 61cde4e65dc65e33c9c7e7c517050706ba7a3255
+suite viewer-browser exit 0 seconds 301
+suite viewer-node exit 1 seconds 167
+suite machine exit 0 seconds 61
+suite test-support exit 0 seconds 47
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+```
