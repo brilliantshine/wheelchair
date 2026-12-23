@@ -213,6 +213,19 @@ None.
 | mechanics | minor | Spec 1 `'chat'` rule applies to Codex without publishing anything | upheld | Spec 1 gated on manifest `capabilities.steeredTurns` (Claude only) |
 | mechanics + intent | minor | lead.md "what you write is shown" and guide/Behaviour overstate what GPT leads get | upheld | Sentence dropped; Behaviour and Spec 9 name the GPT thread-lead and project-lead cases |
 
+### Round 5 — 2026-12-23
+
+**Lanes:** intent — claude; mechanics — non-claude; cross-family: yes.
+
+**Input:** `b059b7ff`. **State:** reserved.
+
+**Changed since Round 4** (diff `3d7e1cab..b059b7ff`, PLAN.md):
+- Spec 1: `'chat'` publication gated on a new connector manifest flag `capabilities.steeredTurns` (Claude only); Codex and others keep `'input'`. Owners line added.
+- Spec 3: steered settlement only for `steeredTurns` connectors; Codex keeps `record.shared` and the shared-turn continuation.
+- Spec 4: lead.md bullet drops "From that message on, what you write in that turn is shown."
+- Behaviour paragraph, Spec 9 guide text and an edge case now state the GPT thread-lead (answer after the turn) and GPT project-lead (may stay hidden) cases.
+- Validation: Codex stays `'input'`; Codex record keeps continuation.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
