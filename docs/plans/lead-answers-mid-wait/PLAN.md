@@ -251,7 +251,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Machine reply-due safety net (Spec 5, 7; Spec 4 tools.js/lead.js wording) | `machine/lib/native/reply-due.js` (new), `tools.js`, `runner.js`, `protocol.js`, `lead.js`, `machine/test/native-runner.test.js`, `machine/AGENTS.md` | standard / gpt-6.1-terra | wc-916193a68604-worker | `node --test machine/test/native-runner.test.js`; `bash machine/test/run.sh` | in_progress |
+| T1 | Machine reply-due safety net (Spec 5, 7; Spec 4 tools.js/lead.js wording) | `machine/lib/native/reply-due.js` (new), `tools.js`, `runner.js`, `protocol.js`, `lead.js`, `machine/test/native-runner.test.js`, `machine/AGENTS.md` | standard / gpt-6.1-terra | wc-916193a68604-worker-5 | `node --test machine/test/native-runner.test.js`; `bash machine/test/run.sh` | in_progress |
 | T2 | Claude and Codex native adapters report mid-turn text (Spec 6, `reportsText`) | `connectors/claude/native.js`, `connectors/codex/native.js`, `machine/test/native-providers.test.js` | standard / gpt-6.1-terra | wc-916193a68604-worker-2 | `node --test machine/test/native-providers.test.js`; `node connectors/export.js --check` | in_progress |
 | T3 | Steered Claude turns public and self-settling; reminder stripped (Spec 1, 2, 3, 8; POLICY wording) | `connectors/claude/manifest.js`, `connectors/contract.js`, `connectors/registry.json`, `connectors/claude/hub.js`, `connectors/hub-common.js`, `viewer/app/follow-through-publication.js`, `viewer/app/follow-through.js`, their viewer tests, `machine/test/connectors-contract.test.js` | standard / gpt-6.1-terra | wc-916193a68604-worker-3 | viewer follow-through, publication and parser tests; contract test; export `--check` | in_progress |
 | T4 | Rule and guide wording (Spec 4 lead.md/project-lead.md, Spec 9) and guide Source remap; after T1–T3 merge | `protocol/app/lead.md`, `protocol/app/project-lead.md`, `docs/guide/` | standard | — | rendered-text review; Source line check | pending |
@@ -260,3 +260,4 @@ flowchart TD
 
 - 2026-12-23: Ready check: hub and machine answer; claude 2.1.348 and codex-cli 0.178.0 installed; Codex preflight token fresh. Approval card 7e5e8b7e-2081-8060-46a1-e3b67e404f50.
 - 2026-12-23: Build started. Check Once Built C1, C3, C4 are sub-lead-owned (they need the merged build and a live native lead).
+- 2026-12-23: T1 attempt 1 (wc-916193a68604-worker) returned with no changes and no reason; brief rewritten with code anchors, work order and incremental commits; restarted as wc-916193a68604-worker-5 (same tier, rewrite before step-up). A `--replaces` restart was refused (native launch unavailable), so it runs on a fresh branch.
