@@ -12,8 +12,7 @@ get buried as this file grows.
 
 ## Open Questions
 
-### Q3: Agree the mockups
-- **Context:** The change is visible; a designer drew the expanded pass on phone and desktop (gallery version gv-4f5500f0-f442-48dd-882f-745f6349727c, question 544026c1-c527-71b5-c8b4-2b2d52a29d4b).
+None.
 
 ## Watch List
 
@@ -37,6 +36,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 9 | Outcomes: being fixed, fixed, set aside as too rare, deferred, waiting on you, and left as is (shipped as-is or fix dropped at Collin's choice) | Without "left as is", a settled gap would read "waiting on you" forever in chat history | defaulted |
 | 10 | A long checker text is cut with "…" rather than refusing the card | A long GAP line must never block posting the progress card | defaulted |
 | 11 | Every re-post of a pass stays in chat as today; no folding of duplicate cards | Out of scope; changes how all progress history shows | defaulted |
+| 12 | Mockups agreed: gallery version gv-00a6c1f4-f495-467a-abc8-68c487451824, group ga-e4600086-6c3f-438c-95ba-6fbb36f38230, question ccfca10a-5171-cfe7-e461-d49bec50a103. Files in order: 4f1db695-d3ef-40ab-84b7-2e8e40a59422 `docs/plans/verification-gap-details/artifacts/mockup-verify-folded-v2.html` (Phone: folded pin and closed gaps, 390×844); d99c7f0b-d71a-4568-bf05-bd7f9e036fb3 `.../mockup-verify-expanded-v2.html` (Phone: expanded gaps and checker wording, 390×844); c0004175-6a6e-4715-ad58-ce80fb4ef1d9 `.../mockup-verify-history-v2.html` (Phone: earlier and later verification passes, 390×844); 112beb10-46e9-4aa2-8af9-b663005d8246 `.../mockup-verify-desktop-v2.html` (Desktop: expanded gaps in thread, 1280×800). The v2 set replaces the first draft's text arrows with the build dropdown's chevron icon, at Collin's request | Collin approved the redrawn set | user |
 
 ## Spec
 
