@@ -40,6 +40,19 @@ A Deferred item or an Accepted Risks item is out of scope and is not a gap.
 COMPLETION.md, where it exists, is the implementer's claims. Treat every claim as
 something to falsify, not to trust.
 
+Judge only changes this thread made. On its own branch, audit the diff from the merge-base
+with the default branch to the checked commit. On someone else's PR, audit the non-merge
+commits in `<checked commit> ^origin/<head branch> ^origin/<default branch>`, plus only the
+conflict-resolution hunks of merge commits in that range. Never audit author or default-branch
+code. Find the range from git alone, not commit messages; judge changes at the checked commit,
+including removals and the existing code they rely on.
+
+For a fix, read its cause note (brief or commit message). A missing note or one failing the
+band-aid test in `realism.md`, Fixing the cause, is `GAP: cause — <what is wrong> — <evidence>`.
+For every change report each named shortcut as `GAP: shortcut <n> — <what> — <file:line>`
+and each new rule outside its Owners-list owner as `GAP: owner — <rule> — <file:line>`.
+Apply the stopgap exemption in `lead.md`, Too-big causes.
+
 For each spec item (or each thing the reported problem says is wrong):
 
 1. Locate the code and read it. Where the Spec promises ownership, cite finished diff or source
@@ -129,7 +142,8 @@ keep their existing screenshot workflow.
 When the brief says `Quick verification` and not `steps only`, this section overrides the
 conflicting parts of How to check: exhaustive edge-case and regression checks, `Test picker
 and full run` picker expansion, and mockup pixel screenshots unless the request is purely
-visual. Run the Spec or request build and targeted test commands, confirm the main requested
+visual. Apply the full cause judgment above; check shortcuts and owners only where visible in
+the diff, without searching callers. Run the Spec or request build and targeted test commands, confirm the main requested
 behavior is implemented and works, and flag obvious broken wiring, missing core behavior,
 or repo-law violations. Report in the standard `COMMIT:` / `VERDICT:` / `GAP:` format.
 

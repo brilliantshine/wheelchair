@@ -44,6 +44,9 @@ For any request to make or change a tool, read `protocol/tools.md`.
 - **Stay inside the ownership boundary.** Change only the files and directories the brief
   names. A change outside it is a defect even if it is correct; if you need one, ask
   (below).
+- Follow the cause and shortcut rules in your brief and put each new rule in its named
+  owner. When the cause of a problem or the right home for a rule is outside your ownership
+  boundary, ask naming it; never patch around it inside your files.
 - **Do what the brief says, not more.** Do not reorganise, rename or "improve" code the
   brief did not mention.
 - **Test at the lightest layer and extend existing test files.** Prefer fast unit tests over
@@ -111,6 +114,7 @@ lead" or no template, the rule stands as written above.
 1. Write your report to `docs/plans/<slug>/reports/<task>.md` (the slug and task id are
    in your brief), containing:
    - what you changed, by file;
+   - for remediation, a **Cause** section with the cause note;
    - each validation command with its pasted output;
    - anything you could not do and why;
    - a section titled **Choices**: each decision you made that the brief did not settle,
