@@ -83,3 +83,13 @@ None recorded.
 | Mechanics | major | A page cursor can skip timed-out source ranges. | upheld | Use a fresh overview retry and link to full history. |
 | Mechanics | minor | Summary histories and waiting fields can consume the response budget. | upheld | Use an explicit bounded projection and prioritize current waiting details. |
 | Mechanics | minor | Card acknowledgments can omit the close outcome and target. | upheld | Preserve target-specific confirmation and distinguish pending delivery. |
+
+### Round 2 — 2026-12-23
+
+**Input:** `5af31d92d3e1200a8e7f52f6b80049c494302c37`.
+**State:** reserved
+
+**Changed since Round 1:** Bounded native overview preserves the CLI contract and existing visibility. Added partial-history recovery, close acknowledgments, and a stale-tool recovery handoff.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
