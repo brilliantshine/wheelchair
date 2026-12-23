@@ -172,6 +172,19 @@ None.
 | mechanics | minor | Status-check exception missing from `shellInstructions` | upheld | Spec 4 wording |
 | intent | minor | Allowed status check uses up the single nudge, so the incident pattern goes un-nudged for project leads | upheld | Spec 5: nudge each call while open, max 3 |
 
+### Round 3 — 2026-12-23
+
+**Lanes:** intent — claude; mechanics — non-claude; cross-family: yes.
+
+**Input:** `18db06b9`. **State:** reserved.
+
+**Changed since Round 2** (diff `4658bed7..18db06b9`, PLAN.md only):
+- Spec 2 Codex: a later user row is a steer only when its text matches a recorded `send_now` delivery for that session; unmatched rows stay rejected; negative fixture case.
+- Spec 4: `shellInstructions` carries the quick status-check exception.
+- Spec 5: activation keyed on a connector-owned `reportsText` adapter member passed to `tools.create`; an open item nudges each tool call while open, at most 3 times.
+- Spec 7: steer acceptance signal returned only after journaling and when reserved and event turns match the active turn; late receipts open no item.
+- Validation: `after` skipping keyed on `steered`; new runner cases (reportsText gate, repeat nudge cap, late receipt).
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
