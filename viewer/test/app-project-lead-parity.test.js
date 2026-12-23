@@ -1616,3 +1616,124 @@ test('thread-overview 18. an evicted parsed transcript makes the warm cached pag
   assert.deepEqual(requests.filter((route) => route.includes('/transcript')), []);
   assert.equal(sentReads, 0);
 });
+
+test('thread-overview 19. a stale compact entry does not hide a fresh plain entry from the non-compact route', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  const compactKey = require('../app/chat-cache.js').chatCacheKey(local.id, COMPACT_LATEST, 'gzip');
+  machine.rows = [['first message']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  const warm = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(warm.history, { status: 'complete', source: 'compact' });
+  const compactEntry = hub.chatCache.entries.get(compactKey);
+  // A new transcript message makes the compact page's proof fail; the plain page is then refreshed.
+  machine.rows = [['first message'], ['second message']];
+  machine.gen = 'g2';
+  assert.equal((await loadThreadPage(local.id, { compact: false })).status, 200);
+  assert.equal(hub.chatCache.entries.get(compactKey), compactEntry, 'the stale compact page is still cached');
+  assert.ok(hub.chatCache.entries.has(local.id + '\0gzip'), 'the plain page is cached');
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(result.recent.map((item) => item.text), ['first message', 'second message']);
+  assert.deepEqual(result.history, { status: 'complete', source: 'full' });
+});
+
+test('thread-overview 20. no passing entry reports stale, not-loaded or timed-out within one shared budget', async (t) => {
+  const { hub, local, machine, call, fast, loadThreadPage } = await overviewFixture();
+  t.after(() => hub.close());
+  const chatCache = require('../app/chat-cache.js');
+  assert.deepEqual((await call('thread-overview', { thread: local.id }, fast)).history, { status: 'unavailable', reason: 'not-loaded' });
+  machine.rows = [['cached message']];
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  assert.equal((await loadThreadPage(local.id, { compact: false })).status, 200);
+  const kept = new Map(hub.chatCache.entries);
+  assert.equal(kept.size, 2);
+  // Both entries survive a thread change, as page reads that raced the write could have left them.
+  await hub.save({ ...local, cards: [{ id: 'after-q', kind: 'question', question: 'Changed?' }] });
+  for (const [key, entry] of kept) hub.chatCache.entries.set(key, entry);
+  const stale = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(stale.history, { status: 'unavailable', reason: 'stale' });
+  assert.deepEqual(stale.recent, []);
+  assert.deepEqual(stale.waiting.map((w) => w.id), ['after-q']);
+
+  // Fresh pages whose proofs never settle: the two proofs share the one history budget.
+  hub.chatCache.entries.clear();
+  assert.equal((await loadThreadPage(local.id)).status, 200);
+  assert.equal((await loadThreadPage(local.id, { compact: false })).status, 200);
+  assert.equal(hub.chatCache.entries.size, 2);
+  const original = chatCache.isDynamicProofCurrent;
+  t.after(() => { chatCache.isDynamicProofCurrent = original; });
+  let proofs = 0;
+  chatCache.isDynamicProofCurrent = () => { proofs += 1; return new Promise(() => {}); };
+  const started = Date.now();
+  const timed = await settleWithin(call('thread-overview', { thread: local.id }, { overview: { historyBudgetMs: 1000, statusBudgetMs: 1000 } }), 5000);
+  const elapsed = Date.now() - started;
+  assert.equal(proofs, 2, 'both entries were tried');
+  assert.ok(elapsed < 1800, `took ${elapsed} ms against a 1000 ms history budget`);
+  assert.deepEqual(timed.history, { status: 'unavailable', reason: 'timed-out' });
+  assert.deepEqual(timed.waiting.map((w) => w.id), ['after-q']);
+});
+
+test('thread-overview 21. peer history keeps the newest ten entries from the thread read with clipped text', async (t) => {
+  const { hub, local, call, fast } = await overviewFixture();
+  t.after(() => hub.close());
+  hub.chat = async () => ({ items: [] });
+  const none = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(Object.hasOwn(none, 'peer_log'), false);
+  assert.equal(none.omitted?.peer_log, undefined);
+  local.peer_log = Array.from({ length: 12 }, (_, i) => ({ at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(), thread: local.id, direction: i % 2 ? 'sent' : 'received', session: 'overview-local-lead', text: i === 7 ? 'long ' + '🦊'.repeat(600) : `peer ${i}` }));
+  await hub.save(local);
+  const full = await call('thread', { thread: local.id });
+  const brief = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(full.peer_log.length, 12);
+  const expected = full.peer_log.slice(-10).map((entry) => entry.text.length > 500 ? { ...entry, text: 'long ' + '🦊'.repeat(494) + '…' } : entry);
+  assert.deepEqual(brief.peer_log, expected);
+  assert.deepEqual(brief.peer_log.map((entry) => entry.text.slice(0, 7)), ['peer 2', 'peer 3', 'peer 4', 'peer 5', 'peer 6', 'long 🦊', 'peer 8', 'peer 9', 'peer 10', 'peer 11']);
+  assert.equal(codePoints(brief.peer_log[5].text), 500);
+  assert.equal(brief.omitted.peer_log, 2);
+  assert.ok(brief.clipped.includes('peer_log.text'));
+});
+
+test('thread-overview 22. cross-project peer history is cleaned as in the thread read', async (t) => {
+  const { hub, local, outside, call, fast } = await overviewFixture();
+  t.after(() => hub.close());
+  hub.chat = async () => ({ items: [] });
+  local.peer_log = [
+    { at: '2026-12-01T00:00:00.000Z', thread: outside.id, direction: 'received', session: 'outside-peer-lead', text: 'outside peer secret words' },
+    { at: '2026-12-01T00:01:00.000Z', thread: local.id, direction: 'sent', session: 'overview-local-lead', text: 'inside peer words' },
+  ];
+  await hub.save(local);
+  const full = await call('thread', { thread: local.id });
+  const brief = await call('thread-overview', { thread: local.id }, fast);
+  assert.deepEqual(full.peer_log.map((entry) => entry.text), ['inside peer words']);
+  assert.deepEqual(brief.peer_log, full.peer_log);
+  const json = JSON.stringify(brief);
+  for (const leak of [outside.id, 'outside peer secret words', 'outside-peer-lead']) assert.equal(json.includes(leak), false, leak);
+});
+
+test('thread-overview 23. the byte guard drops the oldest peer history after queue texts and before cards', async (t) => {
+  const { hub, local, call, fast } = await overviewFixture();
+  t.after(() => hub.close());
+  hub.chat = async () => ({ items: [] });
+  local.cards = [
+    ...Array.from({ length: 3 }, (_, i) => ({ id: `guard-q-${i}`, kind: 'question', question: `Question ${i}` })),
+    ...Array.from({ length: 5 }, (_, i) => ({ id: `guard-art-${i}`, kind: 'artifact', title: `Artifact ${i}` })),
+  ];
+  local.queues = { 'overview-local-lead': Array.from({ length: 4 }, (_, i) => ({ text: `queued ${i}` })) };
+  local.peer_log = Array.from({ length: 10 }, (_, i) => ({ at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(), thread: local.id, direction: 'sent', session: 'overview-local-lead', text: `peer ${i} ` + 'é'.repeat(400) }));
+  await hub.save(local);
+  const base = await call('thread-overview', { thread: local.id }, fast);
+  assert.equal(base.peer_log.length, 10);
+  assert.equal(base.cards.length, 8);
+  const cap = Buffer.byteLength(JSON.stringify(base), 'utf8') - 500;
+  const original = LIMITS.responseBytes;
+  t.after(() => { LIMITS.responseBytes = original; });
+  LIMITS.responseBytes = cap;
+  const result = await call('thread-overview', { thread: local.id }, fast);
+  assert.ok(Buffer.byteLength(JSON.stringify(result), 'utf8') <= cap);
+  assert.deepEqual(result.queued, []);
+  assert.equal(result.omitted.queued, 4);
+  assert.ok(result.omitted.peer_log >= 1);
+  assert.deepEqual(result.peer_log, base.peer_log.slice(result.omitted.peer_log));
+  assert.deepEqual(result.cards, base.cards);
+  assert.equal(result.omitted.cards, undefined);
+});
