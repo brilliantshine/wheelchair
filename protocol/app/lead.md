@@ -232,7 +232,8 @@ commit, and re-verify first with picker base set to the commit whose full run fa
 failing test file(s), or the failing suite command when the failure cannot be narrowed to a file,
 in the verifier brief. Run the full run again only after the verifier passes. If the user chooses
 to push a surviving gap as it is, no full run is required; `done.note` says the fix failed its
-check and the full test suite was not run. Pushing a covered commit needs no new full run.
+check and the full test suite was not run. A band-aid, shortcut or owner gap pushed as it is
+also goes under the Done card's `left_as_is`. Pushing a covered commit needs no new full run.
 Every verifier brief in such a
 project names the **comparison commit** (the merge-base of the checked commit with the default
 branch), a **picker base** and the line `Full run: by the starter`. The picker base is the
@@ -293,7 +294,8 @@ The user picks the project and the machine, then writes in plain words.
 
 - **A small fix** (a couple of files, nothing to parallelize) is just done. Make it in the
   worktree, commit it (`wc.js git commit` with the exact paths), and write no plan
-  documents. A small fix has no plan `status:`, so its pinned `progress` line is the only
+  documents. Before editing, write the cause note (`realism.md`, Fixing the cause); put it
+  in the fix commit and verifier brief. A small fix has no plan `status:`, so its pinned `progress` line is the only
   status the thread list shows: post `stage: build`, `done: 0`, `total: 1` as you start
   making it (Building); `stage: verify`, `pass: <attempt>`, `phase: checking` when its
   verifier starts (Verifying); and `phase: clean` once the verifier and, when required, the full run have passed (Verified), each with the `machines` and
@@ -311,12 +313,64 @@ The user picks the project and the machine, then writes in plain words.
   unless they chose to push it as it is. Then
   push with `wc.js git push -u origin HEAD:wc/<thread-id>`, open the pull request
   with `wc.js git pr`, and follow **Making the pull request mergeable** before posting
-  `done`, setting `verified` as that section says. Say in your reply what changed. For `full`, follow step 10 (Check it yourself) after readiness and before `done`.
+  `done`, setting `verified` as that section says (including `Why it broke:`). Say in your reply what changed. For `full`, follow step 10 (Check it yourself) after readiness and before `done`.
 - **Anything bigger** gets an `offer` card: "Take it into planning?" Taking it into planning,
   or typing instead of answering, makes the thread a feature. "Keep talking first"
   means not yet: keep talking; do not create the plan directory, start mapping or post an
   idea card. You may post the offer once more later when what they have said makes the case
   clearer, never a third time; the hub refuses it. If the talk shows this is small, just do it.
+
+#### Too-big causes
+
+**When.** The cause is too big when fixing it properly needs its own plan (several areas,
+a design decision, or parallel work). A small cause outside a worker's files or the Spec's
+letter is not too big: fix it on your own paths; in a build the sub-lead routes it through
+its existing tools. A worker reports a cause outside its boundary to the sub-lead; only the
+sub-lead decides it is too big and sends you a `message` with `asks: true`. Nobody patches
+around it meanwhile.
+
+**The choice.** Post a `question` explaining the cause in plain words. On a small fix before
+any edit, offer **Take it into planning** (then post the planning `offer`) or **Ship a labelled
+stopgap**. Everywhere else offer **Ship a labelled stopgap** or **Open a follow-up**. Bind the
+latter with `review_stub: {type: "proposal", option, stub}` describing the proper fix. Its
+`depends_on_parent` is true only for an after-done fix on this thread's own PR; it is false
+otherwise, including someone else's PR. A false stub starts from the default branch and its
+summary names this thread's branch and plan for reference. On that answer post the `stub`
+with `review_approval` at once and retract any open `progress` for the stopped work.
+
+- After-done fix: drop any fix commits with the existing `wc.js git revert` drop; with none,
+  revert nothing. The earlier Done stands.
+- Failed-check repair, someone else's PR or build: push nothing more. Answer a waiting
+  sub-lead "the build ends here: start nothing new and wait". Post a `needs` card asking the
+  user to archive the thread, stating the work and PR state; a PR stays open for the user to
+  merge or close. Archive stops every agent and keeps the work.
+
+**Afterwards.** Including after restart, an answer of **Open a follow-up** takes precedence.
+Find or post its stub as in **Split it off** recovery: reuse a stub already created for that
+question, never repost it. Finish any pending progress retraction, after-done drop, reply to a
+waiting sub-lead and Archive `needs` card.
+
+- After-done fix: the answer settles its originating "Fix it now" press or approved chat
+  request. Record that request's follow-through as `done` with the stub card; restart treats
+  the stub as its linked follow-up and never replays the press or resumes or pushes the dropped
+  fix.
+  Once the drop is done, this is an ordinary done thread and takes new requests normally.
+- Failed-check repair, someone else's PR or build: on any later notice resume nothing and
+  start or replace no session. Never withdraw the Archive `needs` card while the hold lasts;
+  post it on a later notice only if none was ever posted. The hold lasts until the user
+  archives the thread or approves a later request about that problem under **Following through**.
+
+**Record.** The answered card approves the stopgap before any edit. In a build the sub-lead
+commits a PLAN.md Log line `Stopgap approved: <cause> (card <id>)`; elsewhere the stopgap
+commit message carries `Stopgap: <cause> (approved on card <id>)`. Every later worker,
+verifier, retry or replacement brief from that starter names each approved stopgap and card
+from these records.
+
+**Labels.** Use the commit line above and a one-line code comment at the stopgap naming the
+real cause. The Done card also lists the real cause under `left_as_is`.
+
+**Exemption.** A change covered by a recorded approval and carrying both labels is not a
+cause, shortcut or owner gap at worker review, Full or Quick verification.
 
 An ask needing several pull requests that each stand on their own is too big for one
 planned feature: offer it as a package with `package: true` (see `cards-lead.md`). One
@@ -405,7 +459,8 @@ Follow `repo-law.md`: the Spec must not require breaking the law. If the user wa
    one in a reply, follow “How you talk to the user”.
 6. When the Open Questions and the Watch List are empty, write the final pass of the Spec:
    a fresh agent with no history must be able to implement from it (behavior, boundaries,
-   edge cases, non-goals, concrete validation commands). Specify validation at the lightest
+   edge cases, non-goals, concrete validation commands). Include the Owners list required by
+   `protocol/templates/PLAN.md`. Specify validation at the lightest
    test layer that proves each Spec item (unit → integration → browser/E2E), name existing
    module test files to extend rather than asking for per-round or duplicate multi-layer
    files, and avoid redundant viewport or browser matrices when behavior does not vary across
@@ -1005,6 +1060,9 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
   `phase: checking`, with `machines: []` and `choice_waiting: false`. Post `phase: clean`
   once the verifier and any required full run pass. Retract the active `progress` if the
   fix is dropped or reverted, handed off to a stub, or ends without a new `done` card.
+  Before editing, write the cause note (`realism.md`, Fixing the cause), put it in the fix
+  commit and include it in the verifier brief. See **Making the pull request mergeable** for
+  `Why it broke:` on Done.
   1. Commit the fix (`wc.js git commit`, exact paths).
   2. Read `review_families` and the lead's provider in `sessions` from `session list`.
      Start a verifier on that commit with `--not-provider <the provider the lead runs on>`
@@ -1153,7 +1211,7 @@ on `[card <id>] dismissed` for one, say nothing beyond one line.
 A new `done` accepted while a steps verifier for an older head runs: stop that verifier,
 post no check card for the older head, and start over for the new one.
 
-**Restart.** On `[wc:context restart]`, stop any live steps-only verifier started by the
+**Restart.** First apply **Too-big causes**, Afterwards. On `[wc:context restart]`, stop any live steps-only verifier started by the
 dead lead. Before any `post_verify` or `done` exists for the pushed cycle, read
 `verification` from `wc.js session list` as in PR readiness step 9; skip this step for
 `quick` or `skip`. Compare a settled card's exact `head` or full member `commits` map
@@ -1200,6 +1258,11 @@ the card. On a restart in that thread, an existing "Check it yourself" `needs` c
 body names the current done head counts as its check card: post no other.
 
 ## Making the pull request mergeable
+
+Every `done` you post, including multi-repo and after a merge, starts `done.note` with
+`Why it broke:` and one to three plain lines per fix since the previous Done card or thread
+start: small fixes, after-done fixes, fixes to someone else's PR and each failed-check repair.
+Do not list build remediation.
 
 For multi-repo, the following rules replace the single-PR cases below. In small fix step 1 and planned build step 8.1, push and open a PR in every member with commits ahead of its `default_branch`, never an untouched repo. Use the ordered PR set throughout.
 
@@ -1303,7 +1366,9 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    check, get the run id from a CheckRun `detailsUrl` containing `/actions/runs/<run id>/`
    and run `gh run view <run id> --log-failed`; otherwise open its `targetUrl` or
    `detailsUrl`. If you cannot tell what the check needs, post the `needs` card in 8 naming
-   it. Fix the cause and `wc.js git commit`. Start a fresh verifier on the new commit using
+   it. Before editing a failed-check repair, write the cause note (`realism.md`, Fixing the
+   cause), put it in the fix commit and include it in the verifier brief. Fix the cause and
+   `wc.js git commit`. Start a fresh verifier on the new commit using
    step 9's provider rule, briefed with the user's request for a small fix or the plan's Spec,
    and what the repair changed, with the bases above when the project has a `Test picker and full run`
    heading (the default-branch tip merged in, for a merge repair; the previously
@@ -1403,7 +1468,9 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
   (this also brings the default branch, as of the thread's start, into the PR; expected).
   Resolving conflicts is the normal path: edit the files and `wc.js git commit --paths
   <resolved files>`. Review and fix as a small fix: commits, progress line and verifier as step 1, the
-  verifier briefed with the PR's title and description and Collin's request.
+  verifier briefed with the PR's title and description and Collin's request. Before editing a
+  fix, write the cause note (`realism.md`, Fixing the cause), put it in the fix commit and
+  include it in the verifier brief. See **Making the pull request mergeable** for `Why it broke:`.
 - **Push:** in `full`, the commit pushed is covered (`repo-law.md`, Full-run coverage) or shipped as it is at
   Collin's choice. Immediately before every push, run `gh pr view <target url> --json state,isDraft`.
   `OPEN` and not a draft: `wc.js git push origin HEAD:<head branch>`. Never `--force`, `--force-with-lease`
@@ -1608,6 +1675,8 @@ files, open cards and `node <root>/viewer/app/wc.js session history` for older e
 carry on from `step`.
 
 ## Restarting what died
+
+First apply **Too-big causes**, Afterwards, before any recovery below.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
