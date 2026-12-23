@@ -177,6 +177,21 @@ test('lead progress retains a live sub-lead snapshot, but replaces it without a 
   }
 });
 
+test('lead verify repost carries gaps and counts only for the same live pass', () => {
+  const { addCard } = require('../app/cards.js');
+  const gaps = [{ id: 'G1', summary: 'Issue', detail: 'Evidence', outcome: 'fixed' }];
+  const base = { kind: 'progress', stage: 'verify', pass: 1, phase: 'fixing', found: 1, fixed: 1, gaps, machines: [], choice_waiting: false };
+  for (const [sessions, pass, copies] of [[[{ role: 'sub-lead', live: true }], 1, true], [[{ role: 'sub-lead', live: true }], 2, false], [[], 1, false]]) {
+    const t = { cards: [], pinned: {}, sessions };
+    const old = addCard(t, base);
+    const next = addCard(t, { ...base, pass, found: 3, fixed: 0, gaps: undefined }, { role: 'lead' });
+    if (copies) {
+      assert.deepEqual([next.gaps, next.found, next.fixed], [gaps, 1, 1]);
+      assert.notEqual(next.gaps, old.gaps); assert.notEqual(next.gaps[0], old.gaps[0]);
+    } else { assert.equal(next.gaps, undefined); assert.equal(next.found, 3); assert.equal(next.fixed, 0); }
+  }
+});
+
 test('sub-lead build snapshots advance the pin without clearing a question or replacing verification', async () => {
   await withContext(async context => {
     const made = await thread(context), lead = made.sessions[0];
