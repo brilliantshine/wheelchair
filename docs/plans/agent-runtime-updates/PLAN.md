@@ -160,6 +160,17 @@ Machine names: everywhere below, a machine is identified by its canonical config
 | mechanics | major | Guide and router updates missing | upheld | B4 |
 | mechanics | minor | Ignores `recipe` flag | upheld | A2 requires `recipe: true` |
 
+### Round 2 — 2026-12-23
+
+**Lanes:** intent; mechanics; cross-family: yes.
+
+**Input:** `5f61ac2d038d067a14425735a3ed90c6cf65847e`. **State:** reserved.
+
+**Changed since Round 1:** diff `git diff 268b498bced5fee833da8daedd094864e2991103 5f61ac2d038d067a14425735a3ed90c6cf65847e -- docs/plans/agent-runtime-updates/PLAN.md`, Spec section. Summary: machine-name rule added; A1 revision and Settings slice; A2 finishing every tick, 20-minute lost-contact, `recipe` and managed requirements; new A2a managed check; A3 holds for session starts (in `preparePlacement`), asides and live restarts; A4 always shows version and new status lines; B2 Claude migration edits `models.v2` with a stamp file; B3 replaced: GPT follows minor releases by updating exact pins via `model.sh follow`, cache path picks newest of Codex homes; B4 docs and routers; Owners and Validation updated; Decisions 11–13; Deferred D4.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
