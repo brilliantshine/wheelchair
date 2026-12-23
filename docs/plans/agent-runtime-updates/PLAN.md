@@ -1,6 +1,6 @@
 ---
 slug: agent-runtime-updates
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -109,6 +109,17 @@ Two parts: **A. program updates** and **B. tiers that follow the newest model**.
 |------|--------------|-------|
 
 ## Review Rounds
+
+### Round 1 — 2026-12-23
+
+**Lanes:** intent (claude); mechanics (other family); cross-family: yes.
+
+**Input:** `268b498bced5fee833da8daedd094864e2991103` (Spec as committed). **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
