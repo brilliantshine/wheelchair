@@ -186,6 +186,17 @@ Commands:
 | mechanics | minor | Old sentences contradict new rules | upheld | S4 replace-in-place for cards.md and sub-lead.md step 5 |
 | mechanics | minor | More than 50 gaps | accepted-risk (rare) | Accepted Risks |
 
+### Round 2 — 2026-12-23
+
+**Lanes:** intent lens; mechanics lens.
+
+**Input:** `883df77a8ffbdd45c131eb7bb217f5ebfd9a33e7`. **State:** reserved.
+
+**Changed since Round 1:** diff `8e0d415e3..883df77a8` on PLAN.md: Decisions 13–15; S1 count rule (found = all listed gaps) and full-run detail; S3 all-deferred, waiting→deferred/left and full-run bullets; S4 cards.md and sub-lead.md replace-in-place, steps 4/4a/5, Final-tip gate; S5 chat-history projection in `viewer/app/chat.js`; S6 guide index; Owners adds chat.js; Validation tests 6/6a and commands; Deferred D1; Accepted Risk (>50 gaps).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
