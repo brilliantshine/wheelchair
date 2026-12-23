@@ -3568,3 +3568,58 @@ test('reply-due follows disposition text, call start order, turn boundaries and 
   await inactive('off', 'off-d', 'wheelchair_disposition', record);
   assert.equal(has(await inactive('off', 'off-l', 'wheelchair_session_list', {})), 0);
 });
+
+test('text-reporting adapter signals one reminder for an accepted steer and none for a late receipt', async t => {
+  const journal = new Journal(makeTempSync('native-reply-steer-'), identity);
+  t.after(() => journal.close());
+  t.mock.method(global, 'fetch', async () => Response.json({ sessions: [] }));
+  const tool = require('../lib/native/tools').create({ agentTools: 'lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok',
+  } }, journal, new AbortController().signal, null, null, true);
+  const adapter = { reportsText: true, capabilities: ['steer'], encode: value => value,
+    receive(frame, send, emit, agentTool) {
+      if (frame.text !== undefined) agentTool.text(frame.turn, frame.text);
+      else emit(frame);
+    } };
+  const runtime = new Runtime(journal, adapter, () => {});
+  const observe = event => {
+    const result = runtime.observe(event);
+    if (result?.accepted === 'steer') tool.steered(result.turn);
+    if (event.type === 'settled') tool.settled(event.turn);
+    return result;
+  };
+  const receive = frame => adapter.receive(frame, () => {}, observe, tool);
+  receive({ type: 'ready', conversation: 'fixture' });
+  receive({ type: 'started', turn: 'turn' });
+  runtime.command({ op: 'steer', id: 'steer', turn: 'turn', text: 'hello' });
+  const accepted = { type: 'receipt', submit: 'steer', turn: 'turn', outcome: 'accepted' };
+  receive(accepted);
+  receive(accepted);
+  const list = id => tool('turn', id, 'wheelchair_session_list', {});
+  assert.equal((await list('one')).match(/\[wc:reply-due\]/g).length, 1);
+  assert.equal((await list('two')).match(/\[wc:reply-due\]/g).length, 1);
+  receive({ turn: 'turn', text: 'Here is the answer' });
+  assert.doesNotMatch(await list('three'), /\[wc:reply-due\]/);
+  runtime.command({ op: 'steer', id: 'late', turn: 'turn', text: 'later' });
+  receive({ type: 'settled', turn: 'turn', status: 'completed' });
+  receive({ ...accepted, submit: 'late' });
+  assert.doesNotMatch(await tool('next', 'four', 'wheelchair_session_list', {}), /\[wc:reply-due\]/);
+});
+
+test('reply-due bounds text by bytes and preserves structured tool results', () => {
+  const due = require('../lib/native/reply-due').create(true);
+  due.text('turn', 'old answer' + 'é'.repeat(40000));
+  const start = due.start('turn');
+  due.answered('turn', start.state, 'old answer');
+  due.steered('turn');
+  const reminders = due.start('turn').reminders;
+  assert.equal(reminders.length, 2);
+  const original = { content: [{ type: 'image', data: 'fixture' }] };
+  const value = due.append(original, reminders);
+  assert.equal(value.content.length, 3);
+  assert.equal(original.content.length, 1);
+  assert.equal(value.content[1].type, 'text');
+  due.settled('turn');
+  due.answered('turn', start.state, 'late answer');
+  assert.equal(due.start('turn').reminders.length, 0);
+});

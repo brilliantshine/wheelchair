@@ -7,7 +7,7 @@ const normalize = text => String(text).replace(/\s+/g, ' ').trim();
 function create(active) {
   const turns = new Map();
   const state = turn => {
-    if (!turns.has(turn)) turns.set(turn, { text: '', items: [] });
+    if (!turns.has(turn)) turns.set(turn, { text: Buffer.alloc(0), items: [] });
     return turns.get(turn);
   };
   return {
@@ -24,13 +24,13 @@ function create(active) {
     answered(turn, current, reply) {
       if (!active || turns.get(turn) !== current || typeof reply !== 'string') return;
       const needle = normalize(reply);
-      if (needle && !normalize(current.text).includes(needle)) current.items.push({ reply: needle, count: 0 });
+      if (needle && !normalize(current.text.toString('utf8')).includes(needle)) current.items.push({ reply: needle, count: 0 });
     },
     text(turn, text) {
       if (!active || typeof text !== 'string' || !text) return;
       const current = state(turn);
-      current.text = Buffer.from(current.text + text).subarray(-65536).toString('utf8');
-      const all = normalize(current.text);
+      current.text = Buffer.concat([current.text, Buffer.from(text)]).subarray(-65536);
+      const all = normalize(current.text.toString('utf8'));
       current.items = current.items.filter(item => item.reply && !all.includes(item.reply));
     },
     steered(turn) { if (active) state(turn).items.push({ count: 0 }); },
