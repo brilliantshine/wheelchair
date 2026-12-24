@@ -237,3 +237,84 @@ for (const [name, opening, filteredPair, tail = '', filteredTail = ''] of [
     assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
   });
 }
+
+const saved = 'invented-key-id-77';
+const marker = '[filtered secret]';
+function savedByteRange(input, key) {
+  const start = input.indexOf(key);
+  assert.ok(start >= 0, 'fixture contains the saved key');
+  return [Buffer.byteLength(input.slice(0, start)), Buffer.byteLength(input.slice(0, start + key.length))];
+}
+
+function savedCase(name, input, expected, keys = [saved], known) {
+  test(name, () => {
+    const actual = filterText(input, known, keys.map(key => savedByteRange(input, key)));
+    assert.equal(actual, expected);
+    assert.equal(filterText(actual, known), actual);
+  });
+}
+
+for (const [name, render] of [
+  ['Authorization', v => `Authorization: ${v}\nkept`],
+  ['Cookie', v => v === marker ? `Cookie: ${v}\nkept` : `Cookie: ${v}=1; second=TAILPASS\nkept`],
+  ['bare token', v => `token=${v} kept`],
+  ['quoted password', v => `password: "${v}" kept`],
+  ['JSON token', v => `{"token":"${v}","kept":1}`],
+  ['object token', v => v === marker ? `token: ${v} kept` : `token: { a: '${v}', b: 'TAILPASS' } kept`],
+  ['wrapped token', v => `token:\n    '${v}'\nkept`],
+  ['triple-quoted password', v => `password: '''${v}''' kept`],
+]) {
+  const spaced = ['quoted password', 'JSON token', 'wrapped token', 'triple-quoted password'].includes(name);
+  const tail = name === 'triple-quoted password' ? 'TAIL\nPASS' : spaced ? 'TAIL PASS' : 'TAILPASS';
+  for (const [position, value] of [['start', saved + tail], ['middle', tail + saved + tail], ['end', tail + saved]]) {
+    savedCase(`R3.1 ${name} at ${position}`, render(value), render(marker));
+  }
+}
+
+const guardShape = ['sk-', 'abcdefghijklmnopqrstuvw0123456789'].join('');
+for (const [name, value] of [
+  ['guard credential', guardShape],
+  ['hex run', '1234567890abcdef'.repeat(2) + '12345678'],
+  ['mixed run', 'Qz9-hK8_mP7-rX6_jV5-sD4_nW3-fB2_yG1'],
+]) {
+  for (const [position, start] of [['start', 0], ['middle', 12], ['end', value.length - 13]]) {
+    savedCase(`R3.2 ${name} at ${position}`, `${value} kept`, `${marker} kept`, [value.slice(start, start + 13)]);
+  }
+}
+
+for (const [name, input, key, expected] of [
+  ['field name', 'password=abcTAILPASS kept', 'password=abc', `${marker} kept`],
+  ['opening quote', 'password: "abc TAILPASS" kept', '"abc', `password: ${marker}" kept`],
+  ['space', 'password: "abc TAILPASS" kept', 'abc TAIL', `password: "${marker}" kept`],
+  ['closing brace', "token: { a: 'abcTAILPASS' } kept", "' }", `token: ${marker} kept`],
+  ['line break', "token: '''abc\nTAILPASS''' kept", 'abc\nTAIL', `token: '''${marker}''' kept`],
+]) savedCase(`R3.3 saved key spans ${name}`, input, expected, [key]);
+
+savedCase('R3.4 saved key in plain text', `before ${saved} after`, `before ${marker} after`);
+savedCase('R3.5 overlapping and touching saved ranges', 'before abcdefghi kept', `before ${marker} kept`, ['abcd', 'cdef', 'ghi']);
+savedCase('R3.6 UTF-8 prefix and key', '測試 😀 clé測試 kept', `測試 😀 ${marker} kept`, ['clé測試']);
+savedCase('R3.7 old marker and a new range', `token: ${marker} kept\nbefore ${saved}`, `token: ${marker} kept\nbefore ${marker}`);
+savedCase('R3.7 partial range preserves an old marker', 'prefix[filtered path] kept',
+  `${marker}[filtered path] kept`, ['prefix[filtered']);
+savedCase('R3.8 saved key inside a path', `/invented/${saved}/file kept`, '[filtered path] kept');
+savedCase('R3.8 saved key inside a link', `https://invented.invalid/${saved}/file kept`, '[filtered link] kept');
+const savedCommit = 'abcde01234abcde56789f012345678f098765432';
+savedCase('R3.9 saved key inside an exempt commit', `${savedCommit} kept`,
+  `${savedCommit.slice(0, 10)}${marker}${savedCommit.slice(30)} kept`, [savedCommit.slice(10, 30)], { commits: [savedCommit] });
+
+test('R3.13 1 MiB with 2,000 saved ranges', () => {
+  const prefix = '測試 😀 fixture key ';
+  const line = `${prefix}${saved}\n`;
+  const lineBytes = Buffer.byteLength(line);
+  const rangeStart = Buffer.byteLength(prefix);
+  const ranges = Array.from({ length: 2000 }, (_, index) => {
+    const start = index * lineBytes + rangeStart;
+    return [start, start + Buffer.byteLength(saved)];
+  });
+  const padding = 'kept line\n'.repeat(105000).slice(0, 1024 * 1024 - ranges.length * lineBytes);
+  const input = line.repeat(ranges.length) + padding;
+  assert.equal(Buffer.byteLength(input), 1024 * 1024);
+  const start = performance.now();
+  assert.equal(filterText(input, {}, ranges), `${prefix}${marker}\n`.repeat(ranges.length) + padding);
+  assert.ok(performance.now() - start < 1000, '1 MiB filter with saved ranges exceeded 1 second');
+});

@@ -9,64 +9,61 @@ const values = x => Array.isArray(x) ? [...new Set(x.filter(v => typeof v === 's
 const escape = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const finished = value => ({ value });
 
-function filterText(text, known = {}) {
-  known = known && typeof known === 'object' ? known : {};
-  let work = text.replaceAll(SLOT, '\uFFFD');
-  let kept = [];
-  // Rebuild the ordered entries alongside the string, including entries absorbed by a match.
-  function replace(re, decide) {
-    let output = '', entries = [], position = 0, entry = 0;
-    function copy(s) {
-      output += s;
-      for (let i = s.indexOf(SLOT); i >= 0; i = s.indexOf(SLOT, i + 1)) entries.push(kept[entry++]);
+// Machine offsets are validated as UTF-8 boundaries by the caller. Visit each
+// endpoint in order, counting UTF-16 units and UTF-8 bytes in the same pass.
+function stringRanges(text, byteRanges) {
+  if (!byteRanges.length) return [];
+  const offsets = [...new Set(byteRanges.flat())].sort((a, b) => a - b);
+  const positions = new Map();
+  let units = 0, bytes = 0;
+  for (const offset of offsets) {
+    while (bytes < offset) {
+      const point = text.codePointAt(units);
+      units += point > 0xffff ? 2 : 1;
+      bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
     }
-    for (const m of work.matchAll(re)) {
-      if (m.index < position) continue;
-      copy(work.slice(position, m.index));
-      const result = decide(m, kept[entry]);
-      const length = result?.consumed ?? m[0].length;
-      if (result == null) copy(m[0]);
-      else {
-        const absorbed = [];
-        for (const c of work.slice(m.index, m.index + length)) if (c === SLOT) absorbed.push(kept[entry++]);
-        if (typeof result === 'string' || result.text !== undefined) {
-          const text = typeof result === 'string' ? result : result.text;
-          output += text;
-          let n = result.skip ?? 0;
-          for (const c of text) if (c === SLOT) entries.push(absorbed[n++]);
-        } else {
-          let n = 0;
-          output += SLOT;
-          entries.push({
-            value: result.value.replaceAll(SLOT, () => absorbed[n++].value),
-            alreadyFiltered: result.alreadyFiltered,
-          });
-        }
-      }
-      position = m.index + length;
+    positions.set(offset, units);
+  }
+  return byteRanges.map(([start, end]) => [positions.get(start), positions.get(end)]);
+}
+
+function replaceSecretRanges(text, ranges, markers) {
+  ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const pieces = [];
+  let position = 0, markerIndex = 0;
+  for (let index = 0; index < ranges.length; index++) {
+    let [start, end] = ranges[index];
+    while (ranges[index + 1]?.[0] <= end) end = Math.max(end, ranges[++index][1]);
+
+    // A match can absorb a whole marker (for example, inside a cookie),
+    // but its boundaries must never split a marker from the input.
+    while (markers[markerIndex]?.[1] <= start) markerIndex++;
+    const first = markers[markerIndex];
+    if (first && first[0] <= start && end <= first[1]) continue;
+    if (first && first[0] < start) start = first[1];
+    while (markers[markerIndex]?.[1] <= end) markerIndex++;
+    const last = markers[markerIndex];
+    if (last && last[0] < end) end = last[0];
+    if (start >= end) continue;
+    pieces.push(text.slice(position, start), SECRET);
+    position = end;
+  }
+  return pieces.length ? pieces.join('') + text.slice(position) : text;
+}
+
+function redactSecrets(text, known, savedRanges) {
+  const markers = Array.from(text.matchAll(MARKERS), match => [match.index, match.index + match[0].length]);
+  const markerStarts = new Set(markers.map(([start]) => start));
+  const ranges = stringRanges(text, savedRanges);
+  function find(pattern, accept = () => true) {
+    for (const match of text.matchAll(pattern)) {
+      if (accept(match[0])) ranges.push([match.index, match.index + match[0].length]);
     }
-    copy(work.slice(position));
-    work = output; kept = entries;
   }
-  replace(MARKERS, m => ({ value: m[0], alreadyFiltered: true }));
-  for (const secret of values(known.secrets)) replace(new RegExp(escape(secret), 'g'), () => finished(SECRET));
-  // Tag protected entries before the guard rewrites the string. A multiline
-  // credential can absorb entries, so rebuild their order from surviving tags.
-  if (kept.length) {
-    let index = 0;
-    work = work.replaceAll(SLOT, () => SLOT + String(index++).replace(/\d/g, digit => String.fromCharCode(0xE001 + Number(digit))) + SLOT);
-  }
-  work = guard.stripCredentials(work);
-  if (kept.length) {
-    const surviving = [];
-    work = work.replace(/\uE000([\uE001-\uE00A]+)\uE000/g, (_, tag) => {
-      const index = Number([...tag].map(digit => digit.charCodeAt(0) - 0xE001).join(''));
-      surviving.push(kept[index]);
-      return SLOT;
-    });
-    kept = surviving;
-  }
-  replace(/\[credential removed\]/g, () => finished(SECRET));
+  for (const secret of values(known.secrets)) find(new RegExp(escape(secret), 'g'));
+  ranges.push(...guard.findMatches(text));
+  find(/\[credential removed\]/g);
+
   const quoteContinuations = new Map();
   function quotedEnd(text, start, opening) {
     const slashes = opening.lastIndexOf('\\') + 1;
@@ -165,7 +162,7 @@ function filterText(text, known = {}) {
     return bracketEnds.get(start);
   }
 
-  function secretValue(m, nextEntry) {
+  function secretValue(m) {
     const input = m.input;
     const prefixEnd = m.index + m[0].length;
     let indent;
@@ -179,9 +176,7 @@ function filterText(text, known = {}) {
     const wrapped = indentedLine(start);
     if (wrapped && matchAt(wrappedValueAt, input, wrapped)) start = wrapped;
 
-    // A marker from the input is a complete value. A newly detected secret
-    // may still be part of a larger value that needs filtering.
-    if (input[start] === SLOT && nextEntry?.alreadyFiltered) return null;
+    if (markerStarts.has(start)) return null;
 
     const python = matchAt(pythonQuoteAt, input, start)?.[0] ?? '';
     const opening = matchAt(quoteAt, input, start + python.length)?.[0] ?? '';
@@ -215,14 +210,63 @@ function filterText(text, known = {}) {
         }
       }
     }
-    const value = input.slice(valueStart, end - closing.length);
-    if (!value || value === SLOT) return null;
-    return { value: input.slice(m.index, valueStart) + SECRET + closing, consumed: end - m.index };
+    const valueEnd = end - closing.length;
+    return valueEnd > valueStart ? [valueStart, valueEnd, end] : null;
   }
-  replace(/(set-cookie|authorization|cookie|token|secret|password|passwd|api[_-]?key)(\\*["'\x60])?[ \t]*(?:=>|={1,3}|:=|:)[ \t]*/gi, secretValue);
+
+  const field = /(set-cookie|authorization|cookie|token|secret|password|passwd|api[_-]?key)(\\*["'\x60])?[ \t]*(?:=>|={1,3}|:=|:)[ \t]*/gi;
+  for (let match; (match = field.exec(text));) {
+    const value = secretValue(match);
+    if (!value) continue;
+    const [start, end, consumedEnd] = value;
+    ranges.push([start, end]);
+    field.lastIndex = consumedEnd;
+  }
   const commits = new Set(values(known.commits));
-  replace(/[0-9a-fA-F]{32,}/g, m => commits.has(m[0]) ? null : finished(SECRET));
-  replace(/[A-Za-z0-9_-]{32,}/g, m => !commits.has(m[0]) && /[a-z]/.test(m[0]) && /[A-Z]/.test(m[0]) && /\d/.test(m[0]) && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(m[0]) ? finished(SECRET) : null);
+  find(/[0-9a-fA-F]{32,}/g, value => !commits.has(value));
+  find(/[A-Za-z0-9_-]{32,}/g, value =>
+    !commits.has(value) && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value)
+    && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value));
+  return replaceSecretRanges(text, ranges, markers);
+}
+
+function filterText(text, known = {}, savedRanges = []) {
+  known = known && typeof known === 'object' ? known : {};
+  let work = redactSecrets(text, known, savedRanges).replaceAll(SLOT, '\uFFFD');
+  let kept = [];
+  // Rebuild the ordered entries alongside the string, including entries absorbed by a match.
+  function replace(re, decide) {
+    let output = '', entries = [], position = 0, entry = 0;
+    function copy(s) {
+      output += s;
+      for (let i = s.indexOf(SLOT); i >= 0; i = s.indexOf(SLOT, i + 1)) entries.push(kept[entry++]);
+    }
+    for (const m of work.matchAll(re)) {
+      if (m.index < position) continue;
+      copy(work.slice(position, m.index));
+      const result = decide(m);
+      const length = m[0].length;
+      if (result == null) copy(m[0]);
+      else {
+        const absorbed = [];
+        for (const c of work.slice(m.index, m.index + length)) if (c === SLOT) absorbed.push(kept[entry++]);
+        if (typeof result === 'string' || result.text !== undefined) {
+          const text = typeof result === 'string' ? result : result.text;
+          output += text;
+          let n = result.skip ?? 0;
+          for (const c of text) if (c === SLOT) entries.push(absorbed[n++]);
+        } else {
+          let n = 0;
+          output += SLOT;
+          entries.push(result.value.replaceAll(SLOT, () => absorbed[n++]));
+        }
+      }
+      position = m.index + length;
+    }
+    copy(work.slice(position));
+    work = output; kept = entries;
+  }
+  replace(MARKERS, m => finished(m[0]));
   const authority = /[a-z][a-z0-9+.-]{0,63}:\/\/[^\s<>"'/?#]*/i;
   const email = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,63}\b/;
   replace(new RegExp('(' + authority.source + ')|' + email.source, 'gi'), m => m[1] ? null : finished('[filtered email]'));
@@ -308,6 +352,6 @@ function filterText(text, known = {}) {
     replace(new RegExp(pattern, 'giu'), () => finished('[filtered name]'));
   }
   let i = 0;
-  return work.replaceAll(SLOT, () => kept[i++].value);
+  return work.replaceAll(SLOT, () => kept[i++]);
 }
 module.exports = { filterText };
