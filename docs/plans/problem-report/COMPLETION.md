@@ -26,7 +26,7 @@ Tests named "node" are in `viewer/test/problem-report.test.js`, "browser" in `vi
 | S7 Hub side | this run | `viewer/app/problem-report.js:125`, `:151`, `:179`, `:245`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
 | S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:245`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
 | S9 Browser errors | this run | `viewer/pages/browser-errors.js:12`, `:23`, `:28`; loaded by all ten `viewer/pages/*.html` | browser: "real hub: a real browser error reaches the report", "serialized error payload keeps newest within 128 KiB" |
-| S10 Filter | this run | `viewer/app/report-filter.js:233`, `:54` | filter tests (315), one table row per rule, order and exemption |
+| S10 Filter | this run | `viewer/app/report-filter.js:259`, `:73` | filter tests (426), one table row per rule, order and exemption |
 | S10 Where known values come from | this run | `viewer/app/problem-report.js:55`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
 | S11 Hub route | this run | `viewer/app/routes.js:97-150`, `:158` | node tests 14, 15, 21, 22, 23, 24 |
 | Documentation | this run | `docs/guide/threads.md:12`, `docs/guide/README.md:21`, `docs/guide/settings.md:5`, `viewer/AGENTS.md`, `machine/AGENTS.md:90`, `viewer/app/API.md:12`, `machine/API.md:10`, `test-support/test-map.json` | own recount of all 1,418 guide source references; test-support suite (130) |
@@ -94,9 +94,9 @@ so it could not run the picker or the browser specs. After R2 the filter had 268
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:71` (strings), `:136` (brackets), `:168` (one reader for all keys and headers) |
-| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:252` (kept only for code folders, after secrets, emails and links) |
-| g3 `/wheelchair/assets/` inside another path | The exemption did not check where the path starts | R1, R2 | `viewer/app/report-filter.js:264` |
+| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:90` (strings), `:158` (brackets), `:190` (one reader for all keys and headers) |
+| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:323` (kept only for code folders, after secrets, emails and links) |
+| g3 `/wheelchair/assets/` inside another path | The exemption did not check where the path starts | R1, R2 | `viewer/app/report-filter.js:23` |
 | g4 `%eth0` after an IPv6 address | Rare path, in Accepted Risks | not fixed | |
 
 R2 exists because the sub-lead's own inputs, after R1, still found leaks from the same rules. Still kept on purpose, outside S10: keys such as
@@ -119,7 +119,7 @@ The second verifier (Claude) found one leak; see `REMEDIATION-2.md`. Its sandbox
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:54` (all secret ranges found on the original text), `:30` (joined and replaced once), `viewer/app/problem-report.js:179` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
+| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:73` (all secret ranges found on the original text), `:49` (joined and replaced once), `viewer/app/problem-report.js:179` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
 
 Three existing assertions changed with the joined rule: a known token directly beside other hex characters is one hex run, so the neighbours go too
 (`viewer/test/problem-report.test.js:481`, `:493`, `:495`); a check with brackets around the token was added.
@@ -141,3 +141,17 @@ The verifiers' sandboxes have no browser, tmux, passwd entry or git history, so 
 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | exit 0, 284 passed, 1 skipped |
 | test-support suite | exit 0, 0 failed |
 | Pictures of the six screens against their mockups at 390x844 and 1280x800 | match; the menu and Settings keep their existing items, and the footer adds the count of unchecked machines (S8) |
+
+### Remediation 3 (after attempt 3 on 16607a4df)
+
+The third verifier (Claude) found two leaks; see `REMEDIATION-3.md`. The sub-lead then ran 9,315 combinations of private values, surroundings and endings, and R4 fixed the three causes behind them.
+
+| Gap | What was wrong | Fixed by | Now at |
+|---|---|---|---|
+| g6 quoted header name, unquoted value | A quoted field name was taken as proof of JSON, so the value ended at the first space or comma | R4 | `viewer/app/report-filter.js:137`, `:190` |
+| g7 private text after a written-out line break | Each rule decided for itself where a value may start | R4 | `viewer/app/report-filter.js:23` (one owner for the start of a value) |
+| (found by the matrix) text glued to a kept path | A kept path ran to the next space, past every later rule | R4 | `viewer/app/report-filter.js:323` |
+| (found by the sub-lead) `My\ Folder` and `https:\/\/` | An escaped space or slash ended the path or hid the link | sub-lead, 2f4702baa | `viewer/app/report-filter.js:14` |
+
+The filter's test file now holds the matrix of private values, a matching matrix of text that must survive (commits, UUIDs, code paths with lines, routes, browser versions, times, prose) and one
+40-line log with its exact output. All of it runs in a few seconds. Agreed exception: a token shape directly after an underscore.
