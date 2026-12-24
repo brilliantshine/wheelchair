@@ -520,7 +520,7 @@ const rangedLines = rangedFields.flatMap(([prefix, tail]) => [
 ]);
 const redactedLines = rangedFields.flatMap(([prefix]) => Array(3).fill(prefix + '[filtered secret]'));
 
-async function savedKeyReportOptions(t) {
+async function savedKeyReportOptions(t, reportLines) {
   const fs = require('node:fs/promises');
   const path = require('node:path');
   const { makeTemp } = require('../../test-support/run-dir.js');
@@ -533,21 +533,22 @@ async function savedKeyReportOptions(t) {
   await fs.mkdir(hubDir);
   await fs.mkdir(peerDir);
   await writeKeyStore(hubDir, 'invented-project', { set: { EXAMPLE_KEY: rangedKey } });
-  const lines = ['測試 😀 kept before', ...rangedLines, `standalone ${rangedKey} kept after`];
-  await fs.writeFile(path.join(peerDir, 'auto-update.log'), lines.join('\n') + '\n');
+  const lines = reportLines ?? ['測試 😀 kept before', ...rangedLines, `standalone ${rangedKey} kept after`];
+  const peerLogs = path.join(peerDir, 'Library', 'Logs', 'wheelchair');
+  await fs.mkdir(peerLogs, { recursive: true });
+  await fs.writeFile(path.join(peerLogs, 'machine.log'), lines.join('\n') + '\n');
   return {
     ...baseOptions(),
     requestMachine: async (name, payload) => {
       const peer = name === 'beta';
       // The peer has the log lines but no saved key. The hub has the key.
-      const body = await reportLogs(peer && payload.sources ? { sources: ['update'] } : payload, {
+      const body = await reportLogs(payload, {
         stateDir: peer ? peerDir : hubDir,
-        platform: 'fixture',
-        home: '/invented/home',
+        platform: 'darwin',
+        home: peer ? peerDir : hubDir,
         username: 'fixture-user',
         hostname: 'fixture.invalid',
       });
-      if (peer && payload.sources) body.sources.machine = body.sources.update;
       return { status: 200, body };
     },
   };
@@ -576,4 +577,61 @@ test('R3.12 chat combines saved ranges with full secret values', async t => {
   const result = await chatReport(fakeHub(), { thread: { machine: 'hub' } }, options);
   assert.deepEqual(result.unchecked, []);
   assert.equal(result.text, redactedLines.map(line => '2026-01-01T00:00:00.000Z You\n' + line).join('\n'));
+});
+
+test('R4.5 base filters the printed command of a failing execFile', async t => {
+  const { execFile } = require('node:child_process');
+  const { inspect, promisify } = require('node:util');
+  const aws = 'AKIA' + 'QWERTYUIOPASDFGH';
+  const command = String.raw`fixture\n/opt/privclient/app/run.sh: not found\n10.2.3.4 refused\nfixture.invalid offline\n` + aws + ' bad';
+  let printed;
+  await assert.rejects(
+    promisify(execFile)(process.execPath, ['-e', 'process.exitCode = 1', command], { timeout: 500 }),
+    error => {
+      assert.equal(error.code, 1);
+      printed = inspect(error);
+      return true;
+    },
+  );
+  const cmdLine = printed.split('\n').find(line => line.includes('cmd:'));
+  assert.ok(cmdLine.includes(String.raw`\\n/opt/privclient/`));
+  const result = await baseReport(fakeHub(), {}, await savedKeyReportOptions(t, printed.split('\n')));
+  assert.deepEqual(result.unchecked, []);
+  const filtered = result.parts.logs.split('\n').find(line => line.includes('cmd:'));
+  assert.match(filtered, /\[filtered path\]: not found.*\[filtered address\] refused.*\[filtered name\] offline.*\[filtered secret\] bad/);
+  assert.doesNotMatch(result.parts.logs, /privclient|10\.2\.3\.4|fixture\.invalid|QWERTYUIOPASDFGH/);
+});
+
+test('R4.6 base, note and chat filter printed breaks and quoted headers', async t => {
+  const { noteReport, chatReport } = require('../app/problem-report.js');
+  const inputs = [
+    String.raw`Error: {"error":"failed\n/opt/privclient/x.sh missing"}`,
+    '`Authorization`: Basic aW52OlRBSUxQQVNT',
+    '"Authorization": Basic aW52OlRBSUxQQVNT',
+    '"Cookie": a=1; session=TAILPASS',
+    '`Authorization`: Basic ' + rangedKey + ':TAILPASS',
+  ];
+  const expected = [
+    String.raw`Error: {"error":"failed\n[filtered path] missing"}`,
+    '`Authorization`: [filtered secret]',
+    '"Authorization": [filtered secret]',
+    '"Cookie": [filtered secret]',
+    '`Authorization`: [filtered secret]',
+  ];
+  const hub = fakeHub();
+  const options = await savedKeyReportOptions(t, []);
+  options.recentMessages = async () => ({
+    messages: inputs.map(text => ({ text, at: '2026-01-01T00:00:00Z', who: 'user' })),
+  });
+  const base = await baseReport(hub, {
+    browserErrors: inputs.map(message => ({ message, at: '2026-01-01T00:00:00Z' })),
+  }, options);
+  const note = await noteReport(hub, { note: inputs.join('\n') }, options);
+  const chat = await chatReport(hub, { thread: { machine: 'hub' } }, options);
+  for (const [result, text] of [[base, base.parts.browser_errors], [note, note.text], [chat, chat.text]]) {
+    assert.deepEqual(result.unchecked, []);
+    assert.doesNotMatch(text, /privclient|aW52OlRBSUxQQVNT|TAILPASS|invented-key-id-77/);
+    const lines = text.split('\n');
+    assert.deepEqual(lines.filter(line => expected.includes(line)), expected);
+  }
 });

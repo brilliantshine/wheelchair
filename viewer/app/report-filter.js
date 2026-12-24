@@ -3,11 +3,26 @@
 const guard = require('../pages/credential-guard');
 const { isIP } = require('node:net');
 const SLOT = '\uE000';
+const NAME_OR_ADDRESS_SLOT = '\uE001';
+const SLOTS = /[\uE000\uE001]/g;
 const SECRET = '[filtered secret]';
 const MARKERS = /\[(?:filtered (?:secret|email|link|path|address|name|line: it may hold a saved key)|too long, left out)\]/g;
 const values = x => Array.isArray(x) ? [...new Set(x.filter(v => typeof v === 'string' && v.length))].sort ( (a,b) => b.length-a.length) : [];
 const escape = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const finished = value => ({ value });
+const unspacedScript = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const shortFlag = /(?<![\p{L}\p{N}-])-[A-Za-z]/u.source;
+const colorCode = /(?:\x1b|\\(?:x1[bB]|u001[bB]|u\{0?1[bB]\}|033))\[[0-?]*[ -/]*[A-Za-z]/.source;
+const controlEscape = /\\(?:[nrtbfv0]|x[01][0-9a-fA-F]|u00[01][0-9a-fA-F]|u\{(?:[01]?[0-9a-fA-F])\})/.source;
+const writtenSeparator = '(?:' + colorCode + '|' + controlEscape + '|' + shortFlag + ')';
+
+function valueStart(previous, { underscore = false, path = false } = {}) {
+  // An escaped break before a name or address already filtered on an earlier
+  // pass cannot open a network path. Secret markers still follow UNC rules.
+  const notFinishedValue = path ? /(?!\\\\[nrtbfv0]\uE001)/.source : '';
+  return notFinishedValue + '(?:' + previous + '|(?<=' + writtenSeparator + '|' + unspacedScript.source
+    + (underscore ? '|_' : '') + '))';
+}
 
 // Machine offsets are validated as UTF-8 boundaries by the caller. Visit each
 // endpoint in order, counting UTF-16 units and UTF-8 bytes in the same pass.
@@ -62,6 +77,9 @@ function redactSecrets(text, known, savedRanges) {
   }
   for (const secret of values(known.secrets)) find(new RegExp(escape(secret), 'g'));
   ranges.push(...guard.findMatches(text));
+  const separators = new RegExp(writtenSeparator + '|' + unspacedScript.source, 'gu');
+  const separated = text.replace(separators, match => ' '.repeat(match.length));
+  if (separated !== text) ranges.push(...guard.findMatches(separated));
   find(/\[credential removed\]/g);
 
   const quoteContinuations = new Map();
@@ -111,6 +129,9 @@ function redactSecrets(text, known, savedRanges) {
   const wrappedValueAt = /[\\'"\x60{[<]|[ubr]["']/iy;
   const bufferAt = /<Buffer\b[^>\r\n]*(?:>|(?=[\r\n]|$))/y;
   const lineAt = /[^\r\n]*/y;
+  const bareHeaderLiteralAt = /(?:null|true|false|undefined|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?=[ \t]*(?:[,}\]\r\n]|$))/y;
+  const bareQuotedFieldAt = /(?:[^,}\]\s]|[,}\]](?![\s,\]}"'\x60]|\\+["'\x60]|$))*/y;
+  const bareFieldAt = /\S*/y;
   const indentAt = /[ \t]*/y;
   function matchAt(pattern, input, start) {
     pattern.lastIndex = start;
@@ -188,7 +209,8 @@ function redactSecrets(text, known, savedRanges) {
       const type = matchAt(typeAt, input, start)?.[0] ?? '';
       const bracket = start + type.length;
       const header = /cookie|authorization/i.test(m[1]);
-      const plain = m[2] ? /[^,}\]\s]*/y : header ? lineAt : /\S*/y;
+      const literal = header && m[2] && matchAt(bareHeaderLiteralAt, input, start);
+      const plain = header ? (literal ? bareHeaderLiteralAt : lineAt) : m[2] ? bareQuotedFieldAt : bareFieldAt;
       if (input[bracket] === '[' || input[bracket] === '{') {
         end = bracketEnds.has(bracket) ? bracketEnds.get(bracket) : bracketEnd(input, bracket);
         if (!end) {
@@ -232,14 +254,14 @@ function redactSecrets(text, known, savedRanges) {
 
 function filterText(text, known = {}, savedRanges = []) {
   known = known && typeof known === 'object' ? known : {};
-  let work = redactSecrets(text, known, savedRanges).replaceAll(SLOT, '\uFFFD');
+  let work = redactSecrets(text, known, savedRanges).replace(SLOTS, '\uFFFD');
   let kept = [];
   // Rebuild the ordered entries alongside the string, including entries absorbed by a match.
   function replace(re, decide) {
     let output = '', entries = [], position = 0, entry = 0;
     function copy(s) {
       output += s;
-      for (let i = s.indexOf(SLOT); i >= 0; i = s.indexOf(SLOT, i + 1)) entries.push(kept[entry++]);
+      for (const _ of s.matchAll(SLOTS)) entries.push(kept[entry++]);
     }
     for (const m of work.matchAll(re)) {
       if (m.index < position) continue;
@@ -249,16 +271,16 @@ function filterText(text, known = {}, savedRanges = []) {
       if (result == null) copy(m[0]);
       else {
         const absorbed = [];
-        for (const c of work.slice(m.index, m.index + length)) if (c === SLOT) absorbed.push(kept[entry++]);
+        for (const _ of m[0].matchAll(SLOTS)) absorbed.push(kept[entry++]);
         if (typeof result === 'string' || result.text !== undefined) {
           const text = typeof result === 'string' ? result : result.text;
           output += text;
           let n = result.skip ?? 0;
-          for (const c of text) if (c === SLOT) entries.push(absorbed[n++]);
+          for (const _ of text.matchAll(SLOTS)) entries.push(absorbed[n++]);
         } else {
           let n = 0;
-          output += SLOT;
-          entries.push(result.value.replaceAll(SLOT, () => absorbed[n++]));
+          output += result.slot ?? SLOT;
+          entries.push(result.value.replace(SLOTS, () => absorbed[n++]));
         }
       }
       position = m.index + length;
@@ -266,7 +288,8 @@ function filterText(text, known = {}, savedRanges = []) {
     copy(work.slice(position));
     work = output; kept = entries;
   }
-  replace(MARKERS, m => finished(m[0]));
+  replace(MARKERS, m => m[0] === '[filtered name]' || m[0] === '[filtered address]'
+    ? { value: m[0], slot: NAME_OR_ADDRESS_SLOT } : finished(m[0]));
   const authority = /[a-z][a-z0-9+.-]{0,63}:\/\/[^\s<>"'/?#]*/i;
   const email = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,63}\b/;
   replace(new RegExp('(' + authority.source + ')|' + email.source, 'gi'), m => m[1] ? null : finished('[filtered email]'));
@@ -280,7 +303,7 @@ function filterText(text, known = {}, savedRanges = []) {
         const host = raw.match(authority)[0];
         const [, pathname, tail] = raw.slice(host.length).match(/^([^?#]*)(.*)$/);
         const loc = tail.match(/(:\d+){1,2}$/);
-        return { text: (pathname || '/') + (loc ? loc[0] : '') + suffix, skip: host.split(SLOT).length - 1 };
+        return { text: (pathname || '/') + (loc ? loc[0] : '') + suffix, skip: host.split(SLOTS).length - 1 };
       }
     } catch { /* A malformed link is still private. */ }
     return finished('[filtered link]' + suffix);
@@ -292,29 +315,30 @@ function filterText(text, known = {}, savedRanges = []) {
     if (parentPart.test(path) || (privateByDefault && !rendered)) return finished('[filtered path]');
     return rendered ? finished(rendered) : null;
   }
+  const pathStart = valueStart(/(?<![\p{L}\p{N}._~\/\\-])/u.source, { underscore: true, path: true });
+  const keptFilename = /[\p{L}\p{N}._@/\uE000\uE001-]*/u.source;
+  const location = /(?::\d+(?::\d+)?)?/.source;
   const installBases = ['<wheelchair>', ...folders(known.installs)].map(base => base.replace(/[\\/]$/, ''));
-  const codePath = new RegExp('^(?:' + dirs.join('|') + ')[\\\\/]');
   for (const base of installBases) {
-    const re = new RegExp(escape(base) + '[\\\\/][^\\s"\'<>]*', 'g');
-    replace(re, m => {
-      const path = m[0].slice(base.length + 1);
-      const rendered = codePath.test(path) ? '<wheelchair>/' + path.replaceAll('\\', '/') : null;
-      return exemptPath(path, rendered, base === '<wheelchair>');
-    });
+    const windows = base.includes('\\');
+    const slash = windows ? /[\\/]/.source : '/';
+    const filename = windows ? keptFilename.replace('/','/\\\\') : keptFilename;
+    const codePath = '(?:' + dirs.join('|') + ')' + slash + filename + location;
+    // A marked path outside a code directory remains private.
+    const fallback = base === '<wheelchair>' ? '|' + escape(base) + /[\\/][^\s"'<>]*/.source : '';
+    replace(new RegExp(escape(base) + slash + '(' + codePath + ')' + fallback, 'gu'), m =>
+      exemptPath(m[1] ?? m[0], m[1] && '<wheelchair>/' + m[1].replaceAll('\\', '/'), true));
   }
   for (const base of folders([...values(known.projects), ...values(known.homes)])) {
     replace(new RegExp(escape(base) + '[^\\s"\'<>]*', 'g'), () => finished('[filtered path]'));
   }
-  const pathStart = /(?<![\p{L}\p{N}._~\/\\-])/u.source;
-  replace(/(?<![\p{L}\p{N}])[A-Za-z]:[\\/][^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
-  replace(new RegExp(pathStart + /\/wheelchair\/assets\/[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/.source, 'gu'), m => {
-    const path = m[0].split(/[?#]/)[0];
-    return exemptPath(path, path);
-  });
+  replace(new RegExp(valueStart(/(?<![\p{L}\p{N}])/u.source, { underscore: true, path: true }) + /[A-Za-z]:[\\/][^\s"'<>:?#]+/.source, 'gu'), () => finished('[filtered path]'));
+  replace(new RegExp(pathStart + '(' + '/wheelchair/assets/' + keptFilename + location + ')' + /(?:[?#][^\s"'<>]*)?/.source, 'gu'),
+    m => exemptPath(m[1], m[1]));
   replace(/(?:\/wheelchair\/|\/v1\/)[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => m[0].split(/[?#]/)[0]);
   replace(new RegExp(pathStart + /(?:\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/.source, 'gu'), () => finished('[filtered path]'));
-  replace(/(?:(?<![\p{L}\p{N}._~\/\\-])~\/|\/(?:home|Users)\/)[^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
-  replace(/(?<![a-zA-Z0-9])(?:\[[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?\]|[a-fA-F0-9]{0,4}:(?:[a-fA-F0-9:]{0,40}:)?(?:\d{1,3}\.){3}\d{1,3}(?![a-zA-Z0-9])|[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/g, m => {
+  replace(new RegExp('(?:' + pathStart + /~\/|\/(?:home|Users)\//.source + ')' + /[^\s"'<>:?#]+/.source, 'gu'), () => finished('[filtered path]'));
+  replace(new RegExp(valueStart(/(?<![a-zA-Z0-9])/.source) + /(?:\[[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?\]|(?=[a-fA-F0-9]|::)[a-fA-F0-9]{0,4}:(?:[a-fA-F0-9:]{0,40}:)?(?:\d{1,3}\.){3}\d{1,3}(?![a-zA-Z0-9])|(?=[a-fA-F0-9]|::)[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/.source, 'gu'), m => {
     let address = m[0].replace(/^\[/, '').replace(/\]$/, '').split('%')[0];
     let suffix = '';
     if (isIP(address) !== 6 && address.endsWith(':') && !m[0].startsWith('[')) {
@@ -325,20 +349,20 @@ function filterText(text, known = {}, savedRanges = []) {
     if (new URL('http://[' + address + ']/').hostname === '[::1]') return null;
     return finished('[filtered address]' + suffix);
   });
-  replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, m => {
+  replace(new RegExp(valueStart(/\b/.source, { underscore: true }) + /(?:\d{1,3}\.){3}\d{1,3}\b/.source, 'gu'), m => {
     if (/(?:Chrome|Chromium|HeadlessChrome|CriOS|Edg|OPR|Safari|Version|Firefox|FxiOS)\/$/.test(m.input.slice(Math.max(0, m.index - 32), m.index))) return null;
     const parts = m[0].split('.').map(Number);
     if (parts.some(n => n > 255) || parts[0] === 127 || m[0] === '0.0.0.0') return null;
     return finished('[filtered address]');
   });
-  replace(/(?<![a-zA-Z0-9.-])(?:[a-zA-Z0-9-]{1,63}\.){1,127}(?:ts\.net|local)(?![a-zA-Z0-9_-]|\.[a-zA-Z0-9-])/gi, () => finished('[filtered address]'));
+  replace(new RegExp(valueStart(/(?<![a-zA-Z0-9.-])/.source) + /(?:[a-zA-Z0-9-]{1,63}\.){1,127}(?:ts\.net|local)(?![a-zA-Z0-9_-]|\.[a-zA-Z0-9-])/.source, 'giu'), () => finished('[filtered address]'));
   const never = new Set(['wheelchair','viewer','machine','hub','lead','worker','main','default','root']);
   const person = typeof known.person === 'string' ? [known.person, ...known.person.split(/\s+/)] : [];
   const people = values([...person, ...values(known.usernames)]).filter(v => v.length >= 2 && v.toLowerCase() !== 'root');
   const names = values(known.names).filter(v => v.length >= 3 && !never.has(v.toLowerCase()) && !/^default-[a-z0-9_-]+$/i.test(v));
   const nameGroups = [];
   for (const name of values([...people, ...names])) {
-    const anywhere = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(name);
+    const anywhere = unspacedScript.test(name);
     if (nameGroups.at(-1)?.anywhere !== anywhere) nameGroups.push({ anywhere, forms: [] });
     const encoded = encodeURIComponent(name.toWellFormed());
     const allBytes = [...Buffer.from(name)].map(byte => '%' + byte.toString(16).padStart(2, '0')).join('');
@@ -347,11 +371,11 @@ function filterText(text, known = {}, savedRanges = []) {
   if (nameGroups.length) {
     const pattern = nameGroups.map(({ anywhere, forms }) => {
       const alternatives = '(?:' + forms.join('|') + ')';
-      return anywhere ? alternatives : '(?<![\\p{L}\\p{N}])' + alternatives + '(?![\\p{L}\\p{N}])';
+      return anywhere ? alternatives : valueStart(/(?<![\p{L}\p{N}])/u.source) + alternatives + '(?:(?![\\p{L}\\p{N}])|(?=' + unspacedScript.source + '))';
     }).join('|');
     replace(new RegExp(pattern, 'giu'), () => finished('[filtered name]'));
   }
   let i = 0;
-  return work.replaceAll(SLOT, () => kept[i++]);
+  return work.replace(SLOTS, () => kept[i++]);
 }
 module.exports = { filterText };
