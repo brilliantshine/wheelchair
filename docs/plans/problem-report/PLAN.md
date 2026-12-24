@@ -564,3 +564,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: T1: IPv6 is checked before IPv4; user names and passwords inside a link go with the link; percent-encoded known names are removed too.
 - 2026-12-24 — Choice: T1: an unquoted password or token value runs to the next space, and in JSON to the next comma or bracket.
 - 2026-12-24 — T4: the first worker handed the task back unstarted because of the filter leak T8 already fixes. The brief now says so; a fresh worker starts at the same tier and effort.
+- 2026-12-24 — Order set by the lead: T8 is merged before T4 is accepted, and `test/problem-report.test.js` is rerun on the combined code.
