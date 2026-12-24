@@ -29,10 +29,11 @@ function filterText(text, known = {}) {
       else {
         const absorbed = [];
         for (const c of work.slice(m.index, m.index + length)) if (c === SLOT) absorbed.push(kept[entry++]);
-        if (typeof result === 'string') {
-          output += result;
-          let n = 0;
-          for (const c of result) if (c === SLOT) entries.push(absorbed[n++]);
+        if (typeof result === 'string' || result.text !== undefined) {
+          const text = typeof result === 'string' ? result : result.text;
+          output += text;
+          let n = result.skip ?? 0;
+          for (const c of text) if (c === SLOT) entries.push(absorbed[n++]);
         } else {
           let n = 0;
           output += SLOT;
@@ -47,33 +48,63 @@ function filterText(text, known = {}) {
   replace(MARKERS, m => finished(m[0]));
   replace(/<wheelchair>\/[^\s"'<>]*/g, m => finished(m[0]));
   for (const secret of values(known.secrets)) replace(new RegExp(escape(secret), 'g'), () => finished(SECRET));
+  // Tag protected entries before the guard rewrites the string. A multiline
+  // credential can absorb entries, so rebuild their order from surviving tags.
+  if (kept.length) {
+    let index = 0;
+    work = work.replaceAll(SLOT, () => SLOT + String(index++).replace(/\d/g, digit => String.fromCharCode(0xE001 + Number(digit))) + SLOT);
+  }
   work = guard.stripCredentials(work);
+  if (kept.length) {
+    const surviving = [];
+    work = work.replace(/\uE000([\uE001-\uE00A]+)\uE000/g, (_, tag) => {
+      const index = Number([...tag].map(digit => digit.charCodeAt(0) - 0xE001).join(''));
+      surviving.push(kept[index]);
+      return SLOT;
+    });
+    kept = surviving;
+  }
   replace(/\[credential removed\]/g, () => finished(SECRET));
-  // Both headers and keywords use the same value boundaries; headers consume a
-  // whole unquoted line, while ordinary values end at whitespace.
+  function quotedEnd(text, start, opening) {
+    const slashes = opening.length - 1;
+    let i = start + opening.length;
+    while (i < text.length && text[i] !== '\n' && text[i] !== '\r') {
+      let count = 0;
+      while (text[i + count] === '\\') count++;
+      if (text[i + count] === opening.at(-1) && (slashes ? count === slashes : count % 2 === 0)) {
+        return { end: i + count + 1, closing: text.slice(i, i + count + 1) };
+      }
+      i += count;
+      if (i < text.length && text[i] !== '\n' && text[i] !== '\r') i++;
+    }
+    return { end: i, closing: '' };
+  }
+
+  // JSON supplies its own boundaries. Unquoted plaintext headers take the line.
   function secretValue(m, header) {
     const prefix = m[0];
     const rest = m.input.slice(m.index + prefix.length);
-    let end = 0, opening = '', closing = '';
-    const quoted = rest.match(/^(\\*)(["'])/);
-    if (quoted) {
-      opening = quoted[0];
-      const slashCount = quoted[1].length;
-      let i = opening.length;
-      while (i < rest.length && rest[i] !== '\n' && rest[i] !== '\r') {
-        let count = 0;
-        while (rest[i + count] === '\\') count++;
-        if (rest[i + count] === quoted[2] && (slashCount ? count === slashCount : count % 2 === 0)) {
-          end = i + count + 1; closing = rest.slice(i, end); break;
+    let end = 0, closing = '';
+    const opening = rest.match(/^\\*["']/)?.[0] ?? '';
+    if (opening) {
+      ({ end, closing } = quotedEnd(rest, 0, opening));
+    } else if (m[1] && rest[0] === '[') {
+      let depth = 1;
+      end = 1;
+      const quotes = /\\*["']/y;
+      while (end < rest.length && rest[end] !== '\r' && rest[end] !== '\n') {
+        quotes.lastIndex = end;
+        const quote = quotes.exec(rest);
+        if (quote) {
+          end = quotedEnd(rest, end, quote[0]).end;
+          continue;
         }
-        i += count + 1;
+        const char = rest[end++];
+        if (char === '[') depth++;
+        if (char === ']' && --depth === 0) break;
       }
-      if (!end) end = i;
-    } else if (rest[0] === '[') {
-      const match = rest.match(/^\[[^\r\n\]]*\]?/);
-      end = match ? match[0].length : 0;
     } else {
-      end = (rest.match(header ? /^[^\r\n]*/ : m[1] ? /^[^,}\]\s]*/ : /^\S*/) || [''])[0].length;
+      end = rest.match(m[1] ? /^[^,}\]\s]*/ : header ? /^[^\r\n]*/ : /^\S*/)[0].length;
     }
     const value = rest.slice(opening.length, end - closing.length);
     if (!value || value === SLOT) return null;
@@ -84,17 +115,20 @@ function filterText(text, known = {}) {
   const commits = new Set(values(known.commits));
   replace(/[0-9a-fA-F]{32,}/g, m => commits.has(m[0]) ? null : finished(SECRET));
   replace(/[A-Za-z0-9_-]{32,}/g, m => !commits.has(m[0]) && /[a-z]/.test(m[0]) && /[A-Z]/.test(m[0]) && /\d/.test(m[0]) && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(m[0]) ? finished(SECRET) : null);
-  replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,63}\b/g, () => finished('[filtered email]'));
+  const authority = /[a-z][a-z0-9+.-]{0,63}:\/\/[^\s<>"'/?#]*/i;
+  const email = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,63}\b/;
+  replace(new RegExp('(' + authority.source + ')|' + email.source, 'gi'), m => m[1] ? null : finished('[filtered email]'));
   const origins = values(known.origins).map(origin => { try { return new URL(origin).host.toLowerCase(); } catch { return ''; } });
-  replace(/[a-z][a-z0-9+.-]{0,63}:\/\/[^\s<>"']+/gi, m => {
+  replace(new RegExp(authority.source + /[^\s<>"']*/.source, 'gi'), m => {
     let raw = m[0], suffix = '';
     while (/[),.;]$/.test(raw)) { suffix = raw.slice(-1) + suffix; raw = raw.slice(0, -1); }
     try {
       const url = new URL(raw);
       if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase()) || origins.includes(url.host.toLowerCase())) {
-        const [, pathname, tail] = raw.match(/^[^:]+:\/\/[^/?#]*([^?#]*)(.*)$/);
+        const host = raw.match(authority)[0];
+        const [, pathname, tail] = raw.slice(host.length).match(/^([^?#]*)(.*)$/);
         const loc = tail.match(/(:\d+){1,2}$/);
-        return (pathname || '/') + (loc ? loc[0] : '') + suffix;
+        return { text: (pathname || '/') + (loc ? loc[0] : '') + suffix, skip: host.split(SLOT).length - 1 };
       }
     } catch { /* A malformed link is still private. */ }
     return finished('[filtered link]' + suffix);
@@ -113,13 +147,7 @@ function filterText(text, known = {}) {
   replace(/(?<![\p{L}\p{N}._~\/\\-])(?:[A-Za-z]:[\\/]|\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/gu, () => finished('[filtered path]'));
   replace(/(?<![\p{L}\p{N}._~\/\\-])[A-Za-z]:[\\/][^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
   replace(/(?:(?<![\p{L}\p{N}._~\/\\-])~\/|\/(?:home|Users)\/)[^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
-  replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, m => {
-    if (/(?:Chrome|Chromium|HeadlessChrome|CriOS|Edg|OPR|Safari|Version|Firefox|FxiOS)\/$/.test(m.input.slice(Math.max(0, m.index - 32), m.index))) return null;
-    const parts = m[0].split('.').map(Number);
-    if (parts.some(n => n > 255) || parts[0] === 127 || m[0] === '0.0.0.0') return null;
-    return finished('[filtered address]');
-  });
-  replace(/(?<![a-zA-Z0-9])(?:\[[a-fA-F0-9:]{2,45}(?:%[a-zA-Z0-9_.-]{1,32})?\]|[a-fA-F0-9:]{2,45}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/g, m => {
+  replace(/(?<![a-zA-Z0-9])(?:\[[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?\]|[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/g, m => {
     let address = m[0].replace(/^\[/, '').replace(/\]$/, '').split('%')[0];
     let suffix = '';
     if (isIP(address) !== 6 && address.endsWith(':') && !m[0].startsWith('[')) {
@@ -130,8 +158,13 @@ function filterText(text, known = {}) {
     if (new URL('http://[' + address + ']/').hostname === '[::1]') return null;
     return finished('[filtered address]' + suffix);
   });
+  replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, m => {
+    if (/(?:Chrome|Chromium|HeadlessChrome|CriOS|Edg|OPR|Safari|Version|Firefox|FxiOS)\/$/.test(m.input.slice(Math.max(0, m.index - 32), m.index))) return null;
+    const parts = m[0].split('.').map(Number);
+    if (parts.some(n => n > 255) || parts[0] === 127 || m[0] === '0.0.0.0') return null;
+    return finished('[filtered address]');
+  });
   replace(/(?<![a-zA-Z0-9.-])(?:[a-zA-Z0-9-]{1,63}\.){1,127}(?:ts\.net|local)(?![a-zA-Z0-9_-]|\.[a-zA-Z0-9-])/gi, () => finished('[filtered address]'));
-  replace(/<wheelchair>\/[^\s"'<>]*/g, m => finished(m[0]));
   const never = new Set(['wheelchair','viewer','machine','hub','lead','worker','main','default','root']);
   const person = typeof known.person === 'string' ? [known.person, ...known.person.split(/\s+/)] : [];
   const people = values([...person, ...values(known.usernames)]).filter(v => v.length >= 2 && v.toLowerCase() !== 'root');
