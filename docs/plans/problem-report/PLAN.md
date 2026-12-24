@@ -200,7 +200,13 @@ list of known values. In this order:
    `cookie` with `=` or `:` (quoted or not, including JSON). Names such as `SECRET_KEY`,
    `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase` and `MYSQL_PWD` (`pwd` after
    a prefix) count too, and so do the full-width `：` and `＝`; plain counts such as `tokens: 1532`
-   stay, and a bare `PWD=` is a folder, filtered as a path. For `authorization` and `cookie` (and `set-cookie`) the value is
+   stay, and a bare `PWD=` is a folder, filtered as a path. `API key`, `secret key`, `access key`
+   and `private key` may be written with a space; `_PASS`, `_auth`, `requirepass` and capital
+   names ending in `_KEY` count as well. The value is also found after a bold label
+   (`**Password:** x`), after a flag (`--token x`), as the next quoted item of a list
+   (`'--token', 'x'`), in backticks or quotes after "is", in the next cell of a Markdown table or in
+   the column under such a heading, and as the password in `curl -u user:x`, `mysql -px`,
+   `sshpass -p x` and `user:x@tcp(...)`. For `authorization` and `cookie` (and `set-cookie`) the value is
    everything to the closing quote, or to the end of the line when unquoted. Then hex runs of 32 or more except
    the app's and machines' own commits, and runs of 32 or more letters, digits, `_` or `-` that mix upper
    case, lower case and digits. UUIDs stay. → `[filtered secret]`
@@ -222,7 +228,7 @@ list of known values. In this order:
 7. Known names in any letter case. → `[filtered name]`:
    - the name in Settings, whole and each of its words of two characters or more; OS user
      names of two characters or more, except `root`;
-   - three characters or more: host names, machine names and addresses, account names and
+   - three characters or more: host names (whole, and the part before the first dot), machine names and addresses, account names and
      ids, project names and folder names, and repository owner names where the hub already
      has them. One of these that is among the app's own words (`wheelchair`, `viewer`,
      `machine`, `hub`, `lead`, `worker`, `main`, `default`, and the stock `default-<provider>`
@@ -376,6 +382,9 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | A secret written as a YAML block value (`password: \|` with the value on the next line) stays | Such values are usually PEM keys, which are caught | verification-5 |
 | A secret after a type annotation (`password: str = "..."`) stays | Needs a real secret written into typed source and pasted into chat | verification-5 |
 | Names and values printed as separate items (`('Set-Cookie', '...')`, `"name":"API_TOKEN","value":"..."`) stay | No `=` or `:` joins them, so this is outside S10's words | verification-5 |
+| A password in plain prose stays (`Password - x`, `Password → x`, `my password is x` without quotes) | No sign joins them, and removing the next word would damage ordinary sentences such as "password is required" | sub-lead's own check |
+| The second word of an unquoted YAML value with a space stays (`password: two words`) | Such a value looks the same as a log line that goes on after a secret | sub-lead's own check |
+| `curl --trace-ascii` splitting a secret over two lines, and `wget --debug` notes, can keep part of it | Debug modes that agents rarely use; `curl -v` is covered | sub-lead's own check |
 
 ## Check Once Built
 
@@ -684,3 +693,5 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Lead's decision under Collin's bar (card ce6aad09-f5d5-f791-a960-47281ecf6b80): S10 rule 2 also names `SECRET_KEY`, `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase`, prefixed `PWD` such as `MYSQL_PWD`, and the full-width `：` and `＝`. Prefixed names (`DB_PASSWORD`, `GITHUB_TOKEN`) and connection strings were probed and were already filtered; they now have tests. Made by the sub-lead; the last widening before attempt 5.
 - 2026-12-24 — Verification attempt 5 started on b2bc38a7a with one verifier (claude). Its brief states Decision 13's bar and the final list of secret field names; its checks are listed in COMPLETION.md.
 - 2026-12-24 — Verification attempt 5 on b2bc38a7a (claude) failed with three new filter leaks that meet Decision 13's bar, g11, g12 and g13, all reproduced by the sub-lead; see REMEDIATION-5.md. Four rare paths went to Accepted Risks. No fix started: the question went to the lead, as agreed.
+- 2026-12-24 — Lead's decision under Collin's bar: fix g11, g12, g13 and names written with a space (`API key`), then look for realistic leaks in real tool output before attempt 6. Attempt 6 keeps Decision 13's bar. If it fails on another new leak, nothing starts and the lead takes the choice to Collin.
+- 2026-12-24 — Sub-lead ran real tools in an empty home folder with invented values and passed the output through the filter: curl (-v, --trace-ascii), git (login in the remote, trace, config), npm, pip, uv, Python and Node HTTP debug output and stack traces, requests, printenv, bash -x, ssh -v, wget, psql, redis-cli, jq, make, strace, Docker Compose config. Prompts, Markdown replies, `docker inspect` and journal JSON were written by hand in their usual shape; no container or journal of Collin's was read. Leaks found went to their rules in the filter, S10 rule 2 says which, and three rarer ones went to Accepted Risks.
