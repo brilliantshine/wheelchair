@@ -10,6 +10,10 @@ const MARKERS = /\[(?:filtered (?:secret|email|link|path|address|name|line: it m
 const values = x => Array.isArray(x) ? [...new Set(x.filter(v => typeof v === 'string' && v.length))].sort ( (a,b) => b.length-a.length) : [];
 const escape = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const finished = value => ({ value });
+// Printed JSON may write a slash as \/, and a shell command a space as "\ ".
+const writtenSlash = /\\{0,8}\//.source;
+const writtenSpace = /\\{1,8} /.source;
+const continued = chars => chars + '*(?:' + writtenSpace + chars + '*)*';
 const unspacedScript = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 const shortFlag = /(?<![\p{L}\p{N}-])-[A-Za-z]/u.source;
 const colorCode = /(?:\x1b|\\(?:x1[bB]|u001[bB]|u\{0?1[bB]\}|033))\[[0-?]*[ -/]*[A-Za-z]/.source;
@@ -290,7 +294,7 @@ function filterText(text, known = {}, savedRanges = []) {
   }
   replace(MARKERS, m => m[0] === '[filtered name]' || m[0] === '[filtered address]'
     ? { value: m[0], slot: NAME_OR_ADDRESS_SLOT } : finished(m[0]));
-  const authority = /[a-z][a-z0-9+.-]{0,63}:\/\/[^\s<>"'/?#]*/i;
+  const authority = new RegExp('[a-z][a-z0-9+.-]{0,63}:(?:' + writtenSlash + '){2}[^\\s<>"\'/?#]*', 'i');
   const email = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,63}\b/;
   replace(new RegExp('(' + authority.source + ')|' + email.source, 'gi'), m => m[1] ? null : finished('[filtered email]'));
   const origins = values(known.origins).map(origin => { try { return new URL(origin).host.toLowerCase(); } catch { return ''; } });
@@ -330,13 +334,17 @@ function filterText(text, known = {}, savedRanges = []) {
       exemptPath(m[1] ?? m[0], m[1] && '<wheelchair>/' + m[1].replaceAll('\\', '/'), true));
   }
   for (const base of folders([...values(known.projects), ...values(known.homes)])) {
-    replace(new RegExp(escape(base) + '[^\\s"\'<>]*', 'g'), () => finished('[filtered path]'));
+    const chars = '[^\\s"\'<>]';
+    const written = escape(base).replaceAll('/', () => writtenSlash).replaceAll(' ', () => '(?:' + writtenSpace + '| )');
+    replace(new RegExp(written + (base.includes('\\') ? chars + '*' : continued(chars)), 'g'), () => finished('[filtered path]'));
   }
   replace(new RegExp(valueStart(/(?<![\p{L}\p{N}])/u.source, { underscore: true, path: true }) + /[A-Za-z]:[\\/][^\s"'<>:?#]+/.source, 'gu'), () => finished('[filtered path]'));
   replace(new RegExp(pathStart + '(' + '/wheelchair/assets/' + keptFilename + location + ')' + /(?:[?#][^\s"'<>]*)?/.source, 'gu'),
     m => exemptPath(m[1], m[1]));
   replace(/(?:\/wheelchair\/|\/v1\/)[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => m[0].split(/[?#]/)[0]);
-  replace(new RegExp(pathStart + /(?:\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/.source, 'gu'), () => finished('[filtered path]'));
+  replace(new RegExp(pathStart + /\\\\(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/.source, 'gu'), () => finished('[filtered path]'));
+  const pathChars = /[^\s"'<>:?#]/.source;
+  replace(new RegExp(pathStart + '(?:~' + writtenSlash + '|' + writtenSlash + '(?!(?:wheelchair|v1)' + writtenSlash + '))' + pathChars + '+(?:' + writtenSpace + pathChars + '*)*[\\\\/]' + continued(pathChars), 'gu'), () => finished('[filtered path]'));
   replace(new RegExp('(?:' + pathStart + /~\/|\/(?:home|Users)\//.source + ')' + /[^\s"'<>:?#]+/.source, 'gu'), () => finished('[filtered path]'));
   replace(new RegExp(valueStart(/(?<![a-zA-Z0-9])/.source) + /(?:\[[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?\]|(?=[a-fA-F0-9]|::)[a-fA-F0-9]{0,4}:(?:[a-fA-F0-9:]{0,40}:)?(?:\d{1,3}\.){3}\d{1,3}(?![a-zA-Z0-9])|(?=[a-fA-F0-9]|::)[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/.source, 'gu'), m => {
     let address = m[0].replace(/^\[/, '').replace(/\]$/, '').split('%')[0];
