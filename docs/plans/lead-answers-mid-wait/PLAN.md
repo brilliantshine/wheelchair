@@ -293,3 +293,4 @@ flowchart TD
 - 2026-12-23: The machine refused the T6 repair start ("repair task refused") because `machine/lib/comparison-runtime.js` repairTask compares the whole `status:` value including the trailing `# planning | …` comment; removed the comment from the status line, then T6 started as wc-916193a68604-worker-13.
 - 2026-12-23 — T6 accepted (band: scout, read by me): native-runner 95/95 re-run by me; cause note in commit 89c4e9a32 and report. Worker reported no choices; none seen in the diff.
 - 2026-12-23: Verification attempt 2: round 3e043cec-8c40-44a7-b1e3-cd3b0fe45c26 (1 slot), verifier wc-916193a68604-verifier-2 (gemini-4-neon) on 1330fbf5c; picker base 950bfc7f7.
+- 2026-12-23: Verification attempt 2 PASS (0 gaps, 0 rare paths); round checkpointed (verify-2-round). Full run on 85f3890cc (verified 1330fbf5c + this Log's previous line): all 9 suites exit 0.
