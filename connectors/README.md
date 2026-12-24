@@ -251,6 +251,7 @@ the type is checked only when present. Unless a default is stated below, an omit
 | Field | Type | Required? |
 |---|---|---|
 | `install.command` | string, the shell recipe the install job runs | required |
+| `install.managedPrefix` | string, home-relative install location used to identify managed executables | optional |
 | `install.binary` | string, the executable name | required |
 | `install.lookup` | `path`, `absolute` or `fallback`: how the install job finds the binary afterwards | required |
 | `install.label` | string, the name in the install job's Node-version message | required |

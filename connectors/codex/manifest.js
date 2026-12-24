@@ -25,6 +25,7 @@ module.exports = {
     "steps": true
   },
   "install": {
+    "managedPrefix": "~/.local/lib/node_modules",
     "lookup": "path",
     "command": "npm install -g --prefix \"$HOME/.local\" @openai/codex@latest",
     "node": "16.0.0",

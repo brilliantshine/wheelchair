@@ -7526,6 +7526,7 @@ class MachineService {
     const splitProvider = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas);
     if (splitProvider) this.signInGeneration.observe(defaults[splitProvider.cli]?.login_observation);
     statuses ||= Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
+    statuses = Object.fromEntries(Object.entries(statuses).map(([cli, status]) => [cli, this.managedStatus(cli, status)]));
     const accounts = Object.keys(adapters).map(cli => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
     const { entries, inventoryComplete, slots } = inventory;
     if (named) accounts.push(...named);
@@ -7556,6 +7557,21 @@ class MachineService {
     if (!status.installed) die(`${manifest.shortName || manifest.displayName} is not installed`);
     if (status.problem) die(status.problem);
     return status;
+  }
+  managedStatus(cli, status) {
+    const manifest = connectors.manifest(cli);
+    let managed = false;
+    if (status.installed && manifest.install.managedPrefix) {
+      const found = command('sh', ['-c', `command -v ${manifest.install.binary}`], {}, true);
+      const candidate = found.ok ? found.stdout.trim() : manifest.install.lookup === 'fallback' ? manifest.install.fallbackPath.replace(/^~/, os.homedir()) : null;
+      try {
+        const real = fs.realpathSync(candidate);
+        const prefix = path.resolve(manifest.install.managedPrefix.replace(/^~/, os.homedir()));
+        const relative = path.relative(prefix, real);
+        managed = !!relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+      } catch {}
+    }
+    return { ...status, managed };
   }
   cliStatus(cli, login = adapters[cli].loginStatus(null), version, check) {
     if (connectors.manifest(cli).capabilities.versionCheck) return adapters[cli].versionStatus(this, login);
@@ -8096,8 +8112,9 @@ class MachineService {
         if (request.method === 'GET') return send(response, 200, harnessInstall.state(provider));
         if (request.method === 'DELETE') return harnessInstall.stopJob(provider) ? send(response, 202, { state: 'cancelling' }) : send(response, 409, { error: 'not installing' });
         if (!loadRecipes()[provider]) return send(response, 404, { error: 'no recipe' });
-        if (!harnessInstall.start(provider)) return send(response, 409, { error: 'already installing' });
-        return send(response, 202, { state: 'running' });
+        const started_at = harnessInstall.start(provider);
+        if (!started_at) return send(response, 409, { error: 'already installing' });
+        return send(response, 202, { state: 'running', started_at });
       }
       if (request.method === 'GET' && url.pathname === '/v1/status') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, await this.pollStatus()); }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/unity-prep') {
