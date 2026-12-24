@@ -26,7 +26,7 @@ function appDetails(threads, machines, commit) {
   for (const thread of threads) {
     if (thread.archived || thread.assistant || thread.project_lead || (thread.show_in_threads === false && !thread.status?.needs_you)) continue;
     const key = thread.status?.key;
-    if (typeof key === 'string') counts.set(key, (counts.get(key) || 0) + 1);
+    if (['idea', 'planning', 'review', 'ready', 'building', 'verifying', 'verified', 'done', 'merged'].includes(key)) counts.set(key, (counts.get(key) || 0) + 1);
   }
   const lines = ['App details'];
   for (const [key, count] of counts) lines.push(`${key}: ${count}`);
@@ -101,6 +101,17 @@ function remember(known, extra) {
   if (!extra || typeof extra !== 'object') return;
   for (const [field, key] of [['homes', 'home'], ['usernames', 'username'], ['names', 'hostname'], ['installs', 'root']]) if (typeof extra[key] === 'string') known[field].push(extra[key]);
 }
+function rememberReply(hub, entry, known) {
+  if (!known || typeof known !== 'object') return;
+  const store = memory(hub).known;
+  const previous = store.get(entry.identity) || {};
+  const next = {};
+  for (const key of ['home', 'username', 'hostname', 'root']) {
+    const value = typeof known[key] === 'string' && known[key] ? known[key] : previous[key];
+    if (typeof value === 'string' && value) next[key] = value;
+  }
+  if (Object.keys(next).length) store.set(entry.identity, next);
+}
 function validMatches(matches, texts) {
   return Array.isArray(matches) && matches.length === texts.length && matches.every((ranges, i) => {
     const bytes = Buffer.from(texts[i]);
@@ -153,7 +164,7 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
       try {
         const result = await requestMachine(hub, entry, { texts: group.map(i => clean[i]) }, remaining, opts);
         if (result.status !== 200 || !validMatches(result.body?.matches, group.map(i => clean[i]))) { failed = true; break; }
-        if (result.body.known && typeof result.body.known === 'object' && ['home', 'username', 'hostname', 'root'].some(key => typeof result.body.known[key] === 'string' && result.body.known[key])) state.known.set(entry.identity, result.body.known);
+        rememberReply(hub, entry, result.body.known);
         group.forEach((index, n) => ranges[index].push(...result.body.matches[n]));
       } catch { failed = true; }
     }
@@ -161,13 +172,21 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
     else state.failures.delete(entry.identity);
     remember(ctx.known, state.known.get(entry.identity));
   }));
+  if (config.beforeFilter) await config.beforeFilter;
   const result = [];
   for (let i = 0; i < clean.length; i++) { result.push(filterText(replaceRanges(clean[i], ranges[i]), ctx.known)); await tick(); }
   return { texts: result, unchecked: unchecked.sort((a, b) => a - b) };
 }
 async function filterTexts(hub, texts, { origin, skipRecentFailures = false } = {}, options = {}) {
   const ctx = await context(hub, origin, options);
-  return filterWithContext(hub, texts, ctx, options, { skipRecentFailures });
+  const timeout = options.timeout ?? 3000;
+  const now = options.now || Date.now;
+  const beforeFilter = Promise.all(ctx.entries.map(async entry => {
+    if (skipRecentFailures && now() - (memory(hub).failures.get(entry.identity) ?? -Infinity) < 60000) return;
+    const status = await machineStatus(hub, entry, timeout, options);
+    if (typeof status?.version === 'string') ctx.known.commits.push(status.version);
+  }));
+  return filterWithContext(hub, texts, ctx, options, { skipRecentFailures, beforeFilter });
 }
 async function noteReport(hub, { note, retry, origin }, options = {}) {
   const result = await filterTexts(hub, [note], { origin, skipRecentFailures: !retry }, options);
@@ -214,7 +233,7 @@ async function baseReport(hub, { thread, browserErrors = [], browserErrorsDroppe
       const response = await requestMachine(hub, entry, { sources }, timeout, options);
       if (response.status === 404) reason = 'outdated';
       else if (response.status !== 200 || !validSources(response.body?.sources, sources)) reason = 'unreachable';
-      else { data = response.body.sources; if (response.body.known && ['home', 'username', 'hostname', 'root'].some(key => typeof response.body.known[key] === 'string' && response.body.known[key])) memory(hub).known.set(entry.identity, response.body.known); }
+      else { data = response.body.sources; rememberReply(hub, entry, response.body.known); }
     } catch { reason = 'unreachable'; }
     budgets.set(entry.identity, Math.max(0, timeout - (monotonic() - started)));
     if (reason) { excluded.add(entry.identity); missing.push({ reason }); }

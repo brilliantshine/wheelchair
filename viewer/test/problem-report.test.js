@@ -177,7 +177,7 @@ test('9: both machines check log lines from another machine', async () => {
 
 test('10: machine that returns logs but fails text checking is unchecked', async () => {
   const opts = baseOptions(), request = opts.requestMachine;
-  opts.requestMachine = async (name, payload) => name === 'beta' && payload.texts ? { status: 503, body: {} } : request(name, payload);
+  opts.requestMachine = async (name, payload) => name === 'beta' && payload.texts ? { status: 503, body: { matches: payload.texts.map(() => []), known: {} } } : request(name, payload);
   const result = await baseReport(fakeHub(), {}, opts);
   assert.deepEqual(result.missing, []); assert.deepEqual(result.unchecked, [2]);
 });
@@ -196,6 +196,10 @@ test('20: browser errors and dropped count are included and filtered', async () 
   const result = await baseReport(fakeHub(), { browserErrors: [{ at: '2026-01-01T00:00:00Z', page: '/wheelchair/app/test?token=secretfixture', message: 'failure other-token', stack: 'trace other-token' }], browserErrorsDropped: 2 }, { ...opts, hubTokens: ['fixture-token', 'other-token'] });
   assert.match(result.parts.browser_errors, /Browser errors/);
   assert.match(result.parts.browser_errors, /2 browser errors were left out/);
+  assert.match(result.parts.browser_errors, /2026-01-01T00:00:00Z/);
+  assert.match(result.parts.browser_errors, /failure \[filtered secret\]/);
+  assert.match(result.parts.browser_errors, /trace \[filtered secret\]/);
+  assert.match(result.parts.browser_errors, /\/wheelchair\/app\/test/);
   assert.doesNotMatch(result.parts.browser_errors, /other-token|secretfixture/);
 });
 
@@ -237,7 +241,7 @@ test('registry aliases contact the real hub once with stable numbering', async (
 
 test('remembered machine values survive a reply omitting known fields', async () => {
   const hub = fakeHub(), opts = baseOptions(); let first = true;
-  opts.requestMachine = async (_, payload) => { const result = good(payload.texts, first ? { username: 'fixtureuser' } : {}); return result; };
+  opts.requestMachine = async (_, payload) => { const result = good(payload.texts, first ? { username: 'fixtureuser' } : { home: '/invented/otherhome' }); return result; };
   await require('../app/problem-report.js').noteReport(hub, { note: 'fixtureuser', retry: true }, opts);
   first = false;
   const result = await require('../app/problem-report.js').noteReport(hub, { note: 'fixtureuser', retry: true }, opts);
@@ -262,6 +266,7 @@ test('all registry secrets are read, including aliases for a machine', async () 
 test('overlapping large requests survive delayed reading on the real transport', async t => {
   const http = require('node:http'); let active = 0, peak = 0; const received = [];
   const server = http.createServer((req, res) => {
+    if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return; }
     active++; peak = Math.max(peak, active); req.pause();
     const timer = setTimeout(() => req.resume(), 20); let body = '';
     req.setEncoding('utf8'); req.on('data', chunk => { body += chunk; });
@@ -276,4 +281,36 @@ test('overlapping large requests survive delayed reading on the real transport',
   assert.equal(received.length, 4); assert.ok(peak >= 2);
   assert.equal(received.filter(value => value === inputs[0]).length, 2);
   assert.equal(received.filter(value => value === inputs[1]).length, 2);
+});
+
+test('generated_at is UTC and matches the filtered header', async () => {
+  const result = await baseReport(fakeHub(), {}, { ...baseOptions(), now: () => Date.parse('2026-01-02T03:04:05Z') });
+  assert.equal(result.generated_at, '2026-01-02T03:04:05.000Z');
+  assert.ok(result.parts.header.includes(result.generated_at));
+});
+
+test('13: a long detail is replaced before it reaches machines', async () => {
+  const calls = [], opts = baseOptions(), request = opts.requestMachine;
+  opts.requestMachine = async (name, payload) => { if (payload.texts) calls.push(payload.texts); return request(name, payload); };
+  const thread = { id: 'a'.repeat(262145), sessions: [], cards: [], machine: 'hub' };
+  const result = await baseReport(fakeHub(), { thread }, opts);
+  assert.equal(result.parts.details, '[too long, left out]');
+  assert.ok(calls.every(texts => texts.includes('[too long, left out]') && texts.every(value => Buffer.byteLength(value) <= 262144)));
+});
+
+test('note preserves a machine commit supplied by status', async () => {
+  const commit = 'abcdef0123456789abcdef0123456789abcdef01';
+  const opts = baseOptions(); opts.machineStatus = async () => ({ status: 200, body: { version: commit } });
+  const result = await require('../app/problem-report.js').noteReport(fakeHub(), { note: commit }, opts);
+  assert.equal(result.text, commit);
+});
+
+test('note skip also avoids status requests to recently failed machines', async () => {
+  const hub = fakeHub(), opts = baseOptions(); let statuses = [];
+  opts.machineStatus = async name => { statuses.push(name); return { status: 200, body: {} }; };
+  opts.requestMachine = async (name, payload) => { if (name === 'beta') throw Error('offline'); return good(payload.texts); };
+  await require('../app/problem-report.js').noteReport(hub, { note: 'fixture', retry: true }, opts);
+  statuses = [];
+  await require('../app/problem-report.js').noteReport(hub, { note: 'fixture' }, opts);
+  assert.deepEqual(statuses, ['hub']);
 });
