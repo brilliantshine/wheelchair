@@ -62,6 +62,9 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `pages/background-format.js` | Pure bounded image-container validation and GIF loop normalization shared by hub and local previews. |
 | `pages/message-send.js` | Shared thread and popup message receipts. Reuses the unresolved send's ID across retries, including reload in secure contexts with tab storage. |
 | `pages/project-lead-draft.js` | Revisioned IndexedDB project-lead draft store shared by browser views, with serialized edits, files, send captures and take-back recovery. |
+| `app/report-filter.js`, `test/report-filter.test.js` | Report text filtering and its focused tests. |
+| `app/problem-report.js`, `test/problem-report.test.js` | Report gathering, machine requests, filtering and integration tests. |
+| `pages/problem-report.js`, `pages/problem-report.css`, `pages/browser-errors.js`, `test/problem-report.spec.js` | Report dialog, browser error capture and browser tests. |
 | `pages/credential-guard.js` | Recognized credential patterns shared by browser draft guards and hub ingress validation. |
 | `pages/private-entry.js` | Pure strict HTTPS origin parser and origin-scoped per-machine browser storage helper for private entry enrollment. |
 | `pages/background.js`, `pages/background.css` | Saved appearance renderer, token-scoped local preview ownership, Settings editor and opaque content surfaces; signed-in top-level pages only. |
