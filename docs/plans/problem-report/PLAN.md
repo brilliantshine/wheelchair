@@ -137,8 +137,8 @@ counted. Nothing is cut in the middle of a line.
   report. The route reads only these fixed places; the caller cannot name a path or unit.
 
 **Saved keys.** Keys saved for tools never leave the machine that stores them, so each machine
-finds its own. A log line in which it finds one is left out whole, as "[line left out: it held a
-saved key]", before any line is dropped for size. The same route also takes `texts: [string]` and returns `matches`:
+finds its own. A log line in which it finds one, or which it could not fully check, is replaced
+whole by "[filtered line: it may hold a saved key]", before any line is dropped for size. The same route also takes `texts: [string]` and returns `matches`:
 for each text, the byte ranges where one of its key values appears, never the values. The
 ranges come from the same search `redactCapture` uses, which `machine/lib/key-redact.js`
 exports as a second function; a stretch it could not check counts as a match. The values are
@@ -171,8 +171,8 @@ couldn't be reached. Its logs aren't in this report. You can still save it." (or
 its logs can be included." The report says the same under that machine's heading. An
 `unavailable` source reads "Not available on this machine" in the report with no notice.
 A machine answering 503 counts as unreachable. The notice is only for machines whose logs the
-report wanted. A machine is **unchecked** for a part when it returned no matches reply for it, whatever the
-reason: offline, slow, 503 or outdated. With any unchecked machine saving still works: the
+report wanted. A machine is **unchecked** for a part unless it returned matches for every text of that part,
+whatever the reason: offline, slow, 503, outdated, or dropping off between two requests. With any unchecked machine saving still works: the
 footer reminder becomes "Read the report before sharing. The filter can miss things, and keys
 saved on N machine(s) couldn't be checked for.", and the report says "Keys saved on N
 machine(s) couldn't be checked for." Chat is refused with an error, not included, when the
@@ -441,9 +441,9 @@ review rounds and stays as review history.
 
 ### Round 4 — 2026-12-24
 
-**Lanes:** pending; cross-family: pending.
+**Lanes:** Claude / opus (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `9f267cb99c63b3a89552ebcf0955873da581b55f`. **State:** reserved.
+**Input:** `9f267cb99c63b3a89552ebcf0955873da581b55f`. **Outcome:** unclean.
 
 **Changed since Round 3** (`git diff 342a2223b 9f267cb99 -- docs/plans/problem-report/PLAN.md`):
 - S7: a log line holding a saved key is left out whole; the 60 second skip applies only while typing.
@@ -452,6 +452,9 @@ review rounds and stays as review history.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent+mechanics | blocking | A machine that checked only some of a part counts as checked | upheld (major) | S8: unchecked unless it covered every text |
+| intent | minor | Log-line marker is not colored in the preview | upheld | S7: `[filtered line: ...]` |
+| mechanics | blocking | Lines the scan could not fully check are not named in the log rule | downgraded to minor: the same paragraph already counts an unchecked stretch as a match, and it needs an exhausted scan budget (`machine/lib/key-redact.js:67`) | S7: named in the log rule |
 
 ## Prior Work
 
