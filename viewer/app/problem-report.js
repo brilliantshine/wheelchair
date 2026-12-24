@@ -210,13 +210,57 @@ async function noteReport(hub, { note, retry, origin }, options = {}) {
   return { text: result.texts[0], unchecked: result.unchecked };
 }
 
+// A fence is three or more backticks anywhere, or three or more tildes that start
+// a line or follow a sign. A quote mark or a list marker can come before it.
+const linePrefix = /^((?:[ \t]*>)*)([ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)/;
+const fenceStart = /\x60{3,}|(?=~{3})(?<!~)(?<=^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*|[:=：＝][*_]{0,3}[ \t]*)~{3,}/g;
+const fenceEnd = /^((?:[ \t]*>)*)([ \t]*)(\x60{3,}|~{3,})[ \t]*\r?$/;
+const codeLeftOut = '[code block left out]';
+const quotes = prefix => prefix.split('>').length;
+const columns = indent => indent.replace(/\t/g, '    ').length;
+
+// A block that never closes, or closes in a way Markdown does not accept, takes
+// the rest of the message with it: leaving out too much is the safe side.
+function leaveOutCode(message) {
+  const kept = [];
+  let open = null;
+  for (const line of message.split('\n')) {
+    if (open) {
+      const end = fenceEnd.exec(line);
+      if (end && end[3].startsWith(open.run) && quotes(end[1]) === open.quotes && columns(end[2]) <= open.indent + 3) open = null;
+      continue;
+    }
+    let output = '', position = 0;
+    fenceStart.lastIndex = 0;
+    for (let start; (start = fenceStart.exec(line));) {
+      const run = start[0], from = start.index + run.length;
+      output += line.slice(position, start.index) + codeLeftOut;
+      // Only backticks can close on their own line.
+      let end = null;
+      if (run[0] === '\x60') {
+        const backticks = /\x60+/g;
+        backticks.lastIndex = from;
+        do end = backticks.exec(line); while (end && end[0].length !== run.length);
+      }
+      if (!end) {
+        const [, quote, indent] = linePrefix.exec(line);
+        open = { run, quotes: quotes(quote), indent: columns(indent) };
+        break;
+      }
+      position = fenceStart.lastIndex = end.index + run.length;
+    }
+    kept.push(open ? output : output + line.slice(position));
+  }
+  return kept.join('\n');
+}
+
 async function chatReport(hub, { thread, origin }, options = {}) {
   const registry = await hub.state.machines();
   const machine = await hub.state.resolveMachine(registry, thread.machine || 'hub');
   if (!machine) throw Object.assign(new Error('Could not read chat'), { status: 502 });
   const history = await (options.recentMessages || require('./history.js').recentMessages)(hub, thread, { limit: 20 });
   const messages = history.messages;
-  const filtered = await filterTexts(hub, messages.length ? messages.map(message => message.text) : [''], { origin }, options);
+  const filtered = await filterTexts(hub, messages.length ? messages.map(message => leaveOutCode(message.text)) : [''], { origin }, options);
   const number = memory(hub).numbers.get(machineIdentity(machine));
   if (!number || filtered.unchecked.includes(number)) throw Object.assign(new Error('Could not read chat'), { status: 502 });
   if (!messages.length) return { text: '', unchecked: filtered.unchecked };
