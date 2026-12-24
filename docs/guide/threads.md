@@ -149,7 +149,7 @@ Source: `protocol/app/lead.md:295-298`, `protocol/app/lead.md:337-349`, `protoco
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:424`, `protocol/app/lead.md:439`, `protocol/app/lead.md:449`, `protocol/app/lead.md:650`, `protocol/app/lead.md:886`, `protocol/app/lead.md:899`, `protocol/app/lead.md:927`, `protocol/app/lead.md:975`
+Source: `protocol/app/lead.md:424`, `protocol/app/lead.md:439`, `protocol/app/lead.md:449`, `protocol/app/lead.md:651`, `protocol/app/lead.md:886`, `protocol/app/lead.md:899`, `protocol/app/lead.md:927`, `protocol/app/lead.md:977`
 
 If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
 

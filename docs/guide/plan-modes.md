@@ -6,13 +6,13 @@ Plan mode controls how much hardening a feature includes now. It is separate fro
 
 The lead asks **How thorough should the plan be?** Choose Thorough, Two-part or Proof of concept; an unclear answer or no choice means Thorough. **Thorough** plans the full feature; **two-part** plans what normal use needs now and defers hardening to a follow-up; **proof of concept** also defers hardening but records it as accepted risk without an automatic follow-up; an accepted risk is an issue knowingly left unfixed. Hardening is work not needed for normal use: neither lighter mode defers what the feature needs to work or to build the right thing.
 
-Source: `protocol/app/lead.md:395`, `protocol/app/lead.md:398`, `protocol/app/lead.md:564`, `protocol/app/lead.md:567`, `protocol/app/lead.md:583`
+Source: `protocol/app/lead.md:395`, `protocol/app/lead.md:398`, `protocol/app/lead.md:568`, `protocol/app/lead.md:571`, `protocol/app/lead.md:583`
 
 ### What is the Deferred list?
 
 The Deferred list records hardening left out of a lighter-mode build, with evidence and notes for later. A card, a box in the thread with buttons, shows the list as it changes. It is labelled **Saved for the follow-up** in two-part mode and **Skipped for this proof of concept** in proof-of-concept mode; its hint explains that the items go into a new thread or are accepted as risks. Review or verification can add suitable hardening; failed required validation and items you pulled back cannot be deferred.
 
-Source: `viewer/pages/thread.js:5246`, `viewer/pages/thread.js:5248`, `protocol/app/lead.md:581`, `protocol/app/lead.md:584`, `protocol/app/lead.md:684`, `protocol/app/lead.md:959`
+Source: `viewer/pages/thread.js:5246`, `viewer/pages/thread.js:5248`, `protocol/app/lead.md:581`, `protocol/app/lead.md:585`, `protocol/app/lead.md:685`, `protocol/app/lead.md:961`
 
 ### Can I pull a deferred item back into the build?
 
