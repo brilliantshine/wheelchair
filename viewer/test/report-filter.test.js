@@ -194,8 +194,8 @@ const cases = [
 // WHEELCHAIR_PERF_TESTS=1 runs the same checks from 256 KiB up.
 const startSize = (process.env.WHEELCHAIR_PERF_TESTS === '1' ? 256 : 32) * 1024;
 const repeated = (unit, size) => unit.repeat(Math.ceil(size / Buffer.byteLength(unit)));
-function growsInStep(run) {
-  const time = size => { const start = performance.now(); run(size); return performance.now() - start; };
+function growsInStep(run, now = () => performance.now()) {
+  const time = size => { const start = now(); run(size); return now() - start; };
   const best = size => Math.min(time(size), time(size), time(size));
   let size = startSize;
   time(size); // The first run also compiles the code.
@@ -209,14 +209,23 @@ function growsInStep(run) {
   assert.fail(`time for ${size} -> ${4 * size} bytes, in ms: ${tries.join(', ')}`);
 }
 
-test('the timing check fails a scan that starts over at every match', () => {
-  let found = 0;
-  const startsOver = size => {
-    const matches = 2048 * size / startSize;
-    for (let from = 0; from < matches; from++) for (let at = 0; at < matches; at++) found += from ^ at;
+// A simulated clock, so a busy machine cannot change the outcome. A cost gets the
+// size, in units of 32 KiB, and how often that size has run.
+for (const [name, cost, passes] of [
+  ['passes time that grows in step', size => 5 * size, true],
+  ['passes when only the fifth try is not interrupted', (size, nth) => size >= 16 && nth < 5 ? 5000 : 5 * size, true],
+  ['fails a scan that starts over at every match', size => 5 * size * size, false],
+  ['fails a fast scan that starts over', size => size * size / 10, false],
+]) test('the timing check ' + name, () => {
+  let clock = 0;
+  const runs = {};
+  const run = size => {
+    size /= 32 * 1024;
+    runs[size] = (runs[size] ?? 0) + 1;
+    clock += cost(size, runs[size]);
   };
-  assert.throws(() => growsInStep(startsOver), /time for /);
-  assert.ok(found);
+  const check = () => growsInStep(run, () => clock);
+  if (passes) check(); else assert.throws(check, /time for /);
 });
 
 for (const row of cases) test(row.name, () => {
