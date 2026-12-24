@@ -106,7 +106,7 @@ None.
 
 ### Round 3 — 2026-12-23
 
-**Lanes:** pending.
+**Lanes:** Claude / Opus (Intent); GPT / GPT-6.2-sol (Mechanics); cross-family: yes.
 
 **Input:** `4d71b7e5f706024af580617d51eb9e90f9c8b388`. **State:** reserved.
 
