@@ -532,7 +532,7 @@ Filled by Stage 3. One row per worker brief.
 | T12 | Guide, routers and test map (split from T6) | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json` and its test | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-20 | the test-support suite | done |
 | R1 | Remediation 1: whole secret values, `<wheelchair>/` and assets exemptions in the filter (g1, g2, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol (the tier that finished T1) | wc-45e44956359b-worker-21 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
 | R2 | Remediation 1, second part: strings and blocks that run over lines, triple quotes, drive-letter asset paths, same result on a second pass (g1, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-22 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
-| R3 | Remediation 2: find every secret on the original text, join with the saved-key ranges, replace once (g5) | `viewer/pages/credential-guard.js` (one export), `viewer/app/report-filter.js`, `viewer/app/problem-report.js`, `viewer/test/report-filter.test.js`, `viewer/test/problem-report.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-23 | `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js` | pending |
+| R3 | Remediation 2: find every secret on the original text, join with the saved-key ranges, replace once (g5) | `viewer/pages/credential-guard.js` (one export), `viewer/app/report-filter.js`, `viewer/app/problem-report.js`, `viewer/test/report-filter.test.js`, `viewer/test/problem-report.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-24 | `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js` | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -639,3 +639,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — The Claude verifier's sandbox also had no browser, tmux or git history, and it could not read the brief because the sub-lead passed a file path instead of the text. Attempt 3 gets the brief as text, with the checks the sub-lead ran for it and on which commit.
 - 2026-12-24 — R3 started with wc-45e44956359b-worker-23 at Heavy.
 - 2026-12-24 — R3 restarted before any work landed: the lead decided the secret rules must find ranges on the original text and join them with the machines' ranges, instead of the sub-lead's first idea of placing the saved-key marker earlier.
+- 2026-12-24 — R3 started with wc-45e44956359b-worker-24 at Heavy.
