@@ -45,13 +45,13 @@ Source: `viewer/pages/thread.js:73-86`, `viewer/pages/thread.css:280-281`
 
 The strip above the message box shows how many helpers are working, whether any are waiting for an account, and the latest step from a working helper when available. Press the strip to see each helper’s title and current step. Press a helper’s row to open it in **Agents**.
 
-An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, a helper that ended its turn without sending the expected report and has stayed quiet after a reminder, or, for an idle helper, **An agent is stuck on its screen**. That last reason means the helper's screen needs you and messages for it are held; see [what if a quiet agent does not get my queued messages?](#what-if-a-quiet-agent-does-not-get-my-queued-messages).
+An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, a helper that ended its turn without sending the expected report and has stayed quiet after a reminder, or, for an idle helper, **An agent is stuck on its screen**. That last reason means the helper's screen needs you and messages for it are held; see [what if a quiet agent does not get my queued messages?](#what-if-a-quiet-agent-does-not-get-my-queued-messages). A helper whose question the lead has passed on to you is not flagged as quiet while that question card is open, or for about 10 minutes after you answer it.
 
 If a native Antigravity agent tries a blocked built-in tool (such as `run_command`), Antigravity ends that turn at once. Wheelchair automatically sends up to two short follow-up turns so the agent can carry on with its allowed Wheelchair tools; after a third refusal in a row (or immediately for a comparison verifier, a restarted lead's first setup turn, or a restricted project follow-update), Wheelchair reports the turn as failed naming the refused tool instead of letting the agent look idle.
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:86`, `viewer/pages/thread.js:7035`, `viewer/pages/thread.js:7045`, `viewer/pages/thread.js:7047`, `viewer/pages/thread.js:7102`, `viewer/app/agents.js:270-271`, `viewer/app/agents.js:283-287`, `viewer/app/agents.js:290-294`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:128-168`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3905-4080`
+Source: `viewer/pages/thread.html:86`, `viewer/pages/thread.js:7035`, `viewer/pages/thread.js:7045`, `viewer/pages/thread.js:7047`, `viewer/pages/thread.js:7102`, `viewer/app/agents.js:270-271`, `viewer/app/quiet.js:7-15`, `viewer/app/agents.js:283-288`, `viewer/app/agents.js:291-295`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:128-168`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3905-4080`
 
 ## How do I try a thread in my own copy?
 

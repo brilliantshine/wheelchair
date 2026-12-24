@@ -6,7 +6,12 @@ const roles = new Set(['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', '
 const reportRole = s => ['reviewer', 'verifier', 'researcher'].includes(s.role);
 const watched = s => Boolean(s.live && s.started_by && roles.has(s.role) && !(reportRole(s) && s.finished));
 const waiting = (thread, s) => thread.sessions.some(c => c.started_by === s.name && c.live && (c.owes_reply || c.awaiting_answer || c.status === 'waiting' || c.queue?.length));
-const isQuiet = (thread, s) => watched(s) && !s.switching && s.owes_reply && s.turn_ended && !s.queue?.length && !s.permission_open && !s.needs_open && !(Date.parse(s.limited_until) > Date.now()) && !waiting(thread, s);
+// A question this agent raised, passed on to the user, is still open or was answered so recently that
+// the answer may not have reached the agent yet. The lead's "I've asked" message re-creates the debt.
+const waitingOnUser = (thread, s, graceMs = 0, now = Date.now()) => (thread.cards || []).some(c => c.kind === 'question' && c.passes_on &&
+  (!c.answered && !c.retracted_at || Date.parse(c.retracted_at || c.answered_at) + graceMs > now) &&
+  require('./agents.js').questionChain(c, thread.cards).some(h => h.kind === 'message' && h.session === s.name));
+const isQuiet = (thread, s, graceMs) => watched(s) && !s.switching && s.owes_reply && s.turn_ended && !s.queue?.length && !s.permission_open && !s.needs_open && !(Date.parse(s.limited_until) > Date.now()) && !waiting(thread, s) && !waitingOnUser(thread, s, graceMs);
 const agentText = s => reportRole(s)
   ? '[wc:from app] Your turn ended with no report. If you ended it to wait on your own background work, wait for it in the foreground now. End your next turn with your report as your last message.'
   : '[wc:from app] Your turn ended without a result or a question (a message card with asks: true), and the session that started you is waiting for one. A status message does not count: it leaves you looking idle. Your own wc.js and card.js commands are always allowed, whatever your brief says about ports or the network. If your task is done, post your result. If you cannot finish, post a result with outcome blocked and the reason. If you need an answer, send a message with asks: true. If work remains, carry on with it. If you ended your turn to wait on your own background work, wait for it in the foreground now and report when it is done. If you already posted a result or a question, ignore this.';
@@ -74,7 +79,7 @@ async function checkQuiet(hub) {
           ? currentLiveLead(thread) || originalStarter : originalStarter;
         if (s.quiet_check_at && (!watched(s) || !s.owes_reply)) { delete s.quiet_check_at; changed = true; }
         if (stage === 2 && !s.quiet_starter_at && !starter?.live && watched(s) && s.owes_reply) { alert(hub, thread, s, 'dead'); changed = true; continue; }
-        if (s.quiet_check_at && Date.parse(s.quiet_check_at) <= Date.now() && isQuiet(thread, s)) {
+        if (s.quiet_check_at && Date.parse(s.quiet_check_at) <= Date.now() && isQuiet(thread, s, hub.quietEscalateMs)) {
           if (stage === 2 && !s.quiet_starter_at) continue;
           delete s.quiet_check_at; changed = true;
           if (stage === 0) { s.quiet_stage = 1; await enqueue(hub, thread, s.name, agentText(s), 'app', false, { save: false, deliver: false, quiet: 'agent' }); targets.add(s.name); }
@@ -82,11 +87,11 @@ async function checkQuiet(hub) {
             if (!starter?.live) alert(hub, thread, s, 'dead');
             else { s.quiet_stage = 2; await enqueue(hub, thread, starter.name, starterText(s), 'app', false, { save: false, deliver: false, quiet: 'starter', about: s.name }); targets.add(starter.name); }
           } else if (stage === 2) alert(hub, thread, s, 'turn');
-        } else if (stage === 2 && s.quiet_starter_at && Date.parse(s.quiet_starter_at) + hub.quietEscalateMs <= Date.now() && watched(s) && s.owes_reply && !waiting(thread, s)) { alert(hub, thread, s, 'timer'); changed = true; }
+        } else if (stage === 2 && s.quiet_starter_at && Date.parse(s.quiet_starter_at) + hub.quietEscalateMs <= Date.now() && watched(s) && s.owes_reply && !waiting(thread, s) && !waitingOnUser(thread, s, hub.quietEscalateMs)) { alert(hub, thread, s, 'timer'); changed = true; }
       }
       if (changed) await hub.save(thread);
       for (const name of targets) await deliver(hub, thread, thread.sessions.find(s => s.name === name));
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, isQuiet, arm, reset, alert, checkQuiet, needsCheck };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, alert, checkQuiet, needsCheck };
