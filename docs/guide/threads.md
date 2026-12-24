@@ -11,11 +11,11 @@ Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.j
 
 ### How do I report a problem?
 
-Open the thread header’s **⋯** menu and choose **Report a problem**. For an app-wide report, use **Settings → You → Help**. Add what went wrong and preview the report. It includes app and machine logs, browser errors, version and thread details when applicable. Recent chat is off by default; you can add it to a thread report.
+Open the thread header’s **⋯** menu and choose **Report a problem**. For an app-wide report, use **Settings → You → Help**. Add what went wrong and preview the report. It includes app and machine logs, browser errors, version and thread details when applicable. Recent chat is off by default; you can add it to a thread report. Code blocks are left out of the chat, so put any error output that matters in your note.
 
 Passwords, keys, names, email addresses and folder paths are filtered. The filter can miss things, so read the preview before sharing. Download or copy the report; it is not sent anywhere automatically.
 
-Source: `viewer/pages/thread.js:1855`, `viewer/pages/settings.js:3856`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`
+Source: `viewer/pages/thread.js:1855`, `viewer/pages/settings.js:3856`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`, `viewer/app/problem-report.js:224`
 
 ### Can my lead run the full test suite or open a pull request?
 
