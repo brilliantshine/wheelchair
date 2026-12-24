@@ -82,6 +82,13 @@ test('17 and 18: machine known values persist and note retry bypasses failure sk
   calls = []; await noteReport(hub, { note: 'test', retry: true }, options); assert.deepEqual(calls, ['hub', 'beta']);
 });
 
+test('a host name is filtered without its domain too', async () => {
+  const { noteReport } = require('../app/problem-report.js');
+  const requestMachine = async (_name, payload) => good(payload.texts, { hostname: 'Fixture-MacBook.local' });
+  const result = await noteReport(fakeHub(), { note: 'someone@Fixture-MacBook ~ % ls' }, { hubTokens: ['fixture-token'], requestMachine });
+  assert.equal(result.text, 'someone@[filtered name] ~ % ls');
+});
+
 test('5: trickling response exceeds the wall clock limit', async t => {
   const http = require('node:http');
   const { filterTexts } = require('../app/problem-report.js');
