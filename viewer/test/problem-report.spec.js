@@ -596,3 +596,197 @@ test('base request includes capped errors and dropped count', async ({ page }) =
     stack: '[too long, left out]',
   });
 });
+
+test('typing sends one note request after a pause and saving waits for it', async ({ page }) => {
+  const requests = await reportRoute(page);
+  await openSettings(page);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+  await page.clock.install();
+  const field = dialog.getByLabel('What went wrong?');
+  await field.pressSequentially('invented note');
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Copy' })).toBeDisabled();
+  await page.clock.fastForward(399);
+  expect(requests.filter((r) => r.part === 'note')).toHaveLength(0);
+  await page.clock.fastForward(1);
+  await expect.poll(() => requests.filter((r) => r.part === 'note').length).toBe(1);
+  expect(requests.find((r) => r.part === 'note')).toEqual({ part: 'note', note: 'invented note' });
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+});
+
+test('a new keystroke drops the reply to the older note', async ({ page }) => {
+  let release,
+    started = false;
+  const held = new Promise((r) => {
+    release = r;
+  });
+  await page.route('**/wheelchair/api/reports', async (route) => {
+    const b = route.request().postDataJSON();
+    if (b.part === 'base')
+      return route.fulfill({
+        json: { parts: { header: 'Header', details: 'Details' }, missing: [], unchecked: [] },
+      });
+    if (b.note === 'old') {
+      started = true;
+      await held;
+    }
+    return route.fulfill({ json: { text: b.note, unchecked: [] } });
+  });
+  await openSettings(page);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+  await page.clock.install();
+  const field = dialog.getByLabel('What went wrong?');
+  await field.fill('old');
+  await page.clock.fastForward(400);
+  await expect.poll(() => started).toBe(true);
+  await field.fill('new');
+  const oldResponse = page.waitForResponse((response) => response.request().postDataJSON()?.note === 'old');
+  release();
+  await (await oldResponse).finished();
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = resolve;
+        channel.port2.postMessage(null);
+      }),
+  );
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
+  await page.clock.fastForward(400);
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Preview report' }).click();
+  await expect(dialog.locator('.pr-preview')).toContainText('new');
+  await expect(dialog.locator('.pr-preview')).not.toContainText('old');
+});
+
+test('closing during the wait sends nothing, and reopening filters the kept draft', async ({ page }) => {
+  const requests = await reportRoute(page);
+  await openSettings(page);
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Download' })).toBeEnabled();
+  await page.clock.install();
+  await page.getByLabel('What went wrong?').fill('kept draft');
+  await page.keyboard.press('Escape');
+  await page.clock.fastForward(500);
+  expect(requests.filter((r) => r.part === 'note')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  await expect.poll(() => requests.filter((r) => r.part === 'note').length).toBe(1);
+  expect(requests.find((r) => r.part === 'note')).toEqual({ part: 'note', note: 'kept draft', retry: true });
+});
+
+test('Esc closes after clicking plain text in the dialog', async ({ page }) => {
+  await reportRoute(page);
+  await openSettings(page);
+  await page.getByText('Filtered out', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('Tab stays inside after clicking plain text in the dialog', async ({ page }) => {
+  await reportRoute(page);
+  await openSettings(page);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Copy' })).toBeEnabled();
+  await dialog.getByText('Filtered out', { exact: true }).click();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+  await dialog.getByText('Filtered out', { exact: true }).click();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Copy' })).toBeFocused();
+});
+
+test('Try again keeps focus in the dialog', async ({ page }) => {
+  let attempts = 0;
+  await page.route('**/wheelchair/api/reports', async (route) => {
+    attempts++;
+    if (attempts !== 3 && attempts !== 5)
+      return route.fulfill({ status: 503, json: { error: 'invented failure' } });
+    return route.fulfill({ json: { parts: { header: 'Header' }, missing: [], unchecked: [] } });
+  });
+  await openSettings(page);
+  let dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.getByRole('button', { name: 'Try again' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('copy fallback returns focus to Copy, and its error clears on the next press', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    document.execCommand = () => false;
+  });
+  await reportRoute(page);
+  await openSettings(page);
+  const dialog = page.getByRole('dialog');
+  const copy = dialog.getByRole('button', { name: 'Copy' });
+  await expect(copy).toBeEnabled();
+  await copy.click();
+  await expect(copy).toBeFocused();
+  await expect(dialog.locator('.pr-copy-error')).toContainText("Couldn't copy");
+  await page.evaluate(() => {
+    document.execCommand = () => true;
+  });
+  await copy.click();
+  await expect(dialog.locator('.pr-copy-error')).toBeEmpty();
+});
+
+test('copy finishing after close changes nothing', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: () =>
+          new Promise((_, reject) => {
+            window.rejectCopy = reject;
+          }),
+      },
+    });
+  });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await reportRoute(page);
+  await openSettings(page);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Copy' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Copy' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  await page.evaluate(() => window.rejectCopy(new Error('invented clipboard failure')));
+  await expect(dialog.locator('.pr-copy-error')).toBeEmpty();
+  expect(errors).toEqual([]);
+});
+
+test('Settings opener gets focus back after a redraw', async ({ page }) => {
+  await reportRoute(page);
+  await openSettings(page);
+  await page.evaluate(() => {
+    const block = document.querySelector('[aria-labelledby=help-heading]');
+    block.replaceWith(block.cloneNode(true));
+  });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Report a problem' })).toBeFocused();
+});
+
+test('preview is reachable by keyboard and its button says whether it is open', async ({ page }) => {
+  await reportRoute(page);
+  await openSettings(page);
+  const dialog = page.getByRole('dialog');
+  const toggle = dialog.getByRole('button', { name: 'Preview report' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('Report preview')).toBeFocused();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
