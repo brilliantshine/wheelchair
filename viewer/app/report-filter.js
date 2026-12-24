@@ -34,9 +34,13 @@ const secretSign = '(?:(?:=>|={1,3}|:=|:|：|＝)(' + emphasis + ')?' + /[ \t]*/
   + '|' + /(?<=["'\x60]),(?:\s|\\+[nrt]){0,64}(?=\\*["'])/.source
   + '|' + /(?<=[ \t])is(?::[ \t]*|[ \t]+(?=["'\x60]))/.source + ')';
 const secretField = new RegExp(secretName + emphasis + '?' + /(?:(\\*["'\x60])\]?)?/.source + emphasis + '?' + /[ \t]*/.source + secretSign, 'gi');
-// A label that ends its line can have its value in backticks or a code block below.
-const valueBelowAt = new RegExp('(?:' + /[ \t]*(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)/.source + '){1,3}[ \\t]*(?:(\x60{3})'
-  + /[\w+.-]*[ \t]*(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)/.source + '|\x60(?!\x60))', 'y');
+// Markdown code after a label: on the same line, or on a line below it that can
+// sit in a quoted reply. Line breaks can be written out, as in a JSON log.
+const lineBreak = /(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)/.source;
+const quotePrefix = /[ \t]*(?:>[ \t]*)*/.source;
+const codeStartAt = new RegExp('(?:[ \\t]*(?:' + lineBreak + quotePrefix + '){1,3}(?=\x60|~{3})|(?=\x60{2}))', 'y');
+const quotePrefixAt = new RegExp(quotePrefix, 'y');
+const codeRunAt = /\x60+|~+/y;
 const secretFlag = new RegExp(/(?<![\w-])--[\w-]{0,64}?/.source + secretName.replace(/\)$/, '|pass)')
   + /(?:[ \t]+|[ \t]*(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)[ \t]*-[ \t]+)(?![-<(|&;>\s])/.source, 'gi');
 const secretCell = new RegExp('^[\\w .*`"-]*?' + secretName + '[*_`"\\s]*$', 'i');
@@ -319,6 +323,41 @@ function redactSecrets(text, known, savedRanges) {
     return closing && end - closing.length > start && !/[\r\n]/.test(input.slice(start, end)) ? end - closing.length : 0;
   }
 
+  // A search that found nothing finds nothing from any later start either.
+  const exhausted = new Map();
+  function search(source, input, start) {
+    if (exhausted.get(source) <= start) return null;
+    const pattern = new RegExp(source, 'g');
+    pattern.lastIndex = start;
+    const found = pattern.exec(input);
+    if (!found) exhausted.set(source, start);
+    return found;
+  }
+
+  // Inline code closes with an equal run of backticks. A fence is a run of three
+  // or more, then the rest of its line, closed by a line with a run at least as long.
+  function codeValue(input, start, prefixAt) {
+    const run = matchAt(codeRunAt, input, start)[0];
+    let from = start + run.length, to;
+    const inline = run[0] === '\x60' && search('(?<!\x60)' + run + '(?!\x60)', input, from);
+    const fenced = run.length > 2;
+    const oneLine = inline && !new RegExp(fenced ? lineBreak : /[\r\n]/).test(input.slice(from, inline.index));
+    const opened = fenced && !oneLine && search(lineBreak, input, from);
+    if (oneLine) {
+      to = inline.index;
+    } else if (opened) {
+      const fence = run + run[0] + '*';
+      const closing = search(lineBreak + quotePrefix + fence, input, opened.index) ?? search(fence, input, opened.index);
+      from = opened.index + opened[0].length;
+      to = closing ? Math.max(from, closing.index) : lineEnd(input, from);
+    } else if (run.length === 1) {
+      to = lineEnd(input, from);
+    } else return null;
+    from = Math.min(to, from + matchAt(prefixAt, input, from)[0].length);
+    const value = input.slice(from, to).trimEnd().replace(/(?:\\{1,8}[rn])+$/, '');
+    return value ? [from, from + value.length, to] : null;
+  }
+
   function secretValue(m, flag) {
     const input = m.input;
     let prefixEnd = m.index + m[0].length;
@@ -336,16 +375,8 @@ function redactSecrets(text, known, savedRanges) {
       return line[1].length > indent ? start + line[0].length : 0;
     }
     let start = prefixEnd;
-    const below = !flag && matchAt(valueBelowAt, input, start);
-    if (below) {
-      const opened = start + below[0].length;
-      const from = opened + matchAt(indentAt, input, opened)[0].length;
-      const limit = lineEnd(input, from);
-      const closing = below[1] ? input.indexOf(below[1], from) : from + input.slice(from, limit).indexOf('`');
-      const to = closing >= from ? closing : limit;
-      const value = input.slice(from, to).trimEnd().replace(/(?:\\{1,8}[rn])+$/, '');
-      return value ? [from, from + value.length, to] : null;
-    }
+    const code = !flag && matchAt(codeStartAt, input, start);
+    if (code) return codeValue(input, start + code[0].length, code[0].includes('>') ? quotePrefixAt : indentAt);
     const wrapped = indentedLine(start);
     if (wrapped && matchAt(wrappedValueAt, input, wrapped)) start = wrapped;
 
