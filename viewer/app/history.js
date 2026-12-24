@@ -31,7 +31,7 @@ async function recentMessages(hub, thread, { limit = 20 } = {}) {
   const messages = visibleRows(result, deps.thread).filter(item => !item.card)
     .sort((a, b) => compareString(String(a.at), String(b.at)) || compareString(String(messageId(a)), String(messageId(b))))
     .map(item => ({ at: item.at, who: item.type === 'human' ? 'user' : 'lead',
-      text: (item.text || '').replace(/^\[attached: [^\r\n]*\]\r?$/gm, '[attachment]'),
+      text: (item.text || '').replace(/^[ \t]*\[attached: [^\r\n]*\]\r?$/gm, '[attachment]'),
     })).filter(item => item.text.trim()).slice(-limit);
   return { messages, incomplete: !deps.sessionProved.every(Boolean) };
 }

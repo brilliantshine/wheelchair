@@ -149,7 +149,7 @@ test('credential retraction sorts at its retraction time', async t => {
 test('recent messages count only chat and preserve complete text and attachment markers', async t => {
   const record = thread();
   const rows = Array.from({ length: 25 }, (_, i) => message(`m${i}`, 'new', i % 2 ? 'assistant' : 'human', i, `text ${i}`));
-  rows[10].text = 'first\n[attached: /invented folder/a b.txt]\nlast';
+  rows[10].text = 'first\n  [attached: /invented folder/a b.txt]\nlast';
   rows[11].text = 'z'.repeat(4100);
   rows.push(...Array.from({ length: 30 }, (_, i) => ({ ...message(`card${i}`, 'new', 'human', 30 + i), card: true })));
   rows.push(message('worker', 'worker', 'assistant', 59));
