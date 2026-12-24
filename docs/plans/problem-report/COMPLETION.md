@@ -26,7 +26,7 @@ Tests named "node" are in `viewer/test/problem-report.test.js`, "browser" in `vi
 | S7 Hub side | this run | `viewer/app/problem-report.js:131`, `:157`, `:185`, `:295`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
 | S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:295`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
 | S9 Browser errors | this run | `viewer/pages/browser-errors.js:12`, `:23`, `:28`; loaded by all ten `viewer/pages/*.html` | browser: "real hub: a real browser error reaches the report", "serialized error payload keeps newest within 128 KiB" |
-| S10 Filter | this run | `viewer/app/report-filter.js:428`, `:153`, `:41` (inline code) | filter tests (633), one table row per rule, order and exemption |
+| S10 Filter | this run | `viewer/app/report-filter.js:428`, `:153`, `:41` (inline code) | filter tests (634), one table row per rule, order and exemption |
 | S10 Where known values come from | this run | `viewer/app/problem-report.js:56`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
 | S11 Hub route | this run | `viewer/app/routes.js:97-150`, `:158` | node tests 14, 15, 21, 22, 23, 24 |
 | Documentation | this run | `docs/guide/threads.md:12`, `docs/guide/README.md:21`, `docs/guide/settings.md:5`, `viewer/AGENTS.md`, `machine/AGENTS.md:90`, `viewer/app/API.md:12`, `machine/API.md:10`, `test-support/test-map.json` | own recount of all 1,418 guide source references; test-support suite (130) |
@@ -94,6 +94,7 @@ These can stay in a report. The screen tells people to read it before sharing.
 - A password in a code block in your own note. Chat leaves code blocks out altogether, so error output pasted into chat as a code block is missing from the report too.
 - A secret in inline code when the label is not directly followed by a colon or an equals sign ("the token for staging:", a heading "Token"), or a plain value on the line below its label.
 - Inline code on the line below its label when something else is on that line, unless the line is indented.
+- In chat, a code block in a few unusual places: a `~~~` block in a quote that starts on the same line as a list marker, a block that is slightly indented and holds another fence indented further, and a `~~~` block in text with old-style line breaks. The filter still reads what shows.
 - A few rarer code forms: Ruby's `||=`, an index written with spaces, an unquoted Bash array key, and a path in `${DIR-/srv/x}`.
 - The second word of an unquoted YAML password, and the rest of a password with an apostrophe when a shell prints it.
 - Less common commands and files: `docker login -p x`, `redis-cli -a x`, `.netrc` lines, Nodemailer's `pass: 'x'`, SQL Server's `Pwd=x`.
@@ -101,7 +102,7 @@ These can stay in a report. The screen tells people to read it before sharing.
 - With a machine offline, an unusual-looking key that is saved only on that machine; the screen and the report say so.
 - The network card name after an IPv6 address; the address itself is removed.
 
-The filter also removes some harmless text: the word after a flag such as `--token`, a cell beside or a column under a name such as Token, and four-part version numbers, which look like addresses. In chat, a code block that never closes takes the rest of its message with it.
+The filter also removes some harmless text: the word after a flag such as `--token`, a cell beside or a column under a name such as Token, and four-part version numbers, which look like addresses. In pasted code, `=== undefined)` after a name such as `row["token"]` loses `undefined)`. In chat, a code block that never closes, or one with backticks in a quote that starts on the same line as a list marker, takes the rest of its message with it.
 
 ## Remediation rounds
 
@@ -330,3 +331,19 @@ Inside chat, a label right before a block (`Password: [code block left out]`) sh
 - Every difference comes from g15 or the inline code rule.
 - In 32 inputs something stays that 17ee92553 removed, all through g15: a quoted index whose value is itself a secret name in quotes with another sign after it, such as `env['API_KEY'] = "password" := x`. No real source is known. g15 has done this since 4755db956.
 - A second pass changes 134 of the 1,000,000 outputs (83 on 17ee92553). On the 250,000 inputs looked at more closely, it only ever removed more, and the inline code rule added none.
+
+### Remediation 10 (after attempt 10 on f78b3e8fd)
+
+Attempt 10 confirmed that the filter equals 17ee92553 except for g15 and the inline code rule, and found four rare message shapes in the chat cut (g22 to g25). The lead accepted all four as rare paths, unfixed (PLAN.md, Accepted Risks), so attempt 10 counts as passed for f78b3e8fd. Attempt 7 checked the rest of the plan, on 4755db956.
+
+Since f78b3e8fd only `viewer/test/report-filter.test.js` and plan files changed. `growsInStep`, the timing check, could fail by chance: it compared the smallest of three CPU readings, and one such reading was far too low. It now measures elapsed time, grows the small input until it takes 15 ms, and fails only when five tries in a row grow more than nine times for four times the text.
+
+| Proof | Result |
+|---|---|
+| The test file alone | 634 of 634, 23 s; with `WHEELCHAIR_PERF_TESTS=1` 634 of 634, 48 s |
+| 30 runs, 6 at a time, beside 48 busy processes on 16 cores (load about 55) | 30 of 30 passed |
+| The version before it, without the 15 ms rule, beside 32 busy processes | 3 of 30 failed, which is why the rule is there |
+| Filter without its memory in `wordEnd` | fails: 40 ms becomes 590 ms, five times |
+| Filter without its memory of unclosed quotes | fails: 1.6 s becomes 26 s, five times |
+| Filter without its memory of brackets, or of continued quotes | passes: no test input gets out of step |
+| A test in the file itself runs the check on a scan that starts over at every match | the check fails it, as it should |
