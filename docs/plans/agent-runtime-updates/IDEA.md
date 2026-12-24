@@ -5,42 +5,38 @@ mode: two-part   # thorough | two-part | proof-of-concept
 created: 2026-12-23
 ---
 
-# Keep agent programs and their models current
+# Keep agent programs up to date
 
 ## What we're building
 
 Wheelchair keeps the agent programs it runs (Claude Code, Codex and the others) up to date
-on each machine without Collin doing anything. A model tier can follow "the newest model
-in this family" instead of one exact name, so a new minor model (Opus 5.5 → 5.6, say) is
-picked up with no wheelchair pull request and no Settings change.
+on each machine without Collin doing anything, so new models those programs support can be
+picked in Settings without a wheelchair pull request. Choosing the model stays Collin's job.
 
 ## Why — the problem
 
 - The agent programs go stale. Wheelchair installs them but never updates them. Claude
   Code's own updater is off on this machine and Codex (installed through npm) never
   updates itself. Today Claude Code is about a week behind and Codex is two releases behind.
-- Models go stale. Out of the box every tier is pinned to an exact model name, so a new
-  Opus is never used until someone changes the pin by hand. Claude tiers can already be set
-  to "Latest Opus" in Settings, but that only reaches as far as the installed Claude Code
-  knows, which is stale too. GPT has no "latest" choice at all, only a "newer model
-  available" note.
+- A stale program can't run a new model even when Collin picks it ("Latest Opus" only
+  reaches as far as the installed Claude Code knows; a typed exact name fails on an old
+  program).
 
 ## What good looks like
 
 - A new release of an agent program gets installed on its own, on every machine, within a
   day or so, without interrupting an agent mid-turn.
-- When a new minor model comes out in a family a tier follows, agents started after that
-  use it, with no code change and no Settings change.
-- Settings shows which version of each program is installed, when it last updated, and
-  which actual model each "latest" tier is running.
+- After that, Collin can switch a tier to the new model in Settings ("Latest <family>" or
+  typing its name) and agents use it.
+- Settings shows which version of each program is installed and when it last updated.
 - Collin can turn the automatic updates off.
 
 ## Not doing
 
 - Changing how wheelchair updates itself.
 - Adding new agent programs or providers.
-- Moving a tier across a major version on its own (Opus 5 → Opus 6) unless planning
-  decides that's wanted.
+- Switching any tier's model automatically, for any provider (Collin chooses models himself).
+- Changing the built-in model lists or default pins.
 
 ## Constraints
 

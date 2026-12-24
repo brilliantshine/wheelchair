@@ -4,7 +4,7 @@ status: ready-for-review   # planning | ready-for-review | approved | implementi
 created: 2026-12-23
 ---
 
-# Keep agent programs and their models current
+# Keep agent programs up to date
 
 **Idea:** `IDEA.md` — what this is for and why, in plain language. Read it first.
 
@@ -40,16 +40,19 @@ created: 2026-12-23
 | 17 | Soft check-in after round 3: Collin chose Keep going (card d4a64c1e-f1d9-0fea-e89c-cb25fcb5495f), round 3. Run round 4; soft check-in interval resets. | Collin's answer. | user |
 | 18 | The recorded newest per family and major never goes down: each run records the newer of the existing entry and the newest non-skipped listed model. | Round 4: lowering it after a skip could release a tier Collin held back. | review-round-4 |
 | 19 | GPT holdback is tracked per tier, not by a recorded newest model. Each tier remembers the model `follow` last left it on and whether it is held. A tier Collin changes by hand to something other than the newest eligible model is held; changing it by hand to the newest eligible model resumes following. Skips only decide which models are eligible. Supersedes the state rules of Decisions 15, 16 and 18; the user-facing promise of Decision 15 is unchanged. | Rounds 2–5 kept finding cases where a family-wide high-water mark misread a tier's intent. Per-tier memory answers "did Collin change this tier himself?" directly. | review-round-5 |
+| 20 | Scope cut: no automatic model switching. Drop GPT following (B3), the Claude default-pin change and migration (B1, B2), and Deferred D1 and D4. Program updates stay. Supersedes Decisions 6, 7, 10, 11, 15, 16, 18 and 19. IDEA.md What, Why, What good looks like and Not doing updated. (card 35d7bacb-8716-9326-b792-fc3a8b3a66a2) | Collin: "all i want is support for the models, auto switching doesn't mean much to me right now"; then "Yes, cut it down". The split offer (card 8340af87) was retracted as moot. | idea-change |
+| 22 | Program updates cover every installable program on every machine: Claude Code, Codex, Antigravity, Kimi Code and Pi (OpenRouter). Collin confirmed he wants all providers. Replaces the model-following half of Decision 4, which Decision 20 dropped. | Collin: "i'd like this for the other providers too". | user |
+| 21 | No Claude model discovery: new Claude models are picked with "Latest <family>" or by typing the exact name in the tier's Other field, which Settings already supports (`viewer/pages/settings.js:713`). | Both already work once Claude Code is current; a named list entry would need a model source Claude Code doesn't expose. | defaulted |
 
 ## Spec
 
-Two parts: **A. program updates** and **B. tiers that follow the newest model**.
+Program updates only. Nothing switches a model automatically.
 
 Machine names: everywhere below, a machine is identified by its canonical configured name. Session and thread records may say `hub`; convert with the same lookup `balancer.machineNameOf` uses (`viewer/app/balancer.js:127`, `hub.state.resolveMachine`) before comparing with `hub.machines()` keys or harness status keys.
 
 ### A1. Setting
 - New hub setting `agent_updates: { enabled: boolean }`, default `true`, in `viewer/app/settings.js` (load, normalize, describe), saved through the existing `PUT /settings/preferences` route (`viewer/app/routes.js:866`) like `auto_update`. Saving it bumps the existing `settings` revision.
-- Settings → AI providers → Harnesses block (`viewer/pages/settings.js`): one switch "Keep agent programs and GPT models updated", line "Updates each installed program once a day when none of its agents is mid-turn, and moves GPT tiers to new minor versions. Claude tiers set to Latest use the newest model the installed Claude Code knows, so turning this off also stops them moving to new Claude models." `settings.describe` includes `agent_updates` and `harness_updates` (A4), and `blockSlice('harnesses', d)` includes both, so the block live-refreshes through the existing settings revision poll. When `harness_updates` changes, the page also calls its existing harness status refresh (`refreshStatus`), so the installed-version label matches. When off, nothing new is scheduled; an update already running finishes and is recorded; the manual Install button is unchanged.
+- Settings → AI providers → Harnesses block (`viewer/pages/settings.js`): one switch "Keep agent programs updated", line "Updates each installed program once a day when none of its agents is mid-turn, so new models work when you pick them." `settings.describe` includes `agent_updates` and `harness_updates` (A4), and `blockSlice('harnesses', d)` includes both, so the block live-refreshes through the existing settings revision poll. When `harness_updates` changes, the page also calls its existing harness status refresh (`refreshStatus`), so the installed-version label matches. When off, nothing new is scheduled; an update already running finishes and is recorded; the manual Install button is unchanged.
 
 ### A2. Daily update per machine and program
 - New module `viewer/app/harness-update.js` owns scheduling and state. `hub.js` adds `harnessUpdate.tick(hub)` to the existing 60-second `waitTimer` list (`viewer/app/hub.js:198`).
@@ -74,28 +77,9 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - Each installed program row per machine always shows its installed version (today `harnessRow` shows it only when not signed in; show it in both cases, e.g. "Signed in · 2.1.348").
 - Below it, one of: "Updated <relative time> (<before> → <after>)", "Checked <relative time>, already current" (ok and before = after), "Last update failed <relative time>: <error>", "Updating…", "Waiting for its agents to finish" (enabled, due, not idle), or "Installed outside wheelchair; update it yourself" (unmanaged). Data comes from `harness-update.js` through `settings.describe`, as `harness_updates`.
 
-### B1. Claude follows the newest model
-- `connectors/claude/manifest.js` `models.pins`: light `haiku`, standard `sonnet`, heavy `opus`, critical `fable`, lead `opus`; then regenerate `connectors/registry.json` with `node connectors/export.js`. These already appear as "Latest <family>" options and are passed verbatim as `--model` (`connectors/claude/machine.js:386`).
-- `codex/model.sh` keeps treating `haiku`/`sonnet`/`opus` as model values on the right of a pin line (they are `slotAliases` only as command arguments). Test: `claude.heavy = opus` → `model.sh claude heavy` prints `opus`.
-
-### B2. One-time Claude pin migration
-- New `codex/model.sh migrate`, called from `install.sh` right after `model.sh init` (`install.sh:168`). Under the existing pins lock it reads the active pins (`models.v2`, which `init` guarantees) and, for each `claude.<slot>` entry whose model equals the previous built-in default for that slot (sub-lead compares with the previous lead default), sets the family name, keeping effort: `claude-haiku-5-5`→`haiku`, `claude-sonnet-5-5`→`sonnet`, `claude-opus-5-5`→`opus`, `claude-fable-5-2`→`fable`. Writes through the existing `rendered`/`atomic_write`. Other providers' lines (including `gemini-third-party`) are untouched.
-- It then writes the stamp file `<pins path>.migrated-latest` and does nothing when that file exists.
-
-### B3. GPT follows minor releases
-- New `codex/model.sh follow` command. It reads, decides and writes inside one `write()` pins lock (`codex/model.sh:594`), so a concurrent `set` or `skip` is never undone. It uses the existing GPT discovery (`visible_models`, `newer_first`, `model_parts`) and a state file `<pins path>.follow.json`: `{ "<slot>": { "last": "<model follow last saw on this slot>", "held": boolean } }`.
-  - Slots: the GPT work tiers and lead, plus sub-lead only when it has its own entry (an inherited sub-lead keeps inheriting). Skip `none` and any model not shaped `gpt-<version>-<family>`.
-  - For each slot, take its current model (explicit or default) and the **newest eligible** model: the newest listed, non-skipped model with the same family and major as the current model (or the current model itself if none is newer).
-  - Held or not: with no state entry for the slot, it is following (`held: false`). If the current model differs from `last`, Collin changed it by hand: `held` becomes true unless the current model is the newest eligible one. If it equals `last`, `held` keeps its saved value.
-  - If not held and the newest eligible model is newer than the current one, set the slot to it, keeping effort. A moved default slot becomes an explicit pin.
-  - Save `last` as the slot's model after this run. Print one line per change.
-  - A higher major is never applied; the existing heads-up still reports it.
-- Fresh discovery: the GPT cache path (`codex/model.sh` `paths()`, `viewer/app/settings.js:655`) becomes the most recently modified of `$CODEX_HOME/models_cache.json` (or `~/.codex/models_cache.json`) and `~/.wheelchair/accounts/*/models_cache.json`, so a hub whose Codex runs under account homes still sees new models. One helper in `codex/model.sh` owns this choice; `settings.js` gets the path from it (via `show --json` or a `cache-path` command) instead of computing its own.
-- `harness-update.js` runs `model.sh follow` (through `settingsStore.modelCommand`) once an hour when `agent_updates.enabled`, and bumps the `settings` revision when it printed a change. The switch covers program updates and GPT following; Claude "Latest" tiers are resolved by Claude Code, so they reach only the newest model the installed Claude Code knows; with the switch off, Claude Code stops updating and they stop moving (say so in the guide, matching A1's line).
-
-### B4. Docs and routers
-- `docs/guide/agents-and-models.md`: how Claude "Latest" tiers and GPT minor following work, and the off switch. Say that setting a GPT tier by hand to an older model keeps it there, that setting it to the newest model makes it follow again, and that skipping a model only stops tiers moving to it. `docs/guide/settings.md`: the new switch and status lines. `docs/guide/README.md`: index line if a new question is answered.
-- `viewer/AGENTS.md`: row for `app/harness-update.js`. `codex/AGENTS.md`: `model.sh migrate`, `follow` and the cache-path rule.
+### B. Docs and routers
+- `docs/guide/agents-and-models.md`: that wheelchair keeps the programs current, and how to switch to a new model ("Latest <family>" or typing its exact name in Other). `docs/guide/settings.md`: the new switch and status lines. `docs/guide/README.md`: index line if a new question is answered.
+- `viewer/AGENTS.md`: row for `app/harness-update.js`. (`codex/model.sh` is unchanged.)
 
 ### Owners
 - Program update schedule, idle rule use and update state: `viewer/app/harness-update.js`; callers `hub.js` timer, `settings.describe`.
@@ -103,31 +87,24 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - Per-session busy predicate: `viewer/app/auto-update.js` (`sessionBusy`, `asideBusy`); callers `activeTurns`, `harness-update.js`.
 - Managed check: machine harness status (`machine/service.js`), from manifest `install.managedPrefix`.
 - `agent_updates` setting: `viewer/app/settings.js`; callers `harness-update.js`, Settings page.
-- Claude migration, GPT follow and its state file, GPT cache path: `codex/model.sh`; callers `install.sh`, `harness-update.js`, `settings.js`.
-- Default pins: the connector manifests; `connectors/registry.json` generated by `node connectors/export.js`.
 
 ### Not in this thread
 - Programs that are not installed are never installed automatically.
 - No rollback to an older program version.
-- Kimi, Antigravity and OpenRouter model following.
+- Any automatic model switching; model lists and default pins are unchanged.
 
 ### Validation
 - `npm --prefix viewer test -- test/app-auto-update.test.js` — `activeTurns` unchanged after extracting `sessionBusy`/`asideBusy`.
 - `npm --prefix viewer test -- test/app-harnesses.test.js` — extend: daily start (fake clock); skipped when a same-provider session on that machine is busy, including a session recorded as `hub` on the hub's configured machine; runs when the busy session is on another machine or provider; skipped when switched off, not installed, `recipe` false or unmanaged; finishing recorded after the setting is turned off and after a reload of the state file; a GET result with a different `started_at` is not taken as this attempt; a refused POST records a failure; any attempt unfinished after 20 minutes is closed as failed, also with no `job_started_at`; 24-hour retry.
 - `npm --prefix viewer test -- test/app-settings.test.js` — `agent_updates` default true, saved via preferences, `settings` revision bump.
-- `bash codex/test/run.sh` — extend: family names as pin values; `migrate` rewrites each old Claude default in `models.v2`, keeps effort and custom pins and `gemini-third-party`, writes the stamp and does nothing on a second run (also after a later `set`); `follow` on first run moves every slot to the newest eligible model, keeps effort, ignores higher majors and skipped models, leaves an inherited sub-lead unset; a slot set by hand to an older model stays there through later runs, also after a skip and a newer release; a slot set by hand to the newest eligible model follows the next release (including after skipping the model it was moved to and choosing the newest remaining one); a slot set by hand while the switch was off is judged the same way when it comes back on; cache path picks the newest of several homes.
 - `bash machine/test/run.sh` — extend the existing harness status and session-start tests: `managed` flag; install POST reply carries `started_at`; a session start and an aside turn for a provider whose install job is running wait until it ends, and launch after 45 s if it does not.
 - `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` — the switch, the always-shown version and each status line render.
-- `bash install/test/run.sh` — install calls `model.sh migrate` after `init`.
-- `node connectors/export.js --check` passes.
 
 ## Deferred
 
 | # | Item | Why it can wait | Source | Notes for the follow-up |
 |---|------|-----------------|--------|-------------------------|
-| D1 | Show the actual Claude model behind a "Latest" tier in Settings | Claude still uses the newest model; this is visibility only | planning | Read the model from Claude session transcripts (connectors/claude) and report it per tier; Decision 10 |
 | D2 | Roll back a program update that breaks agent starts | Recipes install the vendor's current release, which is normally fine; a bad release is rare and fixed by the vendor | planning | Keep the previous version (Claude keeps old versions in ~/.local/share/claude/versions; npm needs a pinned reinstall) and revert after repeated launch failures |
-| D4 | GPT minor following when Codex never runs on the hub | The hub's own or account-home Codex caches cover a hub that runs agents; remote-only Codex is uncommon | review-round-1 | Ask machines for their newest models_cache.json and merge |
 | D3 | Smarter retry after a failed update (back off, notify after repeated failures) | A daily retry already recovers transient network failures | planning | Settings already shows the failure; a needs item after N failures |
 
 ## Accepted Risks
@@ -243,6 +220,6 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 ## Log
 
-- Pending review decision (round 5): split offer for B3 "GPT follows minor releases" (upheld majors in rounds 3, 4 and 5; no other part in round 5). Proposed child: "GPT tiers follow new minor models", depends on this thread, carries B3, Decisions 11, 15, 16, 18, 19 and Deferred D4. Card: 8340af87-ca3e-0d06-4f93-3b82fd4a14cd.
+- Settled (round 5, Decision 20): split offer for B3 "GPT follows minor releases" (upheld majors in rounds 3, 4 and 5; no other part in round 5). Proposed child: "GPT tiers follow new minor models", depends on this thread, carries B3, Decisions 11, 15, 16, 18, 19 and Deferred D4. Card: 8340af87-ca3e-0d06-4f93-3b82fd4a14cd, retracted as moot after the scope cut.
 
 - Round 3 unclean: third unclean round since Collin's last decision; soft check-in pending before round 4. Needs card: d4a64c1e-f1d9-0fea-e89c-cb25fcb5495f.
