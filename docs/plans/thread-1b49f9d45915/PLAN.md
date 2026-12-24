@@ -1,6 +1,6 @@
 ---
 slug: thread-1b49f9d45915
-status: ready-for-review
+status: approved
 created: 2026-12-23
 ---
 
@@ -58,6 +58,15 @@ None.
 - Strengthen the single-repo rollback case in `machine/test/service.test.js` to prove an allocated branch is cleaned up on a failed native launch and retry succeeds on the same native path. Confirm existing multi-repo coverage proves parity. Extend the parallel large-reply case in `machine/test/native-runner.test.js` with a controlled child reader. Keep it paused while the first reply blocks stdin. Confirm the runner handles the second reply while stdin is still blocked, then resume the reader. Use deterministic fixture signals or write instrumentation with the actual child pipe, keeping the test independent of a fixed sleep. Check both distinct payloads exactly and prove a subsequent turn succeeds on the same runner.
 - Audit `protocol/app/`, the affected templates, and `viewer/test/protocol-rules.test.js`. Extend its existing handoff/ownership checks only where losing a pointer or authoritative clause would silently drop the behavior. Review the actual text against the incident examples since text assertions only guard presence and handoff. Add narrow explicit picker reader edges for any newly asserted protocol file the existing reader entries miss, and verify the picker selects the owning suite.
 - Run `npm --prefix viewer test -- test/protocol-rules.test.js test/app-harnesses.test.js`. Run `bash machine/test/run.sh machine/test/service.test.js machine/test/kimi.test.js machine/test/native-providers.test.js machine/test/multi-repo-workspace.test.js machine/test/native-runner.test.js`. Add the targeted command for any different owning fixture selected during implementation. If the test map changes, run `node test-support/pick-tests.js --base <base> --head <candidate> --json` and run the reuse query on a prose-only comparison whose base already contains the new reader edge. Assert it selects `viewer/test/protocol-rules.test.js` for each new reader path.
+
+### How evidence moves through the existing checks
+
+```mermaid
+flowchart TD
+  MAP[Find who reads the changed state] --> LEAD[Resolve unknowns the plan relies on]
+  LEAD --> REVIEW[Require evidence from real producer to real consumer]
+  REVIEW --> BUILD[Exercise cleanup, retry, and large concurrent replies]
+```
 
 ## Accepted Risks
 
@@ -125,4 +134,6 @@ None.
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Ready check preparation: hub and machine answered session listing. Codex preflight passed. The approval card checks active provider readiness and the deployed machine version against the hub.
 
