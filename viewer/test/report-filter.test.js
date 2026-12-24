@@ -318,3 +318,235 @@ test('R3.13 1 MiB with 2,000 saved ranges', () => {
   assert.equal(filterText(input, {}, ranges), `${prefix}${marker}\n`.repeat(ranges.length) + padding);
   assert.ok(performance.now() - start < 1000, '1 MiB filter with saved ranges exceeded 1 second');
 });
+
+const awsFixture = 'AKIA' + 'QWERTYUIOPASDFGH';
+const skFixture = 'sk-' + 'aB3'.repeat(9);
+const fixtureInstall = '/opt/fixture/wheelchair';
+const fixtureCode = '<wheelchair>/viewer/a.js';
+const fixtureCommit = '0123456789abcdef'.repeat(2) + '01234567';
+const fixtureShortCommit = 'a1b2c3d';
+const fixtureUuid = '550e8400-e29b-41d4-a716-446655440000';
+const boundaryKnown = {
+  secrets: ['hubstandinvalue'], usernames: ['alice'], names: ['moonbase'],
+  person: 'Zora Quill', installs: [fixtureInstall], projects: ['/work/fixture'],
+  homes: ['/home/fixture'], commits: [fixtureCommit, fixtureShortCommit],
+};
+
+const boundaryStarts = [
+  '', ' ', '\n', '\t', '=', ':', '"', "'", '`', '(', '[', '{', '<', ',', ';', '|', '**',
+  '_', '- ', 'fn@', '->', '2>', '&', '\\n', '\\\\n', '\\'.repeat(4) + 'n', '\\t',
+  '\\r\\n', '\\u0000', '\x1b[31m', '\\u001b[31m', '\\x1b[1;32m', '\\033[0m',
+  '-I', '-L', '路径', '\u00a0', '…', '/wheelchair/assets/a.js\\n',
+  '/wheelchair/app/thread\\n', fixtureCommit + ' ',
+  ...[fixtureCode, fixtureInstall + '/viewer/a.js'].flatMap(code =>
+    ['\\n', ',', ':3:4)', '|'].map(end => code + end)),
+];
+const boundaryEnds = ['', ' kept', '\nkept', '\\nkept', '\x1b[0m kept', '" kept', ', kept', '. kept', ': kept'];
+
+for (const [kind, value, privatePart, options = {}] of [
+  ['absolute path', '/opt/privatepart/app/run.sh', /privatepart/],
+  ['tilde path', '~/privatepart/x', /privatepart/],
+  ['home folder', '/home/fixture/privatepart/x', /privatepart/],
+  ['project folder', '/work/fixture/privatepart', /privatepart/],
+  ['Windows path', String.raw`C:\new\privatepart\x`, /privatepart/],
+  ['UNC path', String.raw`\\nas\privatepart\x`, /privatepart/],
+  ['IPv4', '10.2.3.4', /10\.2\.3/],
+  ['IPv6', 'fd00:12::9', /fd00/],
+  ['email', 'privatepart@corp.invalid', /privatepart/],
+  ['outside link', 'https://privatepart.invalid/a', /privatepart/],
+  ['host name', 'moonbase', /moonbase/, { omitUnderscore: true }],
+  ['user name', 'alice', /alice/, { omitUnderscore: true }],
+  ['Settings name', 'Zora Quill', /Zora|Quill/, { omitUnderscore: true }],
+  ['AKIA shape', awsFixture, /QWERTY/, { omitUnderscore: true }],
+  ['sk shape', skFixture, /aB3/, { omitUnderscore: true }],
+  ['hub token', boundaryKnown.secrets[0], /hubstandinvalue/],
+  ['hex run', '0f'.repeat(20), /0f0f/],
+  ['mixed run', 'Qz9hK8mP7rX6jV5sD4nW3fB2yG1cT0kLm', /Qz9/],
+  ['token field', 'token=privatepart', /privatepart/],
+  ['Authorization', 'Authorization: Basic privatepart', /privatepart/, { wholeLine: true }],
+  ['quoted Authorization', '"authorization": Basic privatepart', /privatepart/, { wholeLine: true }],
+  ['backtick Cookie', '`Cookie`: a=1; b=privatepart', /privatepart/, { wholeLine: true }],
+  ['backtick password', '`password`: ab,privatepart', /ab,|privatepart/],
+]) {
+  test('R4.1 boundary matrix for ' + kind, () => {
+    for (const start of boundaryStarts) {
+      if (start === '_' && options.omitUnderscore) continue;
+      for (const end of boundaryEnds) {
+        const input = 'before! ' + start + value + end + '\n!after';
+        const actual = filterText(input, boundaryKnown);
+        const label = JSON.stringify(start + value + end);
+        assert.doesNotMatch(actual, privatePart, label);
+        assert.ok(actual.startsWith('before! ') && actual.endsWith('\n!after'), label);
+        if (end.endsWith(' kept') && !options.wholeLine) assert.ok(actual.endsWith(' kept\n!after'), label);
+        if (end === '\nkept') assert.ok(actual.endsWith('\nkept\n!after'), label);
+        const code = start.replace(fixtureInstall, '<wheelchair>').match(/^<wheelchair>\/viewer\/a\.js(?::3:4\))?/);
+        if (code) assert.ok(actual.startsWith('before! ' + code[0]), label);
+        assert.equal(filterText(actual, boundaryKnown), actual, label);
+      }
+    }
+  });
+}
+
+for (const [input, expected] of [
+  ['`Authorization`: Basic aW52OlRBSUxQQVNT', '`Authorization`: [filtered secret]'],
+  ['"Authorization": Basic aW52OlRBSUxQQVNT', '"Authorization": [filtered secret]'],
+  ['"Cookie": a=1; session=TAILPASS', '"Cookie": [filtered secret]'],
+  [String.raw`Error: {"error":"failed\n/opt/privclient/x.sh missing"}`,
+    String.raw`Error: {"error":"failed\n[filtered path] missing"}`],
+  [String.raw`{"level":"error","stderr":"x\n10.2.3.4 refused\n"}`,
+    String.raw`{"level":"error","stderr":"x\n[filtered address] refused\n"}`],
+  ...[['alice', 'name'], ['Zora Quill', 'name'], ['~/privdir/x', 'path'], [awsFixture, 'secret']]
+    .map(([value, type]) => [`{"level":"error","stderr":"x\\n${value} refused\\n"}`,
+      `{"level":"error","stderr":"x\\n[filtered ${type}] refused\\n"}`]),
+  [String.raw`cmd: 'fixture\\n/opt/privclient/app/run.sh: not found\\n10.2.3.4 refused\\nmoonbase offline\\n` + awsFixture + " bad'",
+    String.raw`cmd: 'fixture\\n[filtered path]: not found\\n[filtered address] refused\\n[filtered name] offline\\n[filtered secret] bad'`],
+  ['cc -I/opt/TAIL/include -L/srv/TAIL/lib', 'cc -I[filtered path] -L[filtered path]'],
+  [String.raw`x\t/opt/privclient/x`, String.raw`x\t[filtered path]`],
+  ...['\\r', '\\b', '\\f', '\\v', '\\0', '\\x1f', '\\u001f', '\\u{0}', '\\u{1f}']
+    .map(separator => ['x' + separator + '192.2.3.4', 'x' + separator + '[filtered address]']),
+  ['路径alice路径', '路径[filtered name]路径'],
+  ['fixture -ualice', 'fixture -u[filtered name]'],
+  ['example.local example.ts.net', '[filtered address] [filtered address]'],
+  [String.raw`C:\new\table\x \\nas\team\x /Users\nadia\x`, '[filtered path] [filtered path] [filtered path]'],
+  ...[String.raw`\\nas\team\x`, String.raw`\\nalice\share\x`, String.raw`\\n10.2.3.4\share\x`]
+    .map(input => [input, '[filtered path]']),
+  [String.raw`\\nZora Quill\nkept`, String.raw`\\n[filtered name]\nkept`],
+  [String.raw`\\nfd00:12::9\nkept`, String.raw`\\n[filtered address]\nkept`],
+  [String.raw`\\n[filtered secret]\nkept`, '[filtered path]'],
+]) {
+  test('R4.2 exact output for ' + JSON.stringify(input), () => {
+    assert.equal(filterText(input, boundaryKnown), expected);
+    assert.equal(filterText(expected, boundaryKnown), expected);
+  });
+}
+savedCase('R4.2 backtick Authorization with a saved key',
+  '`Authorization`: Basic ' + saved + ':TAILPASS', '`Authorization`: [filtered secret]');
+
+for (const [input, expected = input] of [
+  ['and/or/not'], ['text/html/x'], [String.raw`x\nkept`],
+  ...['550e8400-e29b-41d4-a716-446655440000', fixtureCommit].map(value => ['x\\n' + value]),
+  [String.raw`Chrome/120.0.0.0\nkept`], [String.raw`12:30:45\n13:00:01`],
+  ['<wheelchair>/viewer/new/table.js:3:4'], ['/wheelchair/assets/a.js:1:2'],
+  ['{"cookie":null,"kept":1}', '{"cookie":[filtered secret],"kept":1}'],
+  ["{ 'set-cookie': undefined, kept: 1 }", "{ 'set-cookie': [filtered secret], kept: 1 }"],
+  ['{"token":abc,"kept":1}', '{"token":[filtered secret],"kept":1}'],
+  ['re-/x'], ['--no-/x'],
+]) {
+  test('R4.3 kept text ' + JSON.stringify(input), () => {
+    assert.equal(filterText(input, boundaryKnown), expected);
+    assert.equal(filterText(expected, boundaryKnown), expected);
+  });
+}
+
+for (const [name, unit] of [
+  ['ordinary log', 'INFO command finished\n'], ['written breaks', '\\n'],
+  ['backslashes', '\\'], ['short flags', '-I'], ['color codes', '\x1b[31m'], ['Han text', '路'],
+]) {
+  test('R4.4 1 MiB of ' + name, () => {
+    const input = unit.repeat(Math.ceil(1024 * 1024 / Buffer.byteLength(unit)));
+    const start = performance.now();
+    filterText(input, boundaryKnown);
+    const duration = performance.now() - start;
+    assert.ok(duration < 1000, `${name} took ${duration.toFixed(1)} ms`);
+  });
+}
+
+const ordinaryReportLog = [
+  ['INFO service started on 127.0.0.1:7374'],
+  ['INFO configuration loaded'],
+  ['INFO cache opened'],
+  ['INFO app commit ' + fixtureCommit],
+  ['INFO known browser Chrome/120.0.0.0'],
+  ['INFO another browser Firefox/121.0'],
+  ['GET /wheelchair/app/thread 200'],
+  ['GET /wheelchair/assets/app.js 200'],
+  ['GET /v1/status 200'],
+  ['GET /v1/status?refresh=1 200', 'GET /v1/status 200'],
+  ['DEBUG request id 550e8400-e29b-41d4-a716-446655440000'],
+  ['DEBUG owner alice', 'DEBUG owner [filtered name]'],
+  ['INFO session wc-0123456789ab-worker-3 ready'],
+  ['INFO connected to 10.2.3.4', 'INFO connected to [filtered address]'],
+  ['INFO job queued'],
+  ['INFO job started at 2026-12-24T10:00:00Z'],
+  ['DEBUG next check at 12:30:45'],
+  ['DEBUG options re-run --no-cache'],
+  ['DEBUG output type text/html'],
+  ["INFO Read the token, secret and password labels if you're editing the form."],
+  ['DEBUG checking branch and/or/not'],
+  ['git status --short'],
+  ['git log -1 --oneline'],
+  [fixtureCommit + ' fixture commit'],
+  ['npm run build'],
+  ['> build'],
+  ['> node viewer/build.js'],
+  ['INFO built 7 modules'],
+  ['WARN background job finished with exit code 1'],
+  ['Error: fixture startup failed'],
+  ['    at start (' + fixtureInstall + '/viewer/app/hub.js:156:7)', '    at start (<wheelchair>/viewer/app/hub.js:156:7)'],
+  ['    at run (/wheelchair/assets/app.js:3:4)'],
+  [String.raw`{"level":"error","stderr":"failed\n/opt/privclient/x.sh missing"}`,
+    String.raw`{"level":"error","stderr":"failed\n[filtered path] missing"}`],
+  ['"Authorization": Basic fixturetail', '"Authorization": [filtered secret]'],
+  ['WARN retry scheduled'],
+  ['INFO reset complete'],
+  ['GET /v1/status 200'],
+  ['INFO job ended'],
+  ['INFO cache closed'],
+  ['INFO service stopped'],
+];
+
+test('R4.1 ordinary service log preserves context around filtered values', () => {
+  const input = ordinaryReportLog.map(([line]) => line).join('\n');
+  const expected = ordinaryReportLog.map(([line, filtered = line]) => filtered).join('\n');
+  const actual = filterText(input, boundaryKnown);
+  assert.equal(actual, expected);
+  assert.equal(filterText(actual, boundaryKnown), actual);
+});
+
+for (const [name, item, options = {}] of [
+  ['short commit', fixtureShortCommit, { uncWord: true }],
+  ['long commit', fixtureCommit, { uncWord: true, joinsFlag: true, joinsHex: true }],
+  ['UUID', fixtureUuid, { uncWord: true, joinsFlag: true }],
+  ['marked code path', '<wheelchair>/viewer/app/hub.js:156:7', { uncWord: true }],
+  ['code path in install', fixtureInstall + '/viewer/app/hub.js:156:7', { uncWord: true }],
+  ['asset path', '/wheelchair/assets/app.js:3:4', { uncWord: true }],
+  ['app route', '/wheelchair/app/thread', { uncPath: true }],
+  ['API route', '/v1/status', { uncPath: true }],
+  ['Chrome version', 'Chrome/120.0.0.0', { uncPath: true }],
+  ['Firefox version', 'Firefox/121.0', { uncPath: true }],
+  ['ISO timestamp', '2026-12-24T10:00:00Z'],
+  ['clock time', '12:30:45'],
+  ['loopback and port', '127.0.0.1:7374'],
+  ['session name', 'wc-0123456789ab-worker-3', { uncWord: true }],
+  ['exit code', 'exit code 1'],
+  ['relative path', 'and/or/not', { uncPath: true }],
+  ['MIME type', 'text/html', { uncPath: true }],
+  ['hyphenated word', 're-run', { uncWord: true }],
+  ['long flag', '--no-cache', { uncWord: true }],
+  ['ordinary prose', "Read the token, secret and password labels if you're editing the form."],
+]) {
+  test('R4.1 survivor matrix for ' + name, () => {
+    for (const start of boundaryStarts) {
+      for (const end of boundaryEnds) {
+        const combined = start + item + end;
+        const input = 'before! ' + combined + '\n!after';
+        const expected = 'before! ' + combined.replaceAll(fixtureInstall, '<wheelchair>') + '\n!after';
+        const actual = filterText(input, boundaryKnown);
+        const label = JSON.stringify(combined);
+        // These combinations already match a rule that spans into the surrounding
+        // text. Exercise their output and second pass without requiring raw text.
+        const unc = start === '\\'.repeat(4) + 'n' ||
+          (start === String.raw`\\n` && (options.uncPath || (options.uncWord && end === String.raw`\nkept`)));
+        const mixed = options.joinsFlag && ['-I', '-L'].includes(start);
+        const hex = options.joinsHex && start === String.raw`\u0000`;
+        if (unc || mixed || hex) {
+          assert.ok(actual === expected || actual.includes(unc ? '[filtered path]' : marker), label);
+          assert.ok(actual.startsWith('before! ') && actual.endsWith('\n!after'), label);
+        } else {
+          assert.equal(actual, expected, label);
+        }
+        assert.equal(filterText(actual, boundaryKnown), actual, label);
+      }
+    }
+  });
+}
