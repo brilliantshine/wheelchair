@@ -554,3 +554,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: T2, `machine/lib/report-logs.js`: the 256 KiB cap counts line content without line breaks; journalctl output is capped at 20 MiB; file tails count omitted lines by scanning them; one clock limits journalctl and the unit check together.
 - 2026-12-24 — Choice: T2, `machine/service.js`: unknown request fields are refused; a request that is too large is paused at the limit.
 - 2026-12-24 — Choice: T2, tests: an unreadable key store is a folder with a store file name; a fake `journalctl` on PATH checks the real service; paced writes check overlapping requests.
+- 2026-12-24 — T2: the worker committed the requested newest-first log check (827e76108) after its result. The sub-lead read and merged it; the log tests pass.
