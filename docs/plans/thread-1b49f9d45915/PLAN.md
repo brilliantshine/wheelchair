@@ -133,11 +133,11 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Write the mapping, lead, review and test design rules in their owners, with triggered pointers (Spec 1-6) | `protocol/` | standard, gpt-6.1-terra | wc-1b49f9d45915-worker-4 | protocol-rules test | done |
-| T2 | Prove failed-start cleanup with a retry on the same native path, and confirm multi-repo parity | `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard, gpt-6.1-terra, effort high (first attempt quit) | wc-1b49f9d45915-worker-5 | those two machine test files | in_progress |
-| T3 | Prove a refreshed Claude or Kimi version reaches native launch | `machine/test/native-providers.test.js`, `machine/test/kimi.test.js` | standard, gpt-6.1-terra, effort high (first attempt quit) | wc-1b49f9d45915-worker-6 | those two machine test files | in_progress |
+| T2 | Prove failed-start cleanup with a retry on the same native path, and confirm multi-repo parity | `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard, gpt-6.1-terra, effort high (first attempt quit) | wc-1b49f9d45915-worker-5 | those two machine test files | done |
+| T3 | Prove a refreshed Claude or Kimi version reaches native launch | `machine/test/native-providers.test.js`, `machine/test/kimi.test.js` | standard, gpt-6.1-terra, effort high (first attempt quit) | wc-1b49f9d45915-worker-6 | those two machine test files | done |
 | T4 | Guard the new rules and their handoffs in the protocol test, add picker reader edges, and update guide source references | `viewer/test/protocol-rules.test.js`, `test-support/test-map.json`, `docs/guide/` | standard, gpt-6.1-terra, effort high (split from T1) | wc-1b49f9d45915-worker-9 | protocol-rules test, picker and reuse query | in_progress |
-| T5 | Prove large parallel replies are queued and delivered whole while the child's pipe is blocked | `machine/test/native-runner.test.js` | standard, gpt-6.1-terra, effort high (split from T2) | wc-1b49f9d45915-worker-7 | native-runner test | in_progress |
-| T6 | Prove real Kimi status, pending then settled, reaches the update scheduler | `viewer/test/app-harnesses.test.js` | standard, gpt-6.1-terra, effort high (split from T3) | wc-1b49f9d45915-worker-8 | app-harnesses test | in_progress |
+| T5 | Prove large parallel replies are queued and delivered whole while the child's pipe is blocked | `machine/test/native-runner.test.js` | standard, gpt-6.1-terra, effort high (split from T2) | wc-1b49f9d45915-worker-10 | native-runner test | in_progress |
+| T6 | Prove real Kimi status, pending then settled, reaches the update scheduler | `viewer/test/app-harnesses.test.js` | standard, gpt-6.1-terra, effort high (split from T3) | wc-1b49f9d45915-worker-8 | app-harnesses test | done |
 
 ## Log
 
@@ -146,3 +146,14 @@ flowchart TD
 - 2026-12-23 — T1 attempt 1 (wc-1b49f9d45915-worker) returned without changing a file or naming an obstacle. Rewrote the brief with settled wording, moved its tests, picker edges and guide references to T4, and started a fresh session at the same tier and effort.
 - 2026-12-23 — The first T2 and T3 sessions (worker-2, worker-3) did the same. Their transcripts show a few reads, then a blocked result with no failing command. Split them into T2, T5, T3 and T6, one test each, wrote the fixture design into the briefs, and raised effort from medium to high.
 - 2026-12-23 — T1 accepted (band: self): the diff matches the settled wording in its nine files, and the protocol test passed 86 of 86 on the merged tree. The worker reported no choices of its own, and the diff shows none.
+- 2026-12-23 — T5 attempt 1 (worker-7) stopped after two startup failures. The cause was a syntax error in the test's generated preload script, hidden because the runner discards stderr, plus a dropped connector property. Confirmed the corrected patch in a scratch clone, where it passes and fails under both deliberate breaks, and gave it to a fresh session (worker-10) at the same tier and effort.
+- 2026-12-23 — This session has no helper tool for the scout, so scout-band diffs below were read by the sub-lead under the no-scout fallback.
+- 2026-12-23 — T2 accepted (band: scout): 186 of 186 passed in the two files on the merged tree. Multi-repo parity is already proved at `machine/test/multi-repo-workspace.test.js:62` and `:95`, so that file is unchanged.
+- 2026-12-23 — Choice: T2, `machine/test/service.test.js`: the ready proof is a settled turn with the owner's process running, because the fake completes the first turn at once.
+- 2026-12-23 — Choice: T2, `machine/test/service.test.js`: a private fixture bin, so shared fake executables stay unchanged.
+- 2026-12-23 — T3 accepted (band: scout): 75 of 75 passed in the two files. Both cases fail with a 422 at the second launch when versions must match exactly.
+- 2026-12-23 — Choice: T3, `machine/test/native-providers.test.js`: separate thread ids for the two launches, so branch reuse cannot affect the version check.
+- 2026-12-23 — Choice: T3, `machine/test/native-providers.test.js`: idle or settled both count as ready, because the first turn may finish before inspection.
+- 2026-12-23 — Choice: T3, `machine/test/native-providers.test.js`: a real `/bin/sh` in the isolated PATH, because the fixture's shell shim cannot resolve Kimi.
+- 2026-12-23 — T6 accepted (band: scout): 40 of 40 passed in the file. The test fails when the scheduler's pending guard is removed.
+- 2026-12-23 — Choice: T6, `viewer/test/app-harnesses.test.js`: the fake executable sits under the real managed prefix, so no status field is overlaid.
