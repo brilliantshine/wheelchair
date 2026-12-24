@@ -663,3 +663,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: R4, tests: the failing process prints through a Mac-style machine log with its own exit code and a time limit.
 - 2026-12-24 — After R4 the sub-lead tried 80 more shapes and fixed one more cause itself (2f4702baa): an escaped space or slash is part of a path or link. Verification attempt 4 checks the result; its checks are listed in COMPLETION.md.
 - 2026-12-24 — Verification attempt 4 started on df1a33a3e with one verifier (claude).
+- 2026-12-24 — Verification attempt 4 on df1a33a3e (claude) failed with three more filter gaps, g8, g9 and g10, all reproduced by the sub-lead; see REMEDIATION-4.md. No fix started: the question went to the lead, as agreed.
