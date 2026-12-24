@@ -213,6 +213,17 @@ Machine names: everywhere below, a machine is identified by its canonical config
 | mechanics | minor | Hold-then-skip test can pass with old code | upheld | Validation rewritten for per-tier state |
 | intent | minor | Skip after follow moved a tier leaves it stuck; docs silent | upheld | Decision 19 resolves it; B4 guide text says how holding and resuming work |
 
+### Round 6 — 2026-12-23
+
+**Lanes:** intent; mechanics; cross-family: yes.
+
+**Input:** `6d1315a0dfb88b8f6a92960902fdf3bc50d75dd4`. **State:** reserved.
+
+**Changed since Round 5:** `git diff 902bf9f563286f30d67fbba9c9f87fab9d6b25c3 6d1315a0dfb88b8f6a92960902fdf3bc50d75dd4 -- docs/plans/agent-runtime-updates/`. Summary: scope cut (Decision 20, idea-change): IDEA.md rewritten to program updates only, no automatic model switching; Spec B1–B3 removed (no Claude default change or migration, no GPT follow); A1 switch wording; B docs; Owners, Not in this thread and Validation trimmed; Deferred D1 and D4 removed; Decisions 21–22. Round 5's per-tier follow rework is gone with B3.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
