@@ -319,7 +319,15 @@
     ]
   },
   {
-    "glob": "protocol/templates/{PLAN,COMPLETION}.md",
+    "glob": "protocol/templates/{PLAN,COMPLETION,MAP}.md",
+    "additive": true,
+    "reader": true,
+    "tests": [
+      "viewer/test/protocol-rules.test.js"
+    ]
+  },
+  {
+    "glob": "protocol/testing.md",
     "additive": true,
     "reader": true,
     "tests": [

@@ -938,3 +938,55 @@ test('Codex reports active agent messages without changing events', () => {
   }
   assert.deepEqual(run(true), run(false));
 });
+
+for (const [cli, oldVersion, newVersion] of [['claude', '2.1.348', '2.1.357'], ['kimi', '2.10.1', '2.11.0']]) {
+  test(`${cli} refreshed version reaches native launch`, async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const { temp, project, service, api, hubHeader } = require('./helpers/service-fixture');
+    const root = await temp(), repo = await project(root), bin = path.join(root, 'versions');
+    fs.mkdirSync(bin);
+    fs.symlinkSync('/bin/sh', path.join(bin, 'sh'));
+    const saved = Object.fromEntries(['HOME', 'PATH', 'KIMI_CODE_HOME', 'CLAUDE_CONFIG_DIR'].map(k => [k, process.env[k]]));
+    const account = path.join(root, 'account');
+    fs.mkdirSync(path.join(account, 'credentials'), { recursive: true });
+    fs.writeFileSync(path.join(account, 'credentials', 'dummy.json'), '{}');
+    fs.writeFileSync(path.join(account, 'config.toml'), '[providers."managed:kimi-code".oauth]\noauth_host = "https://auth.kimi.ai"\nkey = "oauth/dummy"\n');
+    Object.assign(process.env, { HOME: root, KIMI_CODE_HOME: account, CLAUDE_CONFIG_DIR: account });
+    const release = path.join(root, 'release');
+    const executable = path.join(bin, cli);
+    function install(version, hold = false) {
+      const source = `#!${process.execPath}\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nif (args[0] === '--version') { ${hold ? `while (!fs.existsSync(${JSON.stringify(release)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);` : ''} console.log(${JSON.stringify(version + (cli === 'claude' ? ' (Claude Code)' : ''))}); process.exit(); }\nif (args[0] === 'auth') { console.log(JSON.stringify({loggedIn:true})); process.exit(); }\nconst send = x => console.log(JSON.stringify(x));\nrequire('node:readline').createInterface({input:process.stdin}).on('line', line => { const m=JSON.parse(line); if (m.type === 'control_request' && m.request_id === 'init') send({type:'control_response',response:{subtype:'success',request_id:'init'}}); if (m.type === 'user') { send(m); send({type:'result',subtype:'success',session_id:m.session_id}); } if (m.method === 'initialize') send({id:m.id,result:{protocolVersion:1}}); if (m.method === 'session/new') send({id:m.id,result:{sessionId:'room'}}); if (m.method === 'session/prompt') send({id:m.id,result:{stopReason:'end_turn'}}); });\n`;
+      const next = executable + '.next'; fs.writeFileSync(next, source, { mode: 0o755 });
+      if (hold) fs.utimesSync(next, new Date(), new Date(Date.now() + 3000));
+      fs.renameSync(next, executable);
+    }
+    const until = async fn => { const deadline = Date.now() + 15000; let value; while (Date.now() < deadline) { value = await fn(); if (value) return value; await new Promise(r => setTimeout(r, 25)); } assert.fail(`timed out: ${JSON.stringify(value)}`); };
+    let env; const threads = ['aabbccdd0011', 'aabbccdd0022'];
+    try {
+      install(oldVersion);
+      env = await service(root, { realGit: true, serviceOptions: { nativePilotProject: repo, nativePilotProviders: [cli], kimiVersionTimeoutMs: 30000 } });
+      process.env.PATH = `${bin}:${process.env.PATH}`;
+      const versions = [], start = env.instance.nativeOwners.start.bind(env.instance.nativeOwners);
+      env.instance.nativeOwners.start = (config, ...args) => { versions.push(config.versionString); return start(config, ...args); };
+      await until(() => env.instance.cliStatus(cli).version?.includes(oldVersion));
+      const launch = async (index, version) => {
+        const thread = threads[index], name = `wc-${thread}-lead`;
+        const response = await api(env, 'POST', '/v1/sessions', { name, thread_id: thread, role: 'lead', cli, project_dir: repo, token: `tok-${index}`, required_native_protocol: 1 }, hubHeader);
+        assert.equal(response.status, 201, JSON.stringify(response.body));
+        assert.equal(response.body.transport, 'native');
+        assert.equal(versions.at(-1), version);
+        await until(async () => { const handle = [...env.instance.nativeOwners.owners.values()].find(h => h.thread === thread); if (!handle) return false; const state = await env.instance.nativeOwners.inspect(handle.launch); return state.work === 'settled' || state.work === 'idle'; });
+        await until(() => env.instance.nativeOwners.stopThread(thread));
+      };
+      await launch(0, oldVersion);
+      install(newVersion, cli === 'kimi');
+      if (cli === 'kimi') { const status = env.instance.cliStatus(cli); assert.equal(status.version, undefined); assert.match(status.problem, /Checking Kimi Code's version/); fs.writeFileSync(release, 'go'); }
+      await until(() => env.instance.cliStatus(cli).version?.includes(newVersion));
+      await launch(1, newVersion);
+    } finally {
+      if (env) { fs.writeFileSync(release, 'go'); for (const thread of threads) await until(() => env.instance.nativeOwners.stopThread(thread)); await env.close(); }
+      for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    }
+  });
+}

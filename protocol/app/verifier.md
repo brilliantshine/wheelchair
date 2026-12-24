@@ -59,7 +59,7 @@ For each spec item (or each thing the reported problem says is wrong):
    evidence showing where the rule or state lives and how every caller covered by the approved
    boundary uses that owner, including unchanged callers. Passing behavior tests alone cannot
    establish placement.
-2. Where a validation command exists, run it yourself and read its output.
+2. Where a validation command exists, run it yourself and read its output. When the change adds a fallible allocation, raises a payload limit, or adds concurrency over a stream, pipe or socket, judge its tests against `<root>/protocol/testing.md`, Coverage for risky changes.
 3. Ask whether the item is satisfied by letter but not by intent.
 
 **Picker and full run.** A project opts in with a root `AGENTS.md` heading `Test picker and full run`

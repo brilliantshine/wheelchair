@@ -578,3 +578,47 @@ test('worker briefs carry Fixing the cause', () => {
 test('plan template names the Owners list', () => {
   assert.match(fs.readFileSync(path.join(root, 'protocol/templates/PLAN.md'), 'utf8'), /\*\*Owners\*\* list/);
 });
+
+test('mapping traces changed state and records untraced dependencies', () => {
+  const mapper = read('mapper');
+  assert.match(mapper, /extend\s+the\s+flow\s+to\s+every\s+reader\s+that\s+consumes\s+the\s+changed\s+state\s+and\s+every\s+gate\s+that\s+can\s+reject\s+or\s+misread\s+it/);
+  assert.match(mapper, /List\s+a\s+dependency\s+you\s+did\s+not\s+trace\s+under\s+Not\s+checked/);
+});
+
+test('MAP template places reader and unchecked prompts in their sections', () => {
+  const map = fs.readFileSync(path.join(root, 'protocol/templates/MAP.md'), 'utf8');
+  const flow = map.split('## What happens')[1]?.split('\n## ')[0];
+  const unchecked = map.split('## Not checked')[1]?.split('\n## ')[0];
+  assert.match(flow, /include\s+each\s+reader\s+of\s+that\s+state\s+and\s+each\s+gate\s+that\s+can\s+reject\s+or\s+misread\s+it/);
+  assert.match(unchecked, /Name\s+each\s+reader\s+or\s+gate\s+of\s+changed\s+state\s+that\s+was\s+not\s+traced/);
+});
+
+test('planning resolves unchecked dependencies before review and on revision', () => {
+  const planning = read('lead').split('### 4. Planning')[1]?.split('\n### ')[0];
+  assert.match(planning, /check\s+MAP\.md's\s+Not\s+checked\s+section\s+against\s+the\s+Spec[\s\S]*?trace\s+it,\s+remove\s+the\s+dependency,\s+or\s+record\s+a\s+resolution\s+with\s+its\s+evidence[\s\S]*?missing\s+design\s+fact\s+stays\s+an\s+Open\s+Question[\s\S]*?Repeat\s+this\s+check\s+when\s+a\s+later\s+revision[\s\S]*?Set\s+`status: ready-for-review`/);
+});
+
+test('mechanics review checks handoffs and default-on automation', () => {
+  const mechanics = read('reviewer').split('**Mechanics lens.**')[1]?.split('- **Intent lens')[0];
+  assert.match(mechanics, /Flag\s+a\s+handoff\s+with\s+neither\s+a\s+qualifying\s+test\s+nor\s+an\s+eligible\s+Check\s+Once\s+Built\s+row\s+\(`realism\.md`\),\s+including\s+one\s+Validation\s+never\s+mentions/);
+  assert.match(mechanics, /default-on\s+background\s+automation[\s\S]*?missing\s+compatibility\s+evidence\s+or\s+a\s+missing\s+failure\s+and\s+recovery\s+path[\s\S]*?design\s+finding/);
+});
+
+test('check once built limits deferred handoff evidence', () => {
+  const realism = read('realism').split('**Check once built**')[1]?.split('\n- **')[0];
+  assert.match(realism, /Evidence\s+for\s+a\s+handoff\s+between\s+components\s+may\s+wait\s+here\s+only\s+when\s+the\s+Spec\s+already\s+settles\s+the\s+behavior\s+and\s+the\s+proof\s+genuinely\s+needs\s+the\s+build/);
+});
+
+test('testing standard covers failed allocations and overlapping payloads', () => {
+  const standard = fs.readFileSync(path.join(root, 'protocol/testing.md'), 'utf8').split('### Coverage for risky changes')[1]?.split('\n### ')[0];
+  assert.match(standard, /inject\s+a\s+failure\s+after\s+the\s+allocation[\s\S]*?cleaned\s+up\s+or\s+safely\s+retained\s+for\s+retry[\s\S]*?state\s+which\s+existed\s+before\s+is\s+preserved[\s\S]*?retry\s+succeeds\s+through\s+the\s+same\s+path[\s\S]*?sibling\s+paths/);
+  assert.match(standard, /at\s+least\s+two\s+overlapping\s+payloads,\s+each\s+larger\s+than\s+64\s+KiB[\s\S]*?route\s+that\s+bounds\s+message\s+size[\s\S]*?both\s+calls\s+in\s+flight\s+through\s+the\s+real\s+boundary[\s\S]*?real\s+transport[\s\S]*?complete\s+delivery\s+and\s+continued\s+usability/);
+});
+
+test('worker and verifier point risky test judgments to the standard', () => {
+  for (const role of ['worker', 'verifier']) {
+    const text = read(role);
+    assert.match(text, /fallible\s+allocation,\s+raises\s+a\s+payload\s+limit,\s+or\s+adds\s+concurrency\s+over\s+a\s+stream,\s+pipe\s+or\s+socket[\s\S]*?`<root>\/protocol\/testing\.md`,\s+Coverage\s+for\s+risky\s+changes/);
+    assert.doesNotMatch(text, /64\s+KiB/);
+  }
+});

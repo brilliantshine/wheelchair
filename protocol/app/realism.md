@@ -34,7 +34,7 @@ How likely a problem must be before it is chased. It applies in every plan mode.
   the built code ("this could race if the poller is written like X"), where only the built
   code can show whether the problem exists. Write each row as a scenario and observable
   expected outcome drawn from the Spec. A real missing or contradictory design rule, or a
-  Spec that leaves a worker needing to ask, is not this; it is a normal Spec finding. A
+  Spec that leaves a worker needing to ask, is not this; it is a normal Spec finding. Evidence for a handoff between components may wait here only when the Spec already settles the behavior and the proof genuinely needs the build; an automated check planned in Validation needs no row. A
   `blocking` or `major` finding must show how the Spec itself permits a serious failing
   outcome under the severity and realism rules, preserving the always-fixed and pulled-back
   rules (including concrete serious design failures and required validation). Check once

@@ -17,7 +17,7 @@ missing gets optimized away by the next agent that finds it inconvenient.
 | `graphs.md` | Redirect stub for running sessions |
 | `sensitivity.md` | The diagram-sensitivity dial: the region rendered into present harnesses' always-on files, and what each level draws |
 | `tools.md` | Guide to making, connecting and testing folder tools |
-| `testing.md` | Standard for repo test hygiene, reusable caching (`wheelchair-tests.json`), and the on-demand test-suite audit and rework playbook |
+| `testing.md` | Standard for repo test hygiene, reusable caching (`wheelchair-tests.json`), the on-demand test-suite audit and rework playbook, and choosing coverage for fallible allocations, raised payload limits and stream concurrency |
 | `templates/` | The skeletons a plan is written from: `MAP.md`, `IDEA.md`, `PLAN.md`, `COMPLETION.md` |
 
 The old stage files (`planning.md`, `plan-review.md`, `implementation.md`, `verification.md`,

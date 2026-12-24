@@ -33,7 +33,7 @@ cannot work without as a finding against its deferral.
 - **Mechanics lens.** Attack the Spec: ambiguity a worker could misread, missing lifecycle
   and edge cases, contradictions with the current code, unverifiable success criteria. A Spec
   missing the Owners list, naming two owners for one rule, or prescribing a named shortcut
-  (`realism.md`, Fixing the cause) is a finding, using the usual severity ladder.
+  (`realism.md`, Fixing the cause) is a finding, using the usual severity ladder. For every changed handoff between components or processes that the Spec relies on, ask for a concrete scenario and observable result that feeds the real producer's effect into the real consumer. Flag a handoff with neither a qualifying test nor an eligible Check Once Built row (`realism.md`), including one Validation never mentions: tests whose doubles agree pass while the real components disagree. The lightest proving layer is enough, a planned automated check counts, and fixtures may control adjacent external dependencies such as time or a CLI binary. For default-on background automation affected by changes in the real environment, flag missing compatibility evidence or a missing failure and recovery path: the Spec should say what protects normal use and what happens on incompatibility, with rollback or another recoverable outcome where applicable. Missing behavior there is a design finding, because an automatic change can silently break a working setup.
 - **Intent lens**, measured against IDEA.md. Is this the right and simplest shape for the
   stated problem? Is there a simpler design that meets the same goal? Has the Spec drifted
   from the idea: solving a different problem, or reaching past the stated non-goals? Also

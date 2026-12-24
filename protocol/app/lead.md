@@ -468,6 +468,7 @@ Follow `repo-law.md`: the Spec must not require breaking the law. If the user wa
    them. In a project with a `Test picker and full run`
    heading, write targeted commands per Spec item and no whole-suite or full-run
    commands; the full run is the pusher's. Verifiers still run every Spec command as written.
+   Then check MAP.md's Not checked section against the Spec. Resolve each unchecked item the Spec relies on: trace it, remove the dependency, or record a resolution with its evidence in the Decision Log, and in the Spec where it changes the design. A missing design fact stays an Open Question; `realism.md` (Check once built) says what evidence may wait for the build. Repeat this check when a later revision, including one made during review, adds a dependency on something unchecked. Otherwise a gap the map named gets built on as if it were settled.
    Set `status: ready-for-review`.
 
 IDEA.md is stable, not frozen. A new hard constraint may be added to its Constraints. A
