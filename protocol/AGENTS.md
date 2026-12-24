@@ -42,7 +42,7 @@ next role reads.
 
 `sensitivity.md` is the one file here that does not: its delimited region is rendered into
 each present harness's global instruction file, so editing inside the markers needs
-`sensitivity/set.sh` to run before it reaches that harness. `bash sensitivity/test/run.sh`
+`machine/sensitivity/set.sh` to run before it reaches that harness. `bash machine/sensitivity/test/run.sh`
 asserts what lands there — that present targets receive the substituted region and, when both
 are present, match each other; and that every rule the plan requires the region to carry remains.
 
@@ -51,4 +51,4 @@ if you are the one editing the region. It greps for a phrase per rule, so it cat
 quietly disappearing; it cannot catch one *qualified* into meaning something else, and a green
 run is not evidence the region is right. The authority for what the region must contain is the
 plan that specified it — `docs/plans/diagram-sensitivity/PLAN.md`, the region-contents list in
-its Spec. `sensitivity/AGENTS.md` carries the full boundary.
+its Spec. `machine/sensitivity/AGENTS.md` carries the full boundary.

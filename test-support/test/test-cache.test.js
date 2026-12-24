@@ -48,7 +48,7 @@ function makeRepo() {
     "  fs.readdirSync(path.join(__dirname, '../app'));",
     '});',
   ].join('\n'));
-  write('sensitivity/test/run.sh', '#!/bin/sh\nexit 0\n');
+  write('machine/sensitivity/test/run.sh', '#!/bin/sh\nexit 0\n');
   write('protocol/sensitivity.md', 'rules\n');
   write('install/guard.sh', '#!/bin/sh\n');
   git('add', '.');

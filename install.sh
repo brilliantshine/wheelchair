@@ -190,7 +190,7 @@ done
 # legacy: one-off cleanup of retired files
 python3 -I "$ROOT/install/unseen.py" "$ROOT" "$claude_home" "$codex_home" "$present" || echo "seen hook: warning — cleanup failed" >&2
 
-if "$ROOT/sensitivity/set.sh"; then
+if "$ROOT/machine/sensitivity/set.sh"; then
   echo "diagram sensitivity: installed"
 else
   echo "diagram sensitivity: warning — not installed" >&2

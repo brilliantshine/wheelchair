@@ -170,7 +170,7 @@ run_cached_or() {
 run_cached_or 1 viewer-node 900000 node --test --test-concurrency="$node_concurrency" viewer/test/*.test.js
 run_cached_or 2 machine 1200000 bash machine/test/run.sh
 run_cached_or 3 test-support 600000 node --test --test-concurrency="$node_concurrency" test-support/test/*.test.js
-run_cached_or 4 sensitivity 600000 bash sensitivity/test/run.sh
+run_cached_or 4 sensitivity 600000 bash machine/sensitivity/test/run.sh
 run_cached_or 5 codex 600000 bash codex/test/run.sh
 run_cached_or 6 install 600000 bash install/test/run.sh
 run_cached_or 7 sudo-helper 600000 bash -c "$(helper_cmd sudo-helper)"

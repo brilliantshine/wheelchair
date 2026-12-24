@@ -249,8 +249,8 @@ see [local inspection and Codex takeover](docs/guide/threads.md#can-i-take-contr
 |---|---|
 | `protocol/` | The rules every stage follows. The single source of truth |
 | `viewer/` | The graph viewer and the app's hub: server, pages, tests |
-| `machine/` | The machine service that runs agents and manages login terminals |
-| `sensitivity/`, `install/`, `codex/` | The dial writer, the installer's checks, the GPT model pins, and their test suites |
+| `machine/` | The machine service that runs agents and manages login terminals, and the diagram dial's writer |
+| `install/`, `codex/` | The installer's checks, the GPT model pins, and their test suites |
 | `docs/plans/` | One directory per feature: its map, idea, plan and reports. The app's own state lives in `~/.local/state/wheelchair/` |
 
 Every directory that owns a rule has an `AGENTS.md` router saying what it owns and where to go

@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-bash sensitivity/test/run.sh
+bash machine/sensitivity/test/run.sh
 bash codex/test/run.sh
 bash install/test/run.sh
 node --test machine/test/aside-turns.test.js

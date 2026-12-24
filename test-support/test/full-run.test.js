@@ -28,7 +28,7 @@ function loadOwnership(dir) {
 function fixture(t, failure = '') {
   const dir = makeTempSync('full-run-test-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  for (const d of ['test-support/test', 'viewer/test', 'machine/test', 'sensitivity/test', 'codex/test', 'install/test', 'sudo-helper/test', 'secret-helper/test', 'bin', 'home']) {
+  for (const d of ['test-support/test', 'viewer/test', 'machine/test', 'machine/sensitivity/test', 'codex/test', 'install/test', 'sudo-helper/test', 'secret-helper/test', 'bin', 'home']) {
     fs.mkdirSync(path.join(dir, d), { recursive: true });
   }
   fs.copyFileSync(source, path.join(dir, 'test-support/full-run.sh'));
@@ -45,7 +45,7 @@ case "$0 $*" in
  *viewer/test*) name=viewer-node;;
  *test-support/test*) name=test-support;;
  *machine/test*) name=machine;;
- *sensitivity/test*) name=sensitivity;;
+ *machine/sensitivity/test*) name=sensitivity;;
  *codex/test*) name=codex;;
  *secret-helper/test*) name=secret-helper;;
  *install/test*) name=install;;
@@ -69,7 +69,7 @@ wait $!
 printf '%s end %s\\n' "$name" "$(date +%s%N)" >> "$EVENTS"
 [[ $name != "$FAIL_SUITE" ]] || exit 7
 `;
-  for (const file of ['bin/npm', 'bin/node', 'bin/python3', 'machine/test/run.sh', 'sensitivity/test/run.sh', 'codex/test/run.sh', 'install/test/run.sh', 'sudo-helper/test/install-test.sh', 'secret-helper/test/install-test.sh']) {
+  for (const file of ['bin/npm', 'bin/node', 'bin/python3', 'machine/test/run.sh', 'machine/sensitivity/test/run.sh', 'codex/test/run.sh', 'install/test/run.sh', 'sudo-helper/test/install-test.sh', 'secret-helper/test/install-test.sh']) {
     fs.writeFileSync(path.join(dir, file), stub, { mode: 0o755 });
   }
   for (const args of [['init', '-q'], ['config', 'user.email', 'test@example.com'], ['config', 'user.name', 'Test'], ['add', '.'], ['commit', '-qm', 'fixture']]) {

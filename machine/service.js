@@ -8096,7 +8096,7 @@ class MachineService {
       if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { ok: true, comparison_launch: 1 });
       if (url.pathname === '/v1/diagram-sensitivity' && ['GET', 'POST'].includes(request.method)) {
         await this.authorize(request, 'hub');
-        const script = this.options.sensitivityScript || path.join(ROOT, 'sensitivity', 'set.sh');
+        const script = this.options.sensitivityScript || path.join(ROOT, 'machine', 'sensitivity', 'set.sh');
         const failure = result => ({ error: result.stderr.trim().split(/\r?\n/).filter(Boolean).pop() || `writer exited ${result.status}` });
         if (request.method === 'GET') {
           const data = await commandAsync(script, ['--json'], { timeout: 30000 });

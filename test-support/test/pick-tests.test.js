@@ -44,6 +44,7 @@ test('real repository changes include readers across suites', () => {
     ['connectors/pi/guard.js', [['machine', 'machine/test/pi-guard.test.js']]],
     ['viewer/doc.js', [['viewer-node', 'viewer/test/routes.test.js'], ['viewer-browser']]],
     ['protocol/sensitivity.md', [['sensitivity']]],
+    ['machine/sensitivity/set.sh', [['sensitivity'], ['install'], ['machine']]],
     ['install/guard.sh', [['install'], ['sensitivity'], ['sudo-helper']]],
     ['docs/plans/kimi-code/samples/wire.jsonl', [['viewer-node', 'viewer/test/app-kimi-hub.test.js']]],
     ['viewer/app/sessions.js', [['machine', 'machine/test/name-guard.test.js']]],

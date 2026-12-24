@@ -158,7 +158,7 @@ try {
       if (/^viewer\/test\/(helpers|fixtures)\//.test(p) || /^viewer\/(playwright\.config\.js|package(?:-lock)?\.json)$/.test(p)) fan.push('viewer-node', 'viewer-browser');
       if (p.startsWith('machine/test/')) fan.push('machine');
       if (p === 'test-support/run-dir.js') fan.push('viewer-node', 'viewer-browser', 'machine', 'test-support');
-      else for (const name of ['test-support', 'sensitivity', 'codex', 'install', 'sudo-helper']) if (p.startsWith(name + '/')) fan.push(name);
+      else for (const name of ['test-support', 'machine/sensitivity', 'codex', 'install', 'sudo-helper']) if (p.startsWith(name + '/')) fan.push(path.basename(name));
       if (p === 'install.sh') fan.push('install');
       if (fan.length) { whole(fan, 'shared file'); covered = true; }
       // Rule 6: front-end files reach browser specs only through the map; unmapped ones fall back

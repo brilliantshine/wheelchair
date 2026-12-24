@@ -1,6 +1,6 @@
-# `sensitivity/` — the diagram-sensitivity block writer
+# `machine/sensitivity/` — the diagram-sensitivity block writer
 
-Owned by [the repo root](../AGENTS.md). `set.sh` is the only writer of each present
+Owned by [`machine/`](../AGENTS.md). `set.sh` is the only writer of each present
 harness's global file; `install.sh` and the machine service's GET and POST
 `/v1/diagram-sensitivity` routes run it. It renders the delimited region from `protocol/sensitivity.md` there.
 
@@ -35,5 +35,5 @@ so present harnesses cannot disagree.**
 ## Tests
 
 ```bash
-bash sensitivity/test/run.sh
+bash machine/sensitivity/test/run.sh
 ```
