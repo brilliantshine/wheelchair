@@ -98,8 +98,9 @@ These can stay in a report. The screen tells people to read it before sharing.
 - A password in coloured terminal output, after a type note in source code (`password: str = "x"`), or in the debug output of `curl --trace-ascii` and `wget --debug`.
 - With a machine offline, an unusual-looking key that is saved only on that machine; the screen and the report say so.
 - The network card name after an IPv6 address; the address itself is removed.
+- Every line but the first of a code block that never closes, as in a message that was cut off.
 
-The filter also removes some harmless text: the word after a flag such as `--token`, a cell beside or a column under a name such as Token, and four-part version numbers, which look like addresses.
+The filter also removes some harmless text: the word after a flag such as `--token`, a cell beside or a column under a name such as Token, four-part version numbers, which look like addresses, and the text after a code block whose last line is an empty secret such as `API_KEY=`, up to the next code block.
 
 ## Remediation rounds
 
@@ -265,3 +266,15 @@ The sixth verifier (Claude) found two leaks and a rare path; see `REMEDIATION-6.
 |---|---|---|---|
 | g17 other code fences below a label | Only three backticks and a simple language word were read as a fence | sub-lead | `viewer/app/report-filter.js:339` |
 | g18 two or three backticks on the same line | The first two backticks were read as an empty quoted value | sub-lead | `viewer/app/report-filter.js:339` |
+
+### Checks the sub-lead ran for attempt 8, on c18f49462
+
+| Command | Result |
+|---|---|
+| picked from 4755db956: `problem-report.test.js`, `report-filter.test.js`, `machine/test/name-guard.test.js` | exit 0, all run fresh |
+| viewer-node suite | exit 0, 0 failed (2 files run, 207 cached) |
+| machine suite | exit 0 (all 135 files cached) |
+| `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js test/app-session-history.test.js test/server.test.js` | exit 0, 749 of 749 passed |
+| `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | exit 0, 284 passed, 1 skipped |
+| viewer-browser suite | exit 0, 0 failed (2 files run, 80 cached) |
+| test-support suite | exit 0, 130 of 130 passed |
