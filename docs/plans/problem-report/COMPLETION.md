@@ -112,3 +112,14 @@ node --test machine/test/report-logs.test.js
 npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js
   41 passed (28.9s)
 ```
+
+### Remediation 2 (after attempt 2 on ff89ceedd)
+
+The second verifier (Claude) found one leak; see `REMEDIATION-2.md`. Its sandbox had no browser, tmux, passwd entry or git history either.
+
+| Gap | What was wrong | Fixed by | Now at |
+|---|---|---|---|
+| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:54` (all secret ranges found on the original text), `:30` (joined and replaced once), `viewer/app/problem-report.js:178` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
+
+Three existing assertions changed with the joined rule: a known token directly beside other hex characters is one hex run, so the neighbours go too
+(`viewer/test/problem-report.test.js:481`, `:493`, `:495`); a check with brackets around the token was added.
