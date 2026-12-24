@@ -566,3 +566,129 @@ test('departed owner notice reconciles the original exact receipt before advanci
     await hub.close();
   });
 });
+
+test('dismissed busy stall holds for same head (including cards.js queue entries without id) until head changes, case changes, or activity resumes and stalls again', () => {
+  const now = 1_700_000_000_000;
+  const { hub, thread, target } = makeState(now);
+  const activity = require('../app/native-activity');
+  const started = now - 35 * 60_000;
+  Object.assign(target, {
+    transport: 'native',
+    session_instance: 'inst-busy',
+    pane_generation: 1,
+    turn_started_at: new Date(started).toISOString(),
+    turn_ended: false,
+    // Session message pushed via cards.js: no `id` field, only `_helper_card_id` and `at`.
+    queue: [{ text: '[wc:from sub-lead-2] keep going', source: 'session', _helper_card_id: 'msg-card-1', at: new Date(started + 5_000).toISOString() }],
+  });
+
+  // Initial busy stall fires with a stable derived head_id.
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now }), true);
+  assert.equal(stalledCards(thread).length, 1);
+  assert.equal(stalledCards(thread)[0].head_id, 'card:msg-card-1');
+
+  // User dismisses the card: repeated checks (even 40 min later) must NOT re-post.
+  resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 5_000 }), false);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 40 * 60_000 }), false);
+  assert.equal(stalledCards(thread).length, 1);
+
+  // Activity resumes via native output at +41m, then stays quiet for another 30m -> posts a fresh card at +71m.
+  const resumedAt = now + 41 * 60_000;
+  const remote = { ...target, running: true, thread_id: thread.id, native_activity: { kind: 'shell', started, updated: resumedAt, bytes: 100 } };
+  activity.remember(hub, thread, target, remote, resumedAt);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: resumedAt }), false);
+  assert.equal(stalledCards(thread).length, 1);
+
+  const stalledAgainAt = resumedAt + 30 * 60_000;
+  activity.remember(hub, thread, target, remote, stalledAgainAt);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: stalledAgainAt }), true);
+  assert.equal(stalledCards(thread).length, 2);
+
+  // Dismiss the second card, then switch to a new queue head -> fires for the new head.
+  resolveCard(stalledCards(thread)[1], 'user', 'Dismissed');
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: stalledAgainAt + 10_000 }), false);
+  target.queue = [{ text: '[wc:from sub-lead-2] second message', source: 'session', _helper_card_id: 'msg-card-2', at: new Date(stalledAgainAt).toISOString() }];
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: stalledAgainAt + 15_000 }), true);
+  assert.equal(stalledCards(thread).length, 3);
+  assert.equal(stalledCards(thread)[2].head_id, 'card:msg-card-2');
+
+  // Dismiss the third card, then change stall case from busy -> idle (blocked) -> fires after 3 min.
+  resolveCard(stalledCards(thread)[2], 'user', 'Dismissed');
+  target.turn_ended = true;
+  target.retain_queue = true;
+  const idleStart = stalledAgainAt + 20_000;
+  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: idleStart });
+  assert.equal(stalledCards(thread).length, 3);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: idleStart + 180_000 }), true);
+  assert.equal(stalledCards(thread).length, 4);
+  assert.equal(stalledCards(thread)[3].stall_case, 'idle');
+});
+
+test('dismissed idle stall and timestamp-less busy stall hold until an intervening change clears and they stall again', () => {
+  const now = 1_700_000_000_000;
+  const { hub, thread, target } = makeState(now);
+  target.retain_queue = true;
+
+  // Idle stall fires at +3m.
+  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now });
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 180_000 }), true);
+  assert.equal(stalledCards(thread).length, 1);
+
+  // Dismissed idle stall holds across future ticks (even past another 3m) with no writes.
+  resolveCard(stalledCards(thread)[0], 'user', 'Dismissed');
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 200_000 }), false);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 600_000 }), false);
+  assert.equal(stalledCards(thread).length, 1);
+
+  // An intervening legitimate hold (e.g. compacting) clears the stall; once it lifts and stalls 3m again, a new card posts.
+  target.compacting = true;
+  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 610_000 });
+  delete target.compacting;
+  checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 620_000 });
+  assert.equal(stalledCards(thread).length, 1);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: now + 620_000 + 180_000 }), true);
+  assert.equal(stalledCards(thread).length, 2);
+
+  // Busy target with no transcript timestamps at all: dismissal holds instead of recreating baseline and re-firing.
+  const noTs = makeState(now);
+  noTs.target.turn_ended = false;
+  delete noTs.target.turn_started_at;
+  delete noTs.target.turn_ended_at;
+  delete noTs.target.created_at;
+  noTs.target.steps = [];
+  noTs.target.turns = [];
+  checks.checkQueueWatchdog(noTs.hub, noTs.thread, noTs.target, { canDeliver: false, now });
+  assert.equal(checks.checkQueueWatchdog(noTs.hub, noTs.thread, noTs.target, { canDeliver: false, now: now + 30 * 60_000 }), true);
+  assert.equal(stalledCards(noTs.thread).length, 1);
+  resolveCard(stalledCards(noTs.thread)[0], 'user', 'Dismissed');
+  assert.equal(checks.checkQueueWatchdog(noTs.hub, noTs.thread, noTs.target, { canDeliver: false, now: now + 31 * 60_000 }), false);
+  assert.equal(checks.checkQueueWatchdog(noTs.hub, noTs.thread, noTs.target, { canDeliver: false, now: now + 90 * 60_000 }), false);
+  assert.equal(stalledCards(noTs.thread).length, 1);
+});
+
+test('native activity keeps preventing false busy stalls on a worker running a follow-up turn after a blocked result', () => {
+  const now = Date.now();
+  const { hub, thread, target } = makeState(now);
+  const activity = require('../app/native-activity');
+  const blockedAt = now - 40 * 60_000;
+  const followTurnStart = now - 35 * 60_000;
+  Object.assign(target, {
+    transport: 'native',
+    session_instance: 'inst-post-blocked',
+    pane_generation: 1,
+    finished: true,
+    turn_started_at: new Date(followTurnStart).toISOString(),
+    turn_ended: false,
+  });
+  thread.cards.push({ kind: 'result', session: target.name, outcome: 'blocked', created_at: new Date(blockedAt).toISOString() });
+  const remote = {
+    ...target,
+    running: true,
+    thread_id: thread.id,
+    native_activity: { kind: 'shell', started: followTurnStart, updated: now - 5_000, bytes: 2048 },
+  };
+  activity.remember(hub, thread, target, remote, now);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now }), false);
+  assert.equal(stalledCards(thread).length, 0);
+});

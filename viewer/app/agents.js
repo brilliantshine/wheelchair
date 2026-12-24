@@ -12,6 +12,7 @@ const liveRestart = require('./live-restart.js');
 const { special: specialThread } = require('./assistant.js');
 const { POLLING_FACTS } = require('./polling.js');
 const { waiting: waitingOnChildren } = require('./quiet.js');
+const { workingAfterFinish } = require('./native-activity.js');
 
 function displayTitle(session, thread) {
   if (session.role === 'lead') return thread.title;
@@ -132,11 +133,11 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
     }
     const needs = collectNeeds({ ...thread, cards });
     const nodes = new Map(visible.map((s) => [s.name, { ...publicSession(s), ...accountLabels(s, accounts), context: s.context || null, activity: activity(s), children: [], has_brief: (typeof s.brief === 'string' && !!s.brief) || isValidBriefRef(s.brief_ref) }]));
+    const sessionByName = new Map(visible.map((s) => [s.name, s]));
     const root = nodes.get(lead.name);
     const question_paths = cards.filter(c => c.kind === 'question' && c.passes_on && !c.answered && !c.retracted_at).map(c => questionChain(c, cards).map(h => h.session));
     for (const s of visible) {
       const node = nodes.get(s.name);
-      showActivity(hub, thread, node);
       node.question = questionFor(s, cards, sessions);
       delete node.switches; delete node.steps; delete node.pending_ends; delete node.turns; delete node.step_counts;
     }
@@ -173,12 +174,14 @@ function buildAgents(threads, stages = {}, accounts = [], { hub } = {}) {
         if (starter && last?.kind === 'message' && last.asks === true && (last.to === s.started_by || last.to === starter.name) && !cards.slice(lastIndex + 1).some((card) => card.kind === 'message' && (card.session === starter.name || (starter === lead && leadNames.has(card.session))) && card.to === s.name)) {
           waiting = { name: starter.name, label: `Waiting on the ${starter.role}` };
         } else {
-          const children = node.children.filter((child) => child.live === true && child.finished !== true);
+          const children = node.children.filter((child) => child.live === true && (child.finished !== true || workingAfterFinish(thread, sessionByName.get(child.name) || child)));
           if (children.length) waiting = { names: children.map((child) => child.name), label: children.length === 1 ? `Waiting on the ${children[0].role}` : `Waiting on ${children.length} agents` };
         }
       }
       node.waiting_on = waiting;
-      node.state = s.role === 'lead' && s !== lead ? 'superseded' : !s.live || s.finished === true ? 'finished' : waitingForRestartSlot ? 'waiting' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
+      const activeAfterFinish = workingAfterFinish(thread, s);
+      node.state = s.role === 'lead' && s !== lead ? 'superseded' : !s.live || (s.finished === true && !activeAfterFinish) ? 'finished' : waitingForRestartSlot ? 'waiting' : s.status === 'starting' || s.status === 'waiting' ? 'not-started' : s === lead && needs.length ? 'needs-you' : waiting ? 'waiting' : s.turn_ended !== true ? 'working' : 'idle';
+      showActivity(hub, thread, node);
       const result = [...cards].reverse().find((card) => card.kind === 'result' && card.session === s.name && card.summary);
       node.display_title = displayTitle(s, thread);
       if (s.role !== 'lead' && result) node.result_summary = result.summary;

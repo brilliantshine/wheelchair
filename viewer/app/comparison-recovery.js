@@ -67,6 +67,8 @@ function apply(thread, caller, binding, action, token, response) {
       if (historical) {
         const entry = workflow.selectVerifier(thread, session, thread.machine, { event_id: response.event_id, report_text: response.text });
         session.finished = true;
+        session._finished_at = new Date().toISOString();
+        delete session._working_after_finish;
         session.owes_reply = false;
         if (work) { work.state = 'settled'; delete work.reason; }
         saved.reconcile = { state: 'found' };

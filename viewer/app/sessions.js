@@ -124,6 +124,7 @@ function privateStep(s, step) {
   return Boolean(s.private_spans?.some(span => step.started_at >= span.from && (!span.to || step.started_at <= span.to)));
 }
 function endTurn(s, at) {
+  delete s._working_after_finish;
   closePrivateSpan(s, at);
   countThinking(s, at);
   if (s.turn_started_at) {
@@ -400,6 +401,10 @@ function publicSession(session) {
   delete value._message_start_gate;
   delete value._follow_update_turn;
   delete value._follow_update_detached;
+  delete value._watchdog_stalled;
+  delete value._watchdog_rearmed;
+  delete value._finished_at;
+  delete value._working_after_finish;
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(entry => {
     const visible = publicQueueEntry(entry);
@@ -1413,6 +1418,8 @@ async function deliverReport(hub, thread, target, payload) {
     const workflow = require('./comparison-workflow.js');
     if (comparisonResult && workflow.registration(thread, comparisonResult.binding.round_id, comparisonResult.id).historical) {
       target.finished = true;
+      target._finished_at = new Date().toISOString();
+      delete target._working_after_finish;
       target.owes_reply = false;
       quiet.reset(thread, target);
       return { historical: true };
@@ -1426,6 +1433,8 @@ async function deliverReport(hub, thread, target, payload) {
   );
   if (planned) card._comparison_private_report = true;
   target.finished = true;
+  target._finished_at = card.created_at;
+  delete target._working_after_finish;
   target.owes_reply = false; quiet.reset(thread, target);
   let recipient = resolveLeadRecipient(thread, target.started_by);
   if (target.role === 'researcher') {
@@ -3162,6 +3171,7 @@ function applyFirstDeliveryEffects(thread, target, next, ended, deliveredStyleVe
       : Boolean(target.started_by && next.text.startsWith(`[wc:from ${target.started_by}] `));
     if (reopen) target.finished = false;
   }
+  if (!ended && target.finished) target._working_after_finish = true;
   delete target.awaiting_answer;
   delete target.quiet_check_at;
   if (next.quiet === 'starter') { const about = thread.sessions.find(s => s.name === next.about); if (about) about.quiet_starter_at = new Date().toISOString(); }
@@ -5101,7 +5111,7 @@ function needsQueueRetry(thread) {
     if (c.reason !== 'queue_stalled' || c.answered) return false;
     const target = thread.sessions.find(s => s?.name === c.session);
     const head = target?.queue?.[0];
-    return !target || !head || (c.head_id && head.id !== c.head_id);
+    return !target || !head || (c.head_id && require('./delivery-checks.js').queueHeadKey(head) !== c.head_id);
   })) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
