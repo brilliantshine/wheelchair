@@ -456,6 +456,19 @@ review rounds and stays as review history.
 | intent | minor | Log-line marker is not colored in the preview | upheld | S7: `[filtered line: ...]` |
 | mechanics | blocking | Lines the scan could not fully check are not named in the log rule | downgraded to minor: the same paragraph already counts an unchecked stretch as a match, and it needs an exhausted scan budget (`machine/lib/key-redact.js:67`) | S7: named in the log rule |
 
+### Round 5 — 2026-12-24
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `bf982deea8acc40b95abc88e4d42b411ad0f7443`. **State:** reserved.
+
+**Changed since Round 4** (`git diff 9f267cb99 bf982deea -- docs/plans/problem-report/PLAN.md`):
+- S7: the log-line rule covers lines that could not be fully checked, with a `[filtered line: ...]` marker.
+- S8: a machine is unchecked unless it returned matches for every text of the part.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
