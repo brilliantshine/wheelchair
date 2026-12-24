@@ -380,3 +380,21 @@ test('T11: unregistered thread machine produces unnumbered missing notice', asyn
   const result = await baseReport(fakeHub(), { thread: { id: 'fixtureid', machine: 'missing-fixture', sessions: [], cards: [] } }, baseOptions());
   assert.deepEqual(result.missing, [{ reason: 'unreachable' }]); assert.deepEqual(result.unchecked, []); assert.match(result.parts.logs, /Machine log\nOne machine couldn't be reached/);
 });
+
+test('14 and 24: report route refuses invalid bodies and missing token without leaking text', async () => {
+  const { Readable } = require('node:stream');
+  const { handle } = require('../app/routes.js');
+  const hub = fakeHub();
+  hub.reportTokens = async () => [null];
+  async function call(body) {
+    const request = Readable.from([Buffer.from(JSON.stringify(body))]);
+    request.method = 'POST'; request.headers = { origin: 'http://127.0.0.1:1234' };
+    const response = { writeHead() {}, end() {} };
+    return handle(hub, request, response, new URL('http://localhost/wheelchair/api/reports'));
+  }
+  for (const body of [{ part: 'note', note: 'a'.repeat(4001) }, { part: 'base', browser_errors: Array(31).fill({}), browser_errors_dropped: 0, client: {} }, { part: 'note', note: 'ok', retry: false }, { part: 'note', note: 'a'.repeat(262144) }]) {
+    await assert.rejects(call(body), error => error.status === 400);
+  }
+  await assert.rejects(call({ part: 'chat' }), error => error.status === 422);
+  await assert.rejects(call({ part: 'note', note: 'private fixture text' }), error => !error.message.includes('private fixture text'));
+});

@@ -21,7 +21,8 @@ const { handle } = require('./routes.js');
 const { createAsyncTraceLogger } = require('../../machine/lib/hook-timing.js');
 
 class Hub {
-  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null, maxCacheEntries, maxCacheBytes } = {}) {
+  constructor({ stateDir = DEFAULT_STATE, root, codeVersion, reportTokens = null, registerPlan = null, registerGraph = null, graphCacheRoot = null, saveGraph = null, queueRetryInterval, quietGraceMs, quietEscalateMs, usagePollInterval, updateCheckInterval, now = Date.now, traceLogger = null, maxCacheEntries, maxCacheBytes } = {}) {
+    this.reportTokens = reportTokens;
     this.settingsBootId = crypto.randomBytes(6).toString('hex');
     this.settingsRevs = { settings: 0, diagram: 0, shared_keys: 0, updates: 0 };
     this.usagePollInterval = usagePollInterval;
