@@ -349,9 +349,6 @@
     shade.append(box);
     document.body.append(shade);
     document.addEventListener('focusin', keepFocus);
-    shade.onmousedown = (e) => {
-      if (e.target !== shade && !e.target.closest('button, textarea, input, [tabindex]')) box.focus();
-    };
     shade.onclick = (e) => {
       if (e.target === shade) close();
     };
