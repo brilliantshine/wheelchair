@@ -184,7 +184,7 @@
     if (changed('saved_dirs')) { sharedProjectsGen += 1; sharedProjects = null; }
     if (reconcile) reconcileVisibleBlocks(skipBlocks);
     if (!prev) return true;
-    if (section === 'providers' && source !== 'account-reload' && (changed('harnesses') || changed('accounts'))) refreshStatus();
+    if (section === 'providers' && source !== 'account-reload' && (changed('harnesses') || changed('accounts') || changed('harness_updates'))) refreshStatus();
     if (section === 'usage') {
       if (['accounts', 'harnesses', 'within', 'leave', 'notify_below'].some(changed)) refreshUsage();
       if (source !== 'reserved' && [...BALANCE_KEYS, 'provider_orders', 'lead_order', 'worker_order'].some(changed)) readReserved();
@@ -251,7 +251,7 @@
     switch (name) {
       case 'name': return d.user_name;
       case 'writing': return [d.style, d.style_version];
-      case 'harnesses': return d.harnesses;
+      case 'harnesses': return [d.harnesses, d.agent_updates, d.harness_updates];
       case 'accounts': case 'usage': return [d.accounts, d.harnesses];
       case 'balancing': return [d.within, d.leave, d.notify_below, d.save_for_leads, d.margin, d.held_back, d.reserved_provider];
       case 'compaction': return d.compaction_limits;
@@ -3280,7 +3280,16 @@
     const st = (machine.harnesses || {})[provider] || { installed: false, version: null, signed_in: false, recipe: false };
     const on = harnessOn(provider);
     const job = hz.jobs[machine.name + '/' + provider];
-    const stateText = st.signed_in ? 'Signed in' : st.installed ? 'Installed' + (st.version ? ' ' + st.version : '') : 'Not installed';
+    const stateText = (st.signed_in ? 'Signed in' : st.installed ? 'Installed' : 'Not installed') + (st.installed && st.version ? ' · ' + st.version : '');
+    const update = (data.harness_updates || {})[machine.name + '/' + provider];
+    const updateText = update && ({
+      updated: () => `Updated ${ago(update.finished_at)} (${update.version_before} → ${update.version_after})`,
+      current: () => `Checked ${ago(update.finished_at)}, already current`,
+      failed: () => `Last update failed ${ago(update.finished_at)}: ${update.error}`,
+      updating: () => 'Updating…',
+      waiting: () => 'Waiting for its agents to finish',
+      unmanaged: () => 'Installed outside wheelchair; update it yourself',
+    }[update.status]?.());
     const actions = h('div', { class: 'h-actions' });
     const extra = [];
     const install = (label) => h('button', { type: 'button', class: 'small primary', text: label, 'aria-label': `${label} ${name}`, onclick: () => {
@@ -3330,6 +3339,7 @@
       h('div', { class: 'h-head' },
         h('div', { class: 'h-name' }, h('strong', { text: name }), h('span', { class: 'hint h-state', text: stateText })),
         sw),
+      st.installed && updateText && h('p', { class: 'hint', text: updateText }),
       actions,
       confirming && h('div', { class: 'actions h-confirm' },
         h('span', { text: `${count} ${count === 1 ? 'thread uses' : 'threads use'} ${name}. Their running agents keep going, but no new agent starts on it. Leave it out?` }),
@@ -3350,7 +3360,14 @@
     }
     const machines = hz.data.machines || [];
     const machine = harnessMachine();
-    const parts = [head];
+    const toggle = h('button', { type: 'button', role: 'switch', class: 'up-switch', 'aria-label': 'Keep agent programs updated', 'aria-checked': String(data.agent_updates.enabled), onclick: async () => {
+      try {
+        const res = await api('/settings/preferences', { method: 'PUT', body: { agent_updates: { enabled: !data.agent_updates.enabled } } });
+        data.agent_updates = res.agent_updates;
+        paintHarnesses(); setNote('Saved', false);
+      } catch (e) { inlineErr(toggle.closest('.row-line'), e.message); }
+    } });
+    const parts = [head, h('div', { class: 'row-line' }, h('div', { class: 'what' }, h('strong', { text: 'Keep agent programs updated' }), h('span', { class: 'hint', text: 'Updates each program wheelchair installed, once a day when none of its agents is mid-turn, so new models work when you pick them. Programs installed some other way are left alone.' })), h('div', { class: 'ctl' }, toggle))];
     if (machines.length > 1) {
       parts.push(h('label', { class: 'h-picker' }, h('span', { text: 'Machine' }),
         h('select', { 'aria-label': 'Machine', onchange: (ev) => {

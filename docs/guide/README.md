@@ -65,6 +65,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Agents and models
 
+- [How do I use a new model?](agents-and-models.md#how-do-i-use-a-new-model) Covers program updates and provider model choices.
+
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes assistant and project lead popups and delivery-settlement waits.
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
@@ -195,6 +197,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can agents use Docker Desktop on Windows?](machines.md#can-agents-use-docker-desktop-on-windows)
 
 ## Settings and appearance
+
+- [How do agent program updates work?](settings.md#how-do-agent-program-updates-work) Covers the switch and update statuses.
 
 - [How long does a Run a command card wait before expiring?](settings.md#how-long-does-a-run-a-command-card-wait-before-expiring)
 - [Can I choose the default verification level?](settings.md#can-i-choose-the-default-verification-level)
