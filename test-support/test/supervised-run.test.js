@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const helper = require('../run-dir');
 const ownership = require('../process-ownership');
+const registry = require('../supervised-registry');
 
 const supervisedRunPath = path.resolve(__dirname, '..', 'supervised-run.js');
 const hasFlock = spawnSync('sh', ['-c', 'command -v flock'], { stdio: 'ignore' }).status === 0;
@@ -78,7 +79,9 @@ function deadlineWhenReady(root, readyFiles) {
       };
     }
   `);
-  return { ...cleanEnv(root), NODE_OPTIONS: `--require ${preload}` };
+  const env = cleanEnv(root);
+  env.NODE_OPTIONS = registry.buildNodeOptions(env.NODE_OPTIONS, preload);
+  return env;
 }
 
 test('success with lingering descendant exits 0 and cleans up descendant', async () => {
@@ -206,6 +209,19 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     const root = sandbox();
     const gcPidFile = path.join(root, 'resistant.pid');
     const readyFile = path.join(root, 'ready');
+    const graceFile = path.join(root, 'grace.log');
+    const gcScript = path.join(root, 'resistant.js');
+    // Logs how long it has outlived TERM, which times the grace without process start or ps.
+    fs.writeFileSync(gcScript, `
+      const fs = require('node:fs');
+      process.on('SIGTERM', () => {
+        const since = Date.now();
+        setInterval(() => fs.appendFileSync(${JSON.stringify(graceFile)}, (Date.now() - since) + '\\n'), 20);
+      });
+      fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(process.pid));
+      fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+      setInterval(() => {}, 1000);
+    `);
 
     const child = spawn(process.execPath, [
       supervisedRunPath,
@@ -214,11 +230,8 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
       '--label', `sig-${signal}`,
       '--',
       process.execPath, '-e', `
-        const fs = require('node:fs');
         const { spawn } = require('node:child_process');
-        const gc = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { detached: true, stdio: 'ignore' });
-        fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
-        fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+        spawn(process.execPath, [${JSON.stringify(gcScript)}], { detached: true, stdio: 'ignore' });
         setInterval(() => {}, 1000);
       `,
     ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -228,11 +241,14 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     assert.equal(ownership.isStopped(gcPid), false);
 
     child.kill(signal);
-    // The grandchild never exits by itself, so exiting at all means the grace was bounded.
     const { code } = await waitExited(child, 15000);
 
     assert.notEqual(code, 0);
     assert.equal(await waitStopped(gcPid, 2000), true, 'TERM-resistant grandchild must be killed');
+    // A starved grandchild can be killed before it logs anything, which is also bounded.
+    const logged = fs.existsSync(graceFile) ? fs.readFileSync(graceFile, 'utf8').trim().split('\n') : ['0'];
+    const survivedMs = Number(logged.at(-1));
+    assert.ok(survivedMs < 4000, `grandchild outlived TERM by ${survivedMs}ms with a 300ms grace`);
   });
 }
 
