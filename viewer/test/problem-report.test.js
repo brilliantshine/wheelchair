@@ -329,3 +329,54 @@ test('machine numbers remain stable when registry entries disappear and return',
   const three = await require('../app/problem-report.js').noteReport(hub, { note: 'fixture', retry: true }, opts);
   assert.deepEqual(one.unchecked, [3]); assert.deepEqual(two.unchecked, [3]); assert.deepEqual(three.unchecked, [3]);
 });
+
+test('T11: worktree paths do not hide thread identifiers', async () => {
+  const hub = fakeHub(), id = 'abc123def456', project = '/invented/projects/fixtureproject', worktree = `/invented/worktrees/fixtureproject/wc/${id}`;
+  const thread = { id, project, worktree, sessions: [{ name: `wc-${id}-lead` }], cards: [] };
+  hub.allThreads = async () => [thread];
+  const opts = baseOptions(), request = opts.requestMachine;
+  opts.requestMachine = async (name, payload) => { const result = await request(name, payload); if (payload.sources && name === 'hub') result.body.sources.viewer.lines = [`wc-${id}-lead ${project} ${worktree}`]; return result; };
+  const result = await baseReport(hub, { thread }, opts);
+  assert.match(result.parts.details, new RegExp(`id: ${id}`)); assert.match(result.parts.details, new RegExp(`name: wc-${id}-lead`));
+  assert.match(result.parts.logs, new RegExp(`wc-${id}-lead`)); assert.doesNotMatch(result.parts.logs, /fixtureproject|\/invented\/worktrees/);
+});
+
+test('T11: joined source removes multiline private key and keeps surrounding lines', async () => {
+  const opts = baseOptions(), request = opts.requestMachine;
+  const lines = ['before fixture', ['-----BEGIN', 'PRIVATE KEY-----'].join(' '), 'YWJjZA==', 'ZWZnaA==', ['-----END', 'PRIVATE KEY-----'].join(' '), 'after fixture'];
+  opts.requestMachine = async (name, payload) => { const result = await request(name, payload); if (payload.sources && name === 'hub') result.body.sources.viewer.lines = lines; return result; };
+  const result = await baseReport(fakeHub(), {}, opts);
+  assert.match(result.parts.logs, /before fixture/); assert.match(result.parts.logs, /after fixture/); assert.doesNotMatch(result.parts.logs, /YWJjZA|ZWZnaA|PRIVATE KEY/);
+});
+
+test('T11: machine byte ranges apply independently before joining lines', async () => {
+  const opts = baseOptions(), request = opts.requestMachine;
+  opts.requestMachine = async (name, payload) => { if (payload.sources) { const r = await request(name, payload); if (name === 'hub') r.body.sources.viewer.lines = ['é secretone', 'é secrettwo']; return r; } return { status: 200, body: { matches: payload.texts.map(t => (name === 'hub' && t === 'é secretone') || (name === 'beta' && t === 'é secrettwo') ? [[3, 12]] : []), known: {} } }; };
+  const result = await baseReport(fakeHub(), {}, opts); assert.match(result.parts.logs, /é \[filtered secret\]\né \[filtered secret\]/);
+});
+
+test('T11: joined source can exceed individual text limit', async () => {
+  const opts = baseOptions(), request = opts.requestMachine, line = 'z'.repeat(140000);
+  opts.requestMachine = async (name, payload) => { const r = await request(name, payload); if (payload.sources && name === 'hub') r.body.sources.viewer.lines = [line, line]; return r; };
+  const result = await baseReport(fakeHub(), {}, opts); assert.ok(result.parts.logs.includes(`${line}\n${line}`));
+});
+
+test('T11: source filtering count does not grow with line count', async () => {
+  const filter = require('../app/report-filter.js'), modulePath = require.resolve('../app/problem-report.js'), original = filter.filterText; let calls = 0;
+  filter.filterText = (...args) => { calls++; return original(...args); }; delete require.cache[modulePath];
+  try { const report = require(modulePath).baseReport, opts = baseOptions(), request = opts.requestMachine; let count = 1;
+    opts.requestMachine = async (name, payload) => { const r = await request(name, payload); if (payload.sources && name === 'hub') r.body.sources.viewer.lines = Array(count).fill('fixture line'); return r; };
+    await report(fakeHub(), {}, opts); const first = calls; calls = 0; count = 100; await report(fakeHub(), {}, opts); assert.equal(calls, first);
+  } finally { filter.filterText = original; delete require.cache[modulePath]; }
+});
+
+test('T11: stored defaults and allowed words are shown', async () => {
+  const thread = { id: 'fixtureid', sessions: [{ name: 'fixture-session', effort: 'max' }, { name: 'other-session', stub: 'wrong', live: null, ready: 4, turn_ended: 'yes', transport: null }], cards: [] };
+  const details = (await baseReport(fakeHub(), { thread }, baseOptions())).parts.details;
+  for (const value of ['stub: false', 'archived: false', 'effort: max', 'transport: tmux', 'live: false', 'ready: false', 'turn_ended: false', 'delivery state: none', 'transport: unknown', 'live: unknown', 'ready: unknown', 'turn_ended: unknown']) assert.ok(details.includes(value), value);
+});
+
+test('T11: unregistered thread machine produces unnumbered missing notice', async () => {
+  const result = await baseReport(fakeHub(), { thread: { id: 'fixtureid', machine: 'missing-fixture', sessions: [], cards: [] } }, baseOptions());
+  assert.deepEqual(result.missing, [{ reason: 'unreachable' }]); assert.deepEqual(result.unchecked, []); assert.match(result.parts.logs, /Machine log\nOne machine couldn't be reached/);
+});

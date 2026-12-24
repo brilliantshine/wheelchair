@@ -6,14 +6,14 @@ const { PROVIDERS } = require('./providers.js');
 
 const word = (v, choices) => choices.includes(v) ? v : 'unknown';
 const text = (v) => typeof v === 'string' ? v : 'unknown';
-const bool = (v) => typeof v === 'boolean' ? String(v) : 'unknown';
+const bool = (v) => v === undefined ? 'false' : typeof v === 'boolean' ? String(v) : 'unknown';
 const date = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(v) && Number.isFinite(Date.parse(v)) ? v : 'unknown';
 
 // This projection intentionally names each field; no record is serialized.
 function threadDetails(thread, planStatus, deliveries = new Map()) {
   const lines = ['Thread details', `id: ${text(thread.id)}`, `stub: ${bool(thread.stub)}`, `archived: ${bool(thread.archived)}`, `repository: ${thread.multi_repo ? 'multi' : 'single'}`, `created: ${date(thread.created_at)}`, `updated: ${date(thread.updated_at)}`, `verification: ${word(thread.verification, ['full', 'quick', 'skip'])}`, `status: ${text(resolveThreadStatus(thread, planStatus).key)}`];
   for (const session of Array.isArray(thread.sessions) ? thread.sessions : []) {
-    lines.push('Session', `name: ${text(session.name)}`, `role: ${word(session.role, ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'])}`, `provider: ${word(session.provider, Object.keys(PROVIDERS))}`, `model: ${text(session.model)}`, `effort: ${word(session.effort, ['low', 'medium', 'high', 'xhigh'])}`, `transport: ${word(session.transport, ['native', 'tmux'])}`, `status: ${word(session.status, ['pending', 'starting', 'ready', 'waiting', 'running', 'stopped', 'failed', 'ended'])}`, `live: ${bool(session.live)}`, `ready: ${bool(session.ready)}`, `turn_ended: ${bool(session.turn_ended)}`, `created: ${date(session.created_at)}`, `ended: ${date(session.ended_at)}`, `queue length: ${Array.isArray(session.queue) ? session.queue.length : Array.isArray(thread.queues?.[session.name]) ? thread.queues[session.name].length : 0}`, `delivery state: ${word(deliveries.get(session.name), ['starting', 'working', 'delayed', 'typing_paused', 'typing_draft'])}`);
+    lines.push('Session', `name: ${text(session.name)}`, `role: ${word(session.role, ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'])}`, `provider: ${word(session.provider, Object.keys(PROVIDERS))}`, `model: ${text(session.model)}`, `effort: ${word(session.effort, ['low', 'medium', 'high', 'xhigh', 'max'])}`, `transport: ${word(session.transport === undefined ? 'tmux' : session.transport, ['native', 'tmux'])}`, `status: ${word(session.status, ['pending', 'starting', 'ready', 'waiting', 'running', 'stopped', 'failed', 'ended'])}`, `live: ${bool(session.live)}`, `ready: ${bool(session.ready)}`, `turn_ended: ${bool(session.turn_ended)}`, `created: ${date(session.created_at)}`, `ended: ${date(session.ended_at)}`, `queue length: ${Array.isArray(session.queue) ? session.queue.length : Array.isArray(thread.queues?.[session.name]) ? thread.queues[session.name].length : 0}`, `delivery state: ${word(deliveries.get(session.name) ?? 'none', ['none', 'starting', 'working', 'delayed', 'typing_paused', 'typing_draft'])}`);
   }
   for (const card of (Array.isArray(thread.cards) ? thread.cards : []).slice(-40)) {
     lines.push('Card', `kind: ${word(card.kind, [...Object.keys(cardFields), ...legacyKinds])}`, `time: ${date(card.created_at || card.at)}`, `answered: ${bool(Boolean(card.answered))}`);
@@ -85,21 +85,22 @@ async function context(hub, origin, options = {}) {
     }));
     for (const entry of entries) entry.secret = secretByMachine.get(entry.machine);
     if (entries.some(entry => !entry.secret)) throw Error('missing machine secret');
+    const projectPaths = [...projects];
     const known = { secrets: [...tokens, ...secrets], commits: [hub.codeVersion], origins: [origin], installs: [], homes: [], projects: [...projects], person: settings.user_name, usernames: [], names: [] };
     for (const [name, machine] of Object.entries(registry)) known.names.push(name, machine.name, machine.address, machine.host);
     for (const account of settings.accounts || []) known.names.push(account.name, account.id);
     for (const id of settings.retired_accounts || []) known.names.push(id);
-    for (const entry of settings.saved_dirs || []) { known.projects.push(entry.path); known.names.push(path.basename(entry.path || '')); }
-    for (const project of settings.multi_repo_projects || []) { known.names.push(project.name); for (const repo of project.repos || []) { known.projects.push(repo.path, repo.worktree); known.names.push(repo.alias, repo.origin_slug?.split('/')[0]); } }
+    for (const entry of settings.saved_dirs || []) { known.projects.push(entry.path); projectPaths.push(entry.path); known.names.push(path.basename(entry.path || '')); }
+    for (const project of settings.multi_repo_projects || []) { known.names.push(project.name); for (const repo of project.repos || []) { known.projects.push(repo.path, repo.worktree); projectPaths.push(repo.path); known.names.push(repo.alias, repo.origin_slug?.split('/')[0]); } }
     if (typeof settings.shared_tools_repo === 'string') known.names.push(settings.shared_tools_repo.split('/')[0]);
     if (typeof hub.allThreads === 'function') {
       for (const thread of await hub.allThreads()) {
-        known.projects.push(thread.project, thread.worktree);
+        known.projects.push(thread.project, thread.worktree); projectPaths.push(thread.project);
         if (typeof thread.origin_slug === 'string') known.names.push(thread.origin_slug.split('/')[0]);
-        for (const repo of thread.multi_repo?.repos || []) { known.projects.push(repo.path, repo.worktree); known.names.push(repo.alias, repo.origin_slug?.split('/')[0]); }
+        for (const repo of thread.multi_repo?.repos || []) { known.projects.push(repo.path, repo.worktree); projectPaths.push(repo.path); known.names.push(repo.alias, repo.origin_slug?.split('/')[0]); }
       }
     }
-    for (const project of known.projects) if (typeof project === 'string' && !project.startsWith('multi:')) known.names.push(path.basename(project));
+    for (const project of projectPaths) if (typeof project === 'string' && !project.startsWith('multi:')) known.names.push(path.basename(project));
     return { entries, known };
   } catch { throw new Error('Could not read report filter values'); }
 }
@@ -181,8 +182,10 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
     remember(ctx.known, state.known.get(entry.identity));
   }));
   if (config.beforeFilter) await config.beforeFilter;
+  for (const key of Object.keys(ctx.known)) if (Array.isArray(ctx.known[key])) ctx.known[key] = [...new Set(ctx.known[key])];
   const result = [];
-  for (let i = 0; i < clean.length; i++) { result.push(filterText(replaceRanges(clean[i], ranges[i]), ctx.known)); await tick(); }
+  const groupsToFilter = config.textGroups || clean.map((_, i) => [i]);
+  for (const group of groupsToFilter) { result.push(filterText(group.map(i => replaceRanges(clean[i], ranges[i])).join('\n'), ctx.known)); await tick(); }
   return { texts: result, unchecked: unchecked.sort((a, b) => a - b) };
 }
 async function filterTexts(hub, texts, { origin, skipRecentFailures = false } = {}, options = {}) {
@@ -247,6 +250,10 @@ async function baseReport(hub, { thread, browserErrors = [], browserErrorsDroppe
     if (reason) { excluded.add(entry.identity); missing.push({ reason }); }
     records.push({ entry, sources, data, reason });
   }));
+  if (thread && !threadEntry) {
+    missing.push({ reason: 'unreachable' });
+    records.push({ entry: { number: null }, sources: ['machine'], reason: 'unreachable' });
+  }
   const statusRows = await statuses;
   for (const row of statusRows) if (typeof row.status?.version === 'string') ctx.known.commits.push(row.status.version);
   const shown = thread ? [] : await (options.listThreads ? options.listThreads(hub) : require('./routes.js').listThreads(hub));
@@ -260,22 +267,25 @@ async function baseReport(hub, { thread, browserErrors = [], browserErrorsDroppe
   const planStatus = thread && thread.slug ? await require('./views.js').currentStatus(hub, thread, { list: true }) : null;
   const detail = thread ? `${threadDetails(thread, planStatus, deliveries)}\n${appDetails([], statusRows, hub.codeVersion).split('\n').slice(1).join('\n')}` : appDetails(shown, statusRows, hub.codeVersion);
   const errorText = ['Browser errors', ...browserErrors.flatMap(error => [text(error.at), text(error.page), text(error.message), text(error.stack)]), ...(browserErrorsDropped > 0 ? [`${browserErrorsDropped} browser ${browserErrorsDropped === 1 ? 'error was' : 'errors were'} left out`] : [])].join('\n');
-  const texts = [header, detail, errorText], logGroups = [];
+  const texts = [header, detail, errorText], logGroups = [], textGroups = [[0], [1], [2]];
   records.sort((a, b) => a.entry.number - b.entry.number);
   for (const record of records) for (const source of record.sources) {
     const item = record.data?.[source];
     const label = source === 'viewer' ? 'App log' : source === 'machine' ? 'Machine log' : 'Update log';
-    const heading = `${label} — machine ${record.entry.number}${record.entry.number === 1 ? ' (hub)' : ''}${item?.timed === false ? ' (lines have no times and may be older than 24 hours)' : ''}`;
+    const heading = `${label}${record.entry.number === null ? '' : ` — machine ${record.entry.number}${record.entry.number === 1 ? ' (hub)' : ''}`}${item?.timed === false ? ' (lines have no times and may be older than 24 hours)' : ''}`;
     const lines = [heading];
     if (record.reason === 'outdated') lines.push('One machine needs a wheelchair update before its logs can be included.');
     else if (record.reason) lines.push("One machine couldn't be reached. Its logs aren't in this report. You can still save it.");
     else if (item.status === 'unavailable') lines.push('Not available on this machine');
     else lines.push(...item.lines);
-    if (item?.dropped) lines.push(`At least ${item.dropped} ${item.dropped === 1 ? 'line was' : 'lines were'} left out`);
-    const indices = lines.map(line => { texts.push(line); return texts.length - 1; });
+    const notice = item?.dropped ? `At least ${item.dropped} ${item.dropped === 1 ? 'line was' : 'lines were'} left out` : null;
+    const headingIndex = texts.push(lines.shift()) - 1;
+    const indices = [textGroups.push([headingIndex]) - 1];
+    if (lines.length) { const content = lines.map(line => texts.push(line) - 1); indices.push(textGroups.push(content) - 1); }
+    if (notice) indices.push(textGroups.push([texts.push(notice) - 1]) - 1);
     logGroups.push(indices);
   }
-  const filtered = await filterWithContext(hub, texts, ctx, { ...options, timeout }, { budgets, excluded });
+  const filtered = await filterWithContext(hub, texts, ctx, { ...options, timeout }, { budgets, excluded, textGroups });
   return { generated_at: generated, parts: { header: filtered.texts[0], details: filtered.texts[1], browser_errors: filtered.texts[2], logs: logGroups.map(indices => indices.map(i => filtered.texts[i]).join('\n')).join('\n\n') }, missing, unchecked: filtered.unchecked };
 }
 // Do not let errors from state, status or a machine expose private paths or report text.
