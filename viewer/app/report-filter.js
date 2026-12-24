@@ -67,30 +67,67 @@ function filterText(text, known = {}) {
     kept = surviving;
   }
   replace(/\[credential removed\]/g, () => finished(SECRET));
+  const quoteContinuations = new Map();
   function quotedEnd(text, start, opening) {
-    const slashes = opening.length - 1;
+    const slashes = opening.lastIndexOf('\\') + 1;
+    const delimiter = opening.slice(slashes);
+    const multiline = delimiter.length === 3 || delimiter === '`';
+    let continuations = quoteContinuations.get(opening);
     let i = start + opening.length;
-    while (i < text.length && text[i] !== '\n' && text[i] !== '\r') {
+    let end = 0;
+    const crossed = [];
+    while (i < text.length) {
       let count = 0;
       while (text[i + count] === '\\') count++;
-      if (text[i + count] === opening.at(-1) && (slashes ? count === slashes : count % 2 === 0)) {
-        return { end: i + count + 1, closing: text.slice(i, i + count + 1) };
+      if ((slashes ? count === slashes : count % 2 === 0) && text.startsWith(delimiter, i + count)) {
+        end = i + count + delimiter.length;
+        break;
       }
       i += count;
-      if (i < text.length && text[i] !== '\n' && text[i] !== '\r') i++;
+      if (text[i] === '\n' || text[i] === '\r') {
+        if (!multiline && count % 2 === 0) break;
+        i += text[i] === '\r' && text[i + 1] === '\n' ? 2 : 1;
+        // Any read that crosses this break resumes in the same quote state.
+        if (continuations?.has(i)) {
+          end = continuations.get(i);
+          break;
+        }
+        crossed.push(i);
+      } else if (i < text.length) {
+        i++;
+      }
     }
-    return { end: i, closing: '' };
+    if (crossed.length) {
+      continuations ??= new Map();
+      for (const position of crossed) continuations.set(position, end);
+      quoteContinuations.set(opening, continuations);
+    }
+    return end
+      ? { end, closing: opening }
+      : { end: lineEnd(text, start + opening.length), closing: '' };
   }
 
-  const quoteAt = /\\*["'\x60]/y;
+  const quoteAt = /"""|'''|\\*["'\x60]/y;
   const pythonQuoteAt = /[ubr](?=["'])/iy;
   const typeAt = /(?:[A-Za-z_$][\w$]*(?:\(\d+\))?|\[Object: null prototype\])[ \t]+(?=[{[])/y;
-  const wrappedAt = /\r?\n([ \t]+)(?=[\\'"\x60{[<]|[ubr]["'])/iy;
+  const nextLineAt = /(?:\r\n|[\r\n])([ \t]+)/y;
+  const wrappedValueAt = /[\\'"\x60{[<]|[ubr]["']/iy;
   const bufferAt = /<Buffer\b[^>\r\n]*(?:>|(?=[\r\n]|$))/y;
   const lineAt = /[^\r\n]*/y;
+  const indentAt = /[ \t]*/y;
   function matchAt(pattern, input, start) {
     pattern.lastIndex = start;
     return pattern.exec(input);
+  }
+
+  function lineEnd(input, start) {
+    return start + matchAt(lineAt, input, start)[0].length;
+  }
+
+  function keyIndent(input, keyStart) {
+    let keyLine = keyStart;
+    while (keyLine && input[keyLine - 1] !== '\n' && input[keyLine - 1] !== '\r') keyLine--;
+    return matchAt(indentAt, input, keyLine)[0].length;
   }
 
   // Remember nested results so unclosed values on consecutive lines don't
@@ -131,14 +168,20 @@ function filterText(text, known = {}) {
   function secretValue(m, nextEntry) {
     const input = m.input;
     const prefixEnd = m.index + m[0].length;
-    let start = prefixEnd;
-    const wrapped = matchAt(wrappedAt, input, start);
-    if (wrapped) {
-      let lineStart = m.index;
-      while (lineStart && input[lineStart - 1] !== '\n' && input[lineStart - 1] !== '\r') lineStart--;
-      const indent = matchAt(/[ 	]*/y, input, lineStart)[0].length;
-      if (wrapped[1].length > indent) start += wrapped[0].length;
+    let indent;
+    function indentedLine(start) {
+      const line = matchAt(nextLineAt, input, start);
+      if (!line) return 0;
+      indent ??= keyIndent(input, m.index);
+      return line[1].length > indent ? start + line[0].length : 0;
     }
+    let start = prefixEnd;
+    const wrapped = indentedLine(start);
+    if (wrapped && matchAt(wrappedValueAt, input, wrapped)) start = wrapped;
+
+    // A marker from the input is a complete value. A newly detected secret
+    // may still be part of a larger value that needs filtering.
+    if (input[start] === SLOT && nextEntry?.alreadyFiltered) return null;
 
     const python = matchAt(pythonQuoteAt, input, start)?.[0] ?? '';
     const opening = matchAt(quoteAt, input, start + python.length)?.[0] ?? '';
@@ -150,14 +193,13 @@ function filterText(text, known = {}) {
       const type = matchAt(typeAt, input, start)?.[0] ?? '';
       const bracket = start + type.length;
       const header = /cookie|authorization/i.test(m[1]);
-      // A previous pass may have replaced a structured header, leaving
-      // text after the marker. A secret detected on this pass takes the line.
-      if (header && input[start] === SLOT && nextEntry?.alreadyFiltered && nextEntry.value === SECRET) return null;
       const plain = m[2] ? /[^,}\]\s]*/y : header ? lineAt : /\S*/y;
       if (input[bracket] === '[' || input[bracket] === '{') {
         end = bracketEnds.has(bracket) ? bracketEnds.get(bracket) : bracketEnd(input, bracket);
-        if (!end) end = start + matchAt(lineAt, input, start)[0].length;
-        else if (!type && !m[2] && /^\[[\w.-]+\]$/.test(input.slice(bracket, end))) {
+        if (!end) {
+          end = lineEnd(input, start);
+          for (let next; (next = indentedLine(end));) end = lineEnd(input, next);
+        } else if (!type && !m[2] && /^\[[\w.-]+\]$/.test(input.slice(bracket, end))) {
           // Preserve shell words with attached suffixes and unquoted cookie
           // pairs following a bracketed word.
           const suffix = header ? /[ \t]+[^=\s;]+=/y : /[^\s,;}\])]/y;
@@ -220,13 +262,13 @@ function filterText(text, known = {}) {
     replace(new RegExp(escape(base) + '[^\\s"\'<>]*', 'g'), () => finished('[filtered path]'));
   }
   const pathStart = /(?<![\p{L}\p{N}._~\/\\-])/u.source;
+  replace(/(?<![\p{L}\p{N}])[A-Za-z]:[\\/][^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
   replace(new RegExp(pathStart + /\/wheelchair\/assets\/[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/.source, 'gu'), m => {
     const path = m[0].split(/[?#]/)[0];
     return exemptPath(path, path);
   });
   replace(/(?:\/wheelchair\/|\/v1\/)[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => m[0].split(/[?#]/)[0]);
-  replace(new RegExp(pathStart + /(?:[A-Za-z]:[\\/]|\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/.source, 'gu'), () => finished('[filtered path]'));
-  replace(/(?<![\p{L}\p{N}._~\/\\-])[A-Za-z]:[\\/][^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
+  replace(new RegExp(pathStart + /(?:\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/.source, 'gu'), () => finished('[filtered path]'));
   replace(/(?:(?<![\p{L}\p{N}._~\/\\-])~\/|\/(?:home|Users)\/)[^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
   replace(/(?<![a-zA-Z0-9])(?:\[[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?\]|[a-fA-F0-9]{0,4}:(?:[a-fA-F0-9:]{0,40}:)?(?:\d{1,3}\.){3}\d{1,3}(?![a-zA-Z0-9])|[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/g, m => {
     let address = m[0].replace(/^\[/, '').replace(/\]$/, '').split('%')[0];
