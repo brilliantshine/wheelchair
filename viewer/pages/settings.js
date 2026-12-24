@@ -8,7 +8,7 @@
   const API = '/wheelchair/api';
   // key (the address), title, the phone list's line, the line under the title, and the blocks it holds in order.
   const CATEGORIES = [
-    { key: 'you', title: 'You', line: 'Your name, writing style, diagrams and background', lede: 'Your name and preferences for how the app looks and communicates.', note: true, blocks: ['name', 'writing', 'diagrams', 'enter', 'theme', 'background'] },
+    { key: 'you', title: 'You', line: 'Your name, writing style, diagrams and background', lede: 'Your name and preferences for how the app looks and communicates.', note: true, blocks: ['name', 'writing', 'diagrams', 'enter', 'theme', 'background', 'help'] },
     { key: 'providers', title: 'AI providers', line: 'Harnesses and accounts', lede: 'The agent programs wheelchair runs and the logins they use.', blocks: ['harnesses', 'accounts'] },
     { key: 'usage', title: 'Usage and balancing', line: 'Usage and reserves', lede: 'What is left this week, and how agents share it.', blocks: ['usage', 'balancing', 'compaction'] },
     { key: 'models', title: 'Models', line: 'Agents, provider ladders, tiers and escalation', lede: 'Who runs what.', note: true, blocks: ['agents', 'ladders', 'tiers', 'escalation', 'assistants'] },
@@ -3853,6 +3853,7 @@
   }
 
   const BLOCKS = {
+    help: () => group('models', 'help-heading', 'Help', rows(h('div', { class: 'row-line' }, h('div', { class: 'what' }, h('span', { text: 'Report a problem' }), h('span', { class: 'hint', text: 'Make a filtered report to download or copy.' })), h('button', { type: 'button', text: 'Report a problem', onclick: (event) => window.wcProblemReport.open({ opener: event.currentTarget, send: body => api('/reports', { method: 'POST', body }) }) })))),
     name: renderName, writing: renderWriting, diagrams: renderDiagrams, enter: renderEnter,
     theme: () => window.wcThemeEditor.render(),
     background: () => (bg ? renderBackground() : null),
