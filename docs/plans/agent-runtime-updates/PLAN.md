@@ -1,6 +1,6 @@
 ---
 slug: agent-runtime-updates
-status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
+status: verifying   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -289,3 +289,4 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - 2026-12-23 — Choice: T3, viewer/test/app-harnesses.spec.js: status-line tests use an invalid `finished_at` so the relative time renders as a stable "never".
 - 2026-12-23 — Choice: T3, viewer/test/app-harnesses.spec.js: version assertions folded into the existing five-rows test; the six status lines are one parameterised test.
 - 2026-12-23 — Choice: T3, viewer/pages/settings.js: the update status line renders only for installed rows; the switch is a row-line above the machine picker in the Harnesses block.
+- 2026-12-23 — All tasks done; integrated Spec validation passed on 717cb9a5e (COMPLETION.md). Status verifying.
