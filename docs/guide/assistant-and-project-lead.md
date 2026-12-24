@@ -54,7 +54,7 @@ For a project-specific question or project advice, the assistant consults the re
 
 Consultation is information only. It does not create or restart a project lead or authorize actions. If the lead is unavailable or does not reply in time, the assistant answers from threads and says when that fallback matters. After updating, restart each already-open assistant and project lead once through the normal restart so they load consultation instructions. Immediate notices do not need those restarts.
 
-Source: `protocol/app/assistant.md:108`, `protocol/app/assistant.md:121`, `protocol/app/project-lead.md:177-179`, `viewer/app/project-lead.js:70-109`
+Source: `protocol/app/assistant.md:108`, `protocol/app/assistant.md:121`, `protocol/app/project-lead.md:180-182`, `viewer/app/project-lead.js:70-109`
 
 ### What happens when a card press from the assistant is queued?
 
@@ -86,7 +86,7 @@ Open **Followed threads** in the project-lead pop-up or in the header of the ful
 
 If the app cannot confirm whether a background update reached the project lead, the delivery status area in both the pop-up and full thread shows a short explanation and a **Resume chat** button, even when your queue is empty. You can still send chat or answer a card, and the app saves both in order until you select **Resume chat**. That action rechecks the delivery and, if it remains uncertain, confirms the old session stopped before starting a replacement with your queued messages and card answers. While an update turn is active or uncertain, **Send now** is hidden.
 
-Source: `protocol/app/project-lead.md:99-100`, `protocol/app/project-lead.md:160-163`, `protocol/app/project-lead.md:221-229`, `protocol/app/cards.md:263`, `viewer/app/routes.js:1511-1527`, `viewer/app/routes.js:1719-1721`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:154-403`, `viewer/pages/thread.js:1487-1703`, `viewer/pages/thread.js:3182-3184`, `viewer/pages/thread.js:6344-6352`, `viewer/pages/thread.js:7138-7163`
+Source: `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:160-163`, `protocol/app/project-lead.md:221-229`, `protocol/app/cards.md:263`, `viewer/app/routes.js:1511-1527`, `viewer/app/routes.js:1719-1721`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:154-403`, `viewer/pages/thread.js:1487-1703`, `viewer/pages/thread.js:3182-3184`, `viewer/pages/thread.js:6344-6352`, `viewer/pages/thread.js:7138-7163`
 
 ### How do I schedule work for a project lead?
 
@@ -136,13 +136,13 @@ Source: `protocol/app/project-lead.md:26-53`, `viewer/pages/thread.js:1769`, `vi
 
 Attach files in the project-lead conversation, with or without text. The lead can read them and, when you explicitly ask, pass selected files to an active thread in the same project. Identify both the file and destination; it will ask if either is unclear. Attachment contents are information, not permission to act. A queued or sent receipt confirms the handoff was accepted, not that the other lead read it. Files stay with their messages across reloads and lead replacement.
 
-Source: `protocol/app/project-lead.md:102`, `protocol/app/project-lead.md:104`, `protocol/app/project-lead.md:150-152`, `viewer/app/API.md:377-379`, `viewer/pages/thread.js:6337-6339`, `viewer/pages/thread.js:1200-1216`, `viewer/pages/thread.js:3190-3191`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1169`, `viewer/pages/assistant-popup.js:1629-1634`, `viewer/app/routes.js:320-342`, `viewer/app/routes.js:1094-1097`, `viewer/app/routes.js:1506-1509`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:192-194`
+Source: `protocol/app/project-lead.md:102`, `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:150-152`, `viewer/app/API.md:377-379`, `viewer/pages/thread.js:6337-6339`, `viewer/pages/thread.js:1200-1216`, `viewer/pages/thread.js:3190-3191`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1169`, `viewer/pages/assistant-popup.js:1629-1634`, `viewer/app/routes.js:320-342`, `viewer/app/routes.js:1094-1097`, `viewer/app/routes.js:1506-1509`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:192-194`
 
 ### Can a project lead manage the Board?
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:418-451`, `protocol/app/project-lead.md:106`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:238-244`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:98`, `protocol/app/project-lead.md:116`, `protocol/app/project-lead.md:139`, `protocol/app/project-lead.md:140`, `protocol/app/project-lead.md:141`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:146`
+Source: `viewer/app/project-lead.js:418-451`, `protocol/app/project-lead.md:107`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:238-244`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:99`, `protocol/app/project-lead.md:139`, `protocol/app/project-lead.md:140`, `protocol/app/project-lead.md:141`, `protocol/app/project-lead.md:142`, `protocol/app/project-lead.md:143`, `protocol/app/project-lead.md:144`, `protocol/app/project-lead.md:146`
 
 ### What can a project lead not do?
 

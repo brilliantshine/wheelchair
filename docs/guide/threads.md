@@ -139,7 +139,7 @@ Source: `viewer/pages/md.js:177`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:294`, `protocol/app/lead.md:317`
+Source: `protocol/app/lead.md:295`, `protocol/app/lead.md:317`
 
 Before a small fix, the lead writes a cause note in the fix commit. Done includes **Why it broke:**. If the cause needs its own plan, the lead asks you to take it into planning or ship a labelled stopgap.
 
@@ -149,7 +149,7 @@ Source: `protocol/app/lead.md:295-298`, `protocol/app/lead.md:337-349`, `protoco
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:424`, `protocol/app/lead.md:439`, `protocol/app/lead.md:449`, `protocol/app/lead.md:651`, `protocol/app/lead.md:886`, `protocol/app/lead.md:899`, `protocol/app/lead.md:927`, `protocol/app/lead.md:977`
+Source: `protocol/app/lead.md:424`, `protocol/app/lead.md:439`, `protocol/app/lead.md:449`, `protocol/app/lead.md:651`, `protocol/app/lead.md:886`, `protocol/app/lead.md:903`, `protocol/app/lead.md:927`, `protocol/app/lead.md:979`
 
 If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
 
@@ -161,7 +161,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:479-484`, `protocol/app/lead.md:510-511`, `protocol/app/lead.md:515-522`, `protocol/app/lead.md:539-554`, `protocol/app/lead.md:870-872`, `protocol/app/lead.md:930-931`, `protocol/app/lead.md:1705-1713`
+Source: `protocol/app/lead.md:479-484`, `protocol/app/lead.md:512-513`, `protocol/app/lead.md:515-522`, `protocol/app/lead.md:539-554`, `protocol/app/lead.md:879-880`, `protocol/app/lead.md:930-931`, `protocol/app/lead.md:1705-1713`
 
 ### How do I find my way around the app?
 
@@ -215,7 +215,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:438`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1919`, `protocol/app/sub-lead.md:338`, `protocol/app/sub-lead.md:344`, `protocol/app/sub-lead.md:465`, `protocol/app/lead.md:443`, `protocol/app/lead.md:466`, `protocol/app/lead.md:878`, `protocol/app/lead.md:929`, `protocol/app/sub-lead.md:319`, `protocol/app/lead.md:974`, `protocol/app/lead.md:267`, `protocol/app/sub-lead.md:315-319`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:439`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1928`, `protocol/app/sub-lead.md:338`, `protocol/app/sub-lead.md:344`, `protocol/app/sub-lead.md:465`, `protocol/app/lead.md:443`, `protocol/app/lead.md:466`, `protocol/app/lead.md:879`, `protocol/app/lead.md:929`, `protocol/app/sub-lead.md:319`, `protocol/app/lead.md:977`, `protocol/app/lead.md:267`, `protocol/app/sub-lead.md:315-319`
 
 ### How do I open a plan document from chat?
 
@@ -254,7 +254,7 @@ card’s text box. A go-ahead in chat prompts the lead to point you to the card 
 offer you mean. **Leave it** closes the offer. The lead asks again if the pull request has
 since merged or closed.
 
-Source: `protocol/app/lead.md:69`, `protocol/app/lead.md:76`, `protocol/app/lead.md:94`, `protocol/app/lead.md:110`, `protocol/app/lead.md:136`
+Source: `protocol/app/lead.md:72`, `protocol/app/lead.md:77`, `protocol/app/lead.md:95`, `protocol/app/lead.md:111`, `protocol/app/lead.md:137`
 
 ### How does Wheelchair finish and recover Codex turns?
 

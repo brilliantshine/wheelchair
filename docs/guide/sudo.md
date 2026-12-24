@@ -6,7 +6,7 @@ Some tasks need you to run a command. A root command has administrator privilege
 
 The lead can post a Run a command card when an agent cannot run a command itself or needs your say-so. The card shows the command, what it does and why it is needed. Workers and sub-leads ask the lead to bring the request to you.
 
-Source: `protocol/app/lead.md:1552`, `protocol/app/lead.md:1554`, `protocol/app/worker.md:42`, `protocol/app/sub-lead.md:187`, `protocol/app/cards-lead.md:451`, `protocol/app/cards-lead.md:455`, `protocol/app/cards-lead.md:456`, `protocol/app/cards-lead.md:457`, `viewer/pages/thread.js:5796`, `viewer/pages/thread.js:5797`, `viewer/pages/thread.js:5800`, `viewer/pages/thread.js:5802`
+Source: `protocol/app/lead.md:1543`, `protocol/app/lead.md:1557`, `protocol/app/worker.md:42`, `protocol/app/sub-lead.md:187`, `protocol/app/cards-lead.md:451`, `protocol/app/cards-lead.md:455`, `protocol/app/cards-lead.md:456`, `protocol/app/cards-lead.md:457`, `viewer/pages/thread.js:5796`, `viewer/pages/thread.js:5797`, `viewer/pages/thread.js:5800`, `viewer/pages/thread.js:5802`
 
 ### What can I do with a Run a command card?
 
@@ -26,7 +26,7 @@ Source: `protocol/app/lead.md:1557-1561`, `protocol/app/assistant.md:78`, `viewe
 
 The lead, the agent running your thread, posts a sudo card with the exact command, what it changes and why it is needed. Workers and sub-leads, agents that build and coordinate work, ask the lead to bring a request to you. If the separate helper is not installed, the card cannot be posted and the lead tells you how to install it.
 
-Source: `protocol/app/lead.md:1538`, `protocol/app/lead.md:1544`, `protocol/app/cards-lead.md:393`, `protocol/app/cards-lead.md:405`
+Source: `protocol/app/lead.md:1543`, `protocol/app/lead.md:1545`, `protocol/app/cards-lead.md:393`, `protocol/app/cards-lead.md:405`
 
 ### What can I do with a sudo card?
 
@@ -44,4 +44,4 @@ Source: `sudo-helper/AGENTS.md:3`
 
 No. The lead asks you through a sudo card instead. Agents must not run sudo themselves, and a card's command must not run a script or file an agent wrote or can edit; the card warns about editable files named in the command.
 
-Source: `protocol/app/worker.md:40`, `protocol/app/lead.md:1538`, `protocol/app/lead.md:1542`, `protocol/app/cards-lead.md:398`, `protocol/app/cards-lead.md:404`
+Source: `protocol/app/worker.md:40`, `protocol/app/lead.md:1543`, `protocol/app/lead.md:1545`, `protocol/app/cards-lead.md:398`, `protocol/app/cards-lead.md:404`
