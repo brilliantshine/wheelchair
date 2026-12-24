@@ -704,6 +704,15 @@ for (const [input, expected] of [
   ['- The password is:\n  ```\n  Zq7\n  ```', '- The password is:\n  ```\n  [filtered secret]\n  ```'],
   ['**API key:**\n\n`Zq7 two` is new', '**API key:**\n\n`[filtered secret]` is new'],
   [String.raw`{"text":"New token:\n\n` + '```' + String.raw`\nZq7\n` + '```' + String.raw`\nDone"}`, String.raw`{"text":"New token:\n\n` + '```' + String.raw`\n[filtered secret]\n` + '```' + String.raw`\nDone"}`],
+  ['Password:\n```ini title="app.ini"\nZq7\n```\nport 5432', 'Password:\n```ini title="app.ini"\n[filtered secret]\n```\nport 5432'],
+  ['Token:\n```c#\nZq7\n```', 'Token:\n```c#\n[filtered secret]\n```'],
+  ['Token:\n````\nZq7\n```\nZq7\n````\nport 5432', 'Token:\n````\n[filtered secret]\n````\nport 5432'],
+  ['Token:\n~~~ text\nZq7\n~~~~\nport 5432', 'Token:\n~~~ text\n[filtered secret]\n~~~~\nport 5432'],
+  ['> Password:\n> ```\n> Zq7\n> ```\nport 5432', '> Password:\n> ```\n> [filtered secret]\n> ```\nport 5432'],
+  ['Password: ```Zq7 two``` is new', 'Password: ```[filtered secret]``` is new'],
+  ['**Password:** ``Zq7 ` two`` is new', '**Password:** ``[filtered secret]`` is new'],
+  ['password=```Zq7```', 'password=```[filtered secret]```'],
+  ['Password: ```\nZq7\n```\nport 5432', 'Password: ```\n[filtered secret]\n```\nport 5432'],
   ['os.environ["API_TOKEN"] = "Zq7 two"', 'os.environ["API_TOKEN"] = "[filtered secret]"'],
   ["process.env['API_TOKEN'] = 'Zq7'", "process.env['API_TOKEN'] = '[filtered secret]'"],
   ['headers["Authorization"] = "Basic Wnh6Olpx"', 'headers["Authorization"] = "[filtered secret]"'],
@@ -717,7 +726,7 @@ for (const text of [
   '| Tokens | 1532 |', '| Model | Tokens |\n|---|---|\n| a | 5 |', 'cache_key: 12', 'the token is expired',
   'password is required', '"code":"bad token","status":401', 'error: token, expired', 'docker run -u 1000:1000 image',
   'git push -u origin main', 'ps aux | grep token | wc -l', 'mysql -h db -P 3306 -p', 'first pass: 12',
-  'See the token:\nport is 5432', 'Run this:\n```\nnpm test\n```', 'if (process.env["API_TOKEN"]) start()', 'row["name"] = "app"',
+  'See the token:\nport is 5432', 'Run this:\n```\nnpm test\n```', 'Run ``npm test`` now', 'Run:\n~~~~ sh title="x"\nnpm test\n~~~~', '> Run:\n> ```\n> npm test\n> ```', 'if (process.env["API_TOKEN"]) start()', 'row["name"] = "app"',
 ]) test('kept beside real output ' + JSON.stringify(text), () => assert.equal(filterText(text), text));
 test('a JSON key after the word token keeps its own value rule', () =>
   assert.equal(filterText('{"error":"bad token","token":"Zq7"}'), '{"error":"bad token","token":"[filtered secret]"}'));
@@ -736,7 +745,7 @@ test('a failed command and raw headers as Node prints them', async t => {
   assert.match(inspect(headers), /Zq7cookie/);
   assert.doesNotMatch(filterText(inspect(headers)), /Zq7/);
 });
-for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\', 'token:\n```\n', 'token:\n`', '"token"] = ']) test('1 MiB of real output shape ' + JSON.stringify(unit), () => {
+for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\', 'token:\n```\n', 'token:\n`', 'token:\\n```\\n', 'token: ``', 'token: ```', 'token: ```a\n', 'token:\n~~~x', '"token"] = ']) test('1 MiB of real output shape ' + JSON.stringify(unit), () => {
   const start = performance.now();
   filterText(unit.repeat(Math.ceil(1048576 / unit.length)));
   assert.ok(performance.now() - start < 5000);
