@@ -385,6 +385,8 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | A password in plain prose stays (`Password - x`, `Password → x`, `my password is x` without quotes) | No sign joins them, and removing the next word would damage ordinary sentences such as "password is required" | sub-lead's own check |
 | The second word of an unquoted YAML value with a space stays (`password: two words`) | Such a value looks the same as a log line that goes on after a secret | sub-lead's own check |
 | `curl --trace-ascii` splitting a secret over two lines, and `wget --debug` notes, can keep part of it | Debug modes that agents rarely use; `curl -v` is covered | sub-lead's own check |
+| The rest of a password that holds an apostrophe stays when a shell prints it quoted (`'it'\''s x'`) | Needs `bash -x` output and a password with an apostrophe | verification-6 |
+| Forms outside S10's words stay: `docker login -p x`, `redis-cli -a x`, `.netrc` lines, Nodemailer's `pass: 'x'`, SQL Server's `Pwd=x;`, `The password is **x**` | No listed name with a sign, or a name that usually means something else | verification-6 |
 
 ## Check Once Built
 
@@ -696,3 +698,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Lead's decision under Collin's bar: fix g11, g12, g13 and names written with a space (`API key`), then look for realistic leaks in real tool output before attempt 6. Attempt 6 keeps Decision 13's bar. If it fails on another new leak, nothing starts and the lead takes the choice to Collin.
 - 2026-12-24 — Sub-lead ran real tools in an empty home folder with invented values and passed the output through the filter: curl (-v, --trace-ascii), git (login in the remote, trace, config), npm, pip, uv, Python and Node HTTP debug output and stack traces, requests, printenv, bash -x, ssh -v, wget, psql, redis-cli, jq, make, strace, Docker Compose config. Prompts, Markdown replies, `docker inspect` and journal JSON were written by hand in their usual shape; no container or journal of Collin's was read. Leaks found went to their rules in the filter, S10 rule 2 says which, and three rarer ones went to Accepted Risks.
 - 2026-12-24 — Verification attempt 6 started on 17ee92553 with one verifier (claude), under Decision 13's bar; its checks are listed in COMPLETION.md.
+- 2026-12-24 — Verification attempt 6 on 17ee92553 (claude) failed with two new filter leaks, g14 and g15, both reproduced by the sub-lead; see REMEDIATION-6.md. g16 is a rare path. g1 to g13 are closed. Nothing started: the lead takes the choice to Collin.
