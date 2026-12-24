@@ -125,6 +125,48 @@ const cases = [
   { name:'20 Japanese', input:'前さくら後', known:{person:'さくら'}, expected:'前[filtered name]後' },
   { name:'22 kept install path', input:'<wheelchair>/viewer/ada.js', known:{person:'ada'}, expected:'<wheelchair>/viewer/ada.js' },
   { name:'24 other markers', input:'[filtered line: it may hold a saved key] [too long, left out]', known:{names:['filtered','saved']}, expected:'[filtered line: it may hold a saved key] [too long, left out]' },
+  { name:'g1 JSON object', input:'{"token": {"value": "S"}, "kept": true}', expected:'{"token": [filtered secret], "kept": true}' },
+  { name:'g1 nested objects', input:'{"password":{"a":{"b":"S"}},"kept":1}', expected:'{"password":[filtered secret],"kept":1}' },
+  { name:'g1 bare object', input:"token: { value: 'S', x: 1 } kept", expected:'token: [filtered secret] kept' },
+  { name:'g1 quoted closing brace', input:'{"secret":{"v":"a } b S"},"kept":true}', expected:'{"secret":[filtered secret],"kept":true}' },
+  { name:'g1 escaped object', input:String.raw`{\"token\": {\"value\": \"S\"}, \"kept\": true}`, expected:String.raw`{\"token\": [filtered secret], \"kept\": true}` },
+  { name:'g1 truncated object', input:'{"token": {"value": "S"\nkept', expected:'{"token": [filtered secret]\nkept' },
+  { name:'g1 pretty printed object', input:'{\n "token": {\n  "value": "S"\n },\n "kept": true\n}', expected:'{\n "token": [filtered secret],\n "kept": true\n}' },
+  { name:'g1 bare array', input:"token: [ 'S two', 'b' ] kept", expected:'token: [filtered secret] kept' },
+  { name:'g1 multiline array', input:"token: [\n  'S two'\n]\nkept", expected:'token: [filtered secret]\nkept' },
+  { name:'g1 map arrow', input:"Map(1) { 'token' => 'S two' } kept", expected:"Map(1) { 'token' => '[filtered secret]' } kept" },
+  { name:'g1 double equals', input:"token == 'S two' kept", expected:"token == '[filtered secret]' kept" },
+  { name:'g1 triple equals', input:"token === 'S two' kept", expected:"token === '[filtered secret]' kept" },
+  { name:'g1 colon equals', input:'token := "S two" kept', expected:'token := "[filtered secret]" kept' },
+  { name:'g1 backtick', input:'token: `S two` kept', expected:'token: `[filtered secret]` kept' },
+  { name:'g1 Python unicode string', input:"{'password': u'S two'} kept", expected:"{'password': u'[filtered secret]'} kept" },
+  { name:'g1 Python bytes string', input:"password: b'S two' kept", expected:"password: b'[filtered secret]' kept" },
+  { name:'g1 Python raw string', input:"password: r'S two' kept", expected:"password: r'[filtered secret]' kept" },
+  { name:'g1 typed buffer', input:"secret: Buffer(5) [ 'S' ] kept", expected:'secret: [filtered secret] kept' },
+  { name:'g1 typed map', input:"secret: Map(1) { 'a' => { list: ['S'] } } kept", expected:'secret: [filtered secret] kept' },
+  { name:'g1 typed headers', input:"secret: Headers { item: 'S' } kept", expected:'secret: [filtered secret] kept' },
+  { name:'g1 null prototype', input:"secret: [Object: null prototype] { item: 'S' } kept", expected:'secret: [filtered secret] kept' },
+  { name:'g1 angle buffer', input:'secret: <Buffer 5a 71 39> kept', expected:'secret: [filtered secret] kept' },
+  { name:'g1 wrapped string', input:"token:\n    'S two',\n  kept: 1", expected:"token:\n    '[filtered secret]',\n  kept: 1" },
+  { name:'g1 wrapped array', input:"token:\n    ['S two'],\n  kept: 1", expected:'token:\n    [filtered secret],\n  kept: 1' },
+  { name:'g1 authorization object', input:'authorization: { scheme: "Basic", v: "S" }\nkept', expected:'authorization: [filtered secret]\nkept' },
+  { name:'g1 cookie array', input:"cookie: [ 'a=S', 'b=S' ]\nkept", expected:'cookie: [filtered secret]\nkept' },
+  { name:'g1 structured header with trailing text', input:'cookie={"v":["S"]} kept', expected:'cookie=[filtered secret] kept' },
+  { name:'g1 raw header starts with known secret', input:'authorization: S privateTail', known:{secrets:['S']}, expected:'authorization: [filtered secret]' },
+  { name:'g1 cookie array before assignment', input:"cookie: [ 'a=S' ] kept=1", expected:'cookie: [filtered secret] kept=1' },
+  { name:'g2 marked path with secret', input:'<wheelchair>/viewer/token=my-secret-val', known:{secrets:['my-secret-val']}, expected:'<wheelchair>/viewer/token=[filtered secret]' },
+  { name:'g2 marked path with email', input:'<wheelchair>/viewer/bob@example.com', expected:'<wheelchair>/viewer/[filtered email]' },
+  { name:'g2 private marked path', input:'<wheelchair>/private/alice/x', expected:'[filtered path]' },
+  { name:'g2 marked path traversal', input:'<wheelchair>/viewer/../../home/alice/x', expected:'[filtered path]' },
+  { name:'g2 install path traversal', input:'/invented/install/viewer/../../home/alice/x', known:{installs:['/invented/install']}, expected:'[filtered path]' },
+  { name:'g2 marked stack path', input:'<wheelchair>/viewer/app/hub.js:12', expected:'<wheelchair>/viewer/app/hub.js:12' },
+  { name:'g3 nested asset with no known user', input:'/secretclient/wheelchair/assets/app.js', expected:'[filtered path]' },
+  { name:'g3 nested asset with known user', input:'/foo/wheelchair/assets/alice.js', known:{usernames:['alice']}, expected:'[filtered path]' },
+  { name:'g3 home-relative asset', input:'~/wheelchair/assets/alice.js', known:{usernames:['alice']}, expected:'[filtered path]' },
+  { name:'g3 relative asset', input:'./wheelchair/assets/alice.js', known:{usernames:['alice']}, expected:'./wheelchair/assets/[filtered name].js' },
+  { name:'g3 asset traversal', input:'/wheelchair/assets/../../home/alice/f', expected:'[filtered path]' },
+  { name:'g3 asset stack path', input:'/wheelchair/assets/app.js:3:4', expected:'/wheelchair/assets/app.js:3:4' },
+  { name:'g3 asset stack URL', input:'https://hubbox.invalid/wheelchair/assets/app.js?x=1:3:4', known:{origins:['https://hubbox.invalid']}, expected:'/wheelchair/assets/app.js:3:4' },
 ];
 for (const row of cases) test(row.name, () => {
   if (row.name.startsWith('2 credential pattern')) assert.equal(guard.containsCredential(row.input), true);
@@ -150,3 +192,13 @@ test('29 1 MiB with 200 known names', () => {
   assert.equal(filterText(log + '\ninvented-account-199', {names}), log + '\n[filtered name]');
   assert.ok(performance.now() - start < 2000, '1 MiB filter exceeded 2 seconds');
 });
+
+for (const [prefix, opener] of [['token:', '{'], ['"token":', '[']]) {
+  test('g1 linear ' + opener, () => {
+    const pattern = prefix + opener;
+    const input = pattern.repeat(Math.ceil(1024 * 1024 / pattern.length)).slice(0, 1024 * 1024);
+    const start = performance.now();
+    assert.equal(filterText(input + '\nkept'), prefix + '[filtered secret]\nkept');
+    assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
+  });
+}
