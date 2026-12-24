@@ -578,3 +578,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: T5, `problem-report.spec.js`: related numbered cases share tests, plus added cases for the 128 KiB limit and a late chat reply.
 - 2026-12-24 — T6 now also waits for T10.
 - 2026-12-24 — T10 started with worker-16 at Standard, effort xhigh.
+- 2026-12-24 — T5 sent two results, and wheelchair accepts only one per worker, so its picture set cannot be published and its merge used `wc.js git merge`. T10 retakes all six pictures and publishes them instead.
