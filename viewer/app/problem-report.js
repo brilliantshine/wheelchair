@@ -128,16 +128,6 @@ function validMatches(matches, texts) {
     return Array.isArray(ranges) && ranges.every(range => Array.isArray(range) && range.length === 2 && Number.isInteger(range[0]) && Number.isInteger(range[1]) && range[0] >= 0 && range[0] < range[1] && range[1] <= bytes.length && boundary(range[0]) && boundary(range[1]));
   });
 }
-function replaceRanges(value, ranges) {
-  const input = Buffer.from(value), sorted = ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const pieces = []; let end = 0;
-  for (let i = 0; i < sorted.length; i++) {
-    let [start, stop] = sorted[i];
-    while (i + 1 < sorted.length && sorted[i + 1][0] <= stop) stop = Math.max(stop, sorted[++i][1]);
-    pieces.push(input.subarray(end, start), Buffer.from('[filtered secret]')); end = stop;
-  }
-  pieces.push(input.subarray(end)); return Buffer.concat(pieces).toString('utf8');
-}
 function batches(texts) {
   const out = []; let group = [], size = 0;
   for (let i = 0; i < texts.length; i++) {
@@ -185,7 +175,16 @@ async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
   for (const key of Object.keys(ctx.known)) if (Array.isArray(ctx.known[key])) ctx.known[key] = [...new Set(ctx.known[key])];
   const result = [];
   const groupsToFilter = config.textGroups || clean.map((_, i) => [i]);
-  for (const group of groupsToFilter) { result.push(filterText(group.map(i => replaceRanges(clean[i], ranges[i])).join('\n'), ctx.known)); await tick(); }
+  for (const group of groupsToFilter) {
+    const savedRanges = [];
+    let offset = 0;
+    for (const index of group) {
+      for (const [start, end] of ranges[index]) savedRanges.push([offset + start, offset + end]);
+      offset += Buffer.byteLength(clean[index]) + 1; // Separator added by join below.
+    }
+    result.push(filterText(group.map(index => clean[index]).join('\n'), ctx.known, savedRanges));
+    await tick();
+  }
   return { texts: result, unchecked: unchecked.sort((a, b) => a - b) };
 }
 async function filterTexts(hub, texts, { origin, skipRecentFailures = false } = {}, options = {}) {

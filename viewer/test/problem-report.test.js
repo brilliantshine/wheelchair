@@ -478,20 +478,21 @@ test('15, 21, 22 and 23: real machine and server filter stored keys and rotating
   assert.equal(response.status, 200, JSON.stringify(response.body));
   assert.ok(response.body.parts.logs.includes('surrounding fixture log'));
   assert.ok(!JSON.stringify(response.body).includes(key));
-  assert.ok(response.body.parts.browser_errors.includes('a[filtered secret]a'));
+  assert.ok(response.body.parts.browser_errors.split('\n').includes('[filtered secret]'));
   assert.ok(!JSON.stringify(response.body).includes(ctx.server.token));
   const chat = await request({ part: 'chat', thread: ctx.seeded.threadId });
   assert.equal(chat.status, 200, JSON.stringify(chat.body));
   assert.match(chat.body.text, /chat surrounding \[filtered secret\]/);
   const diskToken = 'a'.repeat(64);
   await fs.writeFile(path.join(ctx.server.root, '.token'), diskToken);
-  response = await base(`a${ctx.server.token}a b${diskToken}b`);
+  response = await base(`a${ctx.server.token}a b${diskToken}b (${diskToken})`);
   assert.equal(response.status, 200, JSON.stringify(response.body));
   assert.ok(!JSON.stringify(response.body).includes(ctx.server.token));
   assert.ok(!JSON.stringify(response.body).includes(diskToken));
-  assert.ok(response.body.parts.browser_errors.includes('a[filtered secret]a b[filtered secret]b'));
-  const again = await request({ part: 'note', note: `a${ctx.server.token}a b${diskToken}b` });
-  assert.equal(again.status, 200); assert.equal(again.body.text, 'a[filtered secret]a b[filtered secret]b');
+  const expected = '[filtered secret] [filtered secret] ([filtered secret])';
+  assert.ok(response.body.parts.browser_errors.split('\n').includes(expected));
+  const again = await request({ part: 'note', note: `a${ctx.server.token}a b${diskToken}b (${diskToken})` });
+  assert.equal(again.status, 200); assert.equal(again.body.text, expected);
   const noAuth = await fetch(`${ctx.server.url}/api/reports`, { method: 'POST', headers: { origin: new URL(ctx.server.url).origin }, body: '{}' });
   assert.equal(noAuth.status, 401);
   const badOrigin = await fetch(`${ctx.server.url}/api/reports`, { method: 'POST', headers: { 'x-graph-token': ctx.server.token, origin: 'http://invalid.example' }, body: '{}' });
@@ -503,4 +504,76 @@ test('15, 21, 22 and 23: real machine and server filter stored keys and rotating
     const content = await fs.readFile(path.join(file.parentPath, file.name));
     assert.ok(!content.includes(key));
   }
+});
+
+const rangedKey = 'invented-key-id-77';
+const rangedFields = [
+  ['Authorization: ', ':TAILPASS'],
+  ['Cookie: ', '=1; session=TAILPASS'],
+  ['token=', '.TAILPASS'],
+  ['password: ', 'TAILPASS'],
+];
+const rangedLines = rangedFields.flatMap(([prefix, tail]) => [
+  prefix + rangedKey + tail,
+  prefix + 'TAILPASS' + rangedKey + tail,
+  prefix + tail + rangedKey,
+]);
+const redactedLines = rangedFields.flatMap(([prefix]) => Array(3).fill(prefix + '[filtered secret]'));
+
+async function savedKeyReportOptions(t) {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const { reportLogs } = require('../../machine/lib/report-logs.js');
+  const { writeKeyStore } = require('../../machine/lib/project-keys.js');
+  const stateDir = await makeTemp('ranged-report-');
+  t.after(() => fs.rm(stateDir, { recursive: true, force: true }));
+  const hubDir = path.join(stateDir, 'hub');
+  const peerDir = path.join(stateDir, 'peer');
+  await fs.mkdir(hubDir);
+  await fs.mkdir(peerDir);
+  await writeKeyStore(hubDir, 'invented-project', { set: { EXAMPLE_KEY: rangedKey } });
+  const lines = ['測試 😀 kept before', ...rangedLines, `standalone ${rangedKey} kept after`];
+  await fs.writeFile(path.join(peerDir, 'auto-update.log'), lines.join('\n') + '\n');
+  return {
+    ...baseOptions(),
+    requestMachine: async (name, payload) => {
+      const peer = name === 'beta';
+      // The peer has the log lines but no saved key. The hub has the key.
+      const body = await reportLogs(peer && payload.sources ? { sources: ['update'] } : payload, {
+        stateDir: peer ? peerDir : hubDir,
+        platform: 'fixture',
+        home: '/invented/home',
+        username: 'fixture-user',
+        hostname: 'fixture.invalid',
+      });
+      if (peer && payload.sources) body.sources.machine = body.sources.update;
+      return { status: 200, body };
+    },
+  };
+}
+
+test('R3.10 note combines saved ranges with full secret values', async t => {
+  const { noteReport } = require('../app/problem-report.js');
+  const result = await noteReport(fakeHub(), { note: rangedLines.join('\n') }, await savedKeyReportOptions(t));
+  assert.deepEqual(result.unchecked, []);
+  assert.equal(result.text, redactedLines.join('\n'));
+});
+
+test('R3.11 base shifts saved ranges across non-ASCII log lines', async t => {
+  const result = await baseReport(fakeHub(), {}, await savedKeyReportOptions(t));
+  assert.deepEqual(result.unchecked, []);
+  assert.ok(result.parts.logs.includes(['測試 😀 kept before', ...redactedLines, 'standalone [filtered secret] kept after'].join('\n')));
+  assert.doesNotMatch(result.parts.logs, /TAILPASS|invented-key-id-77/);
+});
+
+test('R3.12 chat combines saved ranges with full secret values', async t => {
+  const { chatReport } = require('../app/problem-report.js');
+  const options = await savedKeyReportOptions(t);
+  options.recentMessages = async () => ({
+    messages: rangedLines.map(text => ({ text, at: '2026-01-01T00:00:00.000Z', who: 'user' })),
+  });
+  const result = await chatReport(fakeHub(), { thread: { machine: 'hub' } }, options);
+  assert.deepEqual(result.unchecked, []);
+  assert.equal(result.text, redactedLines.map(line => '2026-01-01T00:00:00.000Z You\n' + line).join('\n'));
 });
