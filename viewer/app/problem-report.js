@@ -41,7 +41,6 @@ function appDetails(threads, machines, commit) {
 
 module.exports = { threadDetails, appDetails };
 
-const fs = require('node:fs/promises');
 const path = require('node:path');
 const { requestJson } = require('./machine-client.js');
 const { filterText } = require('./report-filter.js');
@@ -65,10 +64,10 @@ async function context(hub, origin, options = {}) {
     for (const [name, machine] of Object.entries(registry)) add(await canonicalMachine(hub, name, registry), machine);
     const settings = await hub.state.settings({});
     const projects = await hub.state.projects();
-    const token = options.token !== undefined ? options.token : (await fs.readFile(path.join(hub.graphCacheRoot, '.token'), 'utf8')).trim();
-    if (typeof token !== 'string' || !token) throw Error('missing token');
+    const tokens = options.hubTokens;
+    if (!Array.isArray(tokens) || !tokens.length || tokens.some(token => typeof token !== 'string' || !token)) throw Error('missing token');
     const secrets = await Promise.all(entries.map(({ machine }) => hub.client.secret(machine)));
-    const known = { secrets: [token, ...secrets], commits: [hub.codeVersion], origins: [origin], installs: [], homes: [], projects: [...projects], person: settings.user_name, usernames: [], names: [] };
+    const known = { secrets: [...tokens, ...secrets], commits: [hub.codeVersion], origins: [origin], installs: [], homes: [], projects: [...projects], person: settings.user_name, usernames: [], names: [] };
     for (const [name, machine] of Object.entries(registry)) known.names.push(name, machine.name, machine.address, machine.host);
     for (const account of settings.accounts || []) known.names.push(account.name, account.id);
     for (const entry of settings.saved_dirs || []) { known.projects.push(entry.path); known.names.push(path.basename(entry.path || '')); }
