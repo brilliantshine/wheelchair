@@ -528,7 +528,7 @@ Filled by Stage 3. One row per worker brief.
 | T9 | Hub half, part two: route, refusals, chat part, size cut, real machine case (S6, S11); after T11 | the T4 files, `viewer/app/routes.js`, `viewer/app/API.md`, the token wiring in `viewer/server.js` and `viewer/app/hub.js` | Standard: gpt-6.1-terra, tricky | wc-45e44956359b-worker-18 | `npm --prefix viewer test -- test/problem-report.test.js` | done |
 | T10 | Follow-up to T5: note wait, focus, opener, copy after close, readable layout, new pictures | `viewer/pages/problem-report.{js,css}`, `viewer/test/problem-report.spec.js`, the `help` block in `viewer/pages/settings.js` | Standard: gpt-6.1-terra, effort xhigh (T5 came back with Spec gaps) | wc-45e44956359b-worker-16 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | done |
 | T11 | Follow-up to T4: thread ids kept, logs filtered as one text per source, speed, word lists, unregistered machine; before T9 | `viewer/app/problem-report.js`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-17 | `npm --prefix viewer test -- test/problem-report.test.js` | done |
-| T12 | Guide, routers and test map (split from T6) | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json` and its test | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-20 | the test-support suite | in_progress |
+| T12 | Guide, routers and test map (split from T6) | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json` and its test | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-20 | the test-support suite | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -607,3 +607,6 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — T6 split: the guide, routers and test map are T12, next to T6, with separate files.
 - 2026-12-24 — T6 started with wc-45e44956359b-worker-19 at Standard, effort high.
 - 2026-12-24 — T12 started with wc-45e44956359b-worker-20 at Standard, effort high.
+- 2026-12-24 — T12 accepted (band: scout, read by me, no scout available): I recomputed all 1,418 guide source references with my own script, with no wrong line, and reran the test-support suite (130 passed).
+- 2026-12-24 — Choice: T12, `pick-tests.test.js`: each new mapping is proven on its own small repository.
+- 2026-12-24 — Choice: T12, `threads.md`: a cited range that now spans an added line keeps its first and last lines.
