@@ -819,6 +819,7 @@ test.describe('real hub reports', () => {
   test.afterAll(async () => { await real?.close(); });
   test('real hub: a thread report shows log, details and chat with private values filtered', async ({ page, context }) => {
     await signIn(page, real);
+    await page.emulateMedia({ colorScheme: 'dark' });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto(`${real.server.url}/app/thread?id=${real.seeded.threadId}`);
     await page.locator('#head-menu-toggle').click();
@@ -827,14 +828,20 @@ test.describe('real hub reports', () => {
     await dialog.locator('textarea').fill(`invented person@example.test ${key}`);
     await dialog.getByRole('switch').check();
     await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
-    await dialog.getByRole('button', { name: 'Preview report' }).click();
     const preview = dialog.locator('.pr-preview');
+    await expect(preview).toBeVisible();
     await expect(preview).toContainText('invented machine log');
     await expect(preview).toContainText(real.seeded.threadId);
     await expect(preview).toContainText('invented chat text');
     await expect(preview).toContainText('[filtered secret]');
     await expect(dialog).not.toContainText('person@example.test');
     await expect(dialog).not.toContainText(key);
+    const shots = require('node:path').join(process.env.TMPDIR || '/tmp', 't6-shots');
+    await require('node:fs/promises').mkdir(shots, { recursive: true });
+    for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1280, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: require('node:path').join(shots, `${name}.png`) });
+    }
     const text = await preview.textContent();
     const pending = page.waitForEvent('download', { timeout: 10000 });
     await dialog.getByRole('button', { name: 'Download' }).click();
