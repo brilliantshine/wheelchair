@@ -202,15 +202,18 @@ function filterText(text, known = {}) {
   const dirs = ['viewer', 'machine', 'connectors', 'protocol', 'install', 'sensitivity', 'codex'];
   const folders = list => values(list).filter(base => /[^\\/]/.test(base.replace(/^[A-Za-z]:/, '')));
   const parentPart = /(?:^|[\\/])\.\.(?=[\\/:?#]|$)/;
+  function exemptPath(path, rendered, privateByDefault = false) {
+    if (parentPart.test(path) || (privateByDefault && !rendered)) return finished('[filtered path]');
+    return rendered ? finished(rendered) : null;
+  }
   const installBases = ['<wheelchair>', ...folders(known.installs)].map(base => base.replace(/[\\/]$/, ''));
   const codePath = new RegExp('^(?:' + dirs.join('|') + ')[\\\\/]');
   for (const base of installBases) {
     const re = new RegExp(escape(base) + '[\\\\/][^\\s"\'<>]*', 'g');
     replace(re, m => {
       const path = m[0].slice(base.length + 1);
-      if (codePath.test(path) && !parentPart.test(path)) return finished('<wheelchair>/' + path.replaceAll('\\', '/'));
-      if (base === '<wheelchair>' || parentPart.test(path)) return finished('[filtered path]');
-      return null;
+      const rendered = codePath.test(path) ? '<wheelchair>/' + path.replaceAll('\\', '/') : null;
+      return exemptPath(path, rendered, base === '<wheelchair>');
     });
   }
   for (const base of folders([...values(known.projects), ...values(known.homes)])) {
@@ -219,7 +222,7 @@ function filterText(text, known = {}) {
   const pathStart = /(?<![\p{L}\p{N}._~\/\\-])/u.source;
   replace(new RegExp(pathStart + /\/wheelchair\/assets\/[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/.source, 'gu'), m => {
     const path = m[0].split(/[?#]/)[0];
-    return finished(parentPart.test(path) ? '[filtered path]' : path);
+    return exemptPath(path, path);
   });
   replace(/(?:\/wheelchair\/|\/v1\/)[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => m[0].split(/[?#]/)[0]);
   replace(new RegExp(pathStart + /(?:[A-Za-z]:[\\/]|\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/.source, 'gu'), () => finished('[filtered path]'));
