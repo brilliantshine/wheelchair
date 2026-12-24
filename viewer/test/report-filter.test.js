@@ -670,3 +670,64 @@ for (const text of ['tokens: 1532', 'max_tokens=4096', 'secret keys: 3', 'privat
   test('kept beside secret fields ' + text, () => assert.equal(filterText(text), text));
 }
 test('a working folder is a path', () => assert.equal(filterText('PWD=/srv/fixture OLDPWD=/srv/fixture/app'), 'PWD=[filtered path] OLDPWD=[filtered path]'));
+
+// Shapes taken from the real output of curl, git, Node, Python, bash, psql, mysql,
+// Docker Compose and Markdown chat replies, with invented values.
+for (const [input, expected] of [
+  [String.raw`X-Api-Key: Zq7\r\nAuthorization: Basic Wnh6Olpx\r\n`, 'X-Api-Key: [filtered secret] [filtered secret]'],
+  [String.raw`{"stderr":"API_TOKEN=Zq7\nDB_PASSWORD=\"Zq7 two\"\n"}`, '{"stderr":"API_TOKEN=[filtered secret]"}'],
+  ['password=Zq7,token="Zq7 two"', 'password=[filtered secret]"'],
+  ['"Env": ["DB_PASSWORD=Zq7 two", "PORT=1"]', '"Env": ["DB_PASSWORD=[filtered secret]", "PORT=1"]'],
+  ["+ export 'DB_PASSWORD=Zq7 two'", "+ export 'DB_PASSWORD=[filtered secret]'"],
+  ['- **Password:** Zq7', '- **Password:** [filtered secret]'],
+  ['- **Password**: Zq7', '- **Password**: [filtered secret]'],
+  ['__Token:__ `Zq7 two`', '__Token:__ `[filtered secret]`'],
+  ['**`API_TOKEN`**: `Zq7`', '**`API_TOKEN`**: `[filtered secret]`'],
+  ['API key: Zq7', 'API key: [filtered secret]'],
+  ['Secret access key: Zq7', 'Secret access key: [filtered secret]'],
+  ['The password is `Zq7 two`', 'The password is `[filtered secret]`'],
+  ['| Password | Zq7 two |', '| Password | [filtered secret] |'],
+  ['| Name | Value |\n|---|---|\n| **API key** | `Zq7` |\n| Port | 5432 |', '| Name | Value |\n|---|---|\n| **API key** | [filtered secret] |\n| Port | 5432 |'],
+  ['| Service | Password |\n|---|---|\n| db | Zq7 |\n\nport | 5432', '| Service | Password |\n|---|---|\n| db | [filtered secret] |\n\nport | 5432'],
+  [' name | password \n------+----------\n bob  | Zq7\n(1 row)', ' name | password \n------+----------\n bob  | [filtered secret]\n(1 row)'],
+  ['Command failed: deploy --token Zq7 --port 80', 'Command failed: deploy --token [filtered secret] --port 80'],
+  ["Command '['deploy', '--token', 'Zq7']' returned", "Command '['deploy', '--token', '[filtered secret]']' returned"],
+  ['command:\n  - --password\n  - Zq7\n  - --port', 'command:\n  - --password\n  - [filtered secret]\n  - --port'],
+  ["[('Set-Cookie', 'sid=Zq7; Path=/'), ('Date', 'now')]", "[('Set-Cookie', '[filtered secret]'), ('Date', 'now')]"],
+  ['curl -u bob:Zq7 https://api.fixture.test/x', 'curl -u bob:[filtered secret] [filtered link]'],
+  ['curl -u "bob:Zq7 two" x', 'curl -u "bob:[filtered secret]" x'],
+  ["mysql -h db -p'Zq7' app", "mysql -h db -p'[filtered secret]' app"],
+  ['sshpass -p Zq7 ssh box', 'sshpass -p [filtered secret] ssh box'],
+  ['bob:Zq7@tcp(db:3306)/app', 'bob:[filtered secret]@tcp(db:3306)/app'],
+  ['STRIPE_KEY=Zq7 SMTP_PASS=Zq7 _auth=Zq7', 'STRIPE_KEY=[filtered secret] SMTP_PASS=[filtered secret] _auth=[filtered secret]'],
+]) test('real output ' + JSON.stringify(input), () => {
+  assert.equal(filterText(input), expected);
+  assert.equal(filterText(expected), expected);
+});
+for (const text of [
+  '| Tokens | 1532 |', '| Model | Tokens |\n|---|---|\n| a | 5 |', 'cache_key: 12', 'the token is expired',
+  'password is required', '"code":"bad token","status":401', 'error: token, expired', 'docker run -u 1000:1000 image',
+  'git push -u origin main', 'ps aux | grep token | wc -l', 'mysql -h db -P 3306 -p', 'first pass: 12',
+]) test('kept beside real output ' + JSON.stringify(text), () => assert.equal(filterText(text), text));
+test('a JSON key after the word token keeps its own value rule', () =>
+  assert.equal(filterText('{"error":"bad token","token":"Zq7"}'), '{"error":"bad token","token":"[filtered secret]"}'));
+test('a failed command and raw headers as Node prints them', async t => {
+  const { exec } = require('node:child_process');
+  const http = require('node:http');
+  const { inspect } = require('node:util');
+  const failure = await new Promise(resolve => exec('exit 3 --token Zq7tok --password="Zq7 two"', resolve));
+  assert.match(inspect(failure), /Zq7tok/);
+  assert.doesNotMatch(filterText(inspect(failure)), /Zq7| two/);
+  const server = http.createServer((request, response) => response.writeHead(200, { 'Set-Cookie': 'sid=Zq7cookie; Path=/' }).end());
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const headers = await new Promise((resolve, reject) => http.get({ port: server.address().port, host: '127.0.0.1', agent: false },
+    response => { response.resume(); resolve([response.rawHeaders, response.headers]); }).on('error', reject));
+  assert.match(inspect(headers), /Zq7cookie/);
+  assert.doesNotMatch(filterText(inspect(headers)), /Zq7/);
+});
+for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\']) test('1 MiB of real output shape ' + JSON.stringify(unit), () => {
+  const start = performance.now();
+  filterText(unit.repeat(Math.ceil(1048576 / unit.length)));
+  assert.ok(performance.now() - start < 5000);
+});
