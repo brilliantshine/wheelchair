@@ -197,7 +197,10 @@ list of known values. In this order:
 2. Credential patterns: the ones in `viewer/pages/credential-guard.js` (that file stays their
    owner; its marker is mapped to `[filtered secret]`), then values after
    `token`, `secret`, `password`, `passwd`, `api_key`/`api-key`/`apikey`, `authorization` or
-   `cookie` with `=` or `:` (quoted or not, including JSON). For `authorization` and `cookie` (and `set-cookie`) the value is
+   `cookie` with `=` or `:` (quoted or not, including JSON). Names such as `SECRET_KEY`,
+   `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase` and `MYSQL_PWD` (`pwd` after
+   a prefix) count too, and so do the full-width `：` and `＝`; plain counts such as `tokens: 1532`
+   stay, and a bare `PWD=` is a folder, filtered as a path. For `authorization` and `cookie` (and `set-cookie`) the value is
    everything to the closing quote, or to the end of the line when unquoted. Then hex runs of 32 or more except
    the app's and machines' own commits, and runs of 32 or more letters, digits, `_` or `-` that mix upper
    case, lower case and digits. UUIDs stay. → `[filtered secret]`
@@ -674,3 +677,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: R5, quotes: a written-out closing quote may be spelled differently from the opening one, at the same escape depth.
 - 2026-12-24 — Choice: R5, paths: written-out quotes and angle brackets, curly quotes and a closing brace stay around a filtered path.
 - 2026-12-24 — Choice: R5, tests: the IPv6 error comes from a real failing listen on a documentation address, or from Node's own formatter when the system gives none.
+- 2026-12-24 — Lead's decision under Collin's bar (card ce6aad09-f5d5-f791-a960-47281ecf6b80): S10 rule 2 also names `SECRET_KEY`, `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase`, prefixed `PWD` such as `MYSQL_PWD`, and the full-width `：` and `＝`. Prefixed names (`DB_PASSWORD`, `GITHUB_TOKEN`) and connection strings were probed and were already filtered; they now have tests. Made by the sub-lead; the last widening before attempt 5.
