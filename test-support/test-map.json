@@ -208,7 +208,7 @@
     ]
   },
   {
-    "glob": "sensitivity/**",
+    "glob": "machine/sensitivity/**",
     "tests": [
       "viewer-node",
       "viewer-browser",

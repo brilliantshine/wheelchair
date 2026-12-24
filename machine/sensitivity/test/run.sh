@@ -2,8 +2,8 @@
 # Each case owns temporary harness homes; this suite never writes the live ones.
 set -euo pipefail
 
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-writer=${SENSITIVITY_SET:-"$repo/sensitivity/set.sh"}
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+writer=${SENSITIVITY_SET:-"$repo/machine/sensitivity/set.sh"}
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
@@ -316,13 +316,13 @@ assert 'landed region names this clone by absolute path' bash -c 'grep -Fq "$2/p
 git init -q "$fixture/guard-repo"
 git -C "$fixture/guard-repo" -c user.name=fixture -c user.email=fixture@invalid commit -q --allow-empty -m init
 git -C "$fixture/guard-repo" worktree add -q "$fixture/guard-worktree" 2>/dev/null
-mkdir -p "$fixture/guard-worktree/sensitivity" "$fixture/guard-worktree/install" "$fixture/guard-worktree/protocol"
-cp "$writer" "$fixture/guard-worktree/sensitivity/set.sh"
+mkdir -p "$fixture/guard-worktree/machine/sensitivity" "$fixture/guard-worktree/install" "$fixture/guard-worktree/protocol"
+cp "$writer" "$fixture/guard-worktree/machine/sensitivity/set.sh"
 cp "$repo/install/guard.sh" "$fixture/guard-worktree/install/guard.sh"
 cp "$repo/protocol/sensitivity.md" "$fixture/guard-worktree/protocol/sensitivity.md"
 new_case refuse_worktree
 allow[$(case_index "refuse_worktree")]=''
-saved_writer=$writer; writer=$fixture/guard-worktree/sensitivity/set.sh
+saved_writer=$writer; writer=$fixture/guard-worktree/machine/sensitivity/set.sh
 run_case refuse_worktree high
 assert 'a write from a linked worktree is refused and lands nothing' bash -c '[[ $1 == 3 && $2 == *"linked git worktree"* && ! -e $3 && ! -e $4 ]]' _ "${status[$(case_index "refuse_worktree")]}" "${output[$(case_index "refuse_worktree")]}" "$(target_claude refuse_worktree)" "$(target_codex refuse_worktree)"
 run_case refuse_worktree --report

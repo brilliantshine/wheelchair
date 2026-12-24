@@ -78,6 +78,54 @@ test('paste uploads bytes, oversize is refused, and image cards respect archive'
   await page.reload(); await expect(page.getByText('Image removed when the thread was archived')).toBeVisible(); expect(requested).toEqual([]);
 });
 
+test('attached and sent images open in a popup and every way of closing returns to the same place', { tag: '@firefox' }, async ({ page, context }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  const dir = path.join(ctx.machine.uploadsDir, made.id);
+  const file = path.join(dir, '1-shot.png');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(file, png);
+  const start = Date.now() - 3600000, at = (n) => new Date(start + n * 1000).toISOString();
+  await ctx.timedTranscript(made.id, [...Array.from({ length: 30 }, (_, i) => ['human', `before ${i}`, at(i)]), ['human', `look\n\n[attached: ${file}]`, at(30)],
+    ...Array.from({ length: 30 }, (_, i) => ['human', `after ${i}`, at(31 + i)])]);
+  await ctx.post(made.id, { kind: 'image', path: file, title: 'Screenshot' });
+  const url = `${ctx.server.url}/app/thread?id=${made.id}`;
+  await page.goto(url);
+  const attached = page.locator('a.sent-image'), popup = page.locator('dialog.ip');
+  await attached.scrollIntoViewIfNeeded(); // a lazy image loads once it is near the screen
+  await expect.poll(() => attached.locator('img').evaluate((n) => n.naturalWidth)).toBeGreaterThan(0);
+  await attached.scrollIntoViewIfNeeded();
+  const top = () => attached.evaluate((n) => Math.round(n.getBoundingClientRect().top));
+  const before = await top();
+  const ways = {
+    button: () => popup.getByRole('button', { name: 'Close' }).click(),
+    escape: () => page.keyboard.press('Escape'),
+    back: () => page.goBack(),
+  };
+  for (const [way, close] of Object.entries(ways)) {
+    await attached.click();
+    await expect(popup, way).toBeVisible();
+    await expect(popup.locator('.ip-title')).toHaveText('shot.png');
+    await expect(popup.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'shot.png');
+    await expect.poll(() => popup.locator('.picture-viewport').getAttribute('data-zoom')).toBe('1.0000');
+    await popup.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(popup.locator('.picture-viewport')).toHaveAttribute('data-zoom', '1.2500');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await close();
+    await expect(popup, way).toHaveCount(0);
+    expect(page.url()).toBe(url);
+    await expect(attached).toBeFocused();
+    expect(Math.abs(await top() - before), way).toBeLessThanOrEqual(1);
+  }
+  await page.locator('a:has(> img.card-image)').click();
+  await expect(popup.locator('.ip-title')).toHaveText('Screenshot');
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+  expect(context.pages()).toHaveLength(1);
+  const [tab] = await Promise.all([context.waitForEvent('page'), attached.click({ modifiers: ['ControlOrMeta'] })]);
+  await tab.close();
+  await expect(popup).toHaveCount(0);
+});
+
 test('archiving redraws an open image card without reloading', async ({ page }) => {
   const made = await ctx.make({ cli: 'claude' });
   const dir = path.join(ctx.machine.uploadsDir, made.id);

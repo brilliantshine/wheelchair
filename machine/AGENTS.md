@@ -22,6 +22,7 @@ agents own neither tmux nor the machine secret.
 | `statusline.sh`, `lib/statusline.js` | Claude status display and throttled usage delivery. |
 | `lib/harness-recipes.js`, `lib/harness-install.js` | Harness install recipes and detached jobs, persisted state, setup and validation. |
 | `test/harness-install.test.js` | Harness install job and route coverage. |
+| `sensitivity/` ([router](sensitivity/AGENTS.md)) | The diagram-sensitivity dial's block writer, run by the service's `/v1/diagram-sensitivity` routes, `lib/harness-install.js` and `install.sh`; has its own suite, `bash machine/sensitivity/test/run.sh`. |
 | `lib/projects.js` | Project discovery, duplicate checks, browsing, cloning and initialization. |
 | `lib/multi-repo.js` | Multi-repo validation, discovery, workspace helpers and changed-repo inspection. |
 | `lib/plan-revision.js` | Reads the committed primary PLAN.md status and revision from the same Git commit for approval checks. |

@@ -414,6 +414,14 @@ test.describe('assistant pop-up', () => {
     const image = panel.locator('[data-card="image-card"]');
     await expect(image.locator('img')).toHaveAttribute('alt', 'Picture');
     await expect(image).toContainText('Mockup not found');
+    await image.getByRole('link', { name: 'Open full size' }).click();
+    const popup = page.getByRole('dialog', { name: 'Picture', exact: true });
+    await expect(popup).toBeVisible();
+    await image.evaluate((node) => node.replaceWith(node.cloneNode(true))); // a redraw while the popup is open
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await expect(image.getByRole('link', { name: 'Open full size' })).toBeFocused();
     await expect(panel.locator('[data-card="lesson-card"]')).toContainText('Use the log');
     await expect(panel.locator('[data-card="lesson-card"]')).toContainText('only in project');
     const dismissed = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${id}/cards/sys-needs/dismiss`));
@@ -423,6 +431,25 @@ test.describe('assistant pop-up', () => {
     await expect(needs).toContainText('Dismissed');
     await expect(needs.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
     await expect(needs).toHaveCSS('opacity', '0.6');
+  });
+
+  test('closing an image on the Agents page keeps the selected package item', async ({ page }) => {
+    const id = await turnOn(page);
+    await ctx.patch(id, (t) => { t.cards.push({ id: 'image-card', kind: 'image', title: 'Picture', file: '456-image.png', at: '2030-01-01T03:00:00.000Z' }); });
+    const coordinator = await ctx.make({ cli: 'claude' });
+    await ctx.patch(coordinator.id, (t) => { t.package = { items: [{ id: 'a', title: 'Unopened item', needs: [], thread: null }], rev: 1 }; });
+    await page.goto(`${ctx.server.url}/app/agents?lead=${coordinator.id}`);
+    await page.locator('.package-item').filter({ hasText: 'Unopened item' }).click();
+    const details = page.locator('.agents-side h2');
+    await expect(details).toHaveText('Unopened item');
+    await page.locator('.wc-asst-float').click();
+    await page.locator('.wc-asst-panel [data-card="image-card"] a').click();
+    const popup = page.locator('dialog.ip');
+    await expect(popup).toBeVisible();
+    await page.goBack();
+    await expect(popup).toHaveCount(0);
+    await expect(details).toHaveText('Unopened item');
+    await expect(page.locator('.wc-asst-panel')).toBeVisible();
   });
 
   test('answered, resolved and retracted cards lose amber styling and dim to match the thread page', async ({ page }) => {

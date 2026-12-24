@@ -22,12 +22,12 @@ const SCHEMA_VERSION = 'v2';
 
 // Suite-level input boundaries for the 5 small non-Node/non-Playwright suites.
 const SMALL_SUITE_INPUTS = {
-  sensitivity: ['sensitivity/', 'protocol/sensitivity.md', 'install/guard.sh'],
+  sensitivity: ['machine/sensitivity/', 'protocol/sensitivity.md', 'install/guard.sh'],
   codex: ['codex/', 'connectors/'],
   'sudo-helper': ['sudo-helper/', 'install/guard.sh'],
   'secret-helper': ['secret-helper/', 'install/guard.sh'],
   install: [
-    'install/', 'install.sh', 'connectors/', 'codex/', 'sensitivity/',
+    'install/', 'install.sh', 'connectors/', 'codex/', 'machine/sensitivity/',
     'protocol/sensitivity.md', 'viewer/package.json', 'viewer/package-lock.json',
   ],
 };

@@ -35,13 +35,13 @@ Source: `viewer/app/chat-comparisons.js:38-58`, `viewer/pages/thread.js:4458-448
 
 A long thread opens with its recent messages. Press **Load older messages** to bring earlier messages into view, and repeat to read further back. Browser Find searches the messages currently loaded on the page. Use **Jump to the latest message** to return to recent activity.
 
-Source: `viewer/pages/thread.html:79`, `viewer/pages/thread.js:266`, `viewer/app/compact.js:185`, `viewer/pages/thread.html:93`
+Source: `viewer/pages/thread.html:81`, `viewer/pages/thread.js:266`, `viewer/app/compact.js:185`, `viewer/pages/thread.html:95`
 
 ### How do I search a thread's history?
 
 On a phone, open the thread header’s **⋯** menu and choose **Search this thread**. In a searchable thread without that menu, such as the Assistant or project lead’s own thread, tap the magnifying glass in the header. On desktop, choose **Search this thread** above the message box. Enter a phrase and press **Search**. Select a result to open its message, including messages outside the currently loaded window. Search covers user and lead messages, including card answers when they appear as chat messages. Card bodies and tool output are outside search, and messages containing recognized credentials are skipped. If the thread changes, search again before opening a stale result.
 
-Source: `viewer/pages/thread.html:72-78`, `viewer/pages/thread.js:109-111`, `viewer/pages/thread.js:116-160`, `viewer/pages/thread.js:1780-1792`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
+Source: `viewer/pages/thread.html:74-80`, `viewer/pages/thread.js:109-111`, `viewer/pages/thread.js:116-160`, `viewer/pages/thread.js:1780-1792`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
 
 ### What happens when I type a long message?
 
@@ -53,13 +53,13 @@ Source: `viewer/pages/thread.js:73-86`, `viewer/pages/thread.css:280-281`
 
 The strip above the message box shows how many helpers are working, whether any are waiting for an account, and the latest step from a working helper when available. Press the strip to see each helper’s title and current step. Press a helper’s row to open it in **Agents**.
 
-An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, a helper that ended its turn without sending the expected report and has stayed quiet after a reminder, or, for an idle helper, **An agent is stuck on its screen**. That last reason means the helper's screen needs you and messages for it are held; see [what if a quiet agent does not get my queued messages?](#what-if-a-quiet-agent-does-not-get-my-queued-messages).
+An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, a helper that ended its turn without sending the expected report and has stayed quiet after a reminder, or, for an idle helper, **An agent is stuck on its screen**. That last reason means the helper's screen needs you and messages for it are held; see [what if a quiet agent does not get my queued messages?](#what-if-a-quiet-agent-does-not-get-my-queued-messages). A helper whose question the lead has passed on to you is not flagged as quiet while that question card is open, or for about 10 minutes after you answer it or the lead withdraws it, unless its last turn failed.
 
 If a native Antigravity agent tries a blocked built-in tool (such as `run_command`), Antigravity ends that turn at once. Wheelchair automatically sends up to two short follow-up turns so the agent can carry on with its allowed Wheelchair tools; after a third refusal in a row (or immediately for a comparison verifier, a restarted lead's first setup turn, or a restricted project follow-update), Wheelchair reports the turn as failed naming the refused tool instead of letting the agent look idle.
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:87`, `viewer/pages/thread.js:7036`, `viewer/pages/thread.js:7046`, `viewer/pages/thread.js:7048`, `viewer/pages/thread.js:7103`, `viewer/app/agents.js:270-271`, `viewer/app/agents.js:283-287`, `viewer/app/agents.js:290-294`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:128-168`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3905-4080`
+Source: `viewer/pages/thread.html:104-106`, `viewer/pages/thread.js:7184-7204`, `viewer/pages/thread.js:7221-7233`, `viewer/app/agents.js:270-271`, `viewer/app/quiet.js:7-16`, `viewer/app/agents.js:283-288`, `viewer/app/agents.js:291-295`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:128-168`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3905-4081`
 
 ## How do I try a thread in my own copy?
 
@@ -113,7 +113,7 @@ Queued messages reach an agent once its turn is over. If an agent has finished i
 
 If the screen shows something else, Wheelchair posts a needs card in the thread, **An agent is stuck on its screen**, and holds that agent's queue. The card names the agent and describes what Wheelchair sees, such as a prompt or unfinished text in its message box. **Send now** can bypass the quiet-screen hold, but still checks whether the current screen can accept a message.
 
-Open the agent's browser terminal from **Agents** to inspect the screen. If Codex shows the rate-limit model picker, turn on **Typing** and choose **Back** to close it. Wheelchair keeps queued messages away from the picker, including when you use **Send now**. Closing the picker can make the composer usable again.
+If the agent has a browser terminal, open it from **Agents** to inspect the screen; [native agents](#can-i-take-control-of-a-native-agent) have none. If Codex shows the rate-limit model picker, turn on **Typing** and choose **Back** to close it. Wheelchair keeps queued messages away from the picker, including when you use **Send now**. Closing the picker can make the composer usable again.
 
 If the card says Wheelchair is still checking whether the lead received a message, inspect any visible draft and leave it in place. The lead's queue may still be waiting for delivery evidence after you close the picker. If Enter may already have been sent, this release has no safe manual retry. Other agents can still receive their queued messages.
 
@@ -129,7 +129,7 @@ Once Wheelchair confirms that a helper has stopped, it refuses new messages from
 
 In **Agents**, select the stopped helper to see the number of items still pending in its details. Use **Show finished agents** if the helper is hidden. The status says when recovery is waiting for a lead. The message contents stay private. The thread asks you to act only if an agent needs a concrete decision or the lead needs a recovery action you can take. If you need to restart the lead, use the existing [lead recovery controls](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
 
-Source: `viewer/app/cards.js:551-563`, `viewer/app/cards.js:860`, `viewer/app/helper-recovery.js:37-56`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/helper-recovery.js:275-278`, `viewer/app/helper-recovery.js:296-299`, `viewer/app/threads.js:420-421`, `viewer/app/sessions.js:4817-4827`, `viewer/app/agents.js:191-194`, `viewer/pages/agents.js:317`, `viewer/pages/agents.js:559`, `viewer/pages/agents.js:756-761`
+Source: `viewer/app/cards.js:551-563`, `viewer/app/cards.js:566-569`, `viewer/app/helper-recovery.js:37-56`, `viewer/app/helper-recovery.js:88-108`, `viewer/app/helper-recovery.js:275-278`, `viewer/app/helper-recovery.js:296-299`, `viewer/app/threads.js:420-421`, `viewer/app/sessions.js:4818-4828`, `viewer/app/agents.js:191-194`, `viewer/pages/agents.js:317`, `viewer/pages/agents.js:559`, `viewer/pages/agents.js:756-761`
 
 ### What if an agent may have missed a message?
 
@@ -187,9 +187,9 @@ The thread header's **⋯** menu holds **Group**, **Pull request**, **Open in te
 
 The **Group** picker sits at the top of the **⋯** menu for open, non-special threads when the project has groups. It shows **Auto (ungrouped)** while auto-placement is still eligible. Choosing a group or **Ungrouped** turns off auto-placement. Deleting the chosen group clears the pin so the thread is eligible again.
 
-A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
+A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens the browser terminal of those that have one. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread.js:1794-1808`, `viewer/pages/thread.js:1370`, `viewer/app/boards.js:131`, `viewer/pages/thread.html:38`, `viewer/pages/thread.html:112`, `viewer/pages/thread.css:657`, `viewer/pages/thread.css:664`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:665`, `viewer/pages/thread.css:666`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:972`, `viewer/pages/thread.js:983`, `viewer/pages/thread.js:992`, `viewer/pages/thread.js:993`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:1434-1450`, `viewer/pages/thread.js:1766-1778`, `viewer/pages/thread.js:1811-1881`, `viewer/pages/thread.js:2014-2031`, `viewer/pages/thread.js:2288-2305`, `viewer/pages/thread.css:302-318`, `viewer/pages/thread.css:336-341`, `viewer/pages/thread.css:387-404`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread.js:2223`, `viewer/pages/projects.html:55`, `viewer/pages/projects.html:47`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:111`, `viewer/pages/projects.js:293`
+Source: `viewer/pages/thread.js:1794-1808`, `viewer/pages/thread.js:1370`, `viewer/app/boards.js:131`, `viewer/pages/thread.html:40`, `viewer/pages/thread.html:114`, `viewer/pages/thread.css:657`, `viewer/pages/thread.css:664`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:665`, `viewer/pages/thread.css:666`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:972`, `viewer/pages/thread.js:983`, `viewer/pages/thread.js:992`, `viewer/pages/thread.js:993`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:1434-1450`, `viewer/pages/thread.js:1766-1778`, `viewer/pages/thread.js:1811-1881`, `viewer/pages/thread.js:2014-2031`, `viewer/pages/thread.js:2288-2305`, `viewer/pages/thread.css:302-318`, `viewer/pages/thread.css:336-341`, `viewer/pages/thread.css:387-404`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread.js:2223`, `viewer/pages/projects.html:55`, `viewer/pages/projects.html:47`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:111`, `viewer/pages/projects.js:293`
 
 ### How do I collapse projects, search, or sort the thread list?
 
@@ -201,7 +201,7 @@ Search by project name, thread or package title, or displayed status. Natural te
 
 Use **Sort by** to choose **Last user turn** (the default), **Creation date**, or **Project name**. Within each project, started threads and packages appear above unopened stubs. With the default sort, the main list and thread sidebar move threads with a pulsing Working dot to the top of their project and bring those projects higher in the list. Search omits the extra priority for working threads, and Archived view sorts by the selected option alone. Threads stay grouped by project in every mode, and your browser remembers your choice.
 
-Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:88-100`, `viewer/app/routes.js:1243`, `viewer/pages/threads.js:232-244`, `viewer/pages/threads.js:286-310`, `viewer/pages/threads.html:23`, `viewer/pages/threads.html:27`, `viewer/pages/thread.html:49`, `viewer/pages/thread.html:53`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:103`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:143`, `viewer/pages/threads.js:154`, `viewer/pages/threads.js:158`, `viewer/pages/threads.js:236`, `viewer/pages/threads.js:240-248`, `viewer/pages/threads.js:289`, `viewer/pages/threads.js:327-335`, `viewer/pages/threads.js:333`, `viewer/pages/threads.js:341`, `viewer/pages/threads.js:342`, `viewer/pages/threads.js:345`, `viewer/pages/threads.js:351`, `viewer/pages/threads.js:359`, `viewer/pages/threads.js:368`, `viewer/pages/threads.js:369`, `viewer/pages/threads.js:370`, `viewer/pages/threads.js:373`, `viewer/app/routes.js:1264`, `viewer/pages/app.css:399`
+Source: `viewer/app/boards.js:15-17`, `viewer/app/boards.js:88-100`, `viewer/app/routes.js:1243`, `viewer/pages/threads.js:232-244`, `viewer/pages/threads.js:286-310`, `viewer/pages/threads.html:23`, `viewer/pages/threads.html:27`, `viewer/pages/thread.html:51`, `viewer/pages/thread.html:55`, `viewer/pages/threads.js:17`, `viewer/pages/threads.js:21`, `viewer/pages/threads.js:22`, `viewer/pages/threads.js:35`, `viewer/pages/threads.js:38`, `viewer/pages/threads.js:103`, `viewer/pages/threads.js:139`, `viewer/pages/threads.js:143`, `viewer/pages/threads.js:154`, `viewer/pages/threads.js:158`, `viewer/pages/threads.js:236`, `viewer/pages/threads.js:240-248`, `viewer/pages/threads.js:289`, `viewer/pages/threads.js:327-335`, `viewer/pages/threads.js:333`, `viewer/pages/threads.js:341`, `viewer/pages/threads.js:342`, `viewer/pages/threads.js:345`, `viewer/pages/threads.js:351`, `viewer/pages/threads.js:359`, `viewer/pages/threads.js:368`, `viewer/pages/threads.js:369`, `viewer/pages/threads.js:370`, `viewer/pages/threads.js:373`, `viewer/app/routes.js:1264`, `viewer/pages/app.css:399`
 
 ### Does the thread list remember collapsed packages?
 
@@ -237,7 +237,7 @@ Select a link to `IDEA.md`, `MAP.md` or `PLAN.md` in chat to open the full docum
 
 To find the same documents on the thread, look under **Project documents** in **Files**. On a phone, tap **Files** in the thread header.
 
-Source: `viewer/pages/thread.js:2197`, `viewer/pages/thread.js:2232-2243`, `viewer/pages/thread.js:1127`, `viewer/pages/thread.js:1774-1775`, `viewer/pages/thread.js:2310`, `viewer/pages/thread.html:151-163`, `viewer/pages/md.js:31-41`, `viewer/pages/doc.js:60-69`, `viewer/pages/doc.js:84-93`, `viewer/pages/doc.js:101-105`
+Source: `viewer/pages/thread.js:2197`, `viewer/pages/thread.js:2232-2243`, `viewer/pages/thread.js:1127`, `viewer/pages/thread.js:1774-1775`, `viewer/pages/thread.js:2310`, `viewer/pages/thread.html:153-165`, `viewer/pages/md.js:31-41`, `viewer/pages/doc.js:60-69`, `viewer/pages/doc.js:84-93`, `viewer/pages/doc.js:101-105`
 
 ### What if the lead stops or I am finished with a thread?
 
@@ -293,7 +293,7 @@ Source: `viewer/app/succession.js:550-568`, `viewer/app/succession.js:1040-1055`
 
 ### Can I take control of a native agent?
 
-Native sessions use the provider’s CLI directly and have no tmux pane to attach to. Account login terminals still work as usual. Messages can reach Claude and GPT leads while they are busy; Claude leads can answer while waiting, and GPT answers may show when their work finishes. Antigravity and Kimi queue messages until the current request ends. A saved message can still be waiting for the provider.
+Native sessions use the provider’s CLI directly and have no terminal to open. Account login terminals still work as usual. Messages can reach Claude and GPT leads while they are busy; Claude leads can answer while waiting, and GPT answers may show when their work finishes. Antigravity and Kimi queue messages until the current request ends. A saved message can still be waiting for the provider.
 
 You can inspect a running native agent even when the viewer is down. Run this on the agent machine from the Wheelchair checkout. Replace SESSION with the agent session name.
 

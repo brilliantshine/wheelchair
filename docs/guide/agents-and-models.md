@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:561-572`, `viewer/pages/agents.js:588-619`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:637-673`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1139-1153`, `viewer/pages/assistant-popup.js:1201-1231`, `viewer/app/routes.js:1863-1867`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:316`
+Source: `viewer/pages/agents.js:561-572`, `viewer/pages/agents.js:588-619`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:637-673`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1139-1153`, `viewer/pages/assistant-popup.js:1201-1231`, `viewer/app/routes.js:1863-1867`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:319`
 
 ### Which AI providers can I use?
 
@@ -71,7 +71,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 ### Where can I see agents and their terminals?
 
-Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. **Open in terminal** in a thread header's **⋯** menu and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
+Open **Agents** to inspect the listed leads and their agents. [Native agents](threads.md#can-i-take-control-of-a-native-agent) have no terminal, so the terminal controls below do not appear for them. For other agents you can open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. **Open in terminal** in a thread header's **⋯** menu and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
 Turn on **Typing** to send keys directly to a managed agent's live terminal, including Enter at a prompt or model picker, or while a warning or queued delivery is present. The on-screen keys work too. Labeled actions such as **Back** remain scoped to the displayed prompt; if it has changed, the action is refused. View only remains the default.
 

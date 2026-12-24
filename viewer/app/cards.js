@@ -814,6 +814,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     // counts as work its starter is waiting on; the next message delivered to it clears this.
     if (card.kind === 'message' && card.asks === true && card.to !== session.started_by && session.finished !== true) session.awaiting_answer = true;
     if (card.kind === 'result') delete session.awaiting_answer;
+    if (card.kind === 'question' && card.passes_on) require('./quiet.js').passedToUser(hub, thread, card);
     let targetName = null;
     if (card.kind === 'message' && !crossThread) {
       const target = hub.session(thread, resolveLeadRecipient(thread, card.to));

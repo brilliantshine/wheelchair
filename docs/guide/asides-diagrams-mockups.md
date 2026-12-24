@@ -30,11 +30,13 @@ Source: `protocol/app/lead.md:1929-1933`, `viewer/pages/settings.js:489`, `viewe
 
 The thread's right column lists pictures by title under Project documents and `artifacts/`. The phone Files sheet has the same list. **Open full size** on a mockup opens the [Mockups popup](#how-do-i-get-back-to-the-mockups). Use the wheel or trackpad to pan. Pinch or use the zoom controls to zoom. Drag to pan while viewing the screen, or hold Space and drag on desktop while placing a mark.
 
-**Open full size** on an ordinary picture opens its own page with a link back to the thread. On a full-size mockup reached directly on that picture page, the wheel zooms and dragging pans. On desktop you can also hold Space and left-drag, or drag with the middle mouse button. The panel above a flow describes what the flow shows and leaves out. Drag boxes to rearrange it.
+Images you attach and images an agent sends open in a popup over the page you are on, from the chat, the Files list, a comparison's Built side, and the assistant and project lead pop-up. Scroll or drag to move, pinch or use the controls to zoom, and **Download** saves the file. **Close**, Escape, a click outside or your browser's Back button returns you to where you were. Ctrl-click, Cmd-click or middle-click opens a new tab instead.
+
+**Open full size** on a diagram or other artifact opens its own page with a link back to the thread. On a full-size mockup reached directly on that picture page, the wheel zooms and dragging pans. On desktop you can also hold Space and left-drag, or drag with the middle mouse button. The panel above a flow describes what the flow shows and leaves out. Drag boxes to rearrange it.
 
 ![The viewer: an explanation panel above a flow](../viewer.png)
 
-Source: `viewer/pages/thread.js:2222`, `viewer/pages/thread.js:2223`, `viewer/pages/thread.js:2226-2243`, `viewer/pages/thread.js:5663-5669`, `viewer/pages/mockup-popup.js:124-131`, `viewer/pages/picture.js:21-22`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:127`, `viewer/pages/picture-viewport.js:131-132`, `viewer/pages/picture-viewport.js:149-161`, `viewer/pages/picture-viewport.js:206-222`, `viewer/pages/picture-viewport.js:226-236`, `viewer/pages/picture-viewport.js:190-198`, `viewer/pages/picture-viewport.js:261-272`
+Source: `viewer/pages/image-popup.js:15-75`, `viewer/pages/thread.js:2222`, `viewer/pages/thread.js:2223`, `viewer/pages/thread.js:2226-2243`, `viewer/pages/thread.js:5663-5669`, `viewer/pages/mockup-popup.js:124-131`, `viewer/pages/picture.js:21-22`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:127`, `viewer/pages/picture-viewport.js:131-132`, `viewer/pages/picture-viewport.js:149-161`, `viewer/pages/picture-viewport.js:206-222`, `viewer/pages/picture-viewport.js:226-236`, `viewer/pages/picture-viewport.js:190-198`, `viewer/pages/picture-viewport.js:261-272`
 
 ### Can I see a screen before it is built?
 
@@ -62,4 +64,4 @@ In a supported new build, comparison groups appear in chat when a task passes an
 
 A build already started before comparison support continues to share individual screenshots with its existing behavior, including after an upgrade or restart. Comparison delivery can arrive after task merge or verification triage.
 
-Source: `viewer/pages/thread.js:4449-4457`, `viewer/pages/thread.js:4458-4480`, `viewer/pages/thread.js:4493-4582`, `viewer/pages/thread.js:4622-4651`, `viewer/app/comparison-delivery.js:39-45`, `viewer/app/sessions.js:1027-1032`, `viewer/app/sessions.js:4499-4506`
+Source: `viewer/pages/thread.js:4449-4457`, `viewer/pages/thread.js:4458-4480`, `viewer/pages/thread.js:4493-4582`, `viewer/pages/thread.js:4622-4651`, `viewer/app/comparison-delivery.js:39-45`, `viewer/app/sessions.js:1027-1032`, `viewer/app/sessions.js:4500-4507`

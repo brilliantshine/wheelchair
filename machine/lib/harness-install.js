@@ -105,7 +105,7 @@ async function job(p, started_at) {
         const cleanup = await run('python3', ['-I', path.join(root, 'install/unseen.py'), root, process.env.WHEELCHAIR_CLAUDE_HOME || path.join(home, '.claude'), process.env.WHEELCHAIR_CODEX_HOME || path.join(home, '.codex'), `${installedName},`]);
         code = cleanup.status ?? 1;
         if (!code) {
-          const dial = path.join(root, 'sensitivity/set.sh');
+          const dial = path.join(root, 'machine/sensitivity/set.sh');
           const get = await run(dial, ['--json'], { ...process.env, WHEELCHAIR_PRESENT: other }, true);
           let level = 'default'; try { const v = JSON.parse(get.stdout).level; if (get.status === 0 && ['ask', 'default', 'high'].includes(v)) level = v; } catch {}
           const set = await run(dial, [level], { ...process.env, WHEELCHAIR_PRESENT: installedName });

@@ -59,7 +59,7 @@ test.describe('desktop', () => {
     const dl = sent.nth(2).getByRole('link', { name: 'Download' });
     await expect(dl).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/files/3-report.pdf`);
     await expect(dl).toHaveAttribute('download', 'report.pdf');
-    await expect(sent.nth(1).locator('a.file')).toHaveAttribute('target', '_blank');
+    await expect(sent.nth(1).locator('a.file')).not.toHaveAttribute('target', '_blank');
     await expect(side).not.toContainText('Retracted one');
     await expect(side).not.toContainText("This thread's files");
     await page.screenshot({ path: path.join(await shotDir(), 'T3-sidebar.png') });
@@ -132,6 +132,21 @@ test.describe('phone', () => {
     await button.click();
     await panel.getByRole('link', { name: 'PLAN.md' }).click();
     await expect(page).toHaveURL(/\/app\/doc\?/);
+  });
+
+  test('an image opens over the Files sheet and closing returns to it', async ({ page }) => {
+    const made = await seed();
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    const link = page.locator('#files-panel').getByRole('link', { name: 'Screenshot', exact: true });
+    await link.click();
+    const popup = page.getByRole('dialog', { name: 'Screenshot' });
+    await expect(popup).toBeVisible();
+    await popup.getByRole('heading', { name: 'Screenshot' }).click(); // focus stays in the popup, so Escape closes only it
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    await expect(page.locator('#files-sheet')).toBeVisible();
+    await expect(link).toBeFocused();
   });
 
   test('no files, no button', async ({ page }) => {

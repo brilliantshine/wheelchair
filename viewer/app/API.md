@@ -298,6 +298,9 @@ Quiet-turn detection persists `owes_reply`, `quiet_stage`, `quiet_check_at`,
 `quiet_starter_at`, and `quiet_card` on sessions. The hub options `quietGraceMs` and
 `quietEscalateMs` (or `WHEELCHAIR_QUIET_GRACE_MS` and `WHEELCHAIR_QUIET_ESCALATE_MS`)
 set the grace and escalation intervals in milliseconds; defaults are 30000 and 600000.
+The quiet ladder pauses for an agent whose asking message is in the `passes_on` chain of an
+unanswered, unretracted `question` card, and for one escalation interval after that card closes. An agent whose last
+turn failed (`quiet_failed`) is not paused.
 
 ### Managed-turn recovery
 

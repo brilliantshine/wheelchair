@@ -2,7 +2,7 @@
 # Render the diagram-sensitivity block into present global harness files.
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source_file="$root/protocol/sensitivity.md"
 start_marker='<!-- wheelchair:diagram-sensitivity start -->'
 end_marker='<!-- wheelchair:diagram-sensitivity end -->'

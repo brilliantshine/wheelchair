@@ -3982,6 +3982,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
           && quiet.watched(target) && target.owes_reply && !target.finished,
         );
         if (escalateQuiet) {
+          target.quiet_failed = true;
           delete target.quiet_check_at;
           for (const s of thread.sessions) {
             if (!s.queue) continue;

@@ -81,7 +81,7 @@ the old one in the pin (there is one offer, one idea list, one deferred list and
 thread). An approval unpins when Start building is accepted or it is retracted; a fresh
 approval replaces an open pinned approval. The app also posts `needs` cards of its own (a session stuck at startup, a
 permission prompt, "Sessions ended"); you never post those.
-The user can dismiss any system needs card except a "Permission needed" or "Session stuck at startup" card while its live session is still held, and the quiet card also closes when its agent’s starter messages it or the agent starts another agent.
+How a system `needs` card closes is in `cards-lead.md`, `needs`.
 
 Sections for `progress`, `image`, `lesson`, `message` and `result` are below; all other kind sections are
 in `cards-lead.md`.
@@ -271,7 +271,7 @@ app uses to hide traffic the user did not write:
 | `[wc:follow-update <id>]` | A background update from a followed thread, or scheduled work, delivered to a project lead | hidden; your reply is hidden except for a scheduled run |
 | `[card <id>] ...` | The user pressed a button on card `<id>` | a short bubble from them ("Picked B"), and your reply is shown |
 | a final `[wc:style]` block, after a blank line at the END of a message | The user's writing style, delivered to a lead, replacing any earlier style | stripped from the user's bubble |
-| anything else | The user's own words, typed in the app, the browser terminal or over `tmux attach` | their bubble, and your reply is shown |
+| anything else | The user's own words, typed in the app or the browser terminal | their bubble, and your reply is shown |
 
 A question message includes `[question <id>]` after its `[wc:from <session>]` marker. Use that id as `passes_on` when passing the question on. The id must name an asking message in the same thread.
 

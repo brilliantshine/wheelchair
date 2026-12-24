@@ -46,7 +46,7 @@ const UNTRACED_UNITS = new Set([
 ]);
 
 const SMALL_SUITE_COMMANDS = {
-  sensitivity: [['bash', ['sensitivity/test/run.sh']]],
+  sensitivity: [['bash', ['machine/sensitivity/test/run.sh']]],
   codex: [['bash', ['codex/test/run.sh']]],
   install: [['bash', ['install/test/run.sh']]],
   'sudo-helper': [

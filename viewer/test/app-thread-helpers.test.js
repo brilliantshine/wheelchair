@@ -71,6 +71,18 @@ test('a quiet session starting a new turn, or an open quiet card while it works,
   assert.equal(one(fixture([ended]), 'w').stuck.reason, 'Quiet 20m');
 });
 
+test('a helper whose question is with the user is not stuck; answering brings the flag back after the interval', () => {
+  const ask = (extra) => fixture([child('h', { turn_ended: true, quiet_stage: 3, turn_ended_at: iso(20) })], [
+    { id: 'm', kind: 'message', session: 'h', to: 'lead', asks: true },
+    { id: 'q', kind: 'question', session: 'lead', passes_on: 'm', ...extra },
+    { id: 'hold', kind: 'message', session: 'lead', to: 'h', asks: false }, card('h', 'quiet_agent'),
+  ]);
+  const row = (thread) => helpers(thread, NOW, { quietEscalateMs: 600000 }).helpers.find((h) => h.name === 'h');
+  assert.equal(row(ask({})), undefined);
+  assert.equal(row(ask({ answered: true, answered_at: iso(5) })), undefined);
+  assert.equal(row(ask({ answered: true, answered_at: iso(11) })).stuck.reason, 'An agent stopped without reporting');
+});
+
 test('a sub-lead at quiet stage 1 waiting on its workers is not stuck', () => {
   const thread = fixture([
     child('sub', { role: 'sub-lead', turn_ended: true, quiet_stage: 1, turn_ended_at: iso(20) }),

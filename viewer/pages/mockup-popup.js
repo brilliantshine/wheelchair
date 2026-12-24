@@ -100,7 +100,7 @@
       let moving = false; let unavailable = false; let api = null; let centerEl = null; let veil = null; let btn = null; let ready = false;
       const placing = () => { const st = api && api.state(); return !!(st && st.active && (!st.placed || moving)); };
       const blocked = () => unavailable;
-      const hintDefault = () => (isCoarse() ? 'Drag to pan · pinch to zoom' : 'Scroll or drag to move · pinch to zoom');
+      const hintDefault = () => viewport.defaultHint();
       function centerInside() {
         const r = frame.getBoundingClientRect(); const v = viewport.viewportEl.getBoundingClientRect();
         if (!r.width || !v.width) return null;
