@@ -302,10 +302,32 @@ async function baseReport(hub, { thread, browserErrors = [], browserErrorsDroppe
     const indices = [textGroups.push([headingIndex]) - 1];
     if (lines.length) { const content = lines.map(line => texts.push(line) - 1); indices.push(textGroups.push(content) - 1); }
     if (notice) indices.push(textGroups.push([texts.push(notice) - 1]) - 1);
-    logGroups.push(indices);
+    logGroups.push({ indices, dropped: item?.dropped || 0, canCut: !record.reason && item?.status === 'ok' });
   }
   const filtered = await filterWithContext(hub, texts, ctx, { ...options, timeout }, { budgets, excluded, textGroups });
-  return { generated_at: generated, parts: { header: filtered.texts[0], details: filtered.texts[1], browser_errors: filtered.texts[2], logs: logGroups.map(indices => indices.map(i => filtered.texts[i]).join('\n')).join('\n\n') }, missing, unchecked: filtered.unchecked };
+  const logs = logGroups.map(({ indices, dropped, canCut }) => ({
+    heading: filtered.texts[indices[0]],
+    lines: indices.length > (dropped ? 2 : 1) ? filtered.texts[indices[1]].split('\n') : [],
+    dropped, canCut,
+  }));
+  const notice = count => `At least ${count} ${count === 1 ? 'line was' : 'lines were'} left out`;
+  const render = () => logs.map(log => [log.heading, ...log.lines, ...(log.dropped ? [notice(log.dropped)] : [])].join('\n')).join('\n\n');
+  const fixed = Buffer.byteLength(filtered.texts[0]) + Buffer.byteLength(filtered.texts[1]) + Buffer.byteLength(filtered.texts[2]);
+  const limit = 1024 * 1024 - (thread ? 320 : 64) * 1024;
+  let rendered = render(), size = fixed + Buffer.byteLength(rendered);
+  // Sources return their lines oldest first. Remove from their fronts, preserving notices.
+  while (size > limit) {
+    const candidates = logs.filter(log => log.canCut && log.lines.length);
+    if (!candidates.length) break;
+    candidates.sort ( (a, b) => a.lines[0].localeCompare(b.lines[0]) );
+    const log = candidates[0], removed = log.lines.shift();
+    const oldNotice = log.dropped ? Buffer.byteLength(notice(log.dropped)) + 1 : 0;
+    log.dropped++;
+    size -= Buffer.byteLength(removed) + 1 + oldNotice - (Buffer.byteLength(notice(log.dropped)) + 1);
+    if (log.dropped % 128 === 0) await tick();
+  }
+  rendered = render();
+  return { generated_at: generated, parts: { header: filtered.texts[0], details: filtered.texts[1], browser_errors: filtered.texts[2], logs: rendered }, missing, unchecked: filtered.unchecked };
 }
 // Do not let errors from state, status or a machine expose private paths or report text.
 module.exports = {

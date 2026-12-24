@@ -416,3 +416,13 @@ test('11 and 19: chat filters before cutting, reports incomplete and refuses an 
   fail = true;
   await assert.rejects(chatReport(hub, { thread }, options), error => error.status === 502);
 });
+
+test('12: size cut removes oldest whole lines and combines minimum counts', async () => {
+  const options = baseOptions();
+  options.requestMachine = async (_, payload) => payload.sources ? { status: 200, body: { known: {}, sources: Object.fromEntries(payload.sources.map(name => [name, { status: 'ok', timed: true, lines: Array.from({ length: 500 }, (_, i) => `${String(i).padStart(4, '0')} ${'z'.repeat(2000)}`), dropped: 3 }])) } } : good(payload.texts);
+  const report = await baseReport(fakeHub(), {}, options);
+  assert.ok(Object.values(report.parts).reduce((n, part) => n + Buffer.byteLength(part), 0) <= 1024 * 1024 - 64 * 1024);
+  assert.match(report.parts.logs, /At least (?:[4-9]|[1-9][0-9]+) lines were left out/);
+  assert.ok(!report.parts.logs.includes('0000 '));
+  assert.ok(report.parts.logs.includes('0499 '));
+});
