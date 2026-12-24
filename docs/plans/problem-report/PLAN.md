@@ -15,13 +15,8 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: What can someone do with a finished report?
-- **Context:** Collin may debug his own install; other people need to hand him a report.
-- **Options:** download or copy only; also start a bugfix thread from it; also open a prefilled GitHub issue.
-- **Recommendation:** download or copy, plus start a bugfix thread.
-
 ### Q3: Agree the mockups
-- **Context:** The button, report screen and preview are new visible UI. The designer starts once Q1 and Q2 fix what the screen holds.
+- **Context:** The button, report screen and preview are new visible UI. A designer is drafting them from decisions 1-5.
 
 ## Watch List
 
@@ -44,6 +39,8 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 1 | Plan in two parts: a working filtered report first, polish as a follow-up | Using a report on a real bug shows what is missing | user |
 | 2 | Anyone running wheelchair can make a report and hand it to Collin, so names, emails and folder paths are filtered along with passwords and keys | Collin confirmed IDEA.md | user |
 | 3 | Chat is off by default. The person can add recent messages to one report and reads the filtered text before sharing | Many bugs do not need chat, and no filter recognizes every private detail in free text | user |
+| 4 | A finished report can be downloaded or copied, nothing else: no button to start a thread and no GitHub issue link | Collin chose "Just save it" over the recommended thread button | user |
+| 5 | The report opens from a thread (about that thread) and from Settings (about the app as a whole) | Problems happen both inside a thread and outside one; Collin sees this in the mockups | defaulted |
 
 ## Spec
 
