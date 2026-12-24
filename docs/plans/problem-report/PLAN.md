@@ -523,7 +523,7 @@ Filled by Stage 3. One row per worker brief.
 | T4 | Hub half: gathering, details, report route (S6, S7, S8, S11; C1, C3); after T1 to T3 | `viewer/app/problem-report.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, tricky | | `npm --prefix viewer test -- test/problem-report.test.js` | pending |
 | T5 | Report screen, entries and browser errors (S1 to S5, S9; C2) | `viewer/pages/problem-report.{js,css}`, `viewer/pages/browser-errors.js`, `viewer/pages/*.html`, small edits in `thread.js` and `settings.js`, `viewer/test/problem-report.spec.js` | Standard: gpt-6.1-terra | wc-45e44956359b-worker-4 | `npm --prefix viewer run test:browser -- test/problem-report.spec.js test/app-thread-header-menu.spec.js test/app-settings.spec.js` | in_progress |
 | T6 | Whole path in a browser against the real hub, guide, routers and test map; after T4 and T5 | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json`, unstubbed cases in `viewer/test/problem-report.spec.js` | Standard: gpt-6.1-terra | | browser spec, `node --test test-support/test/*.test.js` | pending |
-| T7 | Follow-up to T2: long journal messages, a start time every systemd accepts, one body reader | `machine/lib/report-logs.js`, `bodyOf` and `reportBody` in `machine/service.js`, `machine/test/report-logs.test.js` | Light: gpt-6-luna | wc-45e44956359b-worker-11 | `node --test machine/test/report-logs.test.js` | in_progress |
+| T7 | Follow-up to T2: long journal messages, a start time every systemd accepts, one body reader | `machine/lib/report-logs.js`, `bodyOf` and `reportBody` in `machine/service.js`, `machine/test/report-logs.test.js` | Light: gpt-6-luna | wc-45e44956359b-worker-11 | `node --test machine/test/report-logs.test.js` | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -555,3 +555,6 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: T2, `machine/service.js`: unknown request fields are refused; a request that is too large is paused at the limit.
 - 2026-12-24 — Choice: T2, tests: an unreadable key store is a folder with a store file name; a fake `journalctl` on PATH checks the real service; paced writes check overlapping requests.
 - 2026-12-24 — T2: the worker committed the requested newest-first log check (827e76108) after its result. The sub-lead read and merged it; the log tests pass.
+- 2026-12-24 — T7 accepted (band: scout): no scout was available, so the sub-lead read the diff. The first rerun of `service.test.js` had five timing failures at load average 55; alone it passes 167 of 167, with and without the change.
+- 2026-12-24 — Choice: T7, `machine/lib/report-logs.js`: when every returned entry had an unreadable message, the missing-unit check still runs and the left-out count is kept.
+- 2026-12-24 — Choice: T7, tests: the long and the unreadable message share one test.
