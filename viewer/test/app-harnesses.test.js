@@ -30,7 +30,7 @@ test('switches, lead guard, waiting reason and harness status', async () => {
     assert.notEqual(sub.body.session.provider, 'claude');
     const data = (await api(c, '/harnesses?fresh=1')).body;
     assert.equal(data.switches.claude, false); assert.equal(data.threads_using.claude, 1);
-    assert.deepEqual(data.machines[0].harnesses.claude, { installed: true, version: null, recipe: null, signed_in: true });
+    assert.deepEqual(data.machines[0].harnesses.claude, { installed: true, version: null, recipe: null, managed: null, signed_in: true });
     assert.equal(data.can_start.machine, 'hub');
   } finally { await close(c); }
 });
@@ -49,6 +49,11 @@ test('cached status, placement and onboarding follow the installed CLI and enabl
   let calls = 0;
   hub.call = async (name) => { calls++; if (name === 'offline') throw Error('down'); return status; };
   hub.allThreads = async () => [];
+  for (const managed of [true, false, undefined]) {
+    status.pi.managed = managed; usage.clearCache(hub);
+    const accounts = await usage.machineAccounts(hub);
+    assert.equal(accounts.host.harnesses.openrouter.managed, managed ?? null);
+  }
   let data = await harnesses.describe(hub);
   assert.equal(data.can_start.machine, 'host');
   assert.equal(data.can_start.lead.ok, false); assert.match(data.can_start.lead.reason, /Pi \(OpenRouter\).*Worker ladder/);
@@ -164,7 +169,7 @@ test('status shape counts live threads, ignores paused and retired logins, and m
   const data = await harnesses.describe(hub);
   assert.deepEqual(data.threads_using, { claude: 1, gpt: 0, gemini: 0, kimi: 0, openrouter: 0 });
   assert.deepEqual(data.machines[1], { name: 'offline', reachable: false, harnesses: {} });
-  assert.deepEqual(data.machines[0].harnesses.claude, { installed: true, version: '1', recipe: null, signed_in: false });
+  assert.deepEqual(data.machines[0].harnesses.claude, { installed: true, version: '1', recipe: null, managed: null, signed_in: false });
   assert.equal(data.machines[0].harnesses.gpt.signed_in, false);
 });
 
