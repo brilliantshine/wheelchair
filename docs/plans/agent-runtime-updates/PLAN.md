@@ -251,9 +251,13 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Machine side: install POST returns started_at, manifest managedPrefix + `managed` status flag, 45 s launch wait in session and aside starts (A2 reply, A2a, A3) | machine/service.js, machine/lib/harness-install.js, machine/API.md, machine tests, connectors/*/manifest.js install block, connectors/contract.js, connectors/registry.json | standard | — | `bash machine/test/run.sh`; `node connectors/export.js --check` | pending |
+| T2 | Hub side: agent_updates setting, sessionBusy/asideBusy, harness-update.js scheduler and state, aside 60 s timeout, describe data (A1 hub, A2, A3 aside, A4 data) | viewer/app/{settings,auto-update,harness-update,hub,asides,usage,routes}.js (scoped), viewer/AGENTS.md row, viewer/test/app-{auto-update,harnesses,settings}.test.js | standard | — | `npm --prefix viewer test -- test/app-auto-update.test.js test/app-harnesses.test.js test/app-settings.test.js` | pending |
+| T3 | Settings page switch, always-shown version and status lines; guide docs (A1 page, A4, B) — after T2 | viewer/pages/settings.js, viewer/test/app-harnesses.spec.js, docs/guide/{agents-and-models,settings,README}.md | standard | — | `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` | pending |
 
 ## Log
 
 - Settled (round 5, Decision 20): split offer for B3 "GPT follows minor releases" (upheld majors in rounds 3, 4 and 5; no other part in round 5). Proposed child: "GPT tiers follow new minor models", depends on this thread, carries B3, Decisions 11, 15, 16, 18, 19 and Deferred D4. Card: 8340af87-ca3e-0d06-4f93-3b82fd4a14cd, retracted as moot after the scope cut.
 
 - Round 3 unclean: third unclean round since Collin's last decision; soft check-in pending before round 4. Needs card: d4a64c1e-f1d9-0fea-e89c-cb25fcb5495f.
+- 2026-12-23 — Build started. Decomposed into T1 (machine), T2 (hub), T3 (page + docs, after T2). Check Once Built: none. T2 brief settles a `waiting` state field and a derived `status` per entry for the page.
