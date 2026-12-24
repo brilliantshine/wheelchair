@@ -12,6 +12,7 @@ All four replies had `unchecked: []`, so the user gets no warning.
 
 ## R3 — g5
 
-Cause: the hub writes saved-key markers into the text before the filter sees it, so the filter cannot tell a marker placed just now (the value around it is
-still unread) from one that was already in the text (a finished value). R2 widened the "finished" rule from headers to every key, which widened the leak.
-Fix: the hub hands the key ranges to the filter and the filter places those markers itself, as it already does for known secrets.
+Cause: order. The hub swaps saved-key ranges for a marker first, so the secret rules (S10 rules 1 and 2) then read text where the start of a secret is
+already gone, and stop there. R2 widened the "a marker is a finished value" rule from headers to every key, which widened the leak.
+Fix (lead's decision): find every secret on the original text, join those ranges with the machines' ranges, and replace once. A saved key at the
+start, middle or end of a longer secret then takes the whole secret with it, in every header, assignment, JSON form and unnamed credential.
