@@ -530,7 +530,7 @@ Filled by Stage 3. One row per worker brief.
 | T10 | Follow-up to T5: note wait, focus, opener, copy after close, readable layout, new pictures | `viewer/pages/problem-report.{js,css}`, `viewer/test/problem-report.spec.js`, the `help` block in `viewer/pages/settings.js` | Standard: gpt-6.1-terra, effort xhigh (T5 came back with Spec gaps) | wc-45e44956359b-worker-16 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | done |
 | T11 | Follow-up to T4: thread ids kept, logs filtered as one text per source, speed, word lists, unregistered machine; before T9 | `viewer/app/problem-report.js`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-17 | `npm --prefix viewer test -- test/problem-report.test.js` | done |
 | T12 | Guide, routers and test map (split from T6) | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json` and its test | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-20 | the test-support suite | done |
-| R1 | Remediation 1: whole secret values, `<wheelchair>/` and assets exemptions in the filter (g1, g2, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol (the tier that finished T1) | | `npm --prefix viewer test -- test/report-filter.test.js` | pending |
+| R1 | Remediation 1: whole secret values, `<wheelchair>/` and assets exemptions in the filter (g1, g2, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol (the tier that finished T1) | wc-45e44956359b-worker-21 | `npm --prefix viewer test -- test/report-filter.test.js` | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -618,3 +618,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — The note box is the person's own draft and shows what they typed; only the report is filtered (S2, S3).
 - 2026-12-24 — Verification attempt 1 started on 192d2696d with one verifier (gemini), because every builder was GPT.
 - 2026-12-24 — Verification attempt 1 failed with three real leaks in the filter (g1, g2, g3); g4 is a rare path, now in Accepted Risks. See REMEDIATION-1.md.
+- 2026-12-24 — R1 started with wc-45e44956359b-worker-21 at Heavy.
