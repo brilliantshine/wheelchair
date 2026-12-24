@@ -10,12 +10,7 @@ function plainCapture(buffer, values, { cutStart = false, cutEnd = false } = {})
   const usable = byte => USABLE_KEY_CHAR.test(String.fromCharCode(byte));
   if (cutStart) { while (start < end && usable(buffer[start])) start++; if (start < end) start++; }
   if (cutEnd) { while (end > start && usable(buffer[end - 1])) end--; }
-  const body = buffer.subarray(start, end), marked = new Uint8Array(body.length);
-  for (const value of values) {
-    const needle = Buffer.from(value);
-    if (!needle.length) continue;
-    for (let at = body.indexOf(needle); at !== -1; at = body.indexOf(needle, at + 1)) marked.fill(1, at, at + needle.length);
-  }
+  const body = buffer.subarray(start, end), marked = search(body, values).marked;
   const parts = cutStart ? [marker] : [];
   for (let i = 0; i < body.length;) {
     const markedRun = marked[i], begin = i++;
@@ -50,6 +45,34 @@ function markUnchecked(buffer, values) {
   return marked;
 }
 
+function search(buffer, values, { cutStart = false, cutEnd = false, workBudget = DEFAULT_WORK_BUDGET } = {}) {
+  if (!values.length || (!buffer.includes(37) && !buffer.includes(92))) {
+    const marked = new Uint8Array(buffer.length);
+    for (const value of values) {
+      const needle = Buffer.from(value);
+      if (!needle.length) continue;
+      for (let at = buffer.indexOf(needle); at !== -1; at = buffer.indexOf(needle, at + 1)) marked.fill(1, at, at + needle.length);
+    }
+    return { marked, start: 0, end: buffer.length };
+  }
+  let work = 0;
+  const spend = amount => { work += amount; if (work > workBudget) throw exhausted; };
+  try { return findSpellings(buffer, values, cutStart, cutEnd, spend); }
+  catch (error) {
+    if (error !== exhausted) throw error;
+    return { marked: markUnchecked(buffer, values), start: 0, end: buffer.length };
+  }
+}
+function keyRanges(buffer, values, options = {}) {
+  const { marked } = search(buffer, values, options), ranges = [];
+  for (let p = 0; p < marked.length;) {
+    if (!marked[p]) { p++; continue; }
+    const start = p++;
+    while (p < marked.length && marked[p]) p++;
+    ranges.push([start, p]);
+  }
+  return ranges;
+}
 function redactCapture(buffer, values, { cutStart = false, cutEnd = false, workBudget = DEFAULT_WORK_BUDGET } = {}) {
   if (!values.length || (!buffer.includes(37) && !buffer.includes(92))) {
     return plainCapture(buffer, values, { cutStart, cutEnd });
@@ -64,21 +87,10 @@ function redactCapture(buffer, values, { cutStart = false, cutEnd = false, workB
   }
   if (cutEnd) while (end > 0 && usableBytes[buffer[end - 1]]) end--;
 
-  let marked, work = 0;
-  const spend = amount => {
-    work += amount;
-    if (work > workBudget) throw exhausted;
-  };
-  try {
-    const found = findSpellings(buffer, values, cutStart, cutEnd, spend);
-    marked = found.marked;
-    start = Math.max(start, found.start);
-    end = Math.min(end, found.end);
-  } catch (error) {
-    if (error !== exhausted) throw error;
-    marked = markUnchecked(buffer, values);
-  }
-
+  const found = search(buffer, values, { cutStart, cutEnd, workBudget });
+  const marked = found.marked;
+  start = Math.max(start, found.start);
+  end = Math.min(end, found.end);
   const parts = cutStart ? [marker] : [];
   for (let p = start; p < end;) {
     const begin = p;
@@ -93,4 +105,4 @@ function redactCapture(buffer, values, { cutStart = false, cutEnd = false, workB
   if (cutEnd) parts.push(marker);
   return Buffer.concat(parts);
 }
-module.exports = { redactCapture };
+module.exports = { redactCapture, keyRanges };

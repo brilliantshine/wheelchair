@@ -63,6 +63,24 @@ async function readKeyStore(stateDir, identity) {
   try { const store = JSON.parse(await fs.readFile(storePath(stateDir, identity), 'utf8')); if (store.project !== identity || !Number.isSafeInteger(store.revision) || store.revision < 0 || !object(store.keys) || !Object.values(store.keys).every(v => typeof v === 'string')) throw new Error('invalid project key store'); store.keys = Object.assign(Object.create(null), store.keys); return store; }
   catch (error) { if (error.code === 'ENOENT') return { project: identity, revision: 0, keys: Object.create(null) }; throw storeError("the key store on this machine can't be read", error); }
 }
+async function listKeyValues(stateDir) {
+  const dir = path.join(stateDir, 'project-keys');
+  try {
+    const names = await fs.readdir(dir), values = [];
+    for (const name of names) {
+      if (!name.endsWith('.json')) continue;
+      const store = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
+      if (!object(store) || typeof store.project !== 'string' || !Number.isSafeInteger(store.revision) || store.revision < 0 || !object(store.keys) || !Object.values(store.keys).every(v => typeof v === 'string')) throw new Error('invalid store');
+      values.push(...Object.values(store.keys).filter(Boolean));
+    }
+    return values;
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      try { await fs.access(dir); } catch (missing) { if (missing.code === 'ENOENT') return []; }
+    }
+    throw storeError("the key store on this machine can't be read", error);
+  }
+}
 async function writeKeyStore(stateDir, identity, changes) {
   try {
     const old = await readKeyStore(stateDir, identity), keys = Object.assign(Object.create(null), old.keys, changes.set);
@@ -80,4 +98,4 @@ function launchKeys(mcpServers, store) {
   for (const name of Object.keys(references)) if (!Object.hasOwn(heldBack, name) && Object.hasOwn(store.keys, name)) Object.defineProperty(env, name, { value: store.keys[name], enumerable: true });
   return { env, heldBack: Object.keys(references).filter(name => Object.hasOwn(heldBack, name) && Object.hasOwn(store.keys, name)) };
 }
-module.exports = { USABLE_KEY_CHAR, usableReason, object, storeError, KEY_NAME, reservedNames, isReserved, keyReferences, projectIdentity, readKeyStore, writeKeyStore, launchKeys };
+module.exports = { USABLE_KEY_CHAR, usableReason, object, storeError, KEY_NAME, reservedNames, isReserved, keyReferences, projectIdentity, readKeyStore, listKeyValues, writeKeyStore, launchKeys };
