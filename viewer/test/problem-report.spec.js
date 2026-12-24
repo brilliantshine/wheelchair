@@ -890,4 +890,19 @@ test.describe('real hub reports', () => {
     await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
   });
 
+  test('real hub: a real browser error reaches the report', async ({ page }) => {
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/settings`);
+    const error = page.waitForEvent('pageerror', { timeout: 10000 });
+    await page.evaluate(() => { setTimeout(() => { throw new Error('invented failure person@example.test'); }, 0); });
+    await error;
+    await page.goto(`${real.server.url}/app/threads`);
+    await page.goto(`${real.server.url}/app/settings#you`);
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await expect(dialog.locator('.pr-preview')).toContainText('invented failure [filtered email]');
+    await expect(dialog).not.toContainText('person@example.test');
+  });
+
 });
