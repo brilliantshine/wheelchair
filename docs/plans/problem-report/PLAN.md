@@ -702,3 +702,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Verification attempt 6 started on 17ee92553 with one verifier (claude), under Decision 13's bar; its checks are listed in COMPLETION.md.
 - 2026-12-24 — Verification attempt 6 on 17ee92553 (claude) failed with two new filter leaks, g14 and g15, both reproduced by the sub-lead; see REMEDIATION-6.md. g16 is a rare path. g1 to g13 are closed. Nothing started: the lead takes the choice to Collin.
 - 2026-12-24 — Collin chose "Fix these, one last check" (Decision 14). The sub-lead fixed g14 and g15 at the secret rule, with S10 rule 2 extended only for these two; see REMEDIATION-6.md.
+- 2026-12-24 — Verification attempt 7 started on 4755db956 with one verifier (claude), under Decision 14: it confirms g1 to g15, the text that must stay and the rest of the plan; new kinds of filter leaks go to Accepted Risks. Its checks are listed in COMPLETION.md.
