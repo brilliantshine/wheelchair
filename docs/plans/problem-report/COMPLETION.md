@@ -26,7 +26,7 @@ Tests named "node" are in `viewer/test/problem-report.test.js`, "browser" in `vi
 | S7 Hub side | this run | `viewer/app/problem-report.js:131`, `:157`, `:185`, `:251`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
 | S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:251`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
 | S9 Browser errors | this run | `viewer/pages/browser-errors.js:12`, `:23`, `:28`; loaded by all ten `viewer/pages/*.html` | browser: "real hub: a real browser error reaches the report", "serialized error payload keeps newest within 128 KiB" |
-| S10 Filter | this run | `viewer/app/report-filter.js:454`, `:154` | filter tests (634), one table row per rule, order and exemption |
+| S10 Filter | this run | `viewer/app/report-filter.js:465`, `:154` | filter tests (642), one table row per rule, order and exemption |
 | S10 Where known values come from | this run | `viewer/app/problem-report.js:56`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
 | S11 Hub route | this run | `viewer/app/routes.js:97-150`, `:158` | node tests 14, 15, 21, 22, 23, 24 |
 | Documentation | this run | `docs/guide/threads.md:12`, `docs/guide/README.md:21`, `docs/guide/settings.md:5`, `viewer/AGENTS.md`, `machine/AGENTS.md:90`, `viewer/app/API.md:12`, `machine/API.md:10`, `test-support/test-map.json` | own recount of all 1,418 guide source references; test-support suite (130) |
@@ -111,8 +111,8 @@ so it could not run the picker or the browser specs. After R2 the filter had 268
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:176` (strings), `:266` (brackets), `:361` (one reader for all keys and headers) |
-| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:524` (kept only for code folders, after secrets, emails and links) |
+| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:176` (strings), `:266` (brackets), `:371` (one reader for all keys and headers) |
+| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:535` (kept only for code folders, after secrets, emails and links) |
 | g3 `/wheelchair/assets/` inside another path | The exemption did not check where the path starts | R1, R2 | `viewer/app/report-filter.js:67` |
 | g4 `%eth0` after an IPv6 address | Rare path, in Accepted Risks | not fixed | |
 
@@ -165,9 +165,9 @@ The third verifier (Claude) found two leaks; see `REMEDIATION-3.md`. The sub-lea
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g6 quoted header name, unquoted value | A quoted field name was taken as proof of JSON, so the value ended at the first space or comma | R4 | `viewer/app/report-filter.js:245`, `:361` |
+| g6 quoted header name, unquoted value | A quoted field name was taken as proof of JSON, so the value ended at the first space or comma | R4 | `viewer/app/report-filter.js:245`, `:371` |
 | g7 private text after a written-out line break | Each rule decided for itself where a value may start | R4 | `viewer/app/report-filter.js:67` (one owner for the start of a value) |
-| (found by the matrix) text glued to a kept path | A kept path ran to the next space, past every later rule | R4 | `viewer/app/report-filter.js:524` |
+| (found by the matrix) text glued to a kept path | A kept path ran to the next space, past every later rule | R4 | `viewer/app/report-filter.js:535` |
 | (found by the sub-lead) `My\ Folder` and `https:\/\/` | An escaped space or slash ended the path or hid the link | sub-lead, 2f4702baa | `viewer/app/report-filter.js:14` |
 
 The filter's test file now holds the matrix of private values, a matching matrix of text that must survive (commits, UUIDs, code paths with lines, routes, browser versions, times, prose) and one
@@ -192,10 +192,10 @@ The fourth verifier (Claude) found three leaks; see `REMEDIATION-4.md`. Collin t
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g8 IPv6 address with a port | Address and port were judged as one run | R5 | `viewer/app/report-filter.js:565` |
+| g8 IPv6 address with a port | Address and port were judged as one run | R5 | `viewer/app/report-filter.js:576` |
 | g9 private text after a written-out quote or angle bracket | The shared start rule listed only control characters | R5 | `viewer/app/report-filter.js:67` |
-| g10 path as a shell default, `${ROOT:-/srv/a}` | A path could not start after a `-` | R5 | `viewer/app/report-filter.js:523` |
-| (found reviewing R5) `/srv/${USER}/name` cut at the brace | Every `}` or curly apostrophe ended a path, even when the path went on | sub-lead, 0d8657a83 | `viewer/app/report-filter.js:540` |
+| g10 path as a shell default, `${ROOT:-/srv/a}` | A path could not start after a `-` | R5 | `viewer/app/report-filter.js:534` |
+| (found reviewing R5) `/srv/${USER}/name` cut at the brace | Every `}` or curly apostrophe ended a path, even when the path went on | sub-lead, 0d8657a83 | `viewer/app/report-filter.js:551` |
 | (found by the sub-lead) `SECRET_KEY`, `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase`, `MYSQL_PWD`, full-width `：` and `＝` | The field list held only the plain words; S10 rule 2 now names these, by the lead's decision | sub-lead, 463d95808 | `viewer/app/report-filter.js:28` |
 
 ### Checks the sub-lead ran for attempt 5, on b2bc38a7a
@@ -217,7 +217,7 @@ The fifth verifier (Claude) found three leaks that meet Decision 13's bar, and f
 
 | Gap | What was wrong | Now at |
 |---|---|---|
-| g11 next field on the same line | The search went on only after the whole unbroken value | `viewer/app/report-filter.js:417` |
+| g11 next field on the same line | The search went on only after the whole unbroken value | `viewer/app/report-filter.js:428` |
 | g12 bold labels, names with a space | Only a quote mark could stand between name and sign | `viewer/app/report-filter.js:28`, `:36` |
 | g13 short host name | Only the full name was known | `viewer/app/problem-report.js:111` |
 | (real output) flags, list items, "is", logins | The rule knew only name, sign, value | `viewer/app/report-filter.js:44`, `:47` |
@@ -242,7 +242,7 @@ The sixth verifier (Claude) found two leaks and a rare path; see `REMEDIATION-6.
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g14 value in a code block under its label | A value on the next line was followed only when indented | sub-lead | `viewer/app/report-filter.js:41`, `:378` |
+| g14 value in a code block under its label | A value on the next line was followed only when indented | sub-lead | `viewer/app/report-filter.js:41`, `:388` |
 | g15 quoted index, `os.environ["API_TOKEN"] = "x"` | `]` could not stand between name and sign | sub-lead | `viewer/app/report-filter.js:36` |
 
 ### Checks the sub-lead ran for attempt 7, on 4755db956
@@ -264,8 +264,8 @@ The sixth verifier (Claude) found two leaks and a rare path; see `REMEDIATION-6.
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g17 other code fences below a label | Only three backticks and a simple language word were read as a fence | sub-lead | `viewer/app/report-filter.js:339` |
-| g18 two or three backticks on the same line | The first two backticks were read as an empty quoted value | sub-lead | `viewer/app/report-filter.js:339` |
+| g17 other code fences below a label | Only three backticks and a simple language word were read as a fence | sub-lead | `viewer/app/report-filter.js:340` |
+| g18 two or three backticks on the same line | The first two backticks were read as an empty quoted value | sub-lead | `viewer/app/report-filter.js:340` |
 
 ### Checks the sub-lead ran for attempt 8, on c18f49462
 
@@ -278,3 +278,19 @@ The sixth verifier (Claude) found two leaks and a rare path; see `REMEDIATION-6.
 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | exit 0, 284 passed, 1 skipped |
 | viewer-browser suite | exit 0, 0 failed (2 files run, 80 cached) |
 | test-support suite | exit 0, 130 of 130 passed |
+
+### Remediation 8 (after attempt 8 on c18f49462)
+
+Attempt 8 was narrow: it checked only the change since 4755db956. It found a tilde fence on the label's own line still open. The sub-lead found that the g14 fix had brought back an older leak, which attempt 7 had not noticed; see `REMEDIATION-8.md`.
+
+| Gap | What was wrong | Fixed by | Now at |
+|---|---|---|---|
+| g18 tilde fence on the label's line | Only backticks could open a fence there | sub-lead | `viewer/app/report-filter.js:41` |
+| g19 a value over several lines in one backtick, below its name | The g14 fix stopped at the end of the line | sub-lead | `viewer/app/report-filter.js:340` |
+| (found by the comparison) values that start with `~~~` or hold a backtick, three backticks around several lines | `codeValue` ended the search when it found no code | sub-lead | `viewer/app/report-filter.js:390` |
+
+**Compared with 17ee92553**, on 982,800 generated and 70,689 recorded inputs, the new filter keeps these on purpose. None of it is a secret:
+
+- the marks around a code block or inline code under a label: the backticks or tildes, and a written-out `\n` beside them;
+- the language or title on the opening line of a code block, such as `ini title="app.ini"`;
+- the text after the closing mark when line breaks are written out, as in a JSON log. The old filter took it all up to the next space.
