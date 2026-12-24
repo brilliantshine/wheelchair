@@ -71,6 +71,14 @@
     } catch (e) { /* this page only */ }
   }
   function sizeMsg() {
+    // Growing the box changes the page's height: near the newest message keep the same distance from the bottom, elsewhere stay put.
+    const top = window.scrollY, pageHeight = document.body.scrollHeight;
+    const near = window.innerHeight + top >= pageHeight - 80;
+    fitMsg();
+    const want = near ? top + document.body.scrollHeight - pageHeight : top;
+    if (Math.abs(window.scrollY - want) >= 1) window.scrollTo(0, want);
+  }
+  function fitMsg() {
     msgEl.style.height = '';
     msgEl.style.overflowY = '';
     if (!msgEl.value) return;
