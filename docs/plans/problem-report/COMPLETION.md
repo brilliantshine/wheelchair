@@ -21,12 +21,12 @@ Tests named "node" are in `viewer/test/problem-report.test.js`, "browser" in `vi
 | S3 Gathering | this run | `viewer/pages/problem-report.js:130` | browser: "saving waits for pending base, note and chat", "Try again keeps focus in the dialog" |
 | S4 Preview | this run | `viewer/pages/problem-report.js:32`, `:49` | browser: "real hub: a thread report ..." compares preview, file and clipboard |
 | S5 Saving | this run | `viewer/pages/problem-report.js:281-323` | browser: the same case, "copy fallback ...", "copy uses selected textarea when clipboard is unavailable" |
-| S6 What the report holds | this run | `viewer/app/problem-report.js:14`, `:25`, `:213`, `:251`, `:322`; `viewer/app/history.js:25` | node tests 1, 2, 11, 12, 19, 20 and T11 cases; `viewer/test/app-session-history.test.js` |
+| S6 What the report holds | this run | `viewer/app/problem-report.js:14`, `:25`, `:252`, `:257`, `:295`, `:366`, `:224` (code blocks left out of chat); `viewer/app/history.js:25` | node tests 1, 2, 11, 12, 19, 20, T11 cases and "chat leaves code blocks out ..."; `viewer/test/app-session-history.test.js` |
 | S7 Logs and saved keys, machine side | this run | `machine/lib/report-logs.js:91`, `machine/lib/key-redact.js:66`, `machine/lib/project-keys.js:66`, `machine/service.js:8080` | machine tests (16) |
-| S7 Hub side | this run | `viewer/app/problem-report.js:131`, `:157`, `:185`, `:251`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
-| S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:251`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
+| S7 Hub side | this run | `viewer/app/problem-report.js:131`, `:157`, `:185`, `:295`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
+| S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:295`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
 | S9 Browser errors | this run | `viewer/pages/browser-errors.js:12`, `:23`, `:28`; loaded by all ten `viewer/pages/*.html` | browser: "real hub: a real browser error reaches the report", "serialized error payload keeps newest within 128 KiB" |
-| S10 Filter | this run | `viewer/app/report-filter.js:465`, `:154` | filter tests (642), one table row per rule, order and exemption |
+| S10 Filter | this run | `viewer/app/report-filter.js:428`, `:153`, `:41` (inline code) | filter tests (633), one table row per rule, order and exemption |
 | S10 Where known values come from | this run | `viewer/app/problem-report.js:56`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
 | S11 Hub route | this run | `viewer/app/routes.js:97-150`, `:158` | node tests 14, 15, 21, 22, 23, 24 |
 | Documentation | this run | `docs/guide/threads.md:12`, `docs/guide/README.md:21`, `docs/guide/settings.md:5`, `viewer/AGENTS.md`, `machine/AGENTS.md:90`, `viewer/app/API.md:12`, `machine/API.md:10`, `test-support/test-map.json` | own recount of all 1,418 guide source references; test-support suite (130) |
@@ -91,16 +91,17 @@ These can stay in a report. The screen tells people to read it before sharing.
 
 - A password in an ordinary sentence without quotes, such as "my password is x" or "Password - x".
 - A label in one place and its value in another: separate name and value fields in JSON, or a value on the line after `password: |` in YAML.
-- A secret in a code block when the label is not directly followed by a colon ("the token for staging:", a heading "Token"), or a plain value on the line below its label.
+- A password in a code block in your own note. Chat leaves code blocks out altogether, so error output pasted into chat as a code block is missing from the report too.
+- A secret in inline code when the label is not directly followed by a colon or an equals sign ("the token for staging:", a heading "Token"), or a plain value on the line below its label.
+- Inline code on the line below its label when something else is on that line, unless the line is indented.
 - A few rarer code forms: Ruby's `||=`, an index written with spaces, an unquoted Bash array key, and a path in `${DIR-/srv/x}`.
 - The second word of an unquoted YAML password, and the rest of a password with an apostrophe when a shell prints it.
 - Less common commands and files: `docker login -p x`, `redis-cli -a x`, `.netrc` lines, Nodemailer's `pass: 'x'`, SQL Server's `Pwd=x`.
 - A password in coloured terminal output, after a type note in source code (`password: str = "x"`), or in the debug output of `curl --trace-ascii` and `wget --debug`.
 - With a machine offline, an unusual-looking key that is saved only on that machine; the screen and the report say so.
 - The network card name after an IPv6 address; the address itself is removed.
-- Every line but the first of a code block that never closes, as in a message that was cut off.
 
-The filter also removes some harmless text: the word after a flag such as `--token`, a cell beside or a column under a name such as Token, four-part version numbers, which look like addresses, and the text after a code block whose last line is an empty secret such as `API_KEY=`, up to the next code block.
+The filter also removes some harmless text: the word after a flag such as `--token`, a cell beside or a column under a name such as Token, and four-part version numbers, which look like addresses. In chat, a code block that never closes takes the rest of its message with it.
 
 ## Remediation rounds
 
@@ -111,9 +112,9 @@ so it could not run the picker or the browser specs. After R2 the filter had 268
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:176` (strings), `:266` (brackets), `:371` (one reader for all keys and headers) |
-| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:535` (kept only for code folders, after secrets, emails and links) |
-| g3 `/wheelchair/assets/` inside another path | The exemption did not check where the path starts | R1, R2 | `viewer/app/report-filter.js:67` |
+| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:175` (strings), `:265` (brackets), `:325` (one reader for all keys and headers) |
+| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:498` (kept only for code folders, after secrets, emails and links) |
+| g3 `/wheelchair/assets/` inside another path | The exemption did not check where the path starts | R1, R2 | `viewer/app/report-filter.js:66` |
 | g4 `%eth0` after an IPv6 address | Rare path, in Accepted Risks | not fixed | |
 
 R2 exists because the sub-lead's own inputs, after R1, still found leaks from the same rules. Still kept on purpose, outside S10: keys such as
@@ -136,7 +137,7 @@ The second verifier (Claude) found one leak; see `REMEDIATION-2.md`. Its sandbox
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:154` (all secret ranges found on the original text), `:130` (joined and replaced once), `viewer/app/problem-report.js:185` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
+| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:153` (all secret ranges found on the original text), `:129` (joined and replaced once), `viewer/app/problem-report.js:185` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
 
 Three existing assertions changed with the joined rule: a known token directly beside other hex characters is one hex run, so the neighbours go too
 (`viewer/test/problem-report.test.js:481`, `:493`, `:495`); a check with brackets around the token was added.
@@ -165,9 +166,9 @@ The third verifier (Claude) found two leaks; see `REMEDIATION-3.md`. The sub-lea
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g6 quoted header name, unquoted value | A quoted field name was taken as proof of JSON, so the value ended at the first space or comma | R4 | `viewer/app/report-filter.js:245`, `:371` |
-| g7 private text after a written-out line break | Each rule decided for itself where a value may start | R4 | `viewer/app/report-filter.js:67` (one owner for the start of a value) |
-| (found by the matrix) text glued to a kept path | A kept path ran to the next space, past every later rule | R4 | `viewer/app/report-filter.js:535` |
+| g6 quoted header name, unquoted value | A quoted field name was taken as proof of JSON, so the value ended at the first space or comma | R4 | `viewer/app/report-filter.js:244`, `:325` |
+| g7 private text after a written-out line break | Each rule decided for itself where a value may start | R4 | `viewer/app/report-filter.js:66` (one owner for the start of a value) |
+| (found by the matrix) text glued to a kept path | A kept path ran to the next space, past every later rule | R4 | `viewer/app/report-filter.js:498` |
 | (found by the sub-lead) `My\ Folder` and `https:\/\/` | An escaped space or slash ended the path or hid the link | sub-lead, 2f4702baa | `viewer/app/report-filter.js:14` |
 
 The filter's test file now holds the matrix of private values, a matching matrix of text that must survive (commits, UUIDs, code paths with lines, routes, browser versions, times, prose) and one
@@ -192,10 +193,10 @@ The fourth verifier (Claude) found three leaks; see `REMEDIATION-4.md`. Collin t
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g8 IPv6 address with a port | Address and port were judged as one run | R5 | `viewer/app/report-filter.js:576` |
-| g9 private text after a written-out quote or angle bracket | The shared start rule listed only control characters | R5 | `viewer/app/report-filter.js:67` |
-| g10 path as a shell default, `${ROOT:-/srv/a}` | A path could not start after a `-` | R5 | `viewer/app/report-filter.js:534` |
-| (found reviewing R5) `/srv/${USER}/name` cut at the brace | Every `}` or curly apostrophe ended a path, even when the path went on | sub-lead, 0d8657a83 | `viewer/app/report-filter.js:551` |
+| g8 IPv6 address with a port | Address and port were judged as one run | R5 | `viewer/app/report-filter.js:539` |
+| g9 private text after a written-out quote or angle bracket | The shared start rule listed only control characters | R5 | `viewer/app/report-filter.js:66` |
+| g10 path as a shell default, `${ROOT:-/srv/a}` | A path could not start after a `-` | R5 | `viewer/app/report-filter.js:497` |
+| (found reviewing R5) `/srv/${USER}/name` cut at the brace | Every `}` or curly apostrophe ended a path, even when the path went on | sub-lead, 0d8657a83 | `viewer/app/report-filter.js:514` |
 | (found by the sub-lead) `SECRET_KEY`, `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase`, `MYSQL_PWD`, full-width `：` and `＝` | The field list held only the plain words; S10 rule 2 now names these, by the lead's decision | sub-lead, 463d95808 | `viewer/app/report-filter.js:28` |
 
 ### Checks the sub-lead ran for attempt 5, on b2bc38a7a
@@ -217,11 +218,11 @@ The fifth verifier (Claude) found three leaks that meet Decision 13's bar, and f
 
 | Gap | What was wrong | Now at |
 |---|---|---|
-| g11 next field on the same line | The search went on only after the whole unbroken value | `viewer/app/report-filter.js:428` |
+| g11 next field on the same line | The search went on only after the whole unbroken value | `viewer/app/report-filter.js:379` |
 | g12 bold labels, names with a space | Only a quote mark could stand between name and sign | `viewer/app/report-filter.js:28`, `:36` |
 | g13 short host name | Only the full name was known | `viewer/app/problem-report.js:111` |
-| (real output) flags, list items, "is", logins | The rule knew only name, sign, value | `viewer/app/report-filter.js:44`, `:47` |
-| (real output) tables | A cell's name is in another cell | `viewer/app/report-filter.js:96` |
+| (real output) flags, list items, "is", logins | The rule knew only name, sign, value | `viewer/app/report-filter.js:43`, `:46` |
+| (real output) tables | A cell's name is in another cell | `viewer/app/report-filter.js:95` |
 
 ### Checks the sub-lead ran for attempt 6, on 17ee92553
 
@@ -242,7 +243,7 @@ The sixth verifier (Claude) found two leaks and a rare path; see `REMEDIATION-6.
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g14 value in a code block under its label | A value on the next line was followed only when indented | sub-lead | `viewer/app/report-filter.js:41`, `:388` |
+| g14 value in a code block under its label | A value on the next line was followed only when indented | sub-lead | removed in Remediation 9 |
 | g15 quoted index, `os.environ["API_TOKEN"] = "x"` | `]` could not stand between name and sign | sub-lead | `viewer/app/report-filter.js:36` |
 
 ### Checks the sub-lead ran for attempt 7, on 4755db956
@@ -264,8 +265,8 @@ The sixth verifier (Claude) found two leaks and a rare path; see `REMEDIATION-6.
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g17 other code fences below a label | Only three backticks and a simple language word were read as a fence | sub-lead | `viewer/app/report-filter.js:340` |
-| g18 two or three backticks on the same line | The first two backticks were read as an empty quoted value | sub-lead | `viewer/app/report-filter.js:340` |
+| g17 other code fences below a label | Only three backticks and a simple language word were read as a fence | sub-lead | removed in Remediation 9 |
+| g18 two or three backticks on the same line | The first two backticks were read as an empty quoted value | sub-lead | removed in Remediation 9 |
 
 ### Checks the sub-lead ran for attempt 8, on c18f49462
 
@@ -285,9 +286,9 @@ Attempt 8 was narrow: it checked only the change since 4755db956. It found a til
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g18 tilde fence on the label's line | Only backticks could open a fence there | sub-lead | `viewer/app/report-filter.js:41` |
-| g19 a value over several lines in one backtick, below its name | The g14 fix stopped at the end of the line | sub-lead | `viewer/app/report-filter.js:340` |
-| (found by the comparison) values that start with `~~~` or hold a backtick, three backticks around several lines | `codeValue` ended the search when it found no code | sub-lead | `viewer/app/report-filter.js:390` |
+| g18 tilde fence on the label's line | Only backticks could open a fence there | sub-lead | removed in Remediation 9 |
+| g19 a value over several lines in one backtick, below its name | The g14 fix stopped at the end of the line | sub-lead | removed in Remediation 9 |
+| (found by the comparison) values that start with `~~~` or hold a backtick, three backticks around several lines | `codeValue` ended the search when it found no code | sub-lead | removed in Remediation 9 |
 
 **Compared with 17ee92553**, on 982,800 generated and 70,689 recorded inputs, the new filter keeps these on purpose. None of it is a secret:
 
@@ -309,3 +310,23 @@ Attempt 8 was narrow: it checked only the change since 4755db956. It found a til
 | test-support suite | exit 0, 130 of 130 passed |
 
 The one failure was in Firefox, `app-mockups.spec.js:1276`, "the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus": the row had moved 40.4 pixels where at most 1 is allowed. This build does not change that spec. The same test failed by the same 40.4 pixels in another thread's full run on 5bbd58d4e. Alone it passed 40 of 40 runs on 9da795042, and the whole file passed in the second suite run. It fails now and then, and its cause was not looked into here. It was not reproduced on the comparison commit.
+
+### Remediation 9 (after attempt 9 on 30eb1c193)
+
+Attempt 9 found that the newer code reader removed useful text after an empty pair of backticks (g20), kept part of a value with an escaped backtick (g19) and kept a secret typed after an existing marker (g21); see `REMEDIATION-9.md`. Collin chose to leave code blocks out of the chat part instead (PLAN.md, Decision 16). The code reader is gone.
+
+| Part | What it does now | Fixed by | Now at |
+|---|---|---|---|
+| g14, g17, g18 in chat code blocks | The block is replaced by "[code block left out]" before the machines, the filter and the cut | sub-lead | `viewer/app/problem-report.js:224` |
+| g14, g18 in inline code | One rule on one line, only where the older reader found nothing | sub-lead | `viewer/app/report-filter.js:41`, `:388` |
+| g19, g20, g21 | The 17ee92553 reader handles them again | sub-lead | `viewer/app/report-filter.js:303` |
+| g14, g17 and three backticks on one line (g18) in the note | Known limit, by Collin's choice | | PLAN.md, Accepted Risks |
+
+Inside chat, a label right before a block (`Password: [code block left out]`) shows as "Password: [filtered secret]", because the filter reads the bracket as the value. Nothing private stays; only the reason shown differs.
+
+**Compared with 17ee92553**, both ways, on 1,000,000 random inputs (over 997,000 of them different) with escapes, empty pairs and existing markers:
+
+- The inline code rule never lets anything stay that was removed without it, and never removes text outside a pair of backticks on one line.
+- Every difference comes from g15 or the inline code rule.
+- In 32 inputs something stays that 17ee92553 removed, all through g15: a quoted index whose value is itself a secret name in quotes with another sign after it, such as `env['API_KEY'] = "password" := x`. No real source is known. g15 has done this since 4755db956.
+- A second pass changes 134 of the 1,000,000 outputs (83 on 17ee92553). On the 250,000 inputs looked at more closely, it only ever removed more, and the inline code rule added none.
