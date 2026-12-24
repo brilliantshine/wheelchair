@@ -517,7 +517,7 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Report filter and its table test (S10) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Standard: gpt-6.1-terra | wc-45e44956359b-worker | `npm --prefix viewer test -- viewer/test/report-filter.test.js` | in_progress |
+| T1 | Report filter and its table test (S10) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Standard: gpt-6.1-terra, effort high (first worker returned it without work or a cause) | wc-45e44956359b-worker-5 | `npm --prefix viewer test -- viewer/test/report-filter.test.js` | in_progress |
 | T2 | Machine half: log reading and saved-key ranges (S7) | `machine/lib/report-logs.js`, `machine/lib/key-redact.js`, `machine/lib/project-keys.js`, the route in `machine/service.js`, `machine/API.md`, `machine/AGENTS.md`, their tests | Standard: gpt-6.1-terra | wc-45e44956359b-worker-2 | `node --test machine/test/report-logs.test.js` and the key tests | in_progress |
 | T3 | `recentMessages` for the chat part (S6 item 3) | `viewer/app/history.js` and its existing test file | Standard: gpt-6.1-terra | wc-45e44956359b-worker-3 | the test file covering `viewer/app/history.js` | in_progress |
 | T4 | Hub half: gathering, details, report route (S6, S7, S8, S11; C1, C3); after T1 to T3 | `viewer/app/problem-report.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, tricky | | `npm --prefix viewer test -- viewer/test/problem-report.test.js` | pending |
@@ -534,3 +534,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Build started. Check Once Built: C1 and C3 belong to T4, C2 to T5.
 - 2026-12-24 — Contract fixed for `/v1/report-logs`: reply is `{ sources: { <name>: { status, timed, lines, dropped } }, matches, known }`; `timed: false` marks logs whose lines have no time. Ranges are UTF-8 byte offsets, half-open.
 - 2026-12-24 — Contract fixed for `/wheelchair/api/reports`: `browser_errors_dropped` carries the count the page left out, `retry: true` on a note makes Try again ask every machine, and an empty chat `text` means no message was found.
+- 2026-12-24 — T1: the first worker returned the task with no files changed and no cause given. Brief rewritten into committed stages; fresh worker at high effort.
