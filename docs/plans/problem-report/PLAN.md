@@ -531,7 +531,7 @@ Filled by Stage 3. One row per worker brief.
 | T11 | Follow-up to T4: thread ids kept, logs filtered as one text per source, speed, word lists, unregistered machine; before T9 | `viewer/app/problem-report.js`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-17 | `npm --prefix viewer test -- test/problem-report.test.js` | done |
 | T12 | Guide, routers and test map (split from T6) | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json` and its test | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-20 | the test-support suite | done |
 | R1 | Remediation 1: whole secret values, `<wheelchair>/` and assets exemptions in the filter (g1, g2, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol (the tier that finished T1) | wc-45e44956359b-worker-21 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
-| R2 | Remediation 1, second part: strings and blocks that run over lines, triple quotes, drive-letter asset paths, same result on a second pass (g1, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-22 | `npm --prefix viewer test -- test/report-filter.test.js` | in_progress |
+| R2 | Remediation 1, second part: strings and blocks that run over lines, triple quotes, drive-letter asset paths, same result on a second pass (g1, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-22 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -629,3 +629,8 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: R1, exemptions: a wrong `<wheelchair>/` path, or an install or asset path with `..`, is replaced whole; valid ones keep line numbers.
 - 2026-12-24 — Choice: R1, tests: extra rows for triple equals, Python bytes and raw strings, typed maps and headers, wrapped arrays, header markers and traversal in the real install path.
 - 2026-12-24 — R2 started with wc-45e44956359b-worker-22 at Heavy.
+- 2026-12-24 — R2 accepted (band: scout, read by me, no scout available): 310/310 filter and report tests rerun by me, plus two sets of fresh inputs; every 1 MiB case under 250 ms. What still stays is outside S10 or only a cut-off block with an empty line inside it.
+- 2026-12-24 — Choice: R2, quote reader: remembers where strings that cross a line close, so failed scans are not repeated.
+- 2026-12-24 — Choice: R2, indentation: a space and a tab each count as one; LF, CRLF and CR all end a line.
+- 2026-12-24 — Choice: R2, continued strings: only an odd number of backslashes before the line break continues one.
+- 2026-12-24 — Choice: R2, tests: extra controls for CRLF, unclosed strings, equal indentation and names inside browser asset paths; speed inputs are rounded up to whole pairs.
