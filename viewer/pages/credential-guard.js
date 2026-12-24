@@ -101,5 +101,5 @@
     return out;
   }
 
-  return { containsCredential, stripCredentials };
+  return { containsCredential, stripCredentials, findMatches };
 });

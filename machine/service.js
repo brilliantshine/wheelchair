@@ -504,11 +504,12 @@ function parseArgs(argv) {
   }
   return require('./lib/native/selection').startup(out);
 }
-function bodyOf(request) {
+function bodyOf(request, limit = Infinity) {
   return new Promise((resolve, reject) => {
-    const chunks = [];
-    request.on('data', chunk => chunks.push(chunk));
+    const chunks = []; let size = 0, done = false;
+    request.on('data', chunk => { if (done) return; size += chunk.length; if (size > limit) { done = true; request.pause(); return reject(Object.assign(new Error('request too large'), { status: 413 })); } chunks.push(chunk); });
     request.on('end', () => {
+      if (done) return;
       try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
       catch { reject(Object.assign(new Error('invalid JSON'), { status: 400 })); }
     });
@@ -8076,6 +8077,11 @@ class MachineService {
     const url = new URL(request.url, 'http://machine.local');
     const pathBits = url.pathname.split('/').filter(Boolean);
     try {
+      if (request.method === 'POST' && url.pathname === '/v1/report-logs') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request, 16 * 1024 * 1024);
+        return send(response, 200, await require('./lib/report-logs').reportLogs(input, { ...this.options.reportLogs, stateDir: this.stateDir, root: ROOT }));
+      }
       if (url.pathname.startsWith('/v1/update/')) {
         await this.authorize(request, 'hub');
         if (request.method === 'GET' && url.pathname === '/v1/update/status') return send(response, 200, { ...await this.updateState(), boot_sha: this.version, serving: this.updateServing() });

@@ -6,7 +6,7 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:37`, `viewer/app/settings.js:95`, `protocol/app/lead.md:295`, `viewer/pages/new.js:420-426`
+Source: `viewer/pages/new.html:21`, `viewer/pages/new.html:23`, `viewer/pages/new.html:38`, `viewer/app/settings.js:95`, `protocol/app/lead.md:295`, `viewer/pages/new.js:420-426`
 
 ### How do I turn a big idea into a feature?
 
@@ -18,19 +18,19 @@ Source: `protocol/app/lead.md:318`, `protocol/app/cards-lead.md:17`, `protocol/a
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:22`, `machine/service.js:1656`
+Source: `viewer/pages/new.html:23`, `machine/service.js:1657`
 
 ### How do I change several repositories together?
 
 Use a multi-repo project: create one with **New multi-repo project** on the New thread screen (or pick an existing one), then start a thread in it. Each repository gets a working copy and the plan lives in the primary repository. See [working across repositories](multi-repo.md#how-do-i-start-work-across-repositories).
 
-Source: `viewer/pages/new.html:116`, `viewer/pages/new.js:59`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.html:117`, `viewer/pages/new.js:59`, `protocol/app/repo-law.md:3`
 
 ### How do I pick up a thread on another machine or account?
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:188`, `viewer/app/handoff.js:314`, `viewer/app/handoff.js:384`, `viewer/pages/new.html:52`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:20`
+Source: `viewer/app/handoff.js:188`, `viewer/app/handoff.js:314`, `viewer/app/handoff.js:384`, `viewer/pages/new.html:53`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:21`
 
 ### How do I see where things stand across projects?
 

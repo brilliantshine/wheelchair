@@ -94,6 +94,52 @@ function sendConditionalChat(response, chatResponse) {
   return response.end(chatResponse.bodyBytes);
 }
 
+async function checkThread(hub, id, snapshot, { skipGuard = false } = {}) {
+  if (!skipGuard) await guard(hub, id);
+  await require('./follow-up-children.js').assertPublished(hub, snapshot);
+}
+
+async function reportBody(request) {
+  const chunks = []; let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size <= 256 * 1024) chunks.push(chunk);
+  }
+  if (size > 256 * 1024) throw appError(400, 'request body too large');
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw appError(400, 'body is not JSON'); }
+}
+
+function reportShape(body) {
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  const keys = (value, allowed) => Object.keys(value).every(k => allowed.includes(k));
+  if (!object(body) || !['base', 'note', 'chat'].includes(body.part)) return false;
+  if (body.part === 'note') return keys(body, ['part', 'note', 'retry']) && typeof body.note === 'string' && body.note.length <= 4000 && (body.retry === undefined || body.retry === true);
+  if (body.part === 'chat') return keys(body, ['part', 'thread']) && (body.thread === undefined || typeof body.thread === 'string');
+  return keys(body, ['part', 'thread', 'browser_errors', 'browser_errors_dropped', 'client']) && (body.thread === undefined || typeof body.thread === 'string') && Array.isArray(body.browser_errors) && body.browser_errors.length <= 30 && body.browser_errors.every(e => object(e) && keys(e, ['at', 'page', 'message', 'stack']) && ['at', 'page', 'message', 'stack'].every(k => typeof e[k] === 'string')) && Number.isSafeInteger(body.browser_errors_dropped) && body.browser_errors_dropped >= 0 && object(body.client) && keys(body.client, ['user_agent', 'width', 'height']) && typeof body.client.user_agent === 'string' && Number.isFinite(body.client.width) && Number.isFinite(body.client.height);
+}
+
+async function reportRoute(hub, request, response) {
+  let body;
+  try { body = await reportBody(request); }
+  catch { return send(response, 400, { error: 'invalid report request' }); }
+  if (!reportShape(body)) return send(response, 400, { error: 'invalid report request' });
+  if (body.part === 'chat' && !body.thread) return send(response, 422, { error: 'thread required' });
+  const thread = body.thread ? await hub.threadSnapshot(body.thread) : null;
+  if (thread) await checkThread(hub, body.thread, thread);
+  if (thread && (thread.assistant || thread.project_lead)) return send(response, 422, { error: 'thread cannot be reported' });
+  try {
+    const options = { hubTokens: await hub.reportTokens() };
+    const origin = request.headers.origin;
+    const report = require('./problem-report.js');
+    if (body.part === 'base') return send(response, 200, await report.baseReport(hub, { thread, browserErrors: body.browser_errors, browserErrorsDropped: body.browser_errors_dropped, client: body.client, origin }, options));
+    if (body.part === 'note') return send(response, 200, await report.noteReport(hub, { note: body.note, retry: body.retry, origin }, options));
+    return send(response, 200, await report.chatReport(hub, { thread, origin }, options));
+  } catch (error) {
+    return send(response, error.status === 502 ? 502 : 500, { error: error.status === 502 ? 'Could not read chat' : 'Could not prepare report' });
+  }
+}
+
 async function handle(hub, request, response, url, machineAuthenticated) {
   const suffix = url.pathname.slice('/wheelchair/api/'.length);
   const bits = suffix.split('/').filter(Boolean);
@@ -107,9 +153,9 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     const liveAttempt = specialRestart && restartBody && (Object.hasOwn(restartBody, 'expected_lead') || Object.hasOwn(restartBody, 'attempt_id'));
     const retiredRead = request.method === 'GET' && bits[2] !== 'memory' && snapshot.project_lead
       && ((snapshot.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, snapshot)).generation || await projectLead.deleted(hub, snapshot.project));
-    if (!retiredRead && !liveAttempt) await guard(hub, bits[1]);
-    await require('./follow-up-children.js').assertPublished(hub, snapshot);
+    await checkThread(hub, bits[1], snapshot, { skipGuard: retiredRead || liveAttempt });
   }
+  if (request.method === 'POST' && bits.length === 1 && bits[0] === 'reports') return reportRoute(hub, request, response);
   if (request.method === 'POST' && bits[0] === 'threads' && bits[1] && bits[2] === 'uploads' && bits.length === 3) return upload(hub, request, response, url, bits[1]);
   if (request.method === 'POST' && bits.length === 2 && bits[0] === 'threads' && bits[1] === 'import') {
     const limit = 10 * 1024 * 1024;

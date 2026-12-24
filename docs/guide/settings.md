@@ -2,6 +2,12 @@
 
 Settings controls how wheelchair chooses agents and how the app looks and communicates. An agent is an AI session; the lead is the agent that talks with you and guides a thread, the conversation for one request.
 
+### How do I report an app problem?
+
+Under **Settings → You → Help**, choose **Report a problem** to make an app-wide report. See [reporting a problem](threads.md#how-do-i-report-a-problem) for what it contains and how to review and save it.
+
+Source: `viewer/pages/settings.js:3856`
+
 ### How long does a Run a command card wait before expiring?
 
 By default, a waiting card expires after 1 hour. Under **Settings → Threads**, choose another interval or **Never**; changes also apply to cards already waiting.
@@ -12,7 +18,7 @@ Source: `viewer/app/settings.js:107`, `viewer/pages/settings.js:1380`, `viewer/p
 
 Yes. On the **Projects** page, open your project's Settings and choose **Verification default**: Full, Quick or Skip. Full is the default, and a thread can override it. See [review and verification](review-and-verification.md).
 
-Source: `viewer/pages/projects.html:110`, `viewer/pages/projects.html:111`, `viewer/pages/projects.html:112`, `viewer/pages/projects.js:603`, `viewer/pages/projects.js:637`, `viewer/app/settings.js:95`
+Source: `viewer/pages/projects.html:111`, `viewer/pages/projects.html:112`, `viewer/pages/projects.html:113`, `viewer/pages/projects.js:603`, `viewer/pages/projects.js:637`, `viewer/app/settings.js:95`
 
 ### Can I choose who reviews and checks work?
 

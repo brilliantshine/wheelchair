@@ -18,6 +18,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-screen card, the queue-stalled watchdog, the Codex model picker and waiting for lead delivery evidence.
 - [What happens to messages when a helper stops?](threads.md#what-happens-to-messages-when-a-helper-stops) Covers send refusals, private queue recovery, the status in Agents and when the thread asks you to act.
 - [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers own-paste Enter delivery, automatic Enter-only recovery, Antigravity feedback survey auto-skip, terminal takeover holds, alert dismissal, stopped agents, and transcript recovery across all four providers.
+- [How do I report a problem?](threads.md#how-do-i-report-a-problem) Includes filtering, preview and saving.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)

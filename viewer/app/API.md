@@ -9,6 +9,7 @@ For a machine that has completed enrollment, set `required_native_protocol` to t
 
 | Route | Request | Response |
 |---|---|---|
+| `POST /reports` | `{part:"base",thread?,browser_errors:[{at,page,message,stack}],browser_errors_dropped,client:{user_agent,width,height}}`, `{part:"note",note,retry?:true}`, or `{part:"chat",thread}` | Base returns `{generated_at,parts:{header,details,browser_errors,logs},missing,unchecked}`; note and chat return `{text,unchecked}`. Text is filtered; unchecked machine numbers identify machines that did not check every text. Empty chat returns an empty string. A request over 256 KiB, invalid shape, over 30 errors or note over 4,000 characters returns 400; chat without a thread and special threads return 422; unknown or hidden threads use the ordinary thread refusal; an unreachable chat machine returns 502. Responses are `no-store`. |
 | `GET /boards?machine=&project=` | Project and optional machine (defaults to hub) | `200 {machine,project,lanes,visible_lanes,groups,items}`; items contain board placement including boolean `group_explicit`, and thread status, excluding archived and special threads |
 | `PUT /boards/lanes/:lane` | `{machine?,project,visible}` | `200 {lane,visible,visible_lanes}`; sets whether the priority lane appears in the thread list |
 | `POST /boards/groups` | `{machine?,project,name}` | `201 {group,groups}`; names are unique ignoring case, 1–60 characters, and limited to 50 groups per project |
