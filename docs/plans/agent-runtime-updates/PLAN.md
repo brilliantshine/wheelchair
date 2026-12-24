@@ -41,8 +41,9 @@ created: 2026-12-23
 | 18 | The recorded newest per family and major never goes down: each run records the newer of the existing entry and the newest non-skipped listed model. | Round 4: lowering it after a skip could release a tier Collin held back. | review-round-4 |
 | 19 | GPT holdback is tracked per tier, not by a recorded newest model. Each tier remembers the model `follow` last left it on and whether it is held. A tier Collin changes by hand to something other than the newest eligible model is held; changing it by hand to the newest eligible model resumes following. Skips only decide which models are eligible. Supersedes the state rules of Decisions 15, 16 and 18; the user-facing promise of Decision 15 is unchanged. | Rounds 2–5 kept finding cases where a family-wide high-water mark misread a tier's intent. Per-tier memory answers "did Collin change this tier himself?" directly. | review-round-5 |
 | 20 | Scope cut: no automatic model switching. Drop GPT following (B3), the Claude default-pin change and migration (B1, B2), and Deferred D1 and D4. Program updates stay. Supersedes Decisions 6, 7, 10, 11, 15, 16, 18 and 19. IDEA.md What, Why, What good looks like and Not doing updated. (card 35d7bacb-8716-9326-b792-fc3a8b3a66a2) | Collin: "all i want is support for the models, auto switching doesn't mean much to me right now"; then "Yes, cut it down". The split offer (card 8340af87) was retracted as moot. | idea-change |
-| 22 | Program updates cover every installable program on every machine: Claude Code, Codex, Antigravity, Kimi Code and Pi (OpenRouter). Collin confirmed he wants all providers. Replaces the model-following half of Decision 4, which Decision 20 dropped. | Collin: "i'd like this for the other providers too". | user |
 | 21 | No Claude model discovery: new Claude models are picked with "Latest <family>" or by typing the exact name in the tier's Other field, which Settings already supports (`viewer/pages/settings.js:713`). | Both already work once Claude Code is current; a named list entry would need a model source Claude Code doesn't expose. | defaulted |
+| 22 | Program updates cover every installable program on every machine: Claude Code, Codex, Antigravity, Kimi Code and Pi (OpenRouter). Collin confirmed he wants all providers. Replaces the model-following half of Decision 4, which Decision 20 dropped. | Collin: "i'd like this for the other providers too". | user |
+| 23 | Decision 5's "resolved model line" is superseded by Decision 20: the visible change is the version and update status lines only. No designer still holds. | Round 6: the model line went with the scope cut. | review-round-6 |
 
 ## Spec
 
@@ -52,7 +53,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 ### A1. Setting
 - New hub setting `agent_updates: { enabled: boolean }`, default `true`, in `viewer/app/settings.js` (load, normalize, describe), saved through the existing `PUT /settings/preferences` route (`viewer/app/routes.js:866`) like `auto_update`. Saving it bumps the existing `settings` revision.
-- Settings → AI providers → Harnesses block (`viewer/pages/settings.js`): one switch "Keep agent programs updated", line "Updates each installed program once a day when none of its agents is mid-turn, so new models work when you pick them." `settings.describe` includes `agent_updates` and `harness_updates` (A4), and `blockSlice('harnesses', d)` includes both, so the block live-refreshes through the existing settings revision poll. When `harness_updates` changes, the page also calls its existing harness status refresh (`refreshStatus`), so the installed-version label matches. When off, nothing new is scheduled; an update already running finishes and is recorded; the manual Install button is unchanged.
+- Settings → AI providers → Harnesses block (`viewer/pages/settings.js`): one switch "Keep agent programs updated", line "Updates each program wheelchair installed, once a day when none of its agents is mid-turn, so new models work when you pick them. Programs installed some other way are left alone." `settings.describe` includes `agent_updates` and `harness_updates` (A4), and `blockSlice('harnesses', d)` includes both, so the block live-refreshes through the existing settings revision poll. When `harness_updates` changes, the page also calls its existing harness status refresh (`refreshStatus`), so the installed-version label matches. When off, nothing new is scheduled; an update already running finishes and is recorded; the manual Install button is unchanged.
 
 ### A2. Daily update per machine and program
 - New module `viewer/app/harness-update.js` owns scheduling and state. `hub.js` adds `harnessUpdate.tick(hub)` to the existing 60-second `waitTimer` list (`viewer/app/hub.js:198`).
@@ -67,7 +68,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - A failed update keeps whatever the recipe left and is retried after 24 hours. An unreachable machine is skipped that tick.
 
 ### A2a. Wheelchair-managed check
-- The machine harness status already resolves the executable it launches (`machine/lib/harness-install.js:118-124` pattern; status in `machine/service.js:7460`). Add to each provider's status `managed: boolean`: true when the resolved executable's real path is inside the location that provider's recipe installs to. Each connector manifest's `install` block gains `managedPrefix` (Claude: `~/.local/share/claude`; Codex and Pi: `~/.local/lib/node_modules`, the npm `--prefix "$HOME/.local"` target; Antigravity and Kimi: the directory their install script writes, which the worker confirms from the script and records). Unmanaged pairs are recorded `unmanaged: true` and not started.
+- The machine harness status already resolves the executable it launches (`machine/lib/harness-install.js:118-124` pattern; status in `machine/service.js:7460`). Add to each provider's status `managed: boolean`: true when the resolved executable's real path is inside the location that provider's recipe installs to. Each connector manifest's `install` block gains `managedPrefix` (Claude: `~/.local/share/claude`; Codex and Pi: `~/.local/lib/node_modules`, the npm `--prefix "$HOME/.local"` target; Antigravity and Kimi: the directory their install script writes, which the worker confirms from the script and records). Unmanaged pairs are recorded `unmanaged: true` and not started. Regenerate `connectors/registry.json` with `node connectors/export.js` after the manifest change.
 
 ### A3. Holding new launches during an update
 - In `machine/service.js`, the handlers that launch a CLI for a new session (`POST /v1/sessions` and `/v1/native/sessions`, `:8271`) and for an aside turn (the aside-turn start route) check `harnessInstall.state(<provider>)` (`machine/lib/harness-install.js:14`) before launching. While it is `running`, they poll once a second, for at most 45 seconds, then launch as usual. The hub's aside-turn dispatch (`viewer/app/asides.js:323`) passes a 60-second timeout to `hub.call`, like session starts, so the wait does not mark the machine offline. This covers every hub path (new starts, fallback provider choices, live restarts, succession, replays, asides) and manual installs. No hub-side hold.
@@ -78,7 +79,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - Below it, one of: "Updated <relative time> (<before> → <after>)", "Checked <relative time>, already current" (ok and before = after), "Last update failed <relative time>: <error>", "Updating…", "Waiting for its agents to finish" (enabled, due, not idle), or "Installed outside wheelchair; update it yourself" (unmanaged). Data comes from `harness-update.js` through `settings.describe`, as `harness_updates`.
 
 ### B. Docs and routers
-- `docs/guide/agents-and-models.md`: that wheelchair keeps the programs current, and how to switch to a new model ("Latest <family>" or typing its exact name in Other). `docs/guide/settings.md`: the new switch and status lines. `docs/guide/README.md`: index line if a new question is answered.
+- `docs/guide/agents-and-models.md`: that wheelchair keeps the programs current, and how to switch to a new model per provider: Claude by "Latest <family>" or its exact name in Other; GPT, Kimi and OpenRouter from the listed models or Other; Antigravity only from models its catalog lists (a program update alone is not enough there). `docs/guide/settings.md`: the new switch and status lines. `docs/guide/README.md`: update the matching index entries.
 - `viewer/AGENTS.md`: row for `app/harness-update.js`. (`codex/model.sh` is unchanged.)
 
 ### Owners
@@ -98,6 +99,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - `npm --prefix viewer test -- test/app-harnesses.test.js` — extend: daily start (fake clock); skipped when a same-provider session on that machine is busy, including a session recorded as `hub` on the hub's configured machine; runs when the busy session is on another machine or provider; skipped when switched off, not installed, `recipe` false or unmanaged; finishing recorded after the setting is turned off and after a reload of the state file; a GET result with a different `started_at` is not taken as this attempt; a refused POST records a failure; any attempt unfinished after 20 minutes is closed as failed, also with no `job_started_at`; 24-hour retry.
 - `npm --prefix viewer test -- test/app-settings.test.js` — `agent_updates` default true, saved via preferences, `settings` revision bump.
 - `bash machine/test/run.sh` — extend the existing harness status and session-start tests: `managed` flag; install POST reply carries `started_at`; a session start and an aside turn for a provider whose install job is running wait until it ends, and launch after 45 s if it does not.
+- `node connectors/export.js --check` — registry matches the manifests.
 - `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` — the switch, the always-shown version and each status line render.
 
 ## Deferred
@@ -215,14 +217,21 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 ### Round 6 — 2026-12-23
 
-**Lanes:** intent; mechanics; cross-family: yes.
+**Lanes:** intent (claude / claude-opus-5-5); mechanics (gpt / gpt-6.2-sol); cross-family: yes.
 
-**Input:** `6d1315a0dfb88b8f6a92960902fdf3bc50d75dd4`. **State:** reserved.
+**Input:** `6d1315a0dfb88b8f6a92960902fdf3bc50d75dd4`. **Outcome:** clean.
 
 **Changed since Round 5:** `git diff 902bf9f563286f30d67fbba9c9f87fab9d6b25c3 6d1315a0dfb88b8f6a92960902fdf3bc50d75dd4 -- docs/plans/agent-runtime-updates/`. Summary: scope cut (Decision 20, idea-change): IDEA.md rewritten to program updates only, no automatic model switching; Spec B1–B3 removed (no Claude default change or migration, no GPT follow); A1 switch wording; B docs; Owners, Not in this thread and Validation trimmed; Deferred D1 and D4 removed; Decisions 21–22. Round 5's per-tier follow rework is gone with B3.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Decision 5 still names a resolved model line | upheld | Decision 23 |
+| intent | minor | Decisions 21/22 out of order | upheld | Reordered |
+| mechanics | minor | Registry regeneration lost with the cut | upheld | A2a and Validation |
+| mechanics | minor | Same as intent row 1 | upheld | Decision 23 |
+| mechanics | minor | Switch copy omits the managed rule | upheld | A1 line |
+| mechanics | minor | Model-switch docs not provider-specific | upheld | B docs |
+| mechanics | minor | Guide index update made conditional | upheld | B docs |
 
 ## Implementation Tasks
 
