@@ -790,3 +790,143 @@ test('preview is reachable by keyboard and its button says whether it is open', 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
+
+test.describe('real hub reports', () => {
+  let real;
+  const key = 'invented-saved-key-for-browser-report';
+  test.beforeAll(async () => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const { setupRealMachine } = require('./helpers/real-machine.js');
+    real = await setupRealMachine({ beforeViewerStart: async ({ instance, root, state, project }) => {
+      const thread = require('../app/threads.js').emptyThread({ project, machine: 'hub' });
+      const transcript = path.join(root, 'transcript.jsonl');
+      await fs.writeFile(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: 'invented chat text' }, timestamp: '2026-01-01T00:00:00.000Z' }) + '\n');
+      thread.sessions.push({ name: `wc-${thread.id}-lead`, role: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01T00:00:01.000Z', transcript_path: transcript });
+      await fs.mkdir(path.join(state, 'threads'), { recursive: true });
+      await fs.writeFile(path.join(state, 'threads', `${thread.id}.json`), JSON.stringify(thread));
+      await require('../../machine/lib/project-keys.js').writeKeyStore(instance.stateDir, 'invented-project', { set: { EXAMPLE_KEY: key } });
+      await fs.writeFile(path.join(root, 'bin', 'journalctl'), `#!/bin/sh\nprintf '%s\\n' '{"__REALTIME_TIMESTAMP":"1767225600000000","MESSAGE":"invented machine log"}' '{"__REALTIME_TIMESTAMP":"1767225600000000","MESSAGE":"${key}"}'\n`, { mode: 0o755 });
+      const away = require('../app/threads.js').emptyThread({ project, machine: 'away' });
+      await fs.writeFile(path.join(state, 'threads', `${away.id}.json`), JSON.stringify(away));
+      const machinesPath = path.join(state, 'machines.json');
+      const machines = JSON.parse(await fs.readFile(machinesPath, 'utf8'));
+      machines.away = { name: 'away', address: '127.0.0.1', port: await require('./helpers/server.js').freePort(), secret: 'invented-away-secret' };
+      await fs.writeFile(machinesPath, JSON.stringify(machines));
+      return { threadId: thread.id, awayId: away.id };
+    } });
+  });
+  test.afterAll(async () => { await real?.close(); });
+  test('real hub: a thread report shows log, details and chat with private values filtered', async ({ page, context }) => {
+    await signIn(page, real);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(`${real.server.url}/app/thread?id=${real.seeded.threadId}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('textarea').fill(`invented person@example.test ${key}`);
+    await dialog.getByRole('switch').check();
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    const preview = dialog.locator('.pr-preview');
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText('invented machine log');
+    await expect(preview).toContainText(real.seeded.threadId);
+    await expect(preview).toContainText('invented chat text');
+    await expect(preview).toContainText('[filtered secret]');
+    await expect(dialog).not.toContainText('person@example.test');
+    await expect(dialog).not.toContainText(key);
+    const shots = require('node:path').join(process.env.TMPDIR || '/tmp', 't6-shots');
+    await require('node:fs/promises').mkdir(shots, { recursive: true });
+    for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1280, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.screenshot({ path: require('node:path').join(shots, `${name}.png`) });
+    }
+    const text = await preview.textContent();
+    const pending = page.waitForEvent('download', { timeout: 10000 });
+    await dialog.getByRole('button', { name: 'Download' }).click();
+    const stream = await (await pending).createReadStream();
+    let contents = '';
+    for await (const chunk of stream) contents += chunk;
+    expect(contents).toBe(text);
+    await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  });
+  test('real hub: an app report from Settings', async ({ page }) => {
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/settings#you`);
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await expect(dialog.getByRole('switch')).toHaveCount(0);
+    await expect(dialog.locator('.pr-preview')).toContainText('App details');
+    await expect(dialog.locator('.pr-preview')).toContainText('invented machine log');
+    await expect(dialog.locator('.pr-preview')).toContainText('[filtered line: it may hold a saved key]');
+    await expect(dialog).not.toContainText(key);
+  });
+
+  test("real hub: a machine that does not answer shows the notice and the footer count", async ({ page }) => {
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/settings#you`);
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('paragraph').filter({ hasText: "One machine couldn't be reached. Its logs aren't in this report. You can still save it." })).toBeVisible();
+    await expect(dialog).toContainText("keys saved on 1 machine couldn't be checked for.", { ignoreCase: true });
+    await expect(dialog.locator('.pr-preview')).toContainText("Keys saved on 1 machine couldn't be checked for.");
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    const pending = page.waitForEvent('download', { timeout: 10000 });
+    await dialog.getByRole('button', { name: 'Download' }).click();
+    expect(await pending).toBeTruthy();
+  });
+
+  test("real hub: chat is refused when the thread's own machine is away", async ({ page }) => {
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/thread?id=${real.seeded.awayId}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    const start = Date.now();
+    await dialog.getByRole('switch').check();
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(dialog.locator('.pr-error p')).toContainText('Could not read chat');
+    console.log(`Away chat refusal: ${Date.now() - start} ms`);
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
+    await dialog.getByRole('switch').uncheck();
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+  });
+
+  test('real hub: a real browser error reaches the report', async ({ page }) => {
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/settings`);
+    const error = page.waitForEvent('pageerror', { timeout: 10000 });
+    await page.evaluate(() => { setTimeout(() => { throw new Error('invented failure person@example.test'); }, 0); });
+    await error;
+    await page.goto(`${real.server.url}/app/threads`);
+    await page.goto(`${real.server.url}/app/settings#you`);
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await expect(dialog.locator('.pr-preview')).toContainText('invented failure [filtered email]');
+    await expect(dialog).not.toContainText('person@example.test');
+  });
+
+  test('real hub: focus returns to the live menu item after a redraw', async ({ page }) => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/thread?id=${real.seeded.threadId}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    const file = path.join(real.state, 'threads', `${real.seeded.threadId}.json`);
+    const thread = JSON.parse(await fs.readFile(file, 'utf8'));
+    thread.title = 'Invented updated title';
+    await fs.writeFile(file, JSON.stringify(thread));
+    await expect(page.locator('#head h1')).toHaveText('Invented updated title', { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.matches('[data-head-focus="report"], #head-menu-toggle')), { timeout: 5000 }).toBe(true);
+  });
+
+});
