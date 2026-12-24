@@ -41,6 +41,8 @@ test('a hanging journal process is killed at the deadline', async () => {
   const run = (command, args, options, callback) => { child = execFile(process.execPath, ['-e', 'setInterval(() => {}, 100)'], options, callback); };
   const result = await readSource('viewer', { platform: 'linux', execFile: run, limits: { timeout: 150 } });
   assert.equal(result.status, 'unavailable'); assert.equal(child.signalCode, 'SIGKILL');
+  const retry = await readSource('viewer', { platform: 'linux', execFile: (cmd, args, opts, cb) => cb(null, JSON.stringify({ __REALTIME_TIMESTAMP: '1000000', MESSAGE: 'retry' })) });
+  assert.deepEqual(retry.lines, ['1970-01-01T00:00:01.000Z retry']);
 });
 
 test('production caps keep newest whole lines and count all omissions', async () => {
@@ -110,6 +112,23 @@ test('real service authenticates and validates report requests', async () => {
     assert.equal((await send({ texts: ['x'.repeat(2 * 1024 * 1024 + 1)] })).status, 413);
     assert.equal((await send({ texts: ['x'.repeat(16 * 1024 * 1024)] })).status, 413);
     if (process.platform === 'linux') { const journalReply = await send({ sources: ['viewer'] }); assert.deepEqual((await journalReply.json()).sources.viewer.lines, ['1970-01-01T00:00:01.000Z invented log']); }
+    const http = require('node:http');
+    const pending = ['a', 'b'].map(letter => {
+      const payload = JSON.stringify({ texts: [letter.repeat(140000)] });
+      let request;
+      const result = new Promise((resolve, reject) => {
+        request = http.request(url, { method: 'POST', headers: { 'x-wheelchair-machine-secret': 'invented-hub-secret', 'content-length': Buffer.byteLength(payload) }, timeout: 5000 }, response => {
+          const chunks = []; response.on('data', chunk => chunks.push(chunk)); response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(Buffer.concat(chunks)) }));
+        });
+        request.on('timeout', () => request.destroy(new Error('deadline'))); request.on('error', reject);
+        request.write(payload.slice(0, 70000));
+      });
+      return { request, payload, result };
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    for (const item of pending) item.request.end(item.payload.slice(70000));
+    const pressured = await Promise.all(pending.map(item => item.result));
+    for (const reply of pressured) { assert.equal(reply.status, 200); assert.deepEqual(reply.body.matches, [[]]); }
     const replies = await Promise.all([send({ texts: ['a'.repeat(70000)] }), send({ texts: ['b'.repeat(70000)] })]);
     for (const response of replies) { assert.equal(response.status, 200); const body = await response.json(); assert.deepEqual(body.matches, [[]]); assert.ok(body.known.home); assert.ok(body.known.username); assert.ok(body.known.hostname); assert.equal(body.known.root, path.resolve(__dirname, '../..')); }
     await fs.mkdir(path.join(state, 'project-keys')); await fs.writeFile(path.join(state, 'project-keys', 'bad.json'), '{}');
