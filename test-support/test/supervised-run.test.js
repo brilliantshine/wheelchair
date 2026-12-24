@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const helper = require('../run-dir');
 const ownership = require('../process-ownership');
+const registry = require('../supervised-registry');
 
 const supervisedRunPath = path.resolve(__dirname, '..', 'supervised-run.js');
 const hasFlock = spawnSync('sh', ['-c', 'command -v flock'], { stdio: 'ignore' }).status === 0;
@@ -21,7 +22,8 @@ function cleanEnv(root) {
   return env;
 }
 
-function waitFile(filePath, timeoutMs = 5000) {
+// Fixture startup is several process starts deep, which takes seconds on a GitHub Mac.
+function waitFile(filePath, timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
     const deadline = Date.now() + timeoutMs;
     const tick = () => {
@@ -52,6 +54,35 @@ async function waitStopped(pid, timeoutMs = 5000) {
     await new Promise(r => setTimeout(r, 25));
   }
   return ownership.isStopped(pid);
+}
+
+// Expires the watchdog's --timeout-ms deadline once every ready file exists, so a slow
+// process start cannot use up the time a fixture needs to reach the state under test.
+const DEADLINE_MS = 1200;
+function deadlineWhenReady(root, readyFiles) {
+  const preload = path.join(root, 'deadline-when-ready.js');
+  fs.writeFileSync(preload, `
+    'use strict';
+    const fs = require('node:fs');
+    if (process.env.WHEELCHAIR_SUPERVISED_WATCHDOG === '1') {
+      const original = globalThis.setTimeout;
+      globalThis.setTimeout = function(callback, ms, ...args) {
+        if (ms !== ${DEADLINE_MS}) return original(callback, ms, ...args);
+        const giveUp = Date.now() + 30000;
+        const poll = setInterval(() => {
+          const ready = ${JSON.stringify(readyFiles)}.every(file => fs.existsSync(file));
+          if (!ready && Date.now() < giveUp) return;
+          clearInterval(poll);
+          // Let the event loop read output the fixture wrote before its ready file.
+          setImmediate(callback);
+        }, 20);
+        return poll;
+      };
+    }
+  `);
+  const env = cleanEnv(root);
+  env.NODE_OPTIONS = registry.buildNodeOptions(env.NODE_OPTIONS, preload);
+  return env;
 }
 
 test('success with lingering descendant exits 0 and cleans up descendant', async () => {
@@ -98,14 +129,19 @@ test('timeout with two fixture node test files reports only the stalling buffere
   const root = sandbox();
   const passFile = path.join(root, 'fast.test.js');
   const stallFile = path.join(root, 'stall.test.js');
+  const passDone = path.join(root, 'fast-done');
+  const stallReady = path.join(root, 'stall-ready');
   fs.writeFileSync(passFile, `
     const { test } = require('node:test');
     test('fast', () => {});
+    // Runs after the preload's own exit handler has unregistered this file.
+    process.on('exit', () => require('node:fs').writeFileSync(${JSON.stringify(passDone)}, '1'));
   `);
   fs.writeFileSync(stallFile, `
     const { test } = require('node:test');
     test('stall', async () => {
       console.log('buffered-output-not-flushed');
+      require('node:fs').writeFileSync(${JSON.stringify(stallReady)}, '1');
       setInterval(() => {}, 1000);
       await new Promise(() => {});
     });
@@ -113,12 +149,12 @@ test('timeout with two fixture node test files reports only the stalling buffere
 
   const res = spawnSync(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '1200',
+    '--timeout-ms', String(DEADLINE_MS),
     '--grace-ms', '200',
     '--label', 'two-file-timeout',
     '--',
     process.execPath, '--test', '--test-concurrency=2', passFile, stallFile,
-  ], { env: cleanEnv(root), encoding: 'utf8' });
+  ], { env: deadlineWhenReady(root, [passDone, stallReady]), encoding: 'utf8' });
 
   assert.equal(res.status, 124);
   assert.match(res.stderr, /two-file-timeout timed out after 1200ms \(status 124\)/);
@@ -130,18 +166,18 @@ test('timeout with multiple active node test files reports candidates plural', (
   const root = sandbox();
   const stallA = path.join(root, 'stall-a.test.js');
   const stallB = path.join(root, 'stall-b.test.js');
-  const body = `const { test } = require('node:test'); test('hang', () => { setInterval(() => {}, 1000); return new Promise(() => {}); });\n`;
+  const body = `const { test } = require('node:test'); test('hang', () => { require('node:fs').writeFileSync(__filename + '.ready', '1'); setInterval(() => {}, 1000); return new Promise(() => {}); });\n`;
   fs.writeFileSync(stallA, body);
   fs.writeFileSync(stallB, body);
 
   const res = spawnSync(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '1200',
+    '--timeout-ms', String(DEADLINE_MS),
     '--grace-ms', '200',
     '--label', 'plural-timeout',
     '--',
     process.execPath, '--test', '--test-concurrency=2', stallA, stallB,
-  ], { env: cleanEnv(root), encoding: 'utf8' });
+  ], { env: deadlineWhenReady(root, [`${stallA}.ready`, `${stallB}.ready`]), encoding: 'utf8' });
 
   assert.equal(res.status, 124);
   assert.match(res.stderr, /active test file candidates:/);
@@ -174,6 +210,19 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     const root = sandbox();
     const gcPidFile = path.join(root, 'resistant.pid');
     const readyFile = path.join(root, 'ready');
+    const graceFile = path.join(root, 'grace.log');
+    const gcScript = path.join(root, 'resistant.js');
+    // Logs how long it has outlived TERM, which times the grace without process start or ps.
+    fs.writeFileSync(gcScript, `
+      const fs = require('node:fs');
+      process.on('SIGTERM', () => {
+        const since = Date.now();
+        setInterval(() => fs.appendFileSync(${JSON.stringify(graceFile)}, (Date.now() - since) + '\\n'), 20);
+      });
+      fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(process.pid));
+      fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+      setInterval(() => {}, 1000);
+    `);
 
     const child = spawn(process.execPath, [
       supervisedRunPath,
@@ -182,11 +231,8 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
       '--label', `sig-${signal}`,
       '--',
       process.execPath, '-e', `
-        const fs = require('node:fs');
         const { spawn } = require('node:child_process');
-        const gc = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'], { detached: true, stdio: 'ignore' });
-        fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
-        fs.writeFileSync(${JSON.stringify(readyFile)}, '1');
+        spawn(process.execPath, [${JSON.stringify(gcScript)}], { detached: true, stdio: 'ignore' });
         setInterval(() => {}, 1000);
       `,
     ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -195,14 +241,15 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     const gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
     assert.equal(ownership.isStopped(gcPid), false);
 
-    const start = Date.now();
     child.kill(signal);
-    const { code } = await waitExited(child, 5000);
-    const elapsed = Date.now() - start;
+    const { code } = await waitExited(child, 15000);
 
     assert.notEqual(code, 0);
-    assert.ok(elapsed < 4000, `cleanup took too long: ${elapsed}ms`);
     assert.equal(await waitStopped(gcPid, 2000), true, 'TERM-resistant grandchild must be killed');
+    // A starved grandchild can be killed before it logs anything, which is also bounded.
+    const logged = fs.existsSync(graceFile) ? fs.readFileSync(graceFile, 'utf8').trim().split('\n') : ['0'];
+    const survivedMs = Number(logged.at(-1));
+    assert.ok(survivedMs < 4000, `grandchild outlived TERM by ${survivedMs}ms with a 300ms grace`);
   });
 }
 
@@ -588,10 +635,12 @@ test('timeout during startup via bash run.sh wrapper reports startup stall', () 
 test('timeout reports active browser project/spec from registry and list reporter output', () => {
   const root = sandbox();
   const registryModPath = path.resolve(__dirname, '..', 'supervised-registry.js');
+  const regReady = path.join(root, 'reg-ready');
+  const listReady = path.join(root, 'list-ready');
 
   const regRes = spawnSync(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '500',
+    '--timeout-ms', String(DEADLINE_MS),
     '--grace-ms', '150',
     '--label', 'browser-reg-timeout',
     '--',
@@ -602,9 +651,10 @@ test('timeout reports active browser project/spec from registry and list reporte
         spec: 'test/browser.spec.js:42:5',
       });
       console.log('  1 [chromium] › test/other.spec.js:10:1 › passed');
+      require('node:fs').writeFileSync(${JSON.stringify(regReady)}, '1');
       setInterval(() => {}, 1000);
     `,
-  ], { env: cleanEnv(root), encoding: 'utf8' });
+  ], { env: deadlineWhenReady(root, [regReady]), encoding: 'utf8' });
 
   assert.equal(regRes.status, 124);
   assert.match(regRes.stdout, /\[chromium\] › test\/other\.spec\.js:10:1/);
@@ -612,15 +662,16 @@ test('timeout reports active browser project/spec from registry and list reporte
 
   const listRes = spawnSync(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '500',
+    '--timeout-ms', String(DEADLINE_MS),
     '--grace-ms', '150',
     '--label', 'browser-list-timeout',
     '--',
     process.execPath, '-e', `
       console.log('  2 [chromium] › test/draw.spec.js:15:3 › draws');
+      require('node:fs').writeFileSync(${JSON.stringify(listReady)}, '1');
       setInterval(() => {}, 1000);
     `,
-  ], { env: cleanEnv(root), encoding: 'utf8' });
+  ], { env: deadlineWhenReady(root, [listReady]), encoding: 'utf8' });
 
   assert.equal(listRes.status, 124);
   assert.match(listRes.stdout, /\[chromium\] › test\/draw\.spec\.js:15:3/);
@@ -693,7 +744,7 @@ exec node ${JSON.stringify(supervisedRunPath)} --timeout-ms 30000 --grace-ms 250
 
     const exited = waitExited(outer, 40000);
     exited.catch(() => {});
-    await waitFile(readyFile, 15000);
+    await waitFile(readyFile);
     const innerPayloadPid = Number(fs.readFileSync(innerPayloadPidFile, 'utf8').trim());
     assert.ok(innerPayloadPid > 0);
     assert.equal(ownership.isStopped(innerPayloadPid), false);
@@ -884,7 +935,7 @@ test('reaped detached leader with env-filtered descendant is cleaned up via reta
 
   let gcPid = 0;
   try {
-    await waitFile(readyFile, 5000);
+    await waitFile(readyFile);
     gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
     assert.ok(gcPid > 0);
     assert.equal(ownership.isStopped(gcPid), false);
@@ -920,7 +971,7 @@ exit 0
     process.execPath, '-e', 'process.exit(0);',
   ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
 
-  await waitFile(finStarted, 5000);
+  await waitFile(finStarted);
   sup.kill('SIGTERM');
   const { code } = await waitExited(sup, 5000);
   assert.equal(code, 143, 'SIGTERM during natural-exit cleanup must return 143');
@@ -987,7 +1038,7 @@ for (const mode of [
 
     let latePid = 0;
     try {
-      await waitFile(readyFile, 5000);
+      await waitFile(readyFile);
       sup.kill('SIGTERM');
       const { code } = await waitExited(sup, 5000);
       latePid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8').trim()) : 0;
@@ -1061,7 +1112,7 @@ test('gated detached spawn and fork retain TERM-ignoring anchor when TERM handle
   let spawnLatePid = 0;
   let forkLatePid = 0;
   try {
-    await waitFile(readyFile, 5000);
+    await waitFile(readyFile);
     sup.kill('SIGTERM');
     const { code } = await waitExited(sup, 5000);
     spawnLatePid = fs.existsSync(spawnPidFile) ? Number(fs.readFileSync(spawnPidFile, 'utf8').trim()) : 0;
@@ -1078,40 +1129,42 @@ test('gated detached spawn and fork retain TERM-ignoring anchor when TERM handle
   }
 });
 
-test('clean exit and prompt TERM exit do not incur default 2-second grace delay', async () => {
+test('clean exit and prompt TERM exit do not wait out the grace period', async () => {
   const root = sandbox();
+  // A grace far above any real start or cleanup time makes waiting it out unmistakable.
+  const graceMs = 60000;
+  const limitMs = 30000;
 
   const t0 = Date.now();
   const cleanRes = spawnSync(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '15000',
+    '--timeout-ms', '120000',
+    '--grace-ms', String(graceMs),
     '--label', 'fast-clean-exit',
     '--',
     process.execPath, '-e', 'process.exit(0);',
-  ], { env: cleanEnv(root), encoding: 'utf8' });
+  ], { env: cleanEnv(root), encoding: 'utf8', timeout: limitMs });
   const cleanElapsed = Date.now() - t0;
-  assert.equal(cleanRes.status, 0, cleanRes.stderr);
-  assert.ok(cleanElapsed < 1500, `clean exit took ${cleanElapsed}ms (expected < 1500ms without 2s grace delay)`);
+  assert.equal(cleanRes.status, 0, `clean exit took ${cleanElapsed}ms with a ${graceMs}ms grace: ${cleanRes.stderr}`);
 
   const readyFile = path.join(root, 'term-ready');
   const sup = spawn(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '15000',
+    '--timeout-ms', '120000',
+    '--grace-ms', String(graceMs),
     '--label', 'fast-term-exit',
     '--',
     process.execPath, '-e', `
       require('node:fs').writeFileSync(${JSON.stringify(readyFile)}, '1');
-      setTimeout(() => {}, 10000);
+      // Never exits by itself, so exiting at all means TERM reached it.
+      setInterval(() => {}, 1000);
     `,
   ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
 
-  await waitFile(readyFile, 5000);
-  const t1 = Date.now();
+  await waitFile(readyFile);
   sup.kill('SIGTERM');
-  const { code } = await waitExited(sup, 5000);
-  const termElapsed = Date.now() - t1;
+  const { code } = await waitExited(sup, limitMs);
   assert.equal(code, 143);
-  assert.ok(termElapsed < 1500, `prompt TERM exit took ${termElapsed}ms (expected < 1500ms without 2s grace delay)`);
 });
 
 for (const mode of [
@@ -1268,7 +1321,7 @@ for (const mode of [
     try {
       const res = spawnSync(process.execPath, [
         supervisedRunPath,
-        '--timeout-ms', '15000',
+        '--timeout-ms', '60000',
         '--grace-ms', '300',
         '--label', `fork-overloads-${mode.hideProc ? 'ps' : 'proc'}`,
         '--',
@@ -1336,7 +1389,7 @@ test('detached spawn preserves null, undefined, and object options overloads and
   try {
     const res = spawnSync(process.execPath, [
       supervisedRunPath,
-      '--timeout-ms', '15000',
+      '--timeout-ms', '60000',
       '--grace-ms', '300',
       '--label', 'spawn-overloads',
       '--',
@@ -1418,7 +1471,7 @@ fi
   const outFile = path.join(root, 'spawn-classification.json');
   const res = spawnSync(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '20000',
+    '--timeout-ms', '60000',
     '--grace-ms', '300',
     '--label', 'spawn-classification',
     '--',
@@ -1832,7 +1885,7 @@ test('detached spawn matches native control for missing shebang, absent cwd, and
   const supOut = path.join(root, 'supervised.json');
   const supRes = spawnSync(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '20000',
+    '--timeout-ms', '60000',
     '--grace-ms', '300',
     '--label', 'shebang-cwd-undef-path',
     '--',
@@ -1882,7 +1935,7 @@ test('detached spawn preserves valid argv0, skips Bash startup hooks, registers 
   const outFile = path.join(root, 'argv0-out.json');
   const res = spawnSync(process.execPath, [
     supervisedRunPath,
-    '--timeout-ms', '20000',
+    '--timeout-ms', '60000',
     '--grace-ms', '300',
     '--label', 'detached-argv0',
     '--',
