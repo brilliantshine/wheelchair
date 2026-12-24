@@ -386,11 +386,13 @@ function filterText(text, known = {}, savedRanges = []) {
   }
   const uncStart = '(?:(?=(?<uncEscape>' + /\\*/.source + writtenCharacter + '))|)' + /\\\\/.source;
   const writtenPathDelimiter = /(?:u(?:201[89cCdD]|00(?:22|27|3[cCeE])|\{0*(?:201[89cCdD]|22|27|3[cCeE])\})|x(?:22|27|3[cCeE]))/.source;
+  // A brace or an apostrophe closes a path only when the path does not go on after it.
+  const innerCloser = /[}’](?=\.?[\p{L}\p{N}_/-])/u.source;
   const pathDelimiter = /\\{1,8}/.source + writtenPathDelimiter;
   const pathSlash = '(?!' + pathDelimiter + ')' + /[\\/]/.source;
-  const pathChars = '(?:(?!' + pathDelimiter + ')' + /[^\s"'<>“”‘’}:?#]/.source + ')';
+  const pathChars = '(?:(?!' + pathDelimiter + ')(?:' + /[^\s"'<>“”‘’}:?#]/.source + '|' + innerCloser + '))';
   for (const base of folders([...values(known.projects), ...values(known.homes)])) {
-    const chars = '(?:(?!' + pathDelimiter + ')' + /[^\s"'<>“”‘’}]/.source + ')';
+    const chars = '(?:(?!' + pathDelimiter + ')(?:' + /[^\s"'<>“”‘’}]/.source + '|' + innerCloser + '))';
     const written = escape(base).replaceAll('/', () => writtenSlash).replaceAll(' ', () => '(?:' + writtenSpace + '| )');
     replace(new RegExp(written + (base.includes('\\') ? chars + '*' : continued(chars)), 'g'), () => finished('[filtered path]'));
   }
