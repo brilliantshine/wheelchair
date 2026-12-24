@@ -204,6 +204,25 @@ async function noteReport(hub, { note, retry, origin }, options = {}) {
   return { text: result.texts[0], unchecked: result.unchecked };
 }
 
+async function chatReport(hub, { thread, origin }, options = {}) {
+  const registry = await hub.state.machines();
+  const machine = await hub.state.resolveMachine(registry, thread.machine || 'hub');
+  if (!machine) throw Object.assign(new Error('Could not read chat'), { status: 502 });
+  const history = await (options.recentMessages || require('./history.js').recentMessages)(hub, thread, { limit: 20 });
+  const messages = history.messages;
+  const filtered = await filterTexts(hub, messages.length ? messages.map(message => message.text) : [''], { origin }, options);
+  const number = memory(hub).numbers.get(machineIdentity(machine));
+  if (!number || filtered.unchecked.includes(number)) throw Object.assign(new Error('Could not read chat'), { status: 502 });
+  if (!messages.length) return { text: '', unchecked: filtered.unchecked };
+  const lines = messages.map((message, i) => {
+    let value = filtered.texts[i].slice(0, 4000);
+    if (value.length === 4000 && /[\uD800-\uDBFF]/.test(value.at(-1))) value = value.slice(0, -1);
+    return `${date(message.at)} ${message.who === 'user' ? 'You' : 'Lead'}\n${value}`;
+  });
+  if (history.incomplete) lines.unshift("Some messages couldn't be read and are missing.");
+  return { text: lines.join('\n'), unchecked: filtered.unchecked };
+}
+
 function machineIdentity(machine) {
   return machine ? `${machine.address || machine.host || '127.0.0.1'}:${machine.port || 7374}` : null;
 }
@@ -283,14 +302,37 @@ async function baseReport(hub, { thread, browserErrors = [], browserErrorsDroppe
     const indices = [textGroups.push([headingIndex]) - 1];
     if (lines.length) { const content = lines.map(line => texts.push(line) - 1); indices.push(textGroups.push(content) - 1); }
     if (notice) indices.push(textGroups.push([texts.push(notice) - 1]) - 1);
-    logGroups.push(indices);
+    logGroups.push({ indices, dropped: item?.dropped || 0, canCut: !record.reason && item?.status === 'ok' });
   }
   const filtered = await filterWithContext(hub, texts, ctx, { ...options, timeout }, { budgets, excluded, textGroups });
-  return { generated_at: generated, parts: { header: filtered.texts[0], details: filtered.texts[1], browser_errors: filtered.texts[2], logs: logGroups.map(indices => indices.map(i => filtered.texts[i]).join('\n')).join('\n\n') }, missing, unchecked: filtered.unchecked };
+  const logs = logGroups.map(({ indices, dropped, canCut }) => ({
+    heading: filtered.texts[indices[0]],
+    lines: indices.length > (dropped ? 2 : 1) ? filtered.texts[indices[1]].split('\n') : [],
+    dropped, canCut,
+  }));
+  const notice = count => `At least ${count} ${count === 1 ? 'line was' : 'lines were'} left out`;
+  const render = () => logs.map(log => [log.heading, ...log.lines, ...(log.dropped ? [notice(log.dropped)] : [])].join('\n')).join('\n\n');
+  const fixed = Buffer.byteLength(filtered.texts[0]) + Buffer.byteLength(filtered.texts[1]) + Buffer.byteLength(filtered.texts[2]);
+  const limit = 1024 * 1024 - (thread ? 320 : 64) * 1024;
+  let rendered = render(), size = fixed + Buffer.byteLength(rendered);
+  // Sources return their lines oldest first. Remove from their fronts, preserving notices.
+  while (size > limit) {
+    const candidates = logs.filter(log => log.canCut && log.lines.length);
+    if (!candidates.length) break;
+    candidates.sort ( (a, b) => a.lines[0].localeCompare(b.lines[0]) );
+    const log = candidates[0], removed = log.lines.shift();
+    const oldNotice = log.dropped ? Buffer.byteLength(notice(log.dropped)) + 1 : 0;
+    log.dropped++;
+    size -= Buffer.byteLength(removed) + 1 + oldNotice - (Buffer.byteLength(notice(log.dropped)) + 1);
+    if (log.dropped % 128 === 0) await tick();
+  }
+  rendered = render();
+  return { generated_at: generated, parts: { header: filtered.texts[0], details: filtered.texts[1], browser_errors: filtered.texts[2], logs: rendered }, missing, unchecked: filtered.unchecked };
 }
 // Do not let errors from state, status or a machine expose private paths or report text.
 module.exports = {
   filterTexts: async (...args) => { try { return await filterTexts(...args); } catch { throw new Error('Could not prepare report'); } },
+  chatReport: async (...args) => { try { return await chatReport(...args); } catch (error) { if (error.status === 502) throw Object.assign(new Error('Could not read chat'), { status: 502 }); throw new Error('Could not prepare report'); } },
   noteReport: async (...args) => { try { return await noteReport(...args); } catch { throw new Error('Could not prepare report'); } },
   baseReport: async (...args) => { try { return await baseReport(...args); } catch { throw new Error('Could not prepare report'); } },
 };
