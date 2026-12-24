@@ -2,7 +2,10 @@
 slug: thread-1b49f9d45915
 date: 2026-12-23
 implemented-by: standard (gpt-6.1-terra; T1 at medium effort, T2 to T6 at high)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini, top tier (gemini-4-neon)
+    checks: standard (gpt-6.1-terra)
 ---
 
 # Completion Report — Catch regressions across Wheelchair components
@@ -87,17 +90,43 @@ Each worker also ran its new test ten times in a row with no failures. Those run
 
 ### Full run and later checks
 
-- Full run: pending. It runs after the verifiers pass.
+- Verification attempt 1 passed on `c2d66b0a81767d90837c700f78797ed38b3c9bb4` with no gaps and no rare paths. In the verifier's sandbox 3 of 357 machine tests failed on nested `bwrap` limits (`native-runner.test.js:2097`, `:2256`, `:3434`) and the picker had no git history to read. Outside that sandbox the sub-lead's machine run passed 357 of 357 at `4b758ea09`, and the picker ran on the verified commit.
+- Full run: one run, on `c2d66b0a81767d90837c700f78797ed38b3c9bb4`. It exited 1: eight suites passed and `viewer-browser` had one failing test, which is confirmed on main below. The whole `summary.txt`:
+
+```
+commit c2d66b0a81767d90837c700f78797ed38b3c9bb4
+suite viewer-browser exit 1 seconds 496
+suite viewer-node exit 0 seconds 175
+suite machine exit 0 seconds 76
+suite test-support exit 0 seconds 70
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+```
+
+The failing test is `viewer/test/app-mockups.spec.js:1276` (Firefox, desktop), "the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus". It is intermittent and depends on load. Every run below repeats only that test, phone and desktop, in Chromium and Firefox:
+
+| Commit | Conditions | Passed | Failed | Error |
+|---|---|---|---|---|
+| `c2d66b0a8` (branch) | in the full run | | 1 | line 1305, expected <= 1, received 40.4000244140625 |
+| `c2d66b0a8` (branch) | alone, 20 repeats | 80 | 0 | |
+| `720fea1c3` (main) | alone, 20 repeats | 80 | 0 | |
+| `720fea1c3` (main) | 16 busy CPU loops, 40 repeats | 154 | 6 (4 phone, 2 desktop, all Firefox) | line 1305, expected <= 1, received 40.4000244140625, all six |
+
+So the same test fails with the same error on main without this change. The cause of the 40px shift was not investigated.
 
 | Tested commit | Candidate commit | Command | Result (passed, or also on main with evidence) |
 |---------------|------------------|---------|------------------------------------------------|
-| None yet | | | |
+| None: no focused check has been needed since the full run | | | |
 
 ## Known gaps / residual risks
 
 - The protocol tests prove that each rule is present and in its section. They cannot prove that an agent follows it.
 - Deliberate breaks were run for each test's main behaviour, not for every smaller assertion (`reports/T2.md`, `reports/T3.md`).
 - `idle usage timeout kills the child without blocking status` in `machine/test/service.test.js` failed once while T2's worker was running other tests in parallel. It passed on the rerun and in both sub-lead runs. This change does not touch it.
+- `viewer/test/app-mockups.spec.js:1276` can fail in Firefox on a busy machine, on main as well as here (see Full run and later checks). It is not fixed by this change.
 - Updater compatibility enforcement, rollback D2 and failure backoff D3 stay in stub `1cf1b14f8e3f`.
 
 ## Remediation rounds
