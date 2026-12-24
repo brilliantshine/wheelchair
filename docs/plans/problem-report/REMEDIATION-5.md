@@ -12,3 +12,12 @@ By the lead's rule the gaps went to the lead before any fix. The sub-lead reprod
 Rare paths, recorded in PLAN.md Accepted Risks: colour codes around a field name, YAML block values, a type annotation before the value, names and values printed as separate items.
 
 g1, g2, g3, g5, g6, g7, g8, g9 and g10 are closed.
+
+## Fixes, made by the sub-lead on the lead's word
+
+- g11: the search goes on inside an unquoted value, so the next field on the line is found. The value itself is still removed up to white space, so a password that holds `\n` never leaves a rest behind.
+- g12: a bold or italic mark may stand between name, sign and value. `API key`, `secret key`, `access key` and `private key` may be written with a space.
+- g13: a host name is known whole and without its domain, where the known names are gathered.
+- Found in real tool output (see the plan's Log): flags with a separate value, quoted list items, "is" before a quoted value, Markdown and database tables, whole quoted pairs, `_PASS`, `_auth`, `requirepass`, capital `..._KEY` names, and logins given to curl, mysql, sshpass and Go database addresses.
+
+Each has its exact output in `viewer/test/report-filter.test.js`, next to a set of similar text that must stay.
