@@ -204,6 +204,25 @@ async function noteReport(hub, { note, retry, origin }, options = {}) {
   return { text: result.texts[0], unchecked: result.unchecked };
 }
 
+async function chatReport(hub, { thread, origin }, options = {}) {
+  const registry = await hub.state.machines();
+  const machine = await hub.state.resolveMachine(registry, thread.machine || 'hub');
+  if (!machine) throw Object.assign(new Error('Could not read chat'), { status: 502 });
+  const history = await (options.recentMessages || require('./history.js').recentMessages)(hub, thread, { limit: 20 });
+  const messages = history.messages;
+  const filtered = await filterTexts(hub, messages.length ? messages.map(message => message.text) : [''], { origin }, options);
+  const number = memory(hub).numbers.get(machineIdentity(machine));
+  if (!number || filtered.unchecked.includes(number)) throw Object.assign(new Error('Could not read chat'), { status: 502 });
+  if (!messages.length) return { text: '', unchecked: filtered.unchecked };
+  const lines = messages.map((message, i) => {
+    let value = filtered.texts[i].slice(0, 4000);
+    if (value.length === 4000 && /[\uD800-\uDBFF]/.test(value.at(-1))) value = value.slice(0, -1);
+    return `${date(message.at)} ${message.who === 'user' ? 'You' : 'Lead'}\n${value}`;
+  });
+  if (history.incomplete) lines.unshift("Some messages couldn't be read and are missing.");
+  return { text: lines.join('\n'), unchecked: filtered.unchecked };
+}
+
 function machineIdentity(machine) {
   return machine ? `${machine.address || machine.host || '127.0.0.1'}:${machine.port || 7374}` : null;
 }
@@ -291,6 +310,7 @@ async function baseReport(hub, { thread, browserErrors = [], browserErrorsDroppe
 // Do not let errors from state, status or a machine expose private paths or report text.
 module.exports = {
   filterTexts: async (...args) => { try { return await filterTexts(...args); } catch { throw new Error('Could not prepare report'); } },
+  chatReport: async (...args) => { try { return await chatReport(...args); } catch (error) { if (error.status === 502) throw Object.assign(new Error('Could not read chat'), { status: 502 }); throw new Error('Could not prepare report'); } },
   noteReport: async (...args) => { try { return await noteReport(...args); } catch { throw new Error('Could not prepare report'); } },
   baseReport: async (...args) => { try { return await baseReport(...args); } catch { throw new Error('Could not prepare report'); } },
 };

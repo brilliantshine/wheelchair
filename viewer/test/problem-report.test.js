@@ -398,3 +398,21 @@ test('14 and 24: report route refuses invalid bodies and missing token without l
   await assert.rejects(call({ part: 'chat' }), error => error.status === 422);
   await assert.rejects(call({ part: 'note', note: 'private fixture text' }), error => !error.message.includes('private fixture text'));
 });
+
+test('11 and 19: chat filters before cutting, reports incomplete and refuses an absent machine', async () => {
+  const { chatReport } = require('../app/problem-report.js');
+  const hub = fakeHub();
+  const thread = { machine: 'beta' };
+  const input = 'x'.repeat(3995) + 'fixture-secret-crossing';
+  let messages = [{ at: '2026-01-01T00:00:00.000Z', who: 'user', text: input }];
+  let incomplete = true, fail = false;
+  const options = { hubTokens: ['fixture-secret-crossing'], recentMessages: async () => ({ messages, incomplete }), machineStatus: async () => null, requestMachine: async (name, payload) => { if (fail && name === 'beta') throw Error('offline'); return good(payload.texts); } };
+  const result = await chatReport(hub, { thread }, options);
+  assert.ok(result.text.startsWith("Some messages couldn't be read and are missing."));
+  assert.ok(!result.text.includes('fixture-secret'));
+  assert.ok(result.text.endsWith('[filt'));
+  messages = []; incomplete = false;
+  assert.equal((await chatReport(hub, { thread }, options)).text, '');
+  fail = true;
+  await assert.rejects(chatReport(hub, { thread }, options), error => error.status === 502);
+});
