@@ -1,6 +1,6 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, isChatPoll, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); });
@@ -179,4 +179,134 @@ test('copy fallback reports failure', async ({ page }) => {
   const dialog = page.getByRole('dialog'); await expect(dialog.getByRole('button', { name: 'Copy' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Copy' }).click();
   await expect(dialog.getByText("Couldn't copy. Use Download instead.")).toBeVisible();
+});
+
+test('late note response is ignored and draft survives reopening', async ({ page }) => {
+  let release; const held = new Promise(resolve => { release = resolve; }); let oldStarted, oldFinished; const finished = new Promise(resolve => { oldFinished = resolve; });
+  const started = new Promise(resolve => { oldStarted = resolve; }); let bases = 0;
+  await page.route('**/wheelchair/api/reports', async route => {
+    const body = route.request().postDataJSON();
+    if (body.part === 'base') { bases++; return route.fulfill({ json: { generated_at: '2030-01-01T00:00:00Z', parts: { header: 'Header', details: 'Details', browser_errors: 'Errors', logs: 'Logs' }, missing: [], unchecked: [] } }); }
+    if (body.note === 'old note') { oldStarted(); await held; await route.fulfill({ json: { text: body.note, unchecked: [] } }); oldFinished(); return; }
+    return route.fulfill({ json: { text: body.note, unchecked: [] } });
+  });
+  await openSettings(page); let dialog = page.getByRole('dialog'); const field = dialog.getByLabel('What went wrong?');
+  await field.fill('old note'); await started; await field.fill('new note');
+  await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled(); release(); await finished;
+  await dialog.getByRole('button', { name: 'Preview report' }).click(); await expect(dialog.locator('.pr-preview')).toContainText('new note');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Report a problem' }).click(); dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('What went wrong?')).toHaveValue('new note'); await expect.poll(() => bases).toBe(2);
+});
+
+test('chat empty, switch persists, and preview omits chat', async ({ page }) => {
+  await reportRoute(page, { chat: { text: '', unchecked: [] } });
+  const made = await ctx.make({ cli: 'claude', title: 'Example' });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await page.locator('#head-menu-toggle').click();
+  await page.getByRole('button', { name: 'Report a problem' }).click(); let dialog = page.getByRole('dialog');
+  await dialog.getByRole('switch').check(); await expect(dialog.getByText('No chat messages could be read')).toBeVisible();
+  await expect(dialog.locator('.pr-preview')).not.toContainText('Recent chat');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  if (!(await page.locator('#head-menu').isVisible())) await page.locator('#head-menu-toggle').click();
+  await page.getByRole('button', { name: 'Report a problem' }).click(); dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('switch')).toBeChecked();
+});
+
+test('browser errors are sent in the base request after navigation', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/threads?example=discarded`);
+  await page.evaluate(() => { window.dispatchEvent(new ErrorEvent('error', { message: 'invented page error' })); window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', { promise: Promise.resolve(), reason: new Error('invented rejection') })); });
+  const requests = await reportRoute(page); await openSettings(page);
+  await expect.poll(() => requests.length).toBeGreaterThan(0);
+  expect(requests[0].browser_errors.slice(-2).map(e => e.message)).toEqual(['invented page error', 'invented rejection']);
+  expect(requests[0].browser_errors.at(-1).page).toBe('/wheelchair/app/threads');
+});
+
+test('dialog traps focus and closes by backdrop and close button', async ({ page }) => {
+  await reportRoute(page); await openSettings(page);
+  for (const method of ['backdrop', 'button']) {
+    const dialog = page.getByRole('dialog'); await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await dialog.getByRole('button', { name: 'Close' }).focus(); await page.keyboard.press('Shift+Tab');
+    expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
+    if (method === 'backdrop') await page.locator('.pr-shade').click({ position: { x: 1, y: 1 } });
+    else await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toHaveCount(0); await expect(page.getByRole('button', { name: 'Report a problem' })).toBeFocused();
+    if (method === 'backdrop') await page.getByRole('button', { name: 'Report a problem' }).click();
+  }
+});
+
+test('several missing machines and union of unchecked lists', async ({ page }) => {
+  await reportRoute(page, { base: { generated_at:'2030-01-01T00:00:00Z', parts:{header:'Header',details:'Details',browser_errors:'Errors',logs:'Logs'}, missing:[{reason:'unreachable'},{reason:'unreachable'}], unchecked:[1,2] }, note: {text:'filtered note',unchecked:[2,3]} });
+  await openSettings(page); const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText("2 machines couldn't be reached. Their logs aren't in this report. You can still save it.")).toBeVisible();
+  await dialog.getByLabel('What went wrong?').fill('invented'); await expect(dialog.getByRole('button',{name:'Download'})).toBeEnabled();
+  await dialog.getByRole('button',{name:'Preview report'}).click();
+  await expect(dialog.locator('.pr-preview')).toContainText("Keys saved on 3 machines couldn't be checked for.");
+  await expect(dialog.locator('.pr-reminder')).toContainText("keys saved on 3 machines couldn't be checked for.");
+});
+
+test('saving waits for pending base, note and chat', async ({ page }) => {
+  let releases = {}; let seen = {};
+  await page.route('**/wheelchair/api/reports', async route => {
+    const b = route.request().postDataJSON(); seen[b.part] = true;
+    await new Promise(resolve => { releases[b.part] = resolve; });
+    await route.fulfill({json:b.part === 'base' ? {generated_at:'2030-01-01T00:00:00Z',parts:{header:'Header',details:'Details',browser_errors:'Errors',logs:'Logs'},missing:[],unchecked:[]} : {text:'filtered',unchecked:[]}});
+  });
+  const made = await ctx.make({cli:'claude',title:'Example'}); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await page.locator('#head-menu-toggle').click(); await page.getByRole('button',{name:'Report a problem'}).click();
+  const dialog = page.getByRole('dialog'); const save = dialog.getByRole('button',{name:'Download'});
+  await expect.poll(() => !!seen.base).toBe(true); await expect(save).toBeDisabled(); releases.base(); await expect(save).toBeEnabled();
+  await dialog.getByLabel('What went wrong?').fill('invented'); await expect.poll(() => !!seen.note).toBe(true); await expect(save).toBeDisabled(); releases.note(); await expect(save).toBeEnabled();
+  await dialog.getByRole('switch').check(); await expect.poll(() => !!seen.chat).toBe(true); await expect(save).toBeDisabled(); releases.chat(); await expect(save).toBeEnabled();
+});
+
+test('archived and stub threads offer report; assistant does not', async ({ page }) => {
+  for (const fields of [{ archived:true }, { stub:true, sessions:[] }, { assistant:true }]) {
+    const made = await ctx.make({cli:'claude',title:'Example'}); if (fields.assistant) await page.route(url => isChatPoll(url, made.id), async route => { const { response, json } = await fetchUnconditionalChat(route); json.thread.assistant = true; await fulfillChatJson(route, response, json); });
+    else await ctx.patch(made.id, t => Object.assign(t, fields));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await expect(page.locator('#head h1')).toBeVisible();
+    if (fields.assistant) await expect(page.locator('[data-head-focus="report"]')).toHaveCount(0);
+    else { await page.locator('#head-menu-toggle').click(); await expect(page.getByRole('button',{name:'Report a problem'})).toBeVisible(); }
+  }
+});
+
+test('copy uses selected textarea when clipboard is unavailable', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); document.execCommand = command => { window.copiedText = command === 'copy' ? document.activeElement.value : null; return true; }; });
+  await reportRoute(page); await openSettings(page); const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button',{name:'Copy'})).toBeEnabled(); await dialog.getByRole('button',{name:'Preview report'}).click();
+  const text = await dialog.locator('.pr-preview').textContent(); await dialog.getByRole('button',{name:'Copy',exact:true}).click();
+  await expect(dialog.getByRole('button',{name:'Copied'})).toBeVisible(); expect(await page.evaluate(() => window.copiedText)).toBe(text);
+});
+
+test('serialized error payload keeps newest within 128 KiB', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/settings`);
+  const data = await page.evaluate(() => {
+    for (let i = 0; i < 30; i++) window.dispatchEvent(new ErrorEvent('error', { message: `${i}:` + 'x'.repeat(1900), error: { stack:'y'.repeat(7900) } }));
+    return window.wcBrowserErrors.snapshot();
+  });
+  expect(Buffer.byteLength(JSON.stringify(data.browser_errors))).toBeLessThanOrEqual(128 * 1024);
+  expect(data.browser_errors_dropped).toBeGreaterThan(0);
+  expect(data.browser_errors.at(-1).message.startsWith('29:')).toBe(true);
+});
+
+test('late chat response cannot return after switch off', async ({ page }) => {
+  let release, started; const hold = new Promise(r => { release = r; }); const seen = new Promise(r => { started = r; });
+  await page.route('**/wheelchair/api/reports', async route => { const b = route.request().postDataJSON(); if (b.part === 'chat') { started(); await hold; return route.fulfill({json:{text:'old chat',unchecked:[]}}); } return route.fulfill({json:{generated_at:'2030-01-01T00:00:00Z',parts:{header:'Header',details:'Details',browser_errors:'Errors',logs:'Logs'},missing:[],unchecked:[]}}); });
+  const made = await ctx.make({cli:'claude',title:'Example'}); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await page.locator('#head-menu-toggle').click(); await page.getByRole('button',{name:'Report a problem'}).click();
+  const dialog = page.getByRole('dialog'); await dialog.getByRole('switch').check(); await seen; await dialog.getByRole('switch').uncheck(); release();
+  await expect(dialog.getByRole('button',{name:'Download'})).toBeEnabled(); await expect(dialog.locator('.pr-preview')).not.toContainText('old chat');
+});
+
+test('all three unchecked lists are unioned once', async ({ page }) => {
+  await reportRoute(page, { base: {generated_at:'2030-01-01T00:00:00Z',parts:{header:'Header',details:'Details',browser_errors:'Errors',logs:'Logs'},missing:[],unchecked:[1,2]}, note:{text:'filtered',unchecked:[2,3]}, chat:{text:'chat',unchecked:[3,4]} });
+  const made = await ctx.make({cli:'claude',title:'Example'}); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await page.locator('#head-menu-toggle').click(); await page.getByRole('button',{name:'Report a problem'}).click();
+  const dialog = page.getByRole('dialog'); await dialog.getByLabel('What went wrong?').fill('invented'); await dialog.getByRole('switch').check();
+  await expect(dialog.getByRole('button',{name:'Download'})).toBeEnabled(); await expect(dialog.locator('.pr-preview')).toContainText("Keys saved on 4 machines couldn't be checked for.");
+  expect((await dialog.locator('.pr-preview').textContent()).match(/Keys saved on/g)).toHaveLength(1);
+});
+
+test('base request includes capped errors and dropped count', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/threads`);
+  await page.evaluate(() => { for (let i=0;i<31;i++) window.dispatchEvent(new ErrorEvent('error',{message:'z'.repeat(2001),error:{stack:'y'.repeat(8001)}})); });
+  const requests = await reportRoute(page); await openSettings(page); await expect.poll(() => requests.length).toBeGreaterThan(0);
+  expect(requests[0].browser_errors).toHaveLength(30); expect(requests[0].browser_errors_dropped).toBe(1);
+  expect(requests[0].browser_errors[0]).toMatchObject({message:'[too long, left out]',stack:'[too long, left out]'});
 });
