@@ -135,3 +135,22 @@ test('real service authenticates and validates report requests', async () => {
     const failed = await send({ sources: ['viewer'], texts: ['ordinary'] }); assert.equal(failed.status, 503); assert.deepEqual(Object.keys(await failed.json()), ['error']);
   } finally { process.env.PATH = oldPath; service.server.closeAllConnections(); await new Promise(resolve => service.server.close(resolve)); }
 });
+
+test('empty journal distinguishes a missing unit using systemctl', async () => {
+  const calls = [];
+  const execFile = (command, args, options, callback) => {
+    calls.push({ command, args, options });
+    callback(null, command === 'journalctl' ? '' : 'not-found\n');
+  };
+  const result = await readSource('machine', { platform: 'linux', execFile, monotonic: () => calls.length ? 200 : 100, limits: { timeout: 500 } });
+  assert.equal(result.status, 'unavailable');
+  assert.deepEqual(calls[1].args, ['--user', 'show', '-p', 'LoadState', '--value', 'wheelchair-machine.service']);
+  assert.equal(calls[1].command, 'systemctl'); assert.equal(calls[1].options.timeout, 400); assert.equal(calls[1].options.killSignal, 'SIGKILL');
+});
+
+test('empty journal accepts a quiet existing unit and rejects a failed unit check', async () => {
+  const command = (state, error) => (name, args, options, callback) => callback(name === 'systemctl' ? error : null, name === 'journalctl' ? '' : state);
+  assert.deepEqual(await readSource('viewer', { platform: 'linux', execFile: command('loaded\n') }), { status: 'ok', lines: [], dropped: 0, timed: true });
+  assert.equal((await readSource('viewer', { platform: 'linux', execFile: command('', new Error('missing')) })).status, 'unavailable');
+  assert.equal((await readSource('viewer', { platform: 'linux', execFile: command('', new Error('failed')) })).status, 'unavailable');
+});

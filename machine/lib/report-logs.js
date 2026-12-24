@@ -34,6 +34,7 @@ async function tail(file, limit) {
   } finally { await handle.close(); }
 }
 function journal(unit, opts, limits) {
+  const deadline = opts.monotonic() + limits.timeout;
   return new Promise((resolve, reject) => {
     const args = ['--user', '-u', `wheelchair-${unit}.service`, '-o', 'json', '-n', String(limits.maxLines), '--since', new Date(opts.now() - 86400000).toISOString(), '--no-pager'];
     opts.execFile(opts.command, args, { timeout: limits.timeout, maxBuffer: limits.journalBytes, encoding: 'utf8', killSignal: 'SIGKILL' }, (error, stdout) => {
@@ -48,7 +49,13 @@ function journal(unit, opts, limits) {
           const time = new Date(Number(timestamp) / 1000).toISOString();
           for (const line of message.split('\n')) lines.push(`${time} ${line}`);
         }
-        resolve(lines);
+        if (lines.length) return resolve(lines);
+        const remaining = Math.ceil(deadline - opts.monotonic());
+        if (remaining <= 0) return reject(new Error('journal deadline exceeded'));
+        opts.execFile(opts.systemctl, ['--user', 'show', '-p', 'LoadState', '--value', `wheelchair-${unit}.service`], { timeout: remaining, maxBuffer: 65536, encoding: 'utf8', killSignal: 'SIGKILL' }, (checkError, state) => {
+          if (checkError || state.trim() === 'not-found') return reject(checkError || new Error('unit unavailable'));
+          resolve(lines);
+        });
       } catch (error) { reject(error); }
     });
   });
@@ -66,7 +73,7 @@ async function cap(lines, limits, transform = async line => line) {
   return { status: 'ok', lines: kept.map(entry => entry.line), dropped };
 }
 async function readSource(source, options = {}) {
-  const opts = { platform: process.platform, home: os.homedir(), now: Date.now, command: 'journalctl', execFile, ...options };
+  const opts = { platform: process.platform, home: os.homedir(), now: Date.now, monotonic: () => performance.now(), command: 'journalctl', systemctl: 'systemctl', execFile, ...options };
   const limits = { ...defaults, ...opts.limits }, timed = source !== 'update' && opts.platform === 'linux';
   try {
     let lines, dropped = 0;
