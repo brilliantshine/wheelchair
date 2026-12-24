@@ -655,3 +655,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Sub-lead decision for R4: a Latin name, path or address directly beside Chinese, Japanese or Thai text counts as standing alone, in line with S10 rule 7 on scripts written without spaces.
 - 2026-12-24 — R4 started with wc-45e44956359b-worker-25 at Heavy.
 - 2026-12-24 — Lead agreed to R4 and to the reading on names beside Chinese, Japanese or Thai text. Conditions: the matrix stays one quick unit-level test with invented values and gets a matching set of text that must survive, so tightening cannot make logs useless. If attempt 4 fails on another filter leak, no R5: the gap goes to the lead as a question.
+- 2026-12-24 — R4 question answered by the sub-lead: two backslashes, an escape letter and then an address or name marker already in the text is a printed escape, not the start of a server path, so a second pass changes nothing. Real server paths in unfiltered text still go.
