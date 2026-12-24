@@ -1,6 +1,6 @@
 ---
 slug: problem-report
-status: approved
+status: implementing
 created: 2026-12-23
 ---
 
@@ -517,6 +517,12 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Report filter and its table test (S10) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Standard | | `npm --prefix viewer test -- viewer/test/report-filter.test.js` | pending |
+| T2 | Machine half: log reading and saved-key ranges (S7) | `machine/lib/report-logs.js`, `machine/lib/key-redact.js`, `machine/lib/project-keys.js`, the route in `machine/service.js`, `machine/API.md`, `machine/AGENTS.md`, their tests | Standard | | `node --test machine/test/report-logs.test.js` and the key tests | pending |
+| T3 | `recentMessages` for the chat part (S6 item 3) | `viewer/app/history.js` and its existing test file | Standard | | the test file covering `viewer/app/history.js` | pending |
+| T4 | Hub half: gathering, details, report route (S6, S7, S8, S11; C1, C3); after T1 to T3 | `viewer/app/problem-report.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/problem-report.test.js` | Standard, tricky | | `npm --prefix viewer test -- viewer/test/problem-report.test.js` | pending |
+| T5 | Report screen, entries and browser errors (S1 to S5, S9; C2) | `viewer/pages/problem-report.{js,css}`, `viewer/pages/browser-errors.js`, `viewer/pages/*.html`, small edits in `thread.js` and `settings.js`, `viewer/test/problem-report.spec.js` | Standard | | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | pending |
+| T6 | Whole path in a browser against the real hub, guide, routers and test map; after T4 and T5 | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json`, unstubbed cases in `viewer/test/problem-report.spec.js` | Standard | | browser spec, `node --test test-support/test/*.test.js` | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -524,3 +530,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
+
+- 2026-12-24 — Build started. Check Once Built: C1 and C3 belong to T4, C2 to T5.
+- 2026-12-24 — Contract fixed for `/v1/report-logs`: reply is `{ sources: { <name>: { status, timed, lines, dropped } }, matches, known }`; `timed: false` marks logs whose lines have no time. Ranges are UTF-8 byte offsets, half-open.
+- 2026-12-24 — Contract fixed for `/wheelchair/api/reports`: `browser_errors_dropped` carries the count the page left out, `retry: true` on a note makes Try again ask every machine, and an empty chat `text` means no message was found.
