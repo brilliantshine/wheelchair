@@ -48,6 +48,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | Report text passes through each machine to remove its saved keys (extends 7) | Saved keys never leave their machine, yet can appear in chat or a note | review-round-1 |
 | 12 | With a machine offline, a report can still be saved, with a warning on the screen and in the file that its saved keys could not be checked for (card 8377df73-c249-3873-ebd9-a868aec3a3a2) | A sleeping laptop should not stop all reports; common key formats are still caught | user |
 | 13 | "Only realistic leaks": after R5, a newly found filter leak blocks only if ordinary log, error or chat output would produce it. Other odd spellings go to Accepted Risks as known limits, secrets included. It covers only new finds in what the filter recognizes, not g8, g9 and g10, an earlier gap coming back, a failing Spec validation command, or a Spec rule that is not implemented; those still block (card ce6aad09-f5d5-f791-a960-47281ecf6b80) | Free text has endless spellings, so checks could go on finding one more; the screen already tells people the filter can miss things | user |
+| 14 | "Fix these, one last check": fix g14 and g15, then attempt 7 confirms g1 to g15, the text that must stay and the rest of the plan. A new kind of filter leak goes to Accepted Risks as a known limit and does not block, even a realistic one. Still blocking: an earlier leak coming back, a Spec rule not built, a failing validation command, or any gap outside what the filter recognizes. Replaces Decision 13's bar for attempt 7 (card 431eac05-612e-43f9-7cea-ed7e8d9a5e7e) | Six checks each found another spelling; a pattern filter cannot be complete, and the screen says so | user |
 
 ## Spec
 
@@ -206,7 +207,8 @@ list of known values. In this order:
    (`**Password:** x`), after a flag (`--token x`), as the next quoted item of a list
    (`'--token', 'x'`), in backticks or quotes after "is", in the next cell of a Markdown table or in
    the column under such a heading, and as the password in `curl -u user:x`, `mysql -px`,
-   `sshpass -p x` and `user:x@tcp(...)`. For `authorization` and `cookie` (and `set-cookie`) the value is
+   `sshpass -p x` and `user:x@tcp(...)`. A label that ends its line has its value in the backticks
+   or code block below it, and a name may be a quoted index (`os.environ["API_TOKEN"] = "x"`). For `authorization` and `cookie` (and `set-cookie`) the value is
    everything to the closing quote, or to the end of the line when unquoted. Then hex runs of 32 or more except
    the app's and machines' own commits, and runs of 32 or more letters, digits, `_` or `-` that mix upper
    case, lower case and digits. UUIDs stay. → `[filtered secret]`
@@ -699,3 +701,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Sub-lead ran real tools in an empty home folder with invented values and passed the output through the filter: curl (-v, --trace-ascii), git (login in the remote, trace, config), npm, pip, uv, Python and Node HTTP debug output and stack traces, requests, printenv, bash -x, ssh -v, wget, psql, redis-cli, jq, make, strace, Docker Compose config. Prompts, Markdown replies, `docker inspect` and journal JSON were written by hand in their usual shape; no container or journal of Collin's was read. Leaks found went to their rules in the filter, S10 rule 2 says which, and three rarer ones went to Accepted Risks.
 - 2026-12-24 — Verification attempt 6 started on 17ee92553 with one verifier (claude), under Decision 13's bar; its checks are listed in COMPLETION.md.
 - 2026-12-24 — Verification attempt 6 on 17ee92553 (claude) failed with two new filter leaks, g14 and g15, both reproduced by the sub-lead; see REMEDIATION-6.md. g16 is a rare path. g1 to g13 are closed. Nothing started: the lead takes the choice to Collin.
+- 2026-12-24 — Collin chose "Fix these, one last check" (Decision 14). The sub-lead fixed g14 and g15 at the secret rule, with S10 rule 2 extended only for these two; see REMEDIATION-6.md.
