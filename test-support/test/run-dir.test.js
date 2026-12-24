@@ -266,7 +266,7 @@ test('intermediate launcher exit leaves owned grandchild alive until watchdog fo
     `,
   ], { env: { ...process.env, TMPDIR: root }, stdio: ['ignore', 'pipe', 'pipe'] });
 
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30000;
   while (!fs.existsSync(readyFile) && Date.now() < deadline) {
     await new Promise(r => setTimeout(r, 20));
   }

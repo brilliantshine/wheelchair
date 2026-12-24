@@ -22,7 +22,8 @@ function cleanEnv(root) {
   return env;
 }
 
-function waitFile(filePath, timeoutMs = 5000) {
+// Fixture startup is several process starts deep, which takes seconds on a GitHub Mac.
+function waitFile(filePath, timeoutMs = 30000) {
   return new Promise((resolve, reject) => {
     const deadline = Date.now() + timeoutMs;
     const tick = () => {
@@ -743,7 +744,7 @@ exec node ${JSON.stringify(supervisedRunPath)} --timeout-ms 30000 --grace-ms 250
 
     const exited = waitExited(outer, 40000);
     exited.catch(() => {});
-    await waitFile(readyFile, 15000);
+    await waitFile(readyFile);
     const innerPayloadPid = Number(fs.readFileSync(innerPayloadPidFile, 'utf8').trim());
     assert.ok(innerPayloadPid > 0);
     assert.equal(ownership.isStopped(innerPayloadPid), false);
@@ -934,7 +935,7 @@ test('reaped detached leader with env-filtered descendant is cleaned up via reta
 
   let gcPid = 0;
   try {
-    await waitFile(readyFile, 5000);
+    await waitFile(readyFile);
     gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
     assert.ok(gcPid > 0);
     assert.equal(ownership.isStopped(gcPid), false);
@@ -970,7 +971,7 @@ exit 0
     process.execPath, '-e', 'process.exit(0);',
   ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
 
-  await waitFile(finStarted, 5000);
+  await waitFile(finStarted);
   sup.kill('SIGTERM');
   const { code } = await waitExited(sup, 5000);
   assert.equal(code, 143, 'SIGTERM during natural-exit cleanup must return 143');
@@ -1037,7 +1038,7 @@ for (const mode of [
 
     let latePid = 0;
     try {
-      await waitFile(readyFile, 5000);
+      await waitFile(readyFile);
       sup.kill('SIGTERM');
       const { code } = await waitExited(sup, 5000);
       latePid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8').trim()) : 0;
@@ -1111,7 +1112,7 @@ test('gated detached spawn and fork retain TERM-ignoring anchor when TERM handle
   let spawnLatePid = 0;
   let forkLatePid = 0;
   try {
-    await waitFile(readyFile, 5000);
+    await waitFile(readyFile);
     sup.kill('SIGTERM');
     const { code } = await waitExited(sup, 5000);
     spawnLatePid = fs.existsSync(spawnPidFile) ? Number(fs.readFileSync(spawnPidFile, 'utf8').trim()) : 0;
@@ -1159,7 +1160,7 @@ test('clean exit and prompt TERM exit do not wait out the grace period', async (
     `,
   ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
 
-  await waitFile(readyFile, limitMs);
+  await waitFile(readyFile);
   sup.kill('SIGTERM');
   const { code } = await waitExited(sup, limitMs);
   assert.equal(code, 143);
