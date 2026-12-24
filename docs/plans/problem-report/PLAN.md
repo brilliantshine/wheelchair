@@ -544,3 +544,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: T3, `recentMessages` source: it gathers the chat directly rather than through the chat cache, because only the direct path says whether each transcript was read.
 - 2026-12-24 — Choice: T3, `threadHistory`: kept its own `leads` set, still used for queue and sent decision times.
 - 2026-12-24 — Choice: T3, tests: a generated Claude transcript with a real card press backs both transcript-read cases.
+- 2026-12-24 — T2, settled by the lead: when the journal result is empty, `systemctl --user show -p LoadState --value <unit>` tells a missing unit (`not-found` or a failed call: `unavailable`) from a quiet one (`ok` with no lines), with a test for each. Within S7; the Spec does not change.
