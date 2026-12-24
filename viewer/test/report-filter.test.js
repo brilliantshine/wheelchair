@@ -332,16 +332,22 @@ const boundaryKnown = {
   homes: ['/home/fixture'], commits: [fixtureCommit, fixtureShortCommit],
 };
 
+const fullIPv6 = 'fd7a:115c:a1e0:ab12:4843:cd96:6258:b240';
+const shortIPv6 = 'fd7a:115c:a1e0::6258:b240';
+const portForms = [fullIPv6, shortIPv6].flatMap(address => [7374, 41234].flatMap(port =>
+  [address, '[' + address + ']'].map(host => [host, port])));
 const boundaryStarts = [
   '', ' ', '\n', '\t', '=', ':', '"', "'", '`', '(', '[', '{', '<', ',', ';', '|', '**',
   '_', '- ', 'fn@', '->', '2>', '&', '\\n', '\\\\n', '\\'.repeat(4) + 'n', '\\t',
   '\\r\\n', '\\u0000', '\x1b[31m', '\\u001b[31m', '\\x1b[1;32m', '\\033[0m',
   '-I', '-L', '路径', '\u00a0', '…', '/wheelchair/assets/a.js\\n',
   '/wheelchair/app/thread\\n', fixtureCommit + ' ',
+  String.raw`\u2018`, String.raw`\u201c`, String.raw`\u003c`, String.raw`\u0027`, String.raw`\x27`,
+  String.raw`\u{201c}`, String.raw`\\u201c`, '“', '‘', ':-', ' -', '...', '~~',
   ...[fixtureCode, fixtureInstall + '/viewer/a.js'].flatMap(code =>
     ['\\n', ',', ':3:4)', '|'].map(end => code + end)),
 ];
-const boundaryEnds = ['', ' kept', '\nkept', '\\nkept', '\x1b[0m kept', '" kept', ', kept', '. kept', ': kept'];
+const boundaryEnds = ['', ' kept', '\nkept', '\\nkept', '\x1b[0m kept', '" kept', ', kept', '. kept', ': kept', String.raw`\u2019`, '”', '}'];
 
 for (const [kind, value, privatePart, options = {}] of [
   ['absolute path', '/opt/privatepart/app/run.sh', /privatepart/],
@@ -352,6 +358,9 @@ for (const [kind, value, privatePart, options = {}] of [
   ['UNC path', String.raw`\\nas\privatepart\x`, /privatepart/],
   ['IPv4', '10.2.3.4', /10\.2\.3/],
   ['IPv6', 'fd00:12::9', /fd00/],
+  ...portForms.map(([host, port]) => ['IPv6 ' + host + ':' + port, host + ':' + port, /fd7a/]),
+  ['IPv4 with port', '10.2.3.4:7374', /10\.2\.3/],
+  ['curly quoted password', 'password: “privatepart two”', /privatepart|two/],
   ['email', 'privatepart@corp.invalid', /privatepart/],
   ['outside link', 'https://privatepart.invalid/a', /privatepart/],
   ['host name', 'moonbase', /moonbase/, { omitUnderscore: true }],
@@ -516,6 +525,12 @@ for (const [name, item, options = {}] of [
   ['Firefox version', 'Firefox/121.0', { uncPath: true }],
   ['ISO timestamp', '2026-12-24T10:00:00Z'],
   ['clock time', '12:30:45'],
+  ['IPv6 loopback and port', '[::1]:7374'],
+  ['local connection annotation', 'Local (:::0)'],
+  ['colon-separated numbers', '1:2:3'],
+  ['Node internal frame', 'node:internal/x:95:5'],
+  ['hyphen before a relative path', 're-/x/y', { uncPath: true }],
+  ['dots within a word', 'a...b', { uncWord: true }],
   ['loopback and port', '127.0.0.1:7374'],
   ['session name', 'wc-0123456789ab-worker-3', { uncWord: true }],
   ['exit code', 'exit code 1'],
@@ -536,9 +551,10 @@ for (const [name, item, options = {}] of [
         // These combinations already match a rule that spans into the surrounding
         // text. Exercise their output and second pass without requiring raw text.
         const unc = start === '\\'.repeat(4) + 'n' ||
-          (start === String.raw`\\n` && (options.uncPath || (options.uncWord && end === String.raw`\nkept`)));
+          (start === String.raw`\\n` && (options.uncPath || (options.uncWord && end === String.raw`\nkept`))) ||
+          (options.joinsHex && start === String.raw`\\u201c` && end === String.raw`\nkept`);
         const mixed = options.joinsFlag && ['-I', '-L'].includes(start);
-        const hex = options.joinsHex && start === String.raw`\u0000`;
+        const hex = options.joinsHex && /\\(?:u[0-9a-f]{4}|x[0-9a-f]{2})$/i.test(start);
         if (unc || mixed || hex) {
           assert.ok(actual === expected || actual.includes(unc ? '[filtered path]' : marker), label);
           assert.ok(actual.startsWith('before! ') && actual.endsWith('\n!after'), label);
@@ -570,3 +586,59 @@ for (const unit of ['\\ ', '/a\\ ', '\\/', 'a:\\/\\/', '/a\\ b/']) test(`1 MiB o
   filterText(input, { projects: ['/work/My Fixture/app'] });
   assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
 });
+
+
+const escapedQuoteLog = String.raw`{"m":"to \u2018/opt/priv/x\u2019 \u201cmoonbase\u201d \u201810.2.3.4\u2019 \u201c` + awsFixture + String.raw`\u201d"}`;
+const escapedAngleLog = String.raw`{"msg":"from \u003cmoonbase\u003e at \u003c/opt/priv/x\u003e"}`;
+for (const [input, expected = input] of [
+  [`connect ENETUNREACH ${fullIPv6}:7374 - Local (:::0)`, 'connect ENETUNREACH [filtered address]:7374 - Local (:::0)'],
+  [`connect ENETUNREACH ${shortIPv6}:41234 - x`, 'connect ENETUNREACH [filtered address]:41234 - x'],
+  ...portForms.map(([host, port]) => [host + ':' + port,
+    host === shortIPv6 && port === 7374 ? '[filtered address]' : '[filtered address]:' + port]),
+  ['10.2.3.4:7374', '[filtered address]:7374'],
+  [fullIPv6 + ':', '[filtered address]:'],
+  ['[::1]:7374'], ['::1'], ['Local (:::0)'], ['12:30:45'], ['1:2:3'], ['node:internal/x:95:5'],
+  [escapedQuoteLog, String.raw`{"m":"to \u2018[filtered path]\u2019 \u201c[filtered name]\u201d \u2018[filtered address]\u2019 \u201c[filtered secret]\u201d"}`],
+  [escapedAngleLog, String.raw`{"msg":"from \u003c[filtered name]\u003e at \u003c[filtered path]\u003e"}`],
+  ['cd "${ROOT:-/opt/priv/app}"', 'cd "${ROOT:-[filtered path]}"'],
+  ['${ROOT:-~/priv/app}', '${ROOT:-[filtered path]}'],
+  ...[':-', ' -', '(-', 'Reading...', 'Reading.....', '~~'].flatMap(start =>
+    ['/opt/x/y', '~/priv/x', String.raw`C:\priv\x`, String.raw`\\nas\priv\x`].map(path =>
+      [start + path, start + '[filtered path]'])),
+  ['re-/x/y'], ['--no-/x/y'], ['a--/x/y'], ['a...b'],
+  ...[['password: ', '“', '”'], ['token=', '‘', '’'],
+    ['token=', String.raw`\u201c`, String.raw`\u201d`],
+    ['token=', String.raw`\u0022`, String.raw`\u0022`],
+    ['token=', String.raw`\u0027`, String.raw`\u0027`],
+    ['token=', String.raw`\\u{201c}`, String.raw`\\u201d`],
+    ['token=', String.raw`\x27`, String.raw`\u0027`],
+  ].map(([key, open, close]) => [key + open + 'S two' + close + ' kept', key + open + marker + close + ' kept']),
+  ['Authorization: “S two\nkept”', 'Authorization: “' + marker + '\nkept”'],
+  [String.raw`Cookie: \u2018S two` + '\nkept', String.raw`Cookie: \u2018` + marker + '\nkept'],
+  ['token=“S two\nkept”', 'token=' + marker + ' two\nkept”'],
+  [String.raw`token=\u0022S two` + '\nkept', 'token=' + marker + ' two\nkept'],
+  [String.raw`\u0061lice-like`],
+  [String.raw`\u0061alice-like`],
+  [String.raw`\u00e9alice-like`],
+  [String.raw`\u{0031}alice-like`],
+  [String.raw`alice\u00e9-like`],
+  [String.raw`\x61alice-like`],
+  [String.raw`\u{8def}alice-like`, String.raw`\u{8def}[filtered name]-like`],
+  [String.raw`\u{0061}` + awsFixture],
+  [String.raw`\u{0061}10.2.3.4`],
+  [String.raw`\u{0061}/opt/priv/x`],
+  [String.raw`\u{0061}fd00:12::9`],
+  [String.raw`\\u0028/opt/priv/x`, String.raw`\\u0028[filtered path]`],
+  [String.raw`\\\\\u0028\\nas\priv\x`, String.raw`\\\\\u0028[filtered path]`],
+  [String.raw`\\u0061\priv\x`, '[filtered path]'],
+]) savedCase('R5.2–3 exact output for ' + JSON.stringify(input), input, expected, [], boundaryKnown);
+
+for (const unit of ['service ready\n', String.raw`\u201c`, ':-', 'fd7a:', '1:', 'token=“']) {
+  test('R5.4 1 MiB of ' + JSON.stringify(unit), () => {
+    const input = unit.repeat(Math.ceil(1024 * 1024 / Buffer.byteLength(unit)));
+    const start = performance.now();
+    filterText(input, boundaryKnown);
+    const duration = performance.now() - start;
+    assert.ok(duration < 1000, `${JSON.stringify(unit)} took ${duration.toFixed(1)} ms`);
+  });
+}

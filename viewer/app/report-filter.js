@@ -17,15 +17,32 @@ const continued = chars => chars + '*(?:' + writtenSpace + chars + '*)*';
 const unspacedScript = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 const shortFlag = /(?<![\p{L}\p{N}-])-[A-Za-z]/u.source;
 const colorCode = /(?:\x1b|\\(?:x1[bB]|u001[bB]|u\{0?1[bB]\}|033))\[[0-?]*[ -/]*[A-Za-z]/.source;
-const controlEscape = /\\(?:[nrtbfv0]|x[01][0-9a-fA-F]|u00[01][0-9a-fA-F]|u\{(?:[01]?[0-9a-fA-F])\})/.source;
-const writtenSeparator = '(?:' + colorCode + '|' + controlEscape + '|' + shortFlag + ')';
+const shortEscape = /\\[nrtbfv0]/.source;
+const writtenCharacter = /\\(?:u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\})|x[0-9a-fA-F]{2})/.source;
+const writtenSeparator = '(?:' + colorCode + '|' + shortEscape + '|' + shortFlag + ')';
+const wordCharacter = /[\p{L}\p{N}]/u;
+const pathBoundary = /(?<=(?<![\p{L}\p{N}-])-|\.{3}|~~)/u.source;
 
-function valueStart(previous, { underscore = false, path = false } = {}) {
+function decodeWrittenCharacter(written) {
+  const kind = written.lastIndexOf('\\') + 1;
+  const digits = written[kind + 1] === '{' ? written.slice(kind + 2, -1) : written.slice(kind + 1);
+  const code = Number.parseInt(digits, 16);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : '';
+}
+
+function writtenBoundary(written) {
+  const char = decodeWrittenCharacter(written);
+  return char !== '' && (!wordCharacter.test(char) || unspacedScript.test(char));
+}
+
+function valueStart(previous, { underscore = false, path = false, group = '' } = {}) {
   // An escaped break before a name or address already filtered on an earlier
   // pass cannot open a network path. Secret markers still follow UNC rules.
   const notFinishedValue = path ? /(?!\\\\[nrtbfv0]\uE001)/.source : '';
-  return notFinishedValue + '(?:' + previous + '|(?<=' + writtenSeparator + '|' + unspacedScript.source
-    + (underscore ? '|_' : '') + '))';
+  // Capture the spelling so the matcher can classify the complete code point.
+  return notFinishedValue + '(?:(?<=(?<writtenStart' + group + '>' + writtenCharacter + '))|'
+    + previous + '|(?<=' + writtenSeparator + '|' + unspacedScript.source
+    + (underscore ? '|_' : '') + ')' + (path ? '|' + pathBoundary : '') + ')';
 }
 
 // Machine offsets are validated as UTF-8 boundaries by the caller. Visit each
@@ -80,31 +97,54 @@ function redactSecrets(text, known, savedRanges) {
     }
   }
   for (const secret of values(known.secrets)) find(new RegExp(escape(secret), 'g'));
-  ranges.push(...guard.findMatches(text));
-  const separators = new RegExp(writtenSeparator + '|' + unspacedScript.source, 'gu');
-  const separated = text.replace(separators, match => ' '.repeat(match.length));
-  if (separated !== text) ranges.push(...guard.findMatches(separated));
+  const characters = new RegExp(writtenCharacter, 'g');
+  const normalize = written => (writtenBoundary(written) ? ' ' : 'a').repeat(written.length);
+  const decodedBoundaries = text.replace(characters, normalize);
+  ranges.push(...guard.findMatches(decodedBoundaries));
+  const separators = new RegExp(writtenSeparator + '|(' + writtenCharacter + ')|' + unspacedScript.source, 'gu');
+  const separated = text.replace(separators, (match, written) =>
+    written ? normalize(written) : ' '.repeat(match.length));
+  if (separated !== decodedBoundaries) ranges.push(...guard.findMatches(separated));
   find(/\[credential removed\]/g);
 
   const quoteContinuations = new Map();
+  const unclosedQuotes = new Map();
   function quotedEnd(text, start, opening) {
     const slashes = opening.lastIndexOf('\\') + 1;
-    const delimiter = opening.slice(slashes);
+    const spelling = opening.slice(slashes);
+    const written = spelling.length > 1 && /^[ux]/.test(spelling);
+    const quote = written ? decodeWrittenCharacter(opening) : spelling;
+    const delimiter = { '“': '”', '‘': '’' }[quote] ?? quote;
+    const newQuote = written || delimiter !== spelling;
     const multiline = delimiter.length === 3 || delimiter === '`';
     let continuations = quoteContinuations.get(opening);
     let i = start + opening.length;
+    if (newQuote && unclosedQuotes.get(opening) >= i) {
+      return { end: unclosedQuotes.get(opening), closing: '' };
+    }
+    let closing = '';
     let end = 0;
     const crossed = [];
     while (i < text.length) {
       let count = 0;
       while (text[i + count] === '\\') count++;
-      if ((slashes ? count === slashes : count % 2 === 0) && text.startsWith(delimiter, i + count)) {
-        end = i + count + delimiter.length;
-        break;
+      if (slashes ? count === slashes : count % 2 === 0) {
+        if (written) {
+          const candidate = matchAt(writtenQuoteAt, text, i + count - 1)?.[0];
+          if (candidate && decodeWrittenCharacter(candidate) === delimiter) {
+            closing = text.slice(i, i + count + candidate.length - 1);
+          }
+        } else if (text.startsWith(delimiter, i + count)) {
+          closing = text.slice(i, i + count + delimiter.length);
+        }
+        if (closing) {
+          end = i + closing.length;
+          break;
+        }
       }
       i += count;
       if (text[i] === '\n' || text[i] === '\r') {
-        if (!multiline && count % 2 === 0) break;
+        if (newQuote || (!multiline && count % 2 === 0)) break;
         i += text[i] === '\r' && text[i + 1] === '\n' ? 2 : 1;
         // Any read that crosses this break resumes in the same quote state.
         if (continuations?.has(i)) {
@@ -121,16 +161,20 @@ function redactSecrets(text, known, savedRanges) {
       for (const position of crossed) continuations.set(position, end);
       quoteContinuations.set(opening, continuations);
     }
-    return end
-      ? { end, closing: opening }
-      : { end: lineEnd(text, start + opening.length), closing: '' };
+    if (end) return { end, closing: closing || opening };
+    end = newQuote ? i : lineEnd(text, start + opening.length);
+    if (newQuote) unclosedQuotes.set(opening, end);
+    return { end, closing: '' };
   }
 
-  const quoteAt = /"""|'''|\\*["'\x60]/y;
+  const writtenQuote = /\\(?:u(?:00(?:22|27)|201[cCdD89]|\{0*(?:22|27|201[cCdD89])\})|x(?:22|27))/.source;
+  const writtenQuoteAt = new RegExp(writtenQuote, 'y');
+  const newQuoteAt = new RegExp('[“‘]|' + /\\*/.source + writtenQuote.replaceAll('[cCdD89]', '[cC8]'), 'y');
+  const quoteAt = new RegExp(/"""|'''|\\*["'\x60]/.source + '|' + newQuoteAt.source, 'y');
   const pythonQuoteAt = /[ubr](?=["'])/iy;
   const typeAt = /(?:[A-Za-z_$][\w$]*(?:\(\d+\))?|\[Object: null prototype\])[ \t]+(?=[{[])/y;
   const nextLineAt = /(?:\r\n|[\r\n])([ \t]+)/y;
-  const wrappedValueAt = /[\\'"\x60{[<]|[ubr]["']/iy;
+  const wrappedValueAt = /[\\'"\x60{[<“‘]|[ubr]["']/iy;
   const bufferAt = /<Buffer\b[^>\r\n]*(?:>|(?=[\r\n]|$))/y;
   const lineAt = /[^\r\n]*/y;
   const bareHeaderLiteralAt = /(?:null|true|false|undefined|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?=[ \t]*(?:[,}\]\r\n]|$))/y;
@@ -160,7 +204,7 @@ function redactSecrets(text, known, savedRanges) {
     let cursor = start + 1;
     while (pending.length && cursor < input.length) {
       const char = input[cursor];
-      if (char === "'" || char === '"' || char === '`' || char === '\\') {
+      if (char === "'" || char === '"' || char === '`' || char === '\\' || char === '“' || char === '‘') {
         const quote = matchAt(quoteAt, input, cursor);
         if (quote) {
           cursor = quotedEnd(input, cursor, quote[0]).end;
@@ -205,14 +249,15 @@ function redactSecrets(text, known, savedRanges) {
 
     const python = matchAt(pythonQuoteAt, input, start)?.[0] ?? '';
     const opening = matchAt(quoteAt, input, start + python.length)?.[0] ?? '';
+    const header = /cookie|authorization/i.test(m[1]);
+    const quoted = opening && quotedEnd(input, start + python.length, opening);
     let valueStart = start, end, closing = '';
-    if (opening) {
-      ({ end, closing } = quotedEnd(input, start + python.length, opening));
+    if (quoted && (quoted.closing || header || !matchAt(newQuoteAt, opening, 0))) {
+      ({ end, closing } = quoted);
       valueStart += python.length + opening.length;
     } else {
       const type = matchAt(typeAt, input, start)?.[0] ?? '';
       const bracket = start + type.length;
-      const header = /cookie|authorization/i.test(m[1]);
       const literal = header && m[2] && matchAt(bareHeaderLiteralAt, input, start);
       const plain = header ? (literal ? bareHeaderLiteralAt : lineAt) : m[2] ? bareQuotedFieldAt : bareFieldAt;
       if (input[bracket] === '[' || input[bracket] === '{') {
@@ -267,8 +312,14 @@ function filterText(text, known = {}, savedRanges = []) {
       output += s;
       for (const _ of s.matchAll(SLOTS)) entries.push(kept[entry++]);
     }
-    for (const m of work.matchAll(re)) {
-      if (m.index < position) continue;
+    for (let m; (m = re.exec(work));) {
+      // A printed separator can look like a UNC prefix at depth two or greater.
+      if (m.groups?.uncEscape && writtenBoundary(m.groups.uncEscape)) {
+        re.lastIndex = m.index + (work.codePointAt(m.index) > 0xffff ? 2 : 1);
+        continue;
+      }
+      if (m.groups && Object.entries(m.groups).some(([group, written]) =>
+        group !== 'uncEscape' && written && !writtenBoundary(written))) continue;
       copy(work.slice(position, m.index));
       const result = decide(m);
       const length = m[0].length;
@@ -333,27 +384,41 @@ function filterText(text, known = {}, savedRanges = []) {
     replace(new RegExp(escape(base) + slash + '(' + codePath + ')' + fallback, 'gu'), m =>
       exemptPath(m[1] ?? m[0], m[1] && '<wheelchair>/' + m[1].replaceAll('\\', '/'), true));
   }
+  const uncStart = '(?:(?=(?<uncEscape>' + /\\*/.source + writtenCharacter + '))|)' + /\\\\/.source;
+  const writtenPathDelimiter = /(?:u(?:201[89cCdD]|00(?:22|27|3[cCeE])|\{0*(?:201[89cCdD]|22|27|3[cCeE])\})|x(?:22|27|3[cCeE]))/.source;
+  const pathDelimiter = /\\{1,8}/.source + writtenPathDelimiter;
+  const pathSlash = '(?!' + pathDelimiter + ')' + /[\\/]/.source;
+  const pathChars = '(?:(?!' + pathDelimiter + ')' + /[^\s"'<>“”‘’}:?#]/.source + ')';
   for (const base of folders([...values(known.projects), ...values(known.homes)])) {
-    const chars = '[^\\s"\'<>]';
+    const chars = '(?:(?!' + pathDelimiter + ')' + /[^\s"'<>“”‘’}]/.source + ')';
     const written = escape(base).replaceAll('/', () => writtenSlash).replaceAll(' ', () => '(?:' + writtenSpace + '| )');
     replace(new RegExp(written + (base.includes('\\') ? chars + '*' : continued(chars)), 'g'), () => finished('[filtered path]'));
   }
-  replace(new RegExp(valueStart(/(?<![\p{L}\p{N}])/u.source, { underscore: true, path: true }) + /[A-Za-z]:[\\/][^\s"'<>:?#]+/.source, 'gu'), () => finished('[filtered path]'));
+  replace(new RegExp(valueStart(/(?<![\p{L}\p{N}])/u.source, { underscore: true, path: true }) + /[A-Za-z]:[\\/]/.source + pathChars + '+', 'gu'), () => finished('[filtered path]'));
   replace(new RegExp(pathStart + '(' + '/wheelchair/assets/' + keptFilename + location + ')' + /(?:[?#][^\s"'<>]*)?/.source, 'gu'),
-    m => exemptPath(m[1], m[1]));
+    m => exemptPath(m.at(-1), m.at(-1)));
   replace(/(?:\/wheelchair\/|\/v1\/)[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => m[0].split(/[?#]/)[0]);
-  replace(new RegExp(pathStart + /\\\\(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/.source, 'gu'), () => finished('[filtered path]'));
-  const pathChars = /[^\s"'<>:?#]/.source;
-  replace(new RegExp(pathStart + '(?:~' + writtenSlash + '|' + writtenSlash + '(?!(?:wheelchair|v1)' + writtenSlash + '))' + pathChars + '+(?:' + writtenSpace + pathChars + '*)*[\\\\/]' + continued(pathChars), 'gu'), () => finished('[filtered path]'));
-  replace(new RegExp('(?:' + pathStart + /~\/|\/(?:home|Users)\//.source + ')' + /[^\s"'<>:?#]+/.source, 'gu'), () => finished('[filtered path]'));
-  replace(new RegExp(valueStart(/(?<![a-zA-Z0-9])/.source) + /(?:\[[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?\]|(?=[a-fA-F0-9]|::)[a-fA-F0-9]{0,4}:(?:[a-fA-F0-9:]{0,40}:)?(?:\d{1,3}\.){3}\d{1,3}(?![a-zA-Z0-9])|(?=[a-fA-F0-9]|::)[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/.source, 'gu'), m => {
+  replace(new RegExp(pathStart + uncStart + '(?:' + pathChars + '+' + pathSlash + ')+' + pathChars + '*', 'gu'), () => finished('[filtered path]'));
+  replace(new RegExp(pathStart + '(?:~' + writtenSlash + '|' + writtenSlash + '(?!(?:wheelchair|v1)' + writtenSlash + '))' + pathChars + '+(?:' + writtenSpace + pathChars + '*)*' + pathSlash + continued(pathChars), 'gu'), () => finished('[filtered path]'));
+  replace(new RegExp('(?:' + pathStart + /~\/|\/(?:home|Users)\//.source + ')' + pathChars + '+', 'gu'), () => finished('[filtered path]'));
+  replace(new RegExp(valueStart(/(?<![a-zA-Z0-9])/.source) + /(?:\[[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?\]|(?=[a-fA-F0-9]|::)[a-fA-F0-9]{0,4}:(?:[a-fA-F0-9:]{0,40}:)?(?:\d{1,3}\.){3}\d{1,3}(?![a-zA-Z0-9])|(?=[a-fA-F0-9]|::)[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}:?(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/.source, 'gu'), m => {
     let address = m[0].replace(/^\[/, '').replace(/\]$/, '').split('%')[0];
     let suffix = '';
-    if (isIP(address) !== 6 && address.endsWith(':') && !m[0].startsWith('[')) {
-      address = address.slice(0, -1);
-      suffix = ':';
+    if (isIP(address) !== 6 && !m[0].startsWith('[')) {
+      if (address.endsWith(':')) {
+        address = address.slice(0, -1);
+        suffix = ':';
+      }
+      if (isIP(address) !== 6) {
+        const port = address.match(/:\d{1,5}$/)?.[0];
+        if (port) {
+          address = address.slice(0, -port.length);
+          suffix = port + suffix;
+        }
+      }
     }
-    if (isIP(address) !== 6) return null;
+    // Node's local connection annotation uses the unspecified address and port zero.
+    if (isIP(address) !== 6 || (address === '::' && suffix === ':0')) return null;
     if (new URL('http://[' + address + ']/').hostname === '[::1]') return null;
     return finished('[filtered address]' + suffix);
   });
@@ -377,9 +442,11 @@ function filterText(text, known = {}, savedRanges = []) {
     nameGroups.at(-1).forms.push(...new Set([name, encoded, allBytes].map(escape)));
   }
   if (nameGroups.length) {
-    const pattern = nameGroups.map(({ anywhere, forms }) => {
+    const pattern = nameGroups.map(({ anywhere, forms }, group) => {
       const alternatives = '(?:' + forms.join('|') + ')';
-      return anywhere ? alternatives : valueStart(/(?<![\p{L}\p{N}])/u.source) + alternatives + '(?:(?![\\p{L}\\p{N}])|(?=' + unspacedScript.source + '))';
+      return anywhere ? alternatives : valueStart(/(?<![\p{L}\p{N}])/u.source, { group }) + alternatives
+        + '(?:(?=(?<writtenEnd' + group + '>\\\\*' + writtenCharacter + '))|(?!(?:\\\\*' + writtenCharacter
+        + '|[\\p{L}\\p{N}]))|(?=' + unspacedScript.source + '))';
     }).join('|');
     replace(new RegExp(pattern, 'giu'), () => finished('[filtered name]'));
   }
