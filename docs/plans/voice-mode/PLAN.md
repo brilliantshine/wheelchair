@@ -54,6 +54,9 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 22 | Answering question cards by voice is split into its own follow-up thread "Answer question cards by voice", which depends on this one; decisions 9, 10 (answering part) and 21 move with it. This thread only reads question cards aloud. IDEA.md What and What good looks like updated, item moved to Not doing | User picked "Split it off" on split question `5c3f9636-520c-4af3-bcbc-3f9cc0573c14` (round 3) | idea-change |
 | 23 | IDEA.md "What good looks like" PC bullet reworded: words are ready to check and send, or sent straight away by setting | Aligns with the user's "Hold it for me to check" (card cd9b62e8); no change in intent | idea-change |
 | 24 | Decision 18 (Read aloud button) and the Read-aloud part of 20 move with the split (D22); reading a card already waiting at page load is left to that thread | Round 4 intent finding: those entries contradicted the post-split Spec | review-round-4 |
+| 25 | The mic is an icon only, centred and the same size as the buttons beside it. Supersedes the 48 px size and the "Voice"/"Cancel" labels | Collin, reviewing #394: the label is one more thing in the bar and the button looked off centre | user |
+| 26 | The "Spoken replies" switch moves into the thread's ⋯ menu; the assistant and project lead pages get a ⋯ menu for it. "Tap to turn on spoken replies" shows above the box | Collin picked "In the ⋯ menu" while reviewing #394 | user |
+| 27 | The mic button finishes and keeps the words (checkmark); a ✕ in the "Mic on" strip discards. Words on screen survive a slow recognizer, and typing while the mic is on is kept | Collin asked for these fixes while reviewing #394: "Cancel" kept or even sent the words, and two paths lost text | user |
 
 ## Spec
 
@@ -141,8 +144,10 @@ spoken.
   focus is in neither conversation, the pop-up when it is open, otherwise the thread page composer. Where
   neither exists (a page other than the thread page with the pop-up closed) the shortcut
   does nothing.
-- Layout follows the agreed mockups (below): mic button beside the message box, at least
-  48 px square, within thumb reach on phone; "Spoken replies" switch beside it.
+- Layout follows the agreed mockups (below), except where D25–D27 changed it: the mic is an icon
+  with no visible label, centred, the same size as the buttons beside it (thread: 44 px on phone,
+  36 px on desktop; pop-up: 36 px) and evenly spaced. The "Spoken replies" switch is in the
+  thread's ⋯ menu; nothing sits above the message box unless the mic is on or a voice notice shows.
 
 ### S6 Talking
 - Phone and pointer: tap the mic to start, tap again to stop; pressing and holding for
@@ -151,17 +156,21 @@ spoken.
   while focus is in a text box; release stops. A shortcut press released within 200 ms does
   nothing (no listening is kept, nothing changes). The shortcut is changeable in Settings
   (S9); it must include Ctrl, Alt or Meta plus one other key.
-- Esc while listening discards: listening stops and the text added by this session is
-  removed from the box.
+- Esc, or the ✕ button in the "Mic on" strip, discards: listening stops, the words this session
+  spoke are removed from the box, anything typed meanwhile stays, and nothing is sent.
+- Typing, pasting, deleting or sending while listening is never overwritten by later speech. If the
+  edit touches the phrase still being recognised, that phrase stays as edited.
 - While listening: words fill the target live (partial text, replaced by final text), the
   level meter moves, a "Mic on" sign and "Listening" label show, the mic button becomes
-  "Cancel listening". Icon and label change, never colour alone.
+  a checkmark, "Finish voice input". The icon and accessible name change, never colour alone.
 - Message box target: spoken words are appended to any existing draft (separated by a
   space); attachments, drafts and project-lead IndexedDB drafts are untouched. When
   listening stops: with "Review before sending" on (default) the text stays for the user
   to edit and send; with it off, the composer's normal send runs (same `/messages` call,
   queue and pending bubble as a typed send, `viewer/pages/thread.js:1198-1219,6826-6857`).
-- Nothing heard (no final text): show "I didn't catch that" for 3 seconds, send nothing,
+- Finishing waits up to 1.5 seconds for the browser's last correction, then keeps the words on
+  screen even if the browser never marked them final.
+- Nothing heard (no words at all): show "I didn't catch that" for 3 seconds, send nothing,
   change nothing.
 - Starting to listen stops any speech in progress (S8).
 
@@ -179,14 +188,14 @@ spoken.
   as it is (it does not govern mic access).
 
 ### S8 Spoken replies
-- One "Spoken replies" switch beside the thread page's mic, off by default, saved per
+- One "Spoken replies" switch in the thread page's ⋯ menu (D26), off by default, saved per
   browser. The pop-up shows no switch (as in its agreed mockup) and follows the same
   `voice-spoken` setting.
 - **Unlocking speech.** Browsers (iPhone Safari, and Chrome before any interaction) refuse
   speech that does not follow a user gesture. Turning the switch on and the first tap or key press anywhere on the page after load each "prime" speech by
   calling `speak` with a silent (empty or zero-volume) utterance inside that gesture. If a
   queued item is refused or never starts within 2 seconds, it is kept and a **Tap to
-  turn on spoken replies** control shows beside the mic; tapping it primes speech and plays
+  turn on spoken replies** control shows above the message box; tapping it primes speech and plays
   the waiting item. Speech never fails silently.
 - While on and the page is visible: each lead or assistant reply in the thread page's
   conversation, and in the conversation the pop-up is showing while it is open, that arrives
@@ -262,8 +271,8 @@ Browser tests inject fake `SpeechRecognition`, `getUserMedia` and `speechSynthes
   paths, lists dropped; 40-word cap; "More on screen."; empty case), setting defaults and
   invalid stored values.
 - `npm --prefix viewer run test:browser -- test/app-voice.spec.js` (new, added to
-  `viewer/test/firefox-specs.js` because it checks phone geometry): mic button ≥48 px at
-  390 px width; shortcut hold fills the box live and keeps it with review on; review off
+  `viewer/test/firefox-specs.js` because it checks phone geometry): mic button matches its
+  neighbours at phone and desktop width (D25); shortcut hold fills the box live and keeps it with review on; review off
   sends through `/messages`; <200 ms press does nothing; Esc discards; existing draft and
   attachment kept; hidden page stops listening and keeps text; mic refused and unsupported
   notes; spoken replies speak only new lead replies, skip code, and Stop speaking cancels;

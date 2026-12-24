@@ -370,8 +370,12 @@
       if (window.WCPopup) { window.WCPopup.update(offered); return; }
       if (!offered.lead && !offered.assistant) return;
       if (!popupCss) {
-        const css = el('link'); css.rel = 'stylesheet'; css.href = '/wheelchair/assets/pages/assistant-popup.css';
-        document.head.appendChild(css); popupCss = true;
+        for (const name of ['assistant-popup.css', 'voice.css']) {
+          const href = '/wheelchair/assets/pages/' + name;
+          if (document.querySelector('link[href="' + href + '"]')) continue;
+          const css = el('link'); css.rel = 'stylesheet'; css.href = href; document.head.appendChild(css);
+        }
+        popupCss = true;
       }
       const load = (src) => new Promise((resolve) => { const s = el('script'); s.src = src; s.onload = resolve; s.onerror = resolve; document.head.appendChild(s); });
       if (!window.WCMarkdown) await load('/wheelchair/assets/pages/md.js');

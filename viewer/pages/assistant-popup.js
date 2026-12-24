@@ -126,7 +126,6 @@
     controlsHost: form,
     conversationRoot: panel,
     submit: () => form.requestSubmit(),
-    showSwitch: false,
     micBefore: send,
     isOpen: () => isOpen,
   });

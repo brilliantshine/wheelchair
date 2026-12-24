@@ -1405,7 +1405,7 @@
   function setMenuOpen(open) {
     if (!open && !menuOpen) return;
     menuOpen = open;
-    if (open) { setPanel(false); if (wideScreen.matches) window.WCAside?.closeList(); }
+    if (open) { setPanel(false); if (window.WCVoice) window.WCVoice.refresh(); if (wideScreen.matches) window.WCAside?.closeList(); }
     else {
       const asking = archiveAsk || exportAsk;
       archiveAsk = false; exportAsk = false;
@@ -1444,7 +1444,7 @@
     toggle.id = 'head-menu-toggle';
     toggle.setAttribute('aria-controls', 'head-menu');
     toggle.setAttribute('aria-expanded', String(menuOpen));
-    updateMenuIndicator(toggle, t.effective_verification);
+    updateMenuIndicator(toggle, special(t) ? null : t.effective_verification);
     return toggle;
   }
   function updateMenuIndicator(toggle, level) {
@@ -1854,6 +1854,8 @@
       line.appendChild(wrap);
       line.appendChild(headControl(button('Report a problem', 'small', () => window.wcProblemReport.open({ thread: id, send: body => post(API + '/reports', body), opener: () => menuOpen ? headEl.querySelector('[data-head-focus=report]') : $('head-menu-toggle') })), 'report'));
     }
+    const spoken = !t.archived && !t.project_lead_retired && window.WCVoice && window.WCVoice.makeSpokenSwitch();
+    if (spoken) { spoken.classList.add('small', 'menu-sep'); line.appendChild(headControl(spoken, 'voice-spoken')); }
     const stubless = t.stub && !t.sessions.length;
     if (!t.archived && !special(t)) {
       if (archiveBusy()) {
@@ -1875,7 +1877,7 @@
       err.setAttribute('role', 'alert');
       verifyGroup.appendChild(err);
     }
-    if (!special(t) && line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
+    if (line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
     if (t.project_lead) {
       renderFollowControls(followFocus);
@@ -7107,7 +7109,6 @@
     controlsHost: composerEl,
     conversationRoot: document.querySelector('.col-main'),
     submit: submitVoiceMessage,
-    showSwitch: true,
     isOpen: threadPageOpen,
   });
 

@@ -340,16 +340,17 @@
   function forwardResults(event, handlers) {
     const results = event && event.results ? event.results : [];
     const start = Number.isInteger(event.resultIndex) ? event.resultIndex : 0;
-    for (let index = start; index < results.length; index += 1) {
+    const unfinished = [];
+    for (let index = 0; index < results.length; index += 1) {
       const result = results[index];
-      const transcript = result && result[0] ? result[0].transcript : '';
+      const transcript = result && result[0] ? result[0].transcript.trim() : '';
       if (!transcript) continue;
-      if (result.isFinal) handlers.onFinal(transcript);
-      else {
-        handlers.onPartial(transcript);
-        handlers.onLevel(0.65);
-      }
+      if (!result.isFinal) unfinished.push(transcript);
+      else if (index >= start) handlers.onFinal(transcript);
     }
+    if (!unfinished.length) return;
+    handlers.onPartial(unfinished.join(' '));
+    handlers.onLevel(0.65);
   }
 
   function recognitionHandle(recognition) {
@@ -440,6 +441,9 @@
     speak: browserSpeak,
   });
 
+  // How long a stopped session waits for the browser's last correction before keeping what is on screen.
+  const STOP_WAIT_MS = 1500;
+
   // Controller: state, queue, listening
   let controller = null;
 
@@ -456,6 +460,7 @@
     return {
       api,
       composers: [],
+      switches: [],
       listening: null,
       queue: [],
       speech: null,
@@ -563,7 +568,6 @@
       conversationRoot: options.conversationRoot,
       micBefore: options.micBefore || null,
       submit: options.submit,
-      showSwitch: Boolean(options.showSwitch),
       isOpen: options.isOpen || alwaysOpen,
       isThread: Boolean(options.controlsHost &&
         (options.controlsHost.id === 'composer' ||
@@ -812,17 +816,20 @@
 
     function handlePartial(text) {
       if (state.listening !== session) return;
-      session.partial = String(text || '');
-      updateListeningText(session);
+      takeTypedEdits(session);
+      if (session.skipPhrase) return;
+      writeSpokenWords(session, String(text || '').trim());
     }
 
     function handleFinal(text) {
       if (state.listening !== session) return;
-      const final = String(text || '').trim();
-      if (final) session.finalText = joinSpeech(session.finalText, final);
-      session.partial = '';
-      session.hasFinal = Boolean(session.finalText);
-      updateListeningText(session);
+      takeTypedEdits(session);
+      if (session.skipPhrase) {
+        session.skipPhrase = false;
+        return;
+      }
+      writeSpokenWords(session, String(text || '').trim());
+      session.liveStart = session.liveEnd;
     }
 
     function handleLevel(level) {
@@ -844,15 +851,21 @@
     }
   }
 
+  // `value` is what this session last saw in the box, `spoken` marks which of its characters came
+  // from speech, and liveStart..liveEnd is the phrase still being recognised.
   function makeListeningSession(registration, source, shortcut) {
+    const value = registration.textarea.value;
     return {
       registration,
       source,
       shortcut: shortcut || null,
-      baseValue: registration.textarea.value,
-      finalText: '',
-      partial: '',
-      hasFinal: false,
+      value,
+      spoken: new Array(value.length).fill(false),
+      liveStart: value.length,
+      liveEnd: value.length,
+      skipPhrase: false,
+      typed: false,
+      heard: false,
       handle: null,
       startedAt: Date.now(),
       requestedStop: '',
@@ -860,20 +873,68 @@
     };
   }
 
-  function joinSpeech(first, second) {
-    return [first, second].filter(Boolean).join(' ').trim();
+  // Typing, pasting, deleting or sending while the mic is on: keep the box as the person left it.
+  function takeTypedEdits(session) {
+    const before = session.value;
+    const now = session.registration.textarea.value;
+    if (now === before) return;
+    const shorter = Math.min(before.length, now.length);
+    let start = 0;
+    while (start < shorter && before[start] === now[start]) start += 1;
+    let same = 0;
+    while (same < shorter - start &&
+        before[before.length - 1 - same] === now[now.length - 1 - same]) same += 1;
+    const end = before.length - same;
+    const added = new Array(now.length - same - start).fill(false);
+    session.spoken = session.spoken.slice(0, start).concat(added, session.spoken.slice(end));
+    session.value = now;
+    session.typed = true;
+    if (session.liveStart === session.liveEnd) return;
+    if (end <= session.liveStart) {
+      session.liveStart += now.length - before.length;
+      session.liveEnd += now.length - before.length;
+    } else if (start < session.liveEnd) {
+      // The phrase itself was edited, so its later corrections no longer apply.
+      session.skipPhrase = true;
+      session.liveStart = session.liveEnd;
+    }
   }
 
-  function updateListeningText(session) {
-    const speech = joinSpeech(session.finalText, session.partial);
-    const value = appendToDraft(session.baseValue, speech);
-    setTextarea(session.registration.textarea, value);
+  function writeSpokenWords(session, words) {
+    if (!words) return;
+    const textarea = session.registration.textarea;
+    if (session.liveStart === session.liveEnd) {
+      session.liveStart = session.value.length;
+      session.liveEnd = session.value.length;
+    }
+    const { liveStart, liveEnd } = session;
+    const head = session.value.slice(0, liveStart);
+    const tail = session.value.slice(liveEnd);
+    const phrase = (head && !/\s$/.test(head) ? ' ' : '') + words +
+      (tail && !/^\s/.test(tail) ? ' ' : '');
+    const caret = globalScope.document.activeElement === textarea
+      ? [textarea.selectionStart, textarea.selectionEnd].map(moveCaret)
+      : null;
+    session.spoken = session.spoken.slice(0, liveStart)
+      .concat(new Array(phrase.length).fill(true), session.spoken.slice(liveEnd));
+    session.liveEnd = liveStart + phrase.length;
+    session.value = head + phrase + tail;
+    session.heard = true;
+    setTextarea(textarea, session.value);
+    if (caret) textarea.setSelectionRange(caret[0], caret[1]);
+
+    // A caret parked right before the phrase stays put for someone who is typing there.
+    function moveCaret(position) {
+      if (position < liveStart || (position === liveStart && session.typed)) return position;
+      if (position < liveEnd) return liveStart + phrase.length;
+      return position + phrase.length - (liveEnd - liveStart);
+    }
   }
 
-  function appendToDraft(base, words) {
-    if (!words) return base;
-    if (!base) return words;
-    return base.replace(/\s+$/, '') + ' ' + words;
+  function removeSpokenWords(session) {
+    takeTypedEdits(session);
+    const kept = session.value.split('').filter((_, index) => !session.spoken[index]).join('');
+    if (kept !== session.value) setTextarea(session.registration.textarea, kept);
   }
 
   function setTextarea(textarea, value) {
@@ -898,7 +959,7 @@
     if (!session.handle) finishListening(session, reason);
     else {
       globalScope.clearTimeout(session.stopTimer);
-      session.stopTimer = globalScope.setTimeout(finishStoppedSession, 500,
+      session.stopTimer = globalScope.setTimeout(finishStoppedSession, STOP_WAIT_MS,
         session, reason);
     }
   }
@@ -914,28 +975,24 @@
     session.registration.level = 0;
     if (session.source === 'shortcut') controller.keySession = null;
     if (reason === 'discard' || reason === 'quick') {
-      setTextarea(session.registration.textarea, session.baseValue);
+      removeSpokenWords(session);
       updateComposerControls(controller);
       return;
     }
     if (reason === 'hidden') {
-      updateListeningText(session);
       updateComposerControls(controller);
       return;
     }
     if (reason === 'error') {
-      updateListeningText(session);
       showRecognitionError(session.registration, session.error);
       updateComposerControls(controller);
       return;
     }
-    if (!session.hasFinal) {
-      setTextarea(session.registration.textarea, session.baseValue);
+    if (!session.heard) {
       showNote(session.registration, ["I didn't catch that"]);
       updateComposerControls(controller);
       return;
     }
-    updateListeningText(session);
     updateComposerControls(controller);
     if (!currentSetting('voice-review')) session.registration.submit();
   }
@@ -1057,33 +1114,25 @@
 
   function updateComposerControls(state) {
     state.composers.forEach(updateOneComposer);
+    state.switches = state.switches.filter((button) => button.isConnected);
+    state.switches.forEach(updateSpokenSwitch);
 
     function updateOneComposer(registration) {
       if (registration.detached || !registration.nodes) return;
       const listening = state.listening &&
         state.listening.registration === registration;
       const nodes = registration.nodes;
-      nodes.mic.setAttribute('aria-label', listening
-        ? 'Cancel listening'
-        : 'Start voice input');
+      const micName = listening ? 'Finish voice input' : 'Start voice input';
+      nodes.mic.setAttribute('aria-label', micName);
+      nodes.mic.title = micName;
       nodes.mic.classList.toggle('is-listening', Boolean(listening));
-      nodes.micLabel.textContent = listening ? 'Cancel' : 'Voice';
       nodes.micIcon.textContent = '';
-      nodes.micIcon.appendChild(makeMicIcon(Boolean(listening)));
+      nodes.micIcon.appendChild(makeVoiceIcon(listening ? 'finish' : 'mic'));
       nodes.listen.hidden = !listening;
       nodes.listen.setAttribute('aria-hidden', String(!listening));
       nodes.meter.style.setProperty('--voice-level', String(registration.level));
       nodes.unlock.hidden = !state.speechGate;
       nodes.unlock.disabled = !supported().speech;
-      if (nodes.toggle) {
-        const toggleButton = nodes.toggle.querySelector('.voice-toggle');
-        toggleButton.setAttribute('aria-checked', String(currentSetting('voice-spoken')));
-        nodes.toggle.hidden = !supported().speech;
-      }
-      nodes.above.classList.toggle('has-toggle',
-        registration.showSwitch && supported().speech);
-      nodes.above.classList.toggle('has-listening', Boolean(listening));
-      nodes.above.classList.toggle('has-note', Boolean(registration.noteLines.length));
       if (registration.noteLines.length) renderNote(registration);
       else nodes.note.hidden = true;
     }
@@ -1175,58 +1224,60 @@
     const sendRow = textarea.closest('.send-row') || textarea.parentElement;
     const above = doc.createElement('div');
     above.className = 'voice-above';
-    const toggle = registration.showSwitch ? makeToggle(registration) : null;
-    if (toggle) above.appendChild(toggle);
-    const listen = makeListeningStrip();
+    const listen = makeListeningStrip(registration);
     above.appendChild(listen);
     const note = makeNoteRegion();
     above.appendChild(note);
     aboveHost.insertBefore(above, box);
     const mic = makeMicButton(registration);
-    const unlock = makeUnlockButton(registration);
+    const unlock = makeUnlockButton();
+    above.appendChild(unlock);
     if (registration.micBefore && registration.micBefore.parentElement === sendRow) {
       sendRow.insertBefore(mic, registration.micBefore);
     } else {
       sendRow.insertBefore(mic, textarea.nextSibling);
     }
-    sendRow.insertBefore(unlock, mic.nextSibling);
     registration.nodes = {
       above,
-      toggle,
       listen,
       meter: listen.querySelector('.voice-meter'),
       note,
       mic,
       micIcon: mic.querySelector('.voice-mic-icon'),
-      micLabel: mic.querySelector('.voice-mic-label'),
       unlock,
     };
   }
 
-  function makeToggle(registration) {
-    const row = globalScope.document.createElement('div');
-    row.className = 'voice-toggle-row';
+  // A Spoken replies switch for a page's own menu; null where the browser cannot speak.
+  function makeSpokenSwitch() {
+    if (!supported().speech) return null;
+    const state = ensureController(pendingEngines);
     const button = globalScope.document.createElement('button');
     button.type = 'button';
     button.className = 'voice-toggle';
     button.setAttribute('role', 'switch');
-    button.setAttribute('aria-label', 'Spoken replies');
-    const control = globalScope.document.createElement('span');
-    control.className = 'voice-switch-track';
-    control.setAttribute('aria-hidden', 'true');
     const label = globalScope.document.createElement('span');
     label.textContent = 'Spoken replies';
-    button.append(control, label);
+    const track = globalScope.document.createElement('span');
+    track.className = 'voice-switch-track';
+    track.setAttribute('aria-hidden', 'true');
+    button.append(label, track);
     button.addEventListener('click', toggleSpokenReplies);
-    row.appendChild(button);
-    return row;
+    updateSpokenSwitch(button);
+    state.switches.push(button);
+    return button;
 
     function toggleSpokenReplies() {
       setSpokenReplies(!currentSetting('voice-spoken'));
+      updateSpokenSwitch(button);
     }
   }
 
-  function makeListeningStrip() {
+  function updateSpokenSwitch(button) {
+    button.setAttribute('aria-checked', String(currentSetting('voice-spoken')));
+  }
+
+  function makeListeningStrip(registration) {
     const strip = globalScope.document.createElement('div');
     strip.className = 'voice-listening';
     strip.hidden = true;
@@ -1239,8 +1290,20 @@
     const label = globalScope.document.createElement('span');
     label.textContent = 'Listening';
     const meter = makeMeter();
-    strip.append(dot, micOn, label, meter);
+    const discard = globalScope.document.createElement('button');
+    discard.type = 'button';
+    discard.className = 'voice-discard';
+    discard.title = 'Discard spoken words';
+    discard.setAttribute('aria-label', discard.title);
+    discard.appendChild(makeVoiceIcon('discard'));
+    discard.addEventListener('click', discardSpokenWords);
+    strip.append(dot, micOn, label, meter, discard);
     return strip;
+
+    function discardSpokenWords() {
+      if (controller && controller.listening &&
+          controller.listening.registration === registration) stopListening('discard');
+    }
   }
 
   function makeMeter() {
@@ -1275,10 +1338,7 @@
     const icon = globalScope.document.createElement('span');
     icon.className = 'voice-mic-icon';
     icon.setAttribute('aria-hidden', 'true');
-    const label = globalScope.document.createElement('span');
-    label.className = 'voice-mic-label';
-    label.textContent = 'Voice';
-    button.append(icon, label);
+    button.append(icon);
     button.addEventListener('pointerdown', handlePointerDown);
     button.addEventListener('pointerup', handlePointerUp);
     button.addEventListener('pointercancel', handlePointerCancel);
@@ -1331,7 +1391,7 @@
     }
   }
 
-  function makeMicIcon(cancel) {
+  function makeVoiceIcon(name) {
     const svg = globalScope.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('fill', 'none');
@@ -1339,8 +1399,10 @@
     svg.setAttribute('stroke-width', '2');
     svg.setAttribute('stroke-linecap', 'round');
     svg.setAttribute('stroke-linejoin', 'round');
-    if (cancel) {
+    if (name === 'discard') {
       addSvgPath(svg, 'M6 6l12 12M18 6L6 18');
+    } else if (name === 'finish') {
+      addSvgPath(svg, 'M5 12.5l4.5 4.5L19 7.5');
     } else {
       addSvgRect(svg, 9, 2, 6, 12, 3);
       addSvgPath(svg, 'M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8');
@@ -1364,7 +1426,7 @@
     svg.appendChild(rect);
   }
 
-  function makeUnlockButton(registration) {
+  function makeUnlockButton() {
     const button = globalScope.document.createElement('button');
     button.type = 'button';
     button.className = 'voice-unlock';
@@ -1378,7 +1440,6 @@
     if (!registration.nodes) return;
     registration.nodes.above.remove();
     registration.nodes.mic.remove();
-    registration.nodes.unlock.remove();
     registration.nodes = null;
   }
 
@@ -1438,6 +1499,7 @@
     announceCard,
     stopSpeaking,
     setSpokenReplies,
+    makeSpokenSwitch,
     refresh: updateComposerControlsPublic,
     isVisible: alwaysVisible,
   };

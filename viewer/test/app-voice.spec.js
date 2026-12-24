@@ -33,15 +33,20 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('thread mic meets the 48 pixel phone target', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const made = await openThread(page, [timed('human', 'Ready to dictate', 0)]);
-  const mic = page.getByRole('button', { name: 'Start voice input' });
-  await expect(mic).toBeVisible();
-  const size = await mic.evaluate(readSize);
-  expect(size.width).toBeGreaterThanOrEqual(48);
-  expect(size.height).toBeGreaterThanOrEqual(48);
-  expect(made.id).toBeTruthy();
+test('the thread mic is an unlabelled icon that lines up with the buttons beside it', async ({ page }) => {
+  await openThread(page, [timed('human', 'Ready', 0)]);
+  for (const [width, height, size] of [[390, 844, 44], [1280, 800, 36]]) {
+    await page.setViewportSize({ width, height });
+    const [mic, icon, attach, send] = await Promise.all(['.voice-mic', '.voice-mic-icon svg', '#attach', '#send']
+      .map((selector) => page.locator('#composer ' + selector).boundingBox()));
+    expect([mic.width, mic.height, attach.width, send.width]).toEqual([size, size, size, size]);
+    expect([mic.y, attach.y]).toEqual([send.y, send.y]);
+    expect(attach.x - mic.x - mic.width).toBeCloseTo(send.x - attach.x - attach.width, 1);
+    expect(icon.x + icon.width / 2).toBeCloseTo(mic.x + mic.width / 2, 1);
+    expect(icon.y + icon.height / 2).toBeCloseTo(mic.y + mic.height / 2, 1);
+  }
+  await expect(page.locator('#composer .voice-mic')).toHaveText('');
+  await expect(page.locator('#composer .voice-above')).toHaveJSProperty('offsetHeight', 0);
 });
 
 test('Enter and Space activate the mic button from the keyboard', async ({ page }) => {
@@ -114,7 +119,7 @@ test('review off sends dictated words through the normal messages route', async 
   await page.getByRole('button', { name: 'Start voice input' }).click();
   await emitFinal(page, 'send these words');
   const request = page.waitForRequest(requestIsMessage);
-  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await page.getByRole('button', { name: 'Finish voice input' }).click();
   requests.push(await request);
   expect(requests).toHaveLength(1);
   expect(requests[0].postData()).toContain('send these words');
@@ -163,7 +168,7 @@ test('dictation preserves an existing draft and chosen attachment', async ({ pag
   await expect(page.locator('.attachment-chip')).toContainText('voice-note.txt');
   await page.getByRole('button', { name: 'Start voice input' }).click();
   await emitFinal(page, 'added words');
-  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await page.getByRole('button', { name: 'Finish voice input' }).click();
   await expect(page.locator('#msg')).toHaveValue('Draft before voice added words');
   await expect(page.locator('.attachment-chip')).toContainText('voice-note.txt');
   expect(await countRequests(page, '/messages')).toBe(0);
@@ -203,16 +208,81 @@ test('an unsupported browser shows the unsupported voice input note', async ({ p
   expect(await recognitionCount(page)).toBe(0);
 });
 
-test('stopping without final words restores the draft and shows the catch note', async ({ page }) => {
+test('stopping before any words arrive restores the draft and shows the catch note', async ({ page }) => {
   await openThread(page, [timed('human', 'Start', 0)]);
   const message = page.locator('#msg');
   await message.fill('Draft stays');
   await page.getByRole('button', { name: 'Start voice input' }).click();
-  await emitPartial(page, 'not final');
-  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await page.getByRole('button', { name: 'Finish voice input' }).click();
   await expect(message).toHaveValue('Draft stays');
   await expect(page.locator('.voice-note')).toHaveText("I didn't catch that");
   expect(await countRequests(page, '/messages')).toBe(0);
+});
+
+test('words on screen survive a finish the browser never corrects', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await page.locator('#msg').fill('Draft');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'words you can see');
+  await page.getByRole('button', { name: 'Finish voice input' }).click();
+  await expect(page.locator('.voice-listening')).toBeHidden();
+  await expect(page.locator('#msg')).toHaveValue('Draft words you can see');
+  await expect(page.locator('.voice-note')).toBeHidden();
+});
+
+test('a correction that lands after finishing replaces the words on screen', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await page.evaluate(() => { window.SpeechRecognition.prototype.stop = () => {}; });
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'wreck a nice beach');
+  await page.getByRole('button', { name: 'Finish voice input' }).click();
+  await emitFinal(page, 'recognize speech');
+  await expect(page.locator('#msg')).toHaveValue('recognize speech');
+});
+
+test('every phrase the browser is still working on stays visible', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await page.evaluate(() => {
+    const phrase = (transcript) => Object.assign([{ transcript }], { isFinal: false });
+    window.__voiceFake.recognitions.at(-1).onresult({ resultIndex: 0, results: [phrase('first part'), phrase(' second part')] });
+  });
+  await expect(page.locator('#msg')).toHaveValue('first part second part');
+});
+
+test('Discard removes spoken words, keeps typed ones and never sends', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await setStorage(page, 'voice-review', '0');
+  const message = page.locator('#msg');
+  await message.fill('Draft');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitFinal(page, 'spoken words');
+  await message.press('End');
+  await message.pressSequentially(' typed');
+  await emitPartial(page, 'more speech');
+  await expect(message).toHaveValue('Draft spoken words typed more speech');
+  await page.getByRole('button', { name: 'Discard spoken words' }).click();
+  await expect(message).toHaveValue('Draft typed');
+  await expect(page.locator('.voice-listening')).toBeHidden();
+  expect(await countRequests(page, '/messages')).toBe(0);
+});
+
+test('typing while the mic is on is never overwritten by later speech', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  const message = page.locator('#msg');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'live phrase');
+  await message.press('Home');
+  await message.pressSequentially('Typed first');
+  await emitFinal(page, 'final phrase');
+  await expect(message).toHaveValue('Typed first final phrase');
+  await emitPartial(page, 'misherd');
+  await message.press('End');
+  await message.press('Backspace');
+  await emitFinal(page, 'misheard');
+  await expect(message).toHaveValue('Typed first final phrase misher');
+  await emitFinal(page, 'next phrase');
+  await expect(message).toHaveValue('Typed first final phrase misher next phrase');
 });
 
 test('other recognition errors keep dictated text and show a short reason', async ({ page }) => {
@@ -232,10 +302,8 @@ test('spoken replies skip items seen while off and shorten only later replies', 
   const made = await openThread(page, lines);
   await ctx.timedTranscript(made.id, [...lines, timed('assistant', 'Arrived while off.', 2000)]);
   await expect(page.locator('#chat')).toContainText('Arrived while off.', { timeout: 15000 });
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
-  await expect(page.getByRole('switch', { name: 'Spoken replies' })).toHaveAttribute(
-    'aria-checked', 'true',
-  );
+  await turnOnSpokenReplies(page);
+  await expect(page.locator('#head-menu .voice-toggle')).toHaveAttribute('aria-checked', 'true');
   await expect.poll(() => spokenTexts(page)).toEqual([]);
   await ctx.timedTranscript(made.id, [
     ...lines,
@@ -254,7 +322,7 @@ test('Stop speaking cancels the current reply and clears queued replies', async 
   clockBase = Date.now() + 60_000;
   const lines = [timed('human', 'Start', 0)];
   const made = await openThread(page, lines);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   await ctx.timedTranscript(made.id, [
     ...lines,
     timed('assistant', 'First new reply.', 2000),
@@ -273,7 +341,7 @@ test('a new open question is read with lettered choices and on-screen directions
   await page.setViewportSize({ width: 390, height: 844 });
   const made = await openThread(page, [timed('human', 'Start', 0)]);
   const cards = await injectCards(page, made.id);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   cards.push(questionCard('question-voice', Date.now() + 1000));
   await expect(page.locator('#card-question-voice')).toBeVisible({ timeout: 15000 });
   await expect.poll(() => spokenTexts(page)).toContain(
@@ -297,7 +365,7 @@ test('a new approval card is announced without pressing it', async ({ page }) =>
   const cards = await injectCards(page, made.id);
   const presses = [];
   await page.route(`**/api/threads/${made.id}/cards/*/press`, collectPress);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   cards.push({
     id: 'approval-voice',
     kind: 'approval',
@@ -331,7 +399,7 @@ test('mic and shortcut leave question answers untouched and fill only the thread
   await expect(ownWords).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: 'Start voice input' }).click();
   await emitFinal(page, 'mic composer text');
-  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await page.getByRole('button', { name: 'Finish voice input' }).click();
   await expect(page.locator('.voice-listening')).toBeHidden();
   await expect(page.locator('#msg')).toHaveValue('mic composer text');
   await expect(ownWords).toHaveValue('');
@@ -356,7 +424,7 @@ test('a refused first speech offers tap to unlock and retries the queued item', 
   clockBase = Date.now() + 60_000;
   const lines = [timed('human', 'Start', 0)];
   const made = await openThread(page, lines);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   await page.evaluate(() => {
     window.__voiceFake.refuseNextSpeech('not-allowed');
   });
@@ -373,7 +441,7 @@ test('an unstarted speech keeps the queue single and cancels a late start', asyn
   clockBase = Date.now() + 60_000;
   const lines = [timed('human', 'Start', 0)];
   const made = await openThread(page, lines);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   await page.evaluate(() => {
     window.__voiceFake.neverStart = true;
   });
@@ -418,11 +486,14 @@ test('one push to talk press starts exactly one recognition instance', async ({ 
   expect(await recognitionCount(page)).toBe(1);
 });
 
-test('the Spoken replies switch stores its browser-local setting', async ({ page }) => {
+test('the Spoken replies switch lives in the thread menu and is saved for this browser', async ({ page }) => {
   await openThread(page, [timed('human', 'Start', 0)]);
   const toggle = page.getByRole('switch', { name: 'Spoken replies' });
+  await expect(toggle).toBeHidden();
+  await page.locator('#head-menu-toggle').click();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(toggle).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('voice-spoken'))).toBe('1');
 });
 
@@ -458,7 +529,7 @@ test('loading older history does not speak its newly drawn replies', async ({ pa
 
 test('a new reply on a long compact thread is spoken once', async ({ page }) => {
   const made = await openLongThread(page);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect.poll(() => page.evaluate(() =>
     window.innerHeight + window.scrollY >= document.body.scrollHeight - 80)).toBe(true);
@@ -474,7 +545,7 @@ test('a new reply on a long compact thread is spoken once', async ({ page }) => 
 
 test('a new card on a long compact thread is announced once', async ({ page }) => {
   const made = await openLongThread(page);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   const at = new Date(Date.now() + 60_000).toISOString();
   await ctx.patch(made.id, (thread) => {
     thread.cards.push({ id: 'new-compact', kind: 'needs', title: 'Compact attention',
@@ -490,7 +561,7 @@ test('a new card on a long compact thread is announced once', async ({ page }) =
 test('a mockup approval question is read without option letters', async ({ page }) => {
   const made = await openThread(page, [timed('human', 'Start', 0)]);
   const cards = await injectCards(page, made.id);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   cards.push({ ...questionCard('mockup-voice', Date.now() + 1000), mockup_approval: true });
   await expect.poll(() => spokenTexts(page), { timeout: 15000 }).toContain(
     'Where should the reply go? Choices: In the browser In the hub Tap a choice on screen.');
@@ -499,7 +570,7 @@ test('a mockup approval question is read without option letters', async ({ page 
 test('a missing option label never speaks undefined', async ({ page }) => {
   const made = await openThread(page, [timed('human', 'Start', 0)]);
   const cards = await injectCards(page, made.id);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   const card = questionCard('missing-label', Date.now() + 1000);
   card.options = [{ id: 'one' }];
   cards.push(card);
@@ -521,7 +592,7 @@ for (const scenario of [
   test('announcement for ' + scenario.name, async ({ page }) => {
     const made = await openThread(page, [timed('human', 'Start', 0)]);
     const cards = await injectCards(page, made.id);
-    await page.getByRole('switch', { name: 'Spoken replies' }).click();
+    await turnOnSpokenReplies(page);
     const at = new Date(Date.now() + 1000).toISOString();
     cards.push({ id: 'scenario', kind: scenario.kind, title: 'Attention', at, created_at: at,
       ...scenario.extra });
@@ -538,7 +609,7 @@ test('hidden page cancels speech and clears its queue', async ({ page }) => {
   clockBase = Date.now() + 60_000;
   const lines = [timed('human', 'Start', 0)];
   const made = await openThread(page, lines);
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   await ctx.timedTranscript(made.id, [...lines, timed('assistant', 'First.', 1000),
     timed('assistant', 'Second.', 2000)]);
   await expect.poll(() => spokenTexts(page), { timeout: 15000 }).toEqual(['First.']);
@@ -583,17 +654,15 @@ test('captures the ready, listening, speaking, question and unavailable thread s
   captures.push(await capture(page, shots, 'thread-composer-ready-phone.png'));
   await page.setViewportSize({ width: 1280, height: 800 });
   captures.push(await capture(page, shots, 'thread-composer-ready-desktop.png'));
-  const desktopDelta = await composerDelta(page, 'desktop');
   await page.setViewportSize({ width: 390, height: 844 });
-  const phoneDelta = await composerDelta(page, 'phone');
 
   await page.getByRole('button', { name: 'Start voice input' }).click();
   await emitPartial(page, 'I would start by checking the existing plan.');
   captures.push(await capture(page, shots, 'thread-listening-phone.png'));
   await emitFinal(page, 'I would start by checking the existing plan.');
-  await page.getByRole('button', { name: 'Cancel listening' }).click();
+  await page.getByRole('button', { name: 'Finish voice input' }).click();
 
-  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await turnOnSpokenReplies(page);
   await ctx.timedTranscript(made.id, [
     ...lines,
     timed('assistant', 'The next step is to confirm the plan and run the focused checks.', 2000),
@@ -615,7 +684,7 @@ test('captures the ready, listening, speaking, question and unavailable thread s
   await emitError(page, 'not-allowed');
   await expect(page.locator('.voice-note')).toContainText('Your browser blocked microphone access.');
   captures.push(await capture(page, shots, 'thread-mic-unavailable-phone.png'));
-  console.log(JSON.stringify({ captures, desktopDelta, phoneDelta }));
+  console.log(JSON.stringify({ captures }));
 });
 
 test('captures popup composer and Settings Voice rows at phone size', async ({ page }, testInfo) => {
@@ -638,8 +707,7 @@ test('captures popup composer and Settings Voice rows at phone size', async ({ p
   await expect(page.locator('.wc-asst-panel')).toBeVisible();
   await expect(page.locator('.wc-asst-box .voice-mic')).toBeVisible();
   const micSize = await page.locator('.wc-asst-box .voice-mic').evaluate(readSize);
-  expect(micSize.width).toBeGreaterThanOrEqual(48);
-  expect(micSize.height).toBeGreaterThanOrEqual(48);
+  expect([micSize.width, micSize.height]).toEqual([36, 36]);
   await expect(page.locator('.wc-asst-panel .voice-toggle')).toHaveCount(0);
   const shots = path.resolve(process.env.VOICE_SHOTS_DIR);
   await fs.mkdir(shots, { recursive: true });
@@ -773,13 +841,12 @@ test('Settings Voice rows fit without horizontal overflow on a phone', async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= 390)).toBe(true);
 });
 
-test('popup composer has a 48 pixel mic and no Spoken replies switch', async ({ page }) => {
+test('popup composer mic matches its Send button and has no Spoken replies switch', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAssistantPopup(page);
   const mic = page.locator('.wc-asst-panel .voice-mic');
   const size = await mic.evaluate(readSize);
-  expect(size.width).toBeGreaterThanOrEqual(48);
-  expect(size.height).toBeGreaterThanOrEqual(48);
+  expect([size.width, size.height]).toEqual([36, 36]);
   await expect(page.locator('.wc-asst-panel .voice-toggle')).toHaveCount(0);
 });
 
@@ -787,6 +854,7 @@ test('popup mic keeps dictated words in its own composer with review on', async 
   await openAssistantPopup(page);
   const input = page.getByRole('textbox', { name: 'Message the assistant' });
   await page.locator('.wc-asst-panel .voice-mic').click();
+  await expect(page.locator('.wc-asst-panel .voice-listening')).toHaveCSS('display', 'flex');
   await emitPartial(page, 'popup draft');
   await expect(input).toHaveValue('popup draft');
   await emitFinal(page, 'popup draft');
@@ -1342,6 +1410,13 @@ function installFakesInPage(options) {
   }
 }
 
+async function turnOnSpokenReplies(page) {
+  const menu = page.locator('#head-menu-toggle');
+  await menu.click();
+  await page.getByRole('switch', { name: 'Spoken replies' }).click();
+  await menu.click();
+}
+
 async function openThread(page, lines) {
   const made = await ctx.make({ cli: 'claude' });
   await ctx.timedTranscript(made.id, lines);
@@ -1475,29 +1550,6 @@ function questionCard(id, time) {
     answered: false,
     system: false,
   };
-}
-
-async function composerDelta(page, size) {
-  return page.evaluate(measureComposerDelta, size);
-}
-
-function measureComposerDelta(size) {
-  const style = document.createElement('style');
-  style.textContent = `
-    #composer .voice-above, #composer .voice-mic, #composer .voice-unlock { display: none !important; }
-    #composer .send-row { grid-template-columns: 1fr auto auto !important;
-      grid-template-areas: 'ta ta ta' 'hint attach btn' !important; }
-    @media (max-width: 899px) {
-      #composer { padding-top: 10px !important; }
-      #composer .send-row { grid-template-areas: 'ta attach btn' !important; }
-    }
-  `;
-  const composer = document.getElementById('composer');
-  const current = composer.getBoundingClientRect().height;
-  document.head.appendChild(style);
-  const baseline = composer.getBoundingClientRect().height;
-  style.remove();
-  return { size, baseline, current, delta: current - baseline };
 }
 
 async function capture(page, directory, name) {
