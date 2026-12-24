@@ -36,25 +36,26 @@ async function tail(file, limit) {
 function journal(unit, opts, limits) {
   const deadline = opts.monotonic() + limits.timeout;
   return new Promise((resolve, reject) => {
-    const args = ['--user', '-u', `wheelchair-${unit}.service`, '-o', 'json', '-n', String(limits.maxLines + 1), '--since', new Date(opts.now() - 86400000).toISOString(), '--no-pager'];
+    const args = ['--user', '-u', `wheelchair-${unit}.service`, '-o', 'json', '--all', '-n', String(limits.maxLines + 1), '--since', `@${Math.floor((opts.now() - 86400000) / 1000)}`, '--no-pager'];
     opts.execFile(opts.command, args, { timeout: limits.timeout, maxBuffer: limits.journalBytes, encoding: 'utf8', killSignal: 'SIGKILL' }, (error, stdout) => {
       if (error) return reject(error);
       try {
-        const lines = [];
+        const lines = []; let dropped = 0;
         for (const raw of stdout.split('\n')) {
           if (!raw) continue;
           const item = JSON.parse(raw), field = item.MESSAGE;
-          const message = Array.isArray(field) ? Buffer.from(field).toString('utf8') : typeof field === 'string' ? field : '';
+          if (!Array.isArray(field) && typeof field !== 'string') { dropped++; continue; }
+          const message = Array.isArray(field) ? Buffer.from(field).toString('utf8') : field;
           const timestamp = Array.isArray(item.__REALTIME_TIMESTAMP) ? Buffer.from(item.__REALTIME_TIMESTAMP).toString() : item.__REALTIME_TIMESTAMP;
           const time = new Date(Number(timestamp) / 1000).toISOString();
           for (const line of message.split('\n')) lines.push(`${time} ${line}`);
         }
-        if (lines.length) return resolve(lines);
+        if (lines.length) return resolve({ lines, dropped });
         const remaining = Math.ceil(deadline - opts.monotonic());
         if (remaining <= 0) return reject(new Error('journal deadline exceeded'));
         opts.execFile(opts.systemctl, ['--user', 'show', '-p', 'LoadState', '--value', `wheelchair-${unit}.service`], { timeout: remaining, maxBuffer: 65536, encoding: 'utf8', killSignal: 'SIGKILL' }, (checkError, state) => {
           if (checkError || state.trim() === 'not-found') return reject(checkError || new Error('unit unavailable'));
-          resolve(lines);
+          resolve({ lines, dropped });
         });
       } catch (error) { reject(error); }
     });
@@ -80,7 +81,7 @@ async function readSource(source, options = {}) {
     let lines, dropped = 0;
     if (source === 'update') ({ lines, dropped } = await tail(path.join(opts.stateDir, 'auto-update.log'), limits.updateBytes));
     else if (opts.platform === 'darwin') ({ lines, dropped } = await tail(path.join(opts.home, 'Library', 'Logs', 'wheelchair', `${source}.log`), limits.journalBytes));
-    else if (opts.platform === 'linux') lines = await journal(source, opts, limits);
+    else if (opts.platform === 'linux') ({ lines, dropped } = await journal(source, opts, limits));
     else return unavailable(false);
     const result = await cap(lines, limits, opts.transform);
     result.dropped += dropped;
