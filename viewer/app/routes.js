@@ -94,11 +94,9 @@ function sendConditionalChat(response, chatResponse) {
   return response.end(chatResponse.bodyBytes);
 }
 
-async function checkedThread(hub, id, { skipGuard = false } = {}) {
-  const snapshot = await hub.threadSnapshot(id);
+async function checkThread(hub, id, snapshot, { skipGuard = false } = {}) {
   if (!skipGuard) await guard(hub, id);
   await require('./follow-up-children.js').assertPublished(hub, snapshot);
-  return snapshot;
 }
 
 async function reportBody(request) {
@@ -127,7 +125,8 @@ async function reportRoute(hub, request, response) {
   catch { return send(response, 400, { error: 'invalid report request' }); }
   if (!reportShape(body)) return send(response, 400, { error: 'invalid report request' });
   if (body.part === 'chat' && !body.thread) return send(response, 422, { error: 'thread required' });
-  const thread = body.thread ? await checkedThread(hub, body.thread) : null;
+  const thread = body.thread ? await hub.threadSnapshot(body.thread) : null;
+  if (thread) await checkThread(hub, body.thread, thread);
   if (thread && (thread.assistant || thread.project_lead)) return send(response, 422, { error: 'thread cannot be reported' });
   try {
     const options = { hubTokens: await hub.reportTokens() };
@@ -154,7 +153,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     const liveAttempt = specialRestart && restartBody && (Object.hasOwn(restartBody, 'expected_lead') || Object.hasOwn(restartBody, 'attempt_id'));
     const retiredRead = request.method === 'GET' && bits[2] !== 'memory' && snapshot.project_lead
       && ((snapshot.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, snapshot)).generation || await projectLead.deleted(hub, snapshot.project));
-    await checkedThread(hub, bits[1], { skipGuard: retiredRead || liveAttempt });
+    await checkThread(hub, bits[1], snapshot, { skipGuard: retiredRead || liveAttempt });
   }
   if (request.method === 'POST' && bits.length === 1 && bits[0] === 'reports') return reportRoute(hub, request, response);
   if (request.method === 'POST' && bits[0] === 'threads' && bits[1] && bits[2] === 'uploads' && bits.length === 3) return upload(hub, request, response, url, bits[1]);
