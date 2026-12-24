@@ -840,4 +840,17 @@ test.describe('real hub reports', () => {
     await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
   });
+  test('real hub: an app report from Settings', async ({ page }) => {
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/settings#you`);
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await expect(dialog.getByRole('switch')).toHaveCount(0);
+    await expect(dialog.locator('.pr-preview')).toContainText('App details');
+    await expect(dialog.locator('.pr-preview')).toContainText('invented machine log');
+    await expect(dialog.locator('.pr-preview')).toContainText('[filtered line: it may hold a saved key]');
+    await expect(dialog).not.toContainText(key);
+  });
+
 });
