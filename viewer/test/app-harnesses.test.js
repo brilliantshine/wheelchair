@@ -423,3 +423,16 @@ test('scheduler records refused POST and retries after a day', async () => {
 test('scheduler describes a successful unchanged version as current', async () => {
   const f = await updateFixture(); await f.tick(); assert.equal((await f.data()).status, 'updating'); f.setJob({ state: 'succeeded' }); await f.tick(); assert.equal((await f.data()).status, 'current');
 });
+test('scheduler records matching completed job after deadline', async () => {
+  const f = await updateFixture(); await f.tick(); f.status.codex.version = '2'; f.setJob({ state: 'succeeded' }); f.setTime(25 * 60000); await f.tick(); assert.equal((await f.data()).status, 'updated'); assert.equal((await f.data()).error, null);
+});
+test('scheduler waits for a busy aside on the same machine', async () => {
+  const f = await updateFixture(); f.setThreads([{ machine: 'host', sessions: [], asides: [{ provider: 'gpt', turn: {} }] }]); await f.tick(); assert.equal(f.posts(), 0); assert.equal((await f.data()).waiting, true);
+});
+test('scheduler maps an Antigravity split aside to Gemini', async () => {
+  const status = statusFor('gemini'); status.agy.managed = true; status.recipes = { gemini: true };
+  const { hub } = await harnessFixture({ host: status });
+  hub.allThreads = async () => [{ machine: 'host', sessions: [], asides: [{ provider: require('../app/agy-placement.js').THIRD_PARTY_KEY, turn: {} }] }];
+  let posts = 0; hub.client.passThrough = async (_machine, _route, method) => { if (method === 'POST') posts++; return { status: 200, body: { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' } }; };
+  const scheduler = require('../app/harness-update.js'); await scheduler.tick(hub); assert.equal(posts, 0); assert.equal((await scheduler.describe(hub))['host/gemini'].waiting, true);
+});

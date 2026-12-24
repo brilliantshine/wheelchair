@@ -454,4 +454,4 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     ...(signIn ? { signIn } : {}),
   };
 }
-module.exports = { preferenceRole, isPinnedThreadLead, expandOrder, chooseSwitch, chooseRecovery, choose, slotFor, reservedProvider, reviewFamilies, signInEligibility };
+module.exports = { machineNameOf, preferenceRole, isPinnedThreadLead, expandOrder, chooseSwitch, chooseRecovery, choose, slotFor, reservedProvider, reviewFamilies, signInEligibility };

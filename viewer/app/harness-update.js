@@ -4,6 +4,8 @@ const { atomicWrite } = require('./state.js');
 const settings = require('./settings.js');
 const usage = require('./usage.js');
 const { sessionBusy, asideBusy } = require('./auto-update.js');
+const { machineNameOf } = require('./balancer.js');
+const { physicalProviderFor } = require('./agy-placement.js');
 const file = hub => path.join(hub.state.dir, 'harness-updates.json');
 async function read(hub) {
   try { const data = JSON.parse(await require('node:fs/promises').readFile(file(hub), 'utf8')); return data && typeof data === 'object' && !Array.isArray(data) ? data : {}; } catch { return {}; }
@@ -15,14 +17,13 @@ async function describe(hub) {
 async function tick(hub) {
   return hub.state.queued(file(hub), async () => {
     const data = await read(hub), prefs = await settings.load(hub), now = hub.state.now(), stamp = new Date(now).toISOString();
-    const machines = await hub.machines();
     const statuses = await usage.machineAccounts(hub, { fresh: true });
     const threads = await require('./thread-work.js').snapshotsFor(hub, 'maybe_active');
-    const canonical = async name => { const resolved = await hub.state.resolveMachine(machines, name); return Object.keys(machines).find(n => machines[n] === resolved || machines[n].name === resolved?.name) || name; };
+    const canonical = name => machineNameOf(hub, { machine: name });
     const busy = new Set();
     for (const t of threads) if (!t.archived) {
-      for (const s of t.sessions || []) if (sessionBusy(s)) busy.add(`${await canonical(s.machine || t.machine)}/${s.provider}`);
-      for (const a of t.asides || []) if (asideBusy(a)) busy.add(`${await canonical(a.machine || t.machine)}/${a.provider}`);
+      for (const s of t.sessions || []) if (sessionBusy(s)) busy.add(`${await canonical(s.machine || t.machine)}/${physicalProviderFor(s.provider)}`);
+      for (const a of t.asides || []) if (asideBusy(a)) busy.add(`${await canonical(a.machine || t.machine)}/${physicalProviderFor(a.provider)}`);
     }
     const save = async () => atomicWrite(file(hub), JSON.stringify(data));
     const bump = () => hub.bumpSettingsRevision('settings');
@@ -31,11 +32,11 @@ async function tick(hub) {
       const slash = key.lastIndexOf('/'), machine = key.slice(0, slash), provider = key.slice(slash + 1);
       let state;
       try { const r = await hub.client.passThrough(machine, `/v1/harnesses/${provider}/install`, 'GET'); if (r.status >= 200 && r.status < 300) state = r.body; } catch { /* Lost jobs are closed by the deadline. */ }
-      if (now - Date.parse(e.last_attempt_at) >= 20 * 60000) { e.finished_at = stamp; e.ok = false; e.error = 'Lost track of the update; it will be tried again tomorrow'; }
-      else if (e.job_started_at && state?.started_at === e.job_started_at && state.state !== 'running') {
+      if (e.job_started_at && state?.started_at === e.job_started_at && state.state !== 'running') {
         e.finished_at = state.finished_at || stamp; e.ok = state.state === 'succeeded'; e.version_after = statuses[machine]?.harnesses?.[provider]?.version ?? null;
         e.error = e.ok ? null : state.explanation || (Array.isArray(state.output_tail) ? state.output_tail : String(state.output_tail || '').split('\n')).filter(Boolean).at(-1) || null;
-      } else continue;
+      } else if (now - Date.parse(e.last_attempt_at) >= 20 * 60000) { e.finished_at = stamp; e.ok = false; e.error = 'Lost track of the update; it will be tried again tomorrow'; }
+      else continue;
       await save(); bump();
     }
     const seen = new Set();
