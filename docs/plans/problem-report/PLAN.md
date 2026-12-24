@@ -580,3 +580,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — T10 started with worker-16 at Standard, effort xhigh.
 - 2026-12-24 — T5 sent two results, and wheelchair accepts only one per worker, so its picture set cannot be published and its merge used `wc.js git merge`. T10 retakes all six pictures and publishes them instead.
 - 2026-12-24 — The hub's active sign-in token is held by `viewer/server.js` and can differ from the one on disk during a rotation, so the hub half could miss it. T4 takes the tokens as a required option and fails without them; T9 passes the active one, plus the disk one when it differs, to the report route without storing it, and tests it through the real route (lead's decision).
+- 2026-12-24 — T4: worker-15 returned part one half done because of the hub token question. The lead has settled it, so the same worker carries on with the exact remaining list. If it hands the task back again, the next step is Heavy.
