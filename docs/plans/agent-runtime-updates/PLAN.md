@@ -255,7 +255,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 | T2 | Hub groundwork: agent_updates setting, sessionBusy/asideBusy, usage managed pass-through, aside 60 s timeout (A1 hub, A3 aside) | viewer/app/{settings,auto-update,asides,usage,routes}.js (scoped), viewer/test/app-{auto-update,settings}.test.js + usage/aside test files | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-4 | `npm --prefix viewer test -- test/app-auto-update.test.js test/app-settings.test.js` | done |
 | T3 | Settings page switch, always-shown version and status lines; guide docs (A1 page, A4, B) — after T4 | viewer/pages/settings.js, viewer/test/app-harnesses.spec.js, docs/guide/{agents-and-models,settings,README}.md | standard | — | `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` | pending |
 | T4 | Hub scheduler harness-update.js: daily start, finishing, state, describe data (A2, A4 data) — after T2 | viewer/app/harness-update.js, hub.js waitTimer line, settings.js describe, viewer/AGENTS.md row, viewer/test/app-harnesses.test.js | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-8 | `npm --prefix viewer test -- test/app-harnesses.test.js` | in_progress |
-| T5 | Machine launch wait up to 45 s while that provider installs (A3) — after T1 | machine/service.js session-start and aside-turn handlers, their machine tests | standard | — | `bash machine/test/run.sh` | pending |
+| T5 | Machine launch wait up to 45 s while that provider installs (A3) — after T1 | machine/service.js session-start and aside-turn handlers, their machine tests | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-9 | `bash machine/test/run.sh` | in_progress |
 
 ## Log
 
