@@ -1852,6 +1852,7 @@
         if (exportButton.disabled && why) wrap.appendChild(el('div', 'export-menu-reason menu-only', why));
       }
       line.appendChild(wrap);
+      line.appendChild(headControl(button('Report a problem', 'small', () => window.wcProblemReport.open({ thread: id, opener: () => menuOpen ? headEl.querySelector('[data-head-focus=report]') : $('head-menu-toggle') })), 'report'));
     }
     const stubless = t.stub && !t.sessions.length;
     if (!t.archived && !special(t)) {
