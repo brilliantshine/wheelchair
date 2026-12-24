@@ -127,3 +127,17 @@ Three existing assertions changed with the joined rule: a known token directly b
 The sub-lead's own picker run on 83970d0a4 found one more break that no verifier could see from its sandbox: `machine/test/name-guard.test.js` failed because
 `appDetails` kept its own list of tool names (from T4). It now reads the connector registry (`viewer/app/problem-report.js:38`, commit 076efded0).
 On 83970d0a4 the whole hub Node suite (175 files) and the whole browser suite (80 files) passed.
+
+### Checks the sub-lead ran for attempt 3, on 16607a4df
+
+The verifiers' sandboxes have no browser, tmux, passwd entry or git history, so by the lead's decision the sub-lead ran these on the exact commit attempt 3 checks.
+
+| Command | Result |
+|---|---|
+| viewer-node suite (picked from ff89ceedd) | exit 0, 0 failed (2 files run, 207 from the content cache) |
+| viewer-browser suite (picked from ff89ceedd) | exit 0, 0 failed (2 files run, 80 from the content cache) |
+| whole machine suite (the picker asked only for `name-guard.test.js`) | exit 0, 0 failed (104 files run, 31 cached) |
+| `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js test/app-session-history.test.js test/server.test.js` | exit 0, 426 of 426 passed |
+| `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | exit 0, 284 passed, 1 skipped |
+| test-support suite | exit 0, 0 failed |
+| Pictures of the six screens against their mockups at 390x844 and 1280x800 | match; the menu and Settings keep their existing items, and the footer adds the count of unchecked machines (S8) |
