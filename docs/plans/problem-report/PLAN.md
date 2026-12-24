@@ -654,3 +654,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Before briefing the fix, the sub-lead ran 23 kinds of private value in 45 surroundings and 9 endings (9,315 inputs). It showed three causes behind g6, g7 and their unreported relatives; R4 fixes the causes and keeps such a matrix as a test.
 - 2026-12-24 — Sub-lead decision for R4: a Latin name, path or address directly beside Chinese, Japanese or Thai text counts as standing alone, in line with S10 rule 7 on scripts written without spaces.
 - 2026-12-24 — R4 started with wc-45e44956359b-worker-25 at Heavy.
+- 2026-12-24 — Lead agreed to R4 and to the reading on names beside Chinese, Japanese or Thai text. Conditions: the matrix stays one quick unit-level test with invented values and gets a matching set of text that must survive, so tightening cannot make logs useless. If attempt 4 fails on another filter leak, no R5: the gap goes to the lead as a question.
