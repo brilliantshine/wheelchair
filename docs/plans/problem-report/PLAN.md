@@ -1,6 +1,6 @@
 ---
 slug: problem-report
-status: ready-for-review
+status: approved
 created: 2026-12-23
 ---
 
@@ -253,6 +253,28 @@ writes no report text to its own log. The page joins the parts in S6 order in on
 used for the preview, Download and Copy alike. The note is filtered 400 ms after typing
 stops, and always before saving.
 
+### Flow
+
+Opening the dialog asks the hub for the report. The hub collects logs and safe details, has
+every machine point out its own saved keys, runs the filter, and returns filtered text. The
+page joins the parts for the preview, Download and Copy. The note and chat take the same path.
+
+```mermaid
+flowchart TD
+  A[person opens Report a problem] --> B[page sends recent browser errors to the hub]
+  B --> C[hub asks machines for their last 24 hours of logs]
+  B --> D[hub picks safe details: states, times, versions]
+  N[note, and chat if switched on] --> E
+  C --> E[every machine points out its own saved keys]
+  D --> E
+  E --> F{did every machine answer?}
+  F -- no --> G[add a warning that some keys were not checked for]
+  F -- yes --> H[hub filters secrets, names, emails, paths, addresses]
+  G --> H
+  H --> I[preview shows exactly what will be saved]
+  I --> J[Download or Copy]
+```
+
 ### Owners
 
 - What is removed from a report, apart from saved keys: `viewer/app/report-filter.js`; called by `viewer/app/problem-report.js`.
@@ -458,9 +480,9 @@ review rounds and stays as review history.
 
 ### Round 5 — 2026-12-24
 
-**Lanes:** pending; cross-family: pending.
+**Lanes:** Claude / opus (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `bf982deea8acc40b95abc88e4d42b411ad0f7443`. **State:** reserved.
+**Input:** `bf982deea8acc40b95abc88e4d42b411ad0f7443`. **Outcome:** clean. No findings from either lane.
 
 **Changed since Round 4** (`git diff 9f267cb99 bf982deea -- docs/plans/problem-report/PLAN.md`):
 - S7: the log-line rule covers lines that could not be fully checked, with a `[filtered line: ...]` marker.
