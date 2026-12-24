@@ -389,14 +389,18 @@ test('14 and 24: report route refuses invalid bodies and missing token without l
   async function call(body) {
     const request = Readable.from([Buffer.from(JSON.stringify(body))]);
     request.method = 'POST'; request.headers = { origin: 'http://127.0.0.1:1234' };
-    const response = { writeHead() {}, end() {} };
-    return handle(hub, request, response, new URL('http://localhost/wheelchair/api/reports'));
+    let status, result;
+    const response = { writeHead(code) { status = code; }, end(data) { result = JSON.parse(data); } };
+    await handle(hub, request, response, new URL('http://localhost/wheelchair/api/reports'));
+    return { status, body: result };
   }
   for (const body of [{ part: 'note', note: 'a'.repeat(4001) }, { part: 'base', browser_errors: Array(31).fill({}), browser_errors_dropped: 0, client: {} }, { part: 'note', note: 'ok', retry: false }, { part: 'note', note: 'a'.repeat(262144) }]) {
-    await assert.rejects(call(body), error => error.status === 400);
+    assert.equal((await call(body)).status, 400);
   }
-  await assert.rejects(call({ part: 'chat' }), error => error.status === 422);
-  await assert.rejects(call({ part: 'note', note: 'private fixture text' }), error => !error.message.includes('private fixture text'));
+  assert.equal((await call({ part: 'chat' })).status, 422);
+  const failed = await call({ part: 'note', note: 'private fixture text' });
+  assert.equal(failed.status, 500);
+  assert.deepEqual(failed.body, { error: 'Could not prepare report' });
 });
 
 test('11 and 19: chat filters before cutting, reports incomplete and refuses an absent machine', async () => {
@@ -419,10 +423,74 @@ test('11 and 19: chat filters before cutting, reports incomplete and refuses an 
 
 test('12: size cut removes oldest whole lines and combines minimum counts', async () => {
   const options = baseOptions();
-  options.requestMachine = async (_, payload) => payload.sources ? { status: 200, body: { known: {}, sources: Object.fromEntries(payload.sources.map(name => [name, { status: 'ok', timed: true, lines: Array.from({ length: 500 }, (_, i) => `${String(i).padStart(4, '0')} ${'z'.repeat(2000)}`), dropped: 3 }])) } } : good(payload.texts);
+  options.requestMachine = async (_, payload) => payload.sources ? { status: 200, body: { known: {}, sources: Object.fromEntries(payload.sources.map(name => [name, { status: 'ok', timed: true, lines: Array.from({ length: 125 }, (_, i) => `${String(i).padStart(4, '0')} ${'z'.repeat(2000)}`), dropped: 3 }])) } } : good(payload.texts);
   const report = await baseReport(fakeHub(), {}, options);
   assert.ok(Object.values(report.parts).reduce((n, part) => n + Buffer.byteLength(part), 0) <= 1024 * 1024 - 64 * 1024);
   assert.match(report.parts.logs, /At least (?:[4-9]|[1-9][0-9]+) lines were left out/);
   assert.ok(!report.parts.logs.includes('0000 '));
-  assert.ok(report.parts.logs.includes('0499 '));
+  assert.ok(report.parts.logs.includes('0124 '));
+});
+
+test('15, 21, 22 and 23: real machine and server filter stored keys and rotating tokens', { timeout: 20000 }, async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { setupRealMachine } = require('./helpers/real-machine.js');
+  const { api } = require('./helpers/app.js');
+  const key = 'invented-saved-key-for-report';
+  const ctx = await setupRealMachine({ beforeViewerStart: async ({ instance, root, state, project }) => {
+    const thread = require('../app/threads.js').emptyThread({ project, machine: 'hub' });
+    const transcript = path.join(root, 'transcript.jsonl');
+    await fs.writeFile(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: `chat surrounding ${key}` }, timestamp: '2026-01-01T00:00:00.000Z' }) + '\n');
+    thread.sessions.push({ name: `wc-${thread.id}-lead`, role: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01T00:00:01.000Z', transcript_path: transcript });
+    await fs.mkdir(path.join(state, 'threads'), { recursive: true });
+    await fs.writeFile(path.join(state, 'threads', `${thread.id}.json`), JSON.stringify(thread));
+    const hidden = require('../app/threads.js').emptyThread({ project, machine: 'hub' });
+    hidden._proposal = { parent: 'bbbbbbbbbbbb', proposal: 'fixture' };
+    await fs.writeFile(path.join(state, 'threads', `${hidden.id}.json`), JSON.stringify(hidden));
+    await require('../../machine/lib/project-keys.js').writeKeyStore(instance.stateDir, 'invented-project', { set: { EXAMPLE_KEY: key } });
+    await fs.writeFile(path.join(root, 'bin', 'journalctl'), `#!/bin/sh\nprintf '%s\\n' '{"__REALTIME_TIMESTAMP":"1767225600000000","MESSAGE":"surrounding fixture log"}' '{"__REALTIME_TIMESTAMP":"1767225600000000","MESSAGE":"${key}"}'\n`, { mode: 0o755 });
+    return { threadId: thread.id, hiddenId: hidden.id };
+  } });
+  t.after(() => ctx.close());
+  let logged = '';
+  ctx.server.child.stdout.on('data', chunk => { logged += chunk; });
+  ctx.server.child.stderr.on('data', chunk => { logged += chunk; });
+  const request = body => api(ctx, '/reports', { method: 'POST', body });
+  const hiddenReport = await request({ part: 'chat', thread: ctx.seeded.hiddenId });
+  const hiddenThread = await api(ctx, `/threads/${ctx.seeded.hiddenId}/chat`);
+  assert.deepEqual(hiddenReport, hiddenThread);
+  const missingReport = await request({ part: 'chat', thread: 'cccccccccccc' });
+  const missingThread = await api(ctx, '/threads/cccccccccccc/chat');
+  assert.deepEqual(missingReport, missingThread);
+  const note = await request({ part: 'note', note: `around ${key}` });
+  assert.equal(note.status, 200, JSON.stringify(note.body));
+  assert.equal(note.body.text, 'around [filtered secret]');
+  const base = async token => request({ part: 'base', browser_errors: [{ at: '', page: '', message: token, stack: '' }], browser_errors_dropped: 0, client: { user_agent: '', width: 100, height: 100 } });
+  let response = await base(ctx.server.token);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.ok(response.body.parts.logs.includes('surrounding fixture log'));
+  assert.ok(!JSON.stringify(response.body).includes(key));
+  assert.ok(!JSON.stringify(response.body).includes(ctx.server.token));
+  const chat = await request({ part: 'chat', thread: ctx.seeded.threadId });
+  assert.equal(chat.status, 200, JSON.stringify(chat.body));
+  assert.match(chat.body.text, /chat surrounding \[filtered secret\]/);
+  const diskToken = 'a'.repeat(64);
+  await fs.writeFile(path.join(ctx.server.root, '.token'), diskToken);
+  response = await base(`${ctx.server.token} ${diskToken}`);
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.ok(!JSON.stringify(response.body).includes(ctx.server.token));
+  assert.ok(!JSON.stringify(response.body).includes(diskToken));
+  const again = await request({ part: 'note', note: `${ctx.server.token} ${diskToken}` });
+  assert.equal(again.status, 200); assert.equal(again.body.text, '[filtered secret] [filtered secret]');
+  const noAuth = await fetch(`${ctx.server.url}/api/reports`, { method: 'POST', headers: { origin: new URL(ctx.server.url).origin }, body: '{}' });
+  assert.equal(noAuth.status, 401);
+  const badOrigin = await fetch(`${ctx.server.url}/api/reports`, { method: 'POST', headers: { 'x-graph-token': ctx.server.token, origin: 'http://invalid.example' }, body: '{}' });
+  assert.equal(badOrigin.status, 403);
+  assert.ok(!logged.includes(key));
+  assert.ok(!logged.includes(ctx.server.token));
+  const files = await fs.readdir(ctx.state, { recursive: true, withFileTypes: true });
+  for (const file of files.filter(file => file.isFile())) {
+    const content = await fs.readFile(path.join(file.parentPath, file.name));
+    assert.ok(!content.includes(key));
+  }
 });

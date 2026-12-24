@@ -122,19 +122,23 @@ function reportShape(body) {
 }
 
 async function reportRoute(hub, request, response) {
-  const body = await reportBody(request);
-  if (!reportShape(body)) throw appError(400, 'invalid report request');
-  if (body.part === 'chat' && !body.thread) throw appError(422, 'thread required');
+  let body;
+  try { body = await reportBody(request); }
+  catch { return send(response, 400, { error: 'invalid report request' }); }
+  if (!reportShape(body)) return send(response, 400, { error: 'invalid report request' });
+  if (body.part === 'chat' && !body.thread) return send(response, 422, { error: 'thread required' });
   const thread = body.thread ? await checkedThread(hub, body.thread) : null;
-  if (thread && (thread.assistant || thread.project_lead)) throw appError(422, 'thread cannot be reported');
-  let tokens;
-  try { tokens = await hub.reportTokens(); } catch { throw appError(500, 'Could not prepare report'); }
-  const options = { hubTokens: tokens };
-  const origin = request.headers.origin;
-  const report = require('./problem-report.js');
-  if (body.part === 'base') return send(response, 200, await report.baseReport(hub, { thread, browserErrors: body.browser_errors, browserErrorsDropped: body.browser_errors_dropped, client: body.client, origin }, options));
-  if (body.part === 'note') return send(response, 200, await report.noteReport(hub, { note: body.note, retry: body.retry, origin }, options));
-  return send(response, 200, await report.chatReport(hub, { thread, origin }, options));
+  if (thread && (thread.assistant || thread.project_lead)) return send(response, 422, { error: 'thread cannot be reported' });
+  try {
+    const options = { hubTokens: await hub.reportTokens() };
+    const origin = request.headers.origin;
+    const report = require('./problem-report.js');
+    if (body.part === 'base') return send(response, 200, await report.baseReport(hub, { thread, browserErrors: body.browser_errors, browserErrorsDropped: body.browser_errors_dropped, client: body.client, origin }, options));
+    if (body.part === 'note') return send(response, 200, await report.noteReport(hub, { note: body.note, retry: body.retry, origin }, options));
+    return send(response, 200, await report.chatReport(hub, { thread, origin }, options));
+  } catch (error) {
+    return send(response, error.status === 502 ? 502 : 500, { error: error.status === 502 ? 'Could not read chat' : 'Could not prepare report' });
+  }
 }
 
 async function handle(hub, request, response, url, machineAuthenticated) {
