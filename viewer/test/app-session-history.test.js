@@ -172,3 +172,28 @@ test('recent messages report an unproved lead transcript while retaining read me
   t.mock.method(chat, 'assembleChatFromDeps', () => ({ result: { items: [message('one', 'new', 'assistant', 1)] } }));
   assert.deepEqual(await require('../app/history.js').recentMessages({}, record), { messages: [{ at: at(1), who: 'lead', text: 'one' }], incomplete: true });
 });
+
+for (const failOld of [true, false]) {
+  test(`recent messages prove real transcript reads (old fails: ${failOld})`, async () => {
+    const record = thread();
+    record.project = null;
+    record.sessions = record.sessions.slice(0, 2).map(session => ({ ...session, cli: 'claude', ...(session.name === 'old' ? { ended_at: at(2) } : {}) }));
+    const human = text => JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: text }, timestamp: at(1) }) + '\n';
+    const raw = { old: human('old message'), new: human('new message') + human('[card example] picked: yes') };
+    const hub = {
+      readSnapshot: async () => record,
+      state: { settings: async () => null },
+      async call(_machine, route) {
+        const name = route.includes('/old/') ? 'old' : 'new';
+        if (name === 'old' && failOld) throw new Error('invented read failure');
+        const data = raw[name];
+        return { gen: 'g', start: 0, end: Buffer.byteLength(data), data };
+      },
+    };
+    const deps = await chat.gatherDependencies(hub, record.id);
+    assert.ok(chat.assembleChatFromDeps(hub, deps).result.items.some(item => item.card === true));
+    const result = await require('../app/history.js').recentMessages(hub, record);
+    assert.equal(result.incomplete, failOld);
+    assert.deepEqual(result.messages.map(item => item.text).sort(), failOld ? ['new message'] : ['new message', 'old message']);
+  });
+}
