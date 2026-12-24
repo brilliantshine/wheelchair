@@ -3632,12 +3632,57 @@ test('reply-due bounds text by bytes and preserves structured tool results', () 
 test('parallel large dynamic tool replies queue across stdin backpressure instead of faulting the runner', async t => {
   const http = require('node:http');
   const root = makeTempSync('native-stdin-backpressure-');
-  const bigBase64 = Buffer.alloc(220 * 1024, 0x41).toString('base64');
+  const crypto = require('node:crypto');
+  const payloads = { '/fixture/img-1.png': Buffer.alloc(220 * 1024, 0x41), '/fixture/img-2.png': Buffer.alloc(260 * 1024, 0x42) };
+  const log = path.join(root, 'sends');
+  const release = path.join(root, 'release');
+  const received = path.join(root, 'received');
+  const preload = path.join(root, 'preload.js');
+  // Queued replies never reach stdin.write, and the forked runner has an empty environment.
+  fs.writeFileSync(preload, `
+const cp = require('node:child_process');
+const spawn = cp.spawn;
+let stdin;
+cp.spawn = (...args) => { const child = spawn(...args); stdin = child.stdin; return child; };
+const connectors = require(${JSON.stringify(path.resolve(__dirname, '../../connectors'))});
+const machine = connectors.machine;
+connectors.machine = cli => {
+  const original = machine(cli);
+  if (cli !== 'codex') return original;
+  return { ...original, native: Object.assign((...args) => {
+    const adapter = original.native(...args);
+    const receive = adapter.receive;
+    adapter.receive = (frame, send, ...rest) => receive(frame, packet => {
+      let threw = true;
+      try { const result = send(packet); threw = false; return result; }
+      finally { if (packet.id === 101 || packet.id === 102) require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify({ id: packet.id, drain: stdin.writableNeedDrain, threw }) + '\\n'); }
+    }, ...rest);
+    return adapter;
+  }, original.native) };
+};`);
+  const cp = require('node:child_process');
+  const fork = cp.fork;
+  const runnerPath = require.resolve('../lib/native/runner');
+  const ownersPath = require.resolve('../lib/native/owners');
+  const oldRunner = require.cache[runnerPath], oldOwners = require.cache[ownersPath];
+  let NativeOwners;
+  try {
+    cp.fork = (file, args, options) => fork(file, args, { ...options, execArgv: ['--require', preload] });
+    delete require.cache[runnerPath];
+    delete require.cache[ownersPath];
+    ({ NativeOwners } = require('../lib/native/owners'));
+  } finally {
+    cp.fork = fork;
+    if (oldRunner) require.cache[runnerPath] = oldRunner; else delete require.cache[runnerPath];
+    if (oldOwners) require.cache[ownersPath] = oldOwners; else delete require.cache[ownersPath];
+  }
   const server = http.createServer((req, res) => {
-    req.resume();
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ kind: 'image', mime_type: 'image/png', data: bigBase64 }));
+      const { path: imagePath } = JSON.parse(body);
+      res.end(JSON.stringify({ kind: 'image', mime_type: 'image/png', data: payloads[imagePath].toString('base64') }));
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -3645,13 +3690,23 @@ test('parallel large dynamic tool replies queue across stdin backpressure instea
   const origin = `http://127.0.0.1:${server.address().port}`;
   fs.writeFileSync(path.join(root, 'codex'), `#!${process.execPath}
 const send = event => console.log(JSON.stringify(event));
-const replies = new Map();
-let got = 0;
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const replies = {};
+let got = 0, turns = 0;
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const frame = JSON.parse(line);
   if (frame.method === 'initialize') return send({ id: frame.id, result: {} });
   if (frame.method === 'thread/start') return send({ id: frame.id, result: { thread: { id: 'thread-1' }, model: 'test-model' } });
   if (frame.method === 'turn/start') {
+    turns++;
+    if (turns > 1) {
+      send({ id: frame.id, result: { turn: { id: 'turn-2' } } });
+      send({ method: 'turn/started', params: { threadId: 'thread-1', turn: { id: 'turn-2' } } });
+      return send({ method: 'turn/completed', params: { threadId: 'thread-1', turn: { id: 'turn-2', status: 'completed' } } });
+    }
+    process.stdin.pause();
+    const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); process.stdin.resume(); } }, 10);
     send({ id: frame.id, result: { turn: { id: 'turn-1' } } });
     send({ method: 'turn/started', params: { threadId: 'thread-1', turn: { id: 'turn-1' } } });
     for (const n of [1, 2]) {
@@ -3663,11 +3718,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     return;
   }
   if ((frame.id === 101 || frame.id === 102) && frame.result) {
-    replies.set(frame.id, frame.result);
+    const bytes = Buffer.from(frame.result.contentItems[1].imageUrl.split(',')[1], 'base64');
+    replies[frame.id] = { length: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+    fs.writeFileSync(${JSON.stringify(received)}, JSON.stringify(replies));
     if (++got === 2) {
-      const ok = [101, 102].every(id => replies.get(id)?.success && replies.get(id).contentItems?.[1]?.type === 'inputImage'
-        && replies.get(id).contentItems[1].imageUrl.length > 250000);
-      send({ method: 'turn/completed', params: { threadId: 'thread-1', turn: { id: 'turn-1', status: ok ? 'completed' : 'failed' } } });
+      send({ method: 'turn/completed', params: { threadId: 'thread-1', turn: { id: 'turn-1', status: 'completed' } } });
     }
   }
 });`, { mode: 0o755 });
@@ -3676,16 +3731,38 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     env: { PATH: root, WHEELCHAIR_MACHINE_ORIGIN: origin, WHEELCHAIR_SESSION_TOKEN: 'tok' },
     model: 'test-model', versionString: '0.178.0', sandbox: 'read-only', agentTools: 'lead',
   };
-  const owners = new (require('../service').MachineService)({ stateDir: root }).nativeOwners;
+  const service = new (require('../service').MachineService)({ stateDir: root });
+  const owners = new NativeOwners(service);
   t.after(() => until(() => owners.stopThread(config.thread)));
   const status = await owners.start(config);
   assert.equal(status.work, 'idle');
   await owners.command(config, { op: 'submit', id: 'two-images', text: 'read both images' });
+  const sends = await until(() => {
+    if (!fs.existsSync(log)) return false;
+    const lines = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+    return lines.length >= 2 && lines;
+  });
+  assert.deepEqual(sends.map(x => x.id).sort(), [101, 102]);
+  assert.ok(sends.every(x => x.drain === true && x.threw === false));
+  assert.equal(fs.existsSync(received), false);
+  fs.writeFileSync(release, 'go');
   const settled = await until(async () => {
     const turn = await owners.command(config, { op: 'turn', turn: 'turn-1' });
     return turn?.type === 'settled' && turn;
   });
   assert.equal(settled.status, 'completed');
+  const actual = JSON.parse(fs.readFileSync(received, 'utf8'));
+  for (const n of [1, 2]) {
+    const bytes = payloads['/fixture/img-' + n + '.png'];
+    assert.deepEqual(actual[100 + n], { length: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') });
+  }
+  await owners.command(config, { op: 'submit', id: 'second', text: 'continue' });
+  const second = await until(async () => {
+    const turn = await owners.command(config, { op: 'turn', turn: 'turn-2' });
+    return turn?.type === 'settled' && turn;
+  });
+  assert.equal(second.status, 'completed');
   const saved = owners.saved(owners.owner(config));
+  assert.equal(saved.events.filter(e => e.type === 'launched').length, 1);
   assert.equal(saved.events.some(e => e.type === 'fault'), false);
 });
