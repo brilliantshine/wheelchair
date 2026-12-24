@@ -38,6 +38,7 @@ created: 2026-12-23
 | 15 | GPT following only moves a tier that is on the newest same-major model seen at the previous follow run (or every tier on the very first run). A tier Collin sets to an older model by hand stays there; setting it back to the newest resumes following. Supersedes the "every tier" wording of Decision 11. | Round 2: following must not undo a tier Collin deliberately held back; matches Claude's "pins you chose stay" (Decision 6) while keeping the card a2578983 example (gpt-6.1-sol → gpt-6.2-sol on first run). | review-round-2 |
 | 16 | A GPT tier counts as held back only when its model is older than the newest non-skipped model recorded at the last run; a tier at or past it follows. Refines Decision 15. | Round 3: equality broke when the shipped default was newer than the cache, when the switch was off for a while, or when a skipped model was recorded. | review-round-3 |
 | 17 | Soft check-in after round 3: Collin chose Keep going (card d4a64c1e-f1d9-0fea-e89c-cb25fcb5495f), round 3. Run round 4; soft check-in interval resets. | Collin's answer. | user |
+| 18 | The recorded newest per family and major never goes down: each run records the newer of the existing entry and the newest non-skipped listed model. | Round 4: lowering it after a skip could release a tier Collin held back. | review-round-4 |
 
 ## Spec
 
@@ -51,13 +52,13 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 ### A2. Daily update per machine and program
 - New module `viewer/app/harness-update.js` owns scheduling and state. `hub.js` adds `harnessUpdate.tick(hub)` to the existing 60-second `waitTimer` list (`viewer/app/hub.js:198`).
-- **Finishing runs every tick, whatever the setting.** For each recorded attempt without `finished_at`: GET the machine install state; it belongs to this attempt only when its `started_at` equals the attempt's recorded `job_started_at`. When it belongs and is not `running`, record `finished_at`, `ok` (install state `succeeded`), `version_after` from fresh harness status, and on failure `error` (the install `explanation`, else its last output line). Any attempt still unfinished 20 minutes after `last_attempt_at` (the install job itself stops at 15) is closed with `ok: false`, `error: "Lost track of the update; it will be tried again tomorrow"`, whether or not the machine answers or `job_started_at` was saved. This also resumes after a hub restart, since state is on disk.
+- **Finishing runs every tick, whatever the setting.** For each recorded attempt without `finished_at`: GET the machine install state; it belongs to this attempt only when the attempt has a saved, non-null `job_started_at` and the state's `started_at` equals it. When it belongs and is not `running`, record `finished_at`, `ok` (install state `succeeded`), `version_after` from fresh harness status, and on failure `error` (the install `explanation`, else its last output line). Any attempt still unfinished 20 minutes after `last_attempt_at` (the install job itself stops at 15) is closed with `ok: false`, `error: "Lost track of the update; it will be tried again tomorrow"`, whether or not the machine answers or `job_started_at` was saved. This also resumes after a hub restart, since state is on disk.
 - **Starting**, only when `agent_updates.enabled`: for every reachable machine and every provider that is switched on, reported `installed`, and has `recipe: true` in harness status (`viewer/app/usage.js:870`), start an update if all hold:
   1. no attempt for that pair started in the last 24 hours;
   2. no install job for that pair is `running`;
   3. the program is wheelchair-managed on that machine (A2a);
   4. the pair is **idle**: no session whose canonical machine is that machine and whose provider is that provider is busy, and no such aside is active. "Busy" is the existing per-session predicate in `viewer/app/auto-update.js:5`, extracted unchanged into exported `sessionBusy(session)` and `asideBusy(aside)`, which `activeTurns` then uses. A session's machine is `session.machine || thread.machine`; an aside with no machine counts on the thread's machine.
-- Start = the existing hub-to-machine install route (`POST machines/<machine>/harnesses/<provider>/install`, `viewer/app/routes.js:304` → `machine/service.js:8092`). Record `last_attempt_at` and `version_before` before posting. If the POST is refused or fails, record the attempt finished at once with `ok: false`, `error: "Couldn't start the update: <reason>"`. If it is accepted, record the `started_at` the machine returns in the POST reply as `job_started_at` (the machine install route, `machine/service.js:8099`, adds the job's `started_at` to its 202 reply). Each start and each finish bumps the `settings` revision. No new machine endpoint. Programs not installed are never installed by this.
+- Start = the existing hub-to-machine install route (`POST machines/<machine>/harnesses/<provider>/install`, `viewer/app/routes.js:304` → `machine/service.js:8092`). Record `last_attempt_at` and `version_before` before posting. If the POST is refused or fails, record the attempt finished at once with `ok: false`, `error: "Couldn't start the update: <reason>"`. If it is accepted, record the `started_at` the machine returns in the POST reply as `job_started_at` (the machine install route, `machine/service.js:8099`, adds the job's `started_at` to its 202 reply; update the route's documented response in `machine/API.md` to match). Each start and each finish bumps the `settings` revision. No new machine endpoint. Programs not installed are never installed by this.
 - State: hub state file `harness-updates.json` beside other hub state, keyed `<canonical machine>/<provider>`: `{ last_attempt_at, job_started_at, finished_at, ok, version_before, version_after, error, unmanaged }`. Written atomically; unreadable = empty.
 - A failed update keeps whatever the recipe left and is retried after 24 hours. An unreachable machine is skipped that tick.
 
@@ -84,7 +85,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - New `codex/model.sh follow` command. It reads, decides and writes inside one `write()` pins lock (`codex/model.sh:594`), so a concurrent `set` or `skip` is never undone. Using the existing GPT discovery (`visible_models`, `newer_first`, `model_parts`) and the state file `<pins path>.follow.json` (`{ "<family>-<major>": "<newest model seen at the last run>" }`):
   - For each GPT slot among the work tiers and lead, plus sub-lead only when it has its own entry (an inherited sub-lead keeps inheriting): take its current model (explicit or default); skip `none` and anything not shaped `gpt-<version>-<family>`. Find the newest listed, non-skipped model with the same family and major.
   - Move the slot to it, keeping effort, when it is newer than the current model and either there is no state entry for that family and major or the current model is not older than the state entry. A slot older than the recorded newest was held back by hand and stays.
-  - Then record the newest **non-skipped** listed model per family and major in the state file. Print one line per change.
+  - Then, per family and major, record the newer of the existing entry and the newest **non-skipped** listed model (the entry never goes down). Print one line per change.
   - A moved default slot becomes an explicit pin. A higher major is never applied; the existing heads-up still reports it.
 - Fresh discovery: the GPT cache path (`codex/model.sh` `paths()`, `viewer/app/settings.js:655`) becomes the most recently modified of `$CODEX_HOME/models_cache.json` (or `~/.codex/models_cache.json`) and `~/.wheelchair/accounts/*/models_cache.json`, so a hub whose Codex runs under account homes still sees new models. One helper in `codex/model.sh` owns this choice; `settings.js` gets the path from it (via `show --json` or a `cache-path` command) instead of computing its own.
 - `harness-update.js` runs `model.sh follow` (through `settingsStore.modelCommand`) once an hour when `agent_updates.enabled`, and bumps the `settings` revision when it printed a change. The switch covers program updates and GPT following; Claude "Latest" tiers are resolved by Claude Code, so they reach only the newest model the installed Claude Code knows; with the switch off, Claude Code stops updating and they stop moving (say so in the guide, matching A1's line).
@@ -111,7 +112,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - `npm --prefix viewer test -- test/app-auto-update.test.js` — `activeTurns` unchanged after extracting `sessionBusy`/`asideBusy`.
 - `npm --prefix viewer test -- test/app-harnesses.test.js` — extend: daily start (fake clock); skipped when a same-provider session on that machine is busy, including a session recorded as `hub` on the hub's configured machine; runs when the busy session is on another machine or provider; skipped when switched off, not installed, `recipe` false or unmanaged; finishing recorded after the setting is turned off and after a reload of the state file; a GET result with a different `started_at` is not taken as this attempt; a refused POST records a failure; any attempt unfinished after 20 minutes is closed as failed, also with no `job_started_at`; 24-hour retry.
 - `npm --prefix viewer test -- test/app-settings.test.js` — `agent_updates` default true, saved via preferences, `settings` revision bump.
-- `bash codex/test/run.sh` — extend: family names as pin values; `migrate` rewrites each old Claude default in `models.v2`, keeps effort and custom pins and `gemini-third-party`, writes the stamp and does nothing on a second run (also after a later `set`); `follow` on first run moves every slot to the newest same-major model, keeps effort, ignores higher majors and skipped models, leaves an inherited sub-lead unset; on a later run moves slots at or past the recorded newest (including a shipped default newer than the cache, and a slot moved by hand while the switch was off), leaves a slot older than it, never records a skipped model; cache path picks the newest of several homes.
+- `bash codex/test/run.sh` — extend: family names as pin values; `migrate` rewrites each old Claude default in `models.v2`, keeps effort and custom pins and `gemini-third-party`, writes the stamp and does nothing on a second run (also after a later `set`); `follow` on first run moves every slot to the newest same-major model, keeps effort, ignores higher majors and skipped models, leaves an inherited sub-lead unset; on a later run moves slots at or past the recorded newest (including a shipped default newer than the cache, and a slot moved by hand while the switch was off), leaves a slot older than it, never records a skipped model, never lowers an entry (hold at 6.1, skip 6.2, then 6.3 appears: the slot stays on 6.1); cache path picks the newest of several homes.
 - `bash machine/test/run.sh` — extend the existing harness status and session-start tests: `managed` flag; install POST reply carries `started_at`; a session start and an aside turn for a provider whose install job is running wait until it ends, and launch after 45 s if it does not.
 - `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` — the switch, the always-shown version and each status line render.
 - `bash install/test/run.sh` — install calls `model.sh migrate` after `init`.
@@ -130,6 +131,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Skipping a GPT model in the hour between it appearing and the next follow run can leave tiers on the previous model until a newer one appears | Needs a skip inside a one-hour window; tiers keep working on the previous model and Settings shows the heads-up | review-round-4 |
 | A launch that arrives during an install lasting over 45 seconds proceeds and may fail to start | Needs a slow install and a launch in the same window; the failed start is reported by the existing start-failure handling | review-round-2 |
 
 ## Review Rounds
@@ -204,14 +206,19 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 ### Round 4 — 2026-12-23
 
-**Lanes:** intent; mechanics; cross-family: yes.
+**Lanes:** intent (claude / claude-opus-5-5); mechanics (gpt / gpt-6.2-sol); cross-family: yes.
 
-**Input:** `b1532bc3c7193d3f5ff0b7ed57df09a1d728be01`. **State:** reserved.
+**Input:** `b1532bc3c7193d3f5ff0b7ed57df09a1d728be01`. **Outcome:** unclean.
 
 **Changed since Round 3:** `git diff 30434d20cdcf93fb5fb3719a4b9f2782f670ddc6 b1532bc3c7193d3f5ff0b7ed57df09a1d728be01 -- docs/plans/agent-runtime-updates/PLAN.md`. Summary: A1 switch line wording and harness status refresh on update change; A2 `started_at` in the install POST reply, every attempt unfinished after 20 minutes closes as failed; A3 aside dispatch timeout 60 s; B3 at-or-past held-back rule (Decision 16), records newest non-skipped; Validation updated; Decision 17.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | B3 still said Claude Latest follows regardless | upheld | B3 wording matches A1 |
+| mechanics | major | Recorded newest can drop after a skip and release a held tier | upheld | Decision 18: entry never goes down |
+| mechanics | minor | Null `job_started_at` could match an idle state | upheld | A2 requires a saved non-null value |
+| mechanics | minor | Same B3/A1 wording mismatch | upheld | Same as intent row |
+| mechanics | minor | `machine/API.md` contract for the new `started_at` | upheld | A2 names the API.md update |
 
 ## Implementation Tasks
 
