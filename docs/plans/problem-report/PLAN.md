@@ -98,8 +98,10 @@ stored anywhere else.
    any cutting: card presses (`card: true` rows), card decisions and other agents' messages
    are skipped before counting to 20, `[attached: ...]` lines become `[attachment]`, and the
    full text is returned. Each message is filtered whole and only then cut to 4,000
-   characters. If no message is found, the switch shows "No chat messages could be read" and adds
-   nothing.
+   characters. `recentMessages` also says whether every lead transcript it needed was
+   really read; if not, the chat part starts with "Some messages couldn't be read and are
+   missing." If no message is found, the switch shows "No chat messages could be read" and
+   adds nothing.
 4. "Thread details" (thread scope): built field by field from an allowlist, never by copying
    the record. Thread: id, stub, archived, single or multi repo, created and updated times,
    verification level, computed status key. Per session: name, role, provider, model, effort,
@@ -135,8 +137,8 @@ counted. Nothing is cut in the middle of a line.
   report. The route reads only these fixed places; the caller cannot name a path or unit.
 
 **Saved keys.** Keys saved for tools never leave the machine that stores them, so each machine
-finds its own. Before dropping or returning any log line, the machine replaces its key values
-in it with `redactCapture`. The same route also takes `texts: [string]` and returns `matches`:
+finds its own. A log line in which it finds one is left out whole, as "[line left out: it held a
+saved key]", before any line is dropped for size. The same route also takes `texts: [string]` and returns `matches`:
 for each text, the byte ranges where one of its key values appears, never the values. The
 ranges come from the same search `redactCapture` uses, which `machine/lib/key-redact.js`
 exports as a second function; a stretch it could not check counts as a match. The values are
@@ -151,15 +153,16 @@ returned ranges on the original text, replaces each joined stretch with `[filter
 and then runs its own filter. These are the user's own machines, over the existing
 hub-to-machine sign-in. A request carries at most 2 MiB of whole texts; more go in further
 requests. A chat message or detail over 256 KiB is replaced by "[too long, left out]" before
-this. In logs, the markers `[key]` and `[not checked for keys]` become `[filtered secret]`.
+this.
 
 The hub asks its own machine for `viewer`; a thread report asks the thread's machine for
 `machine` (and the hub's own machine too when different); an app report asks every
 registered machine for `machine` and the hub's for `update`. Requests to different machines
 run together, each limited to 8 seconds in total for the base part and 3 for the note and
-chat parts, however slowly the reply arrives. A machine that did
-not answer is taken as not answering for the next 60 seconds without being asked, except when
-the dialog gathers the base part.
+chat parts, however slowly the reply arrives. While the person
+types, the automatic note filtering skips a machine that failed to answer in the last 60
+seconds and lists it as unchecked; opening the dialog, turning chat on and "Try again" always
+ask every machine.
 
 **S8. Missing logs.** A machine that is offline, slow, or too old to have the route (404)
 does not stop the report. The dialog shows "Some logs are missing" with "One machine
@@ -168,9 +171,10 @@ couldn't be reached. Its logs aren't in this report. You can still save it." (or
 its logs can be included." The report says the same under that machine's heading. An
 `unavailable` source reads "Not available on this machine" in the report with no notice.
 A machine answering 503 counts as unreachable. The notice is only for machines whose logs the
-report wanted. Whenever any machine did not answer for a part, saving still works: the footer
-reminder becomes "Read the report before sharing. The filter can miss things, and keys saved
-on N offline machine(s) couldn't be checked for.", and the report says "Keys saved on N
+report wanted. A machine is **unchecked** for a part when it returned no matches reply for it, whatever the
+reason: offline, slow, 503 or outdated. With any unchecked machine saving still works: the
+footer reminder becomes "Read the report before sharing. The filter can miss things, and keys
+saved on N machine(s) couldn't be checked for.", and the report says "Keys saved on N
 machine(s) couldn't be checked for." Chat is refused with an error, not included, when the
 thread's own machine does not answer.
 
@@ -218,7 +222,8 @@ list of known values. In this order:
      has them. One of these that is among the app's own words (`wheelchair`, `viewer`,
      `machine`, `hub`, `lead`, `worker`, `main`, `default`, and the stock `default-<provider>`
      account ids) is not replaced, or logs would become unreadable.
-   Paths and routes kept by rules 4 and 5 are skipped by this rule. A match must not touch another letter or digit, except that names in scripts written
+   This rule skips `<wheelchair>/...` code paths and `/wheelchair/assets/...` script addresses.
+   In other kept routes names are filtered like anywhere else. A match must not touch another letter or digit, except that names in scripts written
    without spaces (Chinese, Japanese, Thai and the like) match anywhere.
 Longer known values are replaced before shorter ones. Filtering already filtered text
 changes nothing.
@@ -237,8 +242,8 @@ origin checks and `cache-control: no-store`:
 - `{ part: "chat", thread }` → `{ text, unchecked }`; an app report, assistant or project-lead thread
   gets 422.
 - `{ part: "note", note }` → `{ text, unchecked }`
-The base reply has `unchecked` too: the numbers of the machines that did not answer for that
-part. The page joins the three lists and writes the S8 line about saved keys once, at the end
+The base reply has `unchecked` too: the numbers of the machines unchecked for that
+part (S8). The page joins the three lists and writes the S8 line about saved keys once, at the end
 of the header.
 All text returned is already filtered. Bodies over 256 KiB, more than 30 errors or a note over
 4,000 characters are refused with 400. An unknown thread, or one the existing
@@ -305,9 +310,9 @@ Use invented values only.
   when known values cannot be read. One case runs the real machine service
   (`viewer/test/helpers/real-machine.js`) on a temporary state folder with a stored project key and a fake `journalctl`, and shows the key gone from log,
   note and chat text in the hub's reply. Two fake machines with different, overlapping keys
-  both have theirs removed from one text.
+  both have theirs removed from one text and from one log line.
 - `recentMessages`: extend the test file that covers `viewer/app/history.js`: 20 messages found
-  in a card-heavy thread, card presses skipped, attachments replaced.
+  in a card-heavy thread, card presses skipped, attachments replaced, a failed transcript read reported.
 - S7 (machine side): `node --test machine/test/report-logs.test.js`: fake `journalctl`,
   macOS tail, caps, unavailable sources, stored key values removed from logs and `texts`
   (including a store for an unlisted project and
@@ -352,6 +357,7 @@ review rounds and stays as review history.
 |---|---------------|-------|
 | C1 | A machine that keeps sending bytes without finishing its reply counts as missing after the limit, and a real 404 from an old machine counts as outdated while a local "unknown machine" error does not | review-round-1 |
 | C2 | Open the dialog from the thread menu, let a poll redraw the header, press Esc: focus lands on the live menu item, or on the menu button if the menu has closed | review-round-1 |
+| C3 | With one machine asleep and the others healthy, open the dialog: the sleeping machine uses up only its own time, the healthy ones still check every text, and only the sleeping one is listed as unchecked | review-round-3 |
 
 ## Review Rounds
 
@@ -414,9 +420,9 @@ review rounds and stays as review history.
 
 ### Round 3 — 2026-12-24
 
-**Lanes:** pending; cross-family: pending.
+**Lanes:** Claude / opus (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `342a2223b2f430f2c6083ab14d6a12f9f442ace4`. **State:** reserved.
+**Input:** `342a2223b2f430f2c6083ab14d6a12f9f442ace4`. **Outcome:** unclean.
 
 **Changed since Round 2** (`git diff 6bdc3ca4e 342a2223b -- docs/plans/problem-report/PLAN.md`):
 - S7 Saved keys: machines return matching ranges, the hub joins them; shared key store; request batches; 60 second memory of a machine that did not answer.
@@ -426,6 +432,12 @@ review rounds and stays as review history.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | An outdated machine is unchecked without a warning | upheld | S8: one definition of unchecked, used by S11 |
+| intent | minor | 60 second rule blocks a chat retry | upheld | S7: typing only |
+| intent+mechanics | major | Names in kept routes are no longer filtered | upheld | S10 rule 7: only code paths and script addresses skip it |
+| intent | minor | Two-step base part with one machine asleep | check-once-built | C3 |
+| mechanics | blocking | A log line rewritten at its source hides another machine's overlapping key | upheld | S7: the line is left out whole |
+| mechanics | major | Missing lead replies are not reported | upheld | S6: `recentMessages` reports an incomplete read |
 
 ## Prior Work
 
