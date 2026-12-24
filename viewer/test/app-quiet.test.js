@@ -239,6 +239,32 @@ test('passing a question to the user drops the queued starter reminder and rearm
   assert.equal((await f.read()).cards.find(c => c.id === popup).answered, true);
 }));
 
+test('a failed turn is a real stop: a passed-on question keeps its notice and does not hold back the popup', async () => {
+  const quiet = require('../app/quiet.js');
+  const { thread, hub, sub } = heldThread();
+  const notice = { text: "your session sub's turn failed", source: 'app', quiet: 'starter', about: 'sub' };
+  Object.assign(sub, { quiet_stage: 2, quiet_failed: true, quiet_check_at: undefined });
+  thread.sessions[0].queue = [notice];
+  quiet.passedToUser(hub, thread, thread.cards[1]);
+  assert.deepEqual(thread.sessions[0].queue, [notice]); assert.equal(sub.quiet_stage, 2);
+  sub.quiet_starter_at = agoIso(3600000);
+  await checkQuiet(hub);
+  assert.equal(thread.cards.filter(c => c.reason === 'quiet_agent').length, 1);
+  quiet.arm(hub, sub);
+  assert.equal(sub.quiet_failed, undefined, 'a later turn that ends normally clears the failure');
+});
+
+test('a failed native turn is marked while the question is open, and still alerts', () => run(async f => {
+  const asked = await f.message(f.worker, f.lead); assert.equal(asked.status, 202);
+  const question = await card(f.c, f.t.id, f.lead.name, { kind: 'question', fits: 'Fits.', question: 'Which?', leaning: 'a', why: 'Why.', passes_on: asked.body.id, options: [{ id: 'a', label: 'A', consequence: 'A.' }, { id: 'b', label: 'B', consequence: 'B.' }] });
+  assert.equal(question.status, 202);
+  await f.message(f.sub, f.worker); await feed(f, f.worker, f.sub);
+  assert.equal((await event(f.c, f.t.id, f.worker.name, 'turn-failed', { error: 'boom', native_refusal: true })).status, 202);
+  assert.equal((await f.session(f.worker)).quiet_failed, true);
+  await f.end(f.sub);
+  assert.match((await until(f.quietCard)).body, /hasn't reported back/);
+}));
+
 test('a question that passes on nothing, or a question still with the lead, does not pause the quiet ladder', async () => {
   const unlinked = heldThread({ passes_on: undefined }); await checkQuiet(unlinked.hub);
   assert.equal(unlinked.sub.quiet_stage, 1);
