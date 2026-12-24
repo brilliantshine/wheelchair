@@ -1,6 +1,6 @@
 ---
 slug: agent-runtime-updates
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-23
 ---
 
@@ -48,6 +48,20 @@ created: 2026-12-23
 ## Spec
 
 Program updates only. Nothing switches a model automatically.
+
+```mermaid
+flowchart TD
+  T[Hub timer, every minute] --> F[Finish any recorded attempt: match job_started_at, or close after 20 min]
+  T --> E{Updates switched on?}
+  E -- no --> X[Start nothing]
+  E -- yes --> P[Each reachable machine x installed provider with a recipe]
+  P --> D{Last attempt over 24 h ago, wheelchair-managed, no install running, no busy agent of that provider there?}
+  D -- no --> W[Wait for a later tick]
+  D -- yes --> S[POST machine install route, save job_started_at]
+  S --> M[Machine runs the install recipe]
+  M --> L[New session or aside launches of that provider wait up to 45 s]
+  M --> R[Result recorded; Settings shows version and status]
+```
 
 Machine names: everywhere below, a machine is identified by its canonical configured name. Session and thread records may say `hub`; convert with the same lookup `balancer.machineNameOf` uses (`viewer/app/balancer.js:127`, `hub.state.resolveMachine`) before comparing with `hub.machines()` keys or harness status keys.
 
