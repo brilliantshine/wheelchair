@@ -526,7 +526,7 @@ Filled by Stage 3. One row per worker brief.
 | T7 | Follow-up to T2: long journal messages, a start time every systemd accepts, one body reader | `machine/lib/report-logs.js`, `bodyOf` and `reportBody` in `machine/service.js`, `machine/test/report-logs.test.js` | Light: gpt-6-luna | wc-45e44956359b-worker-11 | `node --test machine/test/report-logs.test.js` | done |
 | T8 | Follow-up to T1: IPv4 addresses written inside IPv6 | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Light: gpt-6-luna | wc-45e44956359b-worker-12 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
 | T9 | Hub half, part two: route, refusals, chat part, size cut, real machine case (S6, S11); after T4 | the T4 files, `viewer/app/routes.js`, `viewer/app/API.md` | Standard: gpt-6.1-terra, tricky | | `npm --prefix viewer test -- test/problem-report.test.js` | pending |
-| T10 | Follow-up to T5: note wait, focus, opener, copy after close, readable layout, new pictures | `viewer/pages/problem-report.{js,css}`, `viewer/test/problem-report.spec.js`, the `help` block in `viewer/pages/settings.js` | Standard: gpt-6.1-terra, effort xhigh (T5 came back with Spec gaps) | | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | pending |
+| T10 | Follow-up to T5: note wait, focus, opener, copy after close, readable layout, new pictures | `viewer/pages/problem-report.{js,css}`, `viewer/test/problem-report.spec.js`, the `help` block in `viewer/pages/settings.js` | Standard: gpt-6.1-terra, effort xhigh (T5 came back with Spec gaps) | wc-45e44956359b-worker-16 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -577,3 +577,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: T5, `problem-report.css`: the chat checkbox is styled as the mockup switch with the app theme variables.
 - 2026-12-24 — Choice: T5, `problem-report.spec.js`: related numbered cases share tests, plus added cases for the 128 KiB limit and a late chat reply.
 - 2026-12-24 — T6 now also waits for T10.
+- 2026-12-24 — T10 started with worker-16 at Standard, effort xhigh.
