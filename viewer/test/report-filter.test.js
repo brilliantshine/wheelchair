@@ -154,6 +154,25 @@ const cases = [
   { name:'g1 structured header with trailing text', input:'cookie={"v":["S"]} kept', expected:'cookie=[filtered secret] kept' },
   { name:'g1 raw header starts with known secret', input:'authorization: S privateTail', known:{secrets:['S']}, expected:'authorization: [filtered secret]' },
   { name:'g1 cookie array before assignment', input:"cookie: [ 'a=S' ] kept=1", expected:'cookie: [filtered secret] kept=1' },
+  { name:'g1 triple single quote', input:"password: '''S two''' kept", expected:"password: '''[filtered secret]''' kept" },
+  { name:'g1 triple double quote', input:'password: """S two""" kept', expected:'password: """[filtered secret]""" kept' },
+  { name:'g1 triple quote across lines', input:"password: '''S 'two'\nS''' kept", expected:"password: '''[filtered secret]''' kept" },
+  { name:'g1 empty quoted value', input:'password: "" kept', expected:'password: "" kept' },
+  { name:'g1 backtick across lines', input:'token: `S\n two S` kept', expected:'token: `[filtered secret]` kept' },
+  { name:'g1 continued quote', input:'token: "S\\\n two S" kept', expected:'token: "[filtered secret]" kept' },
+  { name:'g1 continued quote with CRLF', input:"token: 'S\\\r\n two S' kept", expected:"token: '[filtered secret]' kept" },
+  { name:'g1 unclosed backtick ends at opening line', input:'token: `S\nkept', expected:'token: `[filtered secret]\nkept' },
+  { name:'g1 unclosed continued quote ends at opening line', input:'token: "S\\\nkept', expected:'token: "[filtered secret]\nkept' },
+  { name:'g1 ordinary double quote ends at line', input:'token: "S\nkept"', expected:'token: "[filtered secret]\nkept"' },
+  { name:'g1 ordinary single quote ends at line', input:"token: 'S\nkept'", expected:"token: '[filtered secret]\nkept'" },
+  { name:'g1 truncated indented object', input:"token: {\n  a: 'S',\n  b: 'S'\nkept", expected:'token: [filtered secret]\nkept' },
+  { name:'g1 truncated array stops at key indentation', input:"  token: [\n    'S'\n  kept", expected:'  token: [filtered secret]\n  kept' },
+  { name:'g1 object followed by attached text', input:'token={"v":"S","w":[1,2]}&kept=1', expected:'token=[filtered secret]&kept=1' },
+  { name:'g1 existing marker with header tail', input:'Cookie => [filtered path] kept', expected:'Cookie => [filtered path] kept' },
+  { name:'g3 drive before asset path', input:'D:/wheelchair/assets/alice.js', expected:'[filtered path]' },
+  { name:'g3 browser function before asset path', input:'fn@/wheelchair/assets/app.js:1:2', known:{usernames:['app']}, expected:'fn@/wheelchair/assets/app.js:1:2' },
+  { name:'g3 word before asset path', input:'at:/wheelchair/assets/app.js', expected:'at:/wheelchair/assets/app.js' },
+  { name:'g3 assignment before asset path', input:'url=/wheelchair/assets/app.js', known:{usernames:['app']}, expected:'url=/wheelchair/assets/app.js' },
   { name:'g2 marked path with secret', input:'<wheelchair>/viewer/token=my-secret-val', known:{secrets:['my-secret-val']}, expected:'<wheelchair>/viewer/token=[filtered secret]' },
   { name:'g2 marked path with email', input:'<wheelchair>/viewer/bob@example.com', expected:'<wheelchair>/viewer/[filtered email]' },
   { name:'g2 private marked path', input:'<wheelchair>/private/alice/x', expected:'[filtered path]' },
@@ -199,6 +218,22 @@ for (const [prefix, opener] of [['token:', '{'], ['"token":', '[']]) {
     const input = pattern.repeat(Math.ceil(1024 * 1024 / pattern.length)).slice(0, 1024 * 1024);
     const start = performance.now();
     assert.equal(filterText(input + '\nkept'), prefix + '[filtered secret]\nkept');
+    assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
+  });
+}
+
+for (const [name, opening, filteredPair, tail = '', filteredTail = ''] of [
+  ['triple quote', "token:'''", "token:'''[filtered secret]'''"],
+  ['backtick', 'token:`', 'token:`[filtered secret]`', 'token: `S\nS`', 'token: `[filtered secret]`'],
+  ['continued quote', 'token:"\\\n', 'token:"[filtered secret]"\\\n'],
+  ['indented block', 'token: {\n  ', null],
+]) {
+  test('g1 linear ' + name, () => {
+    const pairs = Math.ceil(1024 * 1024 / (2 * opening.length));
+    const input = opening.repeat(2 * pairs) + tail + '\nkept';
+    const expected = (filteredPair?.repeat(pairs) ?? 'token: [filtered secret]') + filteredTail + '\nkept';
+    const start = performance.now();
+    assert.equal(filterText(input), expected);
     assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
   });
 }
