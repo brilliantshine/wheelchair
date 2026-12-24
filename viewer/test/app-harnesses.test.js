@@ -438,33 +438,74 @@ test('scheduler maps an Antigravity split aside to Gemini', async () => {
 });
 
 test('scheduler waits for versionCheck CLIs to finish probing before recording version_after', async () => {
+  const fs = require('node:fs/promises');
+  const { MachineService } = require('../../machine/service.js');
   const scheduler = require('../app/harness-update.js');
-  const status = statusFor('kimi');
-  status.kimi.version = '2.10.1';
-  status.kimi.managed = true;
-  status.recipes = { kimi: true };
-  const { hub } = await harnessFixture({ host: status });
-  let now = Date.parse('2026-01-01T00:00:00Z');
-  let job = { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' };
-  hub.state.now = () => now;
-  hub.client.passThrough = async (_machine, _route, method) => {
-    if (method === 'GET') return { status: 200, body: { ...job } };
-    job = { state: 'running', started_at: new Date(now).toISOString(), finished_at: null, explanation: null, output_tail: '' };
-    return { status: 202, body: { state: 'running', started_at: job.started_at } };
+  const root = await makeDir('kimi-scheduler-');
+  const home = path.join(root, 'home'), bin = path.join(home, '.kimi-code', 'bin');
+  const exe = path.join(bin, 'kimi'), release = path.join(root, 'release');
+  await fs.mkdir(bin, { recursive: true });
+  const keys = ['HOME', 'PATH', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'KIMI_CODE_HOME', 'PI_CODING_AGENT_DIR', 'WHEELCHAIR_HARNESS_RECIPES'];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  process.env.HOME = home; process.env.PATH = bin;
+  for (const key of keys.slice(2)) delete process.env[key];
+  const noWsl = { procRoot: root, etcRoot: root, runRoot: root };
+  const machine = new MachineService({ win: noWsl, stateDir: path.join(root, 'state'), kimiVersionTimeoutMs: 30000 });
+  const writeExe = async (file, body) => fs.writeFile(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const settled = async version => {
+    const deadline = Date.now() + 10000;
+    let status;
+    do {
+      status = machine.status();
+      if (status.kimi.version === version) return status;
+      await new Promise(resolve => setImmediate(resolve));
+    } while (Date.now() < deadline);
+    assert.equal(status.kimi.version, version, 'Kimi probe did not settle');
   };
-  await scheduler.tick(hub);
-  job = { ...job, state: 'succeeded', finished_at: '2026-01-01T00:00:30.000Z' };
-  status.kimi.version = undefined;
-  status.kimi.problem = "Checking Kimi Code's version";
-  now += 60_000;
-  await scheduler.tick(hub);
-  assert.equal((await scheduler.describe(hub))['host/kimi'].status, 'updating');
-  status.kimi.version = '2.11.0';
-  delete status.kimi.problem;
-  now += 60_000;
-  await scheduler.tick(hub);
-  const done = (await scheduler.describe(hub))['host/kimi'];
-  assert.equal(done.status, 'updated');
-  assert.equal(done.version_before, '2.10.1');
-  assert.equal(done.version_after, '2.11.0');
+  try {
+    await writeExe(path.join(bin, 'sh'), 'exec /bin/sh "$@"');
+    await writeExe(exe, 'echo 2.10.1');
+    await settled('2.10.1');
+    const { hub } = await harnessFixture({ host: {} });
+    let observed;
+    hub.call = async () => {
+      observed = JSON.parse(JSON.stringify(machine.status()));
+      return observed;
+    };
+    let now = Date.parse('2026-01-01T00:00:00Z');
+    let job = { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' };
+    hub.state.now = () => now;
+    hub.client.passThrough = async (_machine, _route, method) => {
+      if (method === 'GET') return { status: 200, body: { ...job } };
+      job = { state: 'running', started_at: new Date(now).toISOString(), finished_at: null, explanation: null, output_tail: '' };
+      return { status: 202, body: { state: 'running', started_at: job.started_at } };
+    };
+    await scheduler.tick(hub);
+    assert.equal((await scheduler.describe(hub))['host/kimi'].version_before, '2.10.1');
+    const replacement = path.join(bin, 'replacement');
+    await writeExe(replacement, `while [ ! -f "${release}" ]; do :; done\necho 2.11.0`);
+    const future = new Date(Date.now() + 2000);
+    await fs.utimes(replacement, future, future); await fs.rename(replacement, exe);
+    job = { ...job, state: 'succeeded', finished_at: '2026-01-01T00:00:30.000Z' };
+    now += 60000;
+    await scheduler.tick(hub);
+    assert.equal(observed.kimi.version, undefined);
+    assert.equal(observed.kimi.problem, "Checking Kimi Code's version");
+    const pending = (await scheduler.describe(hub))['host/kimi'];
+    assert.equal(pending.status, 'updating');
+    assert.equal(pending.version_after, null);
+    assert.equal(pending.finished_at, null);
+    await fs.writeFile(release, '');
+    await settled('2.11.0');
+    now += 60000; await scheduler.tick(hub);
+    const done = (await scheduler.describe(hub))['host/kimi'];
+    assert.equal(done.status, 'updated');
+    assert.equal(done.version_before, '2.10.1');
+    assert.equal(done.version_after, '2.11.0');
+  } finally {
+    await fs.writeFile(release, '');
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
+    }
+  }
 });
