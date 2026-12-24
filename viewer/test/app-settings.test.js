@@ -1244,3 +1244,9 @@ test('agent updates default on and preferences persist with a revision', async (
   const restarted = new Hub({ stateDir: dir, codeVersion: '' }); await restarted.state.init();
   assert.equal((await settings.describe(restarted)).agent_updates.enabled, false);
 });
+
+test('settings description includes harness updates', async () => {
+  const c = await setup();
+  try { await fs.writeFile(path.join(c.state, 'harness-updates.json'), JSON.stringify({ 'host/gpt': { finished_at: '2026-01-01T00:00:00Z', ok: false } })); const result = await api(c, '/settings'); assert.equal(result.body.harness_updates['host/gpt'].status, 'failed'); }
+  finally { await close(c); }
+});
