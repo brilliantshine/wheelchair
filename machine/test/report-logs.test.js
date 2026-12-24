@@ -57,3 +57,35 @@ test('update tail respects 64 KiB and reports omitted lines', async () => {
   const result = await readSource('update', { stateDir: home });
   assert.deepEqual(result.lines, ['last']); assert.equal(result.dropped, 1); assert.equal(result.timed, false);
 });
+
+test('report filters saved project and shared keys before caps and returns byte ranges', async () => {
+  const { reportLogs } = require('../lib/report-logs');
+  const { writeKeyStore } = require('../lib/project-keys');
+  const { writeSharedKeys } = require('../lib/shared-keys');
+  const dir = await makeTemp('report-keys-');
+  await writeKeyStore(dir, '/fictional/retired', { set: { A: 'abcdefgh', B: 'cdefgh' } });
+  await writeSharedKeys(dir, { set: { C: 'shared-value' } });
+  await fs.writeFile(path.join(dir, 'auto-update.log'), 'abc%64efgh\nshared-value\n');
+  const result = await reportLogs({ sources: ['update'], texts: ['é abcdefgh abc%64efgh shared-value'] }, { stateDir: dir, limits: { maxLine: 60 }, root: '/fictional/install' });
+  assert.deepEqual(result.matches, [[[3, 11], [12, 22], [23, 35]]]);
+  assert.deepEqual(result.sources.update.lines, Array(2).fill('[filtered line: it may hold a saved key]'));
+  assert.equal(result.known.root, '/fictional/install');
+});
+
+test('budget exhaustion marks text and log lines, including lines otherwise over the cap', async () => {
+  const { reportLogs } = require('../lib/report-logs');
+  const { writeSharedKeys } = require('../lib/shared-keys');
+  const dir = await makeTemp('report-budget-');
+  await writeSharedKeys(dir, { set: { K: 'abcdefgh' } });
+  await fs.writeFile(path.join(dir, 'auto-update.log'), 'abc%64efgh\n');
+  const result = await reportLogs({ sources: ['update'], texts: ['abc%64efgh'] }, { stateDir: dir, searchOptions: { workBudget: 0 }, limits: { maxLine: 50 } });
+  assert.deepEqual(result.matches, [[[0, 10]]]);
+  assert.deepEqual(result.sources.update.lines, ['[filtered line: it may hold a saved key]']);
+});
+
+test('invalid key store fails closed without a report', async () => {
+  const { reportLogs } = require('../lib/report-logs');
+  const dir = await makeTemp('report-invalid-');
+  await fs.mkdir(path.join(dir, 'project-keys')); await fs.writeFile(path.join(dir, 'project-keys', 'bad.json'), '{}');
+  await assert.rejects(reportLogs({ sources: ['machine'], texts: ['ordinary'] }, { stateDir: dir }), error => error.status === 503 && !error.message.includes(dir));
+});

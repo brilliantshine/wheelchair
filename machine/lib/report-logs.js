@@ -3,6 +3,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
+const { listKeyValues } = require('./project-keys');
+const { readSharedKeys } = require('./shared-keys');
+const { keyRanges } = require('./key-redact');
 
 const defaults = { maxLines: 1000, maxBytes: 256 * 1024, maxLine: 16 * 1024, updateBytes: 64 * 1024, journalBytes: 20 * 1024 * 1024, timeout: 5000 };
 const unavailable = timed => ({ status: 'unavailable', timed, lines: [], dropped: 0 });
@@ -76,4 +79,20 @@ async function readSource(source, options = {}) {
     return { ...result, timed };
   } catch { return unavailable(timed); }
 }
-module.exports = { readSource, cap, tail };
+async function reportLogs(input, options = {}) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['sources', 'texts'].includes(key))) throw Object.assign(new Error('invalid report request'), { status: 400 });
+  const { sources = [], texts = [] } = input;
+  if (!Array.isArray(sources) || sources.some(s => !['viewer', 'machine', 'update'].includes(s)) || !Array.isArray(texts) || texts.some(t => typeof t !== 'string')) throw Object.assign(new Error('invalid report request'), { status: 400 });
+  if (texts.reduce((sum, text) => sum + Buffer.byteLength(text), 0) > 2 * 1024 * 1024) throw Object.assign(new Error('report texts too large'), { status: 413 });
+  let values;
+  try { values = [...await listKeyValues(options.stateDir), ...Object.values((await readSharedKeys(options.stateDir)).keys)].filter(Boolean); }
+  catch { throw Object.assign(new Error("saved keys on this machine can't be read"), { status: 503 }); }
+  const matches = [];
+  for (const text of texts) { matches.push(keyRanges(Buffer.from(text), values, options.searchOptions)); await new Promise(resolve => setImmediate(resolve)); }
+  const result = {};
+  for (const source of sources) {
+    result[source] = await readSource(source, { ...options, transform: async line => keyRanges(Buffer.from(line), values, options.searchOptions).length ? '[filtered line: it may hold a saved key]' : line });
+  }
+  return { sources: result, matches, known: { home: options.home || os.homedir(), username: options.username || os.userInfo().username, hostname: options.hostname || os.hostname(), root: options.root } };
+}
+module.exports = { readSource, cap, tail, reportLogs };
