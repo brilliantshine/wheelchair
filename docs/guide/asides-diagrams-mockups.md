@@ -36,7 +36,7 @@ Images you attach and images an agent sends open in a popup over the page you ar
 
 ![The viewer: an explanation panel above a flow](../viewer.png)
 
-Source: `viewer/pages/image-popup.js:15-73`, `viewer/pages/thread.js:2221`, `viewer/pages/thread.js:2222`, `viewer/pages/thread.js:2225-2242`, `viewer/pages/thread.js:5662-5668`, `viewer/pages/mockup-popup.js:124-131`, `viewer/pages/picture.js:21-22`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:127`, `viewer/pages/picture-viewport.js:131-132`, `viewer/pages/picture-viewport.js:149-161`, `viewer/pages/picture-viewport.js:206-222`, `viewer/pages/picture-viewport.js:226-236`, `viewer/pages/picture-viewport.js:190-198`, `viewer/pages/picture-viewport.js:261-272`
+Source: `viewer/pages/image-popup.js:15-75`, `viewer/pages/thread.js:2221`, `viewer/pages/thread.js:2222`, `viewer/pages/thread.js:2225-2242`, `viewer/pages/thread.js:5662-5668`, `viewer/pages/mockup-popup.js:124-131`, `viewer/pages/picture.js:21-22`, `protocol/artifacts.md:16`, `protocol/artifacts.md:101`, `protocol/artifacts.md:102`, `viewer/pages/picture-viewport.js:127`, `viewer/pages/picture-viewport.js:131-132`, `viewer/pages/picture-viewport.js:149-161`, `viewer/pages/picture-viewport.js:206-222`, `viewer/pages/picture-viewport.js:226-236`, `viewer/pages/picture-viewport.js:190-198`, `viewer/pages/picture-viewport.js:261-272`
 
 ### Can I see a screen before it is built?
 

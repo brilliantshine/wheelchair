@@ -142,6 +142,7 @@ test.describe('phone', () => {
     await link.click();
     const popup = page.getByRole('dialog', { name: 'Screenshot' });
     await expect(popup).toBeVisible();
+    await popup.getByRole('heading', { name: 'Screenshot' }).click(); // focus stays in the popup, so Escape closes only it
     await page.keyboard.press('Escape');
     await expect(popup).toHaveCount(0);
     await expect(page.locator('#files-sheet')).toBeVisible();

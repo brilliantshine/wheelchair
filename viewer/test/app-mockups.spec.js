@@ -1600,7 +1600,13 @@ test.describe('comparison row fixture', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(group.getByText('Mockup unavailable.')).toBeVisible();
     await expect(group.getByRole('button', { name: 'Retry mockup' })).toHaveCount(0);
-    await expect(group.locator('.comparison-image')).toBeVisible();
+    const popup = page.locator('dialog.ip');
+    for (const opener of [group.locator('.comparison-image'), group.getByRole('link', { name: /Open full size.*Built/ })]) {
+      await opener.click();
+      await expect(popup).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(popup).toHaveCount(0);
+    }
   });
 
   test('a late Mockup failure cannot replace the newly selected pane', async ({ page }) => {

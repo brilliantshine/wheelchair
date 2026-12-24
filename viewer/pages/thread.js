@@ -4578,7 +4578,7 @@
           img.alt = entry.name + ' built';
           if (width > 0 && height > 0) { img.width = width; img.height = height; }
           img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
-          img.src = url;
+          img.src = url; img.addEventListener('click', () => link.click()); // the link beside it is the keyboard's way in
           stage.append(img);
         } else {
           const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) }, html);

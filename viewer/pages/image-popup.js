@@ -15,6 +15,7 @@
   function open(image, opener) {
     if (current) return;
     const dialog = el('dialog', 'ip'); dialog.setAttribute('aria-labelledby', 'ip-title');
+    dialog.tabIndex = -1; // a click on its plain parts keeps focus, and so the keys, in the popup
     const head = el('div', 'ip-head');
     const title = el('h2', 'ip-title', image.title || image.name || 'Image'); title.id = 'ip-title';
     const zoom = el('div', 'ip-zoom'); zoom.hidden = true;
@@ -29,7 +30,7 @@
     img.addEventListener('error', () => {
       zoom.hidden = true; download.hidden = true;
       const note = el('p', 'ip-error', 'This image could not be loaded.'); note.setAttribute('role', 'status');
-      body.replaceChildren(note);
+      body.replaceChildren(note); close.focus();
     });
     img.src = image.src;
     dialog.showModal();
@@ -49,9 +50,10 @@
       current = null;
       viewport.destroy();
       dialog.close(); dialog.remove();
-      // A poll may have redrawn the opener while the popup was open: its replacement has the same address.
-      const href = opener && opener.getAttribute('href');
-      const back = !opener || opener.isConnected ? opener : [...document.querySelectorAll('a[href]')].find((n) => n.getAttribute('href') === href && n.getClientRects().length);
+      // A poll may have redrawn the opener while the popup was open: its replacement has the same address and words
+      // (a picture and the "Open full size" beside it share an address).
+      const same = (n) => n.getAttribute('href') === opener.getAttribute('href') && n.textContent === opener.textContent && n.getClientRects().length;
+      const back = !opener || opener.isConnected ? opener : [...document.querySelectorAll('a[href]')].find(same);
       if (back) back.focus({ preventScroll: true });
     }
     window.addEventListener('popstate', takeDown);
