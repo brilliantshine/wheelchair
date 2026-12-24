@@ -1,6 +1,6 @@
 ---
 slug: thread-1b49f9d45915
-status: implementing
+status: verifying
 created: 2026-12-23
 ---
 
@@ -135,8 +135,8 @@ flowchart TD
 | T1 | tricky: Write the mapping, lead, review and test design rules in their owners, with triggered pointers (Spec 1-6) | `protocol/` | standard, gpt-6.1-terra | wc-1b49f9d45915-worker-4 | protocol-rules test | done |
 | T2 | Prove failed-start cleanup with a retry on the same native path, and confirm multi-repo parity | `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard, gpt-6.1-terra, effort high (first attempt quit) | wc-1b49f9d45915-worker-5 | those two machine test files | done |
 | T3 | Prove a refreshed Claude or Kimi version reaches native launch | `machine/test/native-providers.test.js`, `machine/test/kimi.test.js` | standard, gpt-6.1-terra, effort high (first attempt quit) | wc-1b49f9d45915-worker-6 | those two machine test files | done |
-| T4 | Guard the new rules and their handoffs in the protocol test, add picker reader edges, and update guide source references | `viewer/test/protocol-rules.test.js`, `test-support/test-map.json`, `docs/guide/` | standard, gpt-6.1-terra, effort high (split from T1) | wc-1b49f9d45915-worker-9 | protocol-rules test, picker and reuse query | in_progress |
-| T5 | Prove large parallel replies are queued and delivered whole while the child's pipe is blocked | `machine/test/native-runner.test.js` | standard, gpt-6.1-terra, effort high (split from T2) | wc-1b49f9d45915-worker-10 | native-runner test | in_progress |
+| T4 | Guard the new rules and their handoffs in the protocol test, add picker reader edges, and update guide source references | `viewer/test/protocol-rules.test.js`, `test-support/test-map.json`, `test-support/test/pick-tests.test.js`, `docs/guide/` | standard, gpt-6.1-terra, effort high (split from T1) | wc-1b49f9d45915-worker-9 | protocol-rules test, picker and reuse query | done |
+| T5 | Prove large parallel replies are queued and delivered whole while the child's pipe is blocked | `machine/test/native-runner.test.js` | standard, gpt-6.1-terra, effort high (split from T2) | wc-1b49f9d45915-worker-10 | native-runner test | done |
 | T6 | Prove real Kimi status, pending then settled, reaches the update scheduler | `viewer/test/app-harnesses.test.js` | standard, gpt-6.1-terra, effort high (split from T3) | wc-1b49f9d45915-worker-8 | app-harnesses test | done |
 
 ## Log
@@ -157,3 +157,10 @@ flowchart TD
 - 2026-12-23 — Choice: T3, `machine/test/native-providers.test.js`: a real `/bin/sh` in the isolated PATH, because the fixture's shell shim cannot resolve Kimi.
 - 2026-12-23 — T6 accepted (band: scout): 40 of 40 passed in the file. The test fails when the scheduler's pending guard is removed.
 - 2026-12-23 — Choice: T6, `viewer/test/app-harnesses.test.js`: the fake executable sits under the real managed prefix, so no status field is overlaid.
+- 2026-12-23 — T4 accepted (band: scout): 133 of 133 viewer tests and 23 of 23 picker tests passed on the merged tree. A separate script checked 1,323 guide references and found none wrong.
+- 2026-12-23 — Choice: T4, `viewer/test/protocol-rules.test.js`: each check is scoped to its owning section, with separate break tests for each MAP prompt and each coverage rule.
+- 2026-12-23 — Choice: T4, `docs/guide/`: a line that gained text was matched by its unchanged start.
+- 2026-12-23 — Choice: T4, break tests ran in an isolated copy, because the brief forbade editing `protocol/`.
+- 2026-12-23 — T5 accepted (band: scout): the diff holds the child's stdin closed until both replies are handled. The file passed in the merged machine run, 357 of 357 across five files.
+- 2026-12-23 — Choice: T5, `machine/test/native-runner.test.js`: the file's existing five-second deadline covers both the evidence and completion waits.
+- 2026-12-23 — Integrated Spec validation passed at 4b758ea09. Verification attempt 1 starts.
