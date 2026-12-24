@@ -175,9 +175,22 @@ test.describe('thread page layout', () => {
     await msg.fill(lines(12));
     expect(Math.abs((await msg.boundingBox()).height - seven.height)).toBeLessThanOrEqual(1);
     expect(await msg.evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto')).toBe(true);
-    // Typing on at the limit leaves the page where it is.
-    await msg.press('x');
+    // Typing on at the limit leaves the page where it is and keeps the line being typed in view.
+    await msg.press('Control+End');
+    await msg.press('Shift+Enter');
+    await msg.pressSequentially('last line');
     expect(await fromBottom()).toBeLessThanOrEqual(2);
+    await expect.poll(() => msg.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(lineHeight / 2);
+
+    // Deleting back below the limit shrinks the box again.
+    await msg.fill(lines(3));
+    expect(Math.abs((await msg.boundingBox()).height - 3 * lineHeight)).toBeLessThanOrEqual(2);
+
+    // Within the chat's follow distance of the bottom, the page follows the box and never falls behind.
+    await msg.fill('');
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight - window.innerHeight - 50));
+    await msg.fill(lines(7));
+    expect(await fromBottom()).toBeLessThanOrEqual(52);
 
     // Reading further up: the page stays put while the box changes size.
     await page.evaluate(() => window.scrollTo(0, 300));
