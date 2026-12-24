@@ -50,6 +50,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 13 | "Only realistic leaks": after R5, a newly found filter leak blocks only if ordinary log, error or chat output would produce it. Other odd spellings go to Accepted Risks as known limits, secrets included. It covers only new finds in what the filter recognizes, not g8, g9 and g10, an earlier gap coming back, a failing Spec validation command, or a Spec rule that is not implemented; those still block (card ce6aad09-f5d5-f791-a960-47281ecf6b80) | Free text has endless spellings, so checks could go on finding one more; the screen already tells people the filter can miss things | user |
 | 14 | "Fix these, one last check": fix g14 and g15, then attempt 7 confirms g1 to g15, the text that must stay and the rest of the plan. A new kind of filter leak goes to Accepted Risks as a known limit and does not block, even a realistic one. Still blocking: an earlier leak coming back, a Spec rule not built, a failing validation command, or any gap outside what the filter recognizes. Replaces Decision 13's bar for attempt 7 (card 431eac05-612e-43f9-7cea-ed7e8d9a5e7e) | Six checks each found another spelling; a pattern filter cannot be complete, and the screen says so | user |
 | 15 | "One more short check": attempt 9 checks g18 and g19, that nothing removed at 17ee92553 now stays unless listed as deliberate, the text that must stay, the filter tests, and that the change since c18f49462 touches only this. New kinds of leak still go to known limits. If it fails, nothing starts and the gap goes to the lead (card 3b6d5216-765f-fc19-cfb1-9b5beb7b606c) | The fix for g14 brought an older leak back and attempt 7 did not notice it | user |
+| 16 | "Leave out of chat": code blocks are left out of the chat part and stay in the note, with the known limit that a password in a code block in the note can stay. The code reader built for g14 to g19 is removed; the filter goes back to 17ee92553, keeps the g15 fix and gains one rule for inline code. One verifier checks it; new kinds of leak are known limits (card 9f5d03ee-8370-43d6-ad5c-ad9dcc478206) | Each patch to the code reader broke another case; leaving blocks out removes the source and keeps project code out of a shared report | user |
 
 ## Spec
 
@@ -100,8 +101,13 @@ stored anywhere else.
    `recentMessages`, picks them from the same visible chat rows `threadHistory` uses, before
    any cutting: card presses (`card: true` rows), card decisions and other agents' messages
    are skipped before counting to 20, `[attached: ...]` lines become `[attachment]`, and the
-   full text is returned. Each message is filtered whole and only then cut to 4,000
-   characters. `recentMessages` also says whether every lead transcript it needed was
+   full text is returned. Then `viewer/app/problem-report.js` replaces every fenced code
+   block in a message with "[code block left out]", before the machines look for saved keys,
+   before the filter and before the 4,000 character cut. A fence is three or more backticks,
+   or three or more tildes that start a line or follow a sign such as `:`; it can sit in a
+   quoted reply or a list, and three backticks on one line count too. A block that never
+   closes takes the rest of its message with it. Only the chat part does this. Each message
+   is then filtered whole and only after that cut to 4,000 characters. `recentMessages` also says whether every lead transcript it needed was
    really read; if not, the chat part starts with "Some messages couldn't be read and are
    missing." If no message is found, the switch shows "No chat messages could be read" and
    adds nothing.
@@ -208,8 +214,10 @@ list of known values. In this order:
    (`**Password:** x`), after a flag (`--token x`), as the next quoted item of a list
    (`'--token', 'x'`), in backticks or quotes after "is", in the next cell of a Markdown table or in
    the column under such a heading, and as the password in `curl -u user:x`, `mysql -px`,
-   `sshpass -p x` and `user:x@tcp(...)`. A label that ends its line has its value in the backticks
-   or code block below it, and a name may be a quoted index (`os.environ["API_TOKEN"] = "x"`). For `authorization` and `cookie` (and `set-cookie`) the value is
+   `sshpass -p x` and `user:x@tcp(...)`. Inline code counts too when it follows
+   the sign in two backticks, or stands alone on the next line that is not empty under a label
+   that ends its line; it stays on one line, and an empty pair is not a value. A code block
+   under a label is not read. A name may be a quoted index (`os.environ["API_TOKEN"] = "x"`). For `authorization` and `cookie` (and `set-cookie`) the value is
    everything to the closing quote, or to the end of the line when unquoted. Then hex runs of 32 or more except
    the app's and machines' own commits, and runs of 32 or more letters, digits, `_` or `-` that mix upper
    case, lower case and digits. UUIDs stay. → `[filtered secret]`
@@ -337,12 +345,14 @@ Use invented values only.
   exact outputs for every rule, order, exemption, spaces in known folders, JSON-quoted
   secrets, whole `Authorization: Basic` and multi-pair `Cookie` headers, a known commit kept and
   any other 40-character hex removed, kept UUIDs/install paths/routes/browser versions, own-address
-  stack frames, one-word and two-letter and Chinese names, and filtering twice.
+  stack frames, one-word and two-letter and Chinese names, inline code beside and below its
+  label, empty pairs of backticks kept, and filtering twice.
 - S6, S7 (hub side), S8, S11: `npm --prefix viewer test -- test/problem-report.test.js`:
   a thread record seeded with a marked private value in every free-text field (title, brief,
   card text, queue, branch, account) yields a report with none of them; offline, slow (short
   injected limit, including a reply that trickles) and 404 machines; a secret crossing the
-  4,000 character mark; the size cut; refusals, including an unpublished follow-up; no fallback
+  4,000 character mark; code blocks left out of chat (quoted, in a list, on one line, never
+  closed) before any machine sees the text, and kept in a note; the size cut; refusals, including an unpublished follow-up; no fallback
   when known values cannot be read. One case runs the real machine service
   (`viewer/test/helpers/real-machine.js`) on a temporary state folder with a stored project key and a fake `journalctl`, and shows the key gone from log,
   note and chat text in the hub's reply. Two fake machines with different, overlapping keys
@@ -390,8 +400,10 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | `curl --trace-ascii` splitting a secret over two lines, and `wget --debug` notes, can keep part of it | Debug modes that agents rarely use; `curl -v` is covered | sub-lead's own check |
 | The rest of a password that holds an apostrophe stays when a shell prints it quoted (`'it'\''s x'`) | Needs `bash -x` output and a password with an apostrophe | verification-6 |
 | Forms outside S10's words stay: `docker login -p x`, `redis-cli -a x`, `.netrc` lines, Nodemailer's `pass: 'x'`, SQL Server's `Pwd=x;`, `The password is **x**` | No listed name with a sign, or a name that usually means something else | verification-6 |
-| A secret in a code block stays when its label has words between the name and the colon ("Here is the token for staging:"), a note in brackets or an emoji, or is a heading or a lone word without a sign | New kind of filter leak, a known limit under Decision 14 | verification-7 |
-| A secret below its label stays when it is plain or quoted text, an indented block, a list item (a code block inside one too), bold, or more than two blank lines away | New kind of filter leak, a known limit under Decision 14 | verification-7 |
+| A secret in a code block in the note stays, also with three backticks on one line; the chat part leaves code blocks out | Collin chose to keep code blocks in the note (Decision 16) | verification-9 |
+| A secret in inline code stays when its label has words between the name and the colon ("Here is the token for staging:"), a note in brackets or an emoji, or is a heading or a lone word without a sign | New kind of filter leak, a known limit under Decision 14 | verification-7 |
+| A secret below its label stays when it is plain or quoted text, an indented block, a list item or bold, or when other text or a mark such as `;` shares the line with its inline code and the line is not indented deeper than the label | New kind of filter leak, a known limit under Decision 14 | verification-7 |
+| Two backticks stay when the value starts with a space or with one of `,;)]}.`, which is how an empty pair looks | Keeps the code after an empty pair, as in ``token = ``;`` | sub-lead's own check |
 | Ruby's `ENV['X'] \|\|= 'x'`, a spaced index (`os.environ[ "X" ]`), an unquoted Bash array key, and a path in `${DIR-/srv/x}` stay | New kind of filter leak, a known limit under Decision 14 | verification-7 |
 
 ## Check Once Built
@@ -715,3 +727,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Checks passed on 9da795042, except that one Firefox test in `app-mockups.spec.js` failed once and then passed on every rerun; see COMPLETION.md. The next verifier is held for Collin's answer.
 - 2026-12-24 — Collin chose "One more short check" (Decision 15). Attempt 9 gets one verifier (claude). Its brief carries the change since 17ee92553 as a patch and the comparison script, because the verifier's sandbox has no history.
 - 2026-12-24 — Verification attempt 9 on 30eb1c193 (claude) failed: useful text goes after an empty pair of backticks (g20), g19 is still open for a value with an escaped backtick, and a secret right after an existing marker stays (g21). All confirmed by the sub-lead. See REMEDIATION-9.md. Nothing started: the gaps went to the lead, as Decision 15 says.
+- 2026-12-24 — Collin chose "Leave out of chat" (Decision 16). The sub-lead built it: `problem-report.js` cuts code blocks from chat, the filter is 17ee92553 with g15 and one inline code rule, S6 item 3 and S10 rule 2 follow. See REMEDIATION-9.md.
