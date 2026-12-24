@@ -11,6 +11,11 @@ const cases = [
   { name:'27 array value', input:'{"password":["abc","d e"],"kept":"xyz"}', expected:'{"password":[filtered secret],"kept":"xyz"}' },
   { name:'27 escaped log siblings', input:String.raw`{\"password\":\"abc\",\"kept\":\"xyz\"}`, expected:String.raw`{\"password\":\"[filtered secret]\",\"kept\":\"xyz\"}` },
   { name:'27 deeply escaped log', input:String.raw`{\\\"password\\\":\\\"abc\\\",\\\"kept\\\":\\\"xyz\\\"}`, expected:String.raw`{\\\"password\\\":\\\"[filtered secret]\\\",\\\"kept\\\":\\\"xyz\\\"}` },
+  { name:'27 filtered array with sibling', input:'{"password":[filtered secret],"kept":"xyz"}', expected:'{"password":[filtered secret],"kept":"xyz"}' },
+  { name:'27 JSON number', input:'{"password":832,"kept":"xyz"}', expected:'{"password":[filtered secret],"kept":"xyz"}' },
+  { name:'27 escaped JSON word', input:String.raw`{\"token\":null,\"kept\":true}`, expected:String.raw`{\"token\":[filtered secret],\"kept\":true}` },
+  { name:'27 array at end of line', input:'{"password":["abc", "d e"\nnext line', expected:'{"password":[filtered secret]\nnext line' },
+  { name:'27 array absorbs an earlier slot', input:'{"password":["sampleSecret"],"kept":"[filtered email]"}', known:{secrets:['sampleSecret']}, expected:'{"password":[filtered secret],"kept":"[filtered email]"}' },
   { name: '1 known secrets longer first', input: 'bcdxyz bcd', known: { secrets: ['bcd','bcdxyz'] }, expected: '[filtered secret] [filtered secret]' },
   ...[
     '-----BEGIN PRIVATE KEY-----\nQkFTRTY0VGVzdA==\n-----END PRIVATE KEY-----',

@@ -24,10 +24,11 @@ function filterText(text, known = {}) {
       if (m.index < position) continue;
       copy(work.slice(position, m.index));
       const result = decide(m);
+      const length = result?.consumed ?? m[0].length;
       if (result == null) copy(m[0]);
       else {
         const absorbed = [];
-        for (const c of m[0]) if (c === SLOT) absorbed.push(kept[entry++]);
+        for (const c of work.slice(m.index, m.index + length)) if (c === SLOT) absorbed.push(kept[entry++]);
         if (typeof result === 'string') {
           output += result;
           let n = 0;
@@ -38,7 +39,7 @@ function filterText(text, known = {}) {
           entries.push(result.value.replaceAll(SLOT, () => absorbed[n++]));
         }
       }
-      position = m.index + (result && result.consumed || m[0].length);
+      position = m.index + length;
     }
     copy(work.slice(position));
     work = output; kept = entries;
@@ -68,18 +69,18 @@ function filterText(text, known = {}) {
         i += count + 1;
       }
       if (!end) end = i;
-    } else if (rest[0] === '[' && rest[1] !== 'f') {
-      const match = rest.match(/^\[[^\r\n\]]*(?:\]|$)/);
+    } else if (rest[0] === '[') {
+      const match = rest.match(/^\[[^\r\n\]]*\]?/);
       end = match ? match[0].length : 0;
     } else {
-      end = (rest.match(header ? /^[^\r\n]*/ : /^\S*/) || [''])[0].length;
+      end = (rest.match(header ? /^[^\r\n]*/ : m[1] ? /^[^,}\]\s]*/ : /^\S*/) || [''])[0].length;
     }
     const value = rest.slice(opening.length, end - closing.length);
     if (!value || value === SLOT) return null;
     return { value: prefix + opening + SECRET + closing, consumed: prefix.length + end };
   }
-  replace(/(?:set-cookie|authorization|cookie)\\*["']?[ \t]*[=:][ \t]*/gi, m => secretValue(m, true));
-  replace(/(?:token|secret|password|passwd|api[_-]?key)\\*["']?[ \t]*[=:][ \t]*/gi, m => secretValue(m, false));
+  replace(/(?:set-cookie|authorization|cookie)(\\*["'])?[ \t]*[=:][ \t]*/gi, m => secretValue(m, true));
+  replace(/(?:token|secret|password|passwd|api[_-]?key)(\\*["'])?[ \t]*[=:][ \t]*/gi, m => secretValue(m, false));
   const commits = new Set(values(known.commits));
   replace(/[0-9a-fA-F]{32,}/g, m => commits.has(m[0]) ? null : finished(SECRET));
   replace(/[A-Za-z0-9_-]{32,}/g, m => !commits.has(m[0]) && /[a-z]/.test(m[0]) && /[A-Z]/.test(m[0]) && /\d/.test(m[0]) && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(m[0]) ? finished(SECRET) : null);
