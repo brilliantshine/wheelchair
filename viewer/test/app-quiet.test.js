@@ -182,7 +182,7 @@ test('dismissed quiet episode rearms the ladder after starter message or child s
 
 // The lead passed the worker's question to the user, then told the worker to hold, so it owes a reply again.
 function heldThread(question = {}) {
-  const at = '2026-12-24T12:00:00.000Z';
+  const at = agoIso(3600000);
   const session = (name, role, started_by) => ({ name, role, started_by, live: true, ready: true, turn_ended: true, owes_reply: role !== 'lead', quiet_check_at: role === 'lead' ? undefined : at, queue: [] });
   const sessions = [session('lead', 'lead'), session('sub', 'sub-lead', 'lead'), session('other', 'sub-lead', 'lead')];
   const cards = [
@@ -218,6 +218,26 @@ test('quiet checks resume one escalation interval after the passed-on question c
     assert.equal(old.sub.quiet_stage, 1);
   }
 });
+
+test('passing a question to the user drops the queued starter reminder and rearms the check for when it closes', () => run(async f => {
+  const asked = await f.message(f.worker, f.sub); assert.equal(asked.status, 202);
+  const relay = await card(f.c, f.t.id, f.sub.name, { kind: 'message', to: f.lead.name, text: 'question', asks: true, passes_on: asked.body.id }); assert.equal(relay.status, 202);
+  // The worker was told to hold, went quiet twice, and the reminder for its busy starter is still queued.
+  const popup = await seedQuiet(f, f.worker);
+  await f.hub.withThread(f.t.id, async () => {
+    const t = await f.read(); const at = name => t.sessions.find(x => x.name === name);
+    Object.assign(at(f.worker.name), { quiet_stage: 2, owes_reply: true, turn_ended: true });
+    at(f.sub.name).turn_ended = false; at(f.sub.name).queue = [{ text: 'ended two turns', source: 'app', quiet: 'starter', about: f.worker.name }];
+    t.queues[f.sub.name] = at(f.sub.name).queue;
+    await f.hub.save(t);
+  });
+  const question = await card(f.c, f.t.id, f.lead.name, { kind: 'question', fits: 'Fits.', question: 'Which?', leaning: 'a', why: 'Why.', passes_on: relay.body.id, options: [{ id: 'a', label: 'A', consequence: 'A.' }, { id: 'b', label: 'B', consequence: 'B.' }] });
+  assert.equal(question.status, 202, JSON.stringify(question.body));
+  const worker = await f.session(f.worker);
+  assert.equal((await f.session(f.sub)).queue.some(q => q.quiet === 'starter'), false);
+  assert.equal(worker.quiet_stage, 0); assert.ok(worker.quiet_check_at);
+  assert.equal((await f.read()).cards.find(c => c.id === popup).answered, true);
+}));
 
 test('a question that passes on nothing, or a question still with the lead, does not pause the quiet ladder', async () => {
   const unlinked = heldThread({ passes_on: undefined }); await checkQuiet(unlinked.hub);

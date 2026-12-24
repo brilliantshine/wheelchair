@@ -6,11 +6,11 @@ const roles = new Set(['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', '
 const reportRole = s => ['reviewer', 'verifier', 'researcher'].includes(s.role);
 const watched = s => Boolean(s.live && s.started_by && roles.has(s.role) && !(reportRole(s) && s.finished));
 const waiting = (thread, s) => thread.sessions.some(c => c.started_by === s.name && c.live && (c.owes_reply || c.awaiting_answer || c.status === 'waiting' || c.queue?.length));
+const asked = (thread, question, s) => require('./agents.js').questionChain(question, thread.cards).some(h => h.kind === 'message' && h.session === s.name);
 // A question this agent raised, passed on to the user, is still open or was answered so recently that
 // the answer may not have reached the agent yet. The lead's "I've asked" message re-creates the debt.
 const waitingOnUser = (thread, s, graceMs = 0, now = Date.now()) => (thread.cards || []).some(c => c.kind === 'question' && c.passes_on &&
-  (!c.answered && !c.retracted_at || Date.parse(c.retracted_at || c.answered_at) + graceMs > now) &&
-  require('./agents.js').questionChain(c, thread.cards).some(h => h.kind === 'message' && h.session === s.name));
+  (!c.answered && !c.retracted_at || Date.parse(c.retracted_at || c.answered_at) + graceMs > now) && asked(thread, c, s));
 const isQuiet = (thread, s, graceMs) => watched(s) && !s.switching && s.owes_reply && s.turn_ended && !s.queue?.length && !s.permission_open && !s.needs_open && !(Date.parse(s.limited_until) > Date.now()) && !waiting(thread, s) && !waitingOnUser(thread, s, graceMs);
 const agentText = s => reportRole(s)
   ? '[wc:from app] Your turn ended with no report. If you ended it to wait on your own background work, wait for it in the foreground now. End your next turn with your report as your last message.'
@@ -28,6 +28,11 @@ function reset(thread, s, stopped = false) {
     target.queue = target.queue.filter(q => !(target.name === s.name && q.quiet === 'agent') && !(q.quiet === 'starter' && q.about === s.name));
     if (thread.queues) thread.queues[target.name] = target.queue;
   }
+}
+// The question reached the user: drop reminders not sent yet and any open popup for the agents that asked it.
+// A fresh check, held by waitingOnUser, takes over once the question closes.
+function passedToUser(hub, thread, question) {
+  for (const s of thread.sessions) if (asked(thread, question, s)) { reset(thread, s); if (s.turn_ended) arm(hub, s); }
 }
 function alert(hub, thread, s, reason) {
   const body = reason === 'dead' ? `${s.name} ended its turns without reporting back, and a reminder to it didn't help. ${s.started_by}, which started it, is no longer running.`
@@ -94,4 +99,4 @@ async function checkQuiet(hub) {
     }); } catch { /* retry on the next tick */ }
   }));
 }
-module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, alert, checkQuiet, needsCheck };
+module.exports = { watched, waiting, waitingOnUser, isQuiet, arm, reset, passedToUser, alert, checkQuiet, needsCheck };
