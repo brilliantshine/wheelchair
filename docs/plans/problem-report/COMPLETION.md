@@ -21,13 +21,13 @@ Tests named "node" are in `viewer/test/problem-report.test.js`, "browser" in `vi
 | S3 Gathering | this run | `viewer/pages/problem-report.js:130` | browser: "saving waits for pending base, note and chat", "Try again keeps focus in the dialog" |
 | S4 Preview | this run | `viewer/pages/problem-report.js:32`, `:49` | browser: "real hub: a thread report ..." compares preview, file and clipboard |
 | S5 Saving | this run | `viewer/pages/problem-report.js:281-323` | browser: the same case, "copy fallback ...", "copy uses selected textarea when clipboard is unavailable" |
-| S6 What the report holds | this run | `viewer/app/problem-report.js:13`, `:24`, `:207`, `:245`, `:316`; `viewer/app/history.js:25` | node tests 1, 2, 11, 12, 19, 20 and T11 cases; `viewer/test/app-session-history.test.js` |
+| S6 What the report holds | this run | `viewer/app/problem-report.js:14`, `:25`, `:213`, `:251`, `:322`; `viewer/app/history.js:25` | node tests 1, 2, 11, 12, 19, 20 and T11 cases; `viewer/test/app-session-history.test.js` |
 | S7 Logs and saved keys, machine side | this run | `machine/lib/report-logs.js:91`, `machine/lib/key-redact.js:66`, `machine/lib/project-keys.js:66`, `machine/service.js:8080` | machine tests (16) |
-| S7 Hub side | this run | `viewer/app/problem-report.js:125`, `:151`, `:179`, `:245`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
-| S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:245`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
+| S7 Hub side | this run | `viewer/app/problem-report.js:131`, `:157`, `:185`, `:251`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
+| S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:251`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
 | S9 Browser errors | this run | `viewer/pages/browser-errors.js:12`, `:23`, `:28`; loaded by all ten `viewer/pages/*.html` | browser: "real hub: a real browser error reaches the report", "serialized error payload keeps newest within 128 KiB" |
-| S10 Filter | this run | `viewer/app/report-filter.js:305`, `:90` | filter tests (556), one table row per rule, order and exemption |
-| S10 Where known values come from | this run | `viewer/app/problem-report.js:55`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
+| S10 Filter | this run | `viewer/app/report-filter.js:410`, `:147` | filter tests (601), one table row per rule, order and exemption |
+| S10 Where known values come from | this run | `viewer/app/problem-report.js:56`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
 | S11 Hub route | this run | `viewer/app/routes.js:97-150`, `:158` | node tests 14, 15, 21, 22, 23, 24 |
 | Documentation | this run | `docs/guide/threads.md:12`, `docs/guide/README.md:21`, `docs/guide/settings.md:5`, `viewer/AGENTS.md`, `machine/AGENTS.md:90`, `viewer/app/API.md:12`, `machine/API.md:10`, `test-support/test-map.json` | own recount of all 1,418 guide source references; test-support suite (130) |
 
@@ -82,7 +82,7 @@ The one skipped browser case is in the existing header menu or Settings specs, n
 ## Known gaps / residual risks
 
 - Accepted Risks in PLAN.md: with a machine offline, an unusual-looking key saved only on it can stay in a report; the screen and the file say so.
-- The filter knows the forms listed in S10. Forms outside it, such as `curl -u user:pass` or `--password value`, stay unless the value matches another rule. The dialog tells people to read the report first.
+- The filter knows the forms listed in S10. Forms outside it, such as `my password is x` in plain prose, stay unless the value matches another rule; the ones known are in PLAN.md Accepted Risks. The dialog tells people to read the report first.
 - A line whose secret spans lines is caught by the hub's own rules, but a saved project key that itself holds a line break is only matched inside one log entry.
 
 ## Remediation rounds
@@ -94,9 +94,9 @@ so it could not run the picker or the browser specs. After R2 the filter had 268
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:112` (strings), `:202` (brackets), `:234` (one reader for all keys and headers) |
-| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:375` (kept only for code folders, after secrets, emails and links) |
-| g3 `/wheelchair/assets/` inside another path | The exemption did not check where the path starts | R1, R2 | `viewer/app/report-filter.js:38` |
+| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:169` (strings), `:259` (brackets), `:319` (one reader for all keys and headers) |
+| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:480` (kept only for code folders, after secrets, emails and links) |
+| g3 `/wheelchair/assets/` inside another path | The exemption did not check where the path starts | R1, R2 | `viewer/app/report-filter.js:60` |
 | g4 `%eth0` after an IPv6 address | Rare path, in Accepted Risks | not fixed | |
 
 R2 exists because the sub-lead's own inputs, after R1, still found leaks from the same rules. Still kept on purpose, outside S10: keys such as
@@ -119,13 +119,13 @@ The second verifier (Claude) found one leak; see `REMEDIATION-2.md`. Its sandbox
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:90` (all secret ranges found on the original text), `:66` (joined and replaced once), `viewer/app/problem-report.js:179` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
+| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:147` (all secret ranges found on the original text), `:123` (joined and replaced once), `viewer/app/problem-report.js:185` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
 
 Three existing assertions changed with the joined rule: a known token directly beside other hex characters is one hex run, so the neighbours go too
 (`viewer/test/problem-report.test.js:481`, `:493`, `:495`); a check with brackets around the token was added.
 
 The sub-lead's own picker run on 83970d0a4 found one more break that no verifier could see from its sandbox: `machine/test/name-guard.test.js` failed because
-`appDetails` kept its own list of tool names (from T4). It now reads the connector registry (`viewer/app/problem-report.js:38`, commit 076efded0).
+`appDetails` kept its own list of tool names (from T4). It now reads the connector registry (`viewer/app/problem-report.js:39`, commit 076efded0).
 On 83970d0a4 the whole hub Node suite (175 files) and the whole browser suite (80 files) passed.
 
 ### Checks the sub-lead ran for attempt 3, on 16607a4df
@@ -148,9 +148,9 @@ The third verifier (Claude) found two leaks; see `REMEDIATION-3.md`. The sub-lea
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g6 quoted header name, unquoted value | A quoted field name was taken as proof of JSON, so the value ended at the first space or comma | R4 | `viewer/app/report-filter.js:181`, `:234` |
-| g7 private text after a written-out line break | Each rule decided for itself where a value may start | R4 | `viewer/app/report-filter.js:38` (one owner for the start of a value) |
-| (found by the matrix) text glued to a kept path | A kept path ran to the next space, past every later rule | R4 | `viewer/app/report-filter.js:375` |
+| g6 quoted header name, unquoted value | A quoted field name was taken as proof of JSON, so the value ended at the first space or comma | R4 | `viewer/app/report-filter.js:238`, `:319` |
+| g7 private text after a written-out line break | Each rule decided for itself where a value may start | R4 | `viewer/app/report-filter.js:60` (one owner for the start of a value) |
+| (found by the matrix) text glued to a kept path | A kept path ran to the next space, past every later rule | R4 | `viewer/app/report-filter.js:480` |
 | (found by the sub-lead) `My\ Folder` and `https:\/\/` | An escaped space or slash ended the path or hid the link | sub-lead, 2f4702baa | `viewer/app/report-filter.js:14` |
 
 The filter's test file now holds the matrix of private values, a matching matrix of text that must survive (commits, UUIDs, code paths with lines, routes, browser versions, times, prose) and one
@@ -175,11 +175,11 @@ The fourth verifier (Claude) found three leaks; see `REMEDIATION-4.md`. Collin t
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g8 IPv6 address with a port | Address and port were judged as one run | R5 | `viewer/app/report-filter.js:416` |
-| g9 private text after a written-out quote or angle bracket | The shared start rule listed only control characters | R5 | `viewer/app/report-filter.js:38` |
-| g10 path as a shell default, `${ROOT:-/srv/a}` | A path could not start after a `-` | R5 | `viewer/app/report-filter.js:374` |
-| (found reviewing R5) `/srv/${USER}/name` cut at the brace | Every `}` or curly apostrophe ended a path, even when the path went on | sub-lead, 0d8657a83 | `viewer/app/report-filter.js:391` |
-| (found by the sub-lead) `SECRET_KEY`, `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase`, `MYSQL_PWD`, full-width `：` and `＝` | The field list held only the plain words; S10 rule 2 now names these, by the lead's decision | sub-lead, 463d95808 | `viewer/app/report-filter.js:289` |
+| g8 IPv6 address with a port | Address and port were judged as one run | R5 | `viewer/app/report-filter.js:521` |
+| g9 private text after a written-out quote or angle bracket | The shared start rule listed only control characters | R5 | `viewer/app/report-filter.js:60` |
+| g10 path as a shell default, `${ROOT:-/srv/a}` | A path could not start after a `-` | R5 | `viewer/app/report-filter.js:479` |
+| (found reviewing R5) `/srv/${USER}/name` cut at the brace | Every `}` or curly apostrophe ended a path, even when the path went on | sub-lead, 0d8657a83 | `viewer/app/report-filter.js:496` |
+| (found by the sub-lead) `SECRET_KEY`, `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase`, `MYSQL_PWD`, full-width `：` and `＝` | The field list held only the plain words; S10 rule 2 now names these, by the lead's decision | sub-lead, 463d95808 | `viewer/app/report-filter.js:28` |
 
 ### Checks the sub-lead ran for attempt 5, on b2bc38a7a
 
@@ -193,3 +193,15 @@ The fourth verifier (Claude) found three leaks; see `REMEDIATION-4.md`. Collin t
 | viewer-browser suite | exit 0, 0 failed (2 files run, 80 cached) |
 | test-support suite | exit 0, 130 of 130 passed |
 | Pictures | taken again; no page file changed since the full comparison on 16607a4df; preview and missing-logs screens looked at again |
+
+### Remediation 5 (after attempt 5 on b2bc38a7a)
+
+The fifth verifier (Claude) found three leaks that meet Decision 13's bar, and four rare ones; see `REMEDIATION-5.md`. The sub-lead then ran real tools with invented values and fixed what survived.
+
+| Gap | What was wrong | Now at |
+|---|---|---|
+| g11 next field on the same line | The search went on only after the whole unbroken value | `viewer/app/report-filter.js:373` |
+| g12 bold labels, names with a space | Only a quote mark could stand between name and sign | `viewer/app/report-filter.js:28`, `:36` |
+| g13 short host name | Only the full name was known | `viewer/app/problem-report.js:111` |
+| (real output) flags, list items, "is", logins | The rule knew only name, sign, value | `viewer/app/report-filter.js:37`, `:40` |
+| (real output) tables | A cell's name is in another cell | `viewer/app/report-filter.js:89` |
