@@ -89,6 +89,17 @@ None.
 | Mechanics | minor | Existing large-reply fixture lacks forced pressure, exact delivery, and continued use. | upheld | Add those assertions to the owning fixture. |
 | Mechanics | minor | Reuse query cannot validate the reader on a diff that includes the map file. | upheld | Check a prose-only diff whose base already includes the map. |
 
+### Round 2 — 2026-12-23
+
+**Lanes:** pending.
+
+**Input:** `d103d50c13685bb7c7ed56d85f3eef6f9e604d2c`. **State:** reserved.
+
+**Changed since Round 1:** Require evidence per affected handoff. Cover bounded routes, name test-rule triggers, specify observed version and scheduler evidence, force streaming pressure, and validate picker reuse with a prose-only comparison.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
