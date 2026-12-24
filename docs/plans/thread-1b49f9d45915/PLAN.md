@@ -1,6 +1,6 @@
 ---
 slug: thread-1b49f9d45915
-status: planning
+status: ready-for-review
 created: 2026-12-23
 ---
 
@@ -54,7 +54,7 @@ None.
 - Extend existing machine fixtures to cover Claude and Kimi from observed installed version to real native launch acceptance. Use controlled executable/version output and version refresh, including the Kimi cache transition. Drive the affected session or connector path using existing fixture seams and assert the refreshed version reaches and is accepted by the actual native consumer. A fixture need not install a CLI or call the network. Share the invariant across connectors where the existing fixtures allow it cleanly.
 - Strengthen the single-repo rollback case in `machine/test/service.test.js` to prove an allocated branch is cleaned up on a failed native launch and retry succeeds on the same native path. Confirm existing multi-repo coverage already proves parity and existing native-runner coverage proves the overlapping large replies case. Extend those owning tests only if the inspection finds a concrete assertion gap.
 - Audit `protocol/app/`, the affected templates, and `viewer/test/protocol-rules.test.js`. Extend its existing handoff/ownership checks only where losing a pointer or authoritative clause would silently drop the behavior. Review the actual text against the incident examples since text assertions only guard presence and handoff. Add narrow explicit picker reader edges for any newly asserted protocol file the existing reader entries miss, and verify the picker selects the owning suite.
-- Run `npm --prefix viewer test -- test/protocol-rules.test.js`. Run the machine suites covering the selected cross-connector, rollback, and stream tests via `bash machine/test/run.sh` or the focused commands emitted by the picker. Run focused picker checks for any test-map changes. Under Full verification run the required pre-push full coverage using the repository rule.
+- Run `npm --prefix viewer test -- test/protocol-rules.test.js`. Run `bash machine/test/run.sh machine/test/service.test.js machine/test/kimi.test.js machine/test/native-providers.test.js machine/test/multi-repo-workspace.test.js machine/test/native-runner.test.js`. Add the targeted command for any different owning fixture selected during implementation. If the test map changes, run `node test-support/pick-tests.js --base <base> --head <candidate> --json` and check the test-map reader using the corresponding reuse query.
 
 ## Accepted Risks
 
