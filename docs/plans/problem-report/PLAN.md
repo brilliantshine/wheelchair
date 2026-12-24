@@ -1,6 +1,6 @@
 ---
 slug: problem-report
-status: implementing
+status: verifying
 created: 2026-12-23
 ---
 
@@ -522,7 +522,7 @@ Filled by Stage 3. One row per worker brief.
 | T3 | `recentMessages` for the chat part (S6 item 3) | `viewer/app/history.js` and its existing test file | Standard: gpt-6.1-terra, effort high (first worker returned partial, uncommitted work) | wc-45e44956359b-worker-7 | the test file covering `viewer/app/history.js` | done |
 | T4 | Hub half, part one: details, machine requests, saved-key ranges, known values (S6, S7, S8; C1, C3) | `viewer/app/problem-report.js`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, effort xhigh, tricky (two workers at high handed it back unstarted) | wc-45e44956359b-worker-15 | `npm --prefix viewer test -- test/problem-report.test.js` | done |
 | T5 | Report screen, entries and browser errors (S1 to S5, S9; C2) | `viewer/pages/problem-report.{js,css}`, `viewer/pages/browser-errors.js`, `viewer/pages/*.html`, small edits in `thread.js` and `settings.js`, `viewer/test/problem-report.spec.js` | Standard: gpt-6.1-terra | wc-45e44956359b-worker-4 | `npm --prefix viewer run test:browser -- test/problem-report.spec.js test/app-thread-header-menu.spec.js test/app-settings.spec.js` | done |
-| T6 | Whole path in a real browser against the real hub and machine (S1 to S9; C2) | `viewer/test/problem-report.spec.js`, `viewer/test/helpers/real-machine.js` | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-19 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js` | in_progress |
+| T6 | Whole path in a real browser against the real hub and machine (S1 to S9; C2) | `viewer/test/problem-report.spec.js`, `viewer/test/helpers/real-machine.js` | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-19 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js` | done |
 | T7 | Follow-up to T2: long journal messages, a start time every systemd accepts, one body reader | `machine/lib/report-logs.js`, `bodyOf` and `reportBody` in `machine/service.js`, `machine/test/report-logs.test.js` | Light: gpt-6-luna | wc-45e44956359b-worker-11 | `node --test machine/test/report-logs.test.js` | done |
 | T8 | Follow-up to T1: IPv4 addresses written inside IPv6 | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Light: gpt-6-luna | wc-45e44956359b-worker-12 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
 | T9 | Hub half, part two: route, refusals, chat part, size cut, real machine case (S6, S11); after T11 | the T4 files, `viewer/app/routes.js`, `viewer/app/API.md`, the token wiring in `viewer/server.js` and `viewer/app/hub.js` | Standard: gpt-6.1-terra, tricky | wc-45e44956359b-worker-18 | `npm --prefix viewer test -- test/problem-report.test.js` | done |
@@ -610,3 +610,7 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — T12 accepted (band: scout, read by me, no scout available): I recomputed all 1,418 guide source references with my own script, with no wrong line, and reran the test-support suite (130 passed).
 - 2026-12-24 — Choice: T12, `pick-tests.test.js`: each new mapping is proven on its own small repository.
 - 2026-12-24 — Choice: T12, `threads.md`: a cited range that now spans an added line keeps its first and last lines.
+- 2026-12-24 — T6 accepted (band: bigger-scout, read by me, no scout available): I reran the report browser spec (41 passed), six of them against a real hub and machine with nothing stubbed, and looked at both pictures. I then took out its picture saving, its timing print and the forced dark mode, and added a check that the note box keeps the typed text.
+- 2026-12-24 — Choice: T6, `problem-report.spec.js`: the six cases share one hub and one machine, with a second machine at an address where nothing answers.
+- 2026-12-24 — Choice: T6, `problem-report.spec.js`: the redraw case changes the stored thread title, so the page picks it up by its normal polling.
+- 2026-12-24 — The note box is the person's own draft and shows what they typed; only the report is filtered (S2, S3).
