@@ -578,6 +578,11 @@ for (const [input, expected, known] of [
   [String.raw`{"url":"https:\/\/invented.invalid\/a","kept":1}`, '{"url":"[filtered link]","kept":1}'],
   [String.raw`{"route":"\/wheelchair\/app\/thread","kept":1}`, String.raw`{"route":"\/wheelchair\/app\/thread","kept":1}`],
   ['C:\\new\\ kept', '[filtered path] kept'],
+  ['ls /srv/${USER}/fixture kept', 'ls [filtered path] kept'],
+  ['ls /srv/{a,b}.d/fixture kept', 'ls [filtered path] kept'],
+  ['open /Volumes/Ada’s_disk/fixture kept', 'open [filtered path] kept'],
+  ['cd ${ROOT:-/srv/fixture/app}/sub kept', 'cd ${ROOT:-[filtered path] kept'],
+  ['{"a":{"p":/srv/fixture/app}} kept', '{"a":{"p":[filtered path]}} kept'],
   [String.raw`either\/or and\/or kept`, String.raw`either\/or and\/or kept`],
 ]) savedCase(`escaped characters in ${JSON.stringify(input)}`, input, expected, [], known);
 for (const unit of ['\\ ', '/a\\ ', '\\/', 'a:\\/\\/', '/a\\ b/']) test(`1 MiB of ${JSON.stringify(unit)}`, () => {
