@@ -285,7 +285,8 @@ function redactSecrets(text, known, savedRanges) {
     return valueEnd > valueStart ? [valueStart, valueEnd, end] : null;
   }
 
-  const field = /(set-cookie|authorization|cookie|token|secret|password|passwd|api[_-]?key)(\\*["'\x60])?[ \t]*(?:=>|={1,3}|:=|:)[ \t]*/gi;
+  // A bare PWD is the working folder, so pwd counts only after a prefix.
+  const field = /(set-cookie|authorization|cookie|token|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|private[_-]?key|password|passwd|passphrase|(?<=[a-z0-9])[_-]pwd|api[_-]?key)(\\*["'\x60])?[ \t]*(?:=>|={1,3}|:=|:|：|＝)[ \t]*/gi;
   for (let match; (match = field.exec(text));) {
     const value = secretValue(match);
     if (!value) continue;
