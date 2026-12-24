@@ -124,7 +124,7 @@
     }
 
     // ---- Toolbar ----
-    const defaultHint = () => isCoarse() ? 'Drag to pan · pinch to zoom' : 'Drag to pan · scroll to zoom';
+    const defaultHint = () => isCoarse() ? 'Drag to pan · pinch to zoom' : wheelPan ? 'Scroll or drag to move · pinch to zoom' : 'Drag to pan · scroll to zoom';
     const spotHint = (placed) => (isCoarse() ? 'Tap' : 'Click') + (placed ? ' or drag to move the selection' : ' or drag to mark a spot or area');
     const setHint = (text) => { hintEl.textContent = text; };
     setHint(defaultHint());

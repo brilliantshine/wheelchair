@@ -414,6 +414,12 @@ test.describe('assistant pop-up', () => {
     const image = panel.locator('[data-card="image-card"]');
     await expect(image.locator('img')).toHaveAttribute('alt', 'Picture');
     await expect(image).toContainText('Mockup not found');
+    await image.getByRole('link', { name: 'Open full size' }).click();
+    const popup = page.getByRole('dialog', { name: 'Picture', exact: true });
+    await expect(popup).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    await expect(panel).toBeVisible();
     await expect(panel.locator('[data-card="lesson-card"]')).toContainText('Use the log');
     await expect(panel.locator('[data-card="lesson-card"]')).toContainText('only in project');
     const dismissed = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${id}/cards/sys-needs/dismiss`));

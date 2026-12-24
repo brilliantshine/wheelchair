@@ -882,8 +882,10 @@ test.describe('Files links and full-size returns', () => {
     await expect(mock).toHaveAttribute('href', new RegExp(`card=${image.id}$`));
     await expect(designGroup(page, 'r2')).toHaveCount(1); // the page around it also holds the reply, which is not what the link targets
     await built.click();
-    await expect(page.locator('#picture-title')).toHaveText('Home screen');
-    await page.goBack();
+    const popup = page.locator('dialog.ip');
+    await expect(popup.locator('.ip-title')).toHaveText('Home screen');
+    await popup.getByRole('button', { name: 'Close' }).click();
+    await expect(popup).toHaveCount(0);
     await page.locator(`#card-${image.id} .image-half`).nth(1).getByRole('link', { name: 'Open full size' }).click();
     await expect(page.locator('.mo-dialog .mo-title')).toHaveText('Home screen');
     await expect(page.frameLocator('.mo-dialog iframe').locator('#proof')).toBeVisible();

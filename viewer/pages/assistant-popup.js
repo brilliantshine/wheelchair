@@ -839,10 +839,10 @@
       const link = el(valid ? 'a' : 'span', 'wc-asst-file', valid && /\.(png|jpe?g|gif|webp)$/i.test(name) ? undefined : label);
       if (valid) {
         link.href = threadApi(c) + '/files/' + encodeURIComponent(name);
-        link.target = '_blank'; link.rel = 'noopener';
         if (/\.(png|jpe?g|gif|webp)$/i.test(name)) {
+          window.WCImagePopup.attach(link, { src: link.href, title: label, name: label });
           const img = el('img', 'wc-asst-image'); img.src = link.href; img.alt = label; img.loading = 'lazy'; link.append(img);
-        } else link.setAttribute('download', label);
+        } else { link.target = '_blank'; link.rel = 'noopener'; link.setAttribute('download', label); }
       }
       convo.append(link);
     }
@@ -1101,8 +1101,8 @@
       } else {
         if (card.mockup) box.append(el('div', '', 'Built'));
         if (!available) box.append(el('p', '', 'Image removed when the thread was archived'));
-        else { const a = el('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; const img = el('img', 'wc-asst-image'); img.src = url; img.alt = card.title || ''; a.append(img); box.append(a);
-          if (card.mockup) { const full = el('a', '', 'Open full size'); full.href = url; full.target = '_blank'; full.rel = 'noopener'; box.append(full); }
+        else { const image = { src: url, title: card.title, name: String(card.file).replace(/^\d+-/, '') }; const a = window.WCImagePopup.attach(el('a'), image); a.href = url; const img = el('img', 'wc-asst-image'); img.src = url; img.alt = card.title || ''; a.append(img); box.append(a);
+          if (card.mockup) { const full = window.WCImagePopup.attach(el('a', '', 'Open full size'), image); full.href = url; box.append(full); }
         }
         if (card.mockup) { box.append(el('div', '', 'Mockup')); if (!data.thread.slug) box.append(el('p', '', 'Mockup not found')); }
       }
