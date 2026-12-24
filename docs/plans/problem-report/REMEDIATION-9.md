@@ -1,6 +1,6 @@
 # Remediation 9 — after verification attempt 9 on 30eb1c193
 
-Nothing started: under Decision 15 a failure goes to the lead first. The sub-lead ran each input on df1a33a3e, 17ee92553, 4755db956, c18f49462 and 30eb1c193, and all three gaps are confirmed.
+Nothing started at first: under Decision 15 a failure goes to the lead first. The fix below followed Collin's answer. The sub-lead ran each input on df1a33a3e, 17ee92553, 4755db956, c18f49462 and 30eb1c193, and all three gaps are confirmed.
 
 ## Gap list
 
@@ -20,3 +20,14 @@ The comparison had no escaped backticks, and it looked only for secrets that sta
 ## Closed
 
 g17; g18 for tilde and backtick fences; g19 for one and two backticks over several lines without an escaped backtick; the text that must stay, apart from g20; 691 of 691 filter tests.
+
+## Fix, made by the sub-lead after Collin's answer (Decision 16)
+
+**Cause:** the code reader added for g14 ran before the older quote reader and took over values that one already handled. Every fix to it broke another case. So it is taken out, not corrected again.
+
+- Filter: 17ee92553, plus g15, plus one rule for inline code. The rule adds a removal only where the older reader found nothing, stays on one line and skips an empty pair.
+- Chat: `problem-report.js` replaces each code block with "[code block left out]" before the machines, the filter and the 4,000 character cut. A block that never closes, or closes in a way Markdown does not accept, takes the rest of its message.
+- Note: code blocks stay, with the known limit Collin accepted.
+- While testing, the sub-lead found and fixed a crash in the new cut: a run of about 100,000 backticks made the whole report fail.
+
+The comparison now looks both ways, for secrets that stay and for useful text that goes, and its inputs include escapes, empty pairs and markers. Results are in COMPLETION.md.
