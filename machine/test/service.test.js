@@ -3391,12 +3391,36 @@ test('launch routes wait for their provider install, with a bounded limit', asyn
 test('failed lead start rolls back its newly created branch and worktree so restart succeeds', async () => {
   const dir = await temp();
   const repo = await project(dir);
-  const env = await service(dir, { realGit: true, serviceOptions: { nativePilotProject: repo, nativePilotProviders: ['claude'] } });
+  const gitOutput = (...args) => {
+    const result = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  gitOutput('branch', 'unrelated');
+  const snapshot = () => [gitOutput('rev-parse', 'HEAD'), gitOutput('status', '--porcelain'), gitOutput('for-each-ref', 'refs/heads')];
+  const before = snapshot();
+  const env = await service(dir, { realGit: true, ownBin: true, serviceOptions: { nativePilotProject: repo, nativePilotProviders: ['claude'] } });
+  await write(path.join(env.fake.bin, 'claude'), `#!/usr/bin/env node
+const readline = require('node:readline');
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const event = JSON.parse(line);
+  const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
+  if (event.type === 'control_request' && event.request_id === 'init') send({ type: 'control_response', response: { subtype: 'success', request_id: 'init' } });
+  if (event.type === 'user') { send(event); send({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: event.session_id }); }
+});
+`, 0o755);
   let failVersion = true;
-  const origCliStatus = env.instance.cliStatus.bind(env.instance);
-  env.instance.cliStatus = (cli, ...args) => cli === 'claude' && failVersion
-    ? { installed: true, logged_in: true, version: '99.99.99 (Claude Code)' }
-    : origCliStatus(cli, ...args);
+  let allocated = false;
+  let failedWorktree;
+  env.instance.cliStatus = () => {
+    if (failVersion) {
+      const refs = gitOutput('for-each-ref', '--format=%(refname)', 'refs/heads/wc/aabbccddeeff');
+      const entries = gitOutput('worktree', 'list', '--porcelain');
+      const match = entries.match(/worktree (.+)\n(?:[^\n]+\n)*branch refs\/heads\/wc\/aabbccddeeff/);
+      if (refs.trim() && match && fsSync.existsSync(match[1])) { allocated = true; failedWorktree = match[1]; }
+    }
+    return { installed: true, logged_in: true, version: failVersion ? '99.99.99 (Claude Code)' : '2.1.357 (Claude Code)' };
+  };
   try {
     const first = await api(env, 'POST', '/v1/sessions', {
       name: 'wc-aabbccddeeff-lead', thread_id: 'aabbccddeeff', role: 'lead', cli: 'claude',
@@ -3404,14 +3428,25 @@ test('failed lead start rolls back its newly created branch and worktree so rest
     }, hubHeader);
     assert.equal(first.status, 422);
     assert.match(first.body.error, /Unsupported native configuration for claude 99\.99\.99/);
-    const branch = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', 'refs/heads/wc/aabbccddeeff']);
-    assert.notEqual(branch.status, 0, 'failed lead start must not leave behind wc/<thread> branch');
+    assert.ok(allocated, 'failure must occur after branch and worktree allocation');
+    assert.equal(spawnSync('git', ['-C', repo, 'rev-parse', '--verify', 'refs/heads/wc/aabbccddeeff']).status !== 0, true);
+    assert.equal(fsSync.existsSync(failedWorktree), false);
+    assert.ok(!gitOutput('worktree', 'list', '--porcelain').includes(`worktree ${failedWorktree}\n`));
+    assert.equal(env.instance.sessions['wc-aabbccddeeff-lead'], undefined);
+    assert.deepEqual(snapshot(), before);
     failVersion = false;
-    env.instance.options.nativePilotProject = null;
     const retry = await api(env, 'POST', '/v1/sessions', {
       name: 'wc-aabbccddeeff-lead-2', thread_id: 'aabbccddeeff', role: 'lead', cli: 'claude',
-      project_dir: repo, token: 'tok-2',
+      project_dir: repo, token: 'tok-2', required_native_protocol: 1,
     }, hubHeader);
     assert.equal(retry.status, 201, retry.body?.error);
-  } finally { await env.close(); }
+    assert.equal(retry.body.transport, 'native');
+    const owner = env.instance.nativeOwners.owners.get('wc-aabbccddeeff-lead-2');
+    assert.ok(owner);
+    assert.ok(await waitFor(async () => (await env.instance.nativeOwners.inspect(owner.launch)).work === 'settled'));
+    assert.equal((await env.instance.nativeOwners.inspect(owner.launch)).process, 'running');
+  } finally {
+    assert.ok(await waitFor(() => env.instance.nativeOwners.stopThread('aabbccddeeff')));
+    await env.close();
+  }
 });
