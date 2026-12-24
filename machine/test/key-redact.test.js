@@ -262,3 +262,11 @@ test('(d) JSON with three-layer spellings and both cut edges', () => {
   timed('(d)', first + ' ' + source.join('') + ' ' + last, values,
     { cutStart: true, cutEnd: true }, '[output cut] ' + expected.join('') + ' [output cut]', 10000);
 });
+
+test('key ranges use the same search and UTF-8 byte offsets as redaction', () => {
+  const { keyRanges } = require('../lib/key-redact');
+  const text = Buffer.from('é abcdefgh abc%64efgh');
+  assert.deepEqual(keyRanges(text, ['abcdefgh', 'cdefgh']), [[3, 11], [12, 22]]);
+  assert.equal(redactCapture(text, ['abcdefgh', 'cdefgh']).toString(), 'é [key] [key]');
+  assert.deepEqual(keyRanges(Buffer.from('abc%64efgh'), ['abcdefgh'], { workBudget: 0 }), [[0, 10]]);
+});
