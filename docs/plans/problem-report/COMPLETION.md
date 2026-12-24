@@ -1,0 +1,90 @@
+---
+slug: problem-report
+date: 2026-12-24
+implemented-by: gpt-6-luna (Light), gpt-6.1-terra (Standard), gpt-6.2-sol (Heavy); lead claude opus
+verified-by: []
+---
+
+# Completion Report — Report a problem
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence.
+
+## Spec coverage
+
+Tests named "node" are in `viewer/test/problem-report.test.js`, "browser" in `viewer/test/problem-report.spec.js`,
+"filter" in `viewer/test/report-filter.test.js` and "machine" in `machine/test/report-logs.test.js`.
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| S1 Where it opens | this run | `viewer/pages/thread.js:1855`, `viewer/pages/settings.js:3856` | browser: "archived and stub threads offer report; assistant does not", both "real hub" entry cases |
+| S2 Report screen | this run | `viewer/pages/problem-report.js:326` (open), `:194` (focus kept inside), `:208` (body), `:281` (footer), `viewer/pages/problem-report.css` | browser: focus, Esc, Tab, backdrop, draft and switch cases; pictures of T10 and T6 against the mockups |
+| S3 Gathering | this run | `viewer/pages/problem-report.js:130` | browser: "saving waits for pending base, note and chat", "Try again keeps focus in the dialog" |
+| S4 Preview | this run | `viewer/pages/problem-report.js:32`, `:49` | browser: "real hub: a thread report ..." compares preview, file and clipboard |
+| S5 Saving | this run | `viewer/pages/problem-report.js:281-323` | browser: the same case, "copy fallback ...", "copy uses selected textarea when clipboard is unavailable" |
+| S6 What the report holds | this run | `viewer/app/problem-report.js:13`, `:24`, `:207`, `:245`, `:316`; `viewer/app/history.js:25` | node tests 1, 2, 11, 12, 19, 20 and T11 cases; `viewer/test/app-session-history.test.js` |
+| S7 Logs and saved keys, machine side | this run | `machine/lib/report-logs.js:91`, `machine/lib/key-redact.js:66`, `machine/lib/project-keys.js:66`, `machine/service.js:8080` | machine tests (16) |
+| S7 Hub side | this run | `viewer/app/problem-report.js:124`, `:131`, `:160`, `:245` | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
+| S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:245`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
+| S9 Browser errors | this run | `viewer/pages/browser-errors.js:12`, `:23`, `:28`; loaded by all ten `viewer/pages/*.html` | browser: "real hub: a real browser error reaches the report", "serialized error payload keeps newest within 128 KiB" |
+| S10 Filter | this run | `viewer/app/report-filter.js:12` | filter tests (201), one table row per rule, order and exemption |
+| S10 Where known values come from | this run | `viewer/app/problem-report.js:54`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
+| S11 Hub route | this run | `viewer/app/routes.js:97-150`, `:158` | node tests 14, 15, 21, 22, 23, 24 |
+| Documentation | this run | `docs/guide/threads.md:12`, `docs/guide/README.md:21`, `docs/guide/settings.md:5`, `viewer/AGENTS.md`, `machine/AGENTS.md:90`, `viewer/app/API.md:12`, `machine/API.md:10`, `test-support/test-map.json` | own recount of all 1,418 guide source references; test-support suite (130) |
+
+### Check Once Built
+
+| # | Result | Evidence |
+|---|--------|----------|
+| C1 | holds | node: "5: trickling response exceeds the wall clock limit" (a real local server that keeps sending), "4, 6 and 7: missing log causes distinguish remote 404 from local errors and 503" (the local error carries status 404 and still counts as unreachable) |
+| C2 | holds | browser: "real hub: focus returns to the live menu item after a redraw" (the page's own polling redraws the header), and the stubbed cases for the menu open and closed |
+| C3 | holds | node: "8: slow log machine spends only its own budget; healthy machines check all texts" |
+
+## Deviations from plan
+
+- The Spec's test commands for Node files were corrected to `test/<file>`; the `viewer/test/<file>` form does not run.
+- `dropped` from a machine is a minimum, because `journalctl` can hold more than the line cap. The report always says "At least N lines were left out" (lead's decision).
+- The hub's sign-in token lives in `viewer/server.js`, not in the hub. The server hands the hub a function that returns the active token, and the one on disk when it differs. The report fails without an active token (lead's decision).
+- `viewer/app/routes.js` checks a thread through one shared function for the thread routes and the report route. It reads the record once, as before.
+- An unregistered machine of a thread is shown as unreachable, without a machine number.
+
+## Routers
+
+`viewer/AGENTS.md` lists the filter, the report module, the page files and their tests. `machine/AGENTS.md` lists the log reader. No ownership moved.
+
+## Validation evidence
+
+On commit a708eb766, all exit 0:
+
+```text
+npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js test/app-session-history.test.js
+# tests 258   # pass 258   # fail 0   # skipped 0
+
+node --test machine/test/report-logs.test.js
+# tests 16    # pass 16    # fail 0   # skipped 0
+
+npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js
+  1 skipped
+  284 passed (2.5m)
+
+node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js   (on a7d802031)
+# tests 130   # pass 130   # fail 0
+
+npm --prefix viewer test -- test/problem-report.test.js test/report-filter.test.js test/app-session-history.test.js test/server.test.js   (on e1a777d7d)
+# tests 309   # pass 309   # fail 0
+```
+
+The one skipped browser case is in the existing header menu or Settings specs, not in this feature's.
+
+### Full run and later checks
+
+- Full run: not run yet; it runs after the verifiers pass.
+
+## Known gaps / residual risks
+
+- Accepted Risks in PLAN.md: with a machine offline, an unusual-looking key saved only on it can stay in a report; the screen and the file say so.
+- The filter knows the forms listed in S10. Forms outside it, such as `curl -u user:pass` or `--password value`, stay unless the value matches another rule. The dialog tells people to read the report first.
+- A line whose secret spans lines is caught by the hub's own rules, but a saved project key that itself holds a line break is only matched inside one log entry.
+
+## Remediation rounds
+
+None yet.
