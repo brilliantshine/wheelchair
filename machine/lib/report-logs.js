@@ -1,0 +1,79 @@
+'use strict';
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const { execFile } = require('node:child_process');
+
+const defaults = { maxLines: 1000, maxBytes: 256 * 1024, maxLine: 16 * 1024, updateBytes: 64 * 1024, journalBytes: 20 * 1024 * 1024, timeout: 5000 };
+const unavailable = timed => ({ status: 'unavailable', timed, lines: [], dropped: 0 });
+async function tail(file, limit) {
+  const handle = await fs.open(file, 'r');
+  try {
+    const { size } = await handle.stat();
+    const start = Math.max(0, size - limit), buffer = Buffer.alloc(size - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    let text = buffer.subarray(0, bytesRead).toString('utf8');
+    let dropped = 0;
+    if (start) {
+      const block = Buffer.alloc(65536); let offset = 0;
+      while (offset < start) {
+        const { bytesRead: n } = await handle.read(block, 0, Math.min(block.length, start - offset), offset);
+        if (!n) break;
+        for (let i = 0; i < n; i++) if (block[i] === 10) dropped++;
+        offset += n;
+      }
+      const previous = Buffer.alloc(1); await handle.read(previous, 0, 1, start - 1);
+      if (previous[0] !== 10) { const index = text.indexOf('\n'); text = index < 0 ? '' : text.slice(index + 1); dropped++; }
+    }
+    const lines = text.split('\n');
+    if (lines.at(-1) === '') lines.pop();
+    return { lines, dropped };
+  } finally { await handle.close(); }
+}
+function journal(unit, opts, limits) {
+  return new Promise((resolve, reject) => {
+    const args = ['--user', '-u', `wheelchair-${unit}.service`, '-o', 'json', '-n', String(limits.maxLines), '--since', new Date(opts.now() - 86400000).toISOString(), '--no-pager'];
+    opts.execFile(opts.command, args, { timeout: limits.timeout, maxBuffer: limits.journalBytes, encoding: 'utf8', killSignal: 'SIGKILL' }, (error, stdout) => {
+      if (error) return reject(error);
+      try {
+        const lines = [];
+        for (const raw of stdout.split('\n')) {
+          if (!raw) continue;
+          const item = JSON.parse(raw), field = item.MESSAGE;
+          const message = Array.isArray(field) ? Buffer.from(field).toString('utf8') : typeof field === 'string' ? field : '';
+          const timestamp = Array.isArray(item.__REALTIME_TIMESTAMP) ? Buffer.from(item.__REALTIME_TIMESTAMP).toString() : item.__REALTIME_TIMESTAMP;
+          const time = new Date(Number(timestamp) / 1000).toISOString();
+          for (const line of message.split('\n')) lines.push(`${time} ${line}`);
+        }
+        resolve(lines);
+      } catch (error) { reject(error); }
+    });
+  });
+}
+async function cap(lines, limits, transform = async line => line) {
+  const kept = []; let bytes = 0, dropped = 0;
+  for (const raw of lines) {
+    const line = await transform(raw);
+    await new Promise(resolve => setImmediate(resolve));
+    const size = Buffer.byteLength(line);
+    if (size > limits.maxLine) { dropped++; continue; }
+    kept.push({ line, size }); bytes += size;
+    while (kept.length > limits.maxLines || bytes > limits.maxBytes) { bytes -= kept.shift().size; dropped++; }
+  }
+  return { status: 'ok', lines: kept.map(entry => entry.line), dropped };
+}
+async function readSource(source, options = {}) {
+  const opts = { platform: process.platform, home: os.homedir(), now: Date.now, command: 'journalctl', execFile, ...options };
+  const limits = { ...defaults, ...opts.limits }, timed = source !== 'update' && opts.platform === 'linux';
+  try {
+    let lines, dropped = 0;
+    if (source === 'update') ({ lines, dropped } = await tail(path.join(opts.stateDir, 'auto-update.log'), limits.updateBytes));
+    else if (opts.platform === 'darwin') ({ lines, dropped } = await tail(path.join(opts.home, 'Library', 'Logs', 'wheelchair', `${source}.log`), limits.journalBytes));
+    else if (opts.platform === 'linux') lines = await journal(source, opts, limits);
+    else return unavailable(false);
+    const result = await cap(lines, limits, opts.transform);
+    result.dropped += dropped;
+    return { ...result, timed };
+  } catch { return unavailable(timed); }
+}
+module.exports = { readSource, cap, tail };
