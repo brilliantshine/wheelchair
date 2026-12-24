@@ -905,4 +905,21 @@ test.describe('real hub reports', () => {
     await expect(dialog).not.toContainText('person@example.test');
   });
 
+  test('real hub: focus returns to the live menu item after a redraw', async ({ page }) => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/thread?id=${real.seeded.threadId}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    const file = path.join(real.state, 'threads', `${real.seeded.threadId}.json`);
+    const thread = JSON.parse(await fs.readFile(file, 'utf8'));
+    thread.title = 'Invented updated title';
+    await fs.writeFile(file, JSON.stringify(thread));
+    await expect(page.locator('#head h1')).toHaveText('Invented updated title', { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.matches('[data-head-focus="report"], #head-menu-toggle')), { timeout: 5000 }).toBe(true);
+  });
+
 });
