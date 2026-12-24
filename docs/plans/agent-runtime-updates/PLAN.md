@@ -243,4 +243,6 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 ## Log
 
+- Pending review decision (round 5): split offer for B3 "GPT follows minor releases" (upheld majors in rounds 3, 4 and 5; no other part in round 5). Proposed child: "GPT tiers follow new minor models", depends on this thread, carries B3, Decisions 11, 15, 16, 18, 19 and Deferred D4. Card: (pending).
+
 - Round 3 unclean: third unclean round since Collin's last decision; soft check-in pending before round 4. Needs card: d4a64c1e-f1d9-0fea-e89c-cb25fcb5495f.
