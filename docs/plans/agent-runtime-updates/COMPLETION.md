@@ -91,3 +91,17 @@ Focused checks on later commits: None.
 - The status-line browser tests use an invalid `finished_at`, so the relative-time text asserted is "never"; real timestamps go through the same `ago()` helper used by the wheelchair-update section.
 
 ## Remediation rounds
+
+### Remediation 1
+
+Full run on `fdfae59f7` failed (REMEDIATION-1.md). G1: `viewer/test/app-settings.spec.js` asserted the pre-A4 harness label; fixed by the sub-lead in `b8b1a40be` (the repair worker start was refused), updating `:1285`, `:1295`, `:1312`, `:1314`, `:1319`.
+
+```
+$ npm --prefix viewer run test:browser -- test/app-settings.spec.js
+  1 skipped
+  140 passed (1.3m)
+exit 0
+```
+
+G2: `machine/test/folder-tools-run.test.js` failed once in the full run; on `fdfae59f7` it passed alone twice (32/32) and in a whole `bash machine/test/run.sh` rerun (exit 0). Carried as a retry command for attempt 2.
+
