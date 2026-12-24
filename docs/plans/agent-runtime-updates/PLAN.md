@@ -255,7 +255,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 | T2 | Hub groundwork: agent_updates setting, sessionBusy/asideBusy, usage managed pass-through, aside 60 s timeout (A1 hub, A3 aside) | viewer/app/{settings,auto-update,asides,usage,routes}.js (scoped), viewer/test/app-{auto-update,settings}.test.js + usage/aside test files | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-4 | `npm --prefix viewer test -- test/app-auto-update.test.js test/app-settings.test.js` | done |
 | T3 | Settings page switch, always-shown version and status lines; guide docs (A1 page, A4, B) — after T4 | viewer/pages/settings.js, viewer/test/app-harnesses.spec.js, docs/guide/{agents-and-models,settings,README}.md | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-10 | `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` | in_progress |
 | T4 | Hub scheduler harness-update.js: daily start, finishing, state, describe data (A2, A4 data) — after T2 | viewer/app/harness-update.js, hub.js waitTimer line, settings.js describe, viewer/AGENTS.md row, viewer/test/app-harnesses.test.js | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-8 | `npm --prefix viewer test -- test/app-harnesses.test.js` | done |
-| T5 | Machine launch wait up to 45 s while that provider installs (A3) — after T1 | machine/service.js session-start and aside-turn handlers, their machine tests | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-9 | `bash machine/test/run.sh` | in_progress |
+| T5 | Machine launch wait up to 45 s while that provider installs (A3) — after T1 | machine/service.js session-start and aside-turn handlers, their machine tests | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-9 | `bash machine/test/run.sh` | done |
 
 ## Log
 
@@ -281,3 +281,6 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - 2026-12-23 — Choice: T4, viewer/app/harness-update.js: finishing records the machine's `finished_at` when present rather than the hub's tick time.
 - 2026-12-23 — Choice: T4, viewer/app/harness-update.js: `unmanaged` is recorded only when the pair is otherwise due and eligible, and cleared when the machine later reports managed.
 - 2026-12-23 — Choice: T4, tests: scenarios grouped into parameterised tests driven by `hub.state.now` and a fake `hub.client.passThrough`.
+- 2026-12-23 — T5 accepted (band: scout; no scout model available, read by the sub-lead): commit 65b9d4432; sub-lead re-ran `bash machine/test/run.sh` (1979 pass, 0 fail). Aside wait keys on the body's `provider`, which is the physical provider (machine/lib/aside-turns.js uses connectors.byProvider on it).
+- 2026-12-23 — Choice: T5, machine/service.js: test-only wait limit is the constructor option `installWaitLimitMs` (ms).
+- 2026-12-23 — Choice: T5, machine/service.js: the session wait resolves the provider via `connectors.manifest(input.cli).provider`; the last poll sleeps only until the deadline.
