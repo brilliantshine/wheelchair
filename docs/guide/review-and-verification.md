@@ -34,7 +34,7 @@ Changes to code, tests, test data, settings the program reads, or documents that
 
 For a planned feature, the lead checks this again after marking the plan done and before pushing, meaning uploading the commits for the pull request. With several repositories, every changed one passes before any is first pushed. A failed check holds the push. After two fix attempts you choose whether to push as it is or leave it unpublished. A restarted lead reuses a run only if it can still find its saved results.
 
-Source: `AGENTS.md:85`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `protocol/app/repo-law.md:112-117`, `protocol/app/repo-law.md:119-150`, `protocol/app/repo-law.md:152-180`, `protocol/app/lead.md:985-1000`
+Source: `AGENTS.md:84`, `AGENTS.md:90`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `protocol/app/repo-law.md:112-117`, `protocol/app/repo-law.md:119-150`, `protocol/app/repo-law.md:152-180`, `protocol/app/lead.md:985-1000`
 
 ### What happens when verification finds a gap?
 

@@ -45,7 +45,7 @@ A thread with verification level `skip` transitions directly from `implementing`
   kinds and fields live in `protocol/app/cards-lead.md`. Template changes are contract changes that must agree with the role that consumes the
   template.
 - Do not hand-edit the wheelchair-owned block in `~/.claude/CLAUDE.md` or
-  `~/.codex/AGENTS.md`. `sensitivity/set.sh` is its only writer, and the next run
+  `~/.codex/AGENTS.md`. `machine/sensitivity/set.sh` is its only writer, and the next run
   overwrites that block.
 - When ownership moves between directories, update the routers on both sides in the
   same change. Never reformat an existing router.
@@ -63,10 +63,10 @@ already-running viewer that isn't running the code you just pulled, sets up the 
 services, then updates the diagram-sensitivity block. This reaches outside the clone; the fixture suites below do
 not. Because of that it runs only from the canonical clone: from a linked worktree or
 anything under `~/.local/state/wheelchair/worktrees`, it and
-`sensitivity/set.sh` refuse (exit 3) unless `WHEELCHAIR_ALLOW_WORKTREE=1` forces them. To
+`machine/sensitivity/set.sh` refuse (exit 3) unless `WHEELCHAIR_ALLOW_WORKTREE=1` forces them. To
 check the installer from a worktree, run `bash install/test/run.sh`.
 
-Role or card file edits reach sessions started after the edit, never running sessions: the machine copies these files into each session's starting instructions at start. For the delimited region in `protocol/sensitivity.md`, run `sensitivity/set.sh` or `./install.sh` after changing it.
+Role or card file edits reach sessions started after the edit, never running sessions: the machine copies these files into each session's starting instructions at start. For the delimited region in `protocol/sensitivity.md`, run `machine/sensitivity/set.sh` or `./install.sh` after changing it.
 
 CI is `.github/workflows/ci.yml`. Its `linux` job runs `test-support/portable-suites.sh`;
 its `macos` job runs those suites under macOS bash 3.2 and BSD tools, then installs and
@@ -86,7 +86,7 @@ cross-cutting change. `bash test-support/full-run.sh <log-dir>` runs the whole s
 except `./install.sh`, plus `node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/*.test.js`, and writes `<log-dir>/summary.txt`:
 
 ```bash
-bash sensitivity/test/run.sh
+bash machine/sensitivity/test/run.sh
 bash codex/test/run.sh
 bash install/test/run.sh
 bash machine/test/run.sh
@@ -122,7 +122,7 @@ The diagram dial governs ordinary conversation turns before any stage reads `pro
 
 `graphify-out/` is gitignored and per-clone, so a graph can be absent or arbitrarily old. It is a snapshot, and a stale graph can silently misroute work; it cannot carry a contract. There is no module-docstring step in navigation: the viewer and machine routers and their API tables already identify each file's role.
 
-`install.sh` installs viewer dependencies, stops an outdated viewer, initializes the hub machine service's private state and credentials, and decides once whether to serve other tailnet devices (asking only on a headless machine without a decision). On serving systemd or launchd machines it installs both user services. It removes retired skill and prompt wrappers and the old seen hook through `install/unseen.py`, runs `codex/model.sh init`, and finally calls `sensitivity/set.sh`, warning rather than failing if it refuses. It hints when the root sudo helper is absent but never installs or updates it. Its machine-wide writes would point harnesses and services at code that is about to be deleted if run from a worktree; the guard refuses linked worktrees and paths under `~/.local/state/wheelchair/worktrees` with exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1` is set.
+`install.sh` installs viewer dependencies, stops an outdated viewer, initializes the hub machine service's private state and credentials, and decides once whether to serve other tailnet devices (asking only on a headless machine without a decision). On serving systemd or launchd machines it installs both user services. It removes retired skill and prompt wrappers and the old seen hook through `install/unseen.py`, runs `codex/model.sh init`, and finally calls `machine/sensitivity/set.sh`, warning rather than failing if it refuses. It hints when the root sudo helper is absent but never installs or updates it. Its machine-wide writes would point harnesses and services at code that is about to be deleted if run from a worktree; the guard refuses linked worktrees and paths under `~/.local/state/wheelchair/worktrees` with exit 3 unless `WHEELCHAIR_ALLOW_WORKTREE=1` is set.
 
 `.gitignore` excludes `node_modules/`, `graphify-out/`, browser `test-results/`, Python `__pycache__/`, and `viewer/test/.tmp/` from older viewer suites; `test-support/run-dir.js` sweeps entries there over an hour old.
 

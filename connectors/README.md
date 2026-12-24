@@ -382,7 +382,7 @@ tag before their own script.
 6. Fill `placement`, deciding where the tool sits in the default worker order and the
    migration and request rules.
 7. If the tool has a global instructions file the diagram-sensitivity block should reach, set
-   `install.sensitivity: true`, teach `sensitivity/set.sh` about the file, and extend the
+   `install.sensitivity: true`, teach `machine/sensitivity/set.sh` about the file, and extend the
    `install/unseen.py` call in the install job. That call passes the Claude and Codex home
    folders by hand (`machine/lib/harness-install.js`). `set.sh`'s disagreement check and
    messages and the install job's "other tool" copy assume at most two such tools, so a third

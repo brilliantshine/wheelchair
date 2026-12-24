@@ -13,7 +13,7 @@ the level is already in the window and no agent spends a tool call finding it.
 ## The region
 
 Everything between the markers is what lands in each present global file.
-`sensitivity/set.sh` extracts it, substitutes `{{WHEELCHAIR_ROOT}}`, and writes it —
+`machine/sensitivity/set.sh` extracts it, substitutes `{{WHEELCHAIR_ROOT}}`, and writes it —
 nothing else reads this region or writes the installed copies.
 
 <!-- wheelchair:diagram-sensitivity start -->
@@ -62,7 +62,7 @@ never repaired and never defaulted over.
 
 ## The writer's contract
 
-`sensitivity/set.sh` is the only thing that writes a present harness's global file. It is an
+`machine/sensitivity/set.sh` is the only thing that writes a present harness's global file. It is an
 executable
 rather than a paragraph telling an agent what to write, because a guard written as prose is
 a guard an agent can skip.
@@ -80,7 +80,7 @@ With one present harness, its block supplies the level, or the writer uses `defa
 Resolving separately on two would make a divergent dial reachable: one file at `high`, the
 other markerless, and seeding `default` into the second leaves them disagreeing.
 
-The rest of the contract, in `sensitivity/AGENTS.md`'s words as well as here: duplicated or
+The rest of the contract, in `machine/sensitivity/AGENTS.md`'s words as well as here: duplicated or
 malformed markers refuse without touching anything; a non-empty `AGENTS.override.md` in the
 Codex home refuses, naming it; the write across all present files is all-or-nothing,
 preflighted then committed; a present harness's missing target file is created holding just
@@ -94,7 +94,7 @@ unrelated to what that check tests. None of the other commands depends on the bl
 ## Moving the dial
 
 The wheelchair app's Settings control under You > Diagrams asks each machine's service
-to run `sensitivity/set.sh <level>`. `sensitivity/set.sh --report` still prints the current
+to run `machine/sensitivity/set.sh <level>`. `machine/sensitivity/set.sh --report` still prints the current
 state without writing, including disagreements between present files.
 
 Moving the dial does not affect a session already running; it applies from the next one.
