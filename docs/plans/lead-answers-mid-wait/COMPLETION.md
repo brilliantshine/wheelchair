@@ -2,7 +2,13 @@
 slug: lead-answers-mid-wait
 date: 2026-12-23
 implemented-by: "standard / gpt-6.1-terra (T2, T3, T4; T1 at xhigh effort after two Standard attempts), light / gpt-6-luna (T5); T4 Source remap finished by the sub-lead (claude-opus-5-5)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: top / gemini-4-neon
+    checks: standard and light / gpt (gpt-6.1-terra, gpt-6-luna)
+  - round: 2
+    lane: top / gemini-4-neon
+    checks: standard and light / gpt (gpt-6.1-terra, gpt-6-luna)
 ---
 
 # Completion Report — Leads answer you while they wait
@@ -64,7 +70,24 @@ Broad-suite notes from worker reports (outside the changed files, each re-run al
 
 ### Full run and later checks
 
-Pending: started by the sub-lead after verifiers pass.
+Full run (`bash test-support/full-run.sh <log-dir>`), started by the sub-lead after verification attempt 2 passed. Tested commit `85f3890cc`, which is the verified commit `1330fbf5c` plus one PLAN.md Log line (`git diff --stat 1330fbf5c 85f3890cc`: `docs/plans/lead-answers-mid-wait/PLAN.md | 1 +`). `summary.txt`, unedited:
+
+```
+commit 85f3890cc471e082070c3b9629e2484e89b25e02
+suite viewer-browser exit 0 seconds 687
+suite viewer-node exit 0 seconds 288
+suite machine exit 0 seconds 213
+suite test-support exit 0 seconds 66
+suite sensitivity exit 0 seconds 1
+suite codex exit 0 seconds 26
+suite install exit 0 seconds 56
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 1
+```
+
+No failures; nothing to confirm on main.
+
+Focused checks on later commits: None (the full run tested the verified tree plus a plan-only line).
 
 ## Known gaps / residual risks
 
