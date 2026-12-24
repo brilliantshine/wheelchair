@@ -34,9 +34,28 @@ function remember(hub, thread, session, remote, now = Date.now()) {
   cache.set(id, item);
 }
 
+function finishedAtOf(thread, s) {
+  if (s?._finished_at) return s._finished_at;
+  const cards = thread?.cards;
+  if (!Array.isArray(cards)) return null;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const c = cards[i];
+    if (c?.kind === 'result' && c.session === s.name) return c.created_at || c.at || null;
+  }
+  return null;
+}
+
+function workingAfterFinish(thread, s) {
+  if (!s?.live || s.finished !== true || s.turn_ended !== false) return false;
+  if (s.state === 'working' || s._working_after_finish === true) return true;
+  const start = Date.parse(s.turn_started_at);
+  const fin = Date.parse(finishedAtOf(thread, s));
+  return Number.isFinite(start) && Number.isFinite(fin) && start > fin;
+}
+
 function get(hub, thread, s, now = Date.now()) {
   const a = snapshots.get(hub)?.get(key(thread, s));
-  if (!a || !s.live || s.turn_ended || s.finished || now - a.seen >= ttl) return null;
+  if (!a || !s.live || s.turn_ended || (s.finished && !workingAfterFinish(thread, s)) || now - a.seen >= ttl) return null;
   return a;
 }
 
@@ -55,4 +74,4 @@ function current(hub, thread, s, now = Date.now()) {
   return { label, native: true, kind: ['command', 'shell'].includes(a.kind) ? 'shell' : 'thinking', since: new Date(a.started).toISOString() };
 }
 
-module.exports = { remember, current, get };
+module.exports = { remember, current, get, workingAfterFinish };

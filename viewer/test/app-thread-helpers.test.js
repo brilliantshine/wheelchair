@@ -194,3 +194,27 @@ test('an unanswered launch is distinct from a provider wait and keeps the reques
   session.waiting_provider = 'gemini';
   assert.equal(one(fixture([session]), 'held').step, 'Waiting for an account');
 });
+
+test('a live worker running a follow-up turn after a blocked result appears in helpers with its live native step', () => {
+  const hub = {}, now = Date.now();
+  const blockedAt = new Date(now - 20 * 60_000).toISOString();
+  const followAt = new Date(now - 10 * 60_000).toISOString();
+  const s = child('worker-5', {
+    finished: true,
+    turn_ended: false,
+    turn_started_at: followAt,
+    transport: 'native',
+    session_instance: 'inst-h5',
+    pane_generation: 1,
+  });
+  const thread = fixture([s], [{ kind: 'result', session: 'worker-5', outcome: 'blocked', created_at: blockedAt }]);
+  const activity = require('../app/native-activity');
+  activity.remember(hub, thread, s, {
+    ...s, thread_id: thread.id, running: true,
+    native_activity: { kind: 'shell', started: now - 8 * 60_000, updated: now - 2_000, bytes: 128 },
+  }, now);
+  const row = helpers(thread, now, hub).helpers.find(h => h.name === 'worker-5');
+  assert.ok(row, 'worker-5 should appear in helpers while running its follow-up turn');
+  assert.equal(row.state, 'working');
+  assert.match(row.step, /^Running command · /);
+});

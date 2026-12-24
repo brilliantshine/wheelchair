@@ -835,6 +835,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     if (card.kind === 'result') {
       session.finished = true;
+      session._finished_at = card.created_at;
+      delete session._working_after_finish;
       if (session.started_by) {
         const target = hub.session(thread, resolveLeadRecipient(thread, session.started_by));
         target.queue ||= [];

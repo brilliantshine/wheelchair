@@ -716,6 +716,8 @@ function acceptResult(hub, thread, session, card, deliveryId) {
   if (p.closed) throw appError(422, `this planning assignment is already ${p.closed.as}; the result was not saved`);
   p.result = { id, ...body, at: now() };
   session.finished = true;
+  session._finished_at = p.result.at;
+  delete session._working_after_finish;
   session.owes_reply = false;
   delete session.awaiting_answer;
   require('./quiet.js').reset(thread, session);
