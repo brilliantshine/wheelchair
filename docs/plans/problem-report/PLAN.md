@@ -531,7 +531,7 @@ Filled by Stage 3. One row per worker brief.
 | T11 | Follow-up to T4: thread ids kept, logs filtered as one text per source, speed, word lists, unregistered machine; before T9 | `viewer/app/problem-report.js`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-17 | `npm --prefix viewer test -- test/problem-report.test.js` | done |
 | T12 | Guide, routers and test map (split from T6) | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json` and its test | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-20 | the test-support suite | done |
 | R1 | Remediation 1: whole secret values, `<wheelchair>/` and assets exemptions in the filter (g1, g2, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol (the tier that finished T1) | wc-45e44956359b-worker-21 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
-| R2 | Remediation 1, second part: strings and blocks that run over lines, triple quotes, drive-letter asset paths, same result on a second pass (g1, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol | | `npm --prefix viewer test -- test/report-filter.test.js` | pending |
+| R2 | Remediation 1, second part: strings and blocks that run over lines, triple quotes, drive-letter asset paths, same result on a second pass (g1, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-22 | `npm --prefix viewer test -- test/report-filter.test.js` | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -628,3 +628,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: R1, repeat filtering: tracks markers already in the input so text after an earlier marker stays.
 - 2026-12-24 — Choice: R1, exemptions: a wrong `<wheelchair>/` path, or an install or asset path with `..`, is replaced whole; valid ones keep line numbers.
 - 2026-12-24 — Choice: R1, tests: extra rows for triple equals, Python bytes and raw strings, typed maps and headers, wrapped arrays, header markers and traversal in the real install path.
+- 2026-12-24 — R2 started with wc-45e44956359b-worker-22 at Heavy.
