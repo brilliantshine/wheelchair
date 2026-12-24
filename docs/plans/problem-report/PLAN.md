@@ -648,3 +648,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: R3, offsets: byte positions are turned into text positions in one pass over sorted ends.
 - 2026-12-24 — Choice: R3, tests: the base report test keeps the key on the hub and the log on another machine without it; one row covers a partial overlap with an old path marker.
 - 2026-12-24 — The sub-lead's own run of the picker on 83970d0a4 found one break: `problem-report.js` listed the tools by name instead of reading the connector registry (from T4). Fixed by the sub-lead in one line; the whole machine suite is part of the checks from now on.
+- 2026-12-24 — Verification attempt 3 started on 16607a4df with one verifier (claude). Its brief went in as text and names the checks the sub-lead ran on that commit; they are listed in COMPLETION.md.
