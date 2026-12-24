@@ -47,6 +47,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | Turning chat on opens the preview | Collin decided people read filtered chat before sharing | defaulted |
 | 11 | Report text passes through each machine to remove its saved keys (extends 7) | Saved keys never leave their machine, yet can appear in chat or a note | review-round-1 |
 | 12 | With a machine offline, a report can still be saved, with a warning on the screen and in the file that its saved keys could not be checked for (card 8377df73-c249-3873-ebd9-a868aec3a3a2) | A sleeping laptop should not stop all reports; common key formats are still caught | user |
+| 13 | "Only realistic leaks": after R5, a newly found filter leak blocks only if ordinary log, error or chat output would produce it. Other odd spellings go to Accepted Risks as known limits, secrets included. It covers only new finds in what the filter recognizes, not g8, g9 and g10, an earlier gap coming back, a failing Spec validation command, or a Spec rule that is not implemented; those still block (card ce6aad09-f5d5-f791-a960-47281ecf6b80) | Free text has endless spellings, so checks could go on finding one more; the screen already tells people the filter can miss things | user |
 
 ## Spec
 
@@ -667,3 +668,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Verification attempt 4 on df1a33a3e (claude) failed with three more filter gaps, g8, g9 and g10, all reproduced by the sub-lead; see REMEDIATION-4.md. No fix started: the question went to the lead, as agreed.
 - 2026-12-24 — Lead: start R5 with all three fixes at their shared rules and in both matrices; g10 counts as normal use too. The lead is asking Collin about a finish line for new filter finds. Attempt 5 does not start before that answer, because its brief must state the bar.
 - 2026-12-24 — R5 started with wc-45e44956359b-worker-26 at Heavy.
+- 2026-12-24 — Collin set the bar for new filter finds (Decision 13). Attempt 5 states it and asks the verifier to name the real tool or situation behind each leak. If attempt 5 fails on something that meets the bar, the lead is asked before another fix.
