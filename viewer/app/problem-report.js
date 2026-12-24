@@ -1,6 +1,8 @@
 'use strict';
 
 const { resolveThreadStatus } = require('./status.js');
+const { fields: cardFields, legacyKinds } = require('./card.js');
+const { PROVIDERS } = require('./providers.js');
 
 const word = (v, choices) => choices.includes(v) ? v : 'unknown';
 const text = (v) => typeof v === 'string' ? v : 'unknown';
@@ -8,13 +10,13 @@ const bool = (v) => typeof v === 'boolean' ? String(v) : 'unknown';
 const date = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(v) && Number.isFinite(Date.parse(v)) ? v : 'unknown';
 
 // This projection intentionally names each field; no record is serialized.
-function threadDetails(thread) {
-  const lines = ['Thread details', `id: ${text(thread.id)}`, `stub: ${bool(thread.stub)}`, `archived: ${bool(thread.archived)}`, `repository: ${thread.multi_repo ? 'multi' : 'single'}`, `created: ${date(thread.created_at)}`, `updated: ${date(thread.updated_at)}`, `verification: ${word(thread.verification, ['full', 'quick', 'skip'])}`, `status: ${text(resolveThreadStatus(thread).key)}`];
+function threadDetails(thread, planStatus, deliveries = new Map()) {
+  const lines = ['Thread details', `id: ${text(thread.id)}`, `stub: ${bool(thread.stub)}`, `archived: ${bool(thread.archived)}`, `repository: ${thread.multi_repo ? 'multi' : 'single'}`, `created: ${date(thread.created_at)}`, `updated: ${date(thread.updated_at)}`, `verification: ${word(thread.verification, ['full', 'quick', 'skip'])}`, `status: ${text(resolveThreadStatus(thread, planStatus).key)}`];
   for (const session of Array.isArray(thread.sessions) ? thread.sessions : []) {
-    lines.push('Session', `name: ${text(session.name)}`, `role: ${word(session.role, ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'])}`, `provider: ${text(session.provider)}`, `model: ${text(session.model)}`, `effort: ${word(session.effort, ['low', 'medium', 'high', 'xhigh'])}`, `transport: ${word(session.transport, ['native', 'tmux'])}`, `status: ${word(session.status, ['pending', 'starting', 'ready', 'waiting', 'running', 'stopped', 'failed', 'ended'])}`, `live: ${bool(session.live)}`, `ready: ${bool(session.ready)}`, `turn_ended: ${bool(session.turn_ended)}`, `created: ${date(session.created_at)}`, `ended: ${date(session.ended_at)}`, `queue length: ${Array.isArray(session.queue) ? session.queue.length : Array.isArray(thread.queues?.[session.name]) ? thread.queues[session.name].length : 0}`, `delivery state: ${word(session.delivery?.state, ['starting', 'working', 'delayed'])}`);
+    lines.push('Session', `name: ${text(session.name)}`, `role: ${word(session.role, ['lead', 'sub-lead', 'worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'])}`, `provider: ${word(session.provider, Object.keys(PROVIDERS))}`, `model: ${text(session.model)}`, `effort: ${word(session.effort, ['low', 'medium', 'high', 'xhigh'])}`, `transport: ${word(session.transport, ['native', 'tmux'])}`, `status: ${word(session.status, ['pending', 'starting', 'ready', 'waiting', 'running', 'stopped', 'failed', 'ended'])}`, `live: ${bool(session.live)}`, `ready: ${bool(session.ready)}`, `turn_ended: ${bool(session.turn_ended)}`, `created: ${date(session.created_at)}`, `ended: ${date(session.ended_at)}`, `queue length: ${Array.isArray(session.queue) ? session.queue.length : Array.isArray(thread.queues?.[session.name]) ? thread.queues[session.name].length : 0}`, `delivery state: ${word(deliveries.get(session.name), ['starting', 'working', 'delayed', 'typing_paused', 'typing_draft'])}`);
   }
   for (const card of (Array.isArray(thread.cards) ? thread.cards : []).slice(-40)) {
-    lines.push('Card', `kind: ${word(card.kind, ['question', 'needs', 'approval', 'reach', 'permit', 'command', 'sudo', 'progress', 'done', 'result', 'message', 'check', 'graph', 'picture', 'plan', 'review', 'post_verify', 'lesson'])}`, `time: ${date(card.created_at || card.at)}`, `answered: ${bool(Boolean(card.answered))}`);
+    lines.push('Card', `kind: ${word(card.kind, [...Object.keys(cardFields), ...legacyKinds])}`, `time: ${date(card.created_at || card.at)}`, `answered: ${bool(Boolean(card.answered))}`);
   }
   return lines.join('\n');
 }
@@ -22,6 +24,7 @@ function threadDetails(thread) {
 function appDetails(threads, machines, commit) {
   const counts = new Map();
   for (const thread of threads) {
+    if (thread.archived || thread.assistant || thread.project_lead || (thread.show_in_threads === false && !thread.status?.needs_you)) continue;
     const key = thread.status?.key;
     if (typeof key === 'string') counts.set(key, (counts.get(key) || 0) + 1);
   }
@@ -32,14 +35,13 @@ function appDetails(threads, machines, commit) {
     lines.push(`machine ${machine.number}${machine.number === 1 ? ' (hub)' : ''}`, `reachable: ${Boolean(status)}`);
     if (!status) continue;
     lines.push(`commit: ${text(status.version)}`, `matches app: ${Boolean(commit && status.version === commit)}`);
-    for (const name of ['claude', 'codex', 'agy', 'kimi', 'openrouter']) {
+    for (const name of ['claude', 'codex', 'agy', 'kimi', 'pi']) {
       if (status[name]) lines.push(`${name}: ${text(status[name].version)}`);
     }
   }
   return lines.join('\n');
 }
 
-module.exports = { threadDetails, appDetails };
 
 const path = require('node:path');
 const { requestJson } = require('./machine-client.js');
@@ -66,12 +68,25 @@ async function context(hub, origin, options = {}) {
     const projects = await hub.state.projects();
     const tokens = options.hubTokens;
     if (!Array.isArray(tokens) || !tokens.length || tokens.some(token => typeof token !== 'string' || !token)) throw Error('missing token');
-    const secrets = await Promise.all(entries.map(({ machine }) => hub.client.secret(machine)));
+    const secrets = await Promise.all(entries.map(async entry => {
+      const secret = await hub.client.secret(entry.machine);
+      if (typeof secret !== 'string' || !secret) throw Error('missing machine secret');
+      entry.secret = secret;
+      return secret;
+    }));
     const known = { secrets: [...tokens, ...secrets], commits: [hub.codeVersion], origins: [origin], installs: [], homes: [], projects: [...projects], person: settings.user_name, usernames: [], names: [] };
     for (const [name, machine] of Object.entries(registry)) known.names.push(name, machine.name, machine.address, machine.host);
     for (const account of settings.accounts || []) known.names.push(account.name, account.id);
     for (const entry of settings.saved_dirs || []) { known.projects.push(entry.path); known.names.push(path.basename(entry.path || '')); }
-    for (const project of settings.multi_repo_projects || []) { known.names.push(project.name); for (const repo of project.repos || []) { known.projects.push(repo.path, repo.worktree); known.names.push(repo.name, repo.owner); } }
+    for (const project of settings.multi_repo_projects || []) { known.names.push(project.name); for (const repo of project.repos || []) { known.projects.push(repo.path, repo.worktree); known.names.push(repo.alias, repo.origin_slug?.split('/')[0]); } }
+    if (typeof settings.shared_tools_repo === 'string') known.names.push(settings.shared_tools_repo.split('/')[0]);
+    if (typeof hub.allThreads === 'function') {
+      for (const thread of await hub.allThreads()) {
+        known.projects.push(thread.project, thread.worktree);
+        if (typeof thread.origin_slug === 'string') known.names.push(thread.origin_slug.split('/')[0]);
+        for (const repo of thread.multi_repo?.repos || []) { known.projects.push(repo.path, repo.worktree); known.names.push(repo.alias, repo.origin_slug?.split('/')[0]); }
+      }
+    }
     for (const project of projects) if (typeof project === 'string') known.names.push(path.basename(project));
     return { entries, known };
   } catch { throw new Error('Could not read report filter values'); }
@@ -83,7 +98,11 @@ function remember(known, extra) {
   for (const [field, key] of [['homes', 'home'], ['usernames', 'username'], ['names', 'hostname'], ['installs', 'root']]) if (typeof extra[key] === 'string') known[field].push(extra[key]);
 }
 function validMatches(matches, texts) {
-  return Array.isArray(matches) && matches.length === texts.length && matches.every((ranges, i) => Array.isArray(ranges) && ranges.every(range => Array.isArray(range) && range.length === 2 && Number.isInteger(range[0]) && Number.isInteger(range[1]) && range[0] >= 0 && range[0] < range[1] && range[1] <= Buffer.byteLength(texts[i])));
+  return Array.isArray(matches) && matches.length === texts.length && matches.every((ranges, i) => {
+    const bytes = Buffer.from(texts[i]);
+    const boundary = n => n === bytes.length || (bytes[n] & 0xc0) !== 0x80;
+    return Array.isArray(ranges) && ranges.every(range => Array.isArray(range) && range.length === 2 && Number.isInteger(range[0]) && Number.isInteger(range[1]) && range[0] >= 0 && range[0] < range[1] && range[1] <= bytes.length && boundary(range[0]) && boundary(range[1]));
+  });
 }
 function replaceRanges(value, ranges) {
   const input = Buffer.from(value), sorted = ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -105,28 +124,32 @@ function batches(texts) {
   if (group.length) out.push(group);
   return out;
 }
+async function bounded(work, timeout) {
+  let timer;
+  try { return await Promise.race([Promise.resolve().then(work), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('machine timeout')), Math.max(1, timeout)); })]); }
+  finally { clearTimeout(timer); }
+}
 async function requestMachine(hub, entry, payload, timeout, options) {
-  if (options.requestMachine) return options.requestMachine(entry.name, payload, timeout);
-  const secret = await hub.client.secret(entry.machine);
-  return requestJson(hub.client.url(entry.machine, '/v1/report-logs'), 'POST', { 'x-wheelchair-machine-secret': secret }, payload, timeout, true);
+  return bounded(() => options.requestMachine ? options.requestMachine(entry.name, payload, timeout)
+    : requestJson(hub.client.url(entry.machine, '/v1/report-logs'), 'POST', { 'x-wheelchair-machine-secret': entry.secret }, payload, timeout, true), timeout);
 }
 async function filterWithContext(hub, texts, ctx, opts = {}, config = {}) {
   const clean = texts.map(t => Buffer.byteLength(t) > MAX_TEXT ? '[too long, left out]' : t);
   const groups = batches(clean), ranges = clean.map(() => []), state = memory(hub), unchecked = [];
   await Promise.all(ctx.entries.map(async entry => {
     let failed = false;
-    const now = opts.now || Date.now, started = now(), limit = opts.timeout ?? 3000;
+    const now = opts.now || Date.now, monotonic = opts.monotonic || (() => performance.now()), started = monotonic(), limit = config.budgets?.get(entry.identity) ?? opts.timeout ?? 3000;
     const skipped = config.skipRecentFailures && now() - (state.failures.get(entry.identity) ?? -Infinity) < 60000;
     if (skipped) failed = true;
     if (config.excluded?.has(entry.identity)) failed = true;
     for (const group of groups) {
       if (failed) break;
-      const remaining = limit - (now() - started);
+      const remaining = limit - (monotonic() - started);
       if (remaining <= 0) { failed = true; break; }
       try {
         const result = await requestMachine(hub, entry, { texts: group.map(i => clean[i]) }, remaining, opts);
         if (result.status !== 200 || !validMatches(result.body?.matches, group.map(i => clean[i]))) { failed = true; break; }
-        state.known.set(entry.identity, result.body.known);
+        if (result.body.known && typeof result.body.known === 'object' && ['home', 'username', 'hostname', 'root'].some(key => typeof result.body.known[key] === 'string' && result.body.known[key])) state.known.set(entry.identity, result.body.known);
         group.forEach((index, n) => ranges[index].push(...result.body.matches[n]));
       } catch { failed = true; }
     }
@@ -146,4 +169,87 @@ async function noteReport(hub, { note, retry, origin }, options = {}) {
   const result = await filterTexts(hub, [note], { origin, skipRecentFailures: !retry }, options);
   return { text: result.texts[0], unchecked: result.unchecked };
 }
-Object.assign(module.exports, { filterTexts, noteReport });
+
+function machineIdentity(machine) {
+  return machine ? `${machine.address || machine.host || '127.0.0.1'}:${machine.port || 7374}` : null;
+}
+function validSources(value, sources) {
+  return value && typeof value === 'object' && sources.every(name => {
+    const source = value[name];
+    return source && ['ok', 'unavailable'].includes(source.status) && typeof source.timed === 'boolean'
+      && Array.isArray(source.lines) && source.lines.every(line => typeof line === 'string')
+      && Number.isSafeInteger(source.dropped) && source.dropped >= 0;
+  });
+}
+async function machineStatus(hub, entry, timeout, options) {
+  try {
+    const response = await bounded(() => options.machineStatus ? options.machineStatus(entry.name, timeout)
+      : requestJson(hub.client.url(entry.machine, '/v1/status'), 'GET', { 'x-wheelchair-machine-secret': entry.secret }, undefined, timeout, true), timeout);
+    if (response?.status !== 200 || !response.body || typeof response.body !== 'object') return null;
+    return response.body;
+  } catch { return null; }
+}
+async function baseReport(hub, { thread, browserErrors = [], browserErrorsDropped = 0, client = {}, origin }, options = {}) {
+  const ctx = await context(hub, origin, options);
+  const now = options.now || Date.now, monotonic = options.monotonic || (() => performance.now());
+  const timeout = options.timeout ?? 8000;
+  const registry = await hub.state.machines();
+  const threadEntry = thread ? await hub.state.resolveMachine(registry, thread.machine || 'hub') : null;
+  const threadKey = machineIdentity(threadEntry);
+  const wanted = ctx.entries.filter(entry => !thread || entry.name === 'hub' || entry.identity === threadKey);
+  const budgets = new Map(), excluded = new Set(), records = [], missing = [];
+  const statuses = Promise.all(wanted.map(async entry => ({ number: entry.number, status: await machineStatus(hub, entry, timeout, options) })));
+  await Promise.all(wanted.map(async entry => {
+    const sources = [];
+    if (entry.name === 'hub') sources.push('viewer');
+    if (!thread || entry.name === 'hub' || entry.identity === threadKey) sources.push('machine');
+    if (!thread && entry.name === 'hub') sources.push('update');
+    const started = monotonic();
+    let data = null, reason = null;
+    try {
+      const response = await requestMachine(hub, entry, { sources }, timeout, options);
+      if (response.status === 404) reason = 'outdated';
+      else if (response.status !== 200 || !validSources(response.body?.sources, sources)) reason = 'unreachable';
+      else { data = response.body.sources; if (response.body.known && ['home', 'username', 'hostname', 'root'].some(key => typeof response.body.known[key] === 'string' && response.body.known[key])) memory(hub).known.set(entry.identity, response.body.known); }
+    } catch { reason = 'unreachable'; }
+    budgets.set(entry.identity, Math.max(0, timeout - (monotonic() - started)));
+    if (reason) { excluded.add(entry.identity); missing.push({ reason }); }
+    records.push({ entry, sources, data, reason });
+  }));
+  const statusRows = await statuses;
+  for (const row of statusRows) if (typeof row.status?.version === 'string') ctx.known.commits.push(row.status.version);
+  const shown = thread ? [] : await (options.listThreads ? options.listThreads(hub) : require('./routes.js').listThreads(hub));
+  const generated = new Date(now()).toISOString();
+  const header = ['Problem report', `Generated: ${generated}`, `Scope: ${thread ? 'thread' : 'app'}`, `App commit: ${text(hub.codeVersion)}`, `User agent: ${text(client.user_agent)}`, `Window: ${Number.isFinite(client.width) ? client.width : 'unknown'} x ${Number.isFinite(client.height) ? client.height : 'unknown'}`].join('\n');
+  const deliveries = new Map();
+  if (thread) for (const session of thread.sessions || []) {
+    const state = require('./delivery-status.js').project(hub, thread, session)?.state;
+    if (state) deliveries.set(session.name, state);
+  }
+  const planStatus = thread && thread.slug ? await require('./views.js').currentStatus(hub, thread, { list: true }) : null;
+  const detail = thread ? `${threadDetails(thread, planStatus, deliveries)}\n${appDetails([], statusRows, hub.codeVersion).split('\n').slice(1).join('\n')}` : appDetails(shown, statusRows, hub.codeVersion);
+  const errorText = ['Browser errors', ...browserErrors.flatMap(error => [text(error.at), text(error.page), text(error.message), text(error.stack)]), ...(browserErrorsDropped > 0 ? [`${browserErrorsDropped} browser ${browserErrorsDropped === 1 ? 'error was' : 'errors were'} left out`] : [])].join('\n');
+  const texts = [header, detail, errorText], logGroups = [];
+  records.sort((a, b) => a.entry.number - b.entry.number);
+  for (const record of records) for (const source of record.sources) {
+    const item = record.data?.[source];
+    const label = source === 'viewer' ? 'App log' : source === 'machine' ? 'Machine log' : 'Update log';
+    const heading = `${label} — machine ${record.entry.number}${record.entry.number === 1 ? ' (hub)' : ''}${item?.timed === false ? ' (lines have no times and may be older than 24 hours)' : ''}`;
+    const lines = [heading];
+    if (record.reason === 'outdated') lines.push('One machine needs a wheelchair update before its logs can be included.');
+    else if (record.reason) lines.push("One machine couldn't be reached. Its logs aren't in this report. You can still save it.");
+    else if (item.status === 'unavailable') lines.push('Not available on this machine');
+    else lines.push(...item.lines);
+    if (item?.dropped) lines.push(`At least ${item.dropped} ${item.dropped === 1 ? 'line was' : 'lines were'} left out`);
+    const indices = lines.map(line => { texts.push(line); return texts.length - 1; });
+    logGroups.push(indices);
+  }
+  const filtered = await filterWithContext(hub, texts, ctx, { ...options, timeout }, { budgets, excluded });
+  return { generated_at: generated, parts: { header: filtered.texts[0], details: filtered.texts[1], browser_errors: filtered.texts[2], logs: logGroups.map(indices => indices.map(i => filtered.texts[i]).join('\n')).join('\n\n') }, missing, unchecked: filtered.unchecked };
+}
+// Do not let errors from state, status or a machine expose private paths or report text.
+module.exports = {
+  filterTexts: async (...args) => { try { return await filterTexts(...args); } catch { throw new Error('Could not prepare report'); } },
+  noteReport: async (...args) => { try { return await noteReport(...args); } catch { throw new Error('Could not prepare report'); } },
+  baseReport: async (...args) => { try { return await baseReport(...args); } catch { throw new Error('Could not prepare report'); } },
+};

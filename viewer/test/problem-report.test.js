@@ -1,27 +1,33 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { threadDetails } = require('../app/problem-report.js');
+const { baseReport } = require('../app/problem-report.js');
 
-test('1: thread details allowlist excludes private fields', () => {
+test('1: thread details allowlist excludes private fields', async () => {
   const privateValue = 'privatefixturevalue';
   const thread = { id: 'abc123abc123', stub: false, archived: true, verification: 'quick', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z', project: privateValue, title: privateValue, context: privateValue, branch: privateValue, cards: [{ kind: 'question', created_at: '2026-01-01T00:00:00.000Z', answered: true, title: privateValue, text: privateValue }], sessions: [{ name: 'wc-abc123abc123-lead', role: 'lead', provider: 'gpt', model: 'gpt-6', effort: 'high', transport: 'native', status: 'stopped', live: false, ready: false, turn_ended: true, created_at: '2026-01-01T00:00:00.000Z', ended_at: '2026-01-02T00:00:00.000Z', queue: [{ text: privateValue }], account: privateValue, brief: privateValue, error: privateValue }] };
-  const result = threadDetails(thread);
+  const result = (await baseReport(fakeHub(), { thread }, baseOptions())).parts.details;
   assert.doesNotMatch(result, new RegExp(privateValue));
   for (const label of ['id:', 'stub:', 'archived:', 'repository:', 'created:', 'updated:', 'verification:', 'status:', 'name:', 'role:', 'provider:', 'model:', 'effort:', 'transport:', 'live:', 'ready:', 'turn_ended:', 'ended:', 'queue length:', 'delivery state:', 'kind:', 'answered:']) assert.ok(result.includes(label), label);
 });
 
-test('2: app details count shown statuses and compare machine versions', () => {
-  const { appDetails } = require('../app/problem-report.js');
-  const result = appDetails([{ status: { key: 'building' } }, { status: { key: 'building' } }, { status: { key: 'done' } }], [{ number: 1, status: { version: 'abcdef1', codex: { version: '1.2.3' } } }, { number: 2, status: { version: 'abcdef2', claude: { version: '2.3.4' } } }], 'abcdef1');
+test('2: app details count shown statuses and compare machine versions', async () => {
+  const options = baseOptions();
+  options.listThreads = async () => [{ status: { key: 'building' } }, { status: { key: 'building' } }, { status: { key: 'done' } }, { archived: true, status: { key: 'done' } }, { show_in_threads: false, status: { key: 'done' } }];
+  options.machineStatus = async name => ({ status: 200, body: name === 'hub' ? { version: 'abcdef1', codex: { version: '1.2.3' } } : { version: 'abcdef2', claude: { version: '2.3.4' } } });
+  const result = (await baseReport(fakeHub(), {}, options)).parts.details;
   for (const expected of ['building: 2', 'done: 1', 'machine 1 (hub)', 'machine 2', 'abcdef1', 'abcdef2', 'matches app: true', 'matches app: false', '1.2.3', '2.3.4']) assert.ok(result.includes(expected), expected);
 });
 
-function fakeHub() {
-  const machines = { alpha: { name: 'alpha', host: 'fake-one', secret: 'hub-secret-fixture' }, beta: { name: 'beta', host: 'fake-two', secret: 'other-secret-fixture' } };
+function fakeHub(extra = {}) {
+  const machines = { ...extra, alpha: { name: 'alpha', host: 'fake-one', secret: 'hub-secret-fixture' }, beta: { name: 'beta', host: 'fake-two', secret: 'other-secret-fixture' } };
   return { codeVersion: 'abcdef1', state: { machines: async () => machines, resolveMachine: async (m, name) => name === 'hub' ? m.alpha : m[name], settings: async () => ({ user_name: 'Example Person', accounts: [] }), projects: async () => [] }, client: { secret: async m => m.secret } };
 }
 const good = (texts, known = {}) => ({ status: 200, body: { known, matches: texts.map(() => []) } });
+
+function baseOptions() {
+  return { hubTokens: ['fixture-token'], listThreads: async () => [], machineStatus: async () => ({ status: 200, body: { version: 'abcdef1' } }), requestMachine: async (_, payload) => payload.sources ? { status: 200, body: { known: {}, sources: Object.fromEntries(payload.sources.map(name => [name, { status: 'ok', timed: true, lines: [], dropped: 0 }])) } } : good(payload.texts) };
+}
 
 test('9: ranges from machines overlap on UTF-8 bytes and all texts are sent whole', async () => {
   const { noteReport } = require('../app/problem-report.js');
@@ -58,7 +64,7 @@ test('13: oversized text is replaced before batching', async () => {
 test('16: unreadable known values fail closed', async () => {
   const { noteReport } = require('../app/problem-report.js');
   const hub = fakeHub(); hub.state.settings = async () => { throw Error('privatefixturevalue'); };
-  await assert.rejects(noteReport(hub, { note: 'privatefixturevalue' }, { hubTokens: ['fixture-token'] }), error => error.message === 'Could not read report filter values');
+  await assert.rejects(noteReport(hub, { note: 'privatefixturevalue' }, { hubTokens: ['fixture-token'] }), error => error.message === 'Could not prepare report');
 });
 
 test('17 and 18: machine known values persist and note retry bypasses failure skip', async () => {
@@ -108,8 +114,95 @@ test('18: skipped notes do not extend the failure interval', async () => {
 test('hub tokens are required and all are filtered', async () => {
   const { noteReport } = require('../app/problem-report.js');
   for (const hubTokens of [undefined, [], [''], ['fixture-token', null]]) {
-    await assert.rejects(noteReport(fakeHub(), { note: 'fixture-token' }, { hubTokens }), /Could not read report filter values/);
+    await assert.rejects(noteReport(fakeHub(), { note: 'fixture-token' }, { hubTokens }), /Could not prepare report/);
   }
   const result = await noteReport(fakeHub(), { note: 'fixture-token other-token', retry: true }, { hubTokens: ['fixture-token', 'other-token'], requestMachine: async (_, payload) => good(payload.texts) });
   assert.equal(result.text, '[filtered secret] [filtered secret]');
+});
+
+test('3: app and thread scopes request the specified sources once per real machine', async () => {
+  for (const thread of [null, { id: 'abc', machine: 'beta', sessions: [], cards: [] }]) {
+    const hub = fakeHub({ gamma: { name: 'gamma', host: 'fake-three', secret: 'third-fixture' } });
+    const calls = [], opts = baseOptions(), request = opts.requestMachine;
+    opts.requestMachine = async (name, payload) => { calls.push({ name, payload }); return request(name, payload); };
+    await baseReport(hub, { thread }, opts);
+    const sourceCalls = calls.filter(c => c.payload.sources);
+    const expected = thread ? { hub: ['viewer', 'machine'], beta: ['machine'] } : { hub: ['viewer', 'machine', 'update'], gamma: ['machine'], beta: ['machine'] };
+    assert.deepEqual(Object.fromEntries(sourceCalls.map(c => [c.name, c.payload.sources])), expected);
+    assert.deepEqual(new Set(calls.filter(c => c.payload.texts).map(c => c.name)), new Set(['hub', 'beta', 'gamma']));
+  }
+});
+
+test('4, 6 and 7: missing log causes distinguish remote 404 from local errors and 503', async () => {
+  for (const [failure, reason] of [[{ status: 404, body: {} }, 'outdated'], [{ status: 503, body: {} }, 'unreachable'], [null, 'unreachable']]) {
+    const opts = baseOptions(), request = opts.requestMachine;
+    opts.requestMachine = async (name, payload) => { if (name === 'beta' && payload.sources) { if (!failure) throw Object.assign(Error('unknown machine'), { status: 404 }); return failure; } return request(name, payload); };
+    const result = await baseReport(fakeHub(), {}, opts);
+    assert.deepEqual(result.missing, [{ reason }]); assert.deepEqual(result.unchecked, [2]);
+    assert.match(result.parts.logs, reason === 'outdated' ? /needs a wheelchair update/ : /couldn't be reached/);
+  }
+});
+
+test('8: slow log machine spends only its own budget; healthy machines check all texts', async () => {
+  const hub = fakeHub({ gamma: { name: 'gamma', host: 'fake-three', secret: 'third-fixture' } });
+  const calls = [], opts = baseOptions(), request = opts.requestMachine; opts.timeout = 35;
+  opts.requestMachine = async (name, payload) => {
+    calls.push({ name, payload });
+    if (name === 'beta' && payload.sources) return new Promise(() => {});
+    return request(name, payload);
+  };
+  const result = await baseReport(hub, {}, opts);
+  assert.deepEqual(result.missing, [{ reason: 'unreachable' }]);
+  assert.deepEqual(result.unchecked, [3]);
+  assert.deepEqual(calls.filter(c => c.payload.texts).map(c => c.name).sort(), ['gamma', 'hub']);
+  const healthy = calls.filter(c => c.payload.texts);
+  assert.deepEqual(healthy[0].payload.texts, healthy[1].payload.texts);
+});
+
+test('9: both machines check log lines from another machine', async () => {
+  const opts = baseOptions(), checked = [], request = opts.requestMachine;
+  opts.requestMachine = async (name, payload) => {
+    if (payload.sources) {
+      const response = await request(name, payload);
+      if (name === 'hub') response.body.sources.viewer.lines = ['é xyzabcdef'];
+      return response;
+    }
+    checked.push({ name, texts: payload.texts });
+    return { status: 200, body: { known: {}, matches: payload.texts.map(line => line === 'é xyzabcdef' ? [name === 'hub' ? [3, 9] : [6, 12]] : []) } };
+  };
+  const result = await baseReport(fakeHub(), {}, opts);
+  assert.ok(checked.every(call => call.texts.includes('é xyzabcdef')));
+  assert.match(result.parts.logs, /é \[filtered secret\]/);
+});
+
+test('10: machine that returns logs but fails text checking is unchecked', async () => {
+  const opts = baseOptions(), request = opts.requestMachine;
+  opts.requestMachine = async (name, payload) => name === 'beta' && payload.texts ? { status: 503, body: {} } : request(name, payload);
+  const result = await baseReport(fakeHub(), {}, opts);
+  assert.deepEqual(result.missing, []); assert.deepEqual(result.unchecked, [2]);
+});
+
+test('18: base ignores recent failure skip', async () => {
+  const hub = fakeHub(), opts = baseOptions(), request = opts.requestMachine, calls = [];
+  opts.requestMachine = async (name, payload) => { calls.push({ name, payload }); if (name === 'beta' && payload.texts) return { status: 503, body: {} }; return request(name, payload); };
+  await require('../app/problem-report.js').noteReport(hub, { note: 'fixture' }, opts);
+  calls.length = 0;
+  await baseReport(hub, {}, opts);
+  assert.ok(calls.some(call => call.name === 'beta' && call.payload.texts));
+});
+
+test('20: browser errors and dropped count are included and filtered', async () => {
+  const opts = baseOptions();
+  const result = await baseReport(fakeHub(), { browserErrors: [{ at: '2026-01-01T00:00:00Z', page: '/wheelchair/app/test?token=secretfixture', message: 'failure other-token', stack: 'trace other-token' }], browserErrorsDropped: 2 }, { ...opts, hubTokens: ['fixture-token', 'other-token'] });
+  assert.match(result.parts.browser_errors, /Browser errors/);
+  assert.match(result.parts.browser_errors, /2 browser errors were left out/);
+  assert.doesNotMatch(result.parts.browser_errors, /other-token|secretfixture/);
+});
+
+test('log headings mark untimed sources and dropped lines as a minimum', async () => {
+  const opts = baseOptions(), request = opts.requestMachine;
+  opts.requestMachine = async (name, payload) => { const result = await request(name, payload); if (name === 'hub' && payload.sources) { result.body.sources.viewer.timed = false; result.body.sources.viewer.dropped = 1; } return result; };
+  const result = await baseReport(fakeHub(), {}, opts);
+  assert.match(result.parts.logs, /lines have no times and may be older than 24 hours/);
+  assert.match(result.parts.logs, /At least 1 line was left out/);
 });
