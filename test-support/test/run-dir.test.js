@@ -362,7 +362,7 @@ test('waitStoppedSync allowAnchorOnly treats anchor-only group as ready while pr
     const assert = require('node:assert/strict');
     const { spawn } = require('node:child_process');
     const ownership = require(${JSON.stringify(ownershipPath)});
-    const anchor = spawn('/bin/sh', ['-c', 'trap "" TERM; exec /bin/sleep 6'], {
+    const anchor = spawn('/bin/sh', ['-c', 'trap "" TERM; exec /bin/sleep 60'], {
       detached: true,
       stdio: 'ignore',
     });

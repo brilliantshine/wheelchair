@@ -1156,7 +1156,8 @@ test('clean exit and prompt TERM exit do not wait out the grace period', async (
     '--',
     process.execPath, '-e', `
       require('node:fs').writeFileSync(${JSON.stringify(readyFile)}, '1');
-      setTimeout(() => {}, 10000);
+      // Never exits by itself, so exiting at all means TERM reached it.
+      setInterval(() => {}, 1000);
     `,
   ], { env: cleanEnv(root), stdio: ['ignore', 'pipe', 'pipe'] });
 
