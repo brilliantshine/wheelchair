@@ -3853,7 +3853,7 @@
   }
 
   const BLOCKS = {
-    help: () => group('models', 'help-heading', 'Help', rows(h('div', { class: 'row-line' }, h('div', { class: 'what' }, h('span', { text: 'Report a problem' }), h('span', { class: 'hint', text: 'Make a filtered report to download or copy.' })), h('button', { type: 'button', text: 'Report a problem', onclick: (event) => window.wcProblemReport.open({ opener: event.currentTarget, send: body => api('/reports', { method: 'POST', body }) }) })))),
+    help: () => group('models', 'help-heading', 'Help', rows(h('div', { class: 'row-line' }, h('div', { class: 'what' }, h('span', { text: 'Report a problem' }), h('span', { class: 'hint', text: 'Make a filtered report to download or copy.' })), h('button', { type: 'button', text: 'Report a problem', onclick: () => window.wcProblemReport.open({ opener: () => document.querySelector('[aria-labelledby=help-heading] button'), send: body => api('/reports', { method: 'POST', body }) }) })))),
     name: renderName, writing: renderWriting, diagrams: renderDiagrams, enter: renderEnter,
     theme: () => window.wcThemeEditor.render(),
     background: () => (bg ? renderBackground() : null),
