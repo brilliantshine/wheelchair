@@ -91,7 +91,7 @@ None.
 
 ### Round 2 — 2026-12-23
 
-**Lanes:** pending.
+**Lanes:** Claude / Opus (Intent); GPT / GPT-6.2-sol (Mechanics); cross-family: yes.
 
 **Input:** `d103d50c13685bb7c7ed56d85f3eef6f9e604d2c`. **State:** reserved.
 
