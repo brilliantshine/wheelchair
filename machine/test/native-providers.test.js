@@ -715,14 +715,22 @@ test('special restarts require the marked kind and project of an exact native so
   assert.deepEqual(discovered(), []);
 });
 
-test('Antigravity native adapter accepts 1.6.x patch updates and rejects unsupported versions', () => {
-  const factory = connectors.machine('agy').native;
-  const base = { cli: 'agy', sandbox: 'read-only', cwd: '/fixture' };
-  for (const versionString of ['1.5.31', '1.5.32', '1.6.0', '1.6.1', '1.6.9']) {
-    assert.equal(factory({ ...base, versionString }).versionString, versionString);
-  }
-  for (const versionString of ['1.5.30', '1.7.0', '2.0.0', 'unknown']) {
-    assert.throws(() => factory({ ...base, versionString }), /unsupported native configuration/);
+test('native adapters accept newer same-major CLI versions and reject older or next-major versions', () => {
+  const cases = [
+    ['claude', { cli: 'claude', sandbox: 'read-only', cwd: '/fixture' }, ['2.1.348', '2.1.357', '2.2.0'], ['2.1.347', '1.9.9', '3.0.0', 'unknown']],
+    ['codex', { cli: 'codex', model: 'model', sandbox: 'read-only', cwd: '/fixture' }, ['0.178.0', '0.178.1', '0.180.0'], ['0.177.9', '1.0.0', '99.99.99', 'unknown']],
+    ['kimi', { cli: 'kimi', sandbox: 'read-only', cwd: '/fixture' }, ['2.10.1', '2.10.2', '2.11.0'], ['2.10.0', '1.9.0', '3.0.0', 'unknown']],
+    ['pi', { cli: 'pi', provider: 'openrouter', model: 'model', sandbox: 'read-only', cwd: '/fixture' }, ['1.10.0', '1.10.1', '1.11.0'], ['1.9.9', '2.0.0', '99.99.99', 'unknown']],
+    ['agy', { cli: 'agy', sandbox: 'read-only', cwd: '/fixture' }, ['1.5.31', '1.5.32', '1.6.0', '1.6.3', '1.7.0'], ['1.5.30', '2.0.0', '99.99.99', 'unknown']],
+  ];
+  for (const [cli, base, accepted, rejected] of cases) {
+    const factory = connectors.machine(cli).native;
+    for (const versionString of accepted) {
+      assert.equal(factory({ ...base, versionString }).versionString, versionString, `${cli} ${versionString}`);
+    }
+    for (const versionString of rejected) {
+      assert.throws(() => factory({ ...base, versionString }), /unsupported/, `${cli} ${versionString}`);
+    }
   }
 });
 

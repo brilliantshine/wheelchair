@@ -3283,7 +3283,7 @@
     const stateText = (st.signed_in ? 'Signed in' : st.installed ? 'Installed' : 'Not installed') + (st.installed && st.version ? ' · ' + st.version : '');
     const update = (data.harness_updates || {})[machine.name + '/' + provider];
     const updateText = update && ({
-      updated: () => `Updated ${ago(update.finished_at)} (${update.version_before} → ${update.version_after})`,
+      updated: () => update.version_before && update.version_after ? `Updated ${ago(update.finished_at)} (${update.version_before} → ${update.version_after})` : `Updated ${ago(update.finished_at)}`,
       current: () => `Checked ${ago(update.finished_at)}, already current`,
       failed: () => `Last update failed ${ago(update.finished_at)}: ${update.error}`,
       updating: () => 'Updating…',

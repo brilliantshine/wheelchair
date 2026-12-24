@@ -3387,3 +3387,31 @@ test('launch routes wait for their provider install, with a bounded limit', asyn
     assert.equal(launches.length, 4);
   } finally { install.state = original; await env.close(); }
 });
+
+test('failed lead start rolls back its newly created branch and worktree so restart succeeds', async () => {
+  const dir = await temp();
+  const repo = await project(dir);
+  const env = await service(dir, { realGit: true, serviceOptions: { nativePilotProject: repo, nativePilotProviders: ['claude'] } });
+  let failVersion = true;
+  const origCliStatus = env.instance.cliStatus.bind(env.instance);
+  env.instance.cliStatus = (cli, ...args) => cli === 'claude' && failVersion
+    ? { installed: true, logged_in: true, version: '99.99.99 (Claude Code)' }
+    : origCliStatus(cli, ...args);
+  try {
+    const first = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-aabbccddeeff-lead', thread_id: 'aabbccddeeff', role: 'lead', cli: 'claude',
+      project_dir: repo, token: 'tok-1', required_native_protocol: 1,
+    }, hubHeader);
+    assert.equal(first.status, 422);
+    assert.match(first.body.error, /Unsupported native configuration for claude 99\.99\.99/);
+    const branch = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', 'refs/heads/wc/aabbccddeeff']);
+    assert.notEqual(branch.status, 0, 'failed lead start must not leave behind wc/<thread> branch');
+    failVersion = false;
+    env.instance.options.nativePilotProject = null;
+    const retry = await api(env, 'POST', '/v1/sessions', {
+      name: 'wc-aabbccddeeff-lead-2', thread_id: 'aabbccddeeff', role: 'lead', cli: 'claude',
+      project_dir: repo, token: 'tok-2',
+    }, hubHeader);
+    assert.equal(retry.status, 201, retry.body?.error);
+  } finally { await env.close(); }
+});

@@ -1787,6 +1787,7 @@ class MachineService {
           return result.stdout.trim();
         };
         const exists = await fsp.lstat(destination).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+        let createdBranch = false;
         if (exists) {
           const symbolic = await commandAsync('git', ['-C', destination, 'symbolic-ref', '--quiet', '--short', 'HEAD']);
           const current = await commandAsync('git', ['-C', destination, 'rev-parse', '--verify', 'HEAD']);
@@ -1797,7 +1798,7 @@ class MachineService {
           await run('-C', destination, 'merge', '--ff-only', sha);
         } else {
           const local = await commandAsync('git', ['-C', repo, 'rev-parse', '--verify', `refs/heads/${branch}`]);
-          if (!local.ok) await run('worktree', 'add', '-b', branch, destination, sha);
+          if (!local.ok) { await run('worktree', 'add', '-b', branch, destination, sha); createdBranch = true; }
           else if (await ancestor(local.stdout.trim(), sha)) {
             await run('worktree', 'add', destination, branch);
             await run('-C', destination, 'merge', '--ff-only', sha);
@@ -1806,7 +1807,7 @@ class MachineService {
         await run('-C', destination, 'config', `branch.${branch}.remote`, 'origin');
         await run('-C', destination, 'config', `branch.${branch}.merge`, `refs/heads/${branch}`);
         await linkInstalledPackages(repo, destination);
-        return { worktree: destination, defaultBranch: await this.defaultBranch(repo), branch };
+        return { worktree: destination, defaultBranch: await this.defaultBranch(repo), branch, created_branch: createdBranch };
       }
       const fetch = await commandAsync('git', ['-C', repo, 'fetch', 'origin']);
       if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
@@ -1821,7 +1822,7 @@ class MachineService {
       const added = await commandAsync('git', args);
       if (!added.ok) die(added.stderr.trim() || 'git worktree add failed');
       await linkInstalledPackages(repo, destination);
-      return { worktree: destination, defaultBranch, branch };
+      return { worktree: destination, defaultBranch, branch, created_branch: input.role !== 'verifier' };
     });
     // A failed start never reaches startNamed's release, so it lets its branch name go here.
     return queued.catch((error) => { if (input.role === 'worker') this.startingBranches.delete(branch); throw error; });
@@ -2474,7 +2475,7 @@ class MachineService {
       if (createdWorktree && created?.worktree && !prepared && !this.sessions[name] && !planning.isPlanning(input) && !input._multiTransaction && !this.nativeOwners?.reserved(name) && input.project_dir) {
         await this.inRepoQueue(input.project_dir, async () => {
           await commandAsync('git', ['-C', input.project_dir, 'worktree', 'remove', '--force', created.worktree]);
-          if (input.role === 'worker' && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
+          if (created.created_branch && created.branch) await commandAsync('git', ['-C', input.project_dir, 'branch', '-D', created.branch]);
         }).catch(cleanup => this.log(cleanup));
       }
       if (planning.isPlanning(input) && !this.sessions[name]) {

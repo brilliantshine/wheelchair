@@ -1,10 +1,12 @@
 'use strict';
 
+const { nativeVersionSupported } = require('../common');
+
 // App Server pilot. Ordinary launches stay on their existing
 // transport until the machine has verified tool and permission parity.
 module.exports = function native(config) {
   const { model, effort, cwd, conversation, versionString } = config;
-  if (versionString !== '0.178.0') throw Error('unsupported App Server version');
+  if (!nativeVersionSupported(versionString, '0.178.0')) throw Error('unsupported App Server version');
   const worker = config.agentTools === 'worker-write' || (config.agentTools === 'build-worker'
     && config.role === 'worker' && !!config.buildBinding);
   const unrestricted = config.sandbox === 'danger-full-access' && !config.reviewCommands;
