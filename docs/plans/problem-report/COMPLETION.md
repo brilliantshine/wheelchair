@@ -205,3 +205,16 @@ The fifth verifier (Claude) found three leaks that meet Decision 13's bar, and f
 | g13 short host name | Only the full name was known | `viewer/app/problem-report.js:111` |
 | (real output) flags, list items, "is", logins | The rule knew only name, sign, value | `viewer/app/report-filter.js:37`, `:40` |
 | (real output) tables | A cell's name is in another cell | `viewer/app/report-filter.js:89` |
+
+### Checks the sub-lead ran for attempt 6, on 17ee92553
+
+| Command | Result |
+|---|---|
+| picked from b2bc38a7a: `problem-report.test.js`, `report-filter.test.js`, `machine/test/name-guard.test.js` | exit 0, all run fresh |
+| viewer-node suite | exit 0, 0 failed (1 file run, 208 cached) |
+| machine suite | exit 0 (all 135 files cached) |
+| `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js test/app-session-history.test.js test/server.test.js` | exit 0, 716 of 716 passed |
+| `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | exit 0, 284 passed, 1 skipped |
+| viewer-browser suite | exit 0, 0 failed (2 files run, 80 cached) |
+| test-support suite | exit 0, 130 of 130 passed |
+| Pictures | taken again, not compared again: no page file changed since the full comparison on 16607a4df |
