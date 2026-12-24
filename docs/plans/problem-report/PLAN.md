@@ -439,6 +439,20 @@ review rounds and stays as review history.
 | mechanics | blocking | A log line rewritten at its source hides another machine's overlapping key | upheld | S7: the line is left out whole |
 | mechanics | major | Missing lead replies are not reported | upheld | S6: `recentMessages` reports an incomplete read |
 
+### Round 4 — 2026-12-24
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `9f267cb99c63b3a89552ebcf0955873da581b55f`. **State:** reserved.
+
+**Changed since Round 3** (`git diff 342a2223b 9f267cb99 -- docs/plans/problem-report/PLAN.md`):
+- S7: a log line holding a saved key is left out whole; the 60 second skip applies only while typing.
+- S8 and S11: one definition of an unchecked machine. S6: incomplete chat reads are reported.
+- S10 rule 7: only code paths and script addresses skip the name filter. Validation and C3 follow.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
