@@ -11,8 +11,19 @@ test('journal decodes strings and bytes and uses fixed arguments', async () => {
   const execFile = (cmd, args, options, cb) => { call = { cmd, args, options }; cb(null, [JSON.stringify({ __REALTIME_TIMESTAMP: '1000000', MESSAGE: 'one\ntwo' }), JSON.stringify({ __REALTIME_TIMESTAMP: '2000000', MESSAGE: [104, 105] })].join('\n')); };
   const result = await readSource('viewer', { platform: 'linux', now: () => 86401000, execFile });
   assert.deepEqual(result.lines, ['1970-01-01T00:00:01.000Z one', '1970-01-01T00:00:01.000Z two', '1970-01-01T00:00:02.000Z hi']);
-  assert.deepEqual(call.args, ['--user', '-u', 'wheelchair-viewer.service', '-o', 'json', '-n', '1001', '--since', '1970-01-01T00:00:01.000Z', '--no-pager']);
+  assert.deepEqual(call.args, ['--user', '-u', 'wheelchair-viewer.service', '-o', 'json', '--all', '-n', '1001', '--since', '@1', '--no-pager']);
   assert.equal(call.cmd, 'journalctl'); assert.equal(call.options.shell, undefined); assert.equal(call.options.killSignal, 'SIGKILL'); assert.equal(call.options.timeout, 5000);
+});
+
+test('journal keeps long messages and counts invalid MESSAGE fields as dropped', async () => {
+  const long = 'z'.repeat(5000);
+  const output = [
+    JSON.stringify({ __REALTIME_TIMESTAMP: '1000000', MESSAGE: long }),
+    JSON.stringify({ __REALTIME_TIMESTAMP: '1000000', MESSAGE: null })
+  ].join('\n');
+  const result = await readSource('viewer', { platform: 'linux', execFile: (cmd, args, options, cb) => cb(null, output) });
+  assert.deepEqual(result.lines, [`1970-01-01T00:00:01.000Z ${long}`]);
+  assert.equal(result.dropped, 1);
 });
 
 test('journal failure is unavailable', async () => {
