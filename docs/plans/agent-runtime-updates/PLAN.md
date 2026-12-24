@@ -220,6 +220,17 @@ Machine names: everywhere below, a machine is identified by its canonical config
 | mechanics | minor | Same B3/A1 wording mismatch | upheld | Same as intent row |
 | mechanics | minor | `machine/API.md` contract for the new `started_at` | upheld | A2 names the API.md update |
 
+### Round 5 — 2026-12-23
+
+**Lanes:** intent; mechanics; cross-family: yes.
+
+**Input:** `529ece4c24fc21458f49bc87e30c03d6a9b9fb39`. **State:** reserved.
+
+**Changed since Round 4:** `git diff e2535370d708e4d88e2ff1dfb9a5b394bbfab289 529ece4c24fc21458f49bc87e30c03d6a9b9fb39 -- docs/plans/agent-runtime-updates/PLAN.md`. Summary: B3 Claude wording matches A1; B3 recorded newest never goes down (Decision 18); A2 attempt match needs a saved non-null `job_started_at`; `machine/API.md` contract update; Validation case for hold-then-skip; new Accepted Risk.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
