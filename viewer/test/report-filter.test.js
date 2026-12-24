@@ -22,6 +22,9 @@ const cases = [
   { name:'28 compiler home flags', input:'cc -L/home/mira/lib -I/Users/mira', expected:'cc -L[filtered path] -I[filtered path]' },
   { name:'28 relative home suffix', input:'../../home/mira/x/y ./private/keep', expected:'../..[filtered path] ./private/keep' },
   { name:'28 IPv6 adjacent colons', input:'addr:2001:db8::1 connect 2001:db8::1: refused std::dead 12:34:56 at ::1:', expected:'addr:[filtered address] connect [filtered address]: refused std::dead 12:34:56 at ::1:' },
+  { name:'29 root folders', input:String.raw`a/b C:\ D:/ a/b`, known:{homes:['/','C:\\'],projects:['D:/']}, expected:String.raw`a/b C:\ D:/ a/b` },
+  { name:'29 private host suffix must be final', input:'settings.local.json a.ts.net.example api.local:443 node.ts.net.', expected:'settings.local.json a.ts.net.example [filtered address]:443 [filtered address].' },
+  { name:'29 shorter name when long name fails edge', input:'Ann-Maeve Ann-Mae', known:{names:['Ann-Mae','Ann']}, expected:'[filtered name]-Maeve [filtered name]' },
   { name: '1 known secrets longer first', input: 'bcdxyz bcd', known: { secrets: ['bcd','bcdxyz'] }, expected: '[filtered secret] [filtered secret]' },
   ...[
     '-----BEGIN PRIVATE KEY-----\nQkFTRTY0VGVzdA==\n-----END PRIVATE KEY-----',
@@ -98,4 +101,13 @@ test('26 hostile input', () => {
     filterText(input);
     assert.ok(performance.now() - start < 1000, `slow ${JSON.stringify(pattern)}`);
   }
+});
+
+test('29 1 MiB with 200 known names', () => {
+  const line = '2026-12-24T10:00:00Z INFO job finished status=200 worker=idle bytes=512\n';
+  const log = line.repeat(Math.ceil(1024 * 1024 / line.length)).slice(0, 1024 * 1024);
+  const names = Array.from({length: 200}, (_, index) => 'invented-account-' + index);
+  const start = performance.now();
+  assert.equal(filterText(log + '\ninvented-account-199', {names}), log + '\n[filtered name]');
+  assert.ok(performance.now() - start < 2000, '1 MiB filter exceeded 2 seconds');
 });

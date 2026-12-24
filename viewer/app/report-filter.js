@@ -18,7 +18,7 @@ function filterText(text, known = {}) {
     let output = '', entries = [], position = 0, entry = 0;
     function copy(s) {
       output += s;
-      for (const c of s) if (c === SLOT) entries.push(kept[entry++]);
+      for (let i = s.indexOf(SLOT); i >= 0; i = s.indexOf(SLOT, i + 1)) entries.push(kept[entry++]);
     }
     for (const m of work.matchAll(re)) {
       if (m.index < position) continue;
@@ -100,11 +100,12 @@ function filterText(text, known = {}) {
     return finished('[filtered link]' + suffix);
   });
   const dirs = ['viewer', 'machine', 'connectors', 'protocol', 'install', 'sensitivity', 'codex'];
-  for (const base of values(known.installs)) {
+  const folders = list => values(list).filter(base => /[^\\/]/.test(base.replace(/^[A-Za-z]:/, '')));
+  for (const base of folders(known.installs)) {
     const re = new RegExp(escape(base.replace(/[\\/]$/, '')) + '[\\\\/](?:' + dirs.join('|') + ')[\\\\/][^\\s"\'<>]*', 'g');
     replace(re, m => finished('<wheelchair>/' + m[0].slice(base.replace(/[\\/]$/, '').length + 1).replaceAll('\\', '/')));
   }
-  for (const base of values([...values(known.projects), ...values(known.homes)])) {
+  for (const base of folders([...values(known.projects), ...values(known.homes)])) {
     replace(new RegExp(escape(base) + '[^\\s"\'<>]*', 'g'), () => finished('[filtered path]'));
   }
   replace(/\/wheelchair\/assets\/[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => finished(m[0].split(/[?#]/)[0]));
@@ -129,18 +130,26 @@ function filterText(text, known = {}) {
     if (new URL('http://[' + address + ']/').hostname === '[::1]') return null;
     return finished('[filtered address]' + suffix);
   });
-  replace(/(?<![a-zA-Z0-9.-])(?:[a-zA-Z0-9-]{1,63}\.){1,127}(?:ts\.net|local)\b/gi, () => finished('[filtered address]'));
+  replace(/(?<![a-zA-Z0-9.-])(?:[a-zA-Z0-9-]{1,63}\.){1,127}(?:ts\.net|local)(?![a-zA-Z0-9_-]|\.[a-zA-Z0-9-])/gi, () => finished('[filtered address]'));
   replace(/<wheelchair>\/[^\s"'<>]*/g, m => finished(m[0]));
   const never = new Set(['wheelchair','viewer','machine','hub','lead','worker','main','default','root']);
   const person = typeof known.person === 'string' ? [known.person, ...known.person.split(/\s+/)] : [];
   const people = values([...person, ...values(known.usernames)]).filter(v => v.length >= 2 && v.toLowerCase() !== 'root');
   const names = values(known.names).filter(v => v.length >= 3 && !never.has(v.toLowerCase()) && !/^default-[a-z0-9_-]+$/i.test(v));
+  const nameGroups = [];
   for (const name of values([...people, ...names])) {
     const anywhere = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(name);
-    replace(new RegExp([name, encodeURIComponent(name.toWellFormed()), [...Buffer.from(name)].map(byte => '%' + byte.toString(16).padStart(2, '0')).join('')].map(escape).join('|'), 'giu'), m => {
-      if (!anywhere && ((m.index && /[\p{L}\p{N}]/u.test(m.input[m.index-1])) || /[\p{L}\p{N}]/u.test(m.input[m.index+m[0].length] || ''))) return null;
-      return finished('[filtered name]');
-    });
+    if (nameGroups.at(-1)?.anywhere !== anywhere) nameGroups.push({ anywhere, forms: [] });
+    const encoded = encodeURIComponent(name.toWellFormed());
+    const allBytes = [...Buffer.from(name)].map(byte => '%' + byte.toString(16).padStart(2, '0')).join('');
+    nameGroups.at(-1).forms.push(...new Set([name, encoded, allBytes].map(escape)));
+  }
+  if (nameGroups.length) {
+    const pattern = nameGroups.map(({ anywhere, forms }) => {
+      const alternatives = '(?:' + forms.join('|') + ')';
+      return anywhere ? alternatives : '(?<![\\p{L}\\p{N}])' + alternatives + '(?![\\p{L}\\p{N}])';
+    }).join('|');
+    replace(new RegExp(pattern, 'giu'), () => finished('[filtered name]'));
   }
   let i = 0;
   return work.replaceAll(SLOT, () => kept[i++]);
