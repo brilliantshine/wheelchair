@@ -17,6 +17,8 @@ fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
 assert() { local description=$1; shift; if "$@"; then pass "$description"; else fail "$description"; fi; }
 equals() { [[ $1 == "$2" ]]; }
 contains() { [[ $1 == *"$2"* ]]; }
+# macOS bash 3.2 has no ${name^}.
+capitalize() { printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"; }
 
 new_case() {
   case_dir=$(mktemp -d "$fixture/case.XXXXXX")
@@ -354,10 +356,10 @@ run_model set heavy gpt-7-heavy
 run_model skip gpt-8-nova
 assert 'set and skip retain new rendering' bash -c 'grep -Fxq "gpt.heavy = gpt-7-heavy" "$1" && grep -Fxq "skip = gpt-8-nova" "$1"' _ "$split"
 run_model reset
-assert 'reset writes defaults and drops skips' bash -c '[[ $(wc -l < "$1") == 1 ]]' _ "$split"
+assert 'reset writes defaults and drops skips' bash -c '[[ $(wc -l < "$1") -eq 1 ]]' _ "$split"
 printf 'broken row\n' > "$split"
 run_model reset
-assert 'reset repairs a malformed file' bash -c '[[ $1 == 0 && $(wc -l < "$2") == 1 ]]' _ "$status" "$split"
+assert 'reset repairs a malformed file' bash -c '[[ $1 == 0 && $(wc -l < "$2") -eq 1 ]]' _ "$status" "$split"
 
 # Text heads-up uses renamed tiers and the provider-explicit switch command.
 new_case
@@ -449,8 +451,8 @@ listing=$case_dir/listing
 for family in hydrogen neon carbon argon flash; do
   case $family in hydrogen|neon) levels='low medium high xhigh'; base="gemini-4-$family" ;; carbon|argon) levels='low medium high'; base="gemini-4-$family" ;; *) levels='low medium high'; base=gemini-3.8-flash ;; esac
   for level in $levels; do
-    title="${level^}"
-    case $family in hydrogen|neon|carbon|argon) label="Gemini 4 ${family^}" ;; *) label="Gemini 3.8 Flash" ;; esac
+    title=$(capitalize "$level")
+    case $family in hydrogen|neon|carbon|argon) label="Gemini 4 $(capitalize "$family")" ;; *) label="Gemini 3.8 Flash" ;; esac
     printf '%s\t%s (%s)\n' "$base-$level" "$label" "$title" >> "$listing"
   done
 done
@@ -461,7 +463,7 @@ export WHEELCHAIR_AGY=$fake_agy
 run_model show --json
 assert 'groups level models in first-member order and keeps singles' json_assert 'import json,sys; a=json.load(sys.stdin)["agy_visible"]; assert [x["value"] for x in a]==["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-4-argon","gemini-3.8-flash","orchestrator-one","orchestrator-two","orchestrator-three","claude-sonnet-4-6","claude-opus-4-6-thinking","gpt-oss-120b-medium","lone-low"]; assert a[0]=={"value":"gemini-4-hydrogen","label":"Gemini 4 Hydrogen · gemini-4-hydrogen","efforts":["low","medium","high","xhigh"],"pool":"gemini"} and a[2]["efforts"]==["low","medium","high"] and a[-1]["efforts"]==[]'
 run_model show --json
-assert 'fresh list reused for 30 seconds' bash -c '[[ $(wc -l < "$1") == 1 ]]' _ "$case_dir/calls"
+assert 'fresh list reused for 30 seconds' bash -c '[[ $(wc -l < "$1") -eq 1 ]]' _ "$case_dir/calls"
 run_model levels gemini gemini-4-hydrogen
 assert 'levels returns ordered levels' equals "$output" $'low\nmedium\nhigh\nxhigh'
 run_model levels gemini lone-low
@@ -512,7 +514,7 @@ printf '#!/bin/sh\necho call >> "%s"\nexit 1\n' "$case_dir/calls" > "$fake_agy"
 rm -f "$case_dir/agy-models.json" "$case_dir/agy-models.json.failed"
 : > "$case_dir/calls"
 run_model agy-refresh
-assert 'failed refresh exits successfully and silently and records failure' bash -c '[[ $1 == 0 && -z $2 && ! -s $3 && -s $4 && $(wc -l < "$5") == 1 ]]' _ "$status" "$output" "$stderr" "$case_dir/agy-models.json.failed" "$case_dir/calls"
+assert 'failed refresh exits successfully and silently and records failure' bash -c '[[ $1 == 0 && -z $2 && ! -s $3 && -s $4 && $(wc -l < "$5") -eq 1 ]]' _ "$status" "$output" "$stderr" "$case_dir/agy-models.json.failed" "$case_dir/calls"
 printf '#!/bin/sh\necho call >> "%s"\ncat "%s"\n' "$case_dir/calls" "$listing" > "$fake_agy"
 rm -f "$case_dir/agy-models.json.failed"
 : > "$case_dir/calls"
@@ -567,7 +569,7 @@ run_model gemini light
 assert 'without a list a suffix stays unchanged' equals "$output" gemini-4-carbon-low
 run_model effort gemini light
 assert 'without a list a suffix does not invent effort' bash -c '[[ $1 == 0 && -z $2 ]]' _ "$status" "$output"
-assert 'missing-list failure backs off in sibling file' bash -c '[[ $(wc -l < "$1") == 1 && -s $2 ]]' _ "$case_dir/calls" "$case_dir/agy-models.json.failed"
+assert 'missing-list failure backs off in sibling file' bash -c '[[ $(wc -l < "$1") -eq 1 && -s $2 ]]' _ "$case_dir/calls" "$case_dir/agy-models.json.failed"
 printf '0\n' > "$case_dir/agy-models.json.failed"
 printf '#!/bin/sh\necho call >> "%s"\nprintf "gemini-4-carbon-low\\tCarbon (Low)\\ngemini-4-carbon-high\\tCarbon (High)\\n"\n' "$case_dir/calls" > "$fake_agy"
 run_model effort gemini light
@@ -838,7 +840,7 @@ for n in 1 2 3; do
   WHEELCHAIR_MODELS="$pins" WHEELCHAIR_MODELS_CACHE="$cache" "$model" agy-catalog > "$case_dir/out$n" &
 done
 wait
-assert 'concurrent catalog requests coalesce' bash -c '[[ $(wc -l < "$1") == 1 ]] && cmp -s "$2" "$3" && cmp -s "$2" "$4"' _ "$case_dir/calls" "$case_dir/out1" "$case_dir/out2" "$case_dir/out3"
+assert 'concurrent catalog requests coalesce' bash -c '[[ $(wc -l < "$1") -eq 1 ]] && cmp -s "$2" "$3" && cmp -s "$2" "$4"' _ "$case_dir/calls" "$case_dir/out1" "$case_dir/out2" "$case_dir/out3"
 new_case
 export WHEELCHAIR_AGY=$case_dir/missing
 printf 'gpt.light = legacy-pin\n' > "$pins"

@@ -160,8 +160,8 @@ test('stale sweep recovers detached group with reaped leader and preserves unrel
       const gc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { stdio: 'ignore' });
       fs.writeFileSync(${JSON.stringify(grandchildPidFile)}, String(gc.pid));
       console.log('ready');
-      setTimeout(() => process.exit(0), 50);
-    `], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      process.stdin.on('end', () => process.exit(0)).resume();
+    `], { detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
 
     await waitLine(leader);
     const leaderIdentity = ownership.captureIdentity(leader.pid, { group: true });
@@ -169,7 +169,8 @@ test('stale sweep recovers detached group with reaped leader and preserves unrel
     const grandchildPid = Number(fs.readFileSync(grandchildPidFile, 'utf8').trim());
     assert.ok(grandchildPid > 0);
 
-    // Wait for leader to exit and be reaped while grandchild stays alive
+    // The leader exits only once its identity is captured; reap it while grandchild stays alive
+    leader.stdin.end();
     await exited(leader);
     assert.equal(ownership.isAlive(leader.pid), false);
     assert.equal(ownership.isAlive(grandchildPid), true);
@@ -294,12 +295,13 @@ test('vanished leader with matching sid but no anchored surviving member is inel
     const gc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { stdio: 'ignore' });
     fs.writeFileSync(${JSON.stringify(gcPidFile)}, String(gc.pid));
     console.log('ready');
-    setTimeout(() => process.exit(0), 50);
-  `], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    process.stdin.on('end', () => process.exit(0)).resume();
+  `], { detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
 
   await waitLine(leader);
   const leaderIdentity = ownership.captureIdentity(leader.pid, { group: true });
   const gcPid = Number(fs.readFileSync(gcPidFile, 'utf8').trim());
+  leader.stdin.end();
   await exited(leader);
 
   try {
@@ -378,12 +380,11 @@ test('waitStoppedSync allowAnchorOnly treats anchor-only group as ready while pr
     };
     try {
       assert.equal(ownership.isOnlyAnchorAlive(record), true);
-      const t0 = Date.now();
-      assert.equal(ownership.waitStoppedSync([record], 500, { allowAnchorOnly: true }), true);
-      assert.ok(Date.now() - t0 < 200, 'allowAnchorOnly must return immediately for anchor-only group');
+      // A zero budget leaves room for the first check only, however long one check takes.
+      assert.equal(ownership.waitStoppedSync([record], 0, { allowAnchorOnly: true }), true, 'allowAnchorOnly must accept an anchor-only group on its first check');
       assert.equal(ownership.waitStoppedSync([record], 60), false, 'without allowAnchorOnly, live anchor is not stopped');
       assert.equal(ownership.signalVerified(record, 'SIGKILL'), true);
-      assert.equal(ownership.waitStoppedSync([record], 1000), true, 'SIGKILL stops anchor');
+      assert.equal(ownership.waitStoppedSync([record], 5000), true, 'SIGKILL stops anchor');
     } finally {
       try { process.kill(-anchor.pid, 'SIGKILL'); } catch {}
     }
