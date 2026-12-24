@@ -145,13 +145,58 @@ test.describe('thread page layout', () => {
     const comp = await page.locator('#composer').boundingBox();
     expect(Math.abs((comp.y + comp.height) - 844)).toBeLessThanOrEqual(1);
     await noSideScroll(page);
+  });
 
-    // At desktop width, the regular composer stays at its two-row height without auto-growing.
+  test('desktop: composer grows upward to seven lines, then scrolls, and keeps the newest message in view', { tag: '@firefox' }, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    const d1 = await msg.boundingBox();
-    await msg.fill('line one\nline two\nline three');
-    const d2 = await msg.boundingBox();
-    expect(Math.round(d2.height)).toBe(Math.round(d1.height));
+    const made = await ctx.make({ cli: 'claude' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const msg = page.locator('#msg');
+    await expect(msg).toBeEnabled();
+    // Room to scroll, so the page can move as the box grows.
+    await page.evaluate(() => { document.querySelector('.chat-wrap').style.minHeight = '2000px'; });
+    const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n');
+    const fromBottom = () => page.evaluate(() => document.body.scrollHeight - window.innerHeight - window.scrollY);
+    const lineHeight = await msg.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    const rest = await msg.boundingBox();
+
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const bottom = rest.y + rest.height - (await page.evaluate(() => window.innerHeight));
+    await msg.fill(lines(5));
+    const five = await msg.boundingBox();
+    expect(five.height).toBeGreaterThan(rest.height);
+    expect(Math.abs(five.height - 5 * lineHeight)).toBeLessThanOrEqual(2);
+    expect(Math.abs(five.y + five.height - 800 - bottom)).toBeLessThanOrEqual(1);
+    expect(await fromBottom()).toBeLessThanOrEqual(2);
+
+    await msg.fill(lines(7));
+    const seven = await msg.boundingBox();
+    expect(Math.abs(seven.height - 7 * lineHeight)).toBeLessThanOrEqual(1);
+    await msg.fill(lines(12));
+    expect(Math.abs((await msg.boundingBox()).height - seven.height)).toBeLessThanOrEqual(1);
+    expect(await msg.evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto')).toBe(true);
+    // Typing on at the limit leaves the page where it is and keeps the line being typed in view.
+    await msg.press('Control+End');
+    await msg.press('Shift+Enter');
+    await msg.pressSequentially('last line');
+    expect(await fromBottom()).toBeLessThanOrEqual(2);
+    await expect.poll(() => msg.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(lineHeight / 2);
+
+    // Deleting back below the limit shrinks the box again.
+    await msg.fill(lines(3));
+    expect(Math.abs((await msg.boundingBox()).height - 3 * lineHeight)).toBeLessThanOrEqual(2);
+
+    // Within the chat's follow distance of the bottom, the page follows the box and never falls behind.
+    await msg.fill('');
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight - window.innerHeight - 50));
+    await msg.fill(lines(7));
+    expect(await fromBottom()).toBeLessThanOrEqual(52);
+
+    // Reading further up: the page stays put while the box changes size.
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await msg.evaluate((el) => { el.value = ''; el.dispatchEvent(new Event('input')); });
+    expect(Math.abs((await msg.boundingBox()).height - rest.height)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => window.scrollY)).toBe(300);
   });
 
   test('desktop: threads bar starts slightly wider and resizes within bounds with the mouse', { tag: '@firefox' }, async ({ page }) => {

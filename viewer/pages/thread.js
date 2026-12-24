@@ -70,19 +70,19 @@
       }));
     } catch (e) { /* this page only */ }
   }
+  const nearBottom = () => window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+  // Fits the box to its text, up to the CSS max-height. Following the chat, the page moves with the box; further up it stays put.
   function sizeMsg() {
-    msgEl.style.height = '';
-    msgEl.style.overflowY = '';
-    if (!msgEl.value) return;
-    const cs = getComputedStyle(msgEl);
-    const max = parseFloat(cs.maxHeight);
-    if (!max) return;
-    const min = parseFloat(cs.minHeight) || 0;
+    const cs = getComputedStyle(msgEl), max = parseFloat(cs.maxHeight);
     const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
-    const content = msgEl.scrollHeight + border;
-    const next = Math.min(max, Math.max(min, content));
-    if (next > msgEl.offsetHeight) msgEl.style.height = next + 'px';
+    if (msgEl.offsetHeight + 1 >= max && msgEl.scrollHeight + border > max) { msgEl.style.overflowY = 'auto'; return; } // already full: a resize here stops Firefox scrolling to the caret
+    const top = window.scrollY, below = nearBottom() ? document.body.scrollHeight - top : null;
+    msgEl.style.height = msgEl.style.overflowY = '';
+    const content = msgEl.value && max ? msgEl.scrollHeight + border : 0;
+    if (content > msgEl.offsetHeight) msgEl.style.height = Math.min(max, content) + 'px';
     if (content > max) msgEl.style.overflowY = 'auto';
+    const want = below === null ? top : document.body.scrollHeight - below;
+    if (Math.abs(window.scrollY - want) >= 1) window.scrollTo(0, want);
   }
   let data = null;
   let gallerySelection = null;
@@ -1167,7 +1167,7 @@
   // Where the reader is in the chat: whether it is near the bottom, and the viewport offset of
   // every chat entry on screen. Taken before anything above the chat changes in an update.
   function chatPlace(forceAnchor = false) {
-    const near = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+    const near = nearBottom();
     const seen = [];
     // The sticky header, dead-lead bar and pins cover the top, and the composer covers the bottom: rows under them are not on screen.
     let covered = 0;

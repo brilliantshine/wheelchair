@@ -35,6 +35,12 @@ On a phone, open the thread header’s **⋯** menu and choose **Search this thr
 
 Source: `viewer/pages/thread.html:69-75`, `viewer/pages/thread.js:109-111`, `viewer/pages/thread.js:116-160`, `viewer/pages/thread.js:1780-1792`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
 
+### What happens when I type a long message?
+
+The message box grows upward as you type. On desktop, a regular thread's box grows to seven lines and then scrolls inside; on a phone, and in the Assistant and project lead's own threads, it stops a little sooner. If you are at the latest message, it stays in view above the box. The box shrinks back once you send or clear the message.
+
+Source: `viewer/pages/thread.js:73-86`, `viewer/pages/thread.css:280-281`
+
 ### How can I see what the thread’s helpers are doing?
 
 The strip above the message box shows how many helpers are working, whether any are waiting for an account, and the latest step from a working helper when available. Press the strip to see each helper’s title and current step. Press a helper’s row to open it in **Agents**.

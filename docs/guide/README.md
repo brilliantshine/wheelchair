@@ -9,6 +9,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where do built screen comparisons appear?](threads.md#where-do-built-screen-comparisons-appear)
 - [How do I read older messages in a long thread?](threads.md#how-do-i-read-older-messages-in-a-long-thread) Includes browser Find scope.
 - [How do I search a thread's history?](threads.md#how-do-i-search-a-threads-history) Covers mobile and desktop openers, search scope and opening results.
+- [What happens when I type a long message?](threads.md#what-happens-when-i-type-a-long-message) Covers how far the message box grows.
 - [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing) Includes automatic Antigravity refused-tool recovery and failure reporting.
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
 - [What does Send now do?](threads.md#what-does-send-now-do) Covers when busy leads answer, Typing pauses, and retained uncertain messages.
