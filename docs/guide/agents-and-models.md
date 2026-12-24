@@ -101,3 +101,9 @@ Source: `connectors/claude/machine.js:387`, `connectors/codex/machine.js:229`, `
 On **Agents**, open **Archived packages** in the sidebar to see archived coordinators and their member leads and items. The section starts closed each visit and appears when there are archived packages with a coordinator lead record. These trees are read-only; double-click a coordinator or member to open its thread.
 
 Source: `viewer/app/agents.js:177`, `viewer/pages/agents.js:6`, `viewer/pages/agents.js:297`, `viewer/pages/agents.js:418`, `viewer/pages/agents.js:478`, `viewer/app/agents.js:80`, `viewer/app/agents.js:102`
+
+### How do I use a new model?
+
+Wheelchair keeps the agent programs it installed current, checking once a day when their agents are idle. This does not switch your model. In **Settings → Models**, choose Claude's **Latest <family>** or enter its exact name in **Other**. For GPT, Kimi and OpenRouter, choose a listed model or enter one in **Other**. Antigravity can use only models its catalog lists; updating its program alone does not add a model to that catalog.
+
+Source: `viewer/app/harness-update.js:43-55`, `viewer/pages/settings.js:573-577`, `viewer/pages/settings.js:704-722`, `connectors/claude/manifest.js:41`, `viewer/app/agy-catalog.js:44-95`

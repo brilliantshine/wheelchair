@@ -120,3 +120,11 @@ test('service boot starts update scheduler without an HTTP request', async () =>
   try { await Promise.race([checked, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('scheduler did not check')), 5000); })]); }
   finally { clearTimeout(timer); child.kill('SIGTERM'); await new Promise(resolve => child.once('exit', resolve)); await new Promise(resolve => machine.close(resolve)); }
 });
+
+test('busy predicates agree with active turn counts', async () => {
+  const sessions = [{ live: true, ready: false }, { live: true, ready: true, turn_ended: true }];
+  const asides = [{ turn: {} }, { status: 'open', pending: [] }];
+  assert.deepEqual(sessions.map(update.sessionBusy), [true, false]);
+  assert.deepEqual(asides.map(update.asideBusy), [true, false]);
+  assert.equal((await update.activeTurns(fixture({ threads: [{ id: 't', sessions, asides }] }).hub)).count, 2);
+});

@@ -3354,3 +3354,36 @@ test('version observations require complete strict semver for each CLI format', 
   }
 });
 
+
+test('launch routes wait for their provider install, with a bounded limit', async () => {
+  const install = require('../lib/harness-install');
+  const original = install.state;
+  const env = await service(await temp(), { serviceOptions: { installWaitLimitMs: 2000 } });
+  let running = true, launches = [];
+  install.state = provider => ({ state: provider === 'claude' && running ? 'running' : 'idle' });
+  env.instance.start = async input => { launches.push(input.cli); return {}; };
+  env.instance.asideTurns.start = async input => { launches.push(input.provider); return { status: 201, body: {} }; };
+  try {
+    const session = api(env, 'POST', '/v1/sessions', { cli: 'claude' }, hubHeader);
+    await waitFor(() => false, 100).catch(() => {});
+    assert.deepEqual(launches, []);
+    running = false;
+    assert.equal((await session).status, 201);
+    assert.deepEqual(launches, ['claude']);
+    running = true;
+    const aside = api(env, 'POST', '/v1/aside-turns', { provider: 'claude' }, hubHeader);
+    await waitFor(() => false, 100).catch(() => {});
+    assert.deepEqual(launches, ['claude']);
+    running = false;
+    assert.equal((await aside).status, 201);
+    assert.deepEqual(launches, ['claude', 'claude']);
+    running = true;
+    assert.equal((await api(env, 'POST', '/v1/sessions', { cli: 'codex' }, hubHeader)).status, 201);
+    assert.deepEqual(launches, ['claude', 'claude', 'codex']);
+    const timed = api(env, 'POST', '/v1/native/sessions', { cli: 'claude', required_native_protocol: 1 }, hubHeader);
+    await waitFor(() => false, 100).catch(() => {});
+    assert.equal(launches.length, 3);
+    assert.equal((await timed).status, 201);
+    assert.equal(launches.length, 4);
+  } finally { install.state = original; await env.close(); }
+});

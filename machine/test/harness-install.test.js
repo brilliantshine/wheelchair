@@ -28,8 +28,16 @@ test('detached install routes persist through service restart and validate', asy
   async function api(provider, method='GET') { const r = await fetch(`http://127.0.0.1:${port}/v1/harnesses/${provider}/install`, { method, headers: { 'x-wheelchair-machine-secret': 'secret' } }); return [r.status, await r.json()]; }
   let p = await launch();
   try {
+    const managedDir = path.join(root, '.local/share/claude'); fs.mkdirSync(managedDir, { recursive: true });
+    const executable = path.join(managedDir, 'claude'); fs.writeFileSync(executable, '#!/bin/sh\necho 2.1.999\n', { mode: 0o755 });
+    const link = path.join(bin, 'claude'); fs.symlinkSync(executable, link);
+    async function status() { return (await (await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { 'x-wheelchair-machine-secret': 'secret' } })).json()).claude; }
+    assert.equal((await status()).managed, true);
+    fs.unlinkSync(link); fs.writeFileSync(link, '#!/bin/sh\necho 2.1.999\n', { mode: 0o755 });
+    assert.equal((await status()).managed, false); fs.unlinkSync(link);
+    assert.equal((await status()).managed, false);
     assert.equal((await api('unknown'))[0], 404); assert.equal((await api('gpt', 'POST'))[1].error, 'no recipe'); assert.equal((await api('gpt'))[1].state, 'idle');
-    assert.equal((await api('claude', 'POST'))[0], 202); assert.equal((await api('claude', 'POST'))[0], 409);
+    const started = await api('claude', 'POST'); assert.equal(started[0], 202); assert.equal(started[1].started_at, (await api('claude'))[1].started_at); assert.equal((await api('claude', 'POST'))[0], 409);
     p.kill('SIGKILL'); await new Promise(r => p.once('exit', r)); p = await launch(); assert.equal((await api('claude', 'POST'))[0], 409); fs.writeFileSync(path.join(root, 'release'), 'go');
     let result; for (let i=0;i<100;i++) { result = (await api('claude'))[1]; if (result.state !== 'running') break; await delay(50); }
     assert.equal(result.state, 'succeeded', result.output_tail); assert.ok(fs.existsSync(mark)); assert.match(fs.readFileSync(mark, 'utf8'), /setup/); assert.equal(fs.readFileSync(`${mark}.dial`, 'utf8'), 'codex --json\nclaude high\n'); assert.match(result.output_tail, /Warning: diagram sensitivity setup failed/); assert.ok(result.started_at && result.finished_at);

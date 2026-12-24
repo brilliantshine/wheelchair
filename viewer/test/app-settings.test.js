@@ -1230,3 +1230,23 @@ test('fresh accounts take unknown weight from the manifest', () => {
     delete require.cache[resolved];
   } finally { connectors.list = original; }
 });
+
+test('agent updates default on and preferences persist with a revision', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { invokeSettings } = require('../app/routes.js');
+  const dir = await makeTemp('agent-updates-');
+  const hub = new Hub({ stateDir: dir, codeVersion: '' }); await hub.state.init();
+  assert.equal((await settings.load(hub)).agent_updates.enabled, true);
+  const before = hub.settingsRevisions().settings;
+  const result = await invokeSettings(hub, 'PUT', '/preferences', { agent_updates: { enabled: false } });
+  assert.equal(result.status, 200);
+  assert.notEqual(hub.settingsRevisions().settings, before);
+  const restarted = new Hub({ stateDir: dir, codeVersion: '' }); await restarted.state.init();
+  assert.equal((await settings.describe(restarted)).agent_updates.enabled, false);
+});
+
+test('settings description includes harness updates', async () => {
+  const c = await setup();
+  try { await fs.writeFile(path.join(c.state, 'harness-updates.json'), JSON.stringify({ 'host/gpt': { finished_at: '2026-01-01T00:00:00Z', ok: false } })); const result = await api(c, '/settings'); assert.equal(result.body.harness_updates['host/gpt'].status, 'failed'); }
+  finally { await close(c); }
+});

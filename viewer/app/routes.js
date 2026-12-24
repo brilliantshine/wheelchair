@@ -876,6 +876,11 @@ async function handleSettings(hub, request, response, url, bits, body) {
         if (!update || typeof update !== 'object' || Object.getPrototypeOf(update) !== Object.prototype || Object.keys(update).some(key => !['enabled', 'channel'].includes(key)) || (Object.hasOwn(update, 'enabled') && typeof update.enabled !== 'boolean') || (Object.hasOwn(update, 'channel') && !['main', 'release'].includes(update.channel))) throw appError(400, 'invalid auto_update');
         Object.assign(value.auto_update, update);
       }
+      if (body.agent_updates !== undefined) {
+        const update = body.agent_updates;
+        if (!update || typeof update !== 'object' || Object.getPrototypeOf(update) !== Object.prototype || Object.keys(update).some(key => key !== 'enabled') || (Object.hasOwn(update, 'enabled') && typeof update.enabled !== 'boolean')) throw appError(400, 'invalid agent_updates');
+        Object.assign(value.agent_updates, update);
+      }
       beforeAssistant = value.assistant;
       beforeProjectLeads = value.project_leads;
       if (body.lead_names !== undefined) {
@@ -979,7 +984,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
       try { await require('./assistant.js').change(hub, value.assistant === 'on'); }
       catch (error) { if (!error.assistantStart) throw error; assistantError = error.message; }
     }
-    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), command_expiry_minutes: value.command_expiry_minutes, auto_update: value.auto_update, assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
+    return send(response, 200, { ...(assistantError ? { assistant_error: assistantError } : {}), command_expiry_minutes: value.command_expiry_minutes, auto_update: value.auto_update, agent_updates: value.agent_updates, assistant: value.assistant, project_leads: value.project_leads, lead_name_list: value.lead_name_list, lead_names: value.lead_names, permission_mode: value.permission_mode, codex_mode: value.codex_mode, shared_tools_repo: value.shared_tools_repo, aside_access: value.aside_access, auto_merge: value.auto_merge, auto_merge_delete_branch: value.auto_merge_delete_branch, tool_steps: value.tool_steps, compaction_limits: value.compaction_limits, review_families: value.review_families, other_agents: value.other_agents, provider_orders: value.provider_orders, lead_tier_notice_dismissed: value.lead_tier_notice_dismissed, default_project_folder: value.default_project_folder, user_name: value.user_name, escalation: value.escalation, escalation_text: settings.escalationSentences(value.escalation).join('\n') });
   }
   if (bits[1] === 'saved-dirs' && bits.length === 2 && request.method === 'POST') {
     const result = await addSavedDir(hub, body);

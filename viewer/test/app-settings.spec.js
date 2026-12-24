@@ -1282,7 +1282,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await openPage(page, context, '/app/settings#providers');
     const state = acct(page, 'default-gpt').locator('li[data-machine="hub"] .mstate');
     await expect(state).toHaveText('signed out');
-    await expect(row(page, 'gpt').locator('.h-state')).toHaveText('Installed 1');
+    await expect(row(page, 'gpt').locator('.h-state')).toHaveText('Installed · 1');
     // A reading asked for before the sign-in, and answered after it, must not undo it.
     hold = new Promise((done) => { release = done; });
     await goTo(page, 'usage');
@@ -1292,7 +1292,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await goTo(page, 'providers');
     await entered;
     await acct(page, 'default-gpt').getByRole('button', { name: 'Sign in default on hub' }).click();
-    await expect(row(page, 'gpt').locator('.h-state')).toHaveText('Signed in', { timeout: 8000 });
+    await expect(row(page, 'gpt').locator('.h-state')).toHaveText('Signed in · 1', { timeout: 8000 });
     await expect(state).toHaveText('signed in');
     release();
     await expect.poll(() => heldAnswered).toBe(true);
@@ -1309,14 +1309,14 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await page.route('**/api/settings/accounts', (r) => { added = true; return r.fulfill({ status: 201, json: { id: 'spare' } }); });
     await openPage(page, context, '/app/settings#providers');
     const status = row(page, 'gpt').locator('.h-state');
-    await expect(status).toHaveText('Signed in');
+    await expect(status).toHaveText('Signed in · 1');
     await acct(page, 'default-gpt').getByRole('button', { name: 'Pause' }).click();
-    await expect(status).toHaveText('Installed 1');
+    await expect(status).toHaveText('Installed · 1');
     await page.locator('.prov-group[data-provider="gpt"] .add-account').click();
     await expect(page.locator('#add-provider')).toHaveValue('gpt');
     await page.locator('#add-name').fill('Spare');
     await page.locator('.add-form button[type="submit"]').click();
-    await expect(status).toHaveText('Signed in');
+    await expect(status).toHaveText('Signed in · 1');
   });
 
   test('duplicate account names under one provider qualify row and sign-in labels and invoke exact pair', async ({ page }, testInfo) => {

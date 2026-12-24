@@ -2,6 +2,12 @@
 
 const settings = require('./settings.js');
 
+function sessionBusy(s) {
+  const held = Boolean(s.switching || s.permission_open || s.needs_open || (s.limited_until && Date.parse(s.limited_until) > Date.now()));
+  return Boolean(s.live === true && s.status !== 'waiting' && (!s.ready || s.status === 'starting' || !s.turn_ended || (Array.isArray(s.queue) && s.queue.length && !held) || (Array.isArray(s.steps) && s.steps.some(step => !step.ended_at)) || (Array.isArray(s.turns) && s.turns.some(turn => !turn.ended_at))));
+}
+function asideBusy(aside) { return Boolean(aside.turn || (aside.status === 'open' && Array.isArray(aside.pending) && aside.pending.length && !aside.failed)); }
+
 async function activeTurns(hub) {
   let count = 0;
   const threads = [];
@@ -11,11 +17,8 @@ async function activeTurns(hub) {
   for (const thread of candidates) {
     if (thread.archived) continue;
     let active = 0;
-    for (const s of thread.sessions || []) {
-      const held = Boolean(s.switching || s.permission_open || s.needs_open || (s.limited_until && Date.parse(s.limited_until) > Date.now()));
-      if (s.live === true && s.status !== 'waiting' && (!s.ready || s.status === 'starting' || !s.turn_ended || (Array.isArray(s.queue) && s.queue.length && !held) || (Array.isArray(s.steps) && s.steps.some(step => !step.ended_at)) || (Array.isArray(s.turns) && s.turns.some(turn => !turn.ended_at)))) active++;
-    }
-    for (const aside of thread.asides || []) if (aside.turn || (aside.status === 'open' && Array.isArray(aside.pending) && aside.pending.length && !aside.failed)) active++;
+    for (const s of thread.sessions || []) if (sessionBusy(s)) active++;
+    for (const aside of thread.asides || []) if (asideBusy(aside)) active++;
     if (active) { count += active; threads.push({ id: thread.id, title: thread.title }); }
   }
   return { busy: count > 0, count, threads };
@@ -112,4 +115,4 @@ async function periodicTick(hub) {
   bump(hub);
 }
 async function flushPending(hub) { if (hub.pending_auto_update && !(await activeTurns(hub)).busy) await periodicTick(hub); }
-module.exports = { activeTurns, status, check, run, periodicTick, flushPending, pending };
+module.exports = { sessionBusy, asideBusy, activeTurns, status, check, run, periodicTick, flushPending, pending };

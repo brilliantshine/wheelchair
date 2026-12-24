@@ -548,8 +548,19 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
 
 const { ActivityTracker } = require('./lib/activity');
 
+const INSTALL_POLL_MS = 1000;
+const INSTALL_WAIT_LIMIT_MS = 45000;
+
 class MachineService {
+  async waitForHarnessInstall(provider) {
+    const deadline = Date.now() + this.installWaitLimitMs;
+    while (harnessInstall.state(provider).state === 'running' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(INSTALL_POLL_MS, deadline - Date.now())));
+    }
+  }
+
   constructor(options) {
+    this.installWaitLimitMs = options.installWaitLimitMs ?? INSTALL_WAIT_LIMIT_MS;
     this.root = options.root || ROOT;
     this.updateOpInFlight = false;
     this.stateDir = path.resolve(options.stateDir || DEFAULT_STATE);
@@ -7526,6 +7537,7 @@ class MachineService {
     const splitProvider = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas);
     if (splitProvider) this.signInGeneration.observe(defaults[splitProvider.cli]?.login_observation);
     statuses ||= Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
+    statuses = Object.fromEntries(Object.entries(statuses).map(([cli, status]) => [cli, this.managedStatus(cli, status)]));
     const accounts = Object.keys(adapters).map(cli => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
     const { entries, inventoryComplete, slots } = inventory;
     if (named) accounts.push(...named);
@@ -7556,6 +7568,21 @@ class MachineService {
     if (!status.installed) die(`${manifest.shortName || manifest.displayName} is not installed`);
     if (status.problem) die(status.problem);
     return status;
+  }
+  managedStatus(cli, status) {
+    const manifest = connectors.manifest(cli);
+    let managed = false;
+    if (status.installed && manifest.install.managedPrefix) {
+      const found = command('sh', ['-c', `command -v ${manifest.install.binary}`], {}, true);
+      const candidate = found.ok ? found.stdout.trim() : manifest.install.lookup === 'fallback' ? manifest.install.fallbackPath.replace(/^~/, os.homedir()) : null;
+      try {
+        const real = fs.realpathSync(candidate);
+        const prefix = path.resolve(manifest.install.managedPrefix.replace(/^~/, os.homedir()));
+        const relative = path.relative(prefix, real);
+        managed = !!relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+      } catch {}
+    }
+    return { ...status, managed };
   }
   cliStatus(cli, login = adapters[cli].loginStatus(null), version, check) {
     if (connectors.manifest(cli).capabilities.versionCheck) return adapters[cli].versionStatus(this, login);
@@ -8096,8 +8123,9 @@ class MachineService {
         if (request.method === 'GET') return send(response, 200, harnessInstall.state(provider));
         if (request.method === 'DELETE') return harnessInstall.stopJob(provider) ? send(response, 202, { state: 'cancelling' }) : send(response, 409, { error: 'not installing' });
         if (!loadRecipes()[provider]) return send(response, 404, { error: 'no recipe' });
-        if (!harnessInstall.start(provider)) return send(response, 409, { error: 'already installing' });
-        return send(response, 202, { state: 'running' });
+        const started_at = harnessInstall.start(provider);
+        if (!started_at) return send(response, 409, { error: 'already installing' });
+        return send(response, 202, { state: 'running', started_at });
       }
       if (request.method === 'GET' && url.pathname === '/v1/status') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, await this.pollStatus()); }
       if (request.method === 'POST' && url.pathname === '/v1/project-tools/unity-prep') {
@@ -8222,7 +8250,7 @@ class MachineService {
         await this.authorize(request, 'hub');
         const id = pathBits[2];
         const owner = Object.hasOwn(this.asideTurns.turns, id) ? this.asideTurns.turns[id].thread_id : null;
-        if (request.method === 'POST' && pathBits.length === 2) { const result = await this.asideTurns.start(await bodyOf(request)); return send(response, result.status, result.body); }
+        if (request.method === 'POST' && pathBits.length === 2) { const input = await bodyOf(request); await this.waitForHarnessInstall(input.provider); const result = await this.asideTurns.start(input); return send(response, result.status, result.body); }
         if (pathBits.length === 3 && request.method === 'GET') return send(response, 200, this.asideTurns.result(this.asideTurns.get(pathBits[2])));
         if (pathBits.length === 3 && request.method === 'DELETE') {
           await this.withCleanupAdmission(url, owner, () => this.asideTurns.stop(id));
@@ -8277,6 +8305,7 @@ class MachineService {
           if (url.pathname === '/v1/native/sessions' && input?.required_native_protocol !== 1)
             throw Object.assign(Error('required native protocol missing or unsupported'), { status: 409 });
           this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
+          await this.waitForHarnessInstall(connectors.manifest(input.cli)?.provider);
           const result = await this.start(input);
           this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
           if (response.destroyed) return;

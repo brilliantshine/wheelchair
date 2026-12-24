@@ -47,7 +47,7 @@ function start(p) {
     fs.writeFileSync(file(p, 'pid'), JSON.stringify({ pid: child.pid, started_at }), { mode: 0o600 });
     child.unref();
   } finally { fs.closeSync(log); }
-  return true;
+  return started_at;
 }
 function newer(actual, min) { const a = actual.split('.').map(Number), b = min.split('.').map(Number); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return true; }
 async function job(p, started_at) {

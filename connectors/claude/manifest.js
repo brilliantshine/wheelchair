@@ -25,6 +25,7 @@ module.exports = {
     "steps": false
   },
   "install": {
+    "managedPrefix": "~/.local/share/claude",
     "lookup": "path",
     "command": "t=$(mktemp) && curl -fsSL https://claude.ai/install.sh -o \"$t\" && bash \"$t\"; r=$?; rm -f \"$t\"; exit $r",
     "binary": "claude",

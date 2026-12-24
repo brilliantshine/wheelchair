@@ -26,6 +26,7 @@
         "steps": false
       },
       "install": {
+        "managedPrefix": "~/.local/share/claude",
         "lookup": "path",
         "command": "t=$(mktemp) && curl -fsSL https://claude.ai/install.sh -o \"$t\" && bash \"$t\"; r=$?; rm -f \"$t\"; exit $r",
         "binary": "claude",
@@ -230,6 +231,7 @@
         "steps": true
       },
       "install": {
+        "managedPrefix": "~/.local/lib/node_modules",
         "lookup": "path",
         "command": "npm install -g --prefix \"$HOME/.local\" @openai/codex@latest",
         "node": "16.0.0",
@@ -415,6 +417,7 @@
         "steps": false
       },
       "install": {
+        "managedPrefix": "~/.local/bin",
         "lookup": "path",
         "command": "t=$(mktemp) && curl -fsSL https://antigravity.google/cli/install.sh -o \"$t\" && bash \"$t\"; r=$?; rm -f \"$t\"; exit $r",
         "binary": "agy",
@@ -570,6 +573,7 @@
         "steps": false
       },
       "install": {
+        "managedPrefix": "~/.kimi-code",
         "lookup": "fallback",
         "command": "t=$(mktemp) && curl -fsSL https://code.kimi.com/kimi-code/install.sh -o \"$t\" && bash \"$t\"; r=$?; rm -f \"$t\"; exit $r",
         "binary": "kimi",
@@ -697,6 +701,7 @@
         "steps": false
       },
       "install": {
+        "managedPrefix": "~/.local/lib/node_modules",
         "lookup": "absolute",
         "command": "npm install -g --prefix \"$HOME/.local\" @earendil-works/pi-coding-agent@latest",
         "node": "22.19.0",
