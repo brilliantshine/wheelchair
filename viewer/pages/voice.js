@@ -348,9 +348,8 @@
       if (!result.isFinal) unfinished.push(transcript);
       else if (index >= start) handlers.onFinal(transcript);
     }
-    if (!unfinished.length) return;
-    handlers.onPartial(unfinished.join(' '));
-    handlers.onLevel(0.65);
+    handlers.onPartial(unfinished);
+    if (unfinished.length) handlers.onLevel(0.65);
   }
 
   function recognitionHandle(recognition) {
@@ -543,12 +542,20 @@
     const state = ensureController(pendingEngines);
     const registration = makeRegistration(options);
     state.composers.push(registration);
+    registration.textarea.addEventListener('input', handleTyping);
     buildComposerControls(registration);
     refreshComposerControls(state);
     return { detach: detachComposer };
 
+    function handleTyping() {
+      if (state.listening && state.listening.registration === registration) {
+        takeTypedEdits(state.listening);
+      }
+    }
+
     function detachComposer() {
       if (registration.detached) return;
+      registration.textarea.removeEventListener('input', handleTyping);
       registration.detached = true;
       if (state.listening && state.listening.registration === registration) {
         stopListening('normal');
@@ -814,22 +821,17 @@
     }
     return true;
 
-    function handlePartial(text) {
+    // `phrases` is everything the browser is still working on, oldest first.
+    function handlePartial(phrases) {
       if (state.listening !== session) return;
       takeTypedEdits(session);
-      if (session.skipPhrase) return;
-      writeSpokenWords(session, String(text || '').trim());
+      hearPhrases(session, phrases);
     }
 
     function handleFinal(text) {
       if (state.listening !== session) return;
       takeTypedEdits(session);
-      if (session.skipPhrase) {
-        session.skipPhrase = false;
-        return;
-      }
-      writeSpokenWords(session, String(text || '').trim());
-      session.liveStart = session.liveEnd;
+      hearFinishedPhrase(session, String(text || '').trim());
     }
 
     function handleLevel(level) {
@@ -851,8 +853,9 @@
     }
   }
 
-  // `value` is what this session last saw in the box, `spoken` marks which of its characters came
-  // from speech, and liveStart..liveEnd is the phrase still being recognised.
+  // `value` is what this session last saw in the box and `spoken` marks which of its characters came
+  // from speech. `live` holds the phrases still being recognised, oldest first: where each sits in
+  // `value`, the words last heard for it, and whether the person has edited it.
   function makeListeningSession(registration, source, shortcut) {
     const value = registration.textarea.value;
     return {
@@ -861,9 +864,9 @@
       shortcut: shortcut || null,
       value,
       spoken: new Array(value.length).fill(false),
-      liveStart: value.length,
-      liveEnd: value.length,
-      skipPhrase: false,
+      live: [],
+      keepRest: false,
+      caret: null,
       typed: false,
       heard: false,
       handle: null,
@@ -874,6 +877,7 @@
   }
 
   // Typing, pasting, deleting or sending while the mic is on: keep the box as the person left it.
+  // Runs on every input event, so each call sees one edit in one place.
   function takeTypedEdits(session) {
     const before = session.value;
     const now = session.registration.textarea.value;
@@ -885,50 +889,107 @@
     while (same < shorter - start &&
         before[before.length - 1 - same] === now[now.length - 1 - same]) same += 1;
     const end = before.length - same;
-    const added = new Array(now.length - same - start).fill(false);
-    session.spoken = session.spoken.slice(0, start).concat(added, session.spoken.slice(end));
-    session.value = now;
+    replaceText(session, start, end, now.slice(start, now.length - same), false);
     session.typed = true;
-    if (session.liveStart === session.liveEnd) return;
-    if (end <= session.liveStart) {
-      session.liveStart += now.length - before.length;
-      session.liveEnd += now.length - before.length;
-    } else if (start < session.liveEnd) {
-      // The phrase itself was edited, so its later corrections no longer apply.
-      session.skipPhrase = true;
-      session.liveStart = session.liveEnd;
-    }
   }
 
-  function writeSpokenWords(session, words) {
-    if (!words) return;
-    const textarea = session.registration.textarea;
-    if (session.liveStart === session.liveEnd) {
-      session.liveStart = session.value.length;
-      session.liveEnd = session.value.length;
+  // The one place that changes `value`, so the spoken marks, phrase positions and caret follow it.
+  // `own` is the phrase being rewritten; without it the edit is someone typing or a removal.
+  function replaceText(session, start, end, text, isSpeech, own) {
+    const newEnd = start + text.length;
+    const shift = newEnd - end;
+    const ownIndex = session.live.indexOf(own);
+    session.value = session.value.slice(0, start) + text + session.value.slice(end);
+    session.spoken = session.spoken.slice(0, start)
+      .concat(new Array(text.length).fill(isSpeech), session.spoken.slice(end));
+    session.live.forEach(followEdit);
+    if (session.caret) session.caret = session.caret.map(moveCaret);
+
+    function followEdit(phrase, index) {
+      if (phrase === own) {
+        phrase.end += shift;
+      } else if (own ? index > ownIndex : phrase.start >= end) {
+        phrase.start += shift;
+        phrase.end += shift;
+      } else if (phrase.end > start) {
+        phrase.edited = true;
+        if (phrase.start > start) phrase.start = newEnd;
+        phrase.end = phrase.end >= end ? phrase.end + shift : newEnd;
+      }
     }
-    const { liveStart, liveEnd } = session;
-    const head = session.value.slice(0, liveStart);
-    const tail = session.value.slice(liveEnd);
-    const phrase = (head && !/\s$/.test(head) ? ' ' : '') + words +
-      (tail && !/^\s/.test(tail) ? ' ' : '');
-    const caret = globalScope.document.activeElement === textarea
-      ? [textarea.selectionStart, textarea.selectionEnd].map(moveCaret)
-      : null;
-    session.spoken = session.spoken.slice(0, liveStart)
-      .concat(new Array(phrase.length).fill(true), session.spoken.slice(liveEnd));
-    session.liveEnd = liveStart + phrase.length;
-    session.value = head + phrase + tail;
-    session.heard = true;
-    setTextarea(textarea, session.value);
-    if (caret) textarea.setSelectionRange(caret[0], caret[1]);
 
     // A caret parked right before the phrase stays put for someone who is typing there.
     function moveCaret(position) {
-      if (position < liveStart || (position === liveStart && session.typed)) return position;
-      if (position < liveEnd) return liveStart + phrase.length;
-      return position + phrase.length - (liveEnd - liveStart);
+      if (position < start || (position === start && session.typed)) return position;
+      return position < end ? newEnd : position + shift;
     }
+  }
+
+  function hearPhrases(session, phrases) {
+    readCaret(session);
+    phrases.forEach((words, index) => {
+      if (!session.live[index]) session.live.push(newPhrase(session));
+      writePhrase(session, session.live[index], words);
+    });
+    // The browser folded later phrases into earlier ones. Their words were rewritten there, unless
+    // an edited phrase could not take them.
+    session.live.splice(phrases.length).reverse().forEach((phrase) => {
+      if (!session.keepRest && !phrase.edited) {
+        replaceText(session, phrase.start, phrase.end, '', true);
+      }
+    });
+    session.keepRest = false;
+    showSessionText(session);
+  }
+
+  function hearFinishedPhrase(session, words) {
+    if (!words) return;
+    readCaret(session);
+    if (!session.live.length) session.live.push(newPhrase(session));
+    writePhrase(session, session.live[0], words);
+    session.live.shift();
+    showSessionText(session);
+  }
+
+  function newPhrase(session) {
+    const last = session.live[session.live.length - 1];
+    const at = last ? last.end : session.value.length;
+    return { start: at, end: at, heard: '', edited: false };
+  }
+
+  function writePhrase(session, phrase, words) {
+    session.heard = true;
+    if (phrase.edited) {
+      // The person's version of this phrase stands; only words spoken since are added to it.
+      const more = words.startsWith(phrase.heard + ' ') ? words.slice(phrase.heard.length) : '';
+      if (!more && words !== phrase.heard) session.keepRest = true;
+      else phrase.heard = words;
+      if (more) replaceText(session, phrase.end, phrase.end, more, true, phrase);
+      return;
+    }
+    phrase.heard = words;
+    const head = session.value.slice(0, phrase.start);
+    const tail = session.value.slice(phrase.end);
+    const text = (head && !/\s$/.test(head) ? ' ' : '') + words +
+      (tail && !/^\s/.test(tail) ? ' ' : '');
+    if (text !== session.value.slice(phrase.start, phrase.end)) {
+      replaceText(session, phrase.start, phrase.end, text, true, phrase);
+    }
+  }
+
+  function readCaret(session) {
+    const textarea = session.registration.textarea;
+    session.caret = globalScope.document.activeElement === textarea
+      ? [textarea.selectionStart, textarea.selectionEnd] : null;
+  }
+
+  function showSessionText(session) {
+    const textarea = session.registration.textarea;
+    const caret = session.caret;
+    session.caret = null;
+    if (textarea.value === session.value) return;
+    setTextarea(textarea, session.value);
+    if (caret) textarea.setSelectionRange(caret[0], caret[1]);
   }
 
   function removeSpokenWords(session) {
@@ -1190,7 +1251,7 @@
     const button = globalScope.document.createElement('button');
     button.type = 'button';
     button.className = 'voice-stop-speaking';
-    button.textContent = 'Stop speaking';
+    button.append(makeVoiceIcon('pause'), 'Stop speaking');
     button.addEventListener('click', stopSpeaking);
     const label = globalScope.document.createElement('span');
     label.textContent = speechLabel(kind);
@@ -1401,6 +1462,8 @@
     svg.setAttribute('stroke-linejoin', 'round');
     if (name === 'discard') {
       addSvgPath(svg, 'M6 6l12 12M18 6L6 18');
+    } else if (name === 'pause') {
+      addSvgPath(svg, 'M9 6v12M15 6v12');
     } else if (name === 'finish') {
       addSvgPath(svg, 'M5 12.5l4.5 4.5L19 7.5');
     } else {

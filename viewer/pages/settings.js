@@ -1116,10 +1116,10 @@
     return [
       switchRow('Spoken replies', 'voice-spoken',
         'Read short lead replies and question cards aloud'),
-      switchRow('Review before sending', 'voice-review',
-        'Show your words in the message box first'),
       row('Push-to-talk shortcut', shortcutControl,
         'Hold while speaking on this computer'),
+      switchRow('Review before sending', 'voice-review',
+        'Show your words in the message box first'),
       row('Voice', voiceSelect, 'Choose the spoken voice'),
       row('Speed', rate, 'Choose the reading pace'),
     ];

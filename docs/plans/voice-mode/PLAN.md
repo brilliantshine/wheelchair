@@ -57,6 +57,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 25 | The mic is an icon only, centred and the same size as the buttons beside it. Supersedes the 48 px size and the "Voice"/"Cancel" labels | Collin, reviewing #394: the label is one more thing in the bar and the button looked off centre | user |
 | 26 | The "Spoken replies" switch moves into the thread's ⋯ menu; the assistant and project lead pages get a ⋯ menu for it. "Tap to turn on spoken replies" shows above the box | Collin picked "In the ⋯ menu" while reviewing #394 | user |
 | 27 | The mic button finishes and keeps the words (checkmark); a ✕ in the "Mic on" strip discards. Words on screen survive a slow recognizer, and typing while the mic is on is kept | Collin asked for these fixes while reviewing #394: "Cancel" kept or even sent the words, and two paths lost text | user |
+| 28 | Voice notices (such as "Voice input isn't available") show just above the message box, not in the chat flow as the mockup drew them | Keeps the notice beside the control it is about on both the thread page and the pop-up, as #394 already built it | defaulted |
 
 ## Spec
 
@@ -159,7 +160,9 @@ spoken.
 - Esc, or the ✕ button in the "Mic on" strip, discards: listening stops, the words this session
   spoke are removed from the box, anything typed meanwhile stays, and nothing is sent.
 - Typing, pasting, deleting or sending while listening is never overwritten by later speech. If the
-  edit touches the phrase still being recognised, that phrase stays as edited.
+  edit touches the phrase still being recognised, that phrase stays as
+  edited and only words spoken after it are added; other phrases still being recognised are
+  corrected as usual.
 - While listening: words fill the target live (partial text, replaced by final text), the
   level meter moves, a "Mic on" sign and "Listening" label show, the mic button becomes
   a checkmark, "Finish voice input". The icon and accessible name change, never colour alone.

@@ -33,7 +33,7 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('the thread mic is an unlabelled icon that lines up with the buttons beside it', async ({ page }) => {
+test('the thread mic is an unlabelled icon that lines up with the buttons beside it', { tag: '@firefox' }, async ({ page }) => {
   await openThread(page, [timed('human', 'Ready', 0)]);
   for (const [width, height, size] of [[390, 844, 44], [1280, 800, 36]]) {
     await page.setViewportSize({ width, height });
@@ -243,11 +243,54 @@ test('a correction that lands after finishing replaces the words on screen', asy
 test('every phrase the browser is still working on stays visible', async ({ page }) => {
   await openThread(page, [timed('human', 'Start', 0)]);
   await page.getByRole('button', { name: 'Start voice input' }).click();
-  await page.evaluate(() => {
-    const phrase = (transcript) => Object.assign([{ transcript }], { isFinal: false });
-    window.__voiceFake.recognitions.at(-1).onresult({ resultIndex: 0, results: [phrase('first part'), phrase(' second part')] });
-  });
+  await emitResults(page, [['first part', false], [' second part', false]]);
   await expect(page.locator('#msg')).toHaveValue('first part second part');
+});
+
+for (const [name, steps, wanted] of [
+  ['editing one phrase leaves the next one to be corrected once', [
+    [['first', false], ['second', false]], ['first', 'mine'],
+    [['first', true], ['second revised', false]],
+  ], 'Draft mine second revised'],
+  ['an edited phrase keeps the edit and still gains new words', [
+    [['hello wrold', false]], ['wrold', 'world'], [['hello wrold and more', true]],
+  ], 'Draft hello world and more'],
+  ['phrases folded into one are not shown twice', [
+    [['I would', false], ['start by', false]], [['I would start by checking', true]],
+  ], 'Draft I would start by checking'],
+  ['phrases folded into an edited one are not shown twice', [
+    [['I would', false], ['start by', false]], ['would', 'could'],
+    [['I would start by checking', true]],
+  ], 'Draft I could start by checking'],
+]) {
+  test(name, async ({ page }) => {
+    await openThread(page, [timed('human', 'Start', 0)]);
+    const message = page.locator('#msg');
+    await message.fill('Draft');
+    await page.getByRole('button', { name: 'Start voice input' }).click();
+    for (const step of steps) {
+      if (typeof step[0] === 'string') {
+        await message.fill((await message.inputValue()).replace(step[0], step[1]));
+      } else await emitResults(page, step);
+    }
+    await expect(message).toHaveValue(wanted);
+  });
+}
+
+test('Discard finds the spoken words after typing on both sides of them', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await setStorage(page, 'voice-review', '0');
+  const message = page.locator('#msg');
+  await message.fill('Draft');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'spoken');
+  await message.press('Home');
+  await message.pressSequentially('My ');
+  await message.press('End');
+  await message.pressSequentially(' later');
+  await page.getByRole('button', { name: 'Discard spoken words' }).click();
+  await expect(message).toHaveValue('My Draft later');
+  expect(await countRequests(page, '/messages')).toBe(0);
 });
 
 test('Discard removes spoken words, keeps typed ones and never sends', async ({ page }) => {
@@ -828,6 +871,8 @@ test('voice Settings show defaults when this browser has no saved values', async
 test('voice Settings keep an in-range speed that is not a preset', async ({ page }) => {
   await page.goto(`${ctx.server.url}/app/settings`);
   await page.evaluate(() => localStorage.setItem('voice-rate', '1.1'));
+  // The section link alone keeps the page that was drawn before the value was saved.
+  await page.reload();
   await openVoiceSettings(page);
   const speed = page.getByRole('combobox', { name: 'Speed' });
   await expect(speed).toHaveValue('1.1');
@@ -841,7 +886,7 @@ test('Settings Voice rows fit without horizontal overflow on a phone', async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= 390)).toBe(true);
 });
 
-test('popup composer mic matches its Send button and has no Spoken replies switch', async ({ page }) => {
+test('popup composer mic matches its Send button and has no Spoken replies switch', { tag: '@firefox' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAssistantPopup(page);
   const mic = page.locator('.wc-asst-panel .voice-mic');
@@ -1448,6 +1493,13 @@ async function emitPartial(page, text) {
 
 function sendPartial(text) {
   window.__voiceFake.recognitions.at(-1).emitPartial(text);
+}
+
+async function emitResults(page, phrases) {
+  await page.evaluate((list) => {
+    const results = list.map(([transcript, isFinal]) => Object.assign([{ transcript }], { isFinal }));
+    window.__voiceFake.recognitions.at(-1).onresult({ resultIndex: 0, results });
+  }, phrases);
 }
 
 async function emitFinal(page, text) {

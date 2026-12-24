@@ -8,13 +8,13 @@ Tap the microphone beside the message box and speak. Your words fill the box as 
 
 Voice input needs built-in speech recognition, available in Chrome, Edge, Safari and Android Chrome. Where recognition is missing, the mic says **Voice input isn’t available** and that the browser doesn’t support voice input. Browsers only allow the microphone on a secure page, so on a phone open wheelchair at its Tailscale HTTPS address rather than plain HTTP. The listening is done by your browser's own recognition: Chrome sends your audio to Google, Edge to Microsoft and Safari to Apple. Wheelchair keeps no audio and adds no server for voice. Cards are still answered by tapping on screen.
 
-Source: `viewer/pages/voice.js:297-309`, `viewer/pages/voice.js:783-789`, `viewer/pages/voice.js:877-938`, `viewer/pages/voice.js:945-998`, `viewer/pages/voice.js:1017-1020`, `viewer/pages/voice.js:1035-1039`, `viewer/pages/voice.js:1074-1079`, `viewer/pages/voice.js:1102-1106`, `viewer/pages/voice.js:1115-1139`, `viewer/pages/voice.js:1280-1307`
+Source: `viewer/pages/voice.js:297-309`, `viewer/pages/voice.js:790-796`, `viewer/pages/voice.js:881-999`, `viewer/pages/voice.js:1006-1059`, `viewer/pages/voice.js:1078-1081`, `viewer/pages/voice.js:1096-1100`, `viewer/pages/voice.js:1135-1140`, `viewer/pages/voice.js:1163-1167`, `viewer/pages/voice.js:1176-1200`, `viewer/pages/voice.js:1341-1368`
 
 ### Can replies be read aloud?
 
 Open the thread's **⋯** menu and turn on **Spoken replies**. It is off by default and saved for this browser. New lead replies are read in short form; code, paths, lists, links and tables are skipped, and when anything was skipped or cut Wheelchair adds **More on screen.** Use **Stop speaking** to stop. If your browser blocks speech until you tap, **Tap to turn on spoken replies** appears above the message box; tap it and the waiting reply plays.
 
-Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:17-96`, `viewer/pages/voice.js:590-600`, `viewer/pages/voice.js:1187-1195`, `viewer/pages/voice.js:1252-1274`, `viewer/pages/voice.js:1429-1437`, `viewer/pages/thread.js:1857-1858`, `viewer/pages/thread.js:3181-3196`, `viewer/pages/assistant-popup.js:972-985`
+Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:17-96`, `viewer/pages/voice.js:597-607`, `viewer/pages/voice.js:1248-1256`, `viewer/pages/voice.js:1313-1335`, `viewer/pages/voice.js:1492-1500`, `viewer/pages/thread.js:1857-1858`, `viewer/pages/thread.js:3181-3196`, `viewer/pages/assistant-popup.js:972-985`
 
 ### What is a thread?
 
