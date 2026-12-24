@@ -35,7 +35,7 @@ function appDetails(threads, machines, commit) {
     lines.push(`machine ${machine.number}${machine.number === 1 ? ' (hub)' : ''}`, `reachable: ${Boolean(status)}`);
     if (!status) continue;
     lines.push(`commit: ${text(status.version)}`, `matches app: ${Boolean(commit && status.version === commit)}`);
-    for (const name of ['claude', 'codex', 'agy', 'kimi', 'pi']) {
+    for (const { cli: name } of connectors.list()) {
       if (status[name]) lines.push(`${name}: ${text(status[name].version)}`);
     }
   }
@@ -44,6 +44,7 @@ function appDetails(threads, machines, commit) {
 
 
 const path = require('node:path');
+const connectors = require('../../connectors');
 const { requestJson } = require('./machine-client.js');
 const { filterText } = require('./report-filter.js');
 const { canonicalMachine } = require('./settings.js');
