@@ -87,4 +87,28 @@ The one skipped browser case is in the existing header menu or Settings specs, n
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1 (after attempt 1 on 192d2696d)
+
+The first verifier (Gemini) found three leaks in the filter; see `REMEDIATION-1.md`. Its sandbox had no browser, tmux or git history,
+so it could not run the picker or the browser specs. The rows above describe the build as attempt 1 saw it; the filter now has 268 tests.
+
+| Gap | What was wrong | Fixed by | Now at |
+|---|---|---|---|
+| g1 structured secret values | The value reader knew quoted strings and one kind of list; anything else was cut at the first space | R1, R2 | `viewer/app/report-filter.js:71` (strings), `:136` (brackets), `:168` (one reader for all keys and headers) |
+| g2 `<wheelchair>/` text skipped the filter | The path was protected before any rule ran | R1 | `viewer/app/report-filter.js:252` (kept only for code folders, after secrets, emails and links) |
+| g3 `/wheelchair/assets/` inside another path | The exemption did not check where the path starts | R1, R2 | `viewer/app/report-filter.js:264` |
+| g4 `%eth0` after an IPv6 address | Rare path, in Accepted Risks | not fixed | |
+
+R2 exists because the sub-lead's own inputs, after R1, still found leaks from the same rules. Still kept on purpose, outside S10: keys such as
+`tokens` or `tokenValue`, and program code such as `new Token('...')`. In a block cut off before it closes, text after an empty line stays.
+
+Rerun by the sub-lead on 50a70ca54:
+
+```
+npm --prefix viewer test -- test/problem-report.test.js test/report-filter.test.js test/app-session-history.test.js test/server.test.js
+# tests 376   # pass 376   # fail 0
+node --test machine/test/report-logs.test.js
+# tests 16    # pass 16    # fail 0
+npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js
+  41 passed (28.9s)
+```
