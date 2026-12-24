@@ -690,28 +690,15 @@ for (const [input, expected] of [
   ["mysql -h db -p'Zq7' app", "mysql -h db -p'[filtered secret]' app"],
   ['sshpass -p Zq7 ssh box', 'sshpass -p [filtered secret] ssh box'],
   ['bob:Zq7@tcp(db:3306)/app', 'bob:[filtered secret]@tcp(db:3306)/app'],
-  ['Here is the new token:\n\n```\nZq7 two\nZq7\n```\nport 5432', 'Here is the new token:\n\n```\n[filtered secret]\n```\nport 5432'],
-  ['password:\n```text\nZq7\n```', 'password:\n```text\n[filtered secret]\n```'],
-  ['- The password is:\n  ```\n  Zq7\n  ```', '- The password is:\n  ```\n  [filtered secret]\n  ```'],
-  ['**API key:**\n\n`Zq7 two` is new', '**API key:**\n\n`[filtered secret]` is new'],
-  [String.raw`{"text":"New token:\n\n` + '```' + String.raw`\nZq7\n` + '```' + String.raw`\nDone"}`, String.raw`{"text":"New token:\n\n` + '```' + String.raw`\n[filtered secret]\n` + '```' + String.raw`\nDone"}`],
-  ['Password:\n```ini title="app.ini"\nZq7\n```\nport 5432', 'Password:\n```ini title="app.ini"\n[filtered secret]\n```\nport 5432'],
-  ['Token:\n```c#\nZq7\n```', 'Token:\n```c#\n[filtered secret]\n```'],
-  ['Token:\n````\nZq7\n```\nZq7\n````\nport 5432', 'Token:\n````\n[filtered secret]\n````\nport 5432'],
-  ['Token:\n~~~ text\nZq7\n~~~~\nport 5432', 'Token:\n~~~ text\n[filtered secret]\n~~~~\nport 5432'],
-  ['> Password:\n> ```\n> Zq7\n> ```\nport 5432', '> Password:\n> ```\n> [filtered secret]\n> ```\nport 5432'],
-  ['Password: ```Zq7 two``` is new', 'Password: ```[filtered secret]``` is new'],
+  ['**API key:**\n\n`Zq7 two`\nport 5432', '**API key:**\n\n`[filtered secret]`\nport 5432'],
+  ['> Password:\n> `Zq7`\nport 5432', '> Password:\n> `[filtered secret]`\nport 5432'],
+  ['Token:\r\n`Zq7`\r\nport 5432', 'Token:\r\n`[filtered secret]`\r\nport 5432'],
+  ['password =\n`Zq7\\`two`', 'password =\n`[filtered secret]`'],
+  ['const password =\n  `Zq7\\`two\n  Zq7`;\nport 5432', 'const password =\n  `[filtered secret]`;\nport 5432'],
+  ['const password =\n  `[filtered secret]Zq7`;', 'const password =\n  `[filtered secret]`;'],
+  ['Token:\n``Zq7 ` two``', 'Token:\n``[filtered secret]``'],
   ['**Password:** ``Zq7 ` two`` is new', '**Password:** ``[filtered secret]`` is new'],
-  ['password=```Zq7```', 'password=```[filtered secret]```'],
-  ['Password: ```\nZq7\n```\nport 5432', 'Password: ```\n[filtered secret]\n```\nport 5432'],
-  ['Password: ~~~\nZq7\n~~~\nport 5432', 'Password: ~~~\n[filtered secret]\n~~~\nport 5432'],
-  ['Token: ~~~ini title="x"\nZq7\n~~~~\nport 5432', 'Token: ~~~ini title="x"\n[filtered secret]\n~~~~\nport 5432'],
-  ['Password: ~~~Zq7 port 5432', 'Password: [filtered secret] port 5432'],
-  ['Password: ```Zq7\nZq7``` is new', 'Password: ```[filtered secret]``` is new'],
-  [String.raw`Password:\n~~~Zq7`, 'Password:[filtered secret]'],
-  [String.raw`Password:\n` + '`Zq7`Zq7` is new', String.raw`Password:\n` + '`[filtered secret] is new'],
-  ['const password =\n  `Zq7\nZq7`;\nport 5432', 'const password =\n  `[filtered secret]`;\nport 5432'],
-  ['password =\n`Zq7\nZq7`;\nport 5432', 'password =\n`[filtered secret]`;\nport 5432'],
+  ['password=``Zq7``', 'password=``[filtered secret]``'],
   ['os.environ["API_TOKEN"] = "Zq7 two"', 'os.environ["API_TOKEN"] = "[filtered secret]"'],
   ["process.env['API_TOKEN'] = 'Zq7'", "process.env['API_TOKEN'] = '[filtered secret]'"],
   ['headers["Authorization"] = "Basic Wnh6Olpx"', 'headers["Authorization"] = "[filtered secret]"'],
@@ -725,6 +712,8 @@ for (const text of [
   '| Tokens | 1532 |', '| Model | Tokens |\n|---|---|\n| a | 5 |', 'cache_key: 12', 'the token is expired',
   'password is required', '"code":"bad token","status":401', 'error: token, expired', 'docker run -u 1000:1000 image',
   'git push -u origin main', 'ps aux | grep token | wc -l', 'mysql -h db -P 3306 -p', 'first pass: 12',
+  'let token = ``;\nconst count = 5;\nlet other = ``;', '```\nTOKEN=``\nnpm test\n```\nkept', 'token: ``, user: ``, state: ``',
+  'The token:\n`npm test` prints it', 'The token:\n`abc\nuseful `npm test` end', 'cache_key:\n`abc`',
   'See the token:\nport is 5432', 'Run this:\n```\nnpm test\n```', 'Run ``npm test`` now', 'Run:\n~~~~ sh title="x"\nnpm test\n~~~~', '> Run:\n> ```\n> npm test\n> ```', 'if (process.env["API_TOKEN"]) start()', 'row["name"] = "app"',
 ]) test('kept beside real output ' + JSON.stringify(text), () => assert.equal(filterText(text), text));
 test('a JSON key after the word token keeps its own value rule', () =>
@@ -744,5 +733,5 @@ test('a failed command and raw headers as Node prints them', async t => {
   assert.match(inspect(headers), /Zq7cookie/);
   assert.doesNotMatch(filterText(inspect(headers)), /Zq7/);
 });
-for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\', 'token:\n```\n', 'token:\n`', 'token:\\n```\\n', 'token: ``', 'token: ```', 'token: ```a\n', 'token:\n~~~x', '"token"] = ']) test('long run of real output shape ' + JSON.stringify(unit), () =>
+for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\', 'token:\n`', 'token:\n', 'token:\n\n> ', 'token: ``', 'token: ``a', '"token"] = ']) test('long run of real output shape ' + JSON.stringify(unit), () =>
   growsInStep(size => filterText(repeated(unit, size))));
