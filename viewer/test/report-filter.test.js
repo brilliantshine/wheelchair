@@ -550,3 +550,23 @@ for (const [name, item, options = {}] of [
     }
   });
 }
+
+// A character escaped by a shell or by a JSON writer is still part of the path or link.
+for (const [input, expected, known] of [
+  [String.raw`cd /work/My\ Fixture/app && ls`, 'cd [filtered path] && ls', { projects: ['/work/My Fixture/app'] }],
+  [String.raw`cd /work/My\\ Fixture/app/sub && ls`, 'cd [filtered path] && ls', { projects: ['/work/My Fixture/app'] }],
+  [String.raw`open /srv/private\ folder/a\ b/file kept`, 'open [filtered path] kept'],
+  [String.raw`open ~/private\ folder/file kept`, 'open [filtered path] kept'],
+  [String.raw`{"file":"\/srv\/private\/file","kept":1}`, '{"file":"[filtered path]","kept":1}'],
+  [String.raw`{"dir":"\/work\/fixture\/app","kept":1}`, '{"dir":"[filtered path]","kept":1}', { projects: ['/work/fixture/app'] }],
+  [String.raw`{"url":"https:\/\/invented.invalid\/a","kept":1}`, '{"url":"[filtered link]","kept":1}'],
+  [String.raw`{"route":"\/wheelchair\/app\/thread","kept":1}`, String.raw`{"route":"\/wheelchair\/app\/thread","kept":1}`],
+  ['C:\\new\\ kept', '[filtered path] kept'],
+  [String.raw`either\/or and\/or kept`, String.raw`either\/or and\/or kept`],
+]) savedCase(`escaped characters in ${JSON.stringify(input)}`, input, expected, [], known);
+for (const unit of ['\\ ', '/a\\ ', '\\/', 'a:\\/\\/', '/a\\ b/']) test(`1 MiB of ${JSON.stringify(unit)}`, () => {
+  const input = unit.repeat(Math.ceil(1024 * 1024 / unit.length));
+  const start = performance.now();
+  filterText(input, { projects: ['/work/My Fixture/app'] });
+  assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
+});
