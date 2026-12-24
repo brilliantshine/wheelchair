@@ -53,6 +53,7 @@ Follow these rules for both.
   existing. "A request comes in on `/ingest`. It is checked for a valid API key. If that
   passes, it goes on a queue. A worker picks it up and writes to the database." Go into
   structure (what owns what) only where a specific question needs it.
+- **Follow changed state to its readers.** When the change mutates shared runtime or external state (executable versions, settings or status, refs and worktrees, or IPC payload sizes), extend the flow to every reader that consumes the changed state and every gate that can reject or misread it, each with `file:line`. Search references first; use Graphify only where it adds blast-radius evidence, and confirm its result in source. List a dependency you did not trace under Not checked, by name. Without this a map looks complete while a consumer is missing, such as a launcher that rejects the new version after a binary is replaced.
 - **A plain-text diagram**, read top to bottom in the same order as the flow, boxes and
   arrows only, no Mermaid. If it needs a legend it is too complicated; split it.
   ```

@@ -53,7 +53,7 @@ For any request to make or change a tool, read `protocol/tools.md`.
   integration tests and both over browser/E2E tests unless rendering, DOM/input, or end-to-end
   wiring is what needs proof. Put new tests in the owning module's existing test file in your
   ownership boundary instead of creating per-round, per-gap, or per-fix files or duplicating
-  harness boilerplate.
+  harness boilerplate. When the change adds a fallible allocation, raises a payload limit, or adds concurrency over a stream, pipe or socket, follow `<root>/protocol/testing.md`, Coverage for risky changes.
 - **Keep tests fast and deterministic.** Reuse resettable servers and fixtures where
   available, avoid duplicating identical logic across viewports or browsers, and use
   injectable clocks, short test timeouts, or fast condition polling instead of fixed

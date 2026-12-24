@@ -1,7 +1,6 @@
 # Testing standard and test-suite audit playbook
 
-Read this when setting up testing in a project, adopting Wheelchair's test caching and
-selection standard, or auditing and reworking an existing test suite.
+Read this when setting up testing in a project, adopting Wheelchair's test caching and selection standard, auditing and reworking an existing test suite, or choosing coverage for a change that adds a fallible allocation, raises a payload limit, or adds concurrency over a stream, pipe or socket.
 
 Why this exists: without explicit test-hygiene rules and content-addressed caching, agent
 threads stack slow regression tests, per-round test files, fixed sleeps, and redundant
@@ -23,6 +22,11 @@ Every repository managed by Wheelchair should carry three pieces:
    while the starter runs the cached full run once before pushing.
 3. **Content-addressed test caching** so warm verification loops only re-run tests whose
    inputs or executed code actually changed.
+
+### Coverage for risky changes
+
+- **Failure after allocation.** When the changed path allocates an external resource (a branch, worktree, process, file or lock) and can fail before it completes, inject a failure after the allocation. Assert that owned artifacts are cleaned up or safely retained for retry, that state which existed before is preserved, and that a retry succeeds through the same path under normal conditions. Check sibling paths that make the same allocation for the same cleanup, reusing existing coverage where it proves it. This prevents a failed start from leaking a branch that blocks the retry.
+- **Large overlapping payloads.** When a change raises a payload limit or adds concurrency over a stream, pipe or socket, send at least two overlapping payloads, each larger than 64 KiB and large enough to exceed the relevant buffer, when the contract supports that size. On a route that bounds message size, send valid overlapping payloads and force pressure with a controlled receive buffer or paced reader, keeping both calls in flight through the real boundary. Use the real transport with a controlled reader, or equivalent deterministic pressure, and assert complete delivery and continued usability. This prevents ordinary backpressure from being treated as a fatal process error.
 
 ### Starter `### Test hygiene` block for `CONTRIBUTING.md`
 
