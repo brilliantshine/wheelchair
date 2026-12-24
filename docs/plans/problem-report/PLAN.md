@@ -642,3 +642,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — R3 restarted before any work landed: the lead decided the secret rules must find ranges on the original text and join them with the machines' ranges, instead of the sub-lead's first idea of placing the saved-key marker earlier.
 - 2026-12-24 — R3 started with wc-45e44956359b-worker-24 at Heavy.
 - 2026-12-24 — Spec clarification approved by the lead (S7, Saved keys): the hub finds its own secrets on the original text, joins them with the machines' ranges and replaces once, then runs the rest of the filter. It says more precisely how the agreed result is reached and removes nothing Collin decided.
+- 2026-12-24 — R3 question answered by the sub-lead: when a known token sits inside a longer hex run, the joined stretch goes as one marker. The one existing test that expected the neighbours to stay changes with it, and gains a check with neutral neighbours.
