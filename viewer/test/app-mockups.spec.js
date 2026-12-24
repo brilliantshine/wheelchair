@@ -1606,6 +1606,9 @@ test.describe('comparison row fixture', () => {
       await expect(popup).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(popup).toHaveCount(0);
+      const [tab] = await Promise.all([page.context().waitForEvent('page'), opener.click({ modifiers: ['ControlOrMeta'] })]);
+      await tab.close();
+      await expect(popup).toHaveCount(0);
     }
   });
 

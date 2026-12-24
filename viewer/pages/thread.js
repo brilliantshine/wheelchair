@@ -4567,7 +4567,7 @@
         link.href = picture(entry, side);
         link.setAttribute('aria-label', 'Open full size — ' + label);
         // The popup keeps a mockup's descriptor to itself; it is not a card of the thread, so nothing else can find it.
-        if (built) window.WCImagePopup.attach(link, { src: url, title: entry.name + ' · ' + label, name: sentName(card) }); else link.addEventListener('click', (ev) => popupClick(ev, link, () => {
+        const shown = built && { src: url, title: entry.name + ' · ' + label, name: sentName(card) }; if (built) window.WCImagePopup.attach(link, shown); else link.addEventListener('click', (ev) => popupClick(ev, link, () => {
           const x = 'comparison:' + group.id + ':' + entry.id;
           return { card: x, descriptor: { id: x, format: 'mockup', title: entry.name, plan: file.plan, artifact: file.artifact, graph: file.graph, width, height, popup: { kind: 'comparison', group: group.id, entry: entry.id, file: info.file } },
             reopen: () => box.isConnected ? box.querySelector('.comparison-half:last-child a.btn') : chatEl.querySelector('[data-group="' + CSS.escape(occ) + '"] .comparison-half:last-child a.btn') };
@@ -4578,8 +4578,8 @@
           img.alt = entry.name + ' built';
           if (width > 0 && height > 0) { img.width = width; img.height = height; }
           img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
-          img.src = url; img.addEventListener('click', () => link.click()); // the link beside it is the keyboard's way in
-          stage.append(img);
+          const open = window.WCImagePopup.attach(el('a', 'comparison-open'), shown); open.href = link.href; open.tabIndex = -1; // the button below is the keyboard's way in
+          img.src = url; open.append(img); stage.append(open);
         } else {
           const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) }, html);
           frame.style.setProperty('--mw', width + 'px');

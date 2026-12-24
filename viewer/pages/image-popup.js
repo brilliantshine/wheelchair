@@ -74,5 +74,7 @@
     return link;
   }
 
-  window.WCImagePopup = { attach };
+  // While active, the next popstate is the popup's own step: a page that redraws on popstate leaves that one alone. A page's listener
+  // is added when it loads, so it runs before the popup is taken down.
+  window.WCImagePopup = { attach, active: () => Boolean(current) };
 })();

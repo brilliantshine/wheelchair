@@ -130,7 +130,7 @@
     const side = root.querySelector('.agents-side');
     if (side) renderPackageDetails(side, item);
   }
-  window.addEventListener('popstate', () => { selectedPackageItem = null; render(); });
+  window.addEventListener('popstate', () => { if (window.WCImagePopup?.active()) return; selectedPackageItem = null; render(); });
   window.addEventListener('scroll', e => { if (e.target?.closest?.('.deck-pop')) return; placePopNow?.(); }, true); window.addEventListener('resize', () => placePopNow?.());
   document.addEventListener('click', e => {
     const inside = sel => e.composedPath().some(n => n.matches?.(sel));
