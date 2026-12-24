@@ -5,10 +5,11 @@ const { baseReport } = require('../app/problem-report.js');
 
 test('1: thread details allowlist excludes private fields', async () => {
   const privateValue = 'privatefixturevalue';
-  const thread = { id: 'abc123abc123', stub: false, archived: true, verification: 'quick', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z', project: privateValue, title: privateValue, context: privateValue, branch: privateValue, cards: [{ kind: 'question', created_at: '2026-01-01T00:00:00.000Z', answered: true, title: privateValue, text: privateValue }], sessions: [{ name: 'wc-abc123abc123-lead', role: 'lead', provider: 'gpt', model: 'gpt-6', effort: 'high', transport: 'native', status: 'stopped', live: false, ready: false, turn_ended: true, created_at: '2026-01-01T00:00:00.000Z', ended_at: '2026-01-02T00:00:00.000Z', queue: [{ text: privateValue }], account: privateValue, brief: privateValue, error: privateValue }] };
+  const thread = { id: 'abc123abc123', stub: false, archived: true, verification: 'quick', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z', project: privateValue, title: privateValue, context: privateValue, branch: privateValue, worktree: privateValue, origin_slug: privateValue, lead_name: privateValue, cards: [{ kind: 'question', created_at: '2026-01-01T00:00:00.000Z', answered: true, title: privateValue, text: privateValue, question: privateValue, summary: privateValue, body: privateValue }], sessions: [{ name: 'wc-abc123abc123-lead', role: 'lead', provider: 'gpt', model: 'gpt-6', effort: 'high', transport: 'native', status: 'stopped', live: false, ready: false, turn_ended: true, created_at: '2026-01-01T00:00:00.000Z', ended_at: '2026-01-02T00:00:00.000Z', queue: [{ text: privateValue }], account: privateValue, brief: privateValue, error: privateValue, message: privateValue, reason: privateValue, worktree: privateValue }] };
   const result = (await baseReport(fakeHub(), { thread }, baseOptions())).parts.details;
   assert.doesNotMatch(result, new RegExp(privateValue));
-  for (const label of ['id:', 'stub:', 'archived:', 'repository:', 'created:', 'updated:', 'verification:', 'status:', 'name:', 'role:', 'provider:', 'model:', 'effort:', 'transport:', 'live:', 'ready:', 'turn_ended:', 'ended:', 'queue length:', 'delivery state:', 'kind:', 'answered:']) assert.ok(result.includes(label), label);
+  for (const label of ['id:', 'stub:', 'archived:', 'repository:', 'created:', 'updated:', 'verification:', 'status:', 'name:', 'role:', 'provider:', 'model:', 'effort:', 'transport:', 'live:', 'ready:', 'turn_ended:', 'ended:', 'queue length:', 'delivery state:', 'kind:', 'time:', 'answered:']) assert.ok(result.includes(label), label);
+  for (const value of ['id: abc123abc123', 'stub: false', 'archived: true', 'repository: single', 'verification: quick', 'name: wc-abc123abc123-lead', 'role: lead', 'provider: gpt', 'model: gpt-6', 'effort: high', 'transport: native', 'status: stopped', 'live: false', 'ready: false', 'turn_ended: true', 'queue length: 1', 'kind: question', 'answered: true']) assert.ok(result.includes(value), value);
 });
 
 test('2: app details count shown statuses and compare machine versions', async () => {
@@ -136,7 +137,7 @@ test('3: app and thread scopes request the specified sources once per real machi
 test('4, 6 and 7: missing log causes distinguish remote 404 from local errors and 503', async () => {
   for (const [failure, reason] of [[{ status: 404, body: {} }, 'outdated'], [{ status: 503, body: {} }, 'unreachable'], [null, 'unreachable']]) {
     const opts = baseOptions(), request = opts.requestMachine;
-    opts.requestMachine = async (name, payload) => { if (name === 'beta' && payload.sources) { if (!failure) throw Object.assign(Error('unknown machine'), { status: 404 }); return failure; } return request(name, payload); };
+    opts.requestMachine = async (name, payload) => { if (name === 'beta' && payload.sources) { if (!failure) throw Object.assign(Error('unknown machine'), { status: 404 }); if (failure.status === 503) return { status: 503, body: { sources: Object.fromEntries(payload.sources.map(source => [source, { status: 'ok', timed: true, lines: [], dropped: 0 }])) } }; return failure; } return request(name, payload); };
     const result = await baseReport(fakeHub(), {}, opts);
     assert.deepEqual(result.missing, [{ reason }]); assert.deepEqual(result.unchecked, [2]);
     assert.match(result.parts.logs, reason === 'outdated' ? /needs a wheelchair update/ : /couldn't be reached/);
