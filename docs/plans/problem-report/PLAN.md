@@ -372,6 +372,10 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 |------|--------------|-------|
 | With a machine offline, an unusual-looking key saved only on it can stay in a report | Collin chose saving with a warning (Decision 12) | review-round-2 |
 | The network card name after an IPv6 address (`%eth0:`) can stay when a colon follows; the address itself is removed | Needs a link-local address written with its zone and a colon, and the name says nothing private | verification-1 |
+| A secret stays when colour codes sit around its field name, as in coloured `util.inspect` output | Colour codes would have to reach a log or a paste, and the services do not run in a terminal | verification-5 |
+| A secret written as a YAML block value (`password: \|` with the value on the next line) stays | Such values are usually PEM keys, which are caught | verification-5 |
+| A secret after a type annotation (`password: str = "..."`) stays | Needs a real secret written into typed source and pasted into chat | verification-5 |
+| Names and values printed as separate items (`('Set-Cookie', '...')`, `"name":"API_TOKEN","value":"..."`) stay | No `=` or `:` joins them, so this is outside S10's words | verification-5 |
 
 ## Check Once Built
 
@@ -679,3 +683,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: R5, tests: the IPv6 error comes from a real failing listen on a documentation address, or from Node's own formatter when the system gives none.
 - 2026-12-24 — Lead's decision under Collin's bar (card ce6aad09-f5d5-f791-a960-47281ecf6b80): S10 rule 2 also names `SECRET_KEY`, `SECRET_ACCESS_KEY`, `SECRET_KEY_BASE`, `PRIVATE_KEY`, `passphrase`, prefixed `PWD` such as `MYSQL_PWD`, and the full-width `：` and `＝`. Prefixed names (`DB_PASSWORD`, `GITHUB_TOKEN`) and connection strings were probed and were already filtered; they now have tests. Made by the sub-lead; the last widening before attempt 5.
 - 2026-12-24 — Verification attempt 5 started on b2bc38a7a with one verifier (claude). Its brief states Decision 13's bar and the final list of secret field names; its checks are listed in COMPLETION.md.
+- 2026-12-24 — Verification attempt 5 on b2bc38a7a (claude) failed with three new filter leaks that meet Decision 13's bar, g11, g12 and g13, all reproduced by the sub-lead; see REMEDIATION-5.md. Four rare paths went to Accepted Risks. No fix started: the question went to the lead, as agreed.
