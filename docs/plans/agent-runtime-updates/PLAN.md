@@ -202,6 +202,17 @@ Machine names: everywhere below, a machine is identified by its canonical config
 | mechanics | major | Untouched tier newer than the cache treated as held | upheld | Decision 16 |
 | mechanics | minor | Version label not refreshed with update status | upheld | A1: refresh harness status when update data changes |
 
+### Round 4 — 2026-12-23
+
+**Lanes:** intent; mechanics; cross-family: yes.
+
+**Input:** `b1532bc3c7193d3f5ff0b7ed57df09a1d728be01`. **State:** reserved.
+
+**Changed since Round 3:** `git diff 30434d20cdcf93fb5fb3719a4b9f2782f670ddc6 b1532bc3c7193d3f5ff0b7ed57df09a1d728be01 -- docs/plans/agent-runtime-updates/PLAN.md`. Summary: A1 switch line wording and harness status refresh on update change; A2 `started_at` in the install POST reply, every attempt unfinished after 20 minutes closes as failed; A3 aside dispatch timeout 60 s; B3 at-or-past held-back rule (Decision 16), records newest non-skipped; Validation updated; Decision 17.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
