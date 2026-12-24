@@ -530,7 +530,8 @@ Filled by Stage 3. One row per worker brief.
 | T10 | Follow-up to T5: note wait, focus, opener, copy after close, readable layout, new pictures | `viewer/pages/problem-report.{js,css}`, `viewer/test/problem-report.spec.js`, the `help` block in `viewer/pages/settings.js` | Standard: gpt-6.1-terra, effort xhigh (T5 came back with Spec gaps) | wc-45e44956359b-worker-16 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | done |
 | T11 | Follow-up to T4: thread ids kept, logs filtered as one text per source, speed, word lists, unregistered machine; before T9 | `viewer/app/problem-report.js`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-17 | `npm --prefix viewer test -- test/problem-report.test.js` | done |
 | T12 | Guide, routers and test map (split from T6) | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json` and its test | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-20 | the test-support suite | done |
-| R1 | Remediation 1: whole secret values, `<wheelchair>/` and assets exemptions in the filter (g1, g2, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol (the tier that finished T1) | wc-45e44956359b-worker-21 | `npm --prefix viewer test -- test/report-filter.test.js` | in_progress |
+| R1 | Remediation 1: whole secret values, `<wheelchair>/` and assets exemptions in the filter (g1, g2, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol (the tier that finished T1) | wc-45e44956359b-worker-21 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
+| R2 | Remediation 1, second part: strings and blocks that run over lines, triple quotes, drive-letter asset paths, same result on a second pass (g1, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol | | `npm --prefix viewer test -- test/report-filter.test.js` | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -620,3 +621,10 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Verification attempt 1 failed with three real leaks in the filter (g1, g2, g3); g4 is a rare path, now in Accepted Risks. See REMEDIATION-1.md.
 - 2026-12-24 — R1 started with wc-45e44956359b-worker-21 at Heavy.
 - 2026-12-24 — Attempt 2 uses `--provider claude` (lead's decision): the Gemini sandbox could not run the picker, the browser specs or git history. If the hub still moves it, the brief and COMPLETION.md name the checks I ran for it and on which commit. The verifier must also try fresh inputs of its own.
+- 2026-12-24 — R1 accepted (band: scout, read by me, no scout available): 287/287 filter and report tests rerun by me. My own fresh inputs still found leaks of the same kind (triple quotes, strings over a line break, an unclosed block, a drive letter before the assets path) and one output that changed on a second pass; R2 fixes those before attempt 2.
+- 2026-12-24 — Choice: R1, value reader: quote marks, Python prefixes and wrap indentation stay; structured values become one marker.
+- 2026-12-24 — Choice: R1, bracket reader: remembers where brackets close, and takes the opening line when they never do.
+- 2026-12-24 — Choice: R1, value reader: keeps the older handling of shell words with an attached suffix and of cookie pairs after a bracketed word.
+- 2026-12-24 — Choice: R1, repeat filtering: tracks markers already in the input so text after an earlier marker stays.
+- 2026-12-24 — Choice: R1, exemptions: a wrong `<wheelchair>/` path, or an install or asset path with `..`, is replaced whole; valid ones keep line numbers.
+- 2026-12-24 — Choice: R1, tests: extra rows for triple equals, Python bytes and raw strings, typed maps and headers, wrapped arrays, header markers and traversal in the real install path.
