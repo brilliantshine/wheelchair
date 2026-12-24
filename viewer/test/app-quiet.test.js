@@ -180,6 +180,107 @@ test('dismissed quiet episode rearms the ladder after starter message or child s
   });
 });
 
+// The lead passed the worker's question to the user, then told the worker to hold, so it owes a reply again.
+function heldThread(question = {}) {
+  const at = agoIso(3600000);
+  const session = (name, role, started_by) => ({ name, role, started_by, live: true, ready: true, turn_ended: true, owes_reply: role !== 'lead', quiet_check_at: role === 'lead' ? undefined : at, queue: [] });
+  const sessions = [session('lead', 'lead'), session('sub', 'sub-lead', 'lead'), session('other', 'sub-lead', 'lead')];
+  const cards = [
+    { id: 'm1', kind: 'message', session: 'sub', to: 'lead', asks: true, text: 'Which one?' },
+    { id: 'q1', kind: 'question', session: 'lead', passes_on: 'm1', question: 'Which one?', ...question },
+    { id: 'm2', kind: 'message', session: 'lead', to: 'sub', asks: false, text: 'I have asked. Hold.' },
+  ];
+  const thread = { id: 'held', sessions, cards, queues: {} };
+  const hub = { allThreads: async () => [thread], withThread: async (_, fn) => fn(), thread: async () => thread, save: async () => {}, quietGraceMs: 30000, quietEscalateMs: 600000 };
+  return { thread, hub, sub: sessions[1], other: sessions[2] };
+}
+const { checkQuiet } = require('../app/quiet.js');
+const agoIso = ms => new Date(Date.now() - ms).toISOString();
+
+test('an open question passed on to the user pauses the quiet ladder at every stage, only for the agent that asked', async () => {
+  for (const stage of [0, 1, 2]) {
+    const { thread, hub, sub, other } = heldThread();
+    for (const s of [sub, other]) Object.assign(s, { quiet_stage: stage, ...(stage === 2 ? { quiet_starter_at: agoIso(3600000) } : {}) });
+    await checkQuiet(hub);
+    assert.equal(sub.quiet_stage, stage);
+    assert.equal(other.quiet_stage, stage + 1);
+    assert.equal(thread.cards.some(c => c.reason === 'quiet_agent' && c.body.startsWith('sub ')), false);
+    // The timer path has no due check of its own.
+    if (stage === 2) { delete sub.quiet_check_at; await checkQuiet(hub); assert.equal(sub.quiet_stage, 2); }
+  }
+});
+
+test('quiet checks resume one escalation interval after the passed-on question closes', async () => {
+  for (const closed of [ms => ({ answered: true, answered_at: agoIso(ms) }), ms => ({ answered: true, answered_at: agoIso(ms), retracted_at: agoIso(ms) })]) {
+    const recent = heldThread(closed(60000)); await checkQuiet(recent.hub);
+    assert.equal(recent.sub.quiet_stage, undefined);
+    const old = heldThread(closed(601000)); await checkQuiet(old.hub);
+    assert.equal(old.sub.quiet_stage, 1);
+  }
+});
+
+test('passing a question to the user drops the queued starter reminder and rearms the check for when it closes', () => run(async f => {
+  const asked = await f.message(f.worker, f.sub); assert.equal(asked.status, 202);
+  const relay = await card(f.c, f.t.id, f.sub.name, { kind: 'message', to: f.lead.name, text: 'question', asks: true, passes_on: asked.body.id }); assert.equal(relay.status, 202);
+  // The worker was told to hold, went quiet twice, and the reminder for its busy starter is still queued.
+  const popup = await seedQuiet(f, f.worker);
+  await f.hub.withThread(f.t.id, async () => {
+    const t = await f.read(); const at = name => t.sessions.find(x => x.name === name);
+    Object.assign(at(f.worker.name), { quiet_stage: 2, owes_reply: true, turn_ended: true });
+    at(f.sub.name).turn_ended = false; at(f.sub.name).queue = [{ text: 'ended two turns', source: 'app', quiet: 'starter', about: f.worker.name }];
+    t.queues[f.sub.name] = at(f.sub.name).queue;
+    await f.hub.save(t);
+  });
+  const question = await card(f.c, f.t.id, f.lead.name, { kind: 'question', fits: 'Fits.', question: 'Which?', leaning: 'a', why: 'Why.', passes_on: relay.body.id, options: [{ id: 'a', label: 'A', consequence: 'A.' }, { id: 'b', label: 'B', consequence: 'B.' }] });
+  assert.equal(question.status, 202, JSON.stringify(question.body));
+  const worker = await f.session(f.worker);
+  assert.equal((await f.session(f.sub)).queue.some(q => q.quiet === 'starter'), false);
+  assert.equal(worker.quiet_stage, 0); assert.ok(worker.quiet_check_at);
+  assert.equal((await f.read()).cards.find(c => c.id === popup).answered, true);
+}));
+
+test('a failed turn is a real stop: a passed-on question keeps its notice and does not hold back the popup', async () => {
+  const quiet = require('../app/quiet.js');
+  const { thread, hub, sub } = heldThread();
+  const notice = { text: "your session sub's turn failed", source: 'app', quiet: 'starter', about: 'sub' };
+  Object.assign(sub, { quiet_stage: 2, quiet_failed: true, quiet_check_at: undefined });
+  thread.sessions[0].queue = [notice];
+  quiet.passedToUser(hub, thread, thread.cards[1]);
+  assert.deepEqual(thread.sessions[0].queue, [notice]); assert.equal(sub.quiet_stage, 2);
+  sub.quiet_starter_at = agoIso(3600000);
+  await checkQuiet(hub);
+  assert.equal(thread.cards.filter(c => c.reason === 'quiet_agent').length, 1);
+  quiet.arm(hub, sub);
+  assert.equal(sub.quiet_failed, undefined, 'a later turn that ends normally clears the failure');
+});
+
+test('a failed native turn is marked while the question is open, and still alerts', () => run(async f => {
+  const asked = await f.message(f.worker, f.lead); assert.equal(asked.status, 202);
+  const question = await card(f.c, f.t.id, f.lead.name, { kind: 'question', fits: 'Fits.', question: 'Which?', leaning: 'a', why: 'Why.', passes_on: asked.body.id, options: [{ id: 'a', label: 'A', consequence: 'A.' }, { id: 'b', label: 'B', consequence: 'B.' }] });
+  assert.equal(question.status, 202);
+  await f.message(f.sub, f.worker); await feed(f, f.worker, f.sub);
+  assert.equal((await event(f.c, f.t.id, f.worker.name, 'turn-failed', { error: 'boom', native_refusal: true })).status, 202);
+  assert.equal((await f.session(f.worker)).quiet_failed, true);
+  await f.end(f.sub);
+  assert.match((await until(f.quietCard)).body, /hasn't reported back/);
+}));
+
+test('a question that passes on nothing, or a question still with the lead, does not pause the quiet ladder', async () => {
+  const unlinked = heldThread({ passes_on: undefined }); await checkQuiet(unlinked.hub);
+  assert.equal(unlinked.sub.quiet_stage, 1);
+  const unasked = heldThread(); unasked.thread.cards.splice(1, 1); await checkQuiet(unasked.hub);
+  assert.equal(unasked.sub.quiet_stage, 1);
+});
+
+test('a question relayed through a sub-lead pauses both the worker and the sub-lead', async () => {
+  const { thread, hub, sub, other } = heldThread({ passes_on: 'm3' });
+  other.role = 'worker'; other.started_by = 'sub';
+  thread.cards.unshift({ id: 'w1', kind: 'message', session: 'other', to: 'sub', asks: true, text: 'Which?' });
+  thread.cards.push({ id: 'm3', kind: 'message', session: 'sub', to: 'lead', asks: true, passes_on: 'w1', text: 'Which?' });
+  await checkQuiet(hub);
+  assert.equal(sub.quiet_stage, undefined); assert.equal(other.quiet_stage, undefined);
+});
+
 test('compaction suppresses quiet nudges and escalation', async () => {
   const quiet = require('../app/quiet.js');
   const worker = { name: 'worker', role: 'worker', started_by: 'starter', live: true, ready: true, turn_ended: true, owes_reply: true, compacting: true, compacting_since: new Date().toISOString(), quiet_check_at: new Date(0).toISOString(), queue: [] };

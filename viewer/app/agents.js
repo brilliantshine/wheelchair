@@ -11,7 +11,7 @@ const { briefFallbackTitle, isValidBriefRef } = require('./session-briefs.js');
 const liveRestart = require('./live-restart.js');
 const { special: specialThread } = require('./assistant.js');
 const { POLLING_FACTS } = require('./polling.js');
-const { waiting: waitingOnChildren } = require('./quiet.js');
+const { waiting: waitingOnChildren, waitingOnUser } = require('./quiet.js');
 const { workingAfterFinish } = require('./native-activity.js');
 
 function displayTitle(session, thread) {
@@ -280,7 +280,8 @@ function helpers(thread, now = Date.now(), hub) {
     const held = node.state === 'not-started' && node.status === 'waiting';
     const confirming = held && !node.waiting_provider && thread.sessions.find(s => s.name === node.name)?.unanswered_start;
     const waitLabel = confirming ? 'Waiting for launch confirmation' : 'Waiting for an account';
-    const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !waitingOnChildren(thread, node);
+    const quietNow = (node.quiet_stage || 0) >= 1 && node.turn_ended === true && !waitingOnChildren(thread, node)
+      && !waitingOnUser(thread, node, hub?.quietEscalateMs, now);
     let stuck = null;
     if (!held) {
       const open = cards.find((card) => card.session === node.name && (card.reason !== 'quiet_agent' || quietNow));
@@ -302,4 +303,4 @@ function helpers(thread, now = Date.now(), hub) {
   return { helpers: out, ...(lead ? { lead_step: { name: row.session.name, label: lead.label } } : {}) };
 }
 
-module.exports = { activity, buildAgents, agents, displayTitle, helpers };
+module.exports = { activity, buildAgents, agents, displayTitle, helpers, questionChain };

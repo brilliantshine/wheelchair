@@ -138,7 +138,7 @@ first; if it changed, the card updates and nothing starts. When it holds, it com
 
 Something only the user can fix or decide, where a question card does not fit.
 
-The user can dismiss any system needs card except a "Permission needed" or "Session stuck at startup" card while its live session is still held, and the quiet card also closes when its agent’s starter messages it or the agent starts another agent.
+The user can dismiss any system needs card except a "Permission needed" or "Session stuck at startup" card while its live session is still held, and the quiet card also closes when its agent’s starter messages it, the agent starts another agent, or a `question` card passes on that agent’s question (`passes_on`), unless its turn failed.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
