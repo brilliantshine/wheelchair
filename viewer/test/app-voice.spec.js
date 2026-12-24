@@ -325,6 +325,21 @@ for (const [name, spoken, edit, wanted] of [
   });
 }
 
+test('punctuation typed against a spoken phrase stays attached to it', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  const message = page.locator('#msg');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'helo');
+  await message.press('Home');
+  await message.pressSequentially('"');
+  await message.press('End');
+  await message.pressSequentially('!"');
+  await emitFinal(page, 'hello');
+  await expect(message).toHaveValue('"hello!"');
+  await emitFinal(page, 'again');
+  await expect(message).toHaveValue('"hello!" again');
+});
+
 test('Discard finds the spoken words after typing on both sides of them', async ({ page }) => {
   await openThread(page, [timed('human', 'Start', 0)]);
   await setStorage(page, 'voice-review', '0');
@@ -364,7 +379,7 @@ test('typing while the mic is on is never overwritten by later speech', async ({
   await page.getByRole('button', { name: 'Start voice input' }).click();
   await emitPartial(page, 'live phrase');
   await message.press('Home');
-  await message.pressSequentially('Typed first');
+  await message.pressSequentially('Typed first ');
   await emitFinal(page, 'final phrase');
   await expect(message).toHaveValue('Typed first final phrase');
   await emitPartial(page, 'misherd');

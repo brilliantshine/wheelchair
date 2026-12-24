@@ -1010,12 +1010,18 @@
       return;
     }
     if (phrase.heard && saysMore(words, phrase.heard)) session.absorbed = true;
+    const current = session.value.slice(phrase.start, phrase.end);
+    let spaceBefore = /^\s/.test(current);
+    let spaceAfter = /\s$/.test(current);
+    if (!phrase.heard) {
+      // Only a new phrase is spaced from its neighbours: anything typed against it since, such as
+      // a "!", stays attached.
+      spaceBefore = /\S$/.test(session.value.slice(0, phrase.start));
+      spaceAfter = /^\S/.test(session.value.slice(phrase.end));
+    }
     phrase.heard = words;
-    const head = session.value.slice(0, phrase.start);
-    const tail = session.value.slice(phrase.end);
-    const text = (head && !/\s$/.test(head) ? ' ' : '') + words +
-      (tail && !/^\s/.test(tail) ? ' ' : '');
-    if (text !== session.value.slice(phrase.start, phrase.end)) {
+    const text = (spaceBefore ? ' ' : '') + words + (spaceAfter ? ' ' : '');
+    if (text !== current) {
       replaceText(session, phrase.start, phrase.end, text, true, phrase);
     }
   }

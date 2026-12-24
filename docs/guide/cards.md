@@ -6,7 +6,7 @@ A card is a panel in a thread, the conversation and work for one request. It sho
 
 With Spoken replies on, a new question card is read aloud with its choices, followed by **Tap a choice on screen.** Approval, Needs you, reach, permit, private credential and failed-check cards, and sudo and command cards still waiting for you, are announced as **A card needs you on screen**. Cards already waiting when the page loads, or cards that are answered, retracted or replaced, are not read. You still answer every card on screen.
 
-Source: `viewer/pages/voice.js:619-639`, `viewer/pages/voice.js:1634-1642`, `viewer/pages/thread.js:3181-3196`, `viewer/pages/assistant-popup.js:972-989`
+Source: `viewer/pages/voice.js:619-639`, `viewer/pages/voice.js:1640-1648`, `viewer/pages/thread.js:3181-3196`, `viewer/pages/assistant-popup.js:972-989`
 
 ### What kinds of cards will I see?
 
