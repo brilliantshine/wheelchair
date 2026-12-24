@@ -548,19 +548,27 @@
     const state = ensureController(pendingEngines);
     const registration = makeRegistration(options);
     state.composers.push(registration);
+    registration.textarea.addEventListener('beforeinput', handleBeforeTyping);
     registration.textarea.addEventListener('input', handleTyping);
     buildComposerControls(registration);
     refreshComposerControls(state);
     return { detach: detachComposer };
 
+    function handleBeforeTyping() {
+      if (!state.listening || state.listening.registration !== registration) return;
+      const { selectionStart, selectionEnd } = registration.textarea;
+      state.listening.selected = [selectionStart, selectionEnd];
+    }
+
     function handleTyping() {
-      if (state.listening && state.listening.registration === registration) {
-        takeTypedEdits(state.listening);
-      }
+      if (!state.listening || state.listening.registration !== registration) return;
+      takeTypedEdits(state.listening);
+      state.listening.selected = null;
     }
 
     function detachComposer() {
       if (registration.detached) return;
+      registration.textarea.removeEventListener('beforeinput', handleBeforeTyping);
       registration.textarea.removeEventListener('input', handleTyping);
       registration.detached = true;
       if (state.listening && state.listening.registration === registration) {
@@ -871,7 +879,8 @@
       value,
       spoken: new Array(value.length).fill(false),
       live: [],
-      keepRest: false,
+      absorbed: false,
+      selected: null,
       caret: null,
       typed: false,
       heard: false,
@@ -888,15 +897,39 @@
     const before = session.value;
     const now = session.registration.textarea.value;
     if (now === before) return;
-    const shorter = Math.min(before.length, now.length);
-    let start = 0;
-    while (start < shorter && before[start] === now[start]) start += 1;
-    let same = 0;
-    while (same < shorter - start &&
-        before[before.length - 1 - same] === now[now.length - 1 - same]) same += 1;
-    const end = before.length - same;
-    replaceText(session, start, end, now.slice(start, now.length - same), false);
+    const { start, end } = findEdit(session, before, now);
+    replaceText(session, start, end, now.slice(start, now.length - (before.length - end)), false);
     session.typed = true;
+  }
+
+  // Which characters of `before` the edit replaced. Text alone cannot tell a typed letter from an
+  // equal spoken one beside it, so the caret, which an edit leaves right after itself, decides.
+  function findEdit(session, before, now) {
+    const caret = session.registration.textarea.selectionEnd;
+    const byCaret = before.length - (now.length - caret);
+    if (byCaret >= 0 && before.slice(byCaret) === now.slice(caret)) {
+      let start = matchingStart(before.slice(0, byCaret), now.slice(0, caret));
+      const { selected } = session;
+      if (selected && selected[0] < selected[1] && selected[1] === byCaret) {
+        start = Math.min(start, selected[0]);
+      }
+      return { start, end: byCaret };
+    }
+    const start = matchingStart(before, now);
+    let end = before.length;
+    let nowEnd = now.length;
+    while (end > start && nowEnd > start && before[end - 1] === now[nowEnd - 1]) {
+      end -= 1;
+      nowEnd -= 1;
+    }
+    return { start, end };
+  }
+
+  function matchingStart(first, second) {
+    const shorter = Math.min(first.length, second.length);
+    let same = 0;
+    while (same < shorter && first[same] === second[same]) same += 1;
+    return same;
   }
 
   // The one place that changes `value`, so the spoken marks, phrase positions and caret follow it.
@@ -937,14 +970,15 @@
       if (!session.live[index]) session.live.push(newPhrase(session));
       writePhrase(session, session.live[index], words);
     });
-    // The browser folded later phrases into earlier ones. Their words were rewritten there, unless
-    // an edited phrase could not take them.
-    session.live.splice(phrases.length).reverse().forEach((phrase) => {
-      if (!session.keepRest && !phrase.edited) {
-        replaceText(session, phrase.start, phrase.end, '', true);
-      }
-    });
-    session.keepRest = false;
+    // The browser stopped mentioning the rest. If an earlier phrase just gained words, it was folded
+    // into that one; otherwise it was dropped, and words already on screen stay.
+    if (session.absorbed) {
+      session.live.splice(phrases.length).reverse().forEach((phrase) => {
+        if (!phrase.edited) replaceText(session, phrase.start, phrase.end, '', true);
+      });
+    }
+    if (!phrases.length) session.live = [];
+    session.absorbed = false;
     showSessionText(session);
   }
 
@@ -968,11 +1002,14 @@
     if (phrase.edited) {
       // The person's version of this phrase stands; only words spoken since are added to it.
       const more = words.startsWith(phrase.heard + ' ') ? words.slice(phrase.heard.length) : '';
-      if (!more && words !== phrase.heard) session.keepRest = true;
-      else phrase.heard = words;
-      if (more) replaceText(session, phrase.end, phrase.end, more, true, phrase);
+      if (more) {
+        session.absorbed = true;
+        phrase.heard = words;
+        replaceText(session, phrase.end, phrase.end, more, true, phrase);
+      }
       return;
     }
+    if (phrase.heard && saysMore(words, phrase.heard)) session.absorbed = true;
     phrase.heard = words;
     const head = session.value.slice(0, phrase.start);
     const tail = session.value.slice(phrase.end);
@@ -981,6 +1018,16 @@
     if (text !== session.value.slice(phrase.start, phrase.end)) {
       replaceText(session, phrase.start, phrase.end, text, true, phrase);
     }
+  }
+
+  // More words, or numbers now written as digits: "costs twenty" + "five" becomes "costs 25".
+  function saysMore(words, before) {
+    return countOf(/\S+/g, words) > countOf(/\S+/g, before) ||
+      countOf(/\d/g, words) > countOf(/\d/g, before);
+  }
+
+  function countOf(pattern, text) {
+    return (text.match(pattern) || []).length;
   }
 
   function readCaret(session) {
@@ -1000,7 +1047,18 @@
 
   function removeSpokenWords(session) {
     takeTypedEdits(session);
-    const kept = session.value.split('').filter((_, index) => !session.spoken[index]).join('');
+    let kept = '';
+    let removed = '';
+    session.value.split('').forEach((letter, index) => {
+      if (session.spoken[index]) {
+        removed += letter;
+        return;
+      }
+      // The space that joined the speech to typed words still has to separate them.
+      if (/^\s|\s$/.test(removed) && /\S$/.test(kept) && /\S/.test(letter)) kept += ' ';
+      removed = '';
+      kept += letter;
+    });
     if (kept !== session.value) setTextarea(session.registration.textarea, kept);
   }
 

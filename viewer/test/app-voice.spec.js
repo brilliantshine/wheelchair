@@ -269,9 +269,19 @@ for (const [name, steps, wanted] of [
   ['an edited phrase keeps the edit and still gains new words', [
     [['hello wrold', false]], ['wrold', 'world'], [['hello wrold and more', true]],
   ], 'Draft hello world and more'],
+  ['a phrase the browser drops as it finishes stays on screen', [
+    [['first passed', false], ['second phrase', false]], [['first pass', true]],
+  ], 'Draft first pass second phrase'],
+  ['words after a dropped phrase are added, not written over it', [
+    [['first', false], ['second', false]], [['first', true]],
+    [['first', true], ['third', false]],
+  ], 'Draft first second third'],
   ['phrases folded into one are not shown twice', [
     [['I would', false], ['start by', false]], [['I would start by checking', true]],
   ], 'Draft I would start by checking'],
+  ['a number folded into digits is not shown twice', [
+    [['it costs twenty', false], ['five', false]], [['it costs 25', true]],
+  ], 'Draft it costs 25'],
   ['phrases folded into an edited one are not shown twice', [
     [['I would', false], ['start by', false]], ['would', 'could'],
     [['I would start by checking', true]],
@@ -284,9 +294,33 @@ for (const [name, steps, wanted] of [
     await page.getByRole('button', { name: 'Start voice input' }).click();
     for (const step of steps) {
       if (typeof step[0] === 'string') {
-        await message.fill((await message.inputValue()).replace(step[0], step[1]));
+        await replaceWord(page, step[0], step[1]);
       } else await emitResults(page, step);
     }
+    await expect(message).toHaveValue(wanted);
+  });
+}
+
+for (const [name, spoken, edit, wanted] of [
+  ['a word swapped for a spoken one that ends alike', 'send',
+    (page) => replaceWord(page, 'send', 'amend'), 'Draft amend'],
+  ['a word swapped for a spoken one that starts alike', 'send',
+    (page) => replaceWord(page, 'send', 'sent'), 'Draft sent'],
+  ['a typed letter equal to the spoken one beside it', 'apple', async (page) => {
+    await page.locator('#msg').evaluate((box) => box.setSelectionRange(6, 6));
+    await page.keyboard.type('a');
+    await page.keyboard.press('Delete');
+  }, 'Draft a'],
+]) {
+  test('Discard keeps ' + name, async ({ page }) => {
+    await openThread(page, [timed('human', 'Start', 0)]);
+    const message = page.locator('#msg');
+    await message.fill('Draft');
+    await page.getByRole('button', { name: 'Start voice input' }).click();
+    await emitFinal(page, spoken);
+    await message.focus();
+    await edit(page);
+    await page.getByRole('button', { name: 'Discard spoken words' }).click();
     await expect(message).toHaveValue(wanted);
   });
 }
@@ -1511,10 +1545,24 @@ function sendPartial(text) {
   window.__voiceFake.recognitions.at(-1).emitPartial(text);
 }
 
+async function replaceWord(page, from, to) {
+  const message = page.locator('#msg');
+  await message.focus();
+  await message.evaluate((box, word) => {
+    const at = box.value.indexOf(word);
+    box.setSelectionRange(at, at + word.length);
+  }, from);
+  await page.keyboard.insertText(to);
+}
+
 async function emitResults(page, phrases) {
   await page.evaluate((list) => {
     const results = list.map(([transcript, isFinal]) => Object.assign([{ transcript }], { isFinal }));
-    window.__voiceFake.recognitions.at(-1).onresult({ resultIndex: 0, results });
+    // Like a browser, point at the first phrase that is new or still changing.
+    const recognition = window.__voiceFake.recognitions.at(-1);
+    const resultIndex = recognition.finished || 0;
+    recognition.finished = list.filter(([, isFinal]) => isFinal).length;
+    recognition.onresult({ resultIndex, results });
   }, phrases);
 }
 
