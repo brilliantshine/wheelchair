@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Does the report ever include chat text?
-- **Context:** Chat often explains a bug best, but it is free text: no filter can reliably find every private detail or piece of project code in it.
-- **Options:** never, only the reporter's own note; opt-in per report, shown in the preview; on by default.
-- **Recommendation:** opt-in per report.
-
 ### Q2: What can someone do with a finished report?
 - **Context:** Collin may debug his own install; other people need to hand him a report.
 - **Options:** download or copy only; also start a bugfix thread from it; also open a prefilled GitHub issue.
@@ -48,6 +43,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | 1 | Plan in two parts: a working filtered report first, polish as a follow-up | Using a report on a real bug shows what is missing | user |
 | 2 | Anyone running wheelchair can make a report and hand it to Collin, so names, emails and folder paths are filtered along with passwords and keys | Collin confirmed IDEA.md | user |
+| 3 | Chat is off by default. The person can add recent messages to one report and reads the filtered text before sharing | Many bugs do not need chat, and no filter recognizes every private detail in free text | user |
 
 ## Spec
 
