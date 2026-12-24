@@ -319,7 +319,7 @@ Attempt 9 found that the newer code reader removed useful text after an empty pa
 |---|---|---|---|
 | g14, g17, g18 in chat code blocks | The block is replaced by "[code block left out]" before the machines, the filter and the cut | sub-lead | `viewer/app/problem-report.js:224` |
 | g14, g18 in inline code | One rule on one line, only where the older reader found nothing | sub-lead | `viewer/app/report-filter.js:41`, `:388` |
-| g19, g20, g21 | The 17ee92553 reader handles them again | sub-lead | `viewer/app/report-filter.js:303` |
+| g19, g20, g21 | The 17ee92553 reader handles them again | sub-lead | `viewer/app/report-filter.js:325` |
 | g14, g17 and three backticks on one line (g18) in the note | Known limit, by Collin's choice | | PLAN.md, Accepted Risks |
 
 Inside chat, a label right before a block (`Password: [code block left out]`) shows as "Password: [filtered secret]", because the filter reads the bracket as the value. Nothing private stays; only the reason shown differs.
