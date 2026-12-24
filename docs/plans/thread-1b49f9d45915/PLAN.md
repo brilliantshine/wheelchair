@@ -164,3 +164,5 @@ flowchart TD
 - 2026-12-23 — T5 accepted (band: scout): the diff holds the child's stdin closed until both replies are handled. The file passed in the merged machine run, 357 of 357 across five files.
 - 2026-12-23 — Choice: T5, `machine/test/native-runner.test.js`: the file's existing five-second deadline covers both the evidence and completion waits.
 - 2026-12-23 — Integrated Spec validation passed at 4b758ea09. Verification attempt 1 starts.
+- 2026-12-23 — Verification attempt 1 passed on c2d66b0a8 with no gaps and no rare paths.
+- 2026-12-23 — Full run on c2d66b0a8: eight suites passed; `viewer-browser` failed one Firefox test, `viewer/test/app-mockups.spec.js:1276`. The same test fails with the same error on main (720fea1c3) when the CPU is busy, 6 of 160 runs, so the commit is covered.
