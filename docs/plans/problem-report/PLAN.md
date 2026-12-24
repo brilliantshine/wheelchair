@@ -319,12 +319,12 @@ file tables in `viewer/AGENTS.md` and `machine/AGENTS.md`; `viewer/app/API.md` a
 
 New modules get one test file each named after the module; the rest extends existing files.
 Use invented values only.
-- S10: `npm --prefix viewer test -- viewer/test/report-filter.test.js`: a table of inputs and
+- S10: `npm --prefix viewer test -- test/report-filter.test.js`: a table of inputs and
   exact outputs for every rule, order, exemption, spaces in known folders, JSON-quoted
   secrets, whole `Authorization: Basic` and multi-pair `Cookie` headers, a known commit kept and
   any other 40-character hex removed, kept UUIDs/install paths/routes/browser versions, own-address
   stack frames, one-word and two-letter and Chinese names, and filtering twice.
-- S6, S7 (hub side), S8, S11: `npm --prefix viewer test -- viewer/test/problem-report.test.js`:
+- S6, S7 (hub side), S8, S11: `npm --prefix viewer test -- test/problem-report.test.js`:
   a thread record seeded with a marked private value in every free-text field (title, brief,
   card text, queue, branch, account) yields a report with none of them; offline, slow (short
   injected limit, including a reply that trickles) and 404 machines; a secret crossing the
@@ -517,11 +517,11 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Report filter and its table test (S10) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Standard: gpt-6.1-terra, effort high (first worker returned it without work or a cause) | wc-45e44956359b-worker-5 | `npm --prefix viewer test -- viewer/test/report-filter.test.js` | in_progress |
+| T1 | Report filter and its table test (S10) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Standard: gpt-6.1-terra, effort xhigh (two workers did not finish) | wc-45e44956359b-worker-8 | `npm --prefix viewer test -- test/report-filter.test.js` | in_progress |
 | T2 | Machine half: log reading and saved-key ranges (S7) | `machine/lib/report-logs.js`, `machine/lib/key-redact.js`, `machine/lib/project-keys.js`, the route in `machine/service.js`, `machine/API.md`, `machine/AGENTS.md`, their tests | Standard: gpt-6.1-terra, effort high (first worker returned it without work or a cause) | wc-45e44956359b-worker-6 | `node --test machine/test/report-logs.test.js` and the key tests | in_progress |
 | T3 | `recentMessages` for the chat part (S6 item 3) | `viewer/app/history.js` and its existing test file | Standard: gpt-6.1-terra, effort high (first worker returned partial, uncommitted work) | wc-45e44956359b-worker-7 | the test file covering `viewer/app/history.js` | in_progress |
-| T4 | Hub half: gathering, details, report route (S6, S7, S8, S11; C1, C3); after T1 to T3 | `viewer/app/problem-report.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, tricky | | `npm --prefix viewer test -- viewer/test/problem-report.test.js` | pending |
-| T5 | Report screen, entries and browser errors (S1 to S5, S9; C2) | `viewer/pages/problem-report.{js,css}`, `viewer/pages/browser-errors.js`, `viewer/pages/*.html`, small edits in `thread.js` and `settings.js`, `viewer/test/problem-report.spec.js` | Standard: gpt-6.1-terra | wc-45e44956359b-worker-4 | `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | in_progress |
+| T4 | Hub half: gathering, details, report route (S6, S7, S8, S11; C1, C3); after T1 to T3 | `viewer/app/problem-report.js`, `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/test/problem-report.test.js` | Standard: gpt-6.1-terra, tricky | | `npm --prefix viewer test -- test/problem-report.test.js` | pending |
+| T5 | Report screen, entries and browser errors (S1 to S5, S9; C2) | `viewer/pages/problem-report.{js,css}`, `viewer/pages/browser-errors.js`, `viewer/pages/*.html`, small edits in `thread.js` and `settings.js`, `viewer/test/problem-report.spec.js` | Standard: gpt-6.1-terra | wc-45e44956359b-worker-4 | `npm --prefix viewer run test:browser -- test/problem-report.spec.js test/app-thread-header-menu.spec.js test/app-settings.spec.js` | in_progress |
 | T6 | Whole path in a browser against the real hub, guide, routers and test map; after T4 and T5 | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json`, unstubbed cases in `viewer/test/problem-report.spec.js` | Standard: gpt-6.1-terra | | browser spec, `node --test test-support/test/*.test.js` | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -538,3 +538,5 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — T2: the first worker returned the task with no files changed and no cause given. Brief rewritten into committed stages; fresh worker at high effort.
 - 2026-12-24 — T3: the first worker returned a partial, uncommitted change without the real transcript tests. A fresh worker at high effort starts from that patch.
 - 2026-12-24 — T5: the first worker returned the task unstarted, then resumed after a message with staged steps and is still working under the same row.
+- 2026-12-24 — T1: the second worker stopped after two failed runs of the same test. The cause is its structure, which hides text after an earlier marker from later rules. New brief fixes the structure; fresh worker at xhigh effort starts from its commit.
+- 2026-12-24 — Spec validation: the two `npm --prefix viewer test` commands named paths from the repository root, which that runner cannot find. Corrected to `test/...`; nothing else in the Spec changed.
