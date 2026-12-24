@@ -12,6 +12,7 @@ const connectors = require('../../../connectors');
 
 const MAX = 1024 * 1024;
 const MAX_MEDIA = 16 * 1024 * 1024;
+const MAX_OUTBOUND = 4 * MAX_MEDIA;
 
 function lines(stream, onLine, fail, full = () => false, max = MAX) {
   let partial = Buffer.alloc(0), held = null;
@@ -161,9 +162,36 @@ function serve({ handle, config }) {
   const fences = new Set();
   let awaitingRole = !!config.idleStart;
   let child, startup, timer, terminal, resumeOutput, manual = false, stopping = false, blocked = false;
+  const outbound = [];
+  let outboundBytes = 0;
+  const flushOutbound = () => {
+    if (stopping || !child?.stdin || child.stdin.destroyed) {
+      outbound.length = 0;
+      outboundBytes = 0;
+      return;
+    }
+    while (outbound.length) {
+      const line = outbound.shift();
+      outboundBytes -= Buffer.byteLength(line);
+      if (!child.stdin.write(line)) {
+        blocked = true;
+        return;
+      }
+    }
+    blocked = false;
+  };
   const send = packet => {
-    if (blocked || stopping) throw Error('CLI unavailable');
-    blocked = !child.stdin.write(JSON.stringify(packet) + '\n');
+    if (stopping || !child?.stdin || child.stdin.destroyed) throw Error('CLI unavailable');
+    const line = JSON.stringify(packet) + '\n';
+    const bytes = Buffer.byteLength(line);
+    if (outboundBytes + bytes > MAX_OUTBOUND) throw Error('CLI unavailable');
+    if (!blocked && !outbound.length) {
+      blocked = !child.stdin.write(line);
+    } else {
+      outbound.push(line);
+      outboundBytes += bytes;
+      blocked = true;
+    }
   };
   const runtime = new Runtime(journal, adapter, send, context, {
     comparisonVerifier: Boolean(config.role === 'verifier' && config.buildBinding),
@@ -183,6 +211,8 @@ function serve({ handle, config }) {
   function stop() {
     if (stopping) return;
     stopping = true;
+    outbound.length = 0;
+    outboundBytes = 0;
     controls.abort();
     if (!child) return finish(true, null, null);
     child.stdin?.destroy();
@@ -323,6 +353,8 @@ function serve({ handle, config }) {
   }
   function finish(gone, code, signalName) {
     stopping = true;
+    outbound.length = 0;
+    outboundBytes = 0;
     controls.abort();
     clearInterval(healer);
     clearTimeout(startup);
@@ -369,6 +401,8 @@ function serve({ handle, config }) {
 
   function start() {
     blocked = false;
+    outbound.length = 0;
+    outboundBytes = 0;
     const env = { ...config.env };
     // Scoped tool calls authenticate in this process. Never pass the parent
     // session token to a CLI that only needs the tool descriptor.
@@ -378,7 +412,7 @@ function serve({ handle, config }) {
     });
     startup = setTimeout(() => { if (runtime.work === 'starting') fail(); }, runtime.conversation ? 100000 : 10000);
     startup.unref();
-    child.stdin.on('drain', () => { blocked = false; });
+    child.stdin.on('drain', flushOutbound);
     child.stdin.on('error', fail);
     child.on('error', fail);
     child.once('close', closed);

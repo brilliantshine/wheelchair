@@ -33,7 +33,10 @@ async function tick(hub) {
       let state;
       try { const r = await hub.client.passThrough(machine, `/v1/harnesses/${provider}/install`, 'GET'); if (r.status >= 200 && r.status < 300) state = r.body; } catch { /* Lost jobs are closed by the deadline. */ }
       if (e.job_started_at && state?.started_at === e.job_started_at && state.state !== 'running') {
-        e.finished_at = state.finished_at || stamp; e.ok = state.state === 'succeeded'; e.version_after = statuses[machine]?.harnesses?.[provider]?.version ?? null;
+        const versionAfter = statuses[machine]?.harnesses?.[provider]?.version ?? null;
+        const cli = require('./providers.js').PROVIDERS[provider]?.cli;
+        if (state.state === 'succeeded' && !versionAfter && cli && statuses[machine]?.cliProblems?.[cli] && now - Date.parse(e.last_attempt_at) < 20 * 60000) continue;
+        e.finished_at = state.finished_at || stamp; e.ok = state.state === 'succeeded'; e.version_after = versionAfter;
         e.error = e.ok ? null : state.explanation || (Array.isArray(state.output_tail) ? state.output_tail : String(state.output_tail || '').split('\n')).filter(Boolean).at(-1) || null;
       } else if (now - Date.parse(e.last_attempt_at) >= 20 * 60000) { e.finished_at = stamp; e.ok = false; e.error = 'Lost track of the update; it will be tried again tomorrow'; }
       else continue;

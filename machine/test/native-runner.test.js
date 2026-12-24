@@ -3628,3 +3628,64 @@ test('reply-due bounds text by bytes and preserves structured tool results', () 
   due.answered('turn', start.state, 'late answer');
   assert.equal(due.start('turn').reminders.length, 0);
 });
+
+test('parallel large dynamic tool replies queue across stdin backpressure instead of faulting the runner', async t => {
+  const http = require('node:http');
+  const root = makeTempSync('native-stdin-backpressure-');
+  const bigBase64 = Buffer.alloc(220 * 1024, 0x41).toString('base64');
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ kind: 'image', mime_type: 'image/png', data: bigBase64 }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  fs.writeFileSync(path.join(root, 'codex'), `#!${process.execPath}
+const send = event => console.log(JSON.stringify(event));
+const replies = new Map();
+let got = 0;
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const frame = JSON.parse(line);
+  if (frame.method === 'initialize') return send({ id: frame.id, result: {} });
+  if (frame.method === 'thread/start') return send({ id: frame.id, result: { thread: { id: 'thread-1' }, model: 'test-model' } });
+  if (frame.method === 'turn/start') {
+    send({ id: frame.id, result: { turn: { id: 'turn-1' } } });
+    send({ method: 'turn/started', params: { threadId: 'thread-1', turn: { id: 'turn-1' } } });
+    for (const n of [1, 2]) {
+      send({ id: 100 + n, method: 'item/tool/call', params: {
+        threadId: 'thread-1', turnId: 'turn-1', callId: 'call-' + n,
+        tool: 'wheelchair_read_attachment', arguments: { path: '/fixture/img-' + n + '.png' },
+      } });
+    }
+    return;
+  }
+  if ((frame.id === 101 || frame.id === 102) && frame.result) {
+    replies.set(frame.id, frame.result);
+    if (++got === 2) {
+      const ok = [101, 102].every(id => replies.get(id)?.success && replies.get(id).contentItems?.[1]?.type === 'inputImage'
+        && replies.get(id).contentItems[1].imageUrl.length > 250000);
+      send({ method: 'turn/completed', params: { threadId: 'thread-1', turn: { id: 'turn-1', status: ok ? 'completed' : 'failed' } } });
+    }
+  }
+});`, { mode: 0o755 });
+  const config = {
+    ...identity, thread: 'example', cwd: root, cli: 'codex',
+    env: { PATH: root, WHEELCHAIR_MACHINE_ORIGIN: origin, WHEELCHAIR_SESSION_TOKEN: 'tok' },
+    model: 'test-model', versionString: '0.178.0', sandbox: 'read-only', agentTools: 'lead',
+  };
+  const owners = new (require('../service').MachineService)({ stateDir: root }).nativeOwners;
+  t.after(() => until(() => owners.stopThread(config.thread)));
+  const status = await owners.start(config);
+  assert.equal(status.work, 'idle');
+  await owners.command(config, { op: 'submit', id: 'two-images', text: 'read both images' });
+  const settled = await until(async () => {
+    const turn = await owners.command(config, { op: 'turn', turn: 'turn-1' });
+    return turn?.type === 'settled' && turn;
+  });
+  assert.equal(settled.status, 'completed');
+  const saved = owners.saved(owners.owner(config));
+  assert.equal(saved.events.some(e => e.type === 'fault'), false);
+});

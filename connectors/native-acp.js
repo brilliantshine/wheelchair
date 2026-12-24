@@ -2,8 +2,8 @@
 
 // A session/update has no prompt ID. Never issue overlapping requests or
 // treat a chunk, a tool request, or a cancellation write as completion.
-module.exports = function acp(config, cli, versionString) {
-  const run = require('./native-stream')(config, versionString);
+module.exports = function acp(config, cli, minVersion) {
+  const run = require('./native-stream')(config, minVersion);
   if (config.effort) throw Error('ACP effort not verified');
   const unverified = (message = 'unverified ACP model') =>
     Object.assign(Error(message), { code: 'NATIVE_MODEL_UNVERIFIED' });
@@ -34,7 +34,7 @@ module.exports = function acp(config, cli, versionString) {
   }
   function ready(emit) { emit({ type: 'ready', conversation: sid }); }
   return {
-    versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [config.executable || cli, 'acp'],
+    versionString: run.versionString, capabilities: ['submit', 'interrupt', ...(run.server ? ['answer'] : [])], argv: [config.executable || cli, 'acp'],
     start(send) {
       init(send, 'initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'wheelchair', version: '1' } });
     },

@@ -436,3 +436,35 @@ test('scheduler maps an Antigravity split aside to Gemini', async () => {
   let posts = 0; hub.client.passThrough = async (_machine, _route, method) => { if (method === 'POST') posts++; return { status: 200, body: { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' } }; };
   const scheduler = require('../app/harness-update.js'); await scheduler.tick(hub); assert.equal(posts, 0); assert.equal((await scheduler.describe(hub))['host/gemini'].waiting, true);
 });
+
+test('scheduler waits for versionCheck CLIs to finish probing before recording version_after', async () => {
+  const scheduler = require('../app/harness-update.js');
+  const status = statusFor('kimi');
+  status.kimi.version = '2.10.1';
+  status.kimi.managed = true;
+  status.recipes = { kimi: true };
+  const { hub } = await harnessFixture({ host: status });
+  let now = Date.parse('2026-01-01T00:00:00Z');
+  let job = { state: 'idle', started_at: null, finished_at: null, explanation: null, output_tail: '' };
+  hub.state.now = () => now;
+  hub.client.passThrough = async (_machine, _route, method) => {
+    if (method === 'GET') return { status: 200, body: { ...job } };
+    job = { state: 'running', started_at: new Date(now).toISOString(), finished_at: null, explanation: null, output_tail: '' };
+    return { status: 202, body: { state: 'running', started_at: job.started_at } };
+  };
+  await scheduler.tick(hub);
+  job = { ...job, state: 'succeeded', finished_at: '2026-01-01T00:00:30.000Z' };
+  status.kimi.version = undefined;
+  status.kimi.problem = "Checking Kimi Code's version";
+  now += 60_000;
+  await scheduler.tick(hub);
+  assert.equal((await scheduler.describe(hub))['host/kimi'].status, 'updating');
+  status.kimi.version = '2.11.0';
+  delete status.kimi.problem;
+  now += 60_000;
+  await scheduler.tick(hub);
+  const done = (await scheduler.describe(hub))['host/kimi'];
+  assert.equal(done.status, 'updated');
+  assert.equal(done.version_before, '2.10.1');
+  assert.equal(done.version_after, '2.11.0');
+});

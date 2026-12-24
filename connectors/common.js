@@ -4,6 +4,12 @@ const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 exports.strictSemver = value => typeof value === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value);
+exports.nativeVersionSupported = (actual, min) => {
+  if (typeof actual !== 'string' || typeof min !== 'string') return false;
+  if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(actual) || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(min)) return false;
+  const a = actual.split('.').map(Number), b = min.split('.').map(Number);
+  return a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] >= b[2]));
+};
 exports.root = path.resolve(__dirname, '..');
 exports.quote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
 exports.iso = value => { const date = new Date(typeof value === 'number' ? value * 1000 : value); return value != null && !Number.isNaN(date.getTime()) ? date.toISOString() : null; };
