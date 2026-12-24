@@ -20,7 +20,7 @@ Source: `protocol/app/reviewer.md:35-36`, `protocol/templates/PLAN.md:46-47`
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:255-269`, `protocol/app/lead.md:271-277`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:140-147`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:304-332`, `protocol/app/lead.md:1093-1096`, `viewer/app/auto-merge.js:32`
+Source: `protocol/app/lead.md:255-269`, `protocol/app/lead.md:271-277`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:140-148`, `protocol/app/verifier.md:197-203`, `protocol/app/sub-lead.md:92-98`, `protocol/app/sub-lead.md:304-332`, `protocol/app/lead.md:1093-1096`, `viewer/app/auto-merge.js:32`
 
 For a fix, the checker reads the cause note and checks that it names the cause and the fix removes it. For changes it checks for four shortcuts: duplicate rules, logic in the wrong owner, bug-dodging special cases, and retries or fallbacks that hide project failures. It also checks new rules against the Owners list. Quick applies the same cause check but looks for shortcuts and owners only in the diff; Skip has no checker. Approved labelled stopgaps are exempt.
 
