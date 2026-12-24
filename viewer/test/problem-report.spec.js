@@ -873,4 +873,21 @@ test.describe('real hub reports', () => {
     expect(await pending).toBeTruthy();
   });
 
+  test("real hub: chat is refused when the thread's own machine is away", async ({ page }) => {
+    await signIn(page, real);
+    await page.goto(`${real.server.url}/app/thread?id=${real.seeded.awayId}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    const start = Date.now();
+    await dialog.getByRole('switch').check();
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(dialog.locator('.pr-error p')).toContainText('Could not read chat');
+    console.log(`Away chat refusal: ${Date.now() - start} ms`);
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
+    await dialog.getByRole('switch').uncheck();
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+  });
+
 });
