@@ -64,6 +64,21 @@ test('real repository changes include readers across suites', () => {
   }
   assert.deepEqual(missing, []);
 });
+test('problem report sources select their cross-layer tests', () => {
+  for (const [file, suite, reader] of [
+    ['viewer/pages/problem-report.js', 'viewer-browser', 'viewer/test/problem-report.spec.js'],
+    ['viewer/pages/problem-report.css', 'viewer-browser', 'viewer/test/problem-report.spec.js'],
+    ['viewer/pages/browser-errors.js', 'viewer-browser', 'viewer/test/problem-report.spec.js'],
+    ['machine/lib/report-logs.js', 'viewer-node', 'viewer/test/problem-report.test.js'],
+  ]) {
+    const f = fixture();
+    f.write('test-support/test-map.json', fs.readFileSync(path.resolve(__dirname, '../test-map.json'), 'utf8'));
+    f.write(file, 'before'); f.write(reader, ''); f.git('add', '.'); f.git('commit', '-qm', 'sources');
+    f.write(file, 'after');
+    const selection = f.pick().suites.find(s => s.suite === suite);
+    assert.ok(selection && selection.files.includes(reader), `${file} selects ${reader}`);
+  }
+});
 test('private helper changes select the cached helper suite', () => {
   const f = fixture();
   const map = require('../test-map.json');
