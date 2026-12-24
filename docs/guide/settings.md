@@ -67,3 +67,11 @@ Source: `viewer/pages/settings.js:1368`, `viewer/pages/settings.js:1371`, `viewe
 Updating from Settings refuses when files in the wheelchair folder have edits that are not committed, so it never overwrites your work. Edits to plan files under `docs/plans/` do not block it: the update keeps them. It stops only if the update itself changes one of those plan files, and then it names them so you can commit or discard those edits first.
 
 Source: `machine/update-runner.js:53`, `machine/update-runner.js:54`, `machine/update-runner.js:58`
+
+### How do agent program updates work?
+
+Under **Settings → AI providers → Harnesses**, **Keep agent programs updated** controls daily updates of programs installed by wheelchair. Updates wait until the program's agents finish their turns. Programs installed another way must be updated yourself. Turning the switch off stops new scheduled updates; an update already running finishes.
+
+Each installed program shows its version and, when available, whether it was updated, already current, failed, is updating, is waiting for agents to finish, or was installed outside wheelchair. Failed updates show the error.
+
+Source: `viewer/pages/settings.js:3283-3292`, `viewer/pages/settings.js:3363-3370`, `viewer/app/harness-update.js:30-38`, `viewer/app/harness-update.js:43-55`
