@@ -33,7 +33,10 @@ const emphasis = /(?:\*{1,3}|_{1,3})/.source;
 const secretSign = '(?:(?:=>|={1,3}|:=|:|：|＝)(' + emphasis + ')?' + /[ \t]*/.source
   + '|' + /(?<=["'\x60]),(?:\s|\\+[nrt]){0,64}(?=\\*["'])/.source
   + '|' + /(?<=[ \t])is(?::[ \t]*|[ \t]+(?=["'\x60]))/.source + ')';
-const secretField = new RegExp(secretName + emphasis + '?' + /(\\*["'\x60])?/.source + emphasis + '?' + /[ \t]*/.source + secretSign, 'gi');
+const secretField = new RegExp(secretName + emphasis + '?' + /(?:(\\*["'\x60])\]?)?/.source + emphasis + '?' + /[ \t]*/.source + secretSign, 'gi');
+// A label that ends its line can have its value in backticks or a code block below.
+const valueBelowAt = new RegExp('(?:' + /[ \t]*(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)/.source + '){1,3}[ \\t]*(?:(\x60{3})'
+  + /[\w+.-]*[ \t]*(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)/.source + '|\x60(?!\x60))', 'y');
 const secretFlag = new RegExp(/(?<![\w-])--[\w-]{0,64}?/.source + secretName.replace(/\)$/, '|pass)')
   + /(?:[ \t]+|[ \t]*(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)[ \t]*-[ \t]+)(?![-<(|&;>\s])/.source, 'gi');
 const secretCell = new RegExp('^[\\w .*`"-]*?' + secretName + '[*_`"\\s]*$', 'i');
@@ -333,6 +336,16 @@ function redactSecrets(text, known, savedRanges) {
       return line[1].length > indent ? start + line[0].length : 0;
     }
     let start = prefixEnd;
+    const below = !flag && matchAt(valueBelowAt, input, start);
+    if (below) {
+      const opened = start + below[0].length;
+      const from = opened + matchAt(indentAt, input, opened)[0].length;
+      const limit = lineEnd(input, from);
+      const closing = below[1] ? input.indexOf(below[1], from) : from + input.slice(from, limit).indexOf('`');
+      const to = closing >= from ? closing : limit;
+      const value = input.slice(from, to).trimEnd().replace(/(?:\\{1,8}[rn])+$/, '');
+      return value ? [from, from + value.length, to] : null;
+    }
     const wrapped = indentedLine(start);
     if (wrapped && matchAt(wrappedValueAt, input, wrapped)) start = wrapped;
 
