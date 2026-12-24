@@ -15,7 +15,11 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-None.
+### Q4: What happens to text that an offline machine could not check for its saved keys?
+- **Context:** Review round 2 decision. Only the machine that stores a tool key can find it. Recognizable keys are caught anyway; an unusual one, pasted into the note or chat, would stay.
+- **Options:** save with a clear warning; block saving until every machine answers.
+- **Recommendation:** save with a clear warning.
+
 
 ## Watch List
 
@@ -97,7 +101,8 @@ stored anywhere else.
    any cutting: card presses (`card: true` rows), card decisions and other agents' messages
    are skipped before counting to 20, `[attached: ...]` lines become `[attachment]`, and the
    full text is returned. Each message is filtered whole and only then cut to 4,000
-   characters. If the chat cannot be read, the switch shows an error and adds nothing.
+   characters. If no message is found, the switch shows "No chat messages could be read" and adds
+   nothing.
 4. "Thread details" (thread scope): built field by field from an allowlist, never by copying
    the record. Thread: id, stub, archived, single or multi repo, created and updated times,
    verification level, computed status key. Per session: name, role, provider, model, effort,
@@ -132,24 +137,32 @@ counted. Nothing is cut in the middle of a line.
 - A missing tool, unit, permission or file gives `unavailable`, never an error for the whole
   report. The route reads only these fixed places; the caller cannot name a path or unit.
 
-**Saved keys.** Project keys never leave the machine that stores them, so each machine
-removes its own. The same route also takes `texts: [string]` (up to 2 MiB in all) and returns
-them, in order, with every key value that machine stores replaced through `redactCapture`;
-its own log lines get the same treatment before any line is dropped. The values come from a
-new function in `machine/lib/project-keys.js` that reads and checks every store in its
-`project-keys` folder, including those of projects no longer listed. If any store cannot be
-read the route answers 503 and returns no text or logs.
+**Saved keys.** Keys saved for tools never leave the machine that stores them, so each machine
+finds its own. Before dropping or returning any log line, the machine replaces its key values
+in it with `redactCapture`. The same route also takes `texts: [string]` and returns `matches`:
+for each text, the byte ranges where one of its key values appears, never the values. The
+ranges come from the same search `redactCapture` uses, which `machine/lib/key-redact.js`
+exports as a second function; a stretch it could not check counts as a match. The values are
+those of every store in the machine's `project-keys` folder, including projects no longer
+listed (a new listing function in `machine/lib/project-keys.js`), and of the shared store
+(`readSharedKeys` in `machine/lib/shared-keys.js`). If any store cannot be read the route
+answers 503 with no logs or matches.
 
 Every report text (note, chat, browser errors, details, and logs from other machines) goes,
-whole and unfiltered, through every registered machine that answers, and then through the hub
-filter. These are the user's own machines, over the existing hub-to-machine sign-in. In the
-hub filter the markers `[key]` and `[not checked for keys]` become `[filtered secret]`.
+whole and unfiltered, to every registered machine at the same time. The hub joins all the
+returned ranges on the original text, replaces each joined stretch with `[filtered secret]`,
+and then runs its own filter. These are the user's own machines, over the existing
+hub-to-machine sign-in. A request carries at most 2 MiB of whole texts; more go in further
+requests. A chat message or detail over 256 KiB is replaced by "[too long, left out]" before
+this. In logs, the markers `[key]` and `[not checked for keys]` become `[filtered secret]`.
 
 The hub asks its own machine for `viewer`; a thread report asks the thread's machine for
 `machine` (and the hub's own machine too when different); an app report asks every
 registered machine for `machine` and the hub's for `update`. Requests to different machines
 run together, each limited to 8 seconds in total for the base part and 3 for the note and
-chat parts, however slowly the reply arrives.
+chat parts, however slowly the reply arrives. A machine that did
+not answer is taken as not answering for the next 60 seconds without being asked, except when
+the dialog gathers the base part.
 
 **S8. Missing logs.** A machine that is offline, slow, or too old to have the route (404)
 does not stop the report. The dialog shows "Some logs are missing" with "One machine
@@ -165,10 +178,10 @@ thread's own machine does not answer.
 **S9. Browser errors.** `viewer/pages/browser-errors.js`, loaded without `defer` before the
 other scripts by every `viewer/pages/*.html`, listens for `error` and `unhandledrejection`
 and keeps the last 30 in `sessionStorage`: time, page path without its query, message
-(up to 1,000 characters) and stack (up to 2,000). Cutting happens at the last whitespace
-before the limit, dropping an unbroken run entirely, so half a secret is never kept. The page
-sends at most 128 KiB of them, newest kept, and the report says how many were left out. They survive moving between pages in that tab. Blocked
-storage falls back to memory. It must never throw or change how the error is reported. The
+and stack. A message over 2,000 characters or a stack over 8,000 is replaced whole by
+"[too long, left out]", never cut, so half a secret is never kept. The page sends at most
+128 KiB of them, newest kept, and the report says how many were left out. They survive moving
+between pages in that tab. Blocked storage falls back to memory. It must never throw or change how the error is reported. The
 dialog sends them to the hub for filtering when it gathers.
 
 **S10. The filter.** `viewer/app/report-filter.js` is the only place that decides what is
@@ -194,8 +207,9 @@ list of known values. In this order:
    first part is one of the repo's own code directories (`viewer`, `machine`, `connectors`,
    `protocol`, `install`, `sensitivity`, `codex`), written `<wheelchair>/viewer/app/hub.js:156`,
    and app routes starting `/wheelchair/` or `/v1/`, without their query.
-6. IP addresses (v4 and v6) except loopback, `0.0.0.0` and a version number right after
-   `Name/` (as in `Chrome/143.0.0.0`), and `*.ts.net` and `*.local`
+6. IP addresses (v4 and v6) except loopback, `0.0.0.0` and a version number right
+   after a browser's own name and a slash (`Chrome`, `Chromium`, `HeadlessChrome`, `CriOS`,
+   `Edg`, `OPR`, `Safari`, `Version`, `Firefox`, `FxiOS`), and `*.ts.net` and `*.local`
    names. → `[filtered address]`
 7. Known names in any letter case. → `[filtered name]`:
    - the name in Settings, whole and each of its words of two characters or more; OS user
@@ -205,7 +219,7 @@ list of known values. In this order:
      has them. One of these that is among the app's own words (`wheelchair`, `viewer`,
      `machine`, `hub`, `lead`, `worker`, `main`, `default`, and the stock `default-<provider>`
      account ids) is not replaced, or logs would become unreadable.
-   A match must not touch another letter or digit, except that names in scripts written
+   Paths and routes kept by rules 4 and 5 are skipped by this rule. A match must not touch another letter or digit, except that names in scripts written
    without spaces (Chinese, Japanese, Thai and the like) match anywhere.
 Longer known values are replaced before shorter ones. Filtering already filtered text
 changes nothing.
@@ -221,9 +235,12 @@ rules still apply, including taking the user name out of `/home/<name>` and `/Us
 origin checks and `cache-control: no-store`:
 - `{ part: "base", thread?, browser_errors, client }` → `{ generated_at, parts: { header,
   details, browser_errors, logs }, missing: [{ reason: "unreachable" | "outdated" }] }`
-- `{ part: "chat", thread }` → `{ text }`; an app report, assistant or project-lead thread
+- `{ part: "chat", thread }` → `{ text, unchecked }`; an app report, assistant or project-lead thread
   gets 422.
-- `{ part: "note", note }` → `{ text }`
+- `{ part: "note", note }` → `{ text, unchecked }`
+The base reply has `unchecked` too: the numbers of the machines that did not answer for that
+part. The page joins the three lists and writes the S8 line about saved keys once, at the end
+of the header.
 All text returned is already filtered. Bodies over 256 KiB, more than 30 errors or a note over
 4,000 characters are refused with 400. An unknown thread, or one the existing
 thread routes would not show (such as an unpublished follow-up), gets the same refusal
@@ -239,6 +256,7 @@ stops, and always before saving.
 - Credential patterns: `viewer/pages/credential-guard.js` (existing); called by the filter.
 - Visible chat rows, their selection and count: `viewer/app/history.js` (`recentMessages`); called by `viewer/app/problem-report.js`.
 - Listing all stored project key values: `machine/lib/project-keys.js`; called by `machine/lib/report-logs.js`.
+- Finding key values in text: `machine/lib/key-redact.js`; called by `machine/lib/report-logs.js` and its existing callers.
 - Reading service logs and removing saved keys: `machine/lib/report-logs.js`; called by the route in `machine/service.js`.
 - Stored browser errors (`sessionStorage`): `viewer/pages/browser-errors.js`; read by `problem-report.js` in pages.
 - Dialog, joining of parts, Download and Copy: `viewer/pages/problem-report.js` with `problem-report.css`; opened by `thread.js` and `settings.js`.
@@ -287,12 +305,14 @@ Use invented values only.
   4,000 character mark; the size cut; refusals, including an unpublished follow-up; no fallback
   when known values cannot be read. One case runs the real machine service
   (`viewer/test/helpers/real-machine.js`) on a temporary state folder with a stored project key and a fake `journalctl`, and shows the key gone from log,
-  note and chat text in the hub's reply.
+  note and chat text in the hub's reply. Two fake machines with different, overlapping keys
+  both have theirs removed from one text.
 - `recentMessages`: extend the test file that covers `viewer/app/history.js`: 20 messages found
   in a card-heavy thread, card presses skipped, attachments replaced.
 - S7 (machine side): `node --test machine/test/report-logs.test.js`: fake `journalctl`,
   macOS tail, caps, unavailable sources, stored key values removed from logs and `texts`
-  (including a store for an unlisted project), unreadable key store,
+  (including a store for an unlisted project and
+  the shared store), unreadable key store,
   and hub-only access.
 - S1 to S5, S9: `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js`:
   both entries, focus and Esc, chat switch opening the preview, saved text equal to previewed
@@ -367,7 +387,7 @@ review rounds and stays as review history.
 
 ### Round 2 — 2026-12-24
 
-**Lanes:** pending; cross-family: pending.
+**Lanes:** Claude / opus (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Input:** `6bdc3ca4e46c940628ba008d44564c80040b014d`. **State:** reserved.
 
@@ -381,6 +401,16 @@ review rounds and stays as review history.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Note and chat replies cannot say which machines were not checked | upheld | S11 `unchecked` on every part |
+| intent | minor | Each typing pause waits on a sleeping machine | upheld | S7: not asked again for 60 seconds |
+| intent | minor | Name rule breaks kept paths | upheld | S10 rule 7 skips them |
+| mechanics | blocking | Combining rewritten copies from several machines is undefined | upheld | S7: machines return ranges, the hub joins them |
+| mechanics | blocking | An offline machine's saved key can stay in the note, errors or other logs | user-decision | Open Question Q4 |
+| mechanics | blocking | Shared key store not covered | upheld | S7 |
+| mechanics | blocking | Cutting at whitespace can split a quoted password | upheld | S9: too long is left out whole |
+| mechanics | major | Request cap has no rule for larger input | upheld | S7: several requests, 256 KiB per text |
+| mechanics | major | Failed chat read looks like success | upheld | S6: empty chat is an error; S8 already refuses chat when its machine is away |
+| mechanics | major | Version exception keeps real addresses | upheld | S10 rule 6: browser names only |
 
 ## Prior Work
 
