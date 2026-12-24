@@ -3,6 +3,7 @@
 const { resolveThreadStatus } = require('./status.js');
 const { fields: cardFields, legacyKinds } = require('./card.js');
 const { PROVIDERS } = require('./providers.js');
+const { isIP } = require('node:net');
 
 const word = (v, choices) => choices.includes(v) ? v : 'unknown';
 const text = (v) => typeof v === 'string' ? v : 'unknown';
@@ -88,7 +89,7 @@ async function context(hub, origin, options = {}) {
     if (entries.some(entry => !entry.secret)) throw Error('missing machine secret');
     const projectPaths = [...projects];
     const known = { secrets: [...tokens, ...secrets], commits: [hub.codeVersion], origins: [origin], installs: [], homes: [], projects: [...projects], person: settings.user_name, usernames: [], names: [] };
-    for (const [name, machine] of Object.entries(registry)) known.names.push(name, machine.name, machine.address, machine.host);
+    for (const [name, machine] of Object.entries(registry)) known.names.push(...[name, machine.name, machine.address, machine.host].flatMap(hostNames));
     for (const account of settings.accounts || []) known.names.push(account.name, account.id);
     for (const id of settings.retired_accounts || []) known.names.push(id);
     for (const entry of settings.saved_dirs || []) { known.projects.push(entry.path); projectPaths.push(entry.path); known.names.push(path.basename(entry.path || '')); }
@@ -106,10 +107,15 @@ async function context(hub, origin, options = {}) {
   } catch { throw new Error('Could not read report filter values'); }
 }
 
+// Prompts and logs print a host name without its domain.
+function hostNames(host) {
+  return typeof host === 'string' && !isIP(host.replace(/^\[|\]$/g, '')) ? [host, host.split('.')[0]] : [host];
+}
+
 function memory(hub) { return hub.problemReportState ||= { known: new Map(), failures: new Map() }; }
 function remember(known, extra) {
   if (!extra || typeof extra !== 'object') return;
-  for (const [field, key] of [['homes', 'home'], ['usernames', 'username'], ['names', 'hostname'], ['installs', 'root']]) if (typeof extra[key] === 'string') known[field].push(extra[key]);
+  for (const [field, key] of [['homes', 'home'], ['usernames', 'username'], ['names', 'hostname'], ['installs', 'root']]) if (typeof extra[key] === 'string') known[field].push(...(key === 'hostname' ? hostNames(extra[key]) : [extra[key]]));
 }
 function rememberReply(hub, entry, known) {
   if (!known || typeof known !== 'object') return;
