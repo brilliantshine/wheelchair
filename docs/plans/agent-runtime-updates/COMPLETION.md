@@ -2,7 +2,13 @@
 slug: agent-runtime-updates
 date: 2026-12-23
 implemented-by: "standard (gpt / gpt-6.1-terra) for T1–T5; sub-lead claude-opus-5-5"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: verifier (gemini / gemini-4-neon)
+    checks: standard (gpt / gpt-6.1-terra)
+  - round: 2
+    lane: verifier (gemini / gemini-4-neon)
+    checks: standard (gpt / gpt-6.1-terra); T6 by the sub-lead (claude-opus-5-5)
 ---
 
 # Completion Report — Keep agent programs up to date
@@ -80,9 +86,22 @@ Mutation check of `viewer/app/harness-update.js` (sub-lead, on the T4 branch, re
 
 ### Full run and later checks
 
-Not yet run: the full run is started after verifiers pass (step 4).
+Attempt 1's full run on `fdfae59f7` failed (see Remediation 1). Passing full run, on the verified commit `02794c76d` after verification attempt 2 passed (`summary.txt`, unedited):
 
-Focused checks on later commits: None.
+```
+commit 02794c76d57a2913bd74ef02d9c903f3105610a2
+suite viewer-browser exit 0 seconds 98
+suite viewer-node exit 0 seconds 13
+suite machine exit 0 seconds 9
+suite test-support exit 0 seconds 51
+suite sensitivity exit 0 seconds 1
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 0
+suite secret-helper exit 0 seconds 0
+```
+
+No failures to confirm on main. Focused checks on later commits: None (the full run's commit is the verified one).
 
 ## Known gaps / residual risks
 
