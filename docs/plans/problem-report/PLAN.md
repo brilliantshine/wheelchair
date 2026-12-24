@@ -533,7 +533,7 @@ Filled by Stage 3. One row per worker brief.
 | T12 | Guide, routers and test map (split from T6) | `docs/guide/**`, `viewer/AGENTS.md`, `test-support/test-map.json` and its test | Standard: gpt-6.1-terra, effort high | wc-45e44956359b-worker-20 | the test-support suite | done |
 | R1 | Remediation 1: whole secret values, `<wheelchair>/` and assets exemptions in the filter (g1, g2, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol (the tier that finished T1) | wc-45e44956359b-worker-21 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
 | R2 | Remediation 1, second part: strings and blocks that run over lines, triple quotes, drive-letter asset paths, same result on a second pass (g1, g3) | `viewer/app/report-filter.js`, `viewer/test/report-filter.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-22 | `npm --prefix viewer test -- test/report-filter.test.js` | done |
-| R3 | Remediation 2: find every secret on the original text, join with the saved-key ranges, replace once (g5) | `viewer/pages/credential-guard.js` (one export), `viewer/app/report-filter.js`, `viewer/app/problem-report.js`, `viewer/test/report-filter.test.js`, `viewer/test/problem-report.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-24 | `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js` | in_progress |
+| R3 | Remediation 2: find every secret on the original text, join with the saved-key ranges, replace once (g5) | `viewer/pages/credential-guard.js` (one export), `viewer/app/report-filter.js`, `viewer/app/problem-report.js`, `viewer/test/report-filter.test.js`, `viewer/test/problem-report.test.js` | Heavy: gpt-6.2-sol | wc-45e44956359b-worker-24 | `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js` | done |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -643,3 +643,7 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — R3 started with wc-45e44956359b-worker-24 at Heavy.
 - 2026-12-24 — Spec clarification approved by the lead (S7, Saved keys): the hub finds its own secrets on the original text, joins them with the machines' ranges and replaces once, then runs the rest of the filter. It says more precisely how the agreed result is reached and removes nothing Collin decided.
 - 2026-12-24 — R3 question answered by the sub-lead: when a known token sits inside a longer hex run, the joined stretch goes as one marker. The one existing test that expected the neighbours to stay changes with it, and gains a check with neutral neighbours.
+- 2026-12-24 — R3 accepted (band: bigger-scout, read by me, no scout available): 360/360 filter and report tests rerun by me; 308 inputs of my own with a saved key at every position in 14 shapes left nothing S10 removes.
+- 2026-12-24 — Choice: R3, ranges: a range that would cut an old marker in half is shortened to its edge; a larger field can still take a whole marker with it.
+- 2026-12-24 — Choice: R3, offsets: byte positions are turned into text positions in one pass over sorted ends.
+- 2026-12-24 — Choice: R3, tests: the base report test keeps the key on the hub and the log on another machine without it; one row covers a partial overlap with an old path marker.
