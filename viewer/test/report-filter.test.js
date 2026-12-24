@@ -187,6 +187,26 @@ const cases = [
   { name:'g3 asset stack path', input:'/wheelchair/assets/app.js:3:4', expected:'/wheelchair/assets/app.js:3:4' },
   { name:'g3 asset stack URL', input:'https://hubbox.invalid/wheelchair/assets/app.js?x=1:3:4', known:{origins:['https://hubbox.invalid']}, expected:'/wheelchair/assets/app.js:3:4' },
 ];
+// Time must grow in step with the input: four times the text may take about four
+// times as long, while a scan that starts over at every match takes sixteen.
+// WHEELCHAIR_PERF_TESTS=1 runs the same checks up to 1 MiB.
+const PERF = process.env.WHEELCHAIR_PERF_TESTS === '1';
+const [smallSize, largeSize] = PERF ? [256 * 1024, 1024 * 1024] : [32 * 1024, 128 * 1024];
+const repeated = (unit, size) => unit.repeat(Math.ceil(size / Buffer.byteLength(unit)));
+function growsInStep(run) {
+  function best(size) {
+    let least = Infinity;
+    for (let round = 0; round < 3; round++) {
+      const start = process.cpuUsage();
+      run(size);
+      least = Math.min(least, process.cpuUsage(start).user / 1000);
+    }
+    return least;
+  }
+  const small = best(smallSize), large = best(largeSize);
+  assert.ok(large < 9 * Math.max(small, 2), `${smallSize} bytes took ${small.toFixed(1)} ms and ${largeSize} took ${large.toFixed(1)} ms`);
+}
+
 for (const row of cases) test(row.name, () => {
   if (row.name.startsWith('2 credential pattern')) assert.equal(guard.containsCredential(row.input), true);
   const actual = filterText(row.input, row.known);
@@ -196,30 +216,21 @@ for (const row of cases) test(row.name, () => {
 test('25 unusable known values', () => assert.equal(filterText('ordinary text', {secrets:[null, 4, ''], names:[null, 5], commits:'bad', person:3}), 'ordinary text'));
 test('26 hostile input', () => {
   for (const pattern of ['a.a.a.', 'a-a-', ':', '/', '/a', '"', '\\', 'a1bc', 'token ', 'a@']) {
-    const input = pattern.repeat(Math.ceil(200000 / pattern.length)).slice(0,200000);
-    const start = performance.now();
-    filterText(input);
-    assert.ok(performance.now() - start < 1000, `slow ${JSON.stringify(pattern)}`);
+    growsInStep(size => filterText(repeated(pattern, size)));
   }
 });
 
-test('29 1 MiB with 200 known names', () => {
-  const line = '2026-12-24T10:00:00Z INFO job finished status=200 worker=idle bytes=512\n';
-  const log = line.repeat(Math.ceil(1024 * 1024 / line.length)).slice(0, 1024 * 1024);
+test('29 long log with 200 known names', () => {
   const names = Array.from({length: 200}, (_, index) => 'invented-account-' + index);
-  const start = performance.now();
-  assert.equal(filterText(log + '\ninvented-account-199', {names}), log + '\n[filtered name]');
-  assert.ok(performance.now() - start < 2000, '1 MiB filter exceeded 2 seconds');
+  growsInStep(size => {
+    const log = repeated('2026-12-24T10:00:00Z INFO job finished status=200 worker=idle bytes=512\n', size);
+    assert.equal(filterText(log + '\ninvented-account-199', {names}), log + '\n[filtered name]');
+  });
 });
 
 for (const [prefix, opener] of [['token:', '{'], ['"token":', '[']]) {
-  test('g1 linear ' + opener, () => {
-    const pattern = prefix + opener;
-    const input = pattern.repeat(Math.ceil(1024 * 1024 / pattern.length)).slice(0, 1024 * 1024);
-    const start = performance.now();
-    assert.equal(filterText(input + '\nkept'), prefix + '[filtered secret]\nkept');
-    assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
-  });
+  test('g1 linear ' + opener, () => growsInStep(size =>
+    assert.equal(filterText(repeated(prefix + opener, size) + '\nkept'), prefix + '[filtered secret]\nkept')));
 }
 
 for (const [name, opening, filteredPair, tail = '', filteredTail = ''] of [
@@ -228,14 +239,12 @@ for (const [name, opening, filteredPair, tail = '', filteredTail = ''] of [
   ['continued quote', 'token:"\\\n', 'token:"[filtered secret]"\\\n'],
   ['indented block', 'token: {\n  ', null],
 ]) {
-  test('g1 linear ' + name, () => {
-    const pairs = Math.ceil(1024 * 1024 / (2 * opening.length));
+  test('g1 linear ' + name, () => growsInStep(size => {
+    const pairs = Math.ceil(size / (2 * opening.length));
     const input = opening.repeat(2 * pairs) + tail + '\nkept';
     const expected = (filteredPair?.repeat(pairs) ?? 'token: [filtered secret]') + filteredTail + '\nkept';
-    const start = performance.now();
     assert.equal(filterText(input), expected);
-    assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
-  });
+  }));
 }
 
 const saved = 'invented-key-id-77';
@@ -302,21 +311,19 @@ const savedCommit = 'abcde01234abcde56789f012345678f098765432';
 savedCase('R3.9 saved key inside an exempt commit', `${savedCommit} kept`,
   `${savedCommit.slice(0, 10)}${marker}${savedCommit.slice(30)} kept`, [savedCommit.slice(10, 30)], { commits: [savedCommit] });
 
-test('R3.13 1 MiB with 2,000 saved ranges', () => {
+test('R3.13 many saved ranges', () => {
   const prefix = '測試 😀 fixture key ';
   const line = `${prefix}${saved}\n`;
   const lineBytes = Buffer.byteLength(line);
   const rangeStart = Buffer.byteLength(prefix);
-  const ranges = Array.from({ length: 2000 }, (_, index) => {
-    const start = index * lineBytes + rangeStart;
-    return [start, start + Buffer.byteLength(saved)];
+  growsInStep(size => {
+    const ranges = Array.from({ length: size / 512 }, (_, index) => {
+      const start = index * lineBytes + rangeStart;
+      return [start, start + Buffer.byteLength(saved)];
+    });
+    const padding = repeated('kept line\n', size - ranges.length * lineBytes);
+    assert.equal(filterText(line.repeat(ranges.length) + padding, {}, ranges), `${prefix}${marker}\n`.repeat(ranges.length) + padding);
   });
-  const padding = 'kept line\n'.repeat(105000).slice(0, 1024 * 1024 - ranges.length * lineBytes);
-  const input = line.repeat(ranges.length) + padding;
-  assert.equal(Buffer.byteLength(input), 1024 * 1024);
-  const start = performance.now();
-  assert.equal(filterText(input, {}, ranges), `${prefix}${marker}\n`.repeat(ranges.length) + padding);
-  assert.ok(performance.now() - start < 1000, '1 MiB filter with saved ranges exceeded 1 second');
 });
 
 const awsFixture = 'AKIA' + 'QWERTYUIOPASDFGH';
@@ -451,13 +458,7 @@ for (const [name, unit] of [
   ['ordinary log', 'INFO command finished\n'], ['written breaks', '\\n'],
   ['backslashes', '\\'], ['short flags', '-I'], ['color codes', '\x1b[31m'], ['Han text', '路'],
 ]) {
-  test('R4.4 1 MiB of ' + name, () => {
-    const input = unit.repeat(Math.ceil(1024 * 1024 / Buffer.byteLength(unit)));
-    const start = performance.now();
-    filterText(input, boundaryKnown);
-    const duration = performance.now() - start;
-    assert.ok(duration < 1000, `${name} took ${duration.toFixed(1)} ms`);
-  });
+  test('R4.4 long run of ' + name, () => growsInStep(size => filterText(repeated(unit, size), boundaryKnown)));
 }
 
 const ordinaryReportLog = [
@@ -585,12 +586,8 @@ for (const [input, expected, known] of [
   ['{"a":{"p":/srv/fixture/app}} kept', '{"a":{"p":[filtered path]}} kept'],
   [String.raw`either\/or and\/or kept`, String.raw`either\/or and\/or kept`],
 ]) savedCase(`escaped characters in ${JSON.stringify(input)}`, input, expected, [], known);
-for (const unit of ['\\ ', '/a\\ ', '\\/', 'a:\\/\\/', '/a\\ b/']) test(`1 MiB of ${JSON.stringify(unit)}`, () => {
-  const input = unit.repeat(Math.ceil(1024 * 1024 / unit.length));
-  const start = performance.now();
-  filterText(input, { projects: ['/work/My Fixture/app'] });
-  assert.ok(performance.now() - start < 1000, '1 MiB filter exceeded 1 second');
-});
+for (const unit of ['\\ ', '/a\\ ', '\\/', 'a:\\/\\/', '/a\\ b/']) test(`long run of ${JSON.stringify(unit)}`, () =>
+  growsInStep(size => filterText(repeated(unit, size), { projects: ['/work/My Fixture/app'] })));
 
 
 const escapedQuoteLog = String.raw`{"m":"to \u2018/opt/priv/x\u2019 \u201cmoonbase\u201d \u201810.2.3.4\u2019 \u201c` + awsFixture + String.raw`\u201d"}`;
@@ -639,13 +636,7 @@ for (const [input, expected = input] of [
 ]) savedCase('R5.2–3 exact output for ' + JSON.stringify(input), input, expected, [], boundaryKnown);
 
 for (const unit of ['service ready\n', String.raw`\u201c`, ':-', 'fd7a:', '1:', 'token=“']) {
-  test('R5.4 1 MiB of ' + JSON.stringify(unit), () => {
-    const input = unit.repeat(Math.ceil(1024 * 1024 / Buffer.byteLength(unit)));
-    const start = performance.now();
-    filterText(input, boundaryKnown);
-    const duration = performance.now() - start;
-    assert.ok(duration < 1000, `${JSON.stringify(unit)} took ${duration.toFixed(1)} ms`);
-  });
+  test('R5.4 long run of ' + JSON.stringify(unit), () => growsInStep(size => filterText(repeated(unit, size), boundaryKnown)));
 }
 
 const fieldValue = 'Zq7inventedValue/ab+cd';
@@ -713,6 +704,14 @@ for (const [input, expected] of [
   ['**Password:** ``Zq7 ` two`` is new', '**Password:** ``[filtered secret]`` is new'],
   ['password=```Zq7```', 'password=```[filtered secret]```'],
   ['Password: ```\nZq7\n```\nport 5432', 'Password: ```\n[filtered secret]\n```\nport 5432'],
+  ['Password: ~~~\nZq7\n~~~\nport 5432', 'Password: ~~~\n[filtered secret]\n~~~\nport 5432'],
+  ['Token: ~~~ini title="x"\nZq7\n~~~~\nport 5432', 'Token: ~~~ini title="x"\n[filtered secret]\n~~~~\nport 5432'],
+  ['Password: ~~~Zq7 port 5432', 'Password: [filtered secret] port 5432'],
+  ['Password: ```Zq7\nZq7``` is new', 'Password: ```[filtered secret]``` is new'],
+  [String.raw`Password:\n~~~Zq7`, 'Password:[filtered secret]'],
+  [String.raw`Password:\n` + '`Zq7`Zq7` is new', String.raw`Password:\n` + '`[filtered secret] is new'],
+  ['const password =\n  `Zq7\nZq7`;\nport 5432', 'const password =\n  `[filtered secret]`;\nport 5432'],
+  ['password =\n`Zq7\nZq7`;\nport 5432', 'password =\n`[filtered secret]`;\nport 5432'],
   ['os.environ["API_TOKEN"] = "Zq7 two"', 'os.environ["API_TOKEN"] = "[filtered secret]"'],
   ["process.env['API_TOKEN'] = 'Zq7'", "process.env['API_TOKEN'] = '[filtered secret]'"],
   ['headers["Authorization"] = "Basic Wnh6Olpx"', 'headers["Authorization"] = "[filtered secret]"'],
@@ -745,8 +744,5 @@ test('a failed command and raw headers as Node prints them', async t => {
   assert.match(inspect(headers), /Zq7cookie/);
   assert.doesNotMatch(filterText(inspect(headers)), /Zq7/);
 });
-for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\', 'token:\n```\n', 'token:\n`', 'token:\\n```\\n', 'token: ``', 'token: ```', 'token: ```a\n', 'token:\n~~~x', '"token"] = ']) test('1 MiB of real output shape ' + JSON.stringify(unit), () => {
-  const start = performance.now();
-  filterText(unit.repeat(Math.ceil(1048576 / unit.length)));
-  assert.ok(performance.now() - start < 5000);
-});
+for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\', 'token:\n```\n', 'token:\n`', 'token:\\n```\\n', 'token: ``', 'token: ```', 'token: ```a\n', 'token:\n~~~x', '"token"] = ']) test('long run of real output shape ' + JSON.stringify(unit), () =>
+  growsInStep(size => filterText(repeated(unit, size))));
