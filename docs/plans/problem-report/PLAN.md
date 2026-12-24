@@ -389,6 +389,9 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | `curl --trace-ascii` splitting a secret over two lines, and `wget --debug` notes, can keep part of it | Debug modes that agents rarely use; `curl -v` is covered | sub-lead's own check |
 | The rest of a password that holds an apostrophe stays when a shell prints it quoted (`'it'\''s x'`) | Needs `bash -x` output and a password with an apostrophe | verification-6 |
 | Forms outside S10's words stay: `docker login -p x`, `redis-cli -a x`, `.netrc` lines, Nodemailer's `pass: 'x'`, SQL Server's `Pwd=x;`, `The password is **x**` | No listed name with a sign, or a name that usually means something else | verification-6 |
+| A secret in a code block stays when its label has words between the name and the colon ("Here is the token for staging:"), a note in brackets or an emoji, or is a heading or a lone word without a sign | New kind of filter leak, a known limit under Decision 14 | verification-7 |
+| A secret below its label stays when it is plain or quoted text, an indented block, a list item, bold, inside a quoted reply, or more than two blank lines away | New kind of filter leak, a known limit under Decision 14 | verification-7 |
+| Ruby's `ENV['X'] \|\|= 'x'`, a spaced index (`os.environ[ "X" ]`), an unquoted Bash array key, and a path in `${DIR-/srv/x}` stay | New kind of filter leak, a known limit under Decision 14 | verification-7 |
 
 ## Check Once Built
 
@@ -703,3 +706,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Verification attempt 6 on 17ee92553 (claude) failed with two new filter leaks, g14 and g15, both reproduced by the sub-lead; see REMEDIATION-6.md. g16 is a rare path. g1 to g13 are closed. Nothing started: the lead takes the choice to Collin.
 - 2026-12-24 — Collin chose "Fix these, one last check" (Decision 14). The sub-lead fixed g14 and g15 at the secret rule, with S10 rule 2 extended only for these two; see REMEDIATION-6.md.
 - 2026-12-24 — Verification attempt 7 started on 4755db956 with one verifier (claude), under Decision 14: it confirms g1 to g15, the text that must stay and the rest of the plan; new kinds of filter leaks go to Accepted Risks. Its checks are listed in COMPLETION.md.
+- 2026-12-24 — Verification attempt 7 on 4755db956 (claude) failed with two gaps, g17 and g18, which the verifier could not place under Decision 14; both reproduced by the sub-lead, see REMEDIATION-7.md. g1 to g15 are closed except for unusual code fences under g14, which are g17. Three rows of new known limits went to Accepted Risks. Nothing started: the ruling was asked of the lead.
