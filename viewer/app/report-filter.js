@@ -23,7 +23,7 @@ function filterText(text, known = {}) {
     for (const m of work.matchAll(re)) {
       if (m.index < position) continue;
       copy(work.slice(position, m.index));
-      const result = decide(m);
+      const result = decide(m, kept[entry]);
       const length = result?.consumed ?? m[0].length;
       if (result == null) copy(m[0]);
       else {
@@ -37,7 +37,10 @@ function filterText(text, known = {}) {
         } else {
           let n = 0;
           output += SLOT;
-          entries.push(result.value.replaceAll(SLOT, () => absorbed[n++]));
+          entries.push({
+            value: result.value.replaceAll(SLOT, () => absorbed[n++].value),
+            alreadyFiltered: result.alreadyFiltered,
+          });
         }
       }
       position = m.index + length;
@@ -45,8 +48,7 @@ function filterText(text, known = {}) {
     copy(work.slice(position));
     work = output; kept = entries;
   }
-  replace(MARKERS, m => finished(m[0]));
-  replace(/<wheelchair>\/[^\s"'<>]*/g, m => finished(m[0]));
+  replace(MARKERS, m => ({ value: m[0], alreadyFiltered: true }));
   for (const secret of values(known.secrets)) replace(new RegExp(escape(secret), 'g'), () => finished(SECRET));
   // Tag protected entries before the guard rewrites the string. A multiline
   // credential can absorb entries, so rebuild their order from surviving tags.
@@ -80,38 +82,102 @@ function filterText(text, known = {}) {
     return { end: i, closing: '' };
   }
 
-  // JSON supplies its own boundaries. Unquoted plaintext headers take the line.
-  function secretValue(m, header) {
-    const prefix = m[0];
-    const rest = m.input.slice(m.index + prefix.length);
-    let end = 0, closing = '';
-    const opening = rest.match(/^\\*["']/)?.[0] ?? '';
-    if (opening) {
-      ({ end, closing } = quotedEnd(rest, 0, opening));
-    } else if (m[1] && rest[0] === '[') {
-      let depth = 1;
-      end = 1;
-      const quotes = /\\*["']/y;
-      while (end < rest.length && rest[end] !== '\r' && rest[end] !== '\n') {
-        quotes.lastIndex = end;
-        const quote = quotes.exec(rest);
+  const quoteAt = /\\*["'\x60]/y;
+  const pythonQuoteAt = /[ubr](?=["'])/iy;
+  const typeAt = /(?:[A-Za-z_$][\w$]*(?:\(\d+\))?|\[Object: null prototype\])[ \t]+(?=[{[])/y;
+  const wrappedAt = /\r?\n([ \t]+)(?=[\\'"\x60{[<]|[ubr]["'])/iy;
+  const bufferAt = /<Buffer\b[^>\r\n]*(?:>|(?=[\r\n]|$))/y;
+  const lineAt = /[^\r\n]*/y;
+  function matchAt(pattern, input, start) {
+    pattern.lastIndex = start;
+    return pattern.exec(input);
+  }
+
+  // Remember nested results so unclosed values on consecutive lines don't
+  // repeatedly scan the same suffix looking for their closing brackets.
+  const bracketEnds = new Map();
+  function bracketEnd(input, start) {
+    const pending = [start];
+    let cursor = start + 1;
+    while (pending.length && cursor < input.length) {
+      const char = input[cursor];
+      if (char === "'" || char === '"' || char === '`' || char === '\\') {
+        const quote = matchAt(quoteAt, input, cursor);
         if (quote) {
-          end = quotedEnd(rest, end, quote[0]).end;
+          cursor = quotedEnd(input, cursor, quote[0]).end;
           continue;
         }
-        const char = rest[end++];
-        if (char === '[') depth++;
-        if (char === ']' && --depth === 0) break;
+        while (input[cursor] === '\\') cursor++;
+        continue;
       }
-    } else {
-      end = rest.match(m[1] ? /^[^,}\]\s]*/ : header ? /^[^\r\n]*/ : /^\S*/)[0].length;
+      if (char === '[' || char === '{') {
+        if (bracketEnds.has(cursor)) {
+          const end = bracketEnds.get(cursor);
+          if (!end) break;
+          cursor = end;
+          continue;
+        }
+        pending.push(cursor);
+      } else if (char === ']' || char === '}') {
+        if (char !== (input[pending.at(-1)] === '[' ? ']' : '}')) break;
+        bracketEnds.set(pending.pop(), cursor + 1);
+      }
+      cursor++;
     }
-    const value = rest.slice(opening.length, end - closing.length);
-    if (!value || value === SLOT) return null;
-    return { value: prefix + opening + SECRET + closing, consumed: prefix.length + end };
+    for (const unclosed of pending) bracketEnds.set(unclosed, 0);
+    return bracketEnds.get(start);
   }
-  replace(/(?:set-cookie|authorization|cookie)(\\*["'])?[ \t]*[=:][ \t]*/gi, m => secretValue(m, true));
-  replace(/(?:token|secret|password|passwd|api[_-]?key)(\\*["'])?[ \t]*[=:][ \t]*/gi, m => secretValue(m, false));
+
+  function secretValue(m, nextEntry) {
+    const input = m.input;
+    const prefixEnd = m.index + m[0].length;
+    let start = prefixEnd;
+    const wrapped = matchAt(wrappedAt, input, start);
+    if (wrapped) {
+      let lineStart = m.index;
+      while (lineStart && input[lineStart - 1] !== '\n' && input[lineStart - 1] !== '\r') lineStart--;
+      const indent = matchAt(/[ 	]*/y, input, lineStart)[0].length;
+      if (wrapped[1].length > indent) start += wrapped[0].length;
+    }
+
+    const python = matchAt(pythonQuoteAt, input, start)?.[0] ?? '';
+    const opening = matchAt(quoteAt, input, start + python.length)?.[0] ?? '';
+    let valueStart = start, end, closing = '';
+    if (opening) {
+      ({ end, closing } = quotedEnd(input, start + python.length, opening));
+      valueStart += python.length + opening.length;
+    } else {
+      const type = matchAt(typeAt, input, start)?.[0] ?? '';
+      const bracket = start + type.length;
+      const header = /cookie|authorization/i.test(m[1]);
+      // A previous pass may have replaced a structured header, leaving
+      // text after the marker. A secret detected on this pass takes the line.
+      if (header && input[start] === SLOT && nextEntry?.alreadyFiltered && nextEntry.value === SECRET) return null;
+      const plain = m[2] ? /[^,}\]\s]*/y : header ? lineAt : /\S*/y;
+      if (input[bracket] === '[' || input[bracket] === '{') {
+        end = bracketEnds.has(bracket) ? bracketEnds.get(bracket) : bracketEnd(input, bracket);
+        if (!end) end = start + matchAt(lineAt, input, start)[0].length;
+        else if (!type && !m[2] && /^\[[\w.-]+\]$/.test(input.slice(bracket, end))) {
+          // Preserve shell words with attached suffixes and unquoted cookie
+          // pairs following a bracketed word.
+          const suffix = header ? /[ \t]+[^=\s;]+=/y : /[^\s,;}\])]/y;
+          const shellWord = start === prefixEnd && m[0].trimEnd().endsWith('=') && !m[0].trimEnd().endsWith(':=');
+          if ((header || shellWord) && matchAt(suffix, input, end)) end += matchAt(plain, input, end)[0].length;
+        }
+      } else {
+        const buffer = matchAt(bufferAt, input, start);
+        if (buffer) end = start + buffer[0].length;
+        else {
+          if (start !== prefixEnd) return null;
+          end = start + matchAt(plain, input, start)[0].length;
+        }
+      }
+    }
+    const value = input.slice(valueStart, end - closing.length);
+    if (!value || value === SLOT) return null;
+    return { value: input.slice(m.index, valueStart) + SECRET + closing, consumed: end - m.index };
+  }
+  replace(/(set-cookie|authorization|cookie|token|secret|password|passwd|api[_-]?key)(\\*["'\x60])?[ \t]*(?:=>|={1,3}|:=|:)[ \t]*/gi, secretValue);
   const commits = new Set(values(known.commits));
   replace(/[0-9a-fA-F]{32,}/g, m => commits.has(m[0]) ? null : finished(SECRET));
   replace(/[A-Za-z0-9_-]{32,}/g, m => !commits.has(m[0]) && /[a-z]/.test(m[0]) && /[A-Z]/.test(m[0]) && /\d/.test(m[0]) && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(m[0]) ? finished(SECRET) : null);
@@ -135,16 +201,31 @@ function filterText(text, known = {}) {
   });
   const dirs = ['viewer', 'machine', 'connectors', 'protocol', 'install', 'sensitivity', 'codex'];
   const folders = list => values(list).filter(base => /[^\\/]/.test(base.replace(/^[A-Za-z]:/, '')));
-  for (const base of folders(known.installs)) {
-    const re = new RegExp(escape(base.replace(/[\\/]$/, '')) + '[\\\\/](?:' + dirs.join('|') + ')[\\\\/][^\\s"\'<>]*', 'g');
-    replace(re, m => finished('<wheelchair>/' + m[0].slice(base.replace(/[\\/]$/, '').length + 1).replaceAll('\\', '/')));
+  const parentPart = /(?:^|[\\/])\.\.(?=[\\/:?#]|$)/;
+  function exemptPath(path, rendered, privateByDefault = false) {
+    if (parentPart.test(path) || (privateByDefault && !rendered)) return finished('[filtered path]');
+    return rendered ? finished(rendered) : null;
+  }
+  const installBases = ['<wheelchair>', ...folders(known.installs)].map(base => base.replace(/[\\/]$/, ''));
+  const codePath = new RegExp('^(?:' + dirs.join('|') + ')[\\\\/]');
+  for (const base of installBases) {
+    const re = new RegExp(escape(base) + '[\\\\/][^\\s"\'<>]*', 'g');
+    replace(re, m => {
+      const path = m[0].slice(base.length + 1);
+      const rendered = codePath.test(path) ? '<wheelchair>/' + path.replaceAll('\\', '/') : null;
+      return exemptPath(path, rendered, base === '<wheelchair>');
+    });
   }
   for (const base of folders([...values(known.projects), ...values(known.homes)])) {
     replace(new RegExp(escape(base) + '[^\\s"\'<>]*', 'g'), () => finished('[filtered path]'));
   }
-  replace(/\/wheelchair\/assets\/[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => finished(m[0].split(/[?#]/)[0]));
+  const pathStart = /(?<![\p{L}\p{N}._~\/\\-])/u.source;
+  replace(new RegExp(pathStart + /\/wheelchair\/assets\/[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/.source, 'gu'), m => {
+    const path = m[0].split(/[?#]/)[0];
+    return exemptPath(path, path);
+  });
   replace(/(?:\/wheelchair\/|\/v1\/)[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => m[0].split(/[?#]/)[0]);
-  replace(/(?<![\p{L}\p{N}._~\/\\-])(?:[A-Za-z]:[\\/]|\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/gu, () => finished('[filtered path]'));
+  replace(new RegExp(pathStart + /(?:[A-Za-z]:[\\/]|\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/.source, 'gu'), () => finished('[filtered path]'));
   replace(/(?<![\p{L}\p{N}._~\/\\-])[A-Za-z]:[\\/][^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
   replace(/(?:(?<![\p{L}\p{N}._~\/\\-])~\/|\/(?:home|Users)\/)[^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
   replace(/(?<![a-zA-Z0-9])(?:\[[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:(?:\d{1,3}\.){3}\d{1,3})?(?:%[a-zA-Z0-9_.-]{1,32})?\]|[a-fA-F0-9]{0,4}:(?:[a-fA-F0-9:]{0,40}:)?(?:\d{1,3}\.){3}\d{1,3}(?![a-zA-Z0-9])|[a-fA-F0-9]{0,4}:[a-fA-F0-9:]{0,40}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/g, m => {
@@ -185,6 +266,6 @@ function filterText(text, known = {}) {
     replace(new RegExp(pattern, 'giu'), () => finished('[filtered name]'));
   }
   let i = 0;
-  return work.replaceAll(SLOT, () => kept[i++]);
+  return work.replaceAll(SLOT, () => kept[i++].value);
 }
 module.exports = { filterText };
