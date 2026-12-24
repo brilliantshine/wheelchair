@@ -72,12 +72,20 @@ None.
 
 **Lanes:** Claude / Opus (Intent); GPT / GPT-6.2-sol (Mechanics); cross-family: yes.
 
-**Input:** `2b2d82e0ebc8730719743199b7efb361004cabc6`. **State:** reserved.
+**Input:** `2b2d82e0ebc8730719743199b7efb361004cabc6`. **Outcome:** unclean.
 
 **Changed since Round N-1:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Kimi status-to-scheduler completion was outside validation. | upheld | Check pending and settled real machine status against scheduler completion. |
+| Intent | minor | Module contract wording could flag ordinary unit mocks. | upheld | Scope the check to changed component or process handoffs used by the Spec. |
+| Intent | minor | Testing pointers omit triggers and the standard's opening omits this use. | upheld | Name the triggers and update the opening. |
+| Mechanics | blocking | One real hop can hide another mocked handoff. | upheld | Require evidence for each relevant handoff that lacks it. |
+| Mechanics | major | Per-message limits can make the large-payload test impossible. | upheld | Use valid overlapping messages and induce pressure deterministically on bounded routes. |
+| Mechanics | minor | Version fixture could pass with the old pins. | upheld | Name before and after versions for both connectors. |
+| Mechanics | minor | Existing large-reply fixture lacks forced pressure, exact delivery, and continued use. | upheld | Add those assertions to the owning fixture. |
+| Mechanics | minor | Reuse query cannot validate the reader on a diff that includes the map file. | upheld | Check a prose-only diff whose base already includes the map. |
 
 ## Prior Work
 
