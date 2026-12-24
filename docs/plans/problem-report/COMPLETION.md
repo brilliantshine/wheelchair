@@ -155,3 +155,16 @@ The third verifier (Claude) found two leaks; see `REMEDIATION-3.md`. The sub-lea
 
 The filter's test file now holds the matrix of private values, a matching matrix of text that must survive (commits, UUIDs, code paths with lines, routes, browser versions, times, prose) and one
 40-line log with its exact output. All of it runs in a few seconds. Agreed exception: a token shape directly after an underscore.
+
+### Checks the sub-lead ran for attempt 4, on df1a33a3e
+
+| Command | Result |
+|---|---|
+| picked from 16607a4df: `problem-report.test.js`, `report-filter.test.js`, `machine/test/name-guard.test.js` | exit 0, all run fresh |
+| viewer-node suite | exit 0, 0 failed (1 file run, 208 cached) |
+| machine suite | exit 0, 0 failed |
+| `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js test/app-session-history.test.js test/server.test.js` | exit 0, 539 of 539 passed |
+| `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | exit 0, 284 passed, 1 skipped |
+| viewer-browser suite | exit 0, 0 failed (2 files run, 80 cached) |
+| test-support suite | exit 0, 0 failed |
+| Pictures | taken again; no page file changed since the full comparison on 16607a4df; preview and missing-logs screens looked at again |
