@@ -699,6 +699,15 @@ for (const [input, expected] of [
   ["mysql -h db -p'Zq7' app", "mysql -h db -p'[filtered secret]' app"],
   ['sshpass -p Zq7 ssh box', 'sshpass -p [filtered secret] ssh box'],
   ['bob:Zq7@tcp(db:3306)/app', 'bob:[filtered secret]@tcp(db:3306)/app'],
+  ['Here is the new token:\n\n```\nZq7 two\nZq7\n```\nport 5432', 'Here is the new token:\n\n```\n[filtered secret]\n```\nport 5432'],
+  ['password:\n```text\nZq7\n```', 'password:\n```text\n[filtered secret]\n```'],
+  ['- The password is:\n  ```\n  Zq7\n  ```', '- The password is:\n  ```\n  [filtered secret]\n  ```'],
+  ['**API key:**\n\n`Zq7 two` is new', '**API key:**\n\n`[filtered secret]` is new'],
+  [String.raw`{"text":"New token:\n\n` + '```' + String.raw`\nZq7\n` + '```' + String.raw`\nDone"}`, String.raw`{"text":"New token:\n\n` + '```' + String.raw`\n[filtered secret]\n` + '```' + String.raw`\nDone"}`],
+  ['os.environ["API_TOKEN"] = "Zq7 two"', 'os.environ["API_TOKEN"] = "[filtered secret]"'],
+  ["process.env['API_TOKEN'] = 'Zq7'", "process.env['API_TOKEN'] = '[filtered secret]'"],
+  ['headers["Authorization"] = "Basic Wnh6Olpx"', 'headers["Authorization"] = "[filtered secret]"'],
+  ["$cfg['Servers'][$i]['password'] = 'Zq7';", "$cfg['Servers'][$i]['password'] = '[filtered secret]';"],
   ['STRIPE_KEY=Zq7 SMTP_PASS=Zq7 _auth=Zq7', 'STRIPE_KEY=[filtered secret] SMTP_PASS=[filtered secret] _auth=[filtered secret]'],
 ]) test('real output ' + JSON.stringify(input), () => {
   assert.equal(filterText(input), expected);
@@ -708,6 +717,7 @@ for (const text of [
   '| Tokens | 1532 |', '| Model | Tokens |\n|---|---|\n| a | 5 |', 'cache_key: 12', 'the token is expired',
   'password is required', '"code":"bad token","status":401', 'error: token, expired', 'docker run -u 1000:1000 image',
   'git push -u origin main', 'ps aux | grep token | wc -l', 'mysql -h db -P 3306 -p', 'first pass: 12',
+  'See the token:\nport is 5432', 'Run this:\n```\nnpm test\n```', 'if (process.env["API_TOKEN"]) start()', 'row["name"] = "app"',
 ]) test('kept beside real output ' + JSON.stringify(text), () => assert.equal(filterText(text), text));
 test('a JSON key after the word token keeps its own value rule', () =>
   assert.equal(filterText('{"error":"bad token","token":"Zq7"}'), '{"error":"bad token","token":"[filtered secret]"}'));
@@ -726,7 +736,7 @@ test('a failed command and raw headers as Node prints them', async t => {
   assert.match(inspect(headers), /Zq7cookie/);
   assert.doesNotMatch(filterText(inspect(headers)), /Zq7/);
 });
-for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\']) test('1 MiB of real output shape ' + JSON.stringify(unit), () => {
+for (const unit of ['"token=a ', "'token', ", '--token ', '| token | x |\n', '\\', 'token:\n```\n', 'token:\n`', '"token"] = ']) test('1 MiB of real output shape ' + JSON.stringify(unit), () => {
   const start = performance.now();
   filterText(unit.repeat(Math.ceil(1048576 / unit.length)));
   assert.ok(performance.now() - start < 5000);
