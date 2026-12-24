@@ -36,7 +36,7 @@ async function tail(file, limit) {
 function journal(unit, opts, limits) {
   const deadline = opts.monotonic() + limits.timeout;
   return new Promise((resolve, reject) => {
-    const args = ['--user', '-u', `wheelchair-${unit}.service`, '-o', 'json', '-n', String(limits.maxLines), '--since', new Date(opts.now() - 86400000).toISOString(), '--no-pager'];
+    const args = ['--user', '-u', `wheelchair-${unit}.service`, '-o', 'json', '-n', String(limits.maxLines + 1), '--since', new Date(opts.now() - 86400000).toISOString(), '--no-pager'];
     opts.execFile(opts.command, args, { timeout: limits.timeout, maxBuffer: limits.journalBytes, encoding: 'utf8', killSignal: 'SIGKILL' }, (error, stdout) => {
       if (error) return reject(error);
       try {

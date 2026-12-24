@@ -11,7 +11,7 @@ test('journal decodes strings and bytes and uses fixed arguments', async () => {
   const execFile = (cmd, args, options, cb) => { call = { cmd, args, options }; cb(null, [JSON.stringify({ __REALTIME_TIMESTAMP: '1000000', MESSAGE: 'one\ntwo' }), JSON.stringify({ __REALTIME_TIMESTAMP: '2000000', MESSAGE: [104, 105] })].join('\n')); };
   const result = await readSource('viewer', { platform: 'linux', now: () => 86401000, execFile });
   assert.deepEqual(result.lines, ['1970-01-01T00:00:01.000Z one', '1970-01-01T00:00:01.000Z two', '1970-01-01T00:00:02.000Z hi']);
-  assert.deepEqual(call.args, ['--user', '-u', 'wheelchair-viewer.service', '-o', 'json', '-n', '1000', '--since', '1970-01-01T00:00:01.000Z', '--no-pager']);
+  assert.deepEqual(call.args, ['--user', '-u', 'wheelchair-viewer.service', '-o', 'json', '-n', '1001', '--since', '1970-01-01T00:00:01.000Z', '--no-pager']);
   assert.equal(call.cmd, 'journalctl'); assert.equal(call.options.killSignal, 'SIGKILL'); assert.equal(call.options.timeout, 5000);
 });
 
@@ -153,4 +153,14 @@ test('empty journal accepts a quiet existing unit and rejects a failed unit chec
   assert.deepEqual(await readSource('viewer', { platform: 'linux', execFile: command('loaded\n') }), { status: 'ok', lines: [], dropped: 0, timed: true });
   assert.equal((await readSource('viewer', { platform: 'linux', execFile: command('', new Error('missing')) })).status, 'unavailable');
   assert.equal((await readSource('viewer', { platform: 'linux', execFile: command('', new Error('failed')) })).status, 'unavailable');
+});
+
+
+test('journal returns newest thousand lines and counts the extra entry', async () => {
+  const entries = Array.from({ length: 1001 }, (_, i) => JSON.stringify({ __REALTIME_TIMESTAMP: '1000000', MESSAGE: `entry ${i}` })).join('\n');
+  const result = await readSource('viewer', { platform: 'linux', execFile: (cmd, args, options, cb) => cb(null, entries) });
+  assert.equal(result.status, 'ok'); assert.equal(result.lines.length, 1000);
+  assert.equal(result.lines[0], '1970-01-01T00:00:01.000Z entry 1');
+  assert.equal(result.lines[999], '1970-01-01T00:00:01.000Z entry 1000');
+  assert.equal(result.dropped, 1);
 });
