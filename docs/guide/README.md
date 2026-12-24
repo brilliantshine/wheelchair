@@ -172,7 +172,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I bring an aside back to the thread?](asides-diagrams-mockups.md#how-do-i-bring-an-aside-back-to-the-thread)
 - [When will I see a diagram?](asides-diagrams-mockups.md#when-will-i-see-a-diagram)
 - [How do I compare a built screen with its mockup?](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup)
-- [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
+- [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures) Covers the image popup for attached and sent images, and full-size diagrams.
 - [Can I see a screen before it is built?](asides-diagrams-mockups.md#can-i-see-a-screen-before-it-is-built)
 - [How do I get back to the mockups?](asides-diagrams-mockups.md#how-do-i-get-back-to-the-mockups) Covers the Mockups popup: Open full size, zoom and pan, spot comments, Files downloads.
 - [How do I see what a mockup update changed?](asides-diagrams-mockups.md#how-do-i-see-what-a-mockup-update-changed) Covers designer replies, the full current set, version history and mockup approval.

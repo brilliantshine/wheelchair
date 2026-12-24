@@ -2209,7 +2209,7 @@
       .sort((x, y) => (y.t - x.t) || (y.i - x.i)).map((x) => x.c);
   }
   const sentName = (c) => c.kind === 'file' ? (c.name || c.file) : String(c.file).replace(/^\d+-/, '');
-  const sentUrl = (c) => T + '/files/' + encodeURIComponent(c.file);
+  const sentUrl = (c) => T + '/files/' + encodeURIComponent(c.file), sentImageLink = (link, c) => window.WCImagePopup.attach(link, { src: sentUrl(c), title: c.title, name: sentName(c) });
   // On an archived thread a stored file can be opened only if the machine kept it (thread.kept_files) or checked it was
   // still there during cleanup (thread.archive_available_files, safe stored names). The two are told apart: a file only
   // checked during cleanup may not be there once cleanup finishes.
@@ -2259,7 +2259,7 @@
         const row = el('div', 'file-row sent-row');
         const isImage = c.kind === 'image';
         const available = sentAvailable(c);
-        if (isImage && available) { const a = el('a', 'file', c.title); a.href = sentUrl(c); a.target = '_blank'; a.rel = 'noopener'; row.appendChild(a); }
+        if (isImage && available) { const a = el('a', 'file', c.title); a.href = sentUrl(c); row.appendChild(sentImageLink(a, c)); }
         else if (available && sentPreview(c)) { const a = el('a', 'file', c.title); a.href = window.WCFilePreview.href(id, c.file); row.appendChild(a); }
         else row.appendChild(el('span', 'file-title', c.title));
         row.appendChild(el('span', 'file-meta dim', [sentName(c), isImage ? '' : humanSize(c.size)].filter(Boolean).join(' \u00b7 ')));
@@ -3329,7 +3329,7 @@
       const servable = SAFE_STORED.test(file) && Boolean(state);
       const url = T + '/files/' + encodeURIComponent(file);
       if (servable && /\.(png|jpe?g|gif|webp)$/i.test(file)) {
-        const a = el('a', 'sent-image'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.title = state === 'available' ? name + ' \u00b7 ' + AVAILABLE_NOTE : name;
+        const a = window.WCImagePopup.attach(el('a', 'sent-image'), { src: url, title: name, name }); a.href = url; a.title = state === 'available' ? name + ' \u00b7 ' + AVAILABLE_NOTE : name;
         a.dataset.fileState = state;
         const img = el('img'); img.src = url; img.alt = name; img.loading = 'lazy'; a.appendChild(img); row.appendChild(a);
       } else {
@@ -4566,8 +4566,8 @@
         const link = el('a', 'btn small', 'Open ' + label);
         link.href = picture(entry, side);
         link.setAttribute('aria-label', 'Open full size — ' + label);
-        // The popup keeps this descriptor to itself; it is not a card of the thread, so nothing else can find it.
-        if (!built) link.addEventListener('click', (ev) => popupClick(ev, link, () => {
+        // The popup keeps a mockup's descriptor to itself; it is not a card of the thread, so nothing else can find it.
+        const shown = built && { src: url, title: entry.name + ' · ' + label, name: sentName(card) }; if (built) window.WCImagePopup.attach(link, shown); else link.addEventListener('click', (ev) => popupClick(ev, link, () => {
           const x = 'comparison:' + group.id + ':' + entry.id;
           return { card: x, descriptor: { id: x, format: 'mockup', title: entry.name, plan: file.plan, artifact: file.artifact, graph: file.graph, width, height, popup: { kind: 'comparison', group: group.id, entry: entry.id, file: info.file } },
             reopen: () => box.isConnected ? box.querySelector('.comparison-half:last-child a.btn') : chatEl.querySelector('[data-group="' + CSS.escape(occ) + '"] .comparison-half:last-child a.btn') };
@@ -4578,8 +4578,8 @@
           img.alt = entry.name + ' built';
           if (width > 0 && height > 0) { img.width = width; img.height = height; }
           img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
-          img.src = url;
-          stage.append(img);
+          const open = window.WCImagePopup.attach(el('a', 'comparison-open'), shown); open.href = link.href; open.tabIndex = -1; // the button below is the keyboard's way in
+          img.src = url; open.append(img); stage.append(open);
         } else {
           const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) }, html);
           frame.style.setProperty('--mw', width + 'px');
@@ -5736,14 +5736,14 @@
         const shot = () => {
           const part = el('div', 'image-part');
           if (!sentAvailable(card)) { part.appendChild(el('p', 'dim', 'Image removed when the thread was archived')); return part; }
-          const url = T + '/files/' + encodeURIComponent(card.file); const a = el('a'); a.href = imageHref(card); const img = el('img', 'card-image'); img.src = url; img.alt = card.title; a.appendChild(img); part.appendChild(a);
+          const a = sentImageLink(el('a'), card); a.href = imageHref(card); const img = el('img', 'card-image'); img.src = sentUrl(card); img.alt = card.title; a.appendChild(img); part.appendChild(a);
           return part;
         };
         if (!card.mockup) { box.appendChild(shot().firstChild); break; }
         const pair = el('div', 'image-pair');
         const built = el('div', 'image-half'); built.appendChild(el('div', 'image-label', 'Built'));
         const bshot = shot(); built.appendChild(bshot);
-        if (sentAvailable(card)) { const l = el('a', 'btn small', 'Open full size'); l.href = imageHref(card); built.appendChild(l); }
+        if (sentAvailable(card)) { const l = el('a', 'btn small', 'Open full size'); l.href = imageHref(card); built.appendChild(sentImageLink(l, card)); }
         const mock = el('div', 'image-half'); mock.appendChild(el('div', 'image-label', 'Mockup'));
         if (!thread().slug) mock.appendChild(el('p', 'dim', 'Mockup not found'));
         else {

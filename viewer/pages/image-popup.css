@@ -1,0 +1,40 @@
+/* The image popup (image-popup.js), on every page that can show an image. Tokens from app.css. */
+html:has(dialog.ip[open]) { overflow: hidden; }
+html:has(dialog.ip[open]) body { overflow: clip; }
+dialog.ip { box-sizing: border-box; width: calc(100vw - 48px); height: calc(100dvh - 48px); max-width: none; max-height: none; margin: auto; padding: 0; overflow: hidden;
+  background: var(--panel-3); color: var(--ink); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 10px 40px #000a; }
+dialog.ip:focus { outline: none; }
+dialog.ip[open] { display: flex; flex-direction: column; }
+dialog.ip::backdrop { background: #000c; }
+.ip-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); }
+.ip-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ip-zoom { flex: none; }
+.ip-head .ip-download { flex: none; display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; }
+.ip-head .ip-close { flex: none; min-width: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; }
+.ip-head [hidden] { display: none; }
+.ip-body { flex: 1 1 auto; min-height: 0; display: flex; background: var(--figure); }
+.ip-error { margin: auto; padding: 16px; font-size: 14px; color: var(--ink-2); }
+.ip .picture-viewport { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; background: var(--figure); }
+.ip .picture-viewport:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: -2px; }
+.ip .picture-viewport.is-panning { cursor: grabbing; }
+.ip .picture-stage { position: absolute; top: 0; left: 0; width: max-content; transform-origin: 0 0; }
+.ip .ip-image { display: block; max-width: none; pointer-events: none; -webkit-user-drag: none; }
+.ip .picture-hint { position: absolute; left: 12px; bottom: 10px; max-width: calc(100% - 24px); padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--dim); font-size: 12px; pointer-events: none; }
+.ip .picture-zoom-controls { display: flex; align-items: center; overflow: hidden; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); }
+.ip .picture-zoom-controls button { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--ink-2); font-size: 17px; white-space: nowrap; }
+.ip .picture-zoom-controls button + button { border-left: 1px solid var(--line); }
+.ip .picture-zoom-controls button:hover:not(:disabled) { background: var(--panel-2); color: var(--ink); }
+.ip .picture-zoom-controls button:focus-visible { outline-offset: -2px; }
+.ip .picture-zoom-controls button:disabled { opacity: .45; cursor: default; }
+.ip .picture-zoom-controls :is([data-action="zoom-reset"], [data-action="zoom-fit"], [data-action="zoom-actual"]) { font-size: 12px; }
+.ip .picture-zoom-controls [data-action="zoom-reset"] { min-width: 64px; }
+.ip .picture-zoom-controls button.on { background: var(--accent-soft); color: var(--accent-hi); }
+
+@media (max-width: 599px) {
+  dialog.ip { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  .ip-head { flex-wrap: wrap; gap: 8px; padding: 8px; }
+  .ip-title { order: -2; flex: 1 1 calc(100% - 60px); padding-left: 4px; }
+  .ip-close { order: -1; }
+  .ip-download { margin-left: auto; }
+}

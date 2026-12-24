@@ -378,6 +378,12 @@
       if (!window.wcCredentialGuard) await load('/wheelchair/assets/pages/credential-guard.js');
       if (!window.WCProjectLeadDraft) await load('/wheelchair/assets/pages/project-lead-draft.js');
       if (!window.wcSendMessage) await load('/wheelchair/assets/pages/message-send.js');
+      if (!window.WCPictureViewport) await load('/wheelchair/assets/pages/picture-viewport.js');
+      if (!window.WCImagePopup) {
+        const css = el('link'); css.rel = 'stylesheet'; css.href = '/wheelchair/assets/pages/image-popup.css';
+        document.head.appendChild(css);
+        await load('/wheelchair/assets/pages/image-popup.js');
+      }
       await load('/wheelchair/assets/pages/assistant-popup.js');
     } catch (e) { /* retry on the next check */ }
     finally {
