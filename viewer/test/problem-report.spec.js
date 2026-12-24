@@ -790,3 +790,54 @@ test('preview is reachable by keyboard and its button says whether it is open', 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
+
+test.describe('real hub reports', () => {
+  let real;
+  const key = 'invented-saved-key-for-browser-report';
+  test.beforeAll(async () => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const { setupRealMachine } = require('./helpers/real-machine.js');
+    real = await setupRealMachine({ beforeViewerStart: async ({ instance, root, state, project }) => {
+      const thread = require('../app/threads.js').emptyThread({ project, machine: 'hub' });
+      const transcript = path.join(root, 'transcript.jsonl');
+      await fs.writeFile(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: 'invented chat text' }, timestamp: '2026-01-01T00:00:00.000Z' }) + '\n');
+      thread.sessions.push({ name: `wc-${thread.id}-lead`, role: 'lead', cli: 'claude', live: false, ended_at: '2026-01-01T00:00:01.000Z', transcript_path: transcript });
+      await fs.mkdir(path.join(state, 'threads'), { recursive: true });
+      await fs.writeFile(path.join(state, 'threads', `${thread.id}.json`), JSON.stringify(thread));
+      await require('../../machine/lib/project-keys.js').writeKeyStore(instance.stateDir, 'invented-project', { set: { EXAMPLE_KEY: key } });
+      await fs.writeFile(path.join(root, 'bin', 'journalctl'), `#!/bin/sh\nprintf '%s\\n' '{"__REALTIME_TIMESTAMP":"1767225600000000","MESSAGE":"invented machine log"}' '{"__REALTIME_TIMESTAMP":"1767225600000000","MESSAGE":"${key}"}'\n`, { mode: 0o755 });
+      return { threadId: thread.id };
+    } });
+  });
+  test.afterAll(async () => { await real?.close(); });
+  test('real hub: a thread report shows log, details and chat with private values filtered', async ({ page, context }) => {
+    await signIn(page, real);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(`${real.server.url}/app/thread?id=${real.seeded.threadId}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.getByRole('button', { name: 'Report a problem' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('textarea').fill(`invented person@example.test ${key}`);
+    await dialog.getByRole('switch').check();
+    await expect(dialog.getByRole('button', { name: 'Download' })).toBeEnabled();
+    await dialog.getByRole('button', { name: 'Preview report' }).click();
+    const preview = dialog.locator('.pr-preview');
+    await expect(preview).toContainText('invented machine log');
+    await expect(preview).toContainText(real.seeded.threadId);
+    await expect(preview).toContainText('invented chat text');
+    await expect(preview).toContainText('[filtered secret]');
+    await expect(dialog).not.toContainText('person@example.test');
+    await expect(dialog).not.toContainText(key);
+    const text = await preview.textContent();
+    const pending = page.waitForEvent('download', { timeout: 10000 });
+    await dialog.getByRole('button', { name: 'Download' }).click();
+    const stream = await (await pending).createReadStream();
+    let contents = '';
+    for await (const chunk of stream) contents += chunk;
+    expect(contents).toBe(text);
+    await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  });
+});
