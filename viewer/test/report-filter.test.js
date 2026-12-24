@@ -1,0 +1,146 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { filterText } = require('../app/report-filter');
+const guard = require('../pages/credential-guard');
+const cases = [
+  { name:'27 unterminated double', input:'password="hunter two', expected:'password="[filtered secret]' },
+  { name:'27 unterminated single', input:"password='hunter", expected:"password='[filtered secret]" },
+  { name:'27 punctuation value', input:'password=ab,cd;ef', expected:'password=[filtered secret]' },
+  { name:'27 bare embedded quote', input:'token=abc"def', expected:'token=[filtered secret]' },
+  { name:'27 array value', input:'{"password":["abc","d e"],"kept":"xyz"}', expected:'{"password":[filtered secret],"kept":"xyz"}' },
+  { name:'27 escaped log siblings', input:String.raw`{\"password\":\"abc\",\"kept\":\"xyz\"}`, expected:String.raw`{\"password\":\"[filtered secret]\",\"kept\":\"xyz\"}` },
+  { name:'27 deeply escaped log', input:String.raw`{\\\"password\\\":\\\"abc\\\",\\\"kept\\\":\\\"xyz\\\"}`, expected:String.raw`{\\\"password\\\":\\\"[filtered secret]\\\",\\\"kept\\\":\\\"xyz\\\"}` },
+  { name:'27 filtered array with sibling', input:'{"password":[filtered secret],"kept":"xyz"}', expected:'{"password":[filtered secret],"kept":"xyz"}' },
+  { name:'27 JSON number', input:'{"password":832,"kept":"xyz"}', expected:'{"password":[filtered secret],"kept":"xyz"}' },
+  { name:'27 escaped JSON word', input:String.raw`{\"token\":null,\"kept\":true}`, expected:String.raw`{\"token\":[filtered secret],\"kept\":true}` },
+  { name:'27 array at end of line', input:'{"password":["abc", "d e"\nnext line', expected:'{"password":[filtered secret]\nnext line' },
+  { name:'27 array absorbs an earlier slot', input:'{"password":["sampleSecret"],"kept":"[filtered email]"}', known:{secrets:['sampleSecret']}, expected:'{"password":[filtered secret],"kept":"[filtered email]"}' },
+  { name:'28 raw own URL name', input:'http://localhost:3000/wheelchair/x/田中', known:{person:'田中'}, expected:'/wheelchair/x/[filtered name]' },
+  { name:'28 encoded own URL name', input:'http://localhost:3000/wheelchair/x/%e7%94%b0%E4%B8%AD', known:{person:'田中'}, expected:'/wheelchair/x/[filtered name]' },
+  { name:'28 own URL with earlier marker', input:'http://localhost:3000/wheelchair/x/sample-secret', known:{secrets:['sample-secret']}, expected:'/wheelchair/x/[filtered secret]' },
+  { name:'28 compiler home flags', input:'cc -L/home/mira/lib -I/Users/mira', expected:'cc -L[filtered path] -I[filtered path]' },
+  { name:'28 relative home suffix', input:'../../home/mira/x/y ./private/keep', expected:'../..[filtered path] ./private/keep' },
+  { name:'28 IPv6 adjacent colons', input:'addr:2001:db8::1 connect 2001:db8::1: refused std::dead 12:34:56 at ::1:', expected:'addr:[filtered address] connect [filtered address]: refused std::dead 12:34:56 at ::1:' },
+  { name:'29 root folders', input:String.raw`a/b C:\ D:/ a/b`, known:{homes:['/','C:\\'],projects:['D:/']}, expected:String.raw`a/b C:\ D:/ a/b` },
+  { name:'29 private host suffix must be final', input:'settings.local.json a.ts.net.example api.local:443 node.ts.net.', expected:'settings.local.json a.ts.net.example [filtered address]:443 [filtered address].' },
+  { name:'29 shorter name when long name fails edge', input:'Ann-Maeve Ann-Mae', known:{names:['Ann-Mae','Ann']}, expected:'[filtered name]-Maeve [filtered name]' },
+  { name:'30.01 Node diagnostic uses known secret', input:'Error: handshake rejected sampleHandshake at attempt 2', known:{secrets:['sampleHandshake']}, expected:'Error: handshake rejected [filtered secret] at attempt 2' },
+  { name:'30.02 git remote with credentials', input:'fatal: Authentication failed for https://fakeUser:fakePass@forge.invalid/team/repo.git', expected:'fatal: Authentication failed for [filtered link]' },
+  { name:'30.03 own URL with credentials', input:'GET http://fakeUser:fakePass@hubbox.invalid:3000/v1/jobs?detail=yes', known:{origins:['http://hubbox.invalid:3000']}, expected:'GET /v1/jobs' },
+  { name:'30.04 own URL with protected entries in authority and path', input:'GET http://examplePass@localhost:3000/v1/exampleKey', known:{secrets:['examplePass','exampleKey']}, expected:'GET /v1/[filtered secret]' },
+  { name:'30.05 own URL with different protected entries', input:'GET http://examplePass@localhost:3000/v1/person@demo.invalid', known:{secrets:['examplePass']}, expected:'GET /v1/[filtered email]' },
+  { name:'30.06 git author', input:'Author: Sample User <sample.user@demo.invalid>', expected:'Author: Sample User <[filtered email]>' },
+  { name:'30.07 git object identity', input:'commit 1234567890abcdef1234567890abcdef12345678', known:{commits:['1234567890abcdef1234567890abcdef12345678']}, expected:'commit 1234567890abcdef1234567890abcdef12345678' },
+  { name:'30.08 git unexpected long hex', input:'fatal: bad object 2234567890abcdef1234567890abcdef12345678', expected:'fatal: bad object [filtered secret]' },
+  { name:'30.09 curl authorization', input:'> Authorization: Basic ZmFrZTpmYWtl', expected:'> Authorization: [filtered secret]' },
+  { name:'30.10 curl cookie', input:'< Set-Cookie: visit=dummy; Path=/; Secure', expected:'< Set-Cookie: [filtered secret]' },
+  { name:'30.11 structured cookie', input:'{"cookie":"visit=dummy; session=standin","ok":true}', expected:'{"cookie":"[filtered secret]","ok":true}' },
+  { name:'30.12 JSON array with quoted bracket', input:'{"password":["left]right","another piece"],"ok":true}', expected:'{"password":[filtered secret],"ok":true}' },
+  { name:'30.13 JSON array with nested value', input:'{"token":[["first"], "second"],"ok":true}', expected:'{"token":[filtered secret],"ok":true}' },
+  { name:'30.14 bare JSON header value', input:'{"authorization":null,"status":401}', expected:'{"authorization":[filtered secret],"status":401}' },
+  { name:'30.15 PowerShell credential flag', input:'PS> run-tool --api-key="made up value"', expected:'PS> run-tool --api-key="[filtered secret]"' },
+  { name:'30.16 credential guard in a log', input:'debug rejected ghp_aB9cD8eF7gH6iJ5kL4mN3pQ2', expected:'debug rejected [filtered secret]' },
+  { name:'30.17 mixed secret in worker output', input:'worker received QrS123456789012345678901234567890', expected:'worker received [filtered secret]' },
+  { name:'30.18 Node stack at an install directory with spaces', input:'    at load (/test workspace/wc/viewer/app/mod.js:77:5)', known:{installs:['/test workspace/wc']}, expected:'    at load (<wheelchair>/viewer/app/mod.js:77:5)' },
+  { name:'30.19 Node stack browser script', input:'    at load (http://localhost:3000/wheelchair/assets/mod.js:30:2)', expected:'    at load (/wheelchair/assets/mod.js:30:2)' },
+  { name:'30.20 Node ENOENT', input:"Error: ENOENT: open '/made up/demo repo/config.json'", known:{projects:['/made up/demo repo']}, expected:"Error: ENOENT: open '[filtered path]'" },
+  { name:'30.21 PowerShell UNC diagnostic', input:String.raw`Get-Item: Cannot find path '\\testnas\share\file.ps1'`, expected:"Get-Item: Cannot find path '[filtered path]'" },
+  { name:'30.22 curl IPv4', input:'*   Trying 192.0.2.19:8443...', expected:'*   Trying [filtered address]:8443...' },
+  { name:'30.23 Node bracketed IPv6 with embedded IPv4', input:'connect ECONNREFUSED [::ffff:192.0.2.19]:443', expected:'connect ECONNREFUSED [filtered address]:443' },
+  { name:'30.24 JSON private host', input:'{"target":"devbox.example.ts.net","status":"offline"}', expected:'{"target":"[filtered address]","status":"offline"}' },
+  { name:'30.25 generic URL with fragment', input:'curl: (22) https://doc.invalid/ticket/73#private returned 500', expected:'curl: (22) [filtered link] returned 500' },
+  { name:'30.26 git folder with home after flag', input:'git --git-dir=/home/examplename/project/.git status', expected:'git --git-dir=[filtered path] status' },
+  { name:'30.27 JSON known identities', input:'{"owner":"EXAMPLETEAM","worker":"試験太郎です"}', known:{names:['exampleteam'],person:'太郎'}, expected:'{"owner":"[filtered name]","worker":"試験[filtered name]です"}' },
+  { name:'30.28 local settings in a stack', input:'    at settings.local.json:41:2', expected:'    at settings.local.json:41:2' },
+  { name:'30.29 curl own route with encoded ASCII name', input:'> GET http://localhost/v1/%6D%69%72%61?expand=yes', known:{person:'mira'}, expected:'> GET /v1/[filtered name]' },
+  { name:'30.30 Node unrelated marker after credential', input:'{"token":"one sampleKey tail","message":"[filtered email]"}', known:{secrets:['sampleKey']}, expected:'{"token":"[filtered secret]","message":"[filtered email]"}' },
+  { name:'31 bare header starts with bracket', input:'Cookie: [dummy] session=standin', expected:'Cookie: [filtered secret]' },
+  { name:'31 shell value starts with bracket', input:'token=[dummy]suffix', expected:'token=[filtered secret]' },
+  { name:'31 PEM absorbs earlier secret and keeps later marker', input:'-----BEGIN PRIVATE KEY-----\nhandshakePart\n-----END PRIVATE KEY-----\n[filtered name]', known:{secrets:['handshakePart']}, expected:'[filtered secret]\n[filtered name]' },
+  { name: '1 known secrets longer first', input: 'bcdxyz bcd', known: { secrets: ['bcd','bcdxyz'] }, expected: '[filtered secret] [filtered secret]' },
+  ...[
+    '-----BEGIN PRIVATE KEY-----\nQkFTRTY0VGVzdA==\n-----END PRIVATE KEY-----',
+    'sk_live_A1b2C3d4E5f6G7h8J9k0', 'sk-proj-AbCdEf1234567890GhIjKl',
+    'sk-AbCdEf1234567890GhIjKlMn', 'gho_AbCdEf1234567890GhIjKl',
+    'github_pat_AbCdEf1234567890GhIjKl', 'glpat-AbCdEf1234567890GhIjKl',
+    'AKIA123456789ABCDEFG', 'AIzaAbCdEf1234567890GhIjKlMnOpQrSt',
+    'xoxb-AbCdEf1234567890GhIj', 'hf_AbCdEf1234567890GhIjKl',
+    'npm_AbCdEf1234567890GhIjKl', 'pypi-AbCdEf1234567890GhIjKl',
+    'lin_api_AbCdEf1234567890GhIjKl', 'SG.AbCdEf1234567890GhIj.AbCdEf1234567890GhIj',
+    'eyJAbCdEf123456.eyJAbCdEf123456.AbCdEf1234567890GhIj',
+    'Bearer AbCdEf1234567890GhIjKlMn',
+  ].map((input, index) => ({name:`2 credential pattern ${index + 1}`, input, expected:'[filtered secret]'})),
+  { name: '2 credential guard', input: 'ghp_aB9cD8eF7gH6iJ5kL4mN3pQ2', expected: '[filtered secret]' },
+  ...['token','secret','password','passwd','api_key','api-key','apikey','authorization','cookie'].flatMap(key => ['=',':'].flatMap(sep => ['',"'",'"'].map(q => ({name:`3 ${key} ${sep} ${q || 'bare'}`,input:`${key}${sep} ${q}value${q}`,expected:`${key}${sep} ${q}[filtered secret]${q}`})))),
+  ...['access_token','GITHUB_TOKEN','clientSecret','x-api-key'].map(key => ({ name:`3 suffix ${key}`, input:`${key}=abc`, expected:`${key}=[filtered secret]` })),
+  { name:'3 JSON escaped', input:'{"password":"a\\"bc"}', expected:'{"password":"[filtered secret]"}' },
+  { name:'4 authorization basic', input:'Authorization: Basic abc xyz', expected:'Authorization: [filtered secret]' },
+  { name:'5 cookie across earlier secret', input:'Cookie: a=private; b=else', known:{ secrets:['private'] }, expected:'Cookie: [filtered secret]' },
+  { name:'5 set-cookie', input:'Set-Cookie: a=one; b=two', expected:'Set-Cookie: [filtered secret]' },
+  { name:'6 hex bounds and known', input:'zabcdefabcdefabcdefabcdefabcdefabcdefabcd zabcdefabcdefabcdefabcdefabcdefabcdefabce', known:{commits:['abcdefabcdefabcdefabcdefabcdefabcdefabcd']}, expected:'zabcdefabcdefabcdefabcdefabcdefabcdefabcd z[filtered secret]' },
+  { name:'7 mixed', input:'Aa123456789012345678901234567890 gggggggggggggggggggggggggggggggg', expected:'[filtered secret] gggggggggggggggggggggggggggggggg' },
+  { name:'8 UUID', input:'12345678-1234-1234-1234-123456789abc', expected:'12345678-1234-1234-1234-123456789abc' },
+  { name:'9 email', input:'a@invented.invalid', expected:'[filtered email]' },
+  { name:'10 outside link', input:'https://invented.invalid/a?q=z', expected:'[filtered link]' },
+  { name:'11 own link stack', input:'at f (http://localhost:3000/wheelchair/assets/pages/thread.js?v=1:10:5)', expected:'at f (/wheelchair/assets/pages/thread.js:10:5)' },
+  { name:'11 own link path', input:'http://localhost:3000/home/ada/x', expected:'[filtered path]' },
+  { name:'12 known project space', input:'/invented project/name/file', known:{projects:['/invented project/name']}, expected:'[filtered path]' },
+  { name:'13 path', input:'/invented/folder/file', expected:'[filtered path]' },
+  { name:'13 relative stays', input:'viewer/app/hub.js and/or/maybe 12/24/2026', expected:'viewer/app/hub.js and/or/maybe 12/24/2026' },
+  { name:'14 install code', input:'/sample/install/viewer/app/hub.js:42', known:{installs:['/sample/install']}, expected:'<wheelchair>/viewer/app/hub.js:42' },
+  { name:'15 route', input:'/v1/thing?key=value', expected:'/v1/thing' },
+  { name:'16 ipv4', input:'192.0.2.23 127.0.0.1 0.0.0.0', expected:'[filtered address] 127.0.0.1 0.0.0.0' },
+  { name:'16 ipv6', input:'[2001:db8::1]:80 fe80::1%eth0 std::dead 12:34:56', expected:'[filtered address]:80 [filtered address] std::dead 12:34:56' },
+  ...['Chrome','Chromium','HeadlessChrome','CriOS','Edg','OPR','Safari','Version','Firefox','FxiOS'].map(browser => ({name:`17 browser ${browser}`, input:`${browser}/123.45.67.89 123.45.67.89`,expected:`${browser}/123.45.67.89 [filtered address]`})),
+  { name:'16 unspecified ipv6', input:'::', expected:'[filtered address]' },
+  { name:'18 many host labels', input:'a.b.c.d.e.local', expected:'[filtered address]' },
+  { name:'18 private domains', input:'invented.ts.net widget.local', expected:'[filtered address] [filtered address]' },
+  { name:'19 person words', input:'ALI BO ALI', known:{person:'Ali Bo'}, expected:'[filtered name] [filtered name]' },
+  { name:'20 CJK', input:'前田中後', known:{person:'田中'}, expected:'前[filtered name]後' },
+  { name:'21 own words', input:'root wheelchair default-cloud', known:{names:['root','wheelchair','default-cloud']}, expected:'root wheelchair default-cloud' },
+  { name:'22 routes and code', input:'/wheelchair/assets/ada.js /v1/ada', known:{person:'ada'}, expected:'/wheelchair/assets/ada.js /v1/[filtered name]' },
+  { name:'23 word edges', input:'ada7 fada ada', known:{person:'ada'}, expected:'ada7 fada [filtered name]' },
+  { name:'3 escaped log JSON', input:String.raw`{\"password\":\"abc\"}`, expected:String.raw`{\"password\":\"[filtered secret]\"}` },
+  { name:'5 header already filtered', input:'Authorization: [filtered secret]', expected:'Authorization: [filtered secret]' },
+  { name:'7 missing digit or case', input:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef ghijklmnopqrstuvwxyz123456789000', expected:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef ghijklmnopqrstuvwxyz123456789000' },
+  { name:'11 address from known origin', input:'custom://box.invalid:9000/wheelchair/assets/file.js?z=3:12:8', known:{origins:['custom://box.invalid:9000']}, expected:'/wheelchair/assets/file.js:12:8' },
+  ...['127.0.0.1','[::1]'].map(host => ({name:`11 loopback ${host}`,input:`http://${host}:3000/wheelchair/assets/a.js:10:5`,expected:'/wheelchair/assets/a.js:10:5'})),
+  { name:'12 known home space', input:'/made up/house/file', known:{homes:['/made up/house']}, expected:'[filtered path]' },
+  { name:'13 generic homes', input:'/home/mira /Users/mira ~/file', expected:'[filtered path] [filtered path] [filtered path]' },
+  { name:'13 windows root file', input:String.raw`C:\invented`, expected:'[filtered path]' },
+  { name:'16 expanded loopback', input:'0:0:0:0:0:0:0:1', expected:'0:0:0:0:0:0:0:1' },
+  { name:'13 windows and network', input:String.raw`C:\invented\folder\x \\server\share\item`, expected:'[filtered path] [filtered path]' },
+  ...['viewer','machine','connectors','protocol','install','sensitivity','codex'].map(dir => ({name:`14 install ${dir}`,input:`/invented/install/${dir}/thing.js:12`,known:{installs:['/invented/install']}, expected:`<wheelchair>/${dir}/thing.js:12`})),
+  { name:'14 other install path', input:'/invented/install/private/file', known:{installs:['/invented/install']}, expected:'[filtered path]' },
+  { name:'15 asset route query and earlier marker', input:'/wheelchair/assets/hidden.js?x=7', known:{secrets:['hidden']}, expected:'/wheelchair/assets/[filtered secret].js' },
+  { name:'15 wheelchair route query', input:'/wheelchair/api/settings?x=7', expected:'/wheelchair/api/settings' },
+  { name:'19 two letter username', input:'Li li', known:{usernames:['LI']}, expected:'[filtered name] [filtered name]' },
+  { name:'20 Japanese', input:'前さくら後', known:{person:'さくら'}, expected:'前[filtered name]後' },
+  { name:'22 kept install path', input:'<wheelchair>/viewer/ada.js', known:{person:'ada'}, expected:'<wheelchair>/viewer/ada.js' },
+  { name:'24 other markers', input:'[filtered line: it may hold a saved key] [too long, left out]', known:{names:['filtered','saved']}, expected:'[filtered line: it may hold a saved key] [too long, left out]' },
+];
+for (const row of cases) test(row.name, () => {
+  if (row.name.startsWith('2 credential pattern')) assert.equal(guard.containsCredential(row.input), true);
+  const actual = filterText(row.input, row.known);
+  assert.equal(actual, row.expected);
+  assert.equal(filterText(actual, row.known), actual, '24 idempotent');
+});
+test('25 unusable known values', () => assert.equal(filterText('ordinary text', {secrets:[null, 4, ''], names:[null, 5], commits:'bad', person:3}), 'ordinary text'));
+test('26 hostile input', () => {
+  for (const pattern of ['a.a.a.', 'a-a-', ':', '/', '/a', '"', '\\', 'a1bc', 'token ', 'a@']) {
+    const input = pattern.repeat(Math.ceil(200000 / pattern.length)).slice(0,200000);
+    const start = performance.now();
+    filterText(input);
+    assert.ok(performance.now() - start < 1000, `slow ${JSON.stringify(pattern)}`);
+  }
+});
+
+test('29 1 MiB with 200 known names', () => {
+  const line = '2026-12-24T10:00:00Z INFO job finished status=200 worker=idle bytes=512\n';
+  const log = line.repeat(Math.ceil(1024 * 1024 / line.length)).slice(0, 1024 * 1024);
+  const names = Array.from({length: 200}, (_, index) => 'invented-account-' + index);
+  const start = performance.now();
+  assert.equal(filterText(log + '\ninvented-account-199', {names}), log + '\n[filtered name]');
+  assert.ok(performance.now() - start < 2000, '1 MiB filter exceeded 2 seconds');
+});
