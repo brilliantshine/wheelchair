@@ -619,3 +619,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Verification attempt 1 started on 192d2696d with one verifier (gemini), because every builder was GPT.
 - 2026-12-24 — Verification attempt 1 failed with three real leaks in the filter (g1, g2, g3); g4 is a rare path, now in Accepted Risks. See REMEDIATION-1.md.
 - 2026-12-24 — R1 started with wc-45e44956359b-worker-21 at Heavy.
+- 2026-12-24 — Attempt 2 uses `--provider claude` (lead's decision): the Gemini sandbox could not run the picker, the browser specs or git history. If the hub still moves it, the brief and COMPLETION.md name the checks I ran for it and on which commit. The verifier must also try fresh inputs of its own.
