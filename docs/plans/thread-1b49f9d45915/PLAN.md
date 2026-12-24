@@ -93,12 +93,15 @@ None.
 
 **Lanes:** Claude / Opus (Intent); GPT / GPT-6.2-sol (Mechanics); cross-family: yes.
 
-**Input:** `d103d50c13685bb7c7ed56d85f3eef6f9e604d2c`. **State:** reserved.
+**Input:** `d103d50c13685bb7c7ed56d85f3eef6f9e604d2c`. **Outcome:** unclean.
 
 **Changed since Round 1:** Require evidence per affected handoff. Cover bounded routes, name test-rule triggers, specify observed version and scheduler evidence, force streaming pressure, and validate picker reuse with a prose-only comparison.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+
+| Mechanics | blocking | The trigger misses handoffs with no listed validation at all. | upheld | Require a real check or eligible carry row for each handoff regardless of what is listed. |
+| Mechanics | minor | A paused reader can resume before the second reply exercises the queue. | upheld | Hold the reader until the second reply is queued behind the blocked write. |
 
 ## Prior Work
 
