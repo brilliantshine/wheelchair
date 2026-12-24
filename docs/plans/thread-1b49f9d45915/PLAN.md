@@ -104,6 +104,17 @@ None.
 | Mechanics | blocking | The trigger misses handoffs with no listed validation at all. | upheld | Require a real check or eligible carry row for each handoff regardless of what is listed. |
 | Mechanics | minor | A paused reader can resume before the second reply exercises the queue. | upheld | Hold the reader until the second reply is queued behind the blocked write. |
 
+### Round 3 — 2026-12-23
+
+**Lanes:** pending.
+
+**Input:** `4d71b7e5f706024af580617d51eb9e90f9c8b388`. **State:** reserved.
+
+**Changed since Round 2:** Review each changed handoff even when Validation omits it. Keep the child reader paused until the runner handles the second reply under pressure.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
