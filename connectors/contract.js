@@ -74,6 +74,7 @@ function validateManifest(m) {
   const str = v => typeof v === 'string', bool = v => typeof v === 'boolean', obj = v => !!v && typeof v === 'object' && !Array.isArray(v), arr = Array.isArray;
   for (const f of ['cli','provider','label','displayName','install.command','install.binary','settings.modelPattern','settings.modelError','models.format','models.hubPattern']) check(f,str);
   check('nativeAcp',bool,false);
+  check('steeredTurns',bool,false);
   check('nativeRefusalRecovery',bool,false);
   check('settings.modelError', v => str(v) && v.length > 0);
   for (const f of ['typesRoleMessage','singleAccount']) check(f,bool);

@@ -25,10 +25,11 @@ const KEEP = 200;
 
 const POLICY = [
   'This block is from the app, not the user. Never quote or mention it.',
-  'Before ending your turn, record what happened with a `disposition` card naming this id and proof: answered, done, waiting (name the card or agent), working or stopped. Leave it open if work remains. For answered, draft the actual public answer and copy one sentence verbatim into `reply`. After posting the card, send that answer in chat. For a status question, send the current status even when it is unchanged. The card receipt is private bookkeeping.',
+  'Before ending your turn, record what happened with a `disposition` card naming this id and proof: answered, done, waiting (name the card or agent), working or stopped. Leave it open if work remains. For answered, draft the actual public answer and copy one sentence verbatim into `reply`. Write the answer as plain visible text, and post the card right before or after it, before any other tool call. If this message reached you while you were working, answer it in visible text before your next tool call (one quick read-only check to get the status may come first), then resume what you were doing (for a running job, call wheelchair_shell_wait again with the same job). For a status question, send the current status even when it is unchanged. The card receipt is private bookkeeping.',
   'Regular chat permits a reply, read-only investigation, stopping, and asking for confirmation. Before a fix, plan or follow-up, offer that action on a consent question card and wait for its affirmative decision.',
 ].join('\n');
 
+const steeredTarget = (target) => target.transport === 'native' && Boolean(connectors.manifest(target.cli)?.steeredTurns);
 const records = (thread) => thread.follow_through || [];
 const find = (thread, id) => records(thread).find((item) => item.id === id) || null;
 const strip = (text) => splitFollowTrailer(text).text;
@@ -104,7 +105,7 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
     record.proof = newToken();
     record.receipts.push(record.proof);
   }
-  if (midTurn) record.shared = true;
+  if (midTurn && !steeredTarget(target) && !record.steered) record.shared = true;
   return record;
 }
 
@@ -121,9 +122,9 @@ function chatOfferInstruction(record) {
 // continuation the visibility of what it continues. The thread is saved before dispatch.
 function publication(thread, target, entry, { midTurn = false } = {}) {
   const known = typeof entry.private === 'boolean';
-  // Sent into a turn not known to be public, the input shows and the output after it does not.
+  // A connector hosting steers as turns publishes their replies; other private turns stay private.
   const shared = !known && eligible(thread, target) && ['user', 'card'].includes(entry.source)
-    && inputShow({ midTurn, turnEnded: target.turn_ended, turnVisibility: target.turn_visibility }) === 'input';
+    && inputShow({ midTurn, turnEnded: target.turn_ended, turnVisibility: target.turn_visibility, steeredTurns: steeredTarget(target) }) === 'input';
   return known ? (entry.private ? 'private' : 'replies') : shared ? 'input' : 'chat';
 }
 
@@ -155,12 +156,13 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
     target.queue = target.queue.filter((item) => item.source !== SOURCE || pinned(item));
     thread.queues[target.name] = target.queue;
   }
-  if (midTurn) for (const item of records(thread)) if (item.lead === target.name && item.delivered_at && !item.ended_at) item.shared = true;
+  if (midTurn) for (const item of records(thread)) if (item.lead === target.name && item.delivered_at && !item.ended_at && !item.steered) item.shared = true;
   const record = entry.follow_id ? find(thread, entry.follow_id) : null;
   if (!record || record.lead !== target.name || record.submit_id !== entry.submit_id) return;
   record.delivered_at = new Date().toISOString();
   delete record.ended_at;
-  if (midTurn) record.shared = true;
+  if (midTurn && steeredTarget(target)) { record.steered = true; delete record.shared; }
+  else if (midTurn && !record.steered) record.shared = true;
   delete record.looked;
   if (entry.source === SOURCE) {
     if (!record.scoped_redelivery) record.budget = 0;
@@ -428,7 +430,7 @@ function weigh(hub, thread, record, session, raw) {
     return;
   }
   const reply = String(record.claim.reply || '').replace(/\s+/g, ' ').trim();
-  const receipts = record.shared ? [record.recovery_receipt].filter(Boolean) : record.receipts;
+  const receipts = record.shared && !record.steered ? [record.recovery_receipt].filter(Boolean) : record.receipts;
   const seen = Boolean(raw && reply) && receipts.some((receipt) => {
     const evidence = evidenceFor(raw, thread, session, receipt);
     return evidence.public && evidence.replies.some((item) => String(item.text).replace(/\s+/g, ' ').includes(reply));

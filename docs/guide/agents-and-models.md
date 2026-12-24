@@ -24,7 +24,7 @@ Source: `viewer/pages/agents.js:561-572`, `viewer/pages/agents.js:588-619`, `vie
 
 The app lists Claude, GPT, Antigravity, Kimi Code and OpenRouter. Antigravity provides Gemini and supported third-party Claude and GPT models through one sign-in. An account is a login for a provider; use **Settings → AI providers** to manage providers and accounts, including **Leave it out** to disable a provider.
 
-Source: `connectors/claude/manifest.js:6`, `connectors/codex/manifest.js:7`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3352`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
+Source: `connectors/claude/manifest.js:7`, `connectors/codex/manifest.js:7`, `connectors/kimi/manifest.js:7`, `connectors/pi/manifest.js:7`, `viewer/pages/settings.js:12`, `viewer/pages/settings.js:3352`, `connectors/agy/manifest.js:5`, `connectors/agy/manifest.js:6`, `viewer/app/providers.js:4`
 
 ### How does Antigravity use models and quotas?
 

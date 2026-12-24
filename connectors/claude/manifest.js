@@ -1,5 +1,6 @@
 'use strict';
 module.exports = {
+  "steeredTurns": true,
   "stylePreview": true,
   "cli": "claude",
   "provider": "claude",

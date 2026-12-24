@@ -37,7 +37,7 @@ module.exports = function native(config) {
   }
 
   return {
-    versionString, capabilities: ['submit', 'steer', 'interrupt', ...(config.reviewCommands ? ['answer'] : [])],
+    versionString, reportsText: true, capabilities: ['submit', 'steer', 'interrupt', ...(config.reviewCommands ? ['answer'] : [])],
     review(permission) {
       const entry = approvals.get(permission);
       return entry && !entry.submit ? entry.review : null;
@@ -117,6 +117,7 @@ module.exports = function native(config) {
             item: require('node:crypto').createHash('sha256').update(params.item.id).digest('hex') });
         }
         if (method === 'item/completed' && params.item?.type === 'agentMessage' && typeof params.item.text === 'string') {
+          if (active && params.turnId === active) agentTool?.text?.(active, params.item.text);
           if (config.saveReport && active && params.turnId === active && params.item.phase === 'final_answer') {
             finalAnswer = params.item.text.trim();
           }

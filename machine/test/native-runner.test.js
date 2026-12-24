@@ -3507,3 +3507,124 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   assert.equal(rec.completion['last-assistant-message'], 'VERDICT: PASS world');
   assert.match(fs.readFileSync(promptLog, 'utf8'), /wheelchair_check/);
 });
+
+
+test('steer acceptance is returned once after journaling and never after settlement', t => {
+  const journal = new Journal(makeTempSync('native-steer-receipt-'), identity);
+  t.after(() => journal.close());
+  const runtime = new Runtime(journal, { capabilities: ['steer'], encode: x => x }, () => {});
+  runtime.observe({ type: 'ready', conversation: 'fixture' });
+  runtime.observe({ type: 'started', turn: 'turn-one' });
+  runtime.command({ op: 'steer', id: 'first', turn: 'turn-one', text: 'hello' });
+  const event = { type: 'receipt', submit: 'first', turn: 'turn-one', outcome: 'accepted' };
+  assert.deepEqual(runtime.observe(event), { accepted: 'steer', turn: 'turn-one' });
+  assert.equal(journal.receipts.get('first').outcome, 'accepted');
+  assert.equal(runtime.observe(event), undefined);
+  runtime.command({ op: 'steer', id: 'late', turn: 'turn-one', text: 'later' });
+  runtime.observe({ type: 'settled', turn: 'turn-one', status: 'completed' });
+  assert.equal(runtime.observe({ ...event, submit: 'late' }), undefined);
+  assert.equal(journal.receipts.get('late').outcome, 'accepted');
+});
+
+test('reply-due follows disposition text, call start order, turn boundaries and the nudge limit', async t => {
+  const journal = new Journal(makeTempSync('native-reply-due-'), identity);
+  t.after(() => journal.close());
+  let release;
+  t.mock.method(global, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    if (body.action === 'history') await new Promise(resolve => { release = resolve; });
+    return Response.json(body.kind === 'disposition' ? { ok: true } : { sessions: [], events: [] });
+  });
+  const create = require('../lib/native/tools').create;
+  const run = create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal, null, null, true);
+  const record = { id: 'request', proof: 'private-proof', outcome: 'answered', reply: 'the answer' };
+  let id = 0;
+  const disposition = turn => run(turn, 'd' + ++id, 'wheelchair_disposition', record);
+  const list = turn => run(turn, 'l' + ++id, 'wheelchair_session_list', {});
+  const has = value => (value.match(/\[wc:reply-due\]/g) || []).length;
+  const inFlight = run('t1', 'history', 'wheelchair_session_history', {});
+  await disposition('t1');
+  release();
+  assert.equal(has(await inFlight), 0);
+  for (let n = 0; n < 3; n++) assert.equal(has(await list('t1')), 1);
+  assert.equal(has(await list('t1')), 0);
+  run.text('t2', 'Already wrote the\n  answer here.');
+  await disposition('t2');
+  assert.equal(has(await list('t2')), 0);
+  await disposition('t3');
+  run.text('t3', 'Here is the answer.');
+  assert.equal(has(await list('t3')), 0);
+  await disposition('t4');
+  run.settled('t4');
+  assert.equal(has(await list('t5')), 0);
+  run.steered('t6');
+  for (let n = 0; n < 3; n++) assert.equal(has(await list('t6')), 1);
+  assert.equal(has(await list('t6')), 0);
+  run.steered('t7');
+  run.text('t7', 'Answer');
+  assert.equal(has(await list('t7')), 0);
+  for (const [turn, blank] of [['t8', '\n\n'], ['t9', '   ']]) {
+    run.steered(turn);
+    run.text(turn, blank);
+    assert.equal(has(await list(turn)), 1);
+  }
+  const inactive = create({ agentTools: 'lead', env: { WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok' } }, journal, new AbortController().signal, null, null, false);
+  inactive.steered('off');
+  await inactive('off', 'off-d', 'wheelchair_disposition', record);
+  assert.equal(has(await inactive('off', 'off-l', 'wheelchair_session_list', {})), 0);
+});
+
+test('text-reporting adapter signals one reminder for an accepted steer and none for a late receipt', async t => {
+  const journal = new Journal(makeTempSync('native-reply-steer-'), identity);
+  t.after(() => journal.close());
+  t.mock.method(global, 'fetch', async () => Response.json({ sessions: [] }));
+  const tool = require('../lib/native/tools').create({ agentTools: 'lead', env: {
+    WHEELCHAIR_MACHINE_ORIGIN: 'http://localhost', WHEELCHAIR_SESSION_TOKEN: 'tok',
+  } }, journal, new AbortController().signal, null, null, true);
+  const adapter = { reportsText: true, capabilities: ['steer'], encode: value => value,
+    receive(frame, send, emit, agentTool) {
+      if (frame.text !== undefined) agentTool.text(frame.turn, frame.text);
+      else emit(frame);
+    } };
+  const runtime = new Runtime(journal, adapter, () => {});
+  const observe = event => {
+    const result = runtime.observe(event);
+    if (result?.accepted === 'steer') tool.steered(result.turn);
+    if (event.type === 'settled') tool.settled(event.turn);
+    return result;
+  };
+  const receive = frame => adapter.receive(frame, () => {}, observe, tool);
+  receive({ type: 'ready', conversation: 'fixture' });
+  receive({ type: 'started', turn: 'turn' });
+  runtime.command({ op: 'steer', id: 'steer', turn: 'turn', text: 'hello' });
+  const accepted = { type: 'receipt', submit: 'steer', turn: 'turn', outcome: 'accepted' };
+  receive(accepted);
+  receive(accepted);
+  const list = id => tool('turn', id, 'wheelchair_session_list', {});
+  assert.equal((await list('one')).match(/\[wc:reply-due\]/g).length, 1);
+  assert.equal((await list('two')).match(/\[wc:reply-due\]/g).length, 1);
+  receive({ turn: 'turn', text: 'Here is the answer' });
+  assert.doesNotMatch(await list('three'), /\[wc:reply-due\]/);
+  runtime.command({ op: 'steer', id: 'late', turn: 'turn', text: 'later' });
+  receive({ type: 'settled', turn: 'turn', status: 'completed' });
+  receive({ ...accepted, submit: 'late' });
+  assert.doesNotMatch(await tool('next', 'four', 'wheelchair_session_list', {}), /\[wc:reply-due\]/);
+});
+
+test('reply-due bounds text by bytes and preserves structured tool results', () => {
+  const due = require('../lib/native/reply-due').create(true);
+  due.text('turn', 'old answer' + 'é'.repeat(40000));
+  const start = due.start('turn');
+  due.answered('turn', start.state, 'old answer');
+  due.steered('turn');
+  const reminders = due.start('turn').reminders;
+  assert.equal(reminders.length, 2);
+  const original = { content: [{ type: 'image', data: 'fixture' }] };
+  const value = due.append(original, reminders);
+  assert.equal(value.content.length, 3);
+  assert.equal(original.content.length, 1);
+  assert.equal(value.content[1].type, 'text');
+  due.settled('turn');
+  due.answered('turn', start.state, 'late answer');
+  assert.equal(due.start('turn').reminders.length, 0);
+});

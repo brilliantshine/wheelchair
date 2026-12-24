@@ -890,3 +890,43 @@ test('agy and kimi ACP observe unscoped, scoped, post-refusal text and cancelled
     assert.equal(events.find(e => e.type === 'settled').status, 'failed');
   }
 });
+
+test('Claude reports active assistant text without changing events', () => {
+  function run(withTool) {
+    const { adapter, events, receive } = fixture('claude', '2.1.348');
+    assert.equal(adapter.reportsText, true);
+    receive({ type: 'control_response', response: { request_id: 'init', subtype: 'success' } });
+    const session_id = events[0].conversation, calls = [];
+    const send = () => {};
+    const tool = withTool ? { text: (...args) => calls.push(args) } : null;
+    const frame = content => adapter.receive({ type: 'assistant', session_id, message: { content } }, send, e => events.push(e), tool);
+    frame([{ type: 'text', text: 'early' }]);
+    const input = adapter.encode({ op: 'submit', id: 'one', text: 'input' });
+    receive(input);
+    const turn = events.find(e => e.type === 'started').turn;
+    const before = events.length;
+    frame([{ type: 'tool_use' }]);
+    frame([{ type: 'text', text: 'hello' }, { type: 'thinking' }, { type: 'text', text: ' world' }]);
+    assert.deepEqual(calls, withTool ? [[turn, 'hello world']] : []);
+    return events.slice(before);
+  }
+  assert.deepEqual(run(true), run(false));
+});
+
+test('Codex reports active agent messages without changing events', () => {
+  function run(withTool) {
+    const adapter = connectors.machine('codex').native({ versionString: '0.178.0', model: 'model', cwd: '/fixture', sandbox: 'read-only' });
+    assert.equal(adapter.reportsText, true);
+    const packets = [], events = [], calls = [];
+    const send = p => packets.push(p), emit = e => events.push(e);
+    const receive = frame => adapter.receive(frame, send, emit, withTool ? { text: (...args) => calls.push(args) } : null);
+    adapter.start(send);
+    receive({ id: packets[0].id, result: {} });
+    receive({ id: packets.at(-1).id, result: { thread: { id: 'thread' }, model: 'model' } });
+    receive({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } });
+    receive({ method: 'item/completed', params: { threadId: 'thread', turnId: 'turn', item: { type: 'agentMessage', id: 'item', text: 'hello' } } });
+    assert.deepEqual(calls, withTool ? [['turn', 'hello']] : []);
+    return events;
+  }
+  assert.deepEqual(run(true), run(false));
+});

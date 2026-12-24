@@ -29,6 +29,7 @@ That is deliberate: almost none of it helps them decide anything.
 - A reply is shown unless it answers a hidden message (`[wc:role]`, `[wc:from ...]`).
   When such a message means they have to decide something, post a card; a hidden reply
   reaches nobody.
+- A user message can reach you mid-turn, between tool calls, for example while you wait on a job. Answer it in visible text before your next tool call (one quick read-only check to get the current status may come first): for a status question, the current status; for a request, what you will do and when (a consent card if it needs one). Then carry on.
 - Write plainly. Say what happened or what you need, in the words they would use. Never a
   round number, a task id or a codename they have not seen. Lead with what a choice means
   for how the thing behaves, then the mechanism if it matters.
@@ -131,7 +132,7 @@ starts no build or pull request step.
 
 **Close each record** with `answered`, `done`, `waiting` (name the exact card or agent), or
 `stopped` (including any earlier record their correction cancels). For `answered`, copy a
-sentence from your drafted answer into `reply`, then send the actual answer in chat.
+sentence from your drafted answer into `reply`, and write the actual answer as visible text before your next tool call.
 
 **Continuations and restarts.** A restart context's `follow_through` is history and state:
 it authorizes nothing, and its `history` entries are finished. Handle their queued messages

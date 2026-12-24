@@ -783,3 +783,55 @@ test('6. run lines format times, lateness, repeats and outcomes in the schedule 
   run.outcome = 'finished';
   assert.match(schedule.runLines(thread, Date.parse('2026-12-16T20:00:00Z'))[0].detail, /^Tue, Dec 15, 10:32 AM$/);
 });
+
+test('native Claude steers start public turns without inheriting private replies', () => {
+  const thread = { sessions: [{ name: 'lead', cli: 'claude', transport: 'native', cli_session_id: 'session' }] };
+  const row = (prompt) => ({ type: 'attachment', entrypoint: 'sdk-cli', sessionId: 'session', isSidechain: false, attachment: { type: 'queued_command', commandMode: 'prompt', hostsOwnTurn: true, delivery_id: 'delivery', prompt } });
+  const reply = text => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+  const privateStart = { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: '[wc:from worker] secret' } };
+  const prompt = pub.appendTrailer(thread, 'Status?', { show: 'chat', ref: 'steer' });
+  const rows = [privateStart, row(prompt), reply('Ready')];
+  assert.deepEqual(transcriptItems('claude', lines(rows), thread, 'lead').map(i => i.text), ['Status?', 'Ready']);
+  const state = require('../../connectors/claude/hub').createChatState();
+  require('../../connectors/claude/hub').appendChat(state, lines(rows), 0, thread, 'lead');
+  assert.equal(state.turns[1].steered, true);
+  for (const change of [r => delete r.attachment.hostsOwnTurn, r => delete r.attachment.delivery_id, r => { r.sessionId = 'other'; }]) {
+    const bad = row(prompt); change(bad);
+    const state = require('../../connectors/claude/hub').createChatState();
+    require('../../connectors/claude/hub').appendChat(state, lines([privateStart, bad, reply('Hidden')]), 0, thread, 'lead');
+    assert.equal(state.turns.length, 1);
+  }
+  for (const show of ['input', 'private']) {
+    const hidden = pub.appendTrailer(thread, 'Hidden input', { show, ref: show });
+    assert.ok(!transcriptItems('claude', lines([privateStart, row(hidden), reply('Hidden reply')]), thread, 'lead').some(i => i.text === 'Hidden reply'));
+  }
+  assert.deepEqual(transcriptItems('claude', lines([privateStart, row('Project status?'), reply('Working')]), thread, 'lead').map(i => i.text), ['Project status?', 'Working']);
+});
+
+test('steered publication and reply-due result filtering', () => {
+  assert.equal(pub.inputShow({ midTurn: true, turnVisibility: 'private', steeredTurns: true }), 'chat');
+  assert.equal(pub.inputShow({ midTurn: true, turnVisibility: 'private' }), 'input');
+  assert.equal(pub.inputShow({ midTurn: true, turnVisibility: 'public' }), 'chat');
+  const rows = transcriptItems('claude', write('claude', [['Go', [{ tool: 'Bash', input: { command: 'status' }, result: 'Status OK\n\n[wc:reply-due] Answer now.' }]]]), {}, 'lead');
+  assert.match(JSON.stringify(rows), /Status OK/);
+  assert.doesNotMatch(JSON.stringify(rows), /reply-due/);
+  const ownItem = transcriptItems('claude', write('claude', [['Go', [{ tool: 'Bash', input: { command: 'status' }, result: [{ type: 'text', text: 'Status OK' }, { type: 'text', text: '[wc:reply-due] Answer now.' }] }]]]), {}, 'lead');
+  assert.match(JSON.stringify(ownItem), /Status OK/);
+  assert.doesNotMatch(JSON.stringify(ownItem), /reply-due/);
+  const plain = transcriptItems('claude', write('claude', [['Go', [{ tool: 'Bash', input: { command: 'status' }, result: 'Status OK' }]]]), {}, 'lead');
+  assert.match(JSON.stringify(plain), /Status OK/);
+});
+
+test('publication respects connector and transport for mid-turn input', () => {
+  const follow = require('../app/follow-through');
+  const thread = {};
+  const entry = { source: 'user', text: 'Status?' };
+  const target = { role: 'lead', cli: 'claude', transport: 'native', turn_visibility: 'private' };
+  assert.equal(follow.publication(thread, target, entry, { midTurn: true }), 'chat');
+  target.cli = 'codex';
+  assert.equal(follow.publication(thread, target, entry, { midTurn: true }), 'input');
+  target.turn_visibility = 'public';
+  assert.equal(follow.publication(thread, target, entry, { midTurn: true }), 'chat');
+  target.cli = 'claude'; target.transport = 'terminal'; target.turn_visibility = 'private';
+  assert.equal(follow.publication(thread, target, entry, { midTurn: true }), 'input');
+});

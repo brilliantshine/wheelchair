@@ -98,6 +98,7 @@ class Runtime {
 
   observe(event) {
     const { type, turn, submit } = event;
+    let acceptance;
     if (turn != null && !validId(turn)) throw Error('invalid event turn');
     if (type === 'ready') {
       if (this.work !== 'starting' || !validId(event.conversation)) throw Error('unexpected initialization');
@@ -107,6 +108,8 @@ class Runtime {
       const previous = this.journal.receipts.get(submit);
       if (!previous || previous.outcome !== 'uncertain') return;
       if (!['accepted', 'refused', 'uncertain'].includes(event.outcome)) throw Error('invalid receipt');
+      if (event.outcome === 'accepted' && previous.op === 'steer' && turn && turn === this.turn && previous.turn === this.turn)
+        acceptance = { accepted: 'steer', turn };
       event = { ...event, hash: previous.hash, op: previous.op, ...(previous.follow ? { follow: previous.follow } : {}) };
       if (event.outcome === 'accepted' && previous.op === 'submit' && (!turn ||
           (this.turn && this.turn !== turn))) throw Error('turn identity disagreement');
@@ -194,6 +197,7 @@ class Runtime {
     if (this.context) event = this.context.observe(event);
     const saved = this.journal.append(type, event);
     if (type === 'started' || type === 'settled') this.turns.set(turn, saved);
+    return acceptance;
   }
 }
 

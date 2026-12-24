@@ -181,3 +181,10 @@ test('all four non-Pi connectors export messageStartRecoverDraftMismatch === tru
     assert.equal(connectors.machine(cli).messageStartRecoverDraftMismatch, true, cli);
   }
 });
+
+test('steeredTurns is an optional boolean', () => {
+  const m = structuredClone(manifests[0]);
+  delete m.steeredTurns; assert.doesNotThrow(() => contract.validateManifest(m));
+  m.steeredTurns = true; assert.doesNotThrow(() => contract.validateManifest(m));
+  m.steeredTurns = 'true'; assert.throws(() => contract.validateManifest(m), /steeredTurns/);
+});

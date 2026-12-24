@@ -45,7 +45,7 @@ If a native Antigravity agent tries a blocked built-in tool (such as `run_comman
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:84`, `viewer/pages/thread.js:7035`, `viewer/pages/thread.js:7045`, `viewer/pages/thread.js:7047`, `viewer/pages/thread.js:7102`, `viewer/app/agents.js:270-271`, `viewer/app/agents.js:283-287`, `viewer/app/agents.js:290-294`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:125-165`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3905-4080`
+Source: `viewer/pages/thread.html:84`, `viewer/pages/thread.js:7035`, `viewer/pages/thread.js:7045`, `viewer/pages/thread.js:7047`, `viewer/pages/thread.js:7102`, `viewer/app/agents.js:270-271`, `viewer/app/agents.js:283-287`, `viewer/app/agents.js:290-294`, `connectors/native-acp.js:60-85`, `machine/lib/native/protocol.js:128-168`, `machine/lib/native/lead.js:30-75`, `viewer/app/sessions.js:3905-4080`
 
 ## How do I try a thread in my own copy?
 
@@ -71,9 +71,11 @@ Source: `viewer/pages/thread.js:1951`, `viewer/pages/thread.js:1958`, `viewer/pa
 
 While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try sending a queued message during the current turn. Claude can take the message during that turn or queue it for the next one. The other messages keep their place in the queue. **Send now** is unavailable while a live lead restart is in progress, until the replacement lead receives its restart context, or when an earlier unresolved delivery already owns the next dispatch. If the intended turn ends before **Send now** is sent, or if the machine cannot confirm a shared turn boundary, the message keeps its priority behind any required restart context (and ahead of automatic `Continue.`) and waits for ordinary delivery once turn completion and usage holds settle.
 
+Claude leads answer within about a minute while waiting on something, then carry on with what they were doing. GPT leads are told to answer too, but their answer may not show until they finish what they are doing. Antigravity leads answer when they finish. **Stop and send** still cuts the wait short.
+
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. Other waiting messages can resume in order after Typing ends, once the terminal is ready and its composer is positively empty.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1480-1489`, `viewer/app/sessions.js:1536-1553`, `viewer/app/sessions.js:3283-3297`, `viewer/app/sessions.js:3313-3323`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3196-3209`, `machine/lib/lead-input.js:413-417`
+Source: `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:51-61`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:3-5`, `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1480-1489`, `viewer/app/sessions.js:1536-1553`, `viewer/app/sessions.js:3283-3297`, `viewer/app/sessions.js:3313-3323`, `connectors/agy/machine.js:388`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:3196-3209`, `machine/lib/lead-input.js:413-417`
 
 ### What does the queue delivery status mean?
 
@@ -137,21 +139,21 @@ Source: `viewer/pages/md.js:177`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:293`, `protocol/app/lead.md:316`
+Source: `protocol/app/lead.md:295`, `protocol/app/lead.md:318-321`
 
 Before a small fix, the lead writes a cause note in the fix commit. Done includes **Why it broke:**. If the cause needs its own plan, the lead asks you to take it into planning or ship a labelled stopgap.
 
-Source: `protocol/app/lead.md:294-297`, `protocol/app/lead.md:336-348`, `protocol/app/lead.md:1259-1262`
+Source: `protocol/app/lead.md:295-298`, `protocol/app/lead.md:337-349`, `protocol/app/lead.md:1260-1263`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:422`, `protocol/app/lead.md:437`, `protocol/app/lead.md:447`, `protocol/app/lead.md:648`, `protocol/app/lead.md:884`, `protocol/app/lead.md:897`, `protocol/app/lead.md:925`, `protocol/app/lead.md:973`
+Source: `protocol/app/lead.md:424`, `protocol/app/lead.md:439`, `protocol/app/lead.md:449`, `protocol/app/lead.md:651`, `protocol/app/lead.md:890-896`, `protocol/app/lead.md:903`, `protocol/app/lead.md:927`, `protocol/app/lead.md:979`
 
 If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
 
-Source: `protocol/app/lead.md:338-358`
+Source: `protocol/app/lead.md:340-360`
 
 ### Can I keep talking while the plan is being drafted?
 
@@ -159,7 +161,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:478-483`, `protocol/app/lead.md:509-510`, `protocol/app/lead.md:514-521`, `protocol/app/lead.md:538-553`, `protocol/app/lead.md:869-871`, `protocol/app/lead.md:929-930`, `protocol/app/lead.md:1704-1712`
+Source: `protocol/app/lead.md:479-484`, `protocol/app/lead.md:512-513`, `protocol/app/lead.md:515-522`, `protocol/app/lead.md:539-554`, `protocol/app/lead.md:879-880`, `protocol/app/lead.md:930-931`, `protocol/app/lead.md:1705-1713`
 
 ### How do I find my way around the app?
 
@@ -213,7 +215,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:437`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1918`, `protocol/app/sub-lead.md:338`, `protocol/app/sub-lead.md:344`, `protocol/app/sub-lead.md:465`, `protocol/app/lead.md:442`, `protocol/app/lead.md:465`, `protocol/app/lead.md:877`, `protocol/app/lead.md:928`, `protocol/app/sub-lead.md:319`, `protocol/app/lead.md:973`, `protocol/app/lead.md:266`, `protocol/app/sub-lead.md:315-319`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:439`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1928`, `protocol/app/sub-lead.md:338`, `protocol/app/sub-lead.md:344`, `protocol/app/sub-lead.md:465`, `protocol/app/lead.md:443`, `protocol/app/lead.md:461-471`, `protocol/app/lead.md:882-885`, `protocol/app/sub-lead.md:63-64`, `protocol/app/sub-lead.md:319`, `protocol/app/lead.md:979-980`, `protocol/app/lead.md:267`, `protocol/app/sub-lead.md:315-319`
 
 ### How do I open a plan document from chat?
 
@@ -252,7 +254,7 @@ card’s text box. A go-ahead in chat prompts the lead to point you to the card 
 offer you mean. **Leave it** closes the offer. The lead asks again if the pull request has
 since merged or closed.
 
-Source: `protocol/app/lead.md:68`, `protocol/app/lead.md:75`, `protocol/app/lead.md:93`, `protocol/app/lead.md:109`, `protocol/app/lead.md:135`
+Source: `protocol/app/lead.md:72`, `protocol/app/lead.md:77`, `protocol/app/lead.md:95`, `protocol/app/lead.md:111`, `protocol/app/lead.md:137`
 
 ### How does Wheelchair finish and recover Codex turns?
 
@@ -277,7 +279,7 @@ Source: `viewer/app/succession.js:550-568`, `viewer/app/succession.js:1040-1055`
 
 ### Can I take control of a native agent?
 
-Native sessions use the provider’s CLI directly and have no tmux pane to attach to. Account login terminals still work as usual. The hub saves follow-ups while the agent is busy. A saved message can still be waiting for the provider. Codex can accept a correction during a turn. Claude can apply it on the next turn. Kimi and Antigravity queue it until the current request ends.
+Native sessions use the provider’s CLI directly and have no tmux pane to attach to. Account login terminals still work as usual. Messages can reach Claude and GPT leads while they are busy; Claude leads can answer while waiting, and GPT answers may show when their work finishes. Antigravity and Kimi queue messages until the current request ends. A saved message can still be waiting for the provider.
 
 You can inspect a running native agent even when the viewer is down. Run this on the agent machine from the Wheelchair checkout. Replace SESSION with the agent session name.
 
@@ -295,4 +297,4 @@ node machine/native-control.js takeover SESSION
 
 Wheelchair pauses delivery and closes its Codex process before opening the terminal on the same conversation. The terminal uses the original account and a read-only sandbox. Wheelchair tools may be unavailable during manual work. If Codex asks about project trust, decide in the terminal. After leaving the terminal, check the history and queued messages. Use the printed return command to resume. Codex can keep its writer lock for about a minute after exit. If the terminal closes unexpectedly, run inspect and use the current event number with `node machine/native-control.js return SESSION EVENT` only when the state is `manual_ended`.
 
-Source: [Local control](../../machine/native-control.js), [runner](../../machine/lib/native/runner.js)
+Source: `viewer/app/follow-through-publication.js:74-75`, `connectors/claude/hub.js:51-61`, `machine/lib/native/reply-due.js:3-4`, `machine/lib/native/lead.js:3-5`, [Local control](../../machine/native-control.js), [runner](../../machine/lib/native/runner.js)
