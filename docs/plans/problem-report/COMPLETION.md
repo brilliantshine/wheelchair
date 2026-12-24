@@ -294,3 +294,18 @@ Attempt 8 was narrow: it checked only the change since 4755db956. It found a til
 - the marks around a code block or inline code under a label: the backticks or tildes, and a written-out `\n` beside them;
 - the language or title on the opening line of a code block, such as `ini title="app.ini"`;
 - the text after the closing mark when line breaks are written out, as in a JSON log. The old filter took it all up to the next space.
+
+### Checks the sub-lead ran for the next attempt, on 9da795042
+
+| Command | Result |
+|---|---|
+| picked: `problem-report.test.js`, `report-filter.test.js`, `machine/test/name-guard.test.js` | exit 0, all run fresh |
+| viewer-node suite | exit 0, 0 failed (26 files run, 183 cached) |
+| machine suite | exit 0, 0 failed (27 files run, 108 cached) |
+| `npm --prefix viewer test -- test/report-filter.test.js test/problem-report.test.js test/app-session-history.test.js test/server.test.js` | exit 0, 757 of 757 passed |
+| `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js viewer/test/app-thread-header-menu.spec.js viewer/test/app-settings.spec.js` | exit 0, 284 passed, 1 skipped |
+| viewer-browser suite, first run | **exit 1**: 76 files passed, 5 cached, 1 failed (`app-mockups.spec.js`, below) |
+| viewer-browser suite, second run on the same commit | exit 0, 0 failed (8 files run, 74 cached) |
+| test-support suite | exit 0, 130 of 130 passed |
+
+The one failure was in Firefox, `app-mockups.spec.js:1276`, "the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus": the row had moved 40.4 pixels where at most 1 is allowed. This build does not change that spec. The same test failed by the same 40.4 pixels in another thread's full run on 5bbd58d4e. Alone it passed 40 of 40 runs on 9da795042, and the whole file passed in the second suite run. It fails now and then, and its cause was not looked into here. It was not reproduced on the comparison commit.
