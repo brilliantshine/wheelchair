@@ -2,7 +2,67 @@
 slug: problem-report
 date: 2026-12-24
 implemented-by: gpt-6-luna (Light), gpt-6.1-terra (Standard), gpt-6.2-sol (Heavy); lead claude opus
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini
+    checks: gpt
+    commit: 192d2696d
+    verdict: "FAIL"
+  - round: 2
+    lane: claude
+    checks: gpt
+    commit: ff89ceedd
+    verdict: "FAIL"
+  - round: 3
+    lane: claude
+    checks: gpt
+    commit: 16607a4df
+    verdict: "FAIL"
+  - round: 4
+    lane: claude
+    checks: gpt
+    commit: df1a33a3e
+    verdict: "FAIL"
+  - round: 5
+    lane: claude
+    checks: gpt
+    commit: b2bc38a7a
+    verdict: "FAIL"
+  - round: 6
+    lane: claude
+    checks: gpt
+    commit: 17ee92553
+    verdict: "FAIL"
+  - round: 7
+    lane: claude
+    checks: gpt
+    commit: 4755db956
+    verdict: "FAIL (whole plan checked; only filter gaps g17 and g18)"
+  - round: 8
+    lane: claude
+    checks: gpt
+    commit: c18f49462
+    verdict: "FAIL"
+  - round: 9
+    lane: claude
+    checks: gpt
+    commit: 30eb1c193
+    verdict: "FAIL"
+  - round: 10
+    lane: claude
+    checks: gpt
+    commit: f78b3e8fd
+    verdict: "FAIL as reported; counts as passed since the lead accepted g22 to g25 as rare paths"
+  - round: 11
+    lane: claude
+    checks: gpt
+    commit: 1c427f6d2
+    verdict: "FAIL (g26 only)"
+  - round: 12
+    lane: claude
+    checks: gpt
+    commit: 5fb3aadd5
+    verdict: "PASS"
 ---
 
 # Completion Report — Report a problem
@@ -77,7 +137,25 @@ The one skipped browser case is in the existing header menu or Settings specs, n
 
 ### Full run and later checks
 
-- Full run: not run yet; it runs after the verifiers pass.
+The full run passed on 5fb3aadd54d3c835592ad95fe31740971c536297, the commit attempt 12 passed. No failure needed comparing with main.
+
+```
+bash test-support/full-run.sh <log-dir>
+commit 5fb3aadd54d3c835592ad95fe31740971c536297
+suite viewer-browser exit 0 seconds 0
+suite viewer-node exit 0 seconds 11
+suite machine exit 0 seconds 1
+suite test-support exit 0 seconds 46
+suite sensitivity exit 0 seconds 0
+suite codex exit 0 seconds 0
+suite install exit 0 seconds 0
+suite sudo-helper exit 0 seconds 1
+suite secret-helper exit 0 seconds 0
+```
+
+- The run used the project's test cache, as it does by default, so most results are earlier passes the cache found still valid for this code. Run fresh: 1 of 209 viewer-node files and 2 of 10 test-support files. From the cache: all 82 viewer-browser files, all 135 machine files, and the other suites whole.
+- `app-mockups.spec.js:1276` did not fail in this run, but its file came from the cache, so this run says nothing new about it. It failed once in Firefox during this build, on 9da795042 (see the entry on it below). It was not reproduced on the comparison commit, so it is not shown to be on main already. It may fail again now and then.
+- Commits after 5fb3aadd5 change plan files only.
 
 ## Known gaps / residual risks
 
@@ -357,3 +435,9 @@ Attempt 11 confirmed that only the test file and plan files changed since f78b3e
 | 30 runs, 6 at a time, beside 48 busy processes on 16 cores | 30 of 30 passed, 637 tests each |
 | Filter without its memory in `wordEnd` | fails: 41 ms becomes 604 ms, five times |
 | The check made wrong in four ways (a limit of 99 or of 3, four tries, no growth of the small input) | its own tests fail each time in the normal mode |
+
+### Attempt 12 on 5fb3aadd5: PASS
+
+It confirmed that only the test file and plan files changed since f78b3e8fd, that the timing check catches a slowed filter, and that the file passes repeatedly under load (20 of 20 runs started together, 637 tests each). It carries attempt 10's result for f78b3e8fd by name and did not check the filter, the chat cut or the rest of the plan again.
+
+Its limits: its sandbox has no user entry, so one test that reads the user name failed as written, and all 687 tests passed once only that lookup was supplied. It had no git history and ran no browser specs or whole suites. For those, and for the heavier load (30 of 30), it relied on the sub-lead's runs.
