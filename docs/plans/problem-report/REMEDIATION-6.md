@@ -9,3 +9,10 @@ By the lead's word nothing starts; the lead takes the choice to Collin. The sub-
 - **g16, apostrophe in a shell-quoted value**: rare path, in PLAN.md Accepted Risks.
 
 g1 to g13 are closed. g11, g12 and g13 were tried with fresh inputs; the others through their regression tests.
+
+## Fixes, made by the sub-lead after Collin's choice (Decision 14)
+
+- g14: a label that ends its line takes the backticks or the code block below it as its value, with up to two blank lines between, also when the line breaks are written out.
+- g15: `]` may stand between a quoted name and its sign.
+
+Both are in `viewer/test/report-filter.test.js` with exact output, beside similar text that must stay.
