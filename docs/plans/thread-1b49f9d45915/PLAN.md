@@ -100,7 +100,6 @@ None.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-
 | Mechanics | blocking | The trigger misses handoffs with no listed validation at all. | upheld | Require a real check or eligible carry row for each handoff regardless of what is listed. |
 | Mechanics | minor | A paused reader can resume before the second reply exercises the queue. | upheld | Hold the reader until the second reply is queued behind the blocked write. |
 
@@ -108,7 +107,7 @@ None.
 
 **Lanes:** Claude / Opus (Intent); GPT / GPT-6.2-sol (Mechanics); cross-family: yes.
 
-**Input:** `4d71b7e5f706024af580617d51eb9e90f9c8b388`. **State:** reserved.
+**Input:** `4d71b7e5f706024af580617d51eb9e90f9c8b388`. **Outcome:** clean.
 
 **Changed since Round 2:** Review each changed handoff even when Validation omits it. Keep the child reader paused until the runner handles the second reply under pressure.
 
