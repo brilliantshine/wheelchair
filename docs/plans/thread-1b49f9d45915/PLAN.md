@@ -1,0 +1,82 @@
+---
+slug: thread-1b49f9d45915
+status: planning
+created: 2026-12-23
+---
+
+# Catch regressions across Wheelchair components
+
+**Idea:** `IDEA.md`
+
+## Open Questions
+
+None.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| 1 | Use Thorough mode and keep updater-specific compatibility enforcement, rollback D2, and backoff D3 in stub 1cf1b14f8e3f. | The general safeguards span mapping, review, and verification. | user |
+| 2 | Resolve this map's unchecked areas by limiting the version regression to the Claude and Kimi observation-to-launch seam, using representative launch rollback evidence, and tracing the current Mechanics path. | The Spec depends on the affected connectors and current gate ownership. Every connector parser, every rollback injection point, and the full historical review record are outside that dependency. | defaulted |
+
+## Spec
+
+**Owners**
+
+- `protocol/app/mapper.md` owns identifying downstream consumers and gates. `protocol/templates/MAP.md` exposes the evidence under its existing flow and Not checked sections.
+- `protocol/app/lead.md` owns resolving Spec-relevant mapping gaps in the existing pre-review planning check.
+- `protocol/app/reviewer.md` owns the Mechanics questions about cross-boundary evidence and default-on automation. `protocol/app/realism.md` owns when evidence may go to Check Once Built.
+- `protocol/testing.md` owns the two test design rules. `protocol/app/worker.md` and `protocol/app/verifier.md` point to it from existing test judgment.
+- Owning machine tests exercise behavior. The existing viewer protocol test guards rule placement and handoff. The picker owns explicit test-reader mappings.
+
+**Mapping and lead planning**
+
+1. Extend the existing flow trace when a change mutates shared runtime or external state, including executable versions, settings or status, refs and worktrees, or IPC payload sizes. Record which readers consume the changed state, the gates that can reject or misread it, and source evidence. Search references first. Use Graphify where it adds blast-radius evidence and confirm the result in source. Use the existing Not checked section for untraced dependencies. This catches consumers absent from a map that otherwise looks complete, such as launch compatibility after replacing a binary.
+2. In the existing lead transition to review, resolve each unchecked item the Spec relies on by tracing it, removing the dependency, or recording an evidence-backed resolution in the Decision Log and Spec as applicable. Missing design facts stay open. Only built-code evidence for settled behavior can use Check Once Built. Repeat the existing planning check when a revision adds a new dependency. This prevents a named mapping gap from being mistaken for a settled assumption.
+
+**Mechanics review**
+
+3. When changed behavior crosses a process or module contract and the validation fakes every handoff, flag the gap. Require a concrete scenario and observable result that feed the real producer's effect into the real consumer. Use the lightest proving layer. Fixtures may control adjacent external dependencies, including time or a CLI binary. A test plan can commit to an automated check. Use the existing Check Once Built path only for settled behavior whose evidence genuinely requires the build. Keep the Mechanics prompt in reviewer.md and the disposition rule in realism.md. This catches locally passing tests whose doubles agree while the real components disagree.
+4. For default-on background automation affected by changes in the real environment, flag missing compatibility evidence or a missing documented failure and recovery path. The Spec should identify what protects normal use and what happens on incompatibility, including rollback or another recoverable outcome when applicable. This is a design finding when behavior is missing. This prevents automatic changes from silently breaking an existing workflow.
+
+**Test design**
+
+5. When the changed path allocates an external resource and can fail before completion, test an injected failure after allocation. Assert owned artifacts are cleaned up or safely retained for retry, existing state is preserved, and retry succeeds through the same path under normal conditions. Check sibling paths that perform the same allocation for cleanup parity and reuse existing coverage where it proves it. This prevents failed starts from leaking branches and blocking retries.
+6. When a change raises payload limits or adds concurrency over a stream, pipe, or socket, exercise at least two overlapping payloads each larger than 64 KiB and large enough to exceed the relevant buffer. Use the real transport with a controlled reader or equivalent deterministic pressure and assert complete delivery and continued usability. This catches backpressure being treated as a fatal process error. Reference both rules from existing worker and verifier test judgment, with no new stage or approval.
+
+**Validation**
+
+- Extend existing machine fixtures to cover Claude and Kimi from observed installed version to real native launch acceptance. Use controlled executable/version output and version refresh, including the Kimi cache transition. Drive the affected session or connector path using existing fixture seams and assert the refreshed version reaches and is accepted by the actual native consumer. A fixture need not install a CLI or call the network. Share the invariant across connectors where the existing fixtures allow it cleanly.
+- Strengthen the single-repo rollback case in `machine/test/service.test.js` to prove an allocated branch is cleaned up on a failed native launch and retry succeeds on the same native path. Confirm existing multi-repo coverage already proves parity and existing native-runner coverage proves the overlapping large replies case. Extend those owning tests only if the inspection finds a concrete assertion gap.
+- Audit `protocol/app/`, the affected templates, and `viewer/test/protocol-rules.test.js`. Extend its existing handoff/ownership checks only where losing a pointer or authoritative clause would silently drop the behavior. Review the actual text against the incident examples since text assertions only guard presence and handoff. Add narrow explicit picker reader edges for any newly asserted protocol file the existing reader entries miss, and verify the picker selects the owning suite.
+- Run `npm --prefix viewer test -- test/protocol-rules.test.js`. Run the machine suites covering the selected cross-connector, rollback, and stream tests via `bash machine/test/run.sh` or the focused commands emitted by the picker. Run focused picker checks for any test-map changes. Under Full verification run the required pre-push full coverage using the repository rule.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Prior Work
+
+| Spec item | State | Evidence (file:line) | Confidence |
+|-----------|-------|----------------------|------------|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|------------|------------|--------|
+
+## Log
+
