@@ -1060,8 +1060,10 @@
         removed += letter;
         return;
       }
-      // The space that joined the speech to typed words still has to separate them.
-      if (/^\s|\s$/.test(removed) && /\S$/.test(kept) && /\S/.test(letter)) kept += ' ';
+      // The space that joined the speech to typed words still has to separate them, but closing
+      // punctuation goes against the word it now follows.
+      if (/^\s|\s$/.test(removed) && /\S$/.test(kept) &&
+          /[^\s.,!?;:)\]}…]/.test(letter)) kept += ' ';
       removed = '';
       kept += letter;
     });

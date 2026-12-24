@@ -306,6 +306,10 @@ for (const [name, spoken, edit, wanted] of [
     (page) => replaceWord(page, 'send', 'amend'), 'Draft amend'],
   ['a word swapped for a spoken one that starts alike', 'send',
     (page) => replaceWord(page, 'send', 'sent'), 'Draft sent'],
+  ['punctuation typed after it, against the word before', 'hello', async (page) => {
+    await page.keyboard.press('End');
+    await page.keyboard.type('!');
+  }, 'Draft!'],
   ['a typed letter equal to the spoken one beside it', 'apple', async (page) => {
     await page.locator('#msg').evaluate((box) => box.setSelectionRange(6, 6));
     await page.keyboard.type('a');

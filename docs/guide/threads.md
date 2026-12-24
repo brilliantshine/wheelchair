@@ -8,13 +8,13 @@ Tap the microphone beside the message box and speak. Your words fill the box as 
 
 Voice input needs built-in speech recognition, available in Chrome, Edge, Safari and Android Chrome. Where recognition is missing, the mic says **Voice input isn’t available** and that the browser doesn’t support voice input. Browsers only allow the microphone on a secure page, so on a phone open wheelchair at its Tailscale HTTPS address rather than plain HTTP. The listening is done by your browser's own recognition: Chrome sends your audio to Google, Edge to Microsoft and Safari to Apple. Wheelchair keeps no audio and adds no server for voice. Cards are still answered by tapping on screen.
 
-Source: `viewer/pages/voice.js:297-309`, `viewer/pages/voice.js:804-810`, `viewer/pages/voice.js:896-1069`, `viewer/pages/voice.js:1076-1129`, `viewer/pages/voice.js:1148-1151`, `viewer/pages/voice.js:1166-1170`, `viewer/pages/voice.js:1205-1210`, `viewer/pages/voice.js:1233-1237`, `viewer/pages/voice.js:1246-1270`, `viewer/pages/voice.js:1411-1438`
+Source: `viewer/pages/voice.js:297-309`, `viewer/pages/voice.js:804-810`, `viewer/pages/voice.js:896-1071`, `viewer/pages/voice.js:1078-1131`, `viewer/pages/voice.js:1150-1153`, `viewer/pages/voice.js:1168-1172`, `viewer/pages/voice.js:1207-1212`, `viewer/pages/voice.js:1235-1239`, `viewer/pages/voice.js:1248-1272`, `viewer/pages/voice.js:1413-1440`
 
 ### Can replies be read aloud?
 
 Open the thread's **⋯** menu and turn on **Spoken replies**. It is off by default and saved for this browser. New lead replies are read in short form; code, paths, lists, links and tables are skipped, and when anything was skipped or cut Wheelchair adds **More on screen.** Use **Stop speaking** to stop. If your browser blocks speech until you tap, **Tap to turn on spoken replies** appears above the message box; tap it and the waiting reply plays.
 
-Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:17-96`, `viewer/pages/voice.js:611-621`, `viewer/pages/voice.js:1318-1326`, `viewer/pages/voice.js:1383-1405`, `viewer/pages/voice.js:1562-1570`, `viewer/pages/thread.js:1857-1858`, `viewer/pages/thread.js:3181-3196`, `viewer/pages/assistant-popup.js:972-985`
+Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:17-96`, `viewer/pages/voice.js:611-621`, `viewer/pages/voice.js:1320-1328`, `viewer/pages/voice.js:1385-1407`, `viewer/pages/voice.js:1564-1572`, `viewer/pages/thread.js:1857-1858`, `viewer/pages/thread.js:3181-3196`, `viewer/pages/assistant-popup.js:972-985`
 
 ### What is a thread?
 
@@ -53,7 +53,7 @@ Source: `viewer/pages/thread.html:83`, `viewer/pages/thread.js:266`, `viewer/app
 
 ### How do I search a thread's history?
 
-On a phone, open the thread header’s **⋯** menu and choose **Search this thread**. In a searchable thread without that menu, such as the Assistant or project lead’s own thread, tap the magnifying glass in the header. On desktop, choose **Search this thread** above the message box. Enter a phrase and press **Search**. Select a result to open its message, including messages outside the currently loaded window. Search covers user and lead messages, including card answers when they appear as chat messages. Card bodies and tool output are outside search, and messages containing recognized credentials are skipped. If the thread changes, search again before opening a stale result.
+On a phone, open the thread header’s **⋯** menu and choose **Search this thread**. In the Assistant’s or project lead’s own thread, tap the magnifying glass in the header instead. On desktop, choose **Search this thread** above the message box. Enter a phrase and press **Search**. Select a result to open its message, including messages outside the currently loaded window. Search covers user and lead messages, including card answers when they appear as chat messages. Card bodies and tool output are outside search, and messages containing recognized credentials are skipped. If the thread changes, search again before opening a stale result.
 
 Source: `viewer/pages/thread.html:76-82`, `viewer/pages/thread.js:109-111`, `viewer/pages/thread.js:116-160`, `viewer/pages/thread.js:1780-1792`, `viewer/app/compact.js:165-183`, `viewer/app/chat-search.js:24`
 
@@ -197,7 +197,7 @@ The top bar's **Needs you** gathers open questions, needs, approvals, reach and 
 
 Select text in a lead's message and choose **Ask about this**, **Say it simpler**, or **Draw it**, or use **Ask about this message**, to open an aside, a side conversation. **This changes my answer** drafts what you settled for you to edit and press **Send**; **Done, back to …** closes it without sending. The Files list includes pictures and mockups. Select a mockup in Files, or choose **Open full size** on a mockup card, to open the Mockups popup. An ordinary picture opens on its own page. See [asides and pictures](asides-diagrams-mockups.md).
 
-The thread header's **⋯** menu holds **Group**, **Pull request**, **Open in terminal**, **Verification**, **Agents**, **Export** and **Archive** when available. An amber dot marks the menu when Verification is Quick or Skip. The **Mockups** button appears in the header when the thread has mockups and opens the full current set over the thread. On phones (narrower than 900px), the **Files** button in the header opens the files sheet and shows an amber dot when Your copy needs attention. On desktop, Files is in the right-hand sidebar. Hover a vertical divider edge to reveal a tab you can click to hide the thread list or Files panel. Once hidden, hover the outer edge of the screen to reveal the tab and show it again.
+The thread header's **⋯** menu holds **Group**, **Pull request**, **Open in terminal**, **Verification**, **Agents**, **Export**, **Archive** and **Spoken replies** when available. In the Assistant’s or project lead’s own thread it holds **Spoken replies**. An amber dot marks the menu when Verification is Quick or Skip. The **Mockups** button appears in the header when the thread has mockups and opens the full current set over the thread. On phones (narrower than 900px), the **Files** button in the header opens the files sheet and shows an amber dot when Your copy needs attention. On desktop, Files is in the right-hand sidebar. Hover a vertical divider edge to reveal a tab you can click to hide the thread list or Files panel. Once hidden, hover the outer edge of the screen to reveal the tab and show it again.
 
 The **Group** picker sits at the top of the **⋯** menu for open, non-special threads when the project has groups. It shows **Auto (ungrouped)** while auto-placement is still eligible. Choosing a group or **Ungrouped** turns off auto-placement. Deleting the chosen group clears the pin so the thread is eligible again.
 
