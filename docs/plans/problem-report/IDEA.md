@@ -1,6 +1,6 @@
 ---
 slug: problem-report
-status: draft
+status: confirmed
 mode: two-part
 created: 2026-12-23
 ---
