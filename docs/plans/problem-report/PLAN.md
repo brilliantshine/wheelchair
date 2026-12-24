@@ -15,11 +15,7 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q4: What happens to text that an offline machine could not check for its saved keys?
-- **Context:** Review round 2 decision (card 8377df73-c249-3873-ebd9-a868aec3a3a2). Only the machine that stores a tool key can find it. Recognizable keys are caught anyway; an unusual one, pasted into the note or chat, would stay.
-- **Options:** save with a clear warning; block saving until every machine answers.
-- **Recommendation:** save with a clear warning.
-
+None.
 
 ## Watch List
 
@@ -50,6 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 9 | Logs cover the last 24 hours, at most 1,000 lines per source | Enough for a report made soon after a problem, small enough to read | defaulted |
 | 10 | Turning chat on opens the preview | Collin decided people read filtered chat before sharing | defaulted |
 | 11 | Report text passes through each machine to remove its saved keys (extends 7) | Saved keys never leave their machine, yet can appear in chat or a note | review-round-1 |
+| 12 | With a machine offline, a report can still be saved, with a warning on the screen and in the file that its saved keys could not be checked for (card 8377df73-c249-3873-ebd9-a868aec3a3a2) | A sleeping laptop should not stop all reports; common key formats are still caught | user |
 
 ## Spec
 
@@ -171,7 +168,9 @@ couldn't be reached. Its logs aren't in this report. You can still save it." (or
 its logs can be included." The report says the same under that machine's heading. An
 `unavailable` source reads "Not available on this machine" in the report with no notice.
 A machine answering 503 counts as unreachable. The notice is only for machines whose logs the
-report wanted. For any machine that did not answer, the report itself adds "Saved keys on N
+report wanted. Whenever any machine did not answer for a part, saving still works: the footer
+reminder becomes "Read the report before sharing. The filter can miss things, and keys saved
+on N offline machine(s) couldn't be checked for.", and the report says "Keys saved on N
 machine(s) couldn't be checked for." Chat is refused with an error, not included, when the
 thread's own machine does not answer.
 
@@ -339,6 +338,7 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| With a machine offline, an unusual-looking key saved only on it can stay in a report | Collin chose saving with a warning (Decision 12) | review-round-2 |
 
 ## Check Once Built
 
@@ -389,7 +389,7 @@ review rounds and stays as review history.
 
 **Lanes:** Claude / opus (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `6bdc3ca4e46c940628ba008d44564c80040b014d`. **State:** reserved.
+**Input:** `6bdc3ca4e46c940628ba008d44564c80040b014d`. **Outcome:** unclean.
 
 **Changed since Round 1** (`git diff 17993b736 6bdc3ca4e -- docs/plans/problem-report/PLAN.md`):
 - S6: chat comes from a new `recentMessages`, filtered before cutting; thread reports list machine versions; app totals count shown threads.
@@ -405,7 +405,7 @@ review rounds and stays as review history.
 | intent | minor | Each typing pause waits on a sleeping machine | upheld | S7: not asked again for 60 seconds |
 | intent | minor | Name rule breaks kept paths | upheld | S10 rule 7 skips them |
 | mechanics | blocking | Combining rewritten copies from several machines is undefined | upheld | S7: machines return ranges, the hub joins them |
-| mechanics | blocking | An offline machine's saved key can stay in the note, errors or other logs | user-decision | Open Question Q4 |
+| mechanics | blocking | An offline machine's saved key can stay in the note, errors or other logs | user-decision | Decision 12; S8 |
 | mechanics | blocking | Shared key store not covered | upheld | S7 |
 | mechanics | blocking | Cutting at whitespace can split a quoted password | upheld | S9: too long is left out whole |
 | mechanics | major | Request cap has no rule for larger input | upheld | S7: several requests, 256 KiB per text |
