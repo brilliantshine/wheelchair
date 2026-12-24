@@ -1,21 +1,51 @@
-name: macOS
+name: CI
 on:
   pull_request:
   push:
     branches:
       - main
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-      - run: brew install tmux
+      - name: Run portable suites
+        run: bash test-support/portable-suites.sh
+  macos:
+    # Pull requests use the Intel Mac only, so a shortage of Apple Silicon runners
+    # cannot stall them; main pushes and manual runs also test Apple Silicon.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15-intel"]' || '["macos-15-intel","macos-latest"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Install tmux (Homebrew)
+        if: matrix.os != 'macos-15-intel'
+        run: brew install tmux
+      # Homebrew stopped shipping Intel bottles in September 2026 and builds tmux from
+      # source there, past the job timeout. MacPorts still ships Intel binaries.
+      - name: Install tmux (MacPorts, Intel)
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/macports.pkg" https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
+          sudo installer -pkg "$RUNNER_TEMP/macports.pkg" -target /
+          echo /opt/local/bin >> "$GITHUB_PATH"
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N install tmux
+          /opt/local/bin/tmux -V
       - name: Use macOS Bash and BSD tools
         run: |
           mkdir -p "$RUNNER_TEMP/wheelchair-shims"
@@ -24,12 +54,7 @@ jobs:
           "$RUNNER_TEMP/wheelchair-shims/bash" --version | grep 'version 3\.2'
           if sed --version >/dev/null 2>&1; then echo 'Expected BSD sed' >&2; exit 1; fi
       - name: Run portable suites
-        run: |
-          bash sensitivity/test/run.sh
-          bash codex/test/run.sh
-          bash install/test/run.sh
-          node --test machine/test/aside-turns.test.js
-          node test-support/supervised-run.js --timeout-ms 600000 --label test-support -- node --test test-support/test/supervised-run.test.js test-support/test/run-dir.test.js
+        run: bash test-support/portable-suites.sh
       - name: Check native runner recovery and provider protocols
         # Keep the isolated tmux fixture sockets within Darwin's path limit.
         env:

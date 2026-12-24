@@ -61,6 +61,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What are sudo reach and permit cards?](cards.md#what-are-sudo-reach-and-permit-cards)
 - [What does choice for you mean on the progress line?](cards.md#what-does-choice-for-you-mean-on-the-progress-line) Includes keeping newer progress visible after an earlier merge.
 - [Can I see which build tasks are done?](cards.md#can-i-see-which-build-tasks-are-done) Includes how to read In progress.
+- [Can I see what verification found?](cards.md#can-i-see-what-verification-found)
 - [What do done check and merged cards tell me?](cards.md#what-do-done-check-and-merged-cards-tell-me)
 
 ## Agents and models

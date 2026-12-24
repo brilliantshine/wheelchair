@@ -6,11 +6,11 @@ A pull request proposes the thread's changes for merging into the project. The d
 
 A thread normally makes one pull request; in a multi-repository project it makes one per changed repository and none for untouched repositories. The lead, the agent running the thread and talking to you, waits until GitHub reports the pull request ready to merge before posting done. The lead considers a blocked pull request ready if no check has failed or is pending, even if a review is still needed. Its readiness wait has a 30-minute window; the lead never merges the pull request. When no checks have appeared, each project’s **PR checks wait** setting controls the extra wait: **Auto** waits five minutes if the repository has files in `.github/workflows` or CI was previously seen on it. On the Projects page you can choose **Wait 5 min** or **No wait** instead.
 
-Source: `protocol/app/lead.md:975`, `protocol/app/lead.md:977`, `protocol/app/lead.md:1257`, `protocol/app/lead.md:1267`, `protocol/app/lead.md:1287`, `protocol/app/lead.md:1302`, `protocol/app/lead.md:1306`, `protocol/app/lead.md:1307`, `viewer/pages/projects.html:134-136`
+Source: `protocol/app/lead.md:976`, `protocol/app/lead.md:978`, `protocol/app/lead.md:1255`, `protocol/app/lead.md:1265`, `protocol/app/lead.md:1283`, `protocol/app/lead.md:1296`, `protocol/app/lead.md:1300`, `protocol/app/lead.md:1301`, `viewer/pages/projects.html:134-136`
 
 If a failed check needs a fix, Done includes **Why it broke:**. When its cause needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. A follow-up stops the thread and asks you to archive it.
 
-Source: `protocol/app/lead.md:338-358`, `protocol/app/lead.md:1262-1265`
+Source: `protocol/app/lead.md:339-359`, `protocol/app/lead.md:1260-1263`
 
 ### How do I turn on automatic merging?
 
@@ -22,7 +22,7 @@ Source: `viewer/app/settings.js:413`, `viewer/pages/settings.js:1378`, `viewer/p
 
 The app considers merging after a check card, the **Check it yourself** result, for the current done card. It quietly does nothing if the setting is off, the thread is an assistant or project-lead thread, verification is quick or skip, there is no check card or current done card, the check and done name different commits, the pull request is the thread's target pull request (someone else’s proposed change), that commit has already been tried, or a check step is broken. Quick and skip pull requests are left for you to merge. Skipping post-verification also omits the check card, so the app does not auto-merge and leaves merging to you. It also stops quietly if the current completion is already confirmed merged, or GitHub says the pull request is already merged or closed, or if the setting is switched off while it waits.
 
-Source: `protocol/app/lead.md:1143-1149`, `viewer/app/cards.js:865`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
+Source: `protocol/app/lead.md:1141-1147`, `viewer/app/cards.js:865`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
 
 ### When does the app tell me it cannot merge automatically?
 
@@ -58,8 +58,8 @@ If an in-place fix misses the merge, the lead saves the fix's commits and offers
 With several repositories, the lead checks which affected pull requests are open, merged
 or closed. See [stubs](stubs.md).
 
-Source: `protocol/app/lead.md:1033-1041`, `protocol/app/lead.md:1045-1052`, `protocol/app/lead.md:1331-1345`
+Source: `protocol/app/lead.md:1035-1043`, `protocol/app/lead.md:1047-1054`, `protocol/app/lead.md:1325-1339`
 
 A fix records its cause in the commit and Done explains **Why it broke:**. If the cause needs its own plan, choose a labelled stopgap or a follow-up; choosing the follow-up drops the in-place fix.
 
-Source: `protocol/app/lead.md:1063-1065`, `protocol/app/lead.md:338-358`, `protocol/app/lead.md:1262-1265`
+Source: `protocol/app/lead.md:1061-1063`, `protocol/app/lead.md:339-359`, `protocol/app/lead.md:1260-1263`

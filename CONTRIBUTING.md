@@ -68,7 +68,11 @@ check the installer from a worktree, run `bash install/test/run.sh`.
 
 Role or card file edits reach sessions started after the edit, never running sessions: the machine copies these files into each session's starting instructions at start. For the delimited region in `protocol/sensitivity.md`, run `sensitivity/set.sh` or `./install.sh` after changing it.
 
-The Mac CI job is `.github/workflows/macos.yml`. Its end-to-end check is
+CI is `.github/workflows/ci.yml`. Its `linux` job runs `test-support/portable-suites.sh`;
+its `macos` job runs those suites under macOS bash 3.2 and BSD tools, then installs and
+checks the services. Pull requests use an Intel Mac only; Apple Silicon runs after merge on
+`main`, or by hand from the Actions tab's "Run workflow" (once `ci.yml` is on `main`, for
+someone with write access). The Mac end-to-end check is
 `test-support/macos/check.sh`; `test-support/macos/` also holds its fake `claude` and
 `tailscale`.
 
