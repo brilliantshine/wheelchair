@@ -548,8 +548,19 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
 
 const { ActivityTracker } = require('./lib/activity');
 
+const INSTALL_POLL_MS = 1000;
+const INSTALL_WAIT_LIMIT_MS = 45000;
+
 class MachineService {
+  async waitForHarnessInstall(provider) {
+    const deadline = Date.now() + this.installWaitLimitMs;
+    while (harnessInstall.state(provider).state === 'running' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(INSTALL_POLL_MS, deadline - Date.now())));
+    }
+  }
+
   constructor(options) {
+    this.installWaitLimitMs = options.installWaitLimitMs ?? INSTALL_WAIT_LIMIT_MS;
     this.root = options.root || ROOT;
     this.updateOpInFlight = false;
     this.stateDir = path.resolve(options.stateDir || DEFAULT_STATE);
@@ -8239,7 +8250,7 @@ class MachineService {
         await this.authorize(request, 'hub');
         const id = pathBits[2];
         const owner = Object.hasOwn(this.asideTurns.turns, id) ? this.asideTurns.turns[id].thread_id : null;
-        if (request.method === 'POST' && pathBits.length === 2) { const result = await this.asideTurns.start(await bodyOf(request)); return send(response, result.status, result.body); }
+        if (request.method === 'POST' && pathBits.length === 2) { const input = await bodyOf(request); await this.waitForHarnessInstall(input.provider); const result = await this.asideTurns.start(input); return send(response, result.status, result.body); }
         if (pathBits.length === 3 && request.method === 'GET') return send(response, 200, this.asideTurns.result(this.asideTurns.get(pathBits[2])));
         if (pathBits.length === 3 && request.method === 'DELETE') {
           await this.withCleanupAdmission(url, owner, () => this.asideTurns.stop(id));
@@ -8294,6 +8305,7 @@ class MachineService {
           if (url.pathname === '/v1/native/sessions' && input?.required_native_protocol !== 1)
             throw Object.assign(Error('required native protocol missing or unsupported'), { status: 409 });
           this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
+          await this.waitForHarnessInstall(connectors.manifest(input.cli)?.provider);
           const result = await this.start(input);
           this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
           if (response.destroyed) return;
