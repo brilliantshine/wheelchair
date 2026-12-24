@@ -404,6 +404,11 @@ re-raise them. Rare paths per `protocol/app/realism.md` land here in every mode,
 | A secret in inline code stays when its label has words between the name and the colon ("Here is the token for staging:"), a note in brackets or an emoji, or is a heading or a lone word without a sign | New kind of filter leak, a known limit under Decision 14 | verification-7 |
 | A secret below its label stays when it is plain or quoted text, an indented block, a list item or bold, or when other text or a mark such as `;` shares the line with its inline code and the line is not indented deeper than the label | New kind of filter leak, a known limit under Decision 14 | verification-7 |
 | Two backticks stay when the value starts with a space or with one of `,;)]}.`, which is how an empty pair looks | Keeps the code after an empty pair, as in ``token = ``;`` | sub-lead's own check |
+| g22: a `~~~` block whose quote starts on the list marker's own line (`1. > ~~~`) is not left out of chat, and the text after it is lost | Rare path; the filter still reads what shows | verification-10 |
+| g23: after a backtick block in the same place, the rest of that chat message is lost | Rare path | verification-10 |
+| g24: when a block in chat is indented by 1 to 3 spaces and holds a fence indented by 4 to 6, its later lines show | Rare path; the app's own chat view ends the block there too | verification-10 |
+| g25: a `~~~` block in a chat message with bare carriage returns as line breaks is not left out | Rare path; no real source is known | verification-10 |
+| In pasted code, `if (row["token"] === undefined)` loses `undefined)`; without the quoted index it did before g15 as well | Harmless text that goes | verification-10 |
 | Ruby's `ENV['X'] \|\|= 'x'`, a spaced index (`os.environ[ "X" ]`), an unquoted Bash array key, and a path in `${DIR-/srv/x}` stay | New kind of filter leak, a known limit under Decision 14 | verification-7 |
 
 ## Check Once Built
@@ -729,3 +734,5 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Verification attempt 9 on 30eb1c193 (claude) failed: useful text goes after an empty pair of backticks (g20), g19 is still open for a value with an escaped backtick, and a secret right after an existing marker stays (g21). All confirmed by the sub-lead. See REMEDIATION-9.md. Nothing started: the gaps went to the lead, as Decision 15 says.
 - 2026-12-24 — Collin chose "Leave out of chat" (Decision 16). The sub-lead built it: `problem-report.js` cuts code blocks from chat, the filter is 17ee92553 with g15 and one inline code rule, S6 item 3 and S10 rule 2 follow. See REMEDIATION-9.md.
 - 2026-12-24 — Verification attempt 10 on f78b3e8fd (claude) failed on four rare shapes of the chat cut (g22 to g25), all confirmed by the sub-lead; the filter passed. The sub-lead's timing check can fail by chance. See REMEDIATION-10.md. Nothing started: the lead was asked.
+- 2026-12-24 — Lead: g22 to g25 are rare paths and go to Accepted Risks unfixed, so attempt 10 counts as passed for f78b3e8fd. The timing check is fixed in the test file only and shown to fail on a slow filter. One tiny verifier then checks that nothing but that test file and plan files changed since f78b3e8fd, and carries attempt 10's result by name; the full run follows on that commit.
+- 2026-12-24 — The first version of the new timing check still failed in 3 of 30 runs on an overloaded machine: a 2 ms reading fits between two interruptions and a longer one does not. The final version grows the small input until it takes 15 ms.
