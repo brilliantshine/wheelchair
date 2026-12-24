@@ -365,6 +365,23 @@ review rounds and stays as review history.
 | mechanics | minor | Slow-reply and 404 classification | check-once-built | C1; limit stated in S7 |
 | mechanics | minor | Focus after a header redraw | check-once-built | C2 |
 
+### Round 2 — 2026-12-24
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `6bdc3ca4e46c940628ba008d44564c80040b014d`. **State:** reserved.
+
+**Changed since Round 1** (`git diff 17993b736 6bdc3ca4e -- docs/plans/problem-report/PLAN.md`):
+- S6: chat comes from a new `recentMessages`, filtered before cutting; thread reports list machine versions; app totals count shown threads.
+- S7: whole-line caps, update log window, and "Saved keys": every text passes through each machine.
+- S8: notices only for wanted machines, a line about unchecked keys, chat refused when its machine is away.
+- S9: capped messages, cutting at whitespace, 128 KiB limit.
+- S10: header values, commits, own-address links, browser versions, names, and where known values come from.
+- S11: the existing thread visibility check. Owners, Validation, Check Once Built C1-C2 and Decision 11 follow.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
