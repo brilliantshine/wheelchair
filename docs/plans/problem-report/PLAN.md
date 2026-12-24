@@ -16,7 +16,7 @@ Ordered by leverage; discussed one at a time. A settled question moves to the De
 Log and is deleted from here.
 
 ### Q4: What happens to text that an offline machine could not check for its saved keys?
-- **Context:** Review round 2 decision. Only the machine that stores a tool key can find it. Recognizable keys are caught anyway; an unusual one, pasted into the note or chat, would stay.
+- **Context:** Review round 2 decision (card 8377df73-c249-3873-ebd9-a868aec3a3a2). Only the machine that stores a tool key can find it. Recognizable keys are caught anyway; an unusual one, pasted into the note or chat, would stay.
 - **Options:** save with a clear warning; block saving until every machine answers.
 - **Recommendation:** save with a clear warning.
 
