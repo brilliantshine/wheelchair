@@ -17,6 +17,25 @@ function decisionText(card, entry) {
   return typeof expected === 'string' && text.slice(prefix.length).startsWith(expected);
 }
 
+function visibleRows(result, thread) {
+  const leads = new Set((thread.sessions || []).filter(session => session.role === 'lead').map(session => session.name));
+  return result.items.filter(item => leads.has(item.session || item.to) && ['human', 'assistant'].includes(item.type));
+}
+
+async function recentMessages(hub, thread, { limit = 20 } = {}) {
+  const chat = require('./chat.js');
+  const deps = await chat.gatherDependencies(hub, thread.id);
+  const { result } = chat.assembleChatFromDeps(hub, deps);
+  const compareString = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const messageId = require('./chat-mockups.js').publicMessageId;
+  const messages = visibleRows(result, deps.thread).filter(item => !item.card)
+    .sort((a, b) => compareString(String(a.at), String(b.at)) || compareString(String(messageId(a)), String(messageId(b))))
+    .map(item => ({ at: item.at, who: item.type === 'human' ? 'user' : 'lead',
+      text: (item.text || '').replace(/^\[attached: [^\r\n]*\]\r?$/gm, '[attachment]'),
+    })).filter(item => item.text.trim()).slice(-limit);
+  return { messages, incomplete: !deps.sessionProved.every(Boolean) };
+}
+
 async function threadHistory(hub, thread, { before, limit } = {}) {
   let boundary;
   if (before !== undefined && before !== null) {
@@ -29,7 +48,7 @@ async function threadHistory(hub, thread, { before, limit } = {}) {
   limit = Math.min(Number(limit), 200);
   const leads = new Set((thread.sessions || []).filter(session => session.role === 'lead').map(session => session.name));
   const { result } = await require('./chat.js').chatWithSnapshot(hub, thread.id);
-  const items = result.items.filter(item => leads.has(item.session || item.to) && ['human', 'assistant'].includes(item.type)).map(item => {
+  const items = visibleRows(result, thread).map(item => {
     const text = item.text || '';
     const session = item.session || item.to;
     const id = require('./chat-mockups.js').publicMessageId(item);
@@ -54,4 +73,4 @@ async function threadHistory(hub, thread, { before, limit } = {}) {
   return { items: page, next_before: eligible.length > page.length ? page[0].cursor : null };
 }
 
-module.exports = { threadHistory };
+module.exports = { threadHistory, recentMessages };
