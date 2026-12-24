@@ -16,6 +16,12 @@ const cases = [
   { name:'27 escaped JSON word', input:String.raw`{\"token\":null,\"kept\":true}`, expected:String.raw`{\"token\":[filtered secret],\"kept\":true}` },
   { name:'27 array at end of line', input:'{"password":["abc", "d e"\nnext line', expected:'{"password":[filtered secret]\nnext line' },
   { name:'27 array absorbs an earlier slot', input:'{"password":["sampleSecret"],"kept":"[filtered email]"}', known:{secrets:['sampleSecret']}, expected:'{"password":[filtered secret],"kept":"[filtered email]"}' },
+  { name:'28 raw own URL name', input:'http://localhost:3000/wheelchair/x/田中', known:{person:'田中'}, expected:'/wheelchair/x/[filtered name]' },
+  { name:'28 encoded own URL name', input:'http://localhost:3000/wheelchair/x/%e7%94%b0%E4%B8%AD', known:{person:'田中'}, expected:'/wheelchair/x/[filtered name]' },
+  { name:'28 own URL with earlier marker', input:'http://localhost:3000/wheelchair/x/sample-secret', known:{secrets:['sample-secret']}, expected:'/wheelchair/x/[filtered secret]' },
+  { name:'28 compiler home flags', input:'cc -L/home/mira/lib -I/Users/mira', expected:'cc -L[filtered path] -I[filtered path]' },
+  { name:'28 relative home suffix', input:'../../home/mira/x/y ./private/keep', expected:'../..[filtered path] ./private/keep' },
+  { name:'28 IPv6 adjacent colons', input:'addr:2001:db8::1 connect 2001:db8::1: refused std::dead 12:34:56 at ::1:', expected:'addr:[filtered address] connect [filtered address]: refused std::dead 12:34:56 at ::1:' },
   { name: '1 known secrets longer first', input: 'bcdxyz bcd', known: { secrets: ['bcd','bcdxyz'] }, expected: '[filtered secret] [filtered secret]' },
   ...[
     '-----BEGIN PRIVATE KEY-----\nQkFTRTY0VGVzdA==\n-----END PRIVATE KEY-----',

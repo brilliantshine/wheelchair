@@ -92,8 +92,9 @@ function filterText(text, known = {}) {
     try {
       const url = new URL(raw);
       if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase()) || origins.includes(url.host.toLowerCase())) {
-        const loc = (url.search + url.hash).match(/(:\d+){1,2}$/);
-        return (url.pathname || '/') + (loc ? loc[0] : '') + suffix;
+        const [, pathname, tail] = raw.match(/^[^:]+:\/\/[^/?#]*([^?#]*)(.*)$/);
+        const loc = tail.match(/(:\d+){1,2}$/);
+        return (pathname || '/') + (loc ? loc[0] : '') + suffix;
       }
     } catch { /* A malformed link is still private. */ }
     return finished('[filtered link]' + suffix);
@@ -110,18 +111,23 @@ function filterText(text, known = {}) {
   replace(/(?:\/wheelchair\/|\/v1\/)[^\s"'<>?#]*(?:[?#][^\s"'<>]*)?/g, m => m[0].split(/[?#]/)[0]);
   replace(/(?<![\p{L}\p{N}._~\/\\-])(?:[A-Za-z]:[\\/]|\\\\|~\/|\/(?!wheelchair\/|v1\/))(?:[^\s"'<>:?#]+[\\/])+[^\s"'<>:?#]*/gu, () => finished('[filtered path]'));
   replace(/(?<![\p{L}\p{N}._~\/\\-])[A-Za-z]:[\\/][^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
-  replace(/(?<![\p{L}\p{N}._~\/\\-])(?:~\/|\/home\/|\/Users\/)[^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
+  replace(/(?:(?<![\p{L}\p{N}._~\/\\-])~\/|\/(?:home|Users)\/)[^\s"'<>:?#]+/gu, () => finished('[filtered path]'));
   replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, m => {
     if (/(?:Chrome|Chromium|HeadlessChrome|CriOS|Edg|OPR|Safari|Version|Firefox|FxiOS)\/$/.test(m.input.slice(Math.max(0, m.index - 32), m.index))) return null;
     const parts = m[0].split('.').map(Number);
     if (parts.some(n => n > 255) || parts[0] === 127 || m[0] === '0.0.0.0') return null;
     return finished('[filtered address]');
   });
-  replace(/(?<![a-zA-Z0-9:])(?:\[[a-fA-F0-9:]{2,45}(?:%[a-zA-Z0-9_.-]{1,32})?\]|[a-fA-F0-9:]{2,45}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/g, m => {
-    const address = m[0].replace(/^\[/, '').replace(/\]$/, '').split('%')[0];
+  replace(/(?<![a-zA-Z0-9])(?:\[[a-fA-F0-9:]{2,45}(?:%[a-zA-Z0-9_.-]{1,32})?\]|[a-fA-F0-9:]{2,45}(?:%[a-zA-Z0-9_.-]{1,32})?(?![a-zA-Z0-9:]))/g, m => {
+    let address = m[0].replace(/^\[/, '').replace(/\]$/, '').split('%')[0];
+    let suffix = '';
+    if (isIP(address) !== 6 && address.endsWith(':') && !m[0].startsWith('[')) {
+      address = address.slice(0, -1);
+      suffix = ':';
+    }
     if (isIP(address) !== 6) return null;
     if (new URL('http://[' + address + ']/').hostname === '[::1]') return null;
-    return finished('[filtered address]');
+    return finished('[filtered address]' + suffix);
   });
   replace(/(?<![a-zA-Z0-9.-])(?:[a-zA-Z0-9-]{1,63}\.){1,127}(?:ts\.net|local)\b/gi, () => finished('[filtered address]'));
   replace(/<wheelchair>\/[^\s"'<>]*/g, m => finished(m[0]));
@@ -131,7 +137,7 @@ function filterText(text, known = {}) {
   const names = values(known.names).filter(v => v.length >= 3 && !never.has(v.toLowerCase()) && !/^default-[a-z0-9_-]+$/i.test(v));
   for (const name of values([...people, ...names])) {
     const anywhere = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(name);
-    replace(new RegExp(escape(name), 'giu'), m => {
+    replace(new RegExp([name, encodeURIComponent(name.toWellFormed()), [...Buffer.from(name)].map(byte => '%' + byte.toString(16).padStart(2, '0')).join('')].map(escape).join('|'), 'giu'), m => {
       if (!anywhere && ((m.index && /[\p{L}\p{N}]/u.test(m.input[m.index-1])) || /[\p{L}\p{N}]/u.test(m.input[m.index+m[0].length] || ''))) return null;
       return finished('[filtered name]');
     });
