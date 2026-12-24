@@ -23,6 +23,28 @@ const writtenSeparator = '(?:' + colorCode + '|' + shortEscape + '|' + shortFlag
 const wordCharacter = /[\p{L}\p{N}]/u;
 const pathBoundary = /(?<=(?<![\p{L}\p{N}-])-|\.{3}|~~)/u.source;
 
+// The one list of names whose value is a secret. A bare PWD is the working
+// folder, so pwd counts only after a prefix.
+const secretName = '(' + ['set-cookie', 'authorization', 'cookie', 'token',
+  'secret(?:[ _-]?(?:access[ _-]?)?key(?:[_-]?base)?)?', '(?:private|access|api)[ _-]?key',
+  'password', 'passwd', 'passphrase', 'requirepass', '(?<=[a-z0-9])(?:[_-]pwd|_pass|_key)', '_auth'].join('|') + ')';
+const emphasis = /(?:\*{1,3}|_{1,3})/.source;
+// Names and values also come as list items ('--token', 'x') and as "is `x`" in chat.
+const secretSign = '(?:(?:=>|={1,3}|:=|:|：|＝)(' + emphasis + ')?' + /[ \t]*/.source
+  + '|' + /(?<=["'\x60]),(?:\s|\\+[nrt]){0,64}(?=\\*["'])/.source
+  + '|' + /(?<=[ \t])is(?::[ \t]*|[ \t]+(?=["'\x60]))/.source + ')';
+const secretField = new RegExp(secretName + emphasis + '?' + /(\\*["'\x60])?/.source + emphasis + '?' + /[ \t]*/.source + secretSign, 'gi');
+const secretFlag = new RegExp(/(?<![\w-])--[\w-]{0,64}?/.source + secretName.replace(/\)$/, '|pass)')
+  + /(?:[ \t]+|[ \t]*(?:\r?\n|(?:\\{1,8}r)?\\{1,8}n)[ \t]*-[ \t]+)(?![-<(|&;>\s])/.source, 'gi');
+const secretCell = new RegExp('^[\\w .*`"-]*?' + secretName + '[*_`"\\s]*$', 'i');
+const commandLogins = [
+  /((?<![\w-])(?:-u|--user|--proxy-user)(?:[ \t]+|=|["'],[ \t]*)[^\s:"'/]{1,64}:)(?!\d+(?:[\s"']|$))[^\s"']+/g,
+  /((?<![\w-])(?:-u|--user|--proxy-user)(?:[ \t]+|=|["'],[ \t]*)["'][^\s:"'/]{1,64}:)(?!\d+["'])[^"'\r\n]+/g,
+  /(\bmysql\w*\b[^\r\n]{0,200}?[ \t]-p["']?)[^\s"']+/g,
+  /((?<![^\s"'=])[^\s"'/:@=]{1,64}:)[^\s"'@]{1,128}(?=@(?:tcp|unix)\()/g,
+  /(\bsshpass[ \t]+-p[ \t]*["']?)[^\s"']+/g,
+];
+
 function decodeWrittenCharacter(written) {
   const kind = written.lastIndexOf('\\') + 1;
   const digits = written[kind + 1] === '{' ? written.slice(kind + 2, -1) : written.slice(kind + 1);
@@ -61,6 +83,41 @@ function stringRanges(text, byteRanges) {
     positions.set(offset, units);
   }
   return byteRanges.map(([start, end]) => [positions.get(start), positions.get(end)]);
+}
+
+// A table names a secret in the cell before it, or at the top of its column.
+function tableSecrets(text, add) {
+  const lineBreak = /\r?\n|(?:\\{1,8}r)?\\{1,8}n|$/g;
+  const isSeparator = line => line.includes('-') && /^[\s|:+-]+$/.test(line);
+  const named = cell => cell.length < 100 && cell.trim().split(/\s+/).length <= 4 && secretCell.test(cell) && !/_key\W*$/.test(cell);
+  let columns = null, previous = null;
+  function row({ start, line }, header) {
+    let position = start, wasName = false;
+    line.split('|').forEach((cell, index) => {
+      const value = cell.trim();
+      if (value && !header && (wasName || columns?.has(index))) {
+        const from = position + cell.indexOf(value);
+        add(from, from + value.length);
+      }
+      wasName = line.trimStart().startsWith('|') && !columns?.size && named(cell);
+      position += cell.length + 1;
+    });
+  }
+  for (let start = 0; start <= text.length;) {
+    lineBreak.lastIndex = start;
+    const end = lineBreak.exec(text);
+    const line = text.slice(start, end.index);
+    if (previous && isSeparator(line) && !columns) {
+      columns = new Set(previous.line.split('|').flatMap((cell, index) => named(cell) ? [index] : []));
+    } else {
+      if (previous) row(previous, false);
+      if (!line.includes('|') && !isSeparator(line)) columns = null;
+    }
+    previous = line.includes('|') && !isSeparator(line) ? { start, line } : null;
+    if (previous && columns) { row(previous, false); previous = null; }
+    start = end.index + (end[0].length || 1);
+  }
+  if (previous) row(previous, false);
 }
 
 function replaceSecretRanges(text, ranges, markers) {
@@ -231,9 +288,43 @@ function redactSecrets(text, known, savedRanges) {
     return bracketEnds.get(start);
   }
 
-  function secretValue(m) {
+  // Every start inside one unbroken word ends at the same place.
+  const words = new Map();
+  function wordEnd(pattern, input, start) {
+    const known = words.get(pattern);
+    if (known && known.start <= start && start <= known.end) return known.end;
+    const end = start + matchAt(pattern, input, start)[0].length;
+    words.set(pattern, { start, end });
+    return end;
+  }
+
+  // In a list the name must be a whole item: 'Cookie', not "bad token".
+  function wholeItem(input, nameStart) {
+    let start = nameStart;
+    while (nameStart - start < 64 && /[\w.-]/.test(input[start - 1] ?? '')) start--;
+    return /["'\x60]/.test(input[start - 1] ?? '');
+  }
+
+  // The whole pair can be quoted, as in "DB_PASSWORD=two words".
+  function quotedPairEnd(input, nameStart, start) {
+    let quote = nameStart;
+    while (nameStart - quote < 64 && /[\w.-]/.test(input[quote - 1] ?? '')) quote--;
+    if (!/["'\x60]/.test(input[quote - 1] ?? '')) return 0;
+    let opening = quote - 1;
+    while (input[opening - 1] === '\\') opening--;
+    const { end, closing } = quotedEnd(input, opening, input.slice(opening, quote));
+    return closing && end - closing.length > start && !/[\r\n]/.test(input.slice(start, end)) ? end - closing.length : 0;
+  }
+
+  function secretValue(m, flag) {
     const input = m.input;
-    const prefixEnd = m.index + m[0].length;
+    let prefixEnd = m.index + m[0].length;
+    if (!flag && m[3]) {
+      // Emphasis after the sign closes a bold label; otherwise it is the value.
+      const before = input.slice(Math.max(0, m.index - 80), m.index);
+      const label = before.slice(before.lastIndexOf('\n') + 1);
+      if (!label.includes(m[3])) prefixEnd = m.index + m[0].trimEnd().length - m[3].length;
+    }
     let indent;
     function indentedLine(start) {
       const line = matchAt(nextLineAt, input, start);
@@ -249,7 +340,7 @@ function redactSecrets(text, known, savedRanges) {
 
     const python = matchAt(pythonQuoteAt, input, start)?.[0] ?? '';
     const opening = matchAt(quoteAt, input, start + python.length)?.[0] ?? '';
-    const header = /cookie|authorization/i.test(m[1]);
+    const header = !flag && /cookie|authorization/i.test(m[1]);
     const quoted = opening && quotedEnd(input, start + python.length, opening);
     let valueStart = start, end, closing = '';
     if (quoted && (quoted.closing || header || !matchAt(newQuoteAt, opening, 0))) {
@@ -277,7 +368,10 @@ function redactSecrets(text, known, savedRanges) {
         if (buffer) end = start + buffer[0].length;
         else {
           if (start !== prefixEnd) return null;
-          end = start + matchAt(plain, input, start)[0].length;
+          const pairEnd = !header && !m[2] && !flag && quotedPairEnd(input, m.index, start);
+          end = pairEnd || (header ? start + matchAt(plain, input, start)[0].length : wordEnd(plain, input, start));
+          // Another field can follow inside the same unbroken word.
+          if (!header) return end > start ? [start, end, start] : null;
         }
       }
     }
@@ -285,15 +379,26 @@ function redactSecrets(text, known, savedRanges) {
     return valueEnd > valueStart ? [valueStart, valueEnd, end] : null;
   }
 
-  // A bare PWD is the working folder, so pwd counts only after a prefix.
-  const field = /(set-cookie|authorization|cookie|token|secret(?:[_-]?(?:access[_-]?)?key(?:[_-]?base)?)?|private[_-]?key|password|passwd|passphrase|(?<=[a-z0-9])[_-]pwd|api[_-]?key)(\\*["'\x60])?[ \t]*(?:=>|={1,3}|:=|:|：|＝)[ \t]*/gi;
-  for (let match; (match = field.exec(text));) {
-    const value = secretValue(match);
-    if (!value) continue;
-    const [start, end, consumedEnd] = value;
-    ranges.push([start, end]);
-    field.lastIndex = consumedEnd;
+  for (const pattern of [secretField, secretFlag]) {
+    pattern.lastIndex = 0;
+    for (let match; (match = pattern.exec(text));) {
+      // Only an environment name such as STRIPE_KEY; cache_key is ordinary text.
+      const list = pattern === secretField && /^[^=:]*,/.test(match[0]);
+      const value = (/^_key$/i.test(match[1]) && match[1] !== '_KEY') || (list && !wholeItem(text, match.index))
+        ? null : secretValue(match, pattern === secretFlag);
+      if (!value || (list && /^\\*["'\x60]?[ \t]*:/.test(text.slice(value[2], value[2] + 40)))) {
+        pattern.lastIndex = match.index + match[1].length;
+        continue;
+      }
+      const [start, end, resume] = value;
+      ranges.push([start, end]);
+      pattern.lastIndex = Math.max(resume, match.index + match[0].length);
+    }
   }
+  for (const pattern of commandLogins) {
+    for (const match of text.matchAll(pattern)) ranges.push([match.index + match[1].length, match.index + match[0].length]);
+  }
+  tableSecrets(text, (start, end) => ranges.push([start, end]));
   const commits = new Set(values(known.commits));
   find(/[0-9a-fA-F]{32,}/g, value => !commits.has(value));
   find(/[A-Za-z0-9_-]{32,}/g, value =>
