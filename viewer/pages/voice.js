@@ -341,13 +341,19 @@
     const results = event && event.results ? event.results : [];
     const start = Number.isInteger(event.resultIndex) ? event.resultIndex : 0;
     const unfinished = [];
+    let finished = false;
     for (let index = 0; index < results.length; index += 1) {
       const result = results[index];
       const transcript = result && result[0] ? result[0].transcript.trim() : '';
       if (!transcript) continue;
       if (!result.isFinal) unfinished.push(transcript);
-      else if (index >= start) handlers.onFinal(transcript);
+      else if (index >= start) {
+        finished = true;
+        handlers.onFinal(transcript);
+      }
     }
+    // An update with no words takes nothing back: recognition may end without sending them again.
+    if (!finished && !unfinished.length) return;
     handlers.onPartial(unfinished);
     if (unfinished.length) handlers.onLevel(0.65);
   }

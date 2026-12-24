@@ -230,6 +230,20 @@ test('words on screen survive a finish the browser never corrects', async ({ pag
   await expect(page.locator('.voice-note')).toBeHidden();
 });
 
+test('words on screen survive an empty update before the browser stops', async ({ page }) => {
+  await openThread(page, [timed('human', 'Start', 0)]);
+  await setStorage(page, 'voice-review', '0');
+  await page.locator('#msg').fill('Draft');
+  await page.getByRole('button', { name: 'Start voice input' }).click();
+  await emitPartial(page, 'keep these words');
+  await emitResults(page, [['', false]]);
+  await expect(page.locator('#msg')).toHaveValue('Draft keep these words');
+  const sent = page.waitForRequest((request) => request.method() === 'POST' &&
+    request.url().endsWith('/messages'));
+  await page.getByRole('button', { name: 'Finish voice input' }).click();
+  expect((await sent).postData()).toContain('Draft keep these words');
+});
+
 test('a correction that lands after finishing replaces the words on screen', async ({ page }) => {
   await openThread(page, [timed('human', 'Start', 0)]);
   await page.evaluate(() => { window.SpeechRecognition.prototype.stop = () => {}; });
@@ -890,8 +904,10 @@ test('popup composer mic matches its Send button and has no Spoken replies switc
   await page.setViewportSize({ width: 390, height: 844 });
   await openAssistantPopup(page);
   const mic = page.locator('.wc-asst-panel .voice-mic');
-  const size = await mic.evaluate(readSize);
-  expect([size.width, size.height]).toEqual([36, 36]);
+  for (const button of [mic, page.locator('.wc-asst-panel .wc-asst-send')]) {
+    const size = await button.evaluate(readSize);
+    expect([size.width, size.height]).toEqual([36, 36]);
+  }
   await expect(page.locator('.wc-asst-panel .voice-toggle')).toHaveCount(0);
 });
 

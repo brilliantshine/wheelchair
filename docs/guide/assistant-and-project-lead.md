@@ -6,7 +6,7 @@ These optional helpers answer in their own threads, conversations for working wi
 
 Use the pop-up’s microphone just like the thread's: speak, then tap the checkmark to finish or **✕** to discard. With **Review before sending** on, check and send the words yourself; with it off, finishing sends them. The pop-up has no Spoken replies switch of its own; it follows the setting for this browser, which you can change in any thread's **⋯** menu, including the assistant's and project leads' own pages. When the thread page and the pop-up are both open, the shortcut uses whichever conversation holds the focus; if neither does, it uses the open pop-up. On other pages the shortcut does nothing while the pop-up is closed. Replies that arrived while the pop-up was closed are not read when you reopen it.
 
-Source: `viewer/pages/voice.js:637-639`, `viewer/pages/voice.js:1038-1058`, `viewer/pages/voice.js:1103-1110`, `viewer/pages/thread.js:1857-1858`, `viewer/pages/assistant-popup.js:123-131`, `viewer/pages/assistant-popup.js:972-989`, `viewer/pages/assistant-popup.js:1554-1568`, `viewer/pages/nav.js:373-384`
+Source: `viewer/pages/voice.js:643-645`, `viewer/pages/voice.js:1044-1064`, `viewer/pages/voice.js:1109-1116`, `viewer/pages/thread.js:1857-1858`, `viewer/pages/assistant-popup.js:123-131`, `viewer/pages/assistant-popup.js:972-989`, `viewer/pages/assistant-popup.js:1554-1568`, `viewer/pages/nav.js:373-384`
 
 ### How do I turn them on?
 
