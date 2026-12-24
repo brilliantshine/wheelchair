@@ -256,6 +256,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 | T3 | Settings page switch, always-shown version and status lines; guide docs (A1 page, A4, B) — after T4 | viewer/pages/settings.js, viewer/test/app-harnesses.spec.js, docs/guide/{agents-and-models,settings,README}.md | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-10 | `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` | done |
 | T4 | Hub scheduler harness-update.js: daily start, finishing, state, describe data (A2, A4 data) — after T2 | viewer/app/harness-update.js, hub.js waitTimer line, settings.js describe, viewer/AGENTS.md row, viewer/test/app-harnesses.test.js | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-8 | `npm --prefix viewer test -- test/app-harnesses.test.js` | done |
 | T5 | Machine launch wait up to 45 s while that provider installs (A3) — after T1 | machine/service.js session-start and aside-turn handlers, their machine tests | standard (gpt / gpt-6.1-terra) | wc-41e2110e3239-worker-9 | `bash machine/test/run.sh` | done |
+| T6 | Remediation 1 G1: app-settings.spec.js asserts the old harness state label | viewer/test/app-settings.spec.js | standard | — | `npm --prefix viewer run test:browser -- test/app-settings.spec.js` | pending |
 
 ## Log
 
@@ -290,3 +291,4 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - 2026-12-23 — Choice: T3, viewer/test/app-harnesses.spec.js: version assertions folded into the existing five-rows test; the six status lines are one parameterised test.
 - 2026-12-23 — Choice: T3, viewer/pages/settings.js: the update status line renders only for installed rows; the switch is a row-line above the machine picker in the Harnesses block.
 - 2026-12-23 — All tasks done; integrated Spec validation passed on 717cb9a5e (COMPLETION.md). Status verifying.
+- 2026-12-23 — Verification attempt 1 PASS (gemini-4-neon, no gaps). Full run on fdfae59f7 failed: viewer-browser (app-settings.spec.js:1285 expects the pre-T3 label "Installed 1") and machine (folder-tools-run.test.js, 1 fail, not reproduced in 3 reruns). REMEDIATION-1.md: G1 → T6; G2 carried as a retry command.
