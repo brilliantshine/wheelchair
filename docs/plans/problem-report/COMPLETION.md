@@ -26,7 +26,7 @@ Tests named "node" are in `viewer/test/problem-report.test.js`, "browser" in `vi
 | S7 Hub side | this run | `viewer/app/problem-report.js:131`, `:157`, `:185`, `:295`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
 | S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:295`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
 | S9 Browser errors | this run | `viewer/pages/browser-errors.js:12`, `:23`, `:28`; loaded by all ten `viewer/pages/*.html` | browser: "real hub: a real browser error reaches the report", "serialized error payload keeps newest within 128 KiB" |
-| S10 Filter | this run | `viewer/app/report-filter.js:428`, `:153`, `:41` (inline code) | filter tests (634), one table row per rule, order and exemption |
+| S10 Filter | this run | `viewer/app/report-filter.js:428`, `:153`, `:41` (inline code) | filter tests (637), one table row per rule, order and exemption |
 | S10 Where known values come from | this run | `viewer/app/problem-report.js:56`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
 | S11 Hub route | this run | `viewer/app/routes.js:97-150`, `:158` | node tests 14, 15, 21, 22, 23, 24 |
 | Documentation | this run | `docs/guide/threads.md:12`, `docs/guide/README.md:21`, `docs/guide/settings.md:5`, `viewer/AGENTS.md`, `machine/AGENTS.md:90`, `viewer/app/API.md:12`, `machine/API.md:10`, `test-support/test-map.json` | own recount of all 1,418 guide source references; test-support suite (130) |
@@ -347,3 +347,13 @@ Since f78b3e8fd only `viewer/test/report-filter.test.js` and plan files changed.
 | Filter without its memory of unclosed quotes | fails: 1.6 s becomes 26 s, five times |
 | Filter without its memory of brackets, or of continued quotes | passes: no test input gets out of step |
 | A test in the file itself runs the check on a scan that starts over at every match | the check fails it, as it should |
+
+### Remediation 11 (after attempt 11 on 1c427f6d2)
+
+Attempt 11 confirmed that only the test file and plan files changed since f78b3e8fd and that the timing check catches a slowed filter. It carries attempt 10's result for f78b3e8fd by name. It failed on one point (g26): the test of the timing check used real elapsed time and could fail on an overloaded machine. That test now uses a simulated clock; see `REMEDIATION-11.md`.
+
+| Proof | Result |
+|---|---|
+| 30 runs, 6 at a time, beside 48 busy processes on 16 cores | 30 of 30 passed, 637 tests each |
+| Filter without its memory in `wordEnd` | fails: 41 ms becomes 604 ms, five times |
+| The check made wrong in four ways (a limit of 99 or of 3, four tries, no growth of the small input) | its own tests fail each time in the normal mode |
