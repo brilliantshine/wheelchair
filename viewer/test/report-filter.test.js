@@ -189,23 +189,35 @@ const cases = [
 ];
 // Time must grow in step with the input: four times the text may take about four
 // times as long, while a scan that starts over at every match takes sixteen.
-// WHEELCHAIR_PERF_TESTS=1 runs the same checks up to 1 MiB.
-const PERF = process.env.WHEELCHAIR_PERF_TESTS === '1';
-const [smallSize, largeSize] = PERF ? [256 * 1024, 1024 * 1024] : [32 * 1024, 128 * 1024];
+// The small input grows until it takes 15 ms, because a busy machine interrupts
+// long runs but not very short ones. Only five bad tries in a row fail.
+// WHEELCHAIR_PERF_TESTS=1 runs the same checks from 256 KiB up.
+const startSize = (process.env.WHEELCHAIR_PERF_TESTS === '1' ? 256 : 32) * 1024;
 const repeated = (unit, size) => unit.repeat(Math.ceil(size / Buffer.byteLength(unit)));
 function growsInStep(run) {
-  function best(size) {
-    let least = Infinity;
-    for (let round = 0; round < 3; round++) {
-      const start = process.cpuUsage();
-      run(size);
-      least = Math.min(least, process.cpuUsage(start).user / 1000);
-    }
-    return least;
+  const time = size => { const start = performance.now(); run(size); return performance.now() - start; };
+  const best = size => Math.min(time(size), time(size), time(size));
+  let size = startSize;
+  time(size); // The first run also compiles the code.
+  while (size < 512 * 1024 && best(size) < 15) size *= 2;
+  const tries = [];
+  while (tries.length < 5) {
+    const small = best(size), large = time(4 * size);
+    if (large < 9 * Math.max(small, 2)) return;
+    tries.push(`${small.toFixed(1)} -> ${large.toFixed(1)}`);
   }
-  const small = best(smallSize), large = best(largeSize);
-  assert.ok(large < 9 * Math.max(small, 2), `${smallSize} bytes took ${small.toFixed(1)} ms and ${largeSize} took ${large.toFixed(1)} ms`);
+  assert.fail(`time for ${size} -> ${4 * size} bytes, in ms: ${tries.join(', ')}`);
 }
+
+test('the timing check fails a scan that starts over at every match', () => {
+  let found = 0;
+  const startsOver = size => {
+    const matches = 2048 * size / startSize;
+    for (let from = 0; from < matches; from++) for (let at = 0; at < matches; at++) found += from ^ at;
+  };
+  assert.throws(() => growsInStep(startsOver), /time for /);
+  assert.ok(found);
+});
 
 for (const row of cases) test(row.name, () => {
   if (row.name.startsWith('2 credential pattern')) assert.equal(guard.containsCredential(row.input), true);
