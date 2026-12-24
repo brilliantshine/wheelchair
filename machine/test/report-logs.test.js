@@ -12,7 +12,7 @@ test('journal decodes strings and bytes and uses fixed arguments', async () => {
   const result = await readSource('viewer', { platform: 'linux', now: () => 86401000, execFile });
   assert.deepEqual(result.lines, ['1970-01-01T00:00:01.000Z one', '1970-01-01T00:00:01.000Z two', '1970-01-01T00:00:02.000Z hi']);
   assert.deepEqual(call.args, ['--user', '-u', 'wheelchair-viewer.service', '-o', 'json', '-n', '1001', '--since', '1970-01-01T00:00:01.000Z', '--no-pager']);
-  assert.equal(call.cmd, 'journalctl'); assert.equal(call.options.killSignal, 'SIGKILL'); assert.equal(call.options.timeout, 5000);
+  assert.equal(call.cmd, 'journalctl'); assert.equal(call.options.shell, undefined); assert.equal(call.options.killSignal, 'SIGKILL'); assert.equal(call.options.timeout, 5000);
 });
 
 test('journal failure is unavailable', async () => {
@@ -89,6 +89,9 @@ test('invalid key store fails closed without a report', async () => {
   const { reportLogs } = require('../lib/report-logs');
   const dir = await makeTemp('report-invalid-');
   await fs.mkdir(path.join(dir, 'project-keys')); await fs.writeFile(path.join(dir, 'project-keys', 'bad.json'), '{}');
+  await assert.rejects(reportLogs({ sources: ['machine'], texts: ['ordinary'] }, { stateDir: dir }), error => error.status === 503 && !error.message.includes(dir));
+  await fs.unlink(path.join(dir, 'project-keys', 'bad.json'));
+  await fs.mkdir(path.join(dir, 'project-keys', 'unreadable.json'));
   await assert.rejects(reportLogs({ sources: ['machine'], texts: ['ordinary'] }, { stateDir: dir }), error => error.status === 503 && !error.message.includes(dir));
 });
 
