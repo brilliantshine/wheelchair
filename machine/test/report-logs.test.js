@@ -167,3 +167,15 @@ test('journal returns newest thousand lines and counts the extra entry', async (
   assert.equal(result.lines[999], '1970-01-01T00:00:01.000Z entry 1000');
   assert.equal(result.dropped, 1);
 });
+
+
+test('caps check newest lines first and stop at the first line that will not fit', async () => {
+  const checked = [];
+  const result = await cap(['old', 'older', 'exceeds', 'oversized-line', 'new'], { maxLines: 10, maxBytes: 7, maxLine: 8 }, async line => { checked.push(line); return line; });
+  assert.deepEqual(result, { status: 'ok', lines: ['new'], dropped: 4 });
+  assert.deepEqual(checked, ['new', 'oversized-line', 'exceeds']);
+  const atLimit = [];
+  const limited = await cap(['old', 'a', 'b'], { maxLines: 2, maxBytes: 100, maxLine: 20 }, async line => { atLimit.push(line); return line; });
+  assert.deepEqual(limited, { status: 'ok', lines: ['a', 'b'], dropped: 1 });
+  assert.deepEqual(atLimit, ['b', 'a']);
+});

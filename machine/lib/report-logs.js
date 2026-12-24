@@ -62,15 +62,16 @@ function journal(unit, opts, limits) {
 }
 async function cap(lines, limits, transform = async line => line) {
   const kept = []; let bytes = 0, dropped = 0;
-  for (const raw of lines) {
-    const line = await transform(raw);
+  for (let index = lines.length - 1; index >= 0; index--) {
+    if (kept.length >= limits.maxLines || bytes >= limits.maxBytes) { dropped += index + 1; break; }
+    const line = await transform(lines[index]);
     await new Promise(resolve => setImmediate(resolve));
     const size = Buffer.byteLength(line);
     if (size > limits.maxLine) { dropped++; continue; }
-    kept.push({ line, size }); bytes += size;
-    while (kept.length > limits.maxLines || bytes > limits.maxBytes) { bytes -= kept.shift().size; dropped++; }
+    if (bytes + size > limits.maxBytes) { dropped += index + 1; break; }
+    kept.push(line); bytes += size;
   }
-  return { status: 'ok', lines: kept.map(entry => entry.line), dropped };
+  return { status: 'ok', lines: kept.reverse(), dropped };
 }
 async function readSource(source, options = {}) {
   const opts = { platform: process.platform, home: os.homedir(), now: Date.now, monotonic: () => performance.now(), command: 'journalctl', systemctl: 'systemctl', execFile, ...options };
