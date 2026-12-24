@@ -91,6 +91,8 @@ These can stay in a report. The screen tells people to read it before sharing.
 
 - A password in an ordinary sentence without quotes, such as "my password is x" or "Password - x".
 - A label in one place and its value in another: separate name and value fields in JSON, or a value on the line after `password: |` in YAML.
+- A secret in a code block when the label is not directly followed by a colon ("the token for staging:", a heading "Token"), or a plain value on the line below its label.
+- A few rarer code forms: Ruby's `||=`, an index written with spaces, an unquoted Bash array key, and a path in `${DIR-/srv/x}`.
 - The second word of an unquoted YAML password, and the rest of a password with an apostrophe when a shell prints it.
 - Less common commands and files: `docker login -p x`, `redis-cli -a x`, `.netrc` lines, Nodemailer's `pass: 'x'`, SQL Server's `Pwd=x`.
 - A password in coloured terminal output, after a type note in source code (`password: str = "x"`), or in the debug output of `curl --trace-ascii` and `wget --debug`.
