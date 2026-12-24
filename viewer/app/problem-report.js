@@ -68,15 +68,19 @@ async function context(hub, origin, options = {}) {
     const projects = await hub.state.projects();
     const tokens = options.hubTokens;
     if (!Array.isArray(tokens) || !tokens.length || tokens.some(token => typeof token !== 'string' || !token)) throw Error('missing token');
-    const secrets = await Promise.all(entries.map(async entry => {
-      const secret = await hub.client.secret(entry.machine);
+    const secretByMachine = new Map();
+    const secrets = await Promise.all(Object.values(registry).map(async machine => {
+      const secret = await hub.client.secret(machine);
       if (typeof secret !== 'string' || !secret) throw Error('missing machine secret');
-      entry.secret = secret;
+      secretByMachine.set(machine, secret);
       return secret;
     }));
+    for (const entry of entries) entry.secret = secretByMachine.get(entry.machine);
+    if (entries.some(entry => !entry.secret)) throw Error('missing machine secret');
     const known = { secrets: [...tokens, ...secrets], commits: [hub.codeVersion], origins: [origin], installs: [], homes: [], projects: [...projects], person: settings.user_name, usernames: [], names: [] };
     for (const [name, machine] of Object.entries(registry)) known.names.push(name, machine.name, machine.address, machine.host);
     for (const account of settings.accounts || []) known.names.push(account.name, account.id);
+    for (const id of settings.retired_accounts || []) known.names.push(id);
     for (const entry of settings.saved_dirs || []) { known.projects.push(entry.path); known.names.push(path.basename(entry.path || '')); }
     for (const project of settings.multi_repo_projects || []) { known.names.push(project.name); for (const repo of project.repos || []) { known.projects.push(repo.path, repo.worktree); known.names.push(repo.alias, repo.origin_slug?.split('/')[0]); } }
     if (typeof settings.shared_tools_repo === 'string') known.names.push(settings.shared_tools_repo.split('/')[0]);
@@ -87,7 +91,7 @@ async function context(hub, origin, options = {}) {
         for (const repo of thread.multi_repo?.repos || []) { known.projects.push(repo.path, repo.worktree); known.names.push(repo.alias, repo.origin_slug?.split('/')[0]); }
       }
     }
-    for (const project of projects) if (typeof project === 'string') known.names.push(path.basename(project));
+    for (const project of known.projects) if (typeof project === 'string' && !project.startsWith('multi:')) known.names.push(path.basename(project));
     return { entries, known };
   } catch { throw new Error('Could not read report filter values'); }
 }

@@ -84,7 +84,7 @@ test('17 and 18: machine known values persist and note retry bypasses failure sk
 test('5: trickling response exceeds the wall clock limit', async t => {
   const http = require('node:http');
   const { filterTexts } = require('../app/problem-report.js');
-  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{'); const timer = setInterval(() => res.write(' '), 4); res.on('close', () => clearInterval(timer)); }); });
+  const server = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{\"matches\":['); const timer = setInterval(() => res.write(' '), 4); const finish = setTimeout(() => { clearInterval(timer); res.end('[]],\"known\":{}}'); }, 150); res.on('close', () => { clearInterval(timer); clearTimeout(finish); }); }); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const hub = fakeHub();
@@ -205,4 +205,75 @@ test('log headings mark untimed sources and dropped lines as a minimum', async (
   const result = await baseReport(fakeHub(), {}, opts);
   assert.match(result.parts.logs, /lines have no times and may be older than 24 hours/);
   assert.match(result.parts.logs, /At least 1 line was left out/);
+});
+
+test('known hub and machine values are removed and origin routes are retained', async () => {
+  const hub = fakeHub();
+  hub.state.settings = async () => ({ user_name: 'Example Person', accounts: [{ id: 'fixture-account', name: 'Fixtureaccount' }], saved_dirs: [{ path: '/example/Project Fixture' }], shared_tools_repo: 'Fixtureowner/repository' });
+  const opts = baseOptions(), request = opts.requestMachine;
+  opts.requestMachine = async (name, payload) => { const result = await request(name, payload); result.body.known = { home: '/invented/homefolder', username: 'fixtureuser', hostname: 'fixturehost', root: '/invented/installroot' }; return result; };
+  const value = 'Example Person Fixtureaccount fixture-account Fixtureowner /example/Project Fixture/file /invented/homefolder/file fixtureuser fixturehost /invented/installroot/viewer/app/file.js https://sample.invalid/wheelchair/app/test?q=privatefixture';
+  const result = await require('../app/problem-report.js').noteReport(hub, { note: value, origin: 'https://sample.invalid', retry: true }, opts);
+  for (const privateValue of ['Example Person', 'Fixtureaccount', 'fixture-account', 'Fixtureowner', '/example/Project Fixture', '/invented/homefolder', 'fixtureuser', 'fixturehost', '/invented/installroot', 'privatefixture']) assert.ok(!result.text.includes(privateValue), privateValue);
+  assert.match(result.text, /<wheelchair>\/viewer\/app\/file.js/);
+  assert.match(result.text, /\/wheelchair\/app\/test/);
+});
+
+test('unreadable machine secret fails without exposing error or text', async () => {
+  const hub = fakeHub(); hub.client.secret = async () => { throw Error('privatefixture'); };
+  await assert.rejects(require('../app/problem-report.js').noteReport(hub, { note: 'privatefixture' }, baseOptions()), error => error.message === 'Could not prepare report');
+});
+
+test('registry aliases contact the real hub once with stable numbering', async () => {
+  const hub = fakeHub({ alias: { name: 'alias', host: 'fake-one', secret: 'hub-secret-fixture' } });
+  const calls = [], opts = baseOptions(), request = opts.requestMachine;
+  opts.requestMachine = async (name, payload) => { calls.push({ name, payload }); return request(name, payload); };
+  const result = await baseReport(hub, {}, opts);
+  assert.equal(calls.filter(call => call.payload.sources && call.name === 'hub').length, 1);
+  assert.equal(calls.filter(call => call.payload.sources).length, 2);
+  assert.match(result.parts.logs, /machine 1 \(hub\)/);
+  assert.match(result.parts.logs, /machine 2/);
+});
+
+test('remembered machine values survive a reply omitting known fields', async () => {
+  const hub = fakeHub(), opts = baseOptions(); let first = true;
+  opts.requestMachine = async (_, payload) => { const result = good(payload.texts, first ? { username: 'fixtureuser' } : {}); return result; };
+  await require('../app/problem-report.js').noteReport(hub, { note: 'fixtureuser', retry: true }, opts);
+  first = false;
+  const result = await require('../app/problem-report.js').noteReport(hub, { note: 'fixtureuser', retry: true }, opts);
+  assert.equal(result.text, '[filtered name]');
+});
+
+test('invalid byte boundaries are treated as malformed matches', async () => {
+  const opts = baseOptions();
+  opts.requestMachine = async (_, payload) => ({ status: 200, body: { known: {}, matches: payload.texts.map(() => [[1, 2]]) } });
+  const result = await require('../app/problem-report.js').noteReport(fakeHub(), { note: 'é' }, opts);
+  assert.deepEqual(result.unchecked, [1, 2]);
+});
+
+test('all registry secrets are read, including aliases for a machine', async () => {
+  const hub = fakeHub({ alias: { name: 'alias', host: 'fake-one', secret: 'aliasfixturesecret' } });
+  const result = await require('../app/problem-report.js').noteReport(hub, { note: 'aliasfixturesecret', retry: true }, baseOptions());
+  assert.equal(result.text, '[filtered secret]');
+  hub.client.secret = async machine => { if (machine.name === 'alias') throw Error('privatefixture'); return machine.secret; };
+  await assert.rejects(require('../app/problem-report.js').noteReport(hub, { note: 'fixture' }, baseOptions()), /Could not prepare report/);
+});
+
+test('overlapping large requests survive delayed reading on the real transport', async t => {
+  const http = require('node:http'); let active = 0, peak = 0; const received = [];
+  const server = http.createServer((req, res) => {
+    active++; peak = Math.max(peak, active); req.pause();
+    const timer = setTimeout(() => req.resume(), 20); let body = '';
+    req.setEncoding('utf8'); req.on('data', chunk => { body += chunk; });
+    req.on('end', () => { clearTimeout(timer); const parsed = JSON.parse(body); received.push(parsed.texts[0]); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ matches: [[]], known: {} })); active--; });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const hub = fakeHub(); hub.client.url = () => `http://127.0.0.1:${server.address().port}/v1/report-logs`;
+  const opts = { hubTokens: ['fixture-token'], timeout: 800 }, inputs = ['a'.repeat(90000), 'b'.repeat(90000)];
+  const result = await Promise.all(inputs.map(note => require('../app/problem-report.js').noteReport(hub, { note, retry: true }, opts)));
+  assert.deepEqual(result.map(x => x.unchecked), [[], []]);
+  assert.equal(received.length, 4); assert.ok(peak >= 2);
+  assert.equal(received.filter(value => value === inputs[0]).length, 2);
+  assert.equal(received.filter(value => value === inputs[1]).length, 2);
 });
