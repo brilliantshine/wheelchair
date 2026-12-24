@@ -45,6 +45,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 8 | Thread details come from a named list of safe fields, not from filtering the whole record | A list cannot leak a field added later | defaulted |
 | 9 | Logs cover the last 24 hours, at most 1,000 lines per source | Enough for a report made soon after a problem, small enough to read | defaulted |
 | 10 | Turning chat on opens the preview | Collin decided people read filtered chat before sharing | defaulted |
+| 11 | Report text passes through each machine to remove its saved keys (extends 7) | Saved keys never leave their machine, yet can appear in chat or a note | review-round-1 |
 
 ## Spec
 
@@ -91,45 +92,64 @@ stored anywhere else.
    app commit, browser user agent and window size.
 2. "What went wrong": the filtered note, or "(nothing written)".
 3. "Recent chat", only when switched on: the last 20 user and lead messages, oldest first,
-   each with time and "You" or "Lead", from `threadHistory` (`viewer/app/history.js`), which
-   already returns only what the thread shows and cuts at 4,000 characters. Card entries,
-   other agents' messages and attachments' names are left out.
+   each with time and "You" or "Lead". A new function in `viewer/app/history.js`,
+   `recentMessages`, picks them from the same visible chat rows `threadHistory` uses, before
+   any cutting: card presses (`card: true` rows), card decisions and other agents' messages
+   are skipped before counting to 20, `[attached: ...]` lines become `[attachment]`, and the
+   full text is returned. Each message is filtered whole and only then cut to 4,000
+   characters. If the chat cannot be read, the switch shows an error and adds nothing.
 4. "Thread details" (thread scope): built field by field from an allowlist, never by copying
    the record. Thread: id, stub, archived, single or multi repo, created and updated times,
    verification level, computed status key. Per session: name, role, provider, model, effort,
    transport, status, live, ready, turn_ended, created/ended times, queue length, delivery
    state (the `state` word from `viewer/app/delivery-status.js` only). Last 40 cards: kind,
-   time, answered or not. No titles, card text, briefs, messages, branches, account ids or
+   time, answered or not. Then the same per-machine lines as an app report, for the machines
+   whose logs it covers. No titles, card text, briefs, messages, branches, account ids or
    paths.
-   App scope has "App details" instead: number of threads per status key, and per machine:
+   App scope has "App details" instead: number of threads the app shows per status key, and per machine:
    reachable, commit, whether that matches the app, and each agent program's version.
    Machines are named "machine 1 (hub)", "machine 2" and so on, here and in log headings.
 5. "Browser errors": see S9.
 6. "App log" (the hub's viewer service) and "Machine log" per machine: see S7.
 
-Reports are at most 1 MiB: log parts are cut oldest first, with a line saying how many lines
-were left out.
+Reports are at most 1 MiB: whole log lines are dropped oldest first, after filtering, with a
+line saying how many were left out.
 
 **S7. Logs.** A new machine route `POST /v1/report-logs` (hub secret only) with body
 `{ sources: ["viewer"|"machine"|"update"] }` returns, per source, `{ status: "ok" | "unavailable",
 lines: [string], dropped: number }` plus `known: { home, username, hostname, root }`, which
 the hub uses only for filtering. It covers the last 24 hours, at most 1,000 lines and
-256 KiB per source, newest kept.
+256 KiB per source, newest whole lines kept; a single line over 16 KiB is left out and
+counted. Nothing is cut in the middle of a line.
 - Linux: `journalctl --user -u wheelchair-<viewer|machine>.service -o json` run without a
   shell, with a line cap and a 5 second limit; each line becomes `<ISO time> <message>`. A
   message journald returns as a byte array is decoded as UTF-8.
 - macOS: the tail of `~/Library/Logs/wheelchair/<viewer|machine>.log`; these lines have no
   time of their own, so the 24 hour limit does not apply and the heading says so.
-- `update`: the tail of `auto-update.log` in the state directory, app reports only.
+- `update`: the last 64 KiB of whole lines of `auto-update.log` in the state directory, app
+  reports only. Its lines have no times either, so the 24 hour limit does not apply and the
+  heading says so.
 - A missing tool, unit, permission or file gives `unavailable`, never an error for the whole
   report. The route reads only these fixed places; the caller cannot name a path or unit.
-- Before replying, the machine replaces every project key value it stores
-  (`machine/lib/project-keys.js`) using `redactCapture`. If a key store cannot be read, all
-  sources return `unavailable`.
+
+**Saved keys.** Project keys never leave the machine that stores them, so each machine
+removes its own. The same route also takes `texts: [string]` (up to 2 MiB in all) and returns
+them, in order, with every key value that machine stores replaced through `redactCapture`;
+its own log lines get the same treatment before any line is dropped. The values come from a
+new function in `machine/lib/project-keys.js` that reads and checks every store in its
+`project-keys` folder, including those of projects no longer listed. If any store cannot be
+read the route answers 503 and returns no text or logs.
+
+Every report text (note, chat, browser errors, details, and logs from other machines) goes,
+whole and unfiltered, through every registered machine that answers, and then through the hub
+filter. These are the user's own machines, over the existing hub-to-machine sign-in. In the
+hub filter the markers `[key]` and `[not checked for keys]` become `[filtered secret]`.
+
 The hub asks its own machine for `viewer`; a thread report asks the thread's machine for
 `machine` (and the hub's own machine too when different); an app report asks every
-registered machine for `machine` and the hub's for `update`. Requests run together, each
-limited to 8 seconds.
+registered machine for `machine` and the hub's for `update`. Requests to different machines
+run together, each limited to 8 seconds in total for the base part and 3 for the note and
+chat parts, however slowly the reply arrives.
 
 **S8. Missing logs.** A machine that is offline, slow, or too old to have the route (404)
 does not stop the report. The dialog shows "Some logs are missing" with "One machine
@@ -137,28 +157,36 @@ couldn't be reached. Its logs aren't in this report. You can still save it." (or
 ... Their logs aren't..."), and for an old one "One machine needs a wheelchair update before
 its logs can be included." The report says the same under that machine's heading. An
 `unavailable` source reads "Not available on this machine" in the report with no notice.
+A machine answering 503 counts as unreachable. The notice is only for machines whose logs the
+report wanted. For any machine that did not answer, the report itself adds "Saved keys on N
+machine(s) couldn't be checked for." Chat is refused with an error, not included, when the
+thread's own machine does not answer.
 
 **S9. Browser errors.** `viewer/pages/browser-errors.js`, loaded without `defer` before the
 other scripts by every `viewer/pages/*.html`, listens for `error` and `unhandledrejection`
-and keeps the last 30 in `sessionStorage`: time, page path without its query, message, and
-stack cut to 2,000 characters. They survive moving between pages in that tab. Blocked
+and keeps the last 30 in `sessionStorage`: time, page path without its query, message
+(up to 1,000 characters) and stack (up to 2,000). Cutting happens at the last whitespace
+before the limit, dropping an unbroken run entirely, so half a secret is never kept. The page
+sends at most 128 KiB of them, newest kept, and the report says how many were left out. They survive moving between pages in that tab. Blocked
 storage falls back to memory. It must never throw or change how the error is reported. The
 dialog sends them to the hub for filtering when it gathers.
 
 **S10. The filter.** `viewer/app/report-filter.js` is the only place that decides what is
-removed, and every string in a report from any source passes through it, including the
+removed, apart from the saved keys each machine removes itself (S7), and every string in a report from any source passes through it, including the
 note, browser errors, user agent and thread details. It is a pure function of the text and a
 list of known values. In this order:
 1. Known secrets, exact: the hub's token and the machine secrets. → `[filtered secret]`
 2. Credential patterns: the ones in `viewer/pages/credential-guard.js` (that file stays their
    owner; its marker is mapped to `[filtered secret]`), then values after
    `token`, `secret`, `password`, `passwd`, `api_key`/`api-key`/`apikey`, `authorization` or
-   `cookie` with `=` or `:` (quoted or not, including JSON), hex runs of 32 or more except
-   exactly 40 (commits), and runs of 32 or more letters, digits, `_` or `-` that mix upper
+   `cookie` with `=` or `:` (quoted or not, including JSON). For `authorization` and `cookie` (and `set-cookie`) the value is
+   everything to the closing quote, or to the end of the line when unquoted. Then hex runs of 32 or more except
+   the app's and machines' own commits, and runs of 32 or more letters, digits, `_` or `-` that mix upper
    case, lower case and digits. UUIDs stay. → `[filtered secret]`
 3. Email addresses. → `[filtered email]`
-4. Web links to anything but this computer, whole. Links to localhost keep their path and
-   lose their query. → `[filtered link]`
+4. Web links, whole. → `[filtered link]`. Links to localhost, or to the address the page
+   asking for the report was opened on, instead lose only their address and query, so a script
+   location keeps its `/wheelchair/...` path, line and column.
 5. Paths. → `[filtered path]`. Known project folders and home folders are matched exactly
    first, so folders with spaces are caught, together with what follows them up to
    whitespace or a quote. Then any other absolute path of two or more parts, `~/...`,
@@ -166,18 +194,28 @@ list of known values. In this order:
    first part is one of the repo's own code directories (`viewer`, `machine`, `connectors`,
    `protocol`, `install`, `sensitivity`, `codex`), written `<wheelchair>/viewer/app/hub.js:156`,
    and app routes starting `/wheelchair/` or `/v1/`, without their query.
-6. IP addresses (v4 and v6) except loopback and `0.0.0.0`, and `*.ts.net` and `*.local`
+6. IP addresses (v4 and v6) except loopback, `0.0.0.0` and a version number right after
+   `Name/` (as in `Chrome/143.0.0.0`), and `*.ts.net` and `*.local`
    names. → `[filtered address]`
-7. Known names, whole words, any letter case, three characters or longer: the name in
-   Settings, OS user names, host names, machine names and addresses, account names and ids,
-   project names and folder names, and repository owner names where the hub already has them.
-   → `[filtered name]`. A project or machine name that is one of the app's own words
-   (`wheelchair`, `viewer`, `machine`, `hub`, `lead`, `worker`, `main`, `default`) is not
-   replaced, or logs would become unreadable. This exemption never applies to the name in
-   Settings or OS user names.
+7. Known names in any letter case. → `[filtered name]`:
+   - the name in Settings, whole and each of its words of two characters or more; OS user
+     names of two characters or more, except `root`;
+   - three characters or more: host names, machine names and addresses, account names and
+     ids, project names and folder names, and repository owner names where the hub already
+     has them. One of these that is among the app's own words (`wheelchair`, `viewer`,
+     `machine`, `hub`, `lead`, `worker`, `main`, `default`, and the stock `default-<provider>`
+     account ids) is not replaced, or logs would become unreadable.
+   A match must not touch another letter or digit, except that names in scripts written
+   without spaces (Chinese, Japanese, Thai and the like) match anywhere.
 Longer known values are replaced before shorter ones. Filtering already filtered text
-changes nothing. If the known values cannot be read, the request fails; it never falls back
-to unfiltered text.
+changes nothing.
+
+**Where known values come from**, for all three parts alike: the hub reads its own (Settings,
+machine list, projects, accounts, token, machine secrets) and, if it cannot, the request
+fails; it never falls back to unfiltered text. Home folder, OS user name, host name and
+install folder come with each machine's reply. The hub remembers the last ones per machine in
+memory and uses them when that machine does not answer; with none remembered, the general
+rules still apply, including taking the user name out of `/home/<name>` and `/Users/<name>`.
 
 **S11. Hub route.** `POST /wheelchair/api/reports`, with the app's normal browser sign-in and
 origin checks and `cache-control: no-store`:
@@ -187,17 +225,21 @@ origin checks and `cache-control: no-store`:
   gets 422.
 - `{ part: "note", note }` → `{ text }`
 All text returned is already filtered. Bodies over 256 KiB, more than 30 errors or a note over
-4,000 characters are refused with 400. An unknown thread is 404. The hub keeps no copy and
+4,000 characters are refused with 400. An unknown thread, or one the existing
+thread routes would not show (such as an unpublished follow-up), gets the same refusal
+those routes give, through the same check. The hub keeps no copy and
 writes no report text to its own log. The page joins the parts in S6 order in one function,
 used for the preview, Download and Copy alike. The note is filtered 400 ms after typing
 stops, and always before saving.
 
 ### Owners
 
-- What is removed from a report: `viewer/app/report-filter.js`; called by `viewer/app/problem-report.js`.
+- What is removed from a report, apart from saved keys: `viewer/app/report-filter.js`; called by `viewer/app/problem-report.js`.
 - What a report includes, the details allowlist and machine requests: `viewer/app/problem-report.js`; called by `viewer/app/routes.js`.
 - Credential patterns: `viewer/pages/credential-guard.js` (existing); called by the filter.
-- Reading service logs: `machine/lib/report-logs.js`; called by the route in `machine/service.js`.
+- Visible chat rows, their selection and count: `viewer/app/history.js` (`recentMessages`); called by `viewer/app/problem-report.js`.
+- Listing all stored project key values: `machine/lib/project-keys.js`; called by `machine/lib/report-logs.js`.
+- Reading service logs and removing saved keys: `machine/lib/report-logs.js`; called by the route in `machine/service.js`.
 - Stored browser errors (`sessionStorage`): `viewer/pages/browser-errors.js`; read by `problem-report.js` in pages.
 - Dialog, joining of parts, Download and Copy: `viewer/pages/problem-report.js` with `problem-report.css`; opened by `thread.js` and `settings.js`.
 
@@ -235,14 +277,22 @@ New modules get one test file each named after the module; the rest extends exis
 Use invented values only.
 - S10: `npm --prefix viewer test -- viewer/test/report-filter.test.js`: a table of inputs and
   exact outputs for every rule, order, exemption, spaces in known folders, JSON-quoted
-  secrets, kept commits/UUIDs/install paths/routes, and filtering twice.
+  secrets, whole `Authorization: Basic` and multi-pair `Cookie` headers, a known commit kept and
+  any other 40-character hex removed, kept UUIDs/install paths/routes/browser versions, own-address
+  stack frames, one-word and two-letter and Chinese names, and filtering twice.
 - S6, S7 (hub side), S8, S11: `npm --prefix viewer test -- viewer/test/problem-report.test.js`:
   a thread record seeded with a marked private value in every free-text field (title, brief,
   card text, queue, branch, account) yields a report with none of them; offline, slow (short
-  injected limit) and 404 machines; the size cut; refusals; no fallback when known values
-  cannot be read.
+  injected limit, including a reply that trickles) and 404 machines; a secret crossing the
+  4,000 character mark; the size cut; refusals, including an unpublished follow-up; no fallback
+  when known values cannot be read. One case runs the real machine service
+  (`viewer/test/helpers/real-machine.js`) on a temporary state folder with a stored project key and a fake `journalctl`, and shows the key gone from log,
+  note and chat text in the hub's reply.
+- `recentMessages`: extend the test file that covers `viewer/app/history.js`: 20 messages found
+  in a card-heavy thread, card presses skipped, attachments replaced.
 - S7 (machine side): `node --test machine/test/report-logs.test.js`: fake `journalctl`,
-  macOS tail, caps, unavailable sources, stored key values removed, unreadable key store,
+  macOS tail, caps, unavailable sources, stored key values removed from logs and `texts`
+  (including a store for an unlisted project), unreadable key store,
   and hub-only access.
 - S1 to S5, S9: `npm --prefix viewer run test:browser -- viewer/test/problem-report.spec.js`:
   both entries, focus and Esc, chat switch opening the preview, saved text equal to previewed
@@ -280,19 +330,40 @@ review rounds and stays as review history.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | A machine that keeps sending bytes without finishing its reply counts as missing after the limit, and a real 404 from an old machine counts as outdated while a local "unknown machine" error does not | review-round-1 |
+| C2 | Open the dialog from the thread menu, let a poll redraw the header, press Esc: focus lands on the live menu item, or on the menu button if the menu has closed | review-round-1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-23
 
-**Lanes:** pending; cross-family: pending.
+**Lanes:** Claude / opus (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `17993b736fb2653069253c5cf51280b048c216ba`. **State:** reserved.
+**Input:** `17993b736fb2653069253c5cf51280b048c216ba`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | No source for machine names when filtering note and chat; S8 and S10 disagree offline | upheld | S7, S8, S10: every part asks the machines; remembered values otherwise |
+| intent | major | Own-origin stack frames lose their script and line | upheld | S10 rule 4 |
+| intent | major | Short, partial and unspaced-script names pass | upheld | S10 rule 7 |
+| intent+mechanics | blocking | Authorization and Cookie values have no end | upheld | S10 rule 2, whole header; tests |
+| intent | major | Thread report lacks the machine version | upheld | S6 item 4 |
+| intent | minor | IP rule eats browser versions | upheld | S10 rule 6 |
+| intent | minor | Attachment lines not removed by threadHistory | upheld | S6 item 3 |
+| intent | minor | Stock account name `default` replaced everywhere | upheld | S10 rule 7 |
+| intent | minor | `[key]` markers not shown as filtered | upheld | S7 Saved keys |
+| mechanics | blocking | Project keys survive in chat, note, errors and other machines logs | upheld | S7 Saved keys: texts go through each machine |
+| mechanics | blocking | Cutting before filtering can leave half a secret | upheld | S6 item 3, S7, S9 |
+| mechanics | blocking | Every 40-hex run exempt | upheld | S10 rule 2: only the known commits |
+| mechanics | blocking | Thread visibility check not required | upheld | S11, S6 item 4 |
+| mechanics+intent | blocking | Card rows leak into and shorten the 20 messages | upheld | S6 item 3: `recentMessages` in history.js |
+| mechanics | major | No owner for listing all key stores | upheld | S7, Owners |
+| mechanics | major | Unbounded error message can block every report | upheld | S9 |
+| mechanics | major | Update log has no times for the 24 hour limit | upheld | S7 |
+| mechanics | minor | Slow-reply and 404 classification | check-once-built | C1; limit stated in S7 |
+| mechanics | minor | Focus after a header redraw | check-once-built | C2 |
 
 ## Prior Work
 
