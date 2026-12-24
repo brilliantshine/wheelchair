@@ -236,10 +236,10 @@ dragging boxes, works on a phone.
 
 A serving machine is also the hub for the app at `/wheelchair/app/`: threads with a lead
 agent, from idea through planning, review, building and checking, driven from a browser or
-phone. The machine service starts agents in tmux by default. The Linux
-[native runtime pilot](machine/API.md#installed-native-enrollment) runs enrolled agents
-through their own CLI protocols. Use the browser terminal for tmux sessions. For native sessions,
-see [local inspection and Codex takeover](docs/guide/threads.md#can-i-take-control-of-a-native-agent).
+phone. In [enrolled projects](machine/API.md#installed-native-enrollment) the machine service
+runs agents through their own CLI protocols; see
+[local inspection and Codex takeover](docs/guide/threads.md#can-i-take-control-of-a-native-agent).
+Agents in other projects run in a terminal you can open from **Agents**.
 
 `protocol/artifacts.md` has the full format.
 
@@ -260,7 +260,7 @@ next. Start at the root one. `CONTRIBUTING.md` has the conventions and validatio
 
 - Claude Code, Codex, Antigravity, Kimi Code and Pi (OpenRouter) are optional harnesses,
   installable from Settings → AI providers. Multiple harnesses let reviews and checks use another family.
-- `tmux`, required for account login terminals and legacy agent sessions.
+- `tmux`, required for account login terminals and for agents in projects that are not enrolled.
 - `git` and the GitHub CLI `gh`, signed in, so threads can push branches and open pull
   requests.
 - Tailscale, to reach the app from other devices.

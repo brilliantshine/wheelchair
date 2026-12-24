@@ -71,7 +71,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 ### Where can I see agents and their terminals?
 
-Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. **Open in terminal** in a thread header's **⋯** menu and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
+Open **Agents** to inspect the listed leads and their agents. [Native agents](threads.md#can-i-take-control-of-a-native-agent) have no terminal, so the terminal controls below do not appear for them. For other agents you can open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. **Open in terminal** in a thread header's **⋯** menu and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
 Turn on **Typing** to send keys directly to a managed agent's live terminal, including Enter at a prompt or model picker, or while a warning or queued delivery is present. The on-screen keys work too. Labeled actions such as **Back** remain scoped to the displayed prompt; if it has changed, the action is refused. View only remains the default.
 

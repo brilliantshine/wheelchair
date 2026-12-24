@@ -105,7 +105,7 @@ Queued messages reach an agent once its turn is over. If an agent has finished i
 
 If the screen shows something else, Wheelchair posts a needs card in the thread, **An agent is stuck on its screen**, and holds that agent's queue. The card names the agent and describes what Wheelchair sees, such as a prompt or unfinished text in its message box. **Send now** can bypass the quiet-screen hold, but still checks whether the current screen can accept a message.
 
-Open the agent's browser terminal from **Agents** to inspect the screen. If Codex shows the rate-limit model picker, turn on **Typing** and choose **Back** to close it. Wheelchair keeps queued messages away from the picker, including when you use **Send now**. Closing the picker can make the composer usable again.
+If the agent has a browser terminal, open it from **Agents** to inspect the screen; [native agents](#can-i-take-control-of-a-native-agent) have none. If Codex shows the rate-limit model picker, turn on **Typing** and choose **Back** to close it. Wheelchair keeps queued messages away from the picker, including when you use **Send now**. Closing the picker can make the composer usable again.
 
 If the card says Wheelchair is still checking whether the lead received a message, inspect any visible draft and leave it in place. The lead's queue may still be waiting for delivery evidence after you close the picker. If Enter may already have been sent, this release has no safe manual retry. Other agents can still receive their queued messages.
 
@@ -179,7 +179,7 @@ The thread header's **⋯** menu holds **Group**, **Pull request**, **Open in te
 
 The **Group** picker sits at the top of the **⋯** menu for open, non-special threads when the project has groups. It shows **Auto (ungrouped)** while auto-placement is still eligible. Choosing a group or **Ungrouped** turns off auto-placement. Deleting the chosen group clears the pin so the thread is eligible again.
 
-A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
+A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens the browser terminal of those that have one. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
 Source: `viewer/pages/thread.js:1794-1808`, `viewer/pages/thread.js:1370`, `viewer/app/boards.js:131`, `viewer/pages/thread.html:37`, `viewer/pages/thread.html:111`, `viewer/pages/thread.css:657`, `viewer/pages/thread.css:664`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:665`, `viewer/pages/thread.css:666`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:972`, `viewer/pages/thread.js:983`, `viewer/pages/thread.js:992`, `viewer/pages/thread.js:993`, `viewer/pages/nav.js:210`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:1434-1450`, `viewer/pages/thread.js:1766-1778`, `viewer/pages/thread.js:1811-1880`, `viewer/pages/thread.js:2013-2030`, `viewer/pages/thread.js:2287-2304`, `viewer/pages/thread.css:302-318`, `viewer/pages/thread.css:336-341`, `viewer/pages/thread.css:387-404`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread.js:2222`, `viewer/pages/projects.html:54`, `viewer/pages/projects.html:46`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:110`, `viewer/pages/projects.js:293`
 
@@ -285,7 +285,7 @@ Source: `viewer/app/succession.js:550-568`, `viewer/app/succession.js:1040-1055`
 
 ### Can I take control of a native agent?
 
-Native sessions use the provider’s CLI directly and have no tmux pane to attach to. Account login terminals still work as usual. Messages can reach Claude and GPT leads while they are busy; Claude leads can answer while waiting, and GPT answers may show when their work finishes. Antigravity and Kimi queue messages until the current request ends. A saved message can still be waiting for the provider.
+Native sessions use the provider’s CLI directly and have no terminal to open. Account login terminals still work as usual. Messages can reach Claude and GPT leads while they are busy; Claude leads can answer while waiting, and GPT answers may show when their work finishes. Antigravity and Kimi queue messages until the current request ends. A saved message can still be waiting for the provider.
 
 You can inspect a running native agent even when the viewer is down. Run this on the agent machine from the Wheelchair checkout. Replace SESSION with the agent session name.
 
