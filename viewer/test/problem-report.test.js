@@ -314,3 +314,17 @@ test('note skip also avoids status requests to recently failed machines', async 
   await require('../app/problem-report.js').noteReport(hub, { note: 'fixture' }, opts);
   assert.deepEqual(statuses, ['hub']);
 });
+
+test('machine numbers remain stable when registry entries disappear and return', async () => {
+  const hub = fakeHub({ gamma: { name: 'gamma', host: 'fake-three', secret: 'third-fixture' } });
+  const all = await hub.state.machines(); let current = all;
+  hub.state.machines = async () => current;
+  const opts = baseOptions();
+  opts.requestMachine = async (name, payload) => { if (name === 'beta') throw Error('offline'); return good(payload.texts); };
+  const one = await require('../app/problem-report.js').noteReport(hub, { note: 'fixture', retry: true }, opts);
+  current = { alpha: all.alpha, beta: all.beta };
+  const two = await require('../app/problem-report.js').noteReport(hub, { note: 'fixture', retry: true }, opts);
+  current = all;
+  const three = await require('../app/problem-report.js').noteReport(hub, { note: 'fixture', retry: true }, opts);
+  assert.deepEqual(one.unchecked, [3]); assert.deepEqual(two.unchecked, [3]); assert.deepEqual(three.unchecked, [3]);
+});

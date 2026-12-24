@@ -55,12 +55,20 @@ async function context(hub, origin, options = {}) {
   try {
     const registry = await hub.state.machines();
     const local = await hub.state.resolveMachine(registry, 'hub');
-    const entries = [], seen = new Set();
+    if (!local) throw Error('missing hub machine');
+    const entries = [], seen = new Set(), state = memory(hub);
+    state.numbers ||= new Map();
+    state.nextNumber ||= 2;
+    const hubIdentity = machineIdentity(local);
+    for (const [identity, number] of state.numbers) if (number === 1 && identity !== hubIdentity) state.numbers.delete(identity);
+    state.numbers.set(hubIdentity, 1);
     const add = (name, machine) => {
       if (!machine) return;
-      const identity = `${machine.address || machine.host || '127.0.0.1'}:${machine.port || 7374}`;
+      const identity = machineIdentity(machine);
       if (seen.has(identity)) return;
-      seen.add(identity); entries.push({ name, machine, identity, number: entries.length + 1 });
+      seen.add(identity);
+      if (!state.numbers.has(identity)) state.numbers.set(identity, name === 'hub' ? 1 : state.nextNumber++);
+      entries.push({ name, machine, identity, number: state.numbers.get(identity) });
     };
     add('hub', local);
     for (const [name, machine] of Object.entries(registry)) add(await canonicalMachine(hub, name, registry), machine);
