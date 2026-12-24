@@ -148,9 +148,10 @@ listed (a new listing function in `machine/lib/project-keys.js`), and of the sha
 answers 503 with no logs or matches.
 
 Every report text (note, chat, browser errors, details, and logs from other machines) goes,
-whole and unfiltered, to every registered machine at the same time. The hub joins all the
-returned ranges on the original text, replaces each joined stretch with `[filtered secret]`,
-and then runs its own filter. These are the user's own machines, over the existing
+whole and unfiltered, to every registered machine at the same time. The hub finds its own
+secrets (S10 rules 1 and 2) on the same original text, joins those stretches with the
+returned ranges, replaces each joined stretch once with `[filtered secret]`, and then runs
+the rest of its filter (S10 rules 3 to 7). These are the user's own machines, over the existing
 hub-to-machine sign-in. A request carries at most 2 MiB of whole texts; more go in further
 requests. A chat message or detail over 256 KiB is replaced by "[too long, left out]" before
 this.
@@ -640,3 +641,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — R3 started with wc-45e44956359b-worker-23 at Heavy.
 - 2026-12-24 — R3 restarted before any work landed: the lead decided the secret rules must find ranges on the original text and join them with the machines' ranges, instead of the sub-lead's first idea of placing the saved-key marker earlier.
 - 2026-12-24 — R3 started with wc-45e44956359b-worker-24 at Heavy.
+- 2026-12-24 — Spec clarification approved by the lead (S7, Saved keys): the hub finds its own secrets on the original text, joins them with the machines' ranges and replaces once, then runs the rest of the filter. It says more precisely how the agreed result is reached and removes nothing Collin decided.
