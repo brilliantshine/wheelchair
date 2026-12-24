@@ -9,6 +9,14 @@ A thread has its own worktree, a separate checkout of the project, and branch, a
 Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1656`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
+### How do I report a problem?
+
+Open the thread header’s **⋯** menu and choose **Report a problem**. For an app-wide report, use **Settings → You → Help**. Add what went wrong and preview the report. It includes app and machine logs, browser errors, version and thread details when applicable. Recent chat is off by default; you can add it to a thread report.
+
+Passwords, keys, names, email addresses and folder paths are filtered. The filter can miss things, so read the preview before sharing. Download or copy the report; it is not sent anywhere automatically.
+
+Source: `viewer/pages/thread.js:1855`, `viewer/pages/settings.js:3856`, `viewer/pages/problem-report.js:3-4`, `viewer/pages/problem-report.js:257-269`, `viewer/pages/problem-report.js:69-70`, `viewer/pages/problem-report.js:284-308`
+
 ### Can my lead run the full test suite or open a pull request?
 
 On a trusted project enrolled for [coordinator shell access](../../machine/API.md), a thread lead or approved build coordinator in **Bypass** can use `wheelchair_shell` to run tests, Git and GitHub commands without asking for approval. Bash has your full local user permissions, including access outside the worktree. Helpers keep their existing restrictions. If the lead was already running when you enabled access, use **Restart lead** once to load the new tools.

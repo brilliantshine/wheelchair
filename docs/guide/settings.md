@@ -2,6 +2,12 @@
 
 Settings controls how wheelchair chooses agents and how the app looks and communicates. An agent is an AI session; the lead is the agent that talks with you and guides a thread, the conversation for one request.
 
+### How do I report an app problem?
+
+Under **Settings → You → Help**, choose **Report a problem** to make an app-wide report. See [reporting a problem](threads.md#how-do-i-report-a-problem) for what it contains and how to review and save it.
+
+Source: `viewer/pages/settings.js:3856`
+
 ### How long does a Run a command card wait before expiring?
 
 By default, a waiting card expires after 1 hour. Under **Settings → Threads**, choose another interval or **Never**; changes also apply to cards already waiting.
