@@ -132,9 +132,9 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Write the mapping, lead, review and test design rules in their owners, with pointers, handoff tests and picker reader edges (Spec 1-6) | `protocol/`, `docs/guide/`, `viewer/test/protocol-rules.test.js`, `test-support/test-map.json` | standard | | protocol-rules test, picker and reuse query | pending |
-| T2 | Prove failed-start cleanup with a same-path retry, and large parallel replies under forced pressure | `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js`, `machine/test/native-runner.test.js` | standard | | those three machine test files | pending |
-| T3 | Prove a refreshed Claude or Kimi version reaches native launch, and Kimi status reaches the update scheduler | `machine/test/kimi.test.js`, `machine/test/native-providers.test.js`, `viewer/test/app-harnesses.test.js` | standard | | those two machine files and app-harnesses test | pending |
+| T1 | tricky: Write the mapping, lead, review and test design rules in their owners, with pointers, handoff tests and picker reader edges (Spec 1-6) | `protocol/`, `docs/guide/`, `viewer/test/protocol-rules.test.js`, `test-support/test-map.json` | standard, gpt-6.1-terra | wc-1b49f9d45915-worker | protocol-rules test, picker and reuse query | in_progress |
+| T2 | Prove failed-start cleanup with a same-path retry, and large parallel replies under forced pressure | `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js`, `machine/test/native-runner.test.js` | standard, gpt-6.1-terra | wc-1b49f9d45915-worker-2 | those three machine test files | in_progress |
+| T3 | Prove a refreshed Claude or Kimi version reaches native launch, and Kimi status reaches the update scheduler | `machine/test/kimi.test.js`, `machine/test/native-providers.test.js`, `viewer/test/app-harnesses.test.js` | standard, gpt-6.1-terra | wc-1b49f9d45915-worker-3 | those two machine files and app-harnesses test | in_progress |
 
 ## Log
 
