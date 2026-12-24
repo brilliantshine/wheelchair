@@ -39,6 +39,7 @@ created: 2026-12-23
 | 16 | A GPT tier counts as held back only when its model is older than the newest non-skipped model recorded at the last run; a tier at or past it follows. Refines Decision 15. | Round 3: equality broke when the shipped default was newer than the cache, when the switch was off for a while, or when a skipped model was recorded. | review-round-3 |
 | 17 | Soft check-in after round 3: Collin chose Keep going (card d4a64c1e-f1d9-0fea-e89c-cb25fcb5495f), round 3. Run round 4; soft check-in interval resets. | Collin's answer. | user |
 | 18 | The recorded newest per family and major never goes down: each run records the newer of the existing entry and the newest non-skipped listed model. | Round 4: lowering it after a skip could release a tier Collin held back. | review-round-4 |
+| 19 | GPT holdback is tracked per tier, not by a recorded newest model. Each tier remembers the model `follow` last left it on and whether it is held. A tier Collin changes by hand to something other than the newest eligible model is held; changing it by hand to the newest eligible model resumes following. Skips only decide which models are eligible. Supersedes the state rules of Decisions 15, 16 and 18; the user-facing promise of Decision 15 is unchanged. | Rounds 2–5 kept finding cases where a family-wide high-water mark misread a tier's intent. Per-tier memory answers "did Collin change this tier himself?" directly. | review-round-5 |
 
 ## Spec
 
@@ -82,16 +83,18 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - It then writes the stamp file `<pins path>.migrated-latest` and does nothing when that file exists.
 
 ### B3. GPT follows minor releases
-- New `codex/model.sh follow` command. It reads, decides and writes inside one `write()` pins lock (`codex/model.sh:594`), so a concurrent `set` or `skip` is never undone. Using the existing GPT discovery (`visible_models`, `newer_first`, `model_parts`) and the state file `<pins path>.follow.json` (`{ "<family>-<major>": "<newest model seen at the last run>" }`):
-  - For each GPT slot among the work tiers and lead, plus sub-lead only when it has its own entry (an inherited sub-lead keeps inheriting): take its current model (explicit or default); skip `none` and anything not shaped `gpt-<version>-<family>`. Find the newest listed, non-skipped model with the same family and major.
-  - Move the slot to it, keeping effort, when it is newer than the current model and either there is no state entry for that family and major or the current model is not older than the state entry. A slot older than the recorded newest was held back by hand and stays.
-  - Then, per family and major, record the newer of the existing entry and the newest **non-skipped** listed model (the entry never goes down). Print one line per change.
-  - A moved default slot becomes an explicit pin. A higher major is never applied; the existing heads-up still reports it.
+- New `codex/model.sh follow` command. It reads, decides and writes inside one `write()` pins lock (`codex/model.sh:594`), so a concurrent `set` or `skip` is never undone. It uses the existing GPT discovery (`visible_models`, `newer_first`, `model_parts`) and a state file `<pins path>.follow.json`: `{ "<slot>": { "last": "<model follow last saw on this slot>", "held": boolean } }`.
+  - Slots: the GPT work tiers and lead, plus sub-lead only when it has its own entry (an inherited sub-lead keeps inheriting). Skip `none` and any model not shaped `gpt-<version>-<family>`.
+  - For each slot, take its current model (explicit or default) and the **newest eligible** model: the newest listed, non-skipped model with the same family and major as the current model (or the current model itself if none is newer).
+  - Held or not: with no state entry for the slot, it is following (`held: false`). If the current model differs from `last`, Collin changed it by hand: `held` becomes true unless the current model is the newest eligible one. If it equals `last`, `held` keeps its saved value.
+  - If not held and the newest eligible model is newer than the current one, set the slot to it, keeping effort. A moved default slot becomes an explicit pin.
+  - Save `last` as the slot's model after this run. Print one line per change.
+  - A higher major is never applied; the existing heads-up still reports it.
 - Fresh discovery: the GPT cache path (`codex/model.sh` `paths()`, `viewer/app/settings.js:655`) becomes the most recently modified of `$CODEX_HOME/models_cache.json` (or `~/.codex/models_cache.json`) and `~/.wheelchair/accounts/*/models_cache.json`, so a hub whose Codex runs under account homes still sees new models. One helper in `codex/model.sh` owns this choice; `settings.js` gets the path from it (via `show --json` or a `cache-path` command) instead of computing its own.
 - `harness-update.js` runs `model.sh follow` (through `settingsStore.modelCommand`) once an hour when `agent_updates.enabled`, and bumps the `settings` revision when it printed a change. The switch covers program updates and GPT following; Claude "Latest" tiers are resolved by Claude Code, so they reach only the newest model the installed Claude Code knows; with the switch off, Claude Code stops updating and they stop moving (say so in the guide, matching A1's line).
 
 ### B4. Docs and routers
-- `docs/guide/agents-and-models.md`: how Claude "Latest" tiers and GPT minor following work, and the off switch. `docs/guide/settings.md`: the new switch and status lines. `docs/guide/README.md`: index line if a new question is answered.
+- `docs/guide/agents-and-models.md`: how Claude "Latest" tiers and GPT minor following work, and the off switch. Say that setting a GPT tier by hand to an older model keeps it there, that setting it to the newest model makes it follow again, and that skipping a model only stops tiers moving to it. `docs/guide/settings.md`: the new switch and status lines. `docs/guide/README.md`: index line if a new question is answered.
 - `viewer/AGENTS.md`: row for `app/harness-update.js`. `codex/AGENTS.md`: `model.sh migrate`, `follow` and the cache-path rule.
 
 ### Owners
@@ -112,7 +115,7 @@ Machine names: everywhere below, a machine is identified by its canonical config
 - `npm --prefix viewer test -- test/app-auto-update.test.js` — `activeTurns` unchanged after extracting `sessionBusy`/`asideBusy`.
 - `npm --prefix viewer test -- test/app-harnesses.test.js` — extend: daily start (fake clock); skipped when a same-provider session on that machine is busy, including a session recorded as `hub` on the hub's configured machine; runs when the busy session is on another machine or provider; skipped when switched off, not installed, `recipe` false or unmanaged; finishing recorded after the setting is turned off and after a reload of the state file; a GET result with a different `started_at` is not taken as this attempt; a refused POST records a failure; any attempt unfinished after 20 minutes is closed as failed, also with no `job_started_at`; 24-hour retry.
 - `npm --prefix viewer test -- test/app-settings.test.js` — `agent_updates` default true, saved via preferences, `settings` revision bump.
-- `bash codex/test/run.sh` — extend: family names as pin values; `migrate` rewrites each old Claude default in `models.v2`, keeps effort and custom pins and `gemini-third-party`, writes the stamp and does nothing on a second run (also after a later `set`); `follow` on first run moves every slot to the newest same-major model, keeps effort, ignores higher majors and skipped models, leaves an inherited sub-lead unset; on a later run moves slots at or past the recorded newest (including a shipped default newer than the cache, and a slot moved by hand while the switch was off), leaves a slot older than it, never records a skipped model, never lowers an entry (hold at 6.1, skip 6.2, then 6.3 appears: the slot stays on 6.1); cache path picks the newest of several homes.
+- `bash codex/test/run.sh` — extend: family names as pin values; `migrate` rewrites each old Claude default in `models.v2`, keeps effort and custom pins and `gemini-third-party`, writes the stamp and does nothing on a second run (also after a later `set`); `follow` on first run moves every slot to the newest eligible model, keeps effort, ignores higher majors and skipped models, leaves an inherited sub-lead unset; a slot set by hand to an older model stays there through later runs, also after a skip and a newer release; a slot set by hand to the newest eligible model follows the next release (including after skipping the model it was moved to and choosing the newest remaining one); a slot set by hand while the switch was off is judged the same way when it comes back on; cache path picks the newest of several homes.
 - `bash machine/test/run.sh` — extend the existing harness status and session-start tests: `managed` flag; install POST reply carries `started_at`; a session start and an aside turn for a provider whose install job is running wait until it ends, and launch after 45 s if it does not.
 - `npm --prefix viewer run test:browser -- test/app-harnesses.spec.js` — the switch, the always-shown version and each status line render.
 - `bash install/test/run.sh` — install calls `model.sh migrate` after `init`.
@@ -131,7 +134,6 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
-| Skipping a GPT model in the hour between it appearing and the next follow run can leave tiers on the previous model until a newer one appears | Needs a skip inside a one-hour window; tiers keep working on the previous model and Settings shows the heads-up | review-round-4 |
 | A launch that arrives during an install lasting over 45 seconds proceeds and may fail to start | Needs a slow install and a launch in the same window; the failed start is reported by the existing start-failure handling | review-round-2 |
 
 ## Review Rounds
@@ -222,14 +224,17 @@ Machine names: everywhere below, a machine is identified by its canonical config
 
 ### Round 5 — 2026-12-23
 
-**Lanes:** intent; mechanics; cross-family: yes.
+**Lanes:** intent (claude / claude-opus-5-5); mechanics (gpt / gpt-6.2-sol); cross-family: yes.
 
-**Input:** `529ece4c24fc21458f49bc87e30c03d6a9b9fb39`. **State:** reserved.
+**Input:** `529ece4c24fc21458f49bc87e30c03d6a9b9fb39`. **Outcome:** unclean.
 
 **Changed since Round 4:** `git diff e2535370d708e4d88e2ff1dfb9a5b394bbfab289 529ece4c24fc21458f49bc87e30c03d6a9b9fb39 -- docs/plans/agent-runtime-updates/PLAN.md`. Summary: B3 Claude wording matches A1; B3 recorded newest never goes down (Decision 18); A2 attempt match needs a saved non-null `job_started_at`; `machine/API.md` contract update; Validation case for hold-then-skip; new Accepted Risk.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | major | High-water mark blocks resuming after skip-and-select-newest | upheld | Cut: per-tier held state replaces the family high-water mark (Decision 19) |
+| mechanics | minor | Hold-then-skip test can pass with old code | upheld | Validation rewritten for per-tier state |
+| intent | minor | Skip after follow moved a tier leaves it stuck; docs silent | upheld | Decision 19 resolves it; B4 guide text says how holding and resuming work |
 
 ## Implementation Tasks
 
