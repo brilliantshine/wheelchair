@@ -647,3 +647,26 @@ for (const unit of ['service ready\n', String.raw`\u201c`, ':-', 'fd7a:', '1:', 
     assert.ok(duration < 1000, `${JSON.stringify(unit)} took ${duration.toFixed(1)} ms`);
   });
 }
+
+const fieldValue = 'Zq7inventedValue/ab+cd';
+for (const [before, after = ''] of [
+  ['AWS_SECRET_ACCESS_KEY='], ['aws_secret_access_key = '], ['{"SecretAccessKey": "', '"}'],
+  ['SECRET_KEY='], ['SECRET_KEY_BASE='], ['PRIVATE_KEY='], ['private-key: '],
+  ['DB_PASSWORD='], ['GITHUB_TOKEN='], ['MYSQL_PWD='], ['passphrase: '], ['SSH_PASSPHRASE="', '"'],
+  ['password：'], ['token＝'],
+]) test('secret field ' + JSON.stringify(before), () => {
+  const expected = before + marker + after;
+  assert.equal(filterText(before + fieldValue + after), expected);
+  assert.equal(filterText(expected), expected);
+});
+for (const scheme of ['postgres', 'postgresql', 'mysql', 'redis', 'mongodb', 'mongodb+srv', 'amqp']) {
+  test('connection string ' + scheme, () => {
+    for (const login of ['user', '']) {
+      assert.equal(filterText(`DATABASE_URL=${scheme}://${login}:${fieldValue}@db.fixture.test:1234/app`), 'DATABASE_URL=[filtered link]');
+    }
+  });
+}
+for (const text of ['tokens: 1532', 'max_tokens=4096', 'secret keys: 3', 'private key missing', 'pwd: none', 'no passphrase given']) {
+  test('kept beside secret fields ' + text, () => assert.equal(filterText(text), text));
+}
+test('a working folder is a path', () => assert.equal(filterText('PWD=/srv/fixture OLDPWD=/srv/fixture/app'), 'PWD=[filtered path] OLDPWD=[filtered path]'));
