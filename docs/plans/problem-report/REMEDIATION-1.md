@@ -66,3 +66,9 @@ One table row per input above, named `g1 ...`, `g2 ...`, `g3 ...`, with the exac
 - `node /tmp/p4.js $PWD` and `node /tmp/p5.js $PWD` from your worktree root: more inputs of mine. Read each output line yourself, list in the report any private value that remains and why, and paste nothing else from them.
 
 Report: `docs/plans/problem-report/reports/R1.md`. Send one result, when everything is committed.
+
+## R2 — second part of g1 and g3
+
+R1 closed every example the verifier gave. The sub-lead's own inputs then found the same rules failing on triple-quoted strings, strings and
+blocks that run over a line break, an assets path behind a drive letter, and a second pass that dropped text after an existing marker. R2 fixes
+those five rules in the same two files before attempt 2.
