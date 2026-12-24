@@ -132,10 +132,10 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Write the mapping, lead, review and test design rules in their owners, with triggered pointers (Spec 1-6) | `protocol/` | standard, gpt-6.1-terra | wc-1b49f9d45915-worker-4 | protocol-rules test | in_progress |
+| T1 | tricky: Write the mapping, lead, review and test design rules in their owners, with triggered pointers (Spec 1-6) | `protocol/` | standard, gpt-6.1-terra | wc-1b49f9d45915-worker-4 | protocol-rules test | done |
 | T2 | Prove failed-start cleanup with a retry on the same native path, and confirm multi-repo parity | `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard, gpt-6.1-terra, effort high (first attempt quit) | wc-1b49f9d45915-worker-5 | those two machine test files | in_progress |
 | T3 | Prove a refreshed Claude or Kimi version reaches native launch | `machine/test/native-providers.test.js`, `machine/test/kimi.test.js` | standard, gpt-6.1-terra, effort high (first attempt quit) | wc-1b49f9d45915-worker-6 | those two machine test files | in_progress |
-| T4 | Guard the new rules and their handoffs in the protocol test, add picker reader edges, and update guide source references. Starts after T1 merges. | `viewer/test/protocol-rules.test.js`, `test-support/test-map.json`, `docs/guide/` | standard | | protocol-rules test, picker and reuse query | pending |
+| T4 | Guard the new rules and their handoffs in the protocol test, add picker reader edges, and update guide source references | `viewer/test/protocol-rules.test.js`, `test-support/test-map.json`, `docs/guide/` | standard, gpt-6.1-terra, effort high (split from T1) | wc-1b49f9d45915-worker-9 | protocol-rules test, picker and reuse query | in_progress |
 | T5 | Prove large parallel replies are queued and delivered whole while the child's pipe is blocked | `machine/test/native-runner.test.js` | standard, gpt-6.1-terra, effort high (split from T2) | wc-1b49f9d45915-worker-7 | native-runner test | in_progress |
 | T6 | Prove real Kimi status, pending then settled, reaches the update scheduler | `viewer/test/app-harnesses.test.js` | standard, gpt-6.1-terra, effort high (split from T3) | wc-1b49f9d45915-worker-8 | app-harnesses test | in_progress |
 
@@ -145,3 +145,4 @@ flowchart TD
 - 2026-12-23 — Build started under approval d19bf4d2-4a45-ce5f-db6b-06d537ee3d9f at 2964f0ab6. Decomposed the Spec into T1, T2 and T3 with disjoint files.
 - 2026-12-23 — T1 attempt 1 (wc-1b49f9d45915-worker) returned without changing a file or naming an obstacle. Rewrote the brief with settled wording, moved its tests, picker edges and guide references to T4, and started a fresh session at the same tier and effort.
 - 2026-12-23 — The first T2 and T3 sessions (worker-2, worker-3) did the same. Their transcripts show a few reads, then a blocked result with no failing command. Split them into T2, T5, T3 and T6, one test each, wrote the fixture design into the briefs, and raised effort from medium to high.
+- 2026-12-23 — T1 accepted (band: self): the diff matches the settled wording in its nine files, and the protocol test passed 86 of 86 on the merged tree. The worker reported no choices of its own, and the diff shows none.
