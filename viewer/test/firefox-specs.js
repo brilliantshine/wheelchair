@@ -16,6 +16,7 @@ module.exports = [
   'app-screenshot-view.spec.js', // Screenshot images and zoom.
   'app-spot-comment.spec.js', // Drawing and positioning comments.
   'app-picture-download.spec.js', // PNG pixels.
+  'app-voice.spec.js', // Phone mic geometry.
   'app-picture-zoom.spec.js', // Zoom, pan and touch gestures on the picture page.
   'app-pictures.spec.js', // Artifact graph drawing.
   'app-settings-hold.spec.js', // Settings scroll anchoring.
