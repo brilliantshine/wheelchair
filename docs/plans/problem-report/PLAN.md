@@ -412,6 +412,21 @@ review rounds and stays as review history.
 | mechanics | major | Failed chat read looks like success | upheld | S6: empty chat is an error; S8 already refuses chat when its machine is away |
 | mechanics | major | Version exception keeps real addresses | upheld | S10 rule 6: browser names only |
 
+### Round 3 — 2026-12-24
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `342a2223b2f430f2c6083ab14d6a12f9f442ace4`. **State:** reserved.
+
+**Changed since Round 2** (`git diff 6bdc3ca4e 342a2223b -- docs/plans/problem-report/PLAN.md`):
+- S7 Saved keys: machines return matching ranges, the hub joins them; shared key store; request batches; 60 second memory of a machine that did not answer.
+- S8 and Decision 12: saving still works with a machine offline, with a warning.
+- S9: over-long errors left out whole. S6: empty chat is an error.
+- S10: browser names in rule 6; rule 7 skips kept paths. S11: `unchecked` on every part. Owners and Validation follow.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
