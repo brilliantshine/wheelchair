@@ -65,10 +65,10 @@ test('report filters saved project and shared keys before caps and returns byte 
   const dir = await makeTemp('report-keys-');
   await writeKeyStore(dir, '/fictional/retired', { set: { A: 'abcdefgh', B: 'cdefgh' } });
   await writeSharedKeys(dir, { set: { C: 'shared-value' } });
-  await fs.writeFile(path.join(dir, 'auto-update.log'), 'abc%64efgh\nshared-value\n');
+  await fs.writeFile(path.join(dir, 'auto-update.log'), `abc%64efgh\nshared-value\n${'x'.repeat(80)}abcdefgh\n`);
   const result = await reportLogs({ sources: ['update'], texts: ['é abcdefgh abc%64efgh shared-value'] }, { stateDir: dir, limits: { maxLine: 60 }, root: '/fictional/install' });
   assert.deepEqual(result.matches, [[[3, 11], [12, 22], [23, 35]]]);
-  assert.deepEqual(result.sources.update.lines, Array(2).fill('[filtered line: it may hold a saved key]'));
+  assert.deepEqual(result.sources.update.lines, Array(3).fill('[filtered line: it may hold a saved key]'));
   assert.equal(result.known.root, '/fictional/install');
 });
 
@@ -88,4 +88,31 @@ test('invalid key store fails closed without a report', async () => {
   const dir = await makeTemp('report-invalid-');
   await fs.mkdir(path.join(dir, 'project-keys')); await fs.writeFile(path.join(dir, 'project-keys', 'bad.json'), '{}');
   await assert.rejects(reportLogs({ sources: ['machine'], texts: ['ordinary'] }, { stateDir: dir }), error => error.status === 503 && !error.message.includes(dir));
+});
+
+test('real service authenticates and validates report requests', async () => {
+  const { MachineService } = require('../service');
+  const root = await makeTemp('report-service-'), state = path.join(root, 'state'), secret = path.join(root, 'secret');
+  await fs.mkdir(state); await fs.writeFile(secret, 'invented-hub-secret\n');
+  await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: 0 }));
+  const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  const bin = path.join(root, 'bin'); await fs.mkdir(bin);
+  await fs.writeFile(path.join(bin, 'journalctl'), `#!/bin/sh\nprintf '%s\n' '{"__REALTIME_TIMESTAMP":"1000000","MESSAGE":"invented log"}'\n`, { mode: 0o755 });
+  const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
+  await service.listen();
+  try {
+    const url = `http://127.0.0.1:${service.server.address().port}/v1/report-logs`;
+    const send = (body, headers = { 'x-wheelchair-machine-secret': 'invented-hub-secret' }) => fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+    assert.equal((await send({}, {})).status, 401);
+    assert.equal((await send({}, { 'x-wheelchair-machine-secret': 'wrong' })).status, 401);
+    assert.equal((await send({}, { 'x-wheelchair-session-token': 'invented-agent' })).status, 401);
+    for (const body of [{ sources: ['/invented/path'] }, { sources: 'viewer' }, { texts: [1] }, { texts: null }, { unit: 'other' }]) assert.equal((await send(body)).status, 400);
+    assert.equal((await send({ texts: ['x'.repeat(2 * 1024 * 1024 + 1)] })).status, 413);
+    assert.equal((await send({ texts: ['x'.repeat(16 * 1024 * 1024)] })).status, 413);
+    if (process.platform === 'linux') { const journalReply = await send({ sources: ['viewer'] }); assert.deepEqual((await journalReply.json()).sources.viewer.lines, ['1970-01-01T00:00:01.000Z invented log']); }
+    const replies = await Promise.all([send({ texts: ['a'.repeat(70000)] }), send({ texts: ['b'.repeat(70000)] })]);
+    for (const response of replies) { assert.equal(response.status, 200); const body = await response.json(); assert.deepEqual(body.matches, [[]]); assert.ok(body.known.home); assert.ok(body.known.username); assert.ok(body.known.hostname); assert.equal(body.known.root, path.resolve(__dirname, '../..')); }
+    await fs.mkdir(path.join(state, 'project-keys')); await fs.writeFile(path.join(state, 'project-keys', 'bad.json'), '{}');
+    const failed = await send({ sources: ['viewer'], texts: ['ordinary'] }); assert.equal(failed.status, 503); assert.deepEqual(Object.keys(await failed.json()), ['error']);
+  } finally { process.env.PATH = oldPath; service.server.closeAllConnections(); await new Promise(resolve => service.server.close(resolve)); }
 });
