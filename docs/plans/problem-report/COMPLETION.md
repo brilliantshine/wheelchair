@@ -23,11 +23,11 @@ Tests named "node" are in `viewer/test/problem-report.test.js`, "browser" in `vi
 | S5 Saving | this run | `viewer/pages/problem-report.js:281-323` | browser: the same case, "copy fallback ...", "copy uses selected textarea when clipboard is unavailable" |
 | S6 What the report holds | this run | `viewer/app/problem-report.js:13`, `:24`, `:207`, `:245`, `:316`; `viewer/app/history.js:25` | node tests 1, 2, 11, 12, 19, 20 and T11 cases; `viewer/test/app-session-history.test.js` |
 | S7 Logs and saved keys, machine side | this run | `machine/lib/report-logs.js:91`, `machine/lib/key-redact.js:66`, `machine/lib/project-keys.js:66`, `machine/service.js:8080` | machine tests (16) |
-| S7 Hub side | this run | `viewer/app/problem-report.js:124`, `:131`, `:160`, `:245` | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
+| S7 Hub side | this run | `viewer/app/problem-report.js:125`, `:151`, `:179`, `:245`; the filter places the markers | node tests 3, 5, 8, 9, 10, 13, 17, 18 |
 | S8 Missing logs, unchecked machines | this run | `viewer/app/problem-report.js:245`, `viewer/pages/problem-report.js:25`, `:63` | node tests 4, 6, 7; browser: "real hub: a machine that does not answer ...", "real hub: chat is refused ..." |
 | S9 Browser errors | this run | `viewer/pages/browser-errors.js:12`, `:23`, `:28`; loaded by all ten `viewer/pages/*.html` | browser: "real hub: a real browser error reaches the report", "serialized error payload keeps newest within 128 KiB" |
-| S10 Filter | this run | `viewer/app/report-filter.js:12` | filter tests (201), one table row per rule, order and exemption |
-| S10 Where known values come from | this run | `viewer/app/problem-report.js:54`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
+| S10 Filter | this run | `viewer/app/report-filter.js:233`, `:54` | filter tests (315), one table row per rule, order and exemption |
+| S10 Where known values come from | this run | `viewer/app/problem-report.js:55`, `viewer/server.js:2190`, `viewer/app/hub.js:25` | node tests 16, 17, 23, 24 and the hub token cases |
 | S11 Hub route | this run | `viewer/app/routes.js:97-150`, `:158` | node tests 14, 15, 21, 22, 23, 24 |
 | Documentation | this run | `docs/guide/threads.md:12`, `docs/guide/README.md:21`, `docs/guide/settings.md:5`, `viewer/AGENTS.md`, `machine/AGENTS.md:90`, `viewer/app/API.md:12`, `machine/API.md:10`, `test-support/test-map.json` | own recount of all 1,418 guide source references; test-support suite (130) |
 
@@ -90,7 +90,7 @@ The one skipped browser case is in the existing header menu or Settings specs, n
 ### Remediation 1 (after attempt 1 on 192d2696d)
 
 The first verifier (Gemini) found three leaks in the filter; see `REMEDIATION-1.md`. Its sandbox had no browser, tmux or git history,
-so it could not run the picker or the browser specs. The rows above describe the build as attempt 1 saw it; the filter now has 268 tests.
+so it could not run the picker or the browser specs. After R2 the filter had 268 tests. The line numbers in the coverage table were refreshed after remediation 2.
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
@@ -119,7 +119,11 @@ The second verifier (Claude) found one leak; see `REMEDIATION-2.md`. Its sandbox
 
 | Gap | What was wrong | Fixed by | Now at |
 |---|---|---|---|
-| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:54` (all secret ranges found on the original text), `:30` (joined and replaced once), `viewer/app/problem-report.js:178` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
+| g5 a saved key inside a longer secret | The hub replaced saved keys first, so the secret rules read text where the start of the secret was gone | R3 | `viewer/app/report-filter.js:54` (all secret ranges found on the original text), `:30` (joined and replaced once), `viewer/app/problem-report.js:179` (ranges shifted for joined texts), `viewer/pages/credential-guard.js:104` (its finder exported) |
 
 Three existing assertions changed with the joined rule: a known token directly beside other hex characters is one hex run, so the neighbours go too
 (`viewer/test/problem-report.test.js:481`, `:493`, `:495`); a check with brackets around the token was added.
+
+The sub-lead's own picker run on 83970d0a4 found one more break that no verifier could see from its sandbox: `machine/test/name-guard.test.js` failed because
+`appDetails` kept its own list of tool names (from T4). It now reads the connector registry (`viewer/app/problem-report.js:38`, commit 076efded0).
+On 83970d0a4 the whole hub Node suite (175 files) and the whole browser suite (80 files) passed.
