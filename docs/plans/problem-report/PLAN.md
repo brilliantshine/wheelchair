@@ -283,10 +283,16 @@ review rounds and stays as review history.
 
 ## Review Rounds
 
-At most eight numbered rounds per thread. Commit `**Input:**` and `**State:** reserved`
-before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcome:** unclean`
-with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
-a round's reports for a reopened plan.
+### Round 1 — 2026-12-23
+
+**Lanes:** pending; cross-family: pending.
+
+**Input:** `17993b736fb2653069253c5cf51280b048c216ba`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
