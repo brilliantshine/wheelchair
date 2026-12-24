@@ -635,3 +635,53 @@ test('R4.6 base, note and chat filter printed breaks and quoted headers', async 
     assert.deepEqual(lines.filter(line => expected.includes(line)), expected);
   }
 });
+
+test('R5.5 base, note and chat filter IPv6 errors, written punctuation and shell defaults', async t => {
+  const { createServer } = require('node:net');
+  const { _exceptionWithHostPort } = require('node:util');
+  const { constants } = require('node:os');
+  const { noteReport, chatReport } = require('../app/problem-report.js');
+  const address = '2001:db8:1:2:3:4:5:6';
+  const port = 7374;
+  const server = createServer();
+  const error = await new Promise((resolve, reject) => {
+    server.once('error', resolve);
+    server.listen({ host: address, port, signal: AbortSignal.timeout(500) }, () => {
+      server.close(failure => failure ? reject(failure) : resolve(null));
+    });
+    server.once('close', () => resolve(null));
+  });
+  const connection = error?.message.includes(address)
+    ? error.message
+    : _exceptionWithHostPort(-constants.errno.ENETUNREACH, 'connect', address, port, ':::0').message;
+  assert.match(connection, /2001:db8:1:2:3:4:5:6:\d+/);
+  const aws = 'AKIA' + 'QWERTYUIOPASDFGH';
+  const inputs = [
+    connection,
+    String.raw`{"m":"to \u2018/opt/priv/x\u2019 \u201cfixture.invalid\u201d \u201810.2.3.4\u2019 \u201c` + aws + String.raw`\u201d"}`,
+    String.raw`{"msg":"from \u003cfixture.invalid\u003e at \u003c/opt/priv/x\u003e"}`,
+    'cd "${ROOT:-/opt/priv/app}"',
+    '${ROOT:-~/priv/app}',
+  ];
+  const expected = [
+    connection.replace(address, '[filtered address]'),
+    String.raw`{"m":"to \u2018[filtered path]\u2019 \u201c[filtered name]\u201d \u2018[filtered address]\u2019 \u201c[filtered secret]\u201d"}`,
+    String.raw`{"msg":"from \u003c[filtered name]\u003e at \u003c[filtered path]\u003e"}`,
+    'cd "${ROOT:-[filtered path]}"',
+    '${ROOT:-[filtered path]}',
+  ];
+  const hub = fakeHub();
+  const options = await savedKeyReportOptions(t, inputs);
+  options.recentMessages = async () => ({
+    messages: inputs.map(text => ({ text, at: '2026-01-01T00:00:00Z', who: 'user' })),
+  });
+  const base = await baseReport(hub, {}, options);
+  const note = await noteReport(hub, { note: inputs.join('\n') }, options);
+  const chat = await chatReport(hub, { thread: { machine: 'hub' } }, options);
+  for (const [result, text] of [[base, base.parts.logs], [note, note.text], [chat, chat.text]]) {
+    assert.deepEqual(result.unchecked, []);
+    assert.doesNotMatch(text, /2001:db8|\/priv\/|fixture\.invalid|10\.2\.3\.4|QWERTYUIOPASDFGH/);
+    const lines = text.split('\n');
+    assert.deepEqual(lines.filter(line => expected.includes(line)), expected);
+  }
+});
