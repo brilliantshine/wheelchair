@@ -1,6 +1,6 @@
 ---
 slug: thread-1b49f9d45915
-status: approved
+status: implementing
 created: 2026-12-23
 ---
 
@@ -132,8 +132,11 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | tricky: Write the mapping, lead, review and test design rules in their owners, with pointers, handoff tests and picker reader edges (Spec 1-6) | `protocol/`, `docs/guide/`, `viewer/test/protocol-rules.test.js`, `test-support/test-map.json` | standard | | protocol-rules test, picker and reuse query | pending |
+| T2 | Prove failed-start cleanup with a same-path retry, and large parallel replies under forced pressure | `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js`, `machine/test/native-runner.test.js` | standard | | those three machine test files | pending |
+| T3 | Prove a refreshed Claude or Kimi version reaches native launch, and Kimi status reaches the update scheduler | `machine/test/kimi.test.js`, `machine/test/native-providers.test.js`, `viewer/test/app-harnesses.test.js` | standard | | those two machine files and app-harnesses test | pending |
 
 ## Log
 
 - Ready check preparation: hub and machine answered session listing. Codex preflight passed. The approval card checks active provider readiness and the deployed machine version against the hub.
-
+- 2026-12-23 — Build started under approval d19bf4d2-4a45-ce5f-db6b-06d537ee3d9f at 2964f0ab6. Decomposed the Spec into T1, T2 and T3 with disjoint files.
