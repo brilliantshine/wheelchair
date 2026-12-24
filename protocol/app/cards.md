@@ -271,7 +271,7 @@ app uses to hide traffic the user did not write:
 | `[wc:follow-update <id>]` | A background update from a followed thread, or scheduled work, delivered to a project lead | hidden; your reply is hidden except for a scheduled run |
 | `[card <id>] ...` | The user pressed a button on card `<id>` | a short bubble from them ("Picked B"), and your reply is shown |
 | a final `[wc:style]` block, after a blank line at the END of a message | The user's writing style, delivered to a lead, replacing any earlier style | stripped from the user's bubble |
-| anything else | The user's own words, typed in the app, the browser terminal or over `tmux attach` | their bubble, and your reply is shown |
+| anything else | The user's own words, typed in the app or the browser terminal | their bubble, and your reply is shown |
 
 A question message includes `[question <id>]` after its `[wc:from <session>]` marker. Use that id as `passes_on` when passing the question on. The id must name an asking message in the same thread.
 

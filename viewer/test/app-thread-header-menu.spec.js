@@ -476,6 +476,7 @@ test('wide long title is cut with an ellipsis and the second line scrolls sidewa
   const made = await wide(page, { width: 900, title });
   await ctx.patch(made.id, t => { t.sessions[0].model = 'a-model-name-long-enough-to-overflow-the-second-line-of-the-header-on-its-own'; });
   await expect(page.locator('#head .meta')).toContainText('long-enough-to-overflow', { timeout: 10000 });
+  await expect(page.locator('#head .meta')).not.toContainText('tmux');
   const h1 = page.locator('#head h1');
   await expect(h1).toHaveAttribute('title', title);
   const style = await h1.evaluate(e => { const css = getComputedStyle(e); return { overflow: css.overflow, textOverflow: css.textOverflow, whiteSpace: css.whiteSpace, cut: e.scrollWidth > e.clientWidth, height: e.offsetHeight, line: parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.5 }; });

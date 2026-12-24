@@ -1756,7 +1756,7 @@
     if (t.assistant) block.appendChild(el('div', 'meta', 'Across your projects'));
     else if (t.project_lead) block.appendChild(el('div', 'meta', projectName(t) + ' on ' + t.machine));
     else (subLine || block).appendChild(el('div', 'meta', [
-      where, lead ? 'lead' : '', PROVIDER_LABEL[t.provider] || t.cli, lead && lead.model, t.machine, lead && 'tmux ' + lead.name,
+      where, lead ? 'lead' : '', PROVIDER_LABEL[t.provider] || t.cli, lead && lead.model, t.machine,
     ].filter(Boolean).join(' \u00b7 ')));
     if (isMulti(t)) {
       const chips = el('ul', 'mr-chips');
