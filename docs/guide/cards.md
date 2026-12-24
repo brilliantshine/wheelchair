@@ -48,7 +48,13 @@ Source: `protocol/app/cards.md:102`, `protocol/app/cards.md:98`, `protocol/app/c
 
 During a build, click the arrow on the progress card to see each task's status. The pinned card updates when the sub-lead commits the task table. In progress includes tasks awaiting review or checks, even after a worker stops. Done means the sub-lead accepted the task after its required checks passed.
 
-Source: `protocol/app/cards.md:113-119`, `viewer/pages/thread.js:5458`, `viewer/pages/thread.js:5472`
+Source: `protocol/app/cards.md:114-119`, `viewer/pages/thread.js:5458`, `viewer/pages/thread.js:5472`
+
+### Can I see what verification found?
+
+Verification passes list their gaps and what happened to each: being fixed, fixed, set aside as too rare, saved for the follow-up, waiting on you, or left as is. Open a row to see the checker’s wording. Earlier passes stay in the chat.
+
+Source: `protocol/app/cards.md:106`
 
 ### What do done check and merged cards tell me?
 

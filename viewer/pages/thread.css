@@ -1445,3 +1445,25 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
   .head-actions.menu-open > .head-search-action { display: flex; gap: 10px; align-items: center; background: var(--panel-3); border-radius: 6px; }
   .head-search-direct { width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
 }
+
+#chat > .card-progress:has(.progress-gaps) { padding: 0; }
+.card-progress .progress-gaps { padding: 3px 14px 7px; }
+.progress-gap { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.45; min-width: 0; }
+.progress-gap:last-child { border: 0; }
+.progress-gap-top { display: flex; gap: 8px; align-items: start; }
+.progress-gap-mark { flex: none; width: 13px; color: var(--dim); }
+.progress-gap-summary { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.progress-gap-status { color: var(--dim); font-size: 11px; white-space: nowrap; }
+.progress-gap[data-outcome="fixed"] .progress-gap-mark, .progress-gap[data-outcome="fixed"] .progress-gap-status { color: var(--good-text); }
+.progress-gap[data-outcome="fixing"] .progress-gap-mark, .progress-gap[data-outcome="fixing"] .progress-gap-status { color: var(--accent-text); }
+@media (max-width: 599px) {
+  .progress-gap-top { flex-wrap: wrap; }
+  .progress-gap-summary { flex: 1 1 calc(100% - 21px); }
+  .progress-gap-status { margin-left: 21px; }
+}
+.progress-gap-disclosure { min-height: 16px; display: flex; align-items: center; gap: 3px; margin: 5px 0 0 21px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; font-size: 11px; cursor: pointer; }
+.progress-gap-disclosure svg { flex: none; transition: transform .15s; }
+.progress-gap-disclosure[aria-expanded="true"] svg { transform: rotate(180deg); }
+.progress-gap-disclosure:focus-visible { outline: 2px solid var(--accent-vis); }
+.progress-gap-detail { margin: 8px 0 2px 21px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink-2); font: 11px/1.55 monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.progress-gap-detail[hidden] { display: none; }

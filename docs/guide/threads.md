@@ -137,21 +137,21 @@ Source: `viewer/pages/md.js:177`
 
 The lead chooses based on the size and nature of the work. A small fix usually touches a couple of files and has nothing to divide among agents; the lead makes it without plan documents and checks it at the chosen verification level. Bigger work gets a card, a box with buttons, offering **Take it into planning** or **Keep talking first**.
 
-Source: `protocol/app/lead.md:293`, `protocol/app/lead.md:315`
+Source: `protocol/app/lead.md:293`, `protocol/app/lead.md:316`
 
 Before a small fix, the lead writes a cause note in the fix commit. Done includes **Why it broke:**. If the cause needs its own plan, the lead asks you to take it into planning or ship a labelled stopgap.
 
-Source: `protocol/app/lead.md:294-297`, `protocol/app/lead.md:335-347`, `protocol/app/lead.md:1261-1264`
+Source: `protocol/app/lead.md:294-297`, `protocol/app/lead.md:336-348`, `protocol/app/lead.md:1259-1262`
 
 ### What happens when a feature goes into planning?
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:421`, `protocol/app/lead.md:436`, `protocol/app/lead.md:446`, `protocol/app/lead.md:647`, `protocol/app/lead.md:883`, `protocol/app/lead.md:896`, `protocol/app/lead.md:924`, `protocol/app/lead.md:972`
+Source: `protocol/app/lead.md:422`, `protocol/app/lead.md:437`, `protocol/app/lead.md:447`, `protocol/app/lead.md:648`, `protocol/app/lead.md:884`, `protocol/app/lead.md:897`, `protocol/app/lead.md:925`, `protocol/app/lead.md:973`
 
 If a cause found during the build needs its own plan, the lead asks whether to ship a labelled stopgap or open a follow-up. Opening a follow-up ends the build and asks you to archive the thread.
 
-Source: `protocol/app/lead.md:337-357`
+Source: `protocol/app/lead.md:338-358`
 
 ### Can I keep talking while the plan is being drafted?
 
@@ -159,7 +159,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:477-482`, `protocol/app/lead.md:508-509`, `protocol/app/lead.md:513-520`, `protocol/app/lead.md:537-552`, `protocol/app/lead.md:868-870`, `protocol/app/lead.md:928-929`, `protocol/app/lead.md:1710-1718`
+Source: `protocol/app/lead.md:478-483`, `protocol/app/lead.md:509-510`, `protocol/app/lead.md:514-521`, `protocol/app/lead.md:538-553`, `protocol/app/lead.md:869-871`, `protocol/app/lead.md:929-930`, `protocol/app/lead.md:1704-1712`
 
 ### How do I find my way around the app?
 
@@ -213,7 +213,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:436`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1924`, `protocol/app/sub-lead.md:338`, `protocol/app/sub-lead.md:344`, `protocol/app/sub-lead.md:467`, `protocol/app/lead.md:441`, `protocol/app/lead.md:464`, `protocol/app/lead.md:876`, `protocol/app/lead.md:927`, `protocol/app/sub-lead.md:319`, `protocol/app/lead.md:972`, `protocol/app/lead.md:266`, `protocol/app/sub-lead.md:315-319`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:437`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:51`, `protocol/templates/PLAN.md:86`, `protocol/templates/PLAN.md:135`, `protocol/app/lead.md:1918`, `protocol/app/sub-lead.md:338`, `protocol/app/sub-lead.md:344`, `protocol/app/sub-lead.md:465`, `protocol/app/lead.md:442`, `protocol/app/lead.md:465`, `protocol/app/lead.md:877`, `protocol/app/lead.md:928`, `protocol/app/sub-lead.md:319`, `protocol/app/lead.md:973`, `protocol/app/lead.md:266`, `protocol/app/sub-lead.md:315-319`
 
 ### How do I open a plan document from chat?
 

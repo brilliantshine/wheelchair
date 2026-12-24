@@ -13,7 +13,7 @@ operation the key enables, then paste the key there. The thread and the lead rec
 update. Follow the [administrator setup guide](../../secret-helper/README.md) if the machine needs
 enrollment.
 
-Source: `viewer/app/private-secrets.js:462`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1536-1537`, `viewer/pages/thread.js:3739-3763`
+Source: `viewer/app/private-secrets.js:462`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1530-1531`, `viewer/pages/thread.js:3739-3763`
 
 ### Where do I get and how do I save the private entry address?
 

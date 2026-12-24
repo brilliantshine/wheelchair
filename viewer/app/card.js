@@ -206,6 +206,14 @@ const fields = {
       && text(item.title) && item.title.length <= 200 && !/[\r\n\v\f\u0085\u2028\u2029]/.test(item.title)
       && ['pending', 'in_progress', 'done', 'blocked'].includes(item.status)
     ), 1) && value.length <= 100 && new Set(value.map((item) => item.id)).size === value.length),
+    gaps: (value) => value === undefined || (array(value, (item) => (
+      object(item) && (Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null)
+      && Object.keys(item).length === 4 && Object.keys(item).every((key) => ['id', 'summary', 'detail', 'outcome'].includes(key))
+      && text(item.id) && item.id.length <= 40
+      && text(item.summary) && item.summary.length <= 200 && !/[\r\n\v\f\u0085\u2028\u2029]/.test(item.summary)
+      && text(item.detail) && item.detail.length <= 1200
+      && ['fixing', 'fixed', 'rare', 'deferred', 'waiting', 'left'].includes(item.outcome)
+    ), 1) && value.length <= 50 && new Set(value.map((item) => item.id)).size === value.length),
     choice_waiting: (value) => typeof value === 'boolean',
   },
   needs: {
@@ -403,6 +411,7 @@ function validate(kind, card, role, options = {}) {
     const build = card.stage === undefined || card.stage === 'build';
     const required = build ? ['done', 'total'] : ['pass', 'phase'];
     const forbidden = build ? ['pass', 'phase', 'found', 'fixed'] : ['done', 'total', 'tasks'];
+    if (card.stage !== 'verify' || !['fixing', 'clean'].includes(card.phase)) forbidden.push('gaps');
     if (!build && card.phase === 'fixing') required.push('found', 'fixed');
     else if (!build && (card.phase === 'checking' || card.stage === 'verify')) forbidden.push('found', 'fixed');
     else if (!build && card.phase === 'clean') {
@@ -419,6 +428,8 @@ function validate(kind, card, role, options = {}) {
         || card.tasks.filter((task) => task.status === 'done').length !== card.done)) {
       return { ok: false, reason: 'progress counts are invalid' };
     }
+    if (card.gaps && card.phase === 'clean' && card.gaps.some((gap) => !['rare', 'deferred'].includes(gap.outcome))) return { ok: false, reason: 'invalid or missing field: gaps' };
+    if (card.gaps && card.phase === 'fixing' && (card.found !== card.gaps.length || card.fixed !== card.gaps.filter((gap) => gap.outcome === 'fixed').length)) return { ok: false, reason: 'progress counts are invalid' };
     if (card.found < 0 || card.fixed < 0 || card.fixed > card.found
         || (card.phase === 'fixing' && card.found < 1)
         || (card.phase === 'clean' && card.found !== undefined && card.fixed !== card.found)) {
