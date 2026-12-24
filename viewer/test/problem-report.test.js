@@ -575,6 +575,38 @@ test('R3.11 base shifts saved ranges across non-ASCII log lines', async t => {
   assert.doesNotMatch(result.parts.logs, /TAILPASS|invented-key-id-77/);
 });
 
+test('chat leaves code blocks out before the machines, the filter and the cut; a note keeps them', async () => {
+  const { chatReport, noteReport } = require('../app/problem-report.js');
+  const left = '[code block left out]', x = '\x60\x60\x60', long = 'Zq7 '.repeat(1500);
+  const cases = [
+    ['plain', `Run this:\n${x}js\nZq7\n\nZq7\n${x}\nkept`, `Run this:\n${left}\nkept`],
+    ['tildes', `~~~ text\nZq7\n${x}\nZq7\n~~~~\nkept`, `${left}\nkept`],
+    ['shorter run inside', `${x}${x}\n${x}\nZq7\n${x}\nZq7\n${x}${x}\nkept`, `${left}\nkept`],
+    ['CRLF', `${x}\r\nZq7\r\n${x}\r\nkept`, `${left}\nkept`],
+    ['quoted reply', `> Look:\n> ${x}\n> Zq7\n> ${x}\n> kept`, `> Look:\n> ${left}\n> kept`],
+    ['quote mark inside', `${x}\nZq7\n> ${x}\nZq7\n${x}\nkept`, `${left}\nkept`],
+    ['fence shown inside', `${x}\nZq7\n    ${x}\nZq7\n${x}\nkept`, `${left}\nkept`],
+    ['list item', `1. ${x}\n   Zq7\n   ${x}\n2. kept`, `1. ${left}\n2. kept`],
+    ['after a label', `Run: ${x}\nZq7\n${x}\nkept: ~~~\nZq7\n~~~\nkept`, `Run: ${left}\nkept: ${left}\nkept`],
+    ['one line', `Run ${x}Zq7${x} and ${x}Zq7 \x60 Zq7${x} now`, `Run ${left} and ${left} now`],
+    ['two blocks', `${x}\nZq7\n${x}\nkept\n${x}\nZq7\n${x}`, `${left}\nkept\n${left}`],
+    ['never closed', `kept\n${x}\nZq7\n\nZq7`, `kept\n${left}`],
+    ['text after the closing run', `kept\n${x}\nZq7\n${x} Zq7`, `kept\n${left}`],
+    ['a very long run', `kept\n${x.repeat(40000)}\nZq7`, `kept\n${left}`],
+    ['longer than the cut', `kept\n${x}\n${long}\n${x}\nkept`, `kept\n${left}\nkept`],
+    ['no block', 'Run \x60npm test\x60, or \x60\x60npm run a\x60\x60~~~ fine', 'Run \x60npm test\x60, or \x60\x60npm run a\x60\x60~~~ fine'],
+  ];
+  const sent = [];
+  const options = { hubTokens: ['fixture-hub-token'], recentMessages: async () => ({ messages: cases.map(([, text]) => ({ text, who: 'user', at: '2026-01-01T00:00:00.000Z' })) }),
+    machineStatus: async () => null, requestMachine: async (name, payload) => { sent.push(...payload.texts); return good(payload.texts); } };
+  const { text } = await chatReport(fakeHub(), { thread: { machine: 'hub' } }, options);
+  const messages = text.split('2026-01-01T00:00:00.000Z You\n').slice(1).map(message => message.replace(/\n$/, ''));
+  for (const [i, [name, , expected]] of cases.entries()) assert.equal(messages[i], expected, name);
+  assert.ok(sent.length >= cases.length && sent.every(value => !value.includes('Zq7')));
+  const note = `Run this:\n${x}\nZq7\n${x}\nkept`;
+  assert.equal((await noteReport(fakeHub(), { note }, options)).text, note);
+});
+
 test('R3.12 chat combines saved ranges with full secret values', async t => {
   const { chatReport } = require('../app/problem-report.js');
   const options = await savedKeyReportOptions(t);
