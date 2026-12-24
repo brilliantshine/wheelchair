@@ -661,3 +661,4 @@ anything a future session needs that fits nowhere above.
 - 2026-12-24 — Choice: R4, IPv6: a bare address must begin with a hex digit or `::`, so a single colon before it cannot hide it.
 - 2026-12-24 — Choice: R4, quoted fields: an escaped quote after `,` or `}` also ends the value, so printed JSON keeps its other fields.
 - 2026-12-24 — Choice: R4, tests: the failing process prints through a Mac-style machine log with its own exit code and a time limit.
+- 2026-12-24 — After R4 the sub-lead tried 80 more shapes and fixed one more cause itself (2f4702baa): an escaped space or slash is part of a path or link. Verification attempt 4 checks the result; its checks are listed in COMPLETION.md.
