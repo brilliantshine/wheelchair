@@ -1,6 +1,6 @@
 ---
 slug: thread-rounds
-status: ready-for-review
+status: approved
 created: 2026-12-24
 ---
 
@@ -60,6 +60,27 @@ Paths are under `viewer/app/` unless a directory is given. A thread that never s
 - **Round:** one piece of work in a thread, from request to merged pull request. A thread with no `round` record is in round 1. Rounds are sequential.
 - **Boundary:** the `round` card the app posts when a later round starts. It is the first card of that round and the divider in the chat. The boundary is its position in `thread.cards`, not its time.
 
+### Flow
+
+```mermaid
+flowchart TD
+  A[Round's pull request] -->|you ask for more before it merges| B{Choice question}
+  B -->|Save it as the next round| C[Pinned next round]
+  B -->|Open a new thread| T[Separate thread]
+  A -->|merges| M[Merged card]
+  C -->|hub sees the merge| S
+  M -->|Keep going here| S[Lead runs round start]
+  M -->|Start this next| S
+  M -->|Move to a new thread| T
+  M -->|you ask in chat| Q{Choice question}
+  Q -->|Keep going here| S
+  Q -->|Open a new thread| T
+  S -->|refused: nothing changed| R[Lead says why, then retries]
+  R --> S
+  S -->|machine saves work and switches branch| N[Next round: small fix, or idea, plan and Start building]
+  N --> A
+```
+
 ### S1. State: one thread record
 
 `thread.slug`, `branch`, `target_pr`, `last_status`, `local_run_id` and `pinned` always mean the current round. Additive fields:
@@ -86,7 +107,7 @@ Each reads through `rounds.js`; none computes a boundary itself.
 | Offers, idea and deferred pins, approvals, Start building, build handoff, succession, project delegation and follow (`cards.js`, `chat.js`, `planning.js`, `succession.js`, `succession-policy.js`, `project-delegation.js`, `project-follow.js`) | Only this round's cards and helpers are evidence |
 | Singleton cards (`cards.js:82`) | A new idea, deferred or progress card neither inherits from nor replaces an earlier round's |
 | Handoff readers (`handoff.js` `exportReason`, `stageFor`, `donePr`, `donePrs`) and their callers in `peers.js` | Only this round's merged cards, approvals and Done count; the exported history is unchanged |
-| Check and post-verification | Matched within the round |
+| Check and post-verification | Matched within the Check's own round. An unanswered broken Check from a finished round is judged, for display and for its press, against that round's own Done; the press only opens the choice question |
 | Auto-merge | Only this round's Done cards can hold it. The hold for an imported thread applies to round 1 only |
 | Mockups | The current set starts empty. Earlier versions and agreements stay viewable. An earlier unanswered mockup question never blocks a new one |
 | Comparison builds | A new `local_run_id`, and earlier builders do not affect the mode |
@@ -146,7 +167,7 @@ The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>
 
 ### S5. How the user's choice authorizes it
 
-- A new consent action `round`, beside `plan`, `fix`, `follow-up` and `none`, in the card and native tool validators. The question carries `round: {option, when: 'now'|'after-merge', title, work, summary}`, frozen and bound by digest as follow-up scope is.
+- A new consent action `round`, beside `plan`, `fix`, `follow-up` and `none`, in the card and native tool validators. The question carries `round: {option, when: 'now'|'after-merge', title, work, summary, list?}` (`list` is a saved list's card id, S5c), frozen and bound by digest as follow-up scope is.
 - `work: fix`: that one press covers the round and the described fix. `work: plan`: it covers the round and planning only; the idea, plan and Start building approvals follow as usual. Moving from one to the other always takes a new question, asked in the round if it has started.
 - **The merged card** gains **Keep going here**, which opens a box on the card (placeholder "What do you want next?"). Sending it is press action `next-round`, arrives as `[card <id>] next round: <text>`, closes the card, and creates a decision record the way a Check's fix press does (`threads.js`, `followThrough`). It is itself an affirmative `round` choice for that text. The lead starts the round directly, unless the request is clearly unrelated or too unclear to scope, when it posts the choice question first.
 - **Asked in ordinary chat after a merge**, the lead posts the choice question: **Keep going here**, **Open a new thread**, **Leave it**. This also covers a pull request that merged at another commit, where the app posts no merged card.
@@ -158,17 +179,17 @@ The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>
 ### S5b. Saving the next round before the merge
 
 - When the user asks for more work while this round is still being planned, built, checked or waiting to merge, the lead posts the choice question with **Save it as the next round** (`when: after-merge`), **Open a new thread** and **Leave it**. Work that belongs in the current plan still changes that plan while planning is open, and a small fix still joins an open pull request.
-- Accepting it posts a pinned `next_round` card and saves `thread.next_round = {card, title, work, summary}` in one save. That completes the question's request, so nothing waits on it. The card reads "Next round: <title>", "Starts when the pull request merges", with Remove (press action `removed`, arriving as `[card <id>] removed: next round`).
+- Accepting it posts a pinned `next_round` card and saves `thread.next_round = {card, title, work, summary, list?}` in one save. That completes the question's request, so nothing waits on it. The card reads "Next round: <title>", "Starts when the pull request merges", with Remove (press action `removed`, arriving as `[card <id>] removed: next round`).
 - **Starting it.** `round-start.js` has one check, `activate(thread)`: a next round is saved, **Allowed** holds, and nothing in S3's refusal list applies. It runs when a next round is saved, when a lead becomes ready, at hub startup, and on every merge sweep: a thread with a saved next round or a pending start stays on the sweep's work list (`thread-work.js`) whatever its completion state. When it passes, the hub creates one decision record for the `next_round` card, choice `round`, as if pressed then, and delivers it to the live lead. From there it has the ordinary life of a decision, including a restart. It is created once per saved round, and only when a lead is live.
 - The `next_round` card always says where it stands: waiting for the merge, "Restart the lead to begin", starting, or why the last try was refused. The merged card shows "Next round: <title> is starting" in place of **Keep going here** only once the record is delivered, and the same status text before that.
-- One saved next round per thread. A further request adds to it through a fresh question that shows the combined scope and replaces the card once accepted. Remove and replacing the scope work until the start is pending; an answer that arrives later is told the round has started and changes nothing. Remove drops the saved round and stops its decision record in the same save.
+- One saved next round per thread. A further request adds to it through a fresh question that shows the combined scope and replaces the card once accepted. Remove and replacing the scope work until the start is pending; an answer that arrives later is told the round has started and changes nothing. Remove drops the saved round. Removing or replacing it stops its decision record in the same save, and a start for a `next_round` card that is no longer the saved one is refused.
 - If the pull request is closed without merging, the saved round stays and the lead asks what to do with it.
 
 ### S5c. A two-part plan's saved list
 
 - Outside packages, a two-part Done with Deferred rows posts no follow-up thread. Its locked `deferred` card becomes the saved list: in the same save it gains `saved: 'open'`. That card's id identifies the list, its bullets are frozen, and a later Done in the same round changes nothing.
 - The list shows inside the open merged card, as the mockup has it, and as its own pinned card, "Saved for later: N things", whenever no merged card is open. Its buttons work in either place until it is started, moved or left. Several lists each show separately with their round's name.
-- **Start this next** (`start-saved`) is an affirmative `round` choice, `work: plan`, for exactly those items. It shows only while **Allowed** holds and no next round is saved or starting; otherwise the card says the list can be started after that. The new round's lead reads the notes from the earlier plan's Deferred rows. A choice question or typed request that covers the list names its card, with the same effect. The list reads "Starting" while its decision is open, becomes `started` in the round's finishing save, and returns to `open` if the decision is stopped.
+- **Start this next** (`start-saved`) is an affirmative `round` choice, `work: plan`, for exactly those items. It shows only while **Allowed** holds and no next round is saved or starting; otherwise the card says the list can be started after that. The new round's lead reads the notes from the earlier plan's Deferred rows. A choice question or typed request that covers the list names its card in `list` (or passes it to `round start` for a typed request), with the same effect. A list named by a saved next round reads "In the next round", has no buttons, and returns to `open` if that round is removed. The list reads "Starting" while its decision is open, becomes `started` in the round's finishing save, and returns to `open` if the decision is stopped.
 - **Move to a new thread** (`move-saved`): the hub creates the follow-up thread itself, with today's two-part summary, and marks the list `moved` with that thread's id in one recoverable operation keyed by the list. A repeat returns the same thread. The new thread waits on the round the list came from (S8), not the current one.
 - **Leave it** (`leave-saved`) marks it `left`. It stays readable in the plan and chat.
 - Each press claims the card under the thread lock, so only one can take effect.
@@ -334,14 +355,20 @@ Extend the named files; new files only for the new modules. One shared fixture i
 
 ### Round 3 — 2026-12-24
 
-**Lanes:** intent; mechanics (families recorded at triage).
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `26fa2ad980b5f53b0b06bc7629e12e1dcd267a3b`. **State:** reserved
+**Input:** `26fa2ad980b5f53b0b06bc7629e12e1dcd267a3b`. **Outcome:** clean
 
 **Changed since Round 2:** S3 refuses a fixed plan scope, keeps open saved lists pinned and keeps an unanswered broken Check. S5b's `activate` waits for S3's refusals to clear and stays on the sweep's work list; scope changes stop once a start is pending. S5c: pinned list, requests in words name the list, a moved list waits on its own round. S9 refuses export with an open list or saved round. C3 and C4 are new.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Replacing a saved round leaves its old record usable | upheld | S5b |
+| intent | minor | No field names the saved list | upheld | S5, S5b, S5c `list` |
+| intent | minor | A kept broken Check fails today's current-Done test | upheld | S2 |
+| mechanics | major | Replacing a saved round leaves the old approval usable | downgraded | Minor, same as the intent lane's rating: it needs an answer to a scope question in the short gap between the merge notice and the lead's start command. Fixed anyway in S5b |
+| mechanics | minor | A kept broken Check stays unusable | upheld | S2 |
+| mechanics | minor | Check a fixed document scope on a real lead | declined | A fixed scope is a pilot setting no normal thread uses; S3 refuses it before anything changes |
 
 ## Implementation Tasks
 
@@ -349,4 +376,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
+
+- 2026-12-24: plan review clean at round 3. Diagram added and approved for the approval card.
 
