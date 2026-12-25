@@ -1,6 +1,6 @@
 ---
 slug: thread-rounds
-status: planning
+status: ready-for-review
 created: 2026-12-24
 ---
 
@@ -49,7 +49,7 @@ Append-only.
 
 ## Spec
 
-Working draft. Q3 (the mockups) still adds to it; the final pass follows once it is settled.
+Paths are under `viewer/app/` unless a directory is given. A thread that never starts a second round behaves as before, apart from the merged card, the saved two-part list and the header label below.
 
 ### Terms
 
@@ -123,15 +123,17 @@ The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>
 
 - A new consent action `round`, beside `plan`, `fix`, `follow-up` and `none`, in the card and native tool validators. The question carries `round: {option, title, work, summary}`, frozen and bound by digest as follow-up scope is.
 - `work: fix`: that one press covers the round and the described fix. `work: plan`: it covers the round and planning only; the idea, plan and Start building approvals follow as usual. A fix that turns out to need a plan gets a new question.
-- **The merged card** gains **Keep going here**, which opens a box on the card for what the user wants next. Sending it arrives as `[card <id>] keep going: <text>` and is itself an affirmative `round` choice for that text. The lead starts the round directly, unless the request is clearly unrelated or too unclear to scope, when it posts the choice question first.
+- **The merged card** gains **Keep going here**, which opens a box on the card (placeholder "What do you want next?"). Sending it is press action `next-round`, arrives as `[card <id>] next round: <text>`, closes the card, and creates a decision record the way a Check's fix press does (`threads.js`, `followThrough`). It is itself an affirmative `round` choice for that text. The lead starts the round directly, unless the request is clearly unrelated or too unclear to scope, when it posts the choice question first.
 - **Asked in ordinary chat after a merge**, the lead posts the choice question: **Keep going here**, **Open a new thread**, **Leave it**.
+- These buttons appear only on the current round's merged card, only while S3's **Allowed** rule holds, and never on a package member. **Keep it** closes the card; the user can still ask in chat. With no live lead the card keeps the typed text and asks the user to restart the lead. The assistant and project leads may not press `next-round`, `start-saved`, `move-saved` or `leave-saved` (403, "starting a round needs you").
+- A refused start never consumes the decision. The lead says why in plain words, clears what it can (such as stopping a finished helper) and retries.
 - Evidence: `thread.round.decision` shows the start; a linked Done (`fix`) or question, offer or approval (`plan`) in this round completes it. The request stays open in between, so a replacement lead continues the work.
 - A merged Check's **Fix it now** leads to the choice question, leaning to a round.
 
 ### S5b. Saving the next round before the merge
 
 - When the user asks for more work while this round is still being planned, built, checked or waiting to merge, the lead posts the choice question with **Save it as the next round**, **Open a new thread** and **Leave it**. Work that belongs in the current plan still changes that plan while planning is open, and a small fix still joins an open pull request.
-- The first option is the consent action `round` with the same frozen scope; because the round cannot start yet, it is saved as `thread.next_round = {card, decision, title, work, summary}` and shown as a pinned `next_round` card, "Next round: <title>", with Remove. The user's press authorizes the start after the merge; nothing asks again.
+- The first option is the consent action `round` with the same frozen scope; because the round cannot start yet, it is saved as `thread.next_round = {card, decision, title, work, summary}` and shown as a pinned `next_round` card posted by the app, "Next round: <title>", "Starts when the pull request merges", with Remove (press action `removed`, arriving as `[card <id>] removed: next round`). The user's press authorizes the start after the merge; nothing asks again.
 - One saved next round per thread. A further request adds to it through a fresh question that shows the combined scope and replaces the card once accepted. Remove drops it and closes its request.
 - When every pull request of the round is merged, the hub tells the live lead once, and the lead runs the round start with the saved decision. The merged card then reads "Next round: <title> is starting" in place of **Keep going here**. With no live lead the message waits for the next one, and the restart context carries `next_round`.
 - If the pull request is closed without merging, the saved round stays and the lead asks what to do with it.
@@ -141,9 +143,9 @@ The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>
 
 - When a two-part Done is accepted with Deferred rows, no follow-up thread is posted. The hub saves `thread.saved_lists[] = {round, slug, items: [{id, text}], state: 'open'}` from the locked `deferred` card in the same save. `round-start.js` owns it.
 - The merged card shows "Saved for later: N things", foldable, with **Start this next**, **Move to a new thread** and **Leave it**, beside **Keep going here**.
-  - **Start this next** is an affirmative `round` choice (`work: plan`) whose scope is the exact list. The new round's lead reads the notes from the earlier plan's Deferred rows, and may treat it as a small fix when it is one. State: `started`.
-  - **Move to a new thread** authorizes exactly one stub with today's two-part summary. State: `moved`.
-  - **Leave it** stops offering the list. State: `left`. It stays readable in the plan and chat.
+  - **Start this next** (press action `start-saved`) is an affirmative `round` choice (`work: plan`) whose scope is the exact list. The new round's lead reads the notes from the earlier plan's Deferred rows, and may treat it as a small fix when it is one. State: `started`.
+  - **Move to a new thread** (press action `move-saved`) authorizes exactly one stub with today's two-part summary. State: `moved`.
+  - **Leave it** (press action `leave-saved`) stops offering the list. State: `left`. It stays readable in the plan and chat.
 - If a saved next round (S5b) starts first, or the user keeps going with something else, an open list is offered again on the next merged card.
 - Package members keep today's follow-up thread. Two-part stubs that already exist are untouched.
 
@@ -154,6 +156,7 @@ Keep going here when the work builds on, corrects or extends what this thread sh
 ### S7. Reading earlier rounds
 
 - Chat keeps everything. Each later round starts with its divider and a folded line about the finished round (title, what shipped, pull request).
+- The thread header shows "Round N" from the round's first Done, and through all of a later round. Lists show "Round N: <title>" beside the status from round 2 on. The pinned area names the round from round 2 on.
 - Files lists the current round's documents, then earlier rounds folded. Links to any round's documents open the right one; earlier files are read from that round's frozen commit.
 
 ### S8. Follow-ups waiting on this thread
@@ -171,7 +174,52 @@ A follow-up stores `parent_round`. For a finished round it becomes ready from th
 | Package coordinator | Not applicable |
 | Handoff | Exports the current round in the existing file format. Earlier rounds travel as chat history; their merged plans are in the repository |
 
+### S10. Rules and guide
+
+- `protocol/app/lead.md`: one thread carries rounds; the choice question and its recommendation (S6), saving a next round, the saved list, running `round start` with no other command alongside, and what a new round resets (new plan, eight review rounds, a new title only if the subject changes). Step 9's `MERGED` branch and a merged Check's fix lead to the choice question. Missed-merge, closed pull request, package-member and too-big-cause rules keep their follow-up threads.
+- `protocol/app/cards.md`, `cards-lead.md`: the `round` and `next_round` cards, the new press forms, the `round` consent action and scope.
+- `protocol/app/sub-lead.md`, `project-lead.md`, `coordinator.md`, `machine/lib/native/lead.js:372` and `machine/lib/native/tools.js`: wording that ties one plan or branch to a thread for good.
+- `docs/guide/`: the pages listed in MAP.md (Protocol and guide surfaces) and the index. The `viewer/` and `machine/` routers list the new modules.
+
+### Non-goals
+
+Two rounds at once in one thread; rounds in packages; more than one saved next round; carrying separate rounds through a handoff; renaming or deleting earlier rounds; changing how small fixes join an open pull request.
+
+### Mockups
+
+| Path (`docs/plans/thread-rounds/artifacts/`) | Screen and state | Size |
+|---|---|---|
+| `mockup-merged-v5.html` | Merged card | 390x844 |
+| `mockup-merged-open-v5.html` | Merged card with the box open | 390x844 |
+| `mockup-next-round-saved.html` | Done, with a next round saved | 390x844 |
+| `mockup-next-round-starting.html` | Merged, saved round starting | 390x844 |
+| `mockup-saved-for-later-v2.html` | Merged, with a two-part list | 390x844 |
+| `mockup-round-start-v4.html` | Start of round 2 | 390x844 |
+| `mockup-close-v3.html` | Choice question, close work | 390x844 |
+| `mockup-unrelated-v3.html` | Choice question, unrelated work | 390x844 |
+| `mockup-building-v4.html` | Round 2 building | 390x844 |
+| `mockup-documents-v4.html` | Files by round | 390x844 |
+| `mockup-list-v3.html` | Thread list | 390x844 |
+| `mockup-desktop-v3.html` | Thread in round 2 | 1280x800 |
+
+### Validation
+
+Extend the named files; new files only for the new modules. One shared fixture in `viewer/test/helpers/` builds a thread with a complete merged round 1 (approval, builders, Done, check, merged card, mockups, deferred) and an empty round 2, and every S2 reader's test uses it.
+
+| Items | Command |
+|---|---|
+| S1, S2, S8 | `npm --prefix viewer test -- test/app-rounds.test.js test/app-status.test.js test/app-thread-list.test.js test/app-merged.test.js test/app-hub.test.js test/app-auto-merge.test.js test/app-done-gate.test.js test/app-agents.test.js` |
+| S2 approvals, planning, mockups, restart | `npm --prefix viewer test -- test/app-planning-approval.test.js test/app-lead-succession.test.js test/app-handoff-restart.test.js test/app-project-delegation.test.js test/app-project-follow.test.js test/app-agreed-mockups.test.js test/app-comparison-rounds.test.js test/app-remote-plan.test.js` |
+| S3 hub side, S5, S5b, S5c | `npm --prefix viewer test -- test/app-round-start.test.js test/app-follow-through-consent.test.js test/app-follow-through-restart.test.js test/app-follow-through-http.test.js test/wc-cli.test.js` |
+| S3 machine side, S4 | `bash machine/test/run.sh machine/test/thread-round.test.js machine/test/thread-branch.test.js machine/test/plan-files.test.js` |
+| S7, S9 | `npm --prefix viewer test -- test/app-documents.test.js test/multi-repo-projects.test.js test/app-packages.test.js test/app-handoff.test.js test/app-handoff-import.test.js` |
+| Screens | `npm --prefix viewer run test:browser -- app-merged.spec.js app-threads.spec.js` |
+| S10 | `npm --prefix viewer test -- test/protocol-rules.test.js` |
+
+`machine/test/thread-round.test.js` uses real temporary repositories and covers: a squash-merged old branch; modified, untracked, ignored and unpushed work; a stop after each journal step; a lost reply; and a second member failing.
+
 ### Owners
+
 
 - What the current round is, its cards, helpers and frozen facts: `viewer/app/rounds.js`; callers are every reader in S2, S7 and S8.
 - Whether a round may start, `_round_start`, `next_round`, `saved_lists`, the finishing save: `viewer/app/round-start.js`; callers are the hub route and startup recovery.
