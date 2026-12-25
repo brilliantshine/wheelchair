@@ -1098,9 +1098,10 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
     }
   }
   const approval = input.build_press && thread.cards.find(card => card.id === input.build_press.card);
+  const roundSessions = require('./rounds.js').currentSessions(thread);
   const priorBuild = role === 'sub-lead' && thread.comparison_build?.run_id === thread.local_run_id
-    && thread.sessions.some(s => s.role === 'sub-lead' && !planning.is(s) && s.local_run_id === thread.local_run_id && (s.launch_confirmed || s.worktree) && isDeepStrictEqual(s.comparison_build, thread.comparison_build)) ? thread.comparison_build : null;
-  const legacyStarted = role === 'sub-lead' && thread.sessions.some(s => s.role === 'sub-lead' && !planning.is(s) && s.local_run_id === thread.local_run_id && !s.comparison_build && (s.launch_confirmed || s.worktree));
+    && roundSessions.some(s => s.role === 'sub-lead' && !planning.is(s) && s.local_run_id === thread.local_run_id && (s.launch_confirmed || s.worktree) && isDeepStrictEqual(s.comparison_build, thread.comparison_build)) ? thread.comparison_build : null;
+  const legacyStarted = role === 'sub-lead' && roundSessions.some(s => s.role === 'sub-lead' && !planning.is(s) && s.local_run_id === thread.local_run_id && !s.comparison_build && (s.launch_confirmed || s.worktree));
   const binding = reserved?.comparison_build || input.comparison_build || priorBuild || (approval
     ? (legacyStarted ? standaloneBuild(thread.local_run_id, input.build_press) : approval._comparison_build || standaloneBuild(thread.local_run_id, input.build_press))
     : legacyStarted ? standaloneBuild(thread.local_run_id, null) : null);
@@ -1257,7 +1258,7 @@ async function startSession(hub, thread, input, { backgroundLead = false } = {})
       } else bindComparisonChild(thread, session, input, startBody, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(session), 1); throw error; }
     if (role === 'sub-lead' && !session.comparison_capture_grant) {
-      const predecessor = [...thread.sessions].reverse().find(s => s !== session && s.role === 'sub-lead' && !s.live && s.status === 'stopped' && !planning.is(s) && !s.post_verify_card && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && (isDeepStrictEqual(s.comparison_build, binding) || (!s.comparison_build && binding.mode === 'standalone')) && s.worktree && s.worktree === thread.worktree && (s.attempt_id || binding.mode === 'standalone'));
+      const predecessor = [...roundSessions].reverse().find(s => s !== session && s.role === 'sub-lead' && !s.live && s.status === 'stopped' && !planning.is(s) && !s.post_verify_card && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && (isDeepStrictEqual(s.comparison_build, binding) || (!s.comparison_build && binding.mode === 'standalone')) && s.worktree && s.worktree === thread.worktree && (s.attempt_id || binding.mode === 'standalone'));
       if (predecessor) {
         const grant = comparisonWorkflow.captureGrant(thread, session, predecessor, { thread_id: thread.id, machine: thread.machine, local_run_id: thread.local_run_id, name: predecessor.name, attempt_id: predecessor.attempt_id, replacement_name: session.name, replacement_attempt_id: session.attempt_id, build: binding });
         grant.predecessors = grant.predecessors.filter(parent => thread.sessions.some(s => s.name === parent.name && s.attempt_id === parent.attempt_id && s.status === 'stopped' && !s.live && s.worktree === thread.worktree));
@@ -4769,7 +4770,7 @@ async function sessionRequest(hub, payload, options = {}) {
     const pr_ci_wait = thread.multi_repo
       ? { mode, ci_seen_repos: thread.multi_repo.repos.filter(r => settingsStore.projectCiSeenFor(config, r.path)).map(r => r.alias).sort() }
       : { mode, ci_seen: settingsStore.projectCiSeenFor(config, thread.project) };
-    const pv = [...(thread.cards || [])].reverse().find(c => c.kind === 'post_verify' && !c.retracted_at);
+    const pv = require('./rounds.js').currentCards(thread).reverse().find(c => c.kind === 'post_verify' && !c.retracted_at);
     const post_verify = pv ? { id: pv.id, state: pv.state, head: pv.head, commits: pv.commits } : null;
     const comparison_mode = caller.role === 'sub-lead' && caller.live && !planning.is(caller)
       ? (caller.local_run_id === thread.local_run_id && caller.comparison_build?.mode === 'comparison' ? 'comparison' : 'standalone') : undefined;
