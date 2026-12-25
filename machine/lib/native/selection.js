@@ -13,12 +13,18 @@ function enrolled(options, project) {
   return typeof project === 'string' && !!project && (Array.isArray(scope) ? scope.includes(project) : scope === project);
 }
 
-function sessionProject(service, parent) {
+// The project this session or its saved owner recorded, never a guess from the options.
+function recordedProject(service, parent) {
   if (parent.native_project) return parent.native_project;
   // Earlier leads persisted their scope on the owner. Never guess which
   // project an older unbound helper belongs to from a list.
   const owner = service.nativeOwners?.owners.get(parent.name);
   if (owner?.restartProject && service.nativeOwners.matches(owner, parent)) return owner.restartProject;
+  return null;
+}
+function sessionProject(service, parent) {
+  const recorded = recordedProject(service, parent);
+  if (recorded) return recorded;
   const scope = service.options?.nativePilotProject;
   return typeof scope === 'string' ? scope : null;
 }
@@ -381,4 +387,4 @@ function startup(options) {
   return options;
 }
 
-module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };
+module.exports = { matchesCheckout, stoppedLeadRestart, configured, enrolled, recordedProject, sessionProject, select, required, preflight, discovery, startup, workspace, checkRestart };
