@@ -215,3 +215,29 @@ At the user's rule, both fixes ran on claude (Sonnet, standard). Both are second
   - All 20 specs using either helper: 1462 passed, 1 skipped.
 
   Sub-lead: header-menu and archive-handoff specs, both browsers, 197 passed.
+
+### Remediation 7
+
+Verification attempt 7 (`07e041f29`), both slots on claude:
+
+- Slot 1 PASS. With real 450 ms waits inserted after each key, the timing tests passed with the clock frozen and failed without it.
+- Slot 2 FAIL with 1 gap (`REMEDIATION-7.md`). In Firefox, the zero-requests check after `runFor(499)` read the Node-side count before an early request reached it. So a request sent before the debounce ended was not caught: a weakened assertion.
+
+This was the third failure on this test. The user chose one more fix.
+
+- **T20 attempt 4**, `viewer/test/app-project-tools.spec.js:1409-1435`:
+  - A page init script wraps `fetch` and records the page-clock `Date.now()` for each `/project-tools/windows-status` request.
+  - The test now asserts exactly one request, sent at least 600 ms after the first key, in page-clock time.
+  - Every earlier assertion is kept.
+
+Proof, with the page debounce temporarily set to 150 ms:
+
+- Worker: the test failed 6 of 6 in both browsers.
+- Sub-lead: 4 of 4 failed. Firefox failed on the new check (`>= 600`, received 250). Chromium failed on the kept zero-requests check, which catches it first there.
+- The page change was reverted.
+
+Worker's other runs:
+
+- With 450 ms waits inserted: passed.
+- Whole file: 240 passed.
+- Firefox x5 under CPU load: passed.
