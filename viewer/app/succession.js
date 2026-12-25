@@ -277,7 +277,7 @@ async function markReady(hub, thread, op, candidate, info) {
     ready: true, status: 'ready', launch_confirmed: true, turn_ended: true,
     turn_ended_at: new Date().toISOString(),
   });
-  for (const key of ['pane_generation', 'session_instance', 'hook_transport', 'round_capable']) {
+  for (const key of ['pane_generation', 'session_instance', 'hook_transport']) {
     if (info[key] != null) candidate[key] = info[key];
   }
   leadInput.adoptNativeLaunch(candidate, info);
@@ -1297,7 +1297,7 @@ async function gatedReady(hub, thread, op, lead, info) {
     else {
       const now = Date.now();
       Object.assign(lead, { ready: true, status: 'ready', launch_confirmed: true, turn_ended: true, turn_ended_at: new Date(now).toISOString() });
-      for (const key of ['pane_generation', 'session_instance', 'hook_transport', 'round_capable']) {
+      for (const key of ['pane_generation', 'session_instance', 'hook_transport']) {
         if (info[key] != null) lead[key] = info[key];
       }
       leadInput.adoptNativeLaunch(lead, info);
