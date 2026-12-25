@@ -556,11 +556,11 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T5 | tricky: Git half of switching a running thread (S7) | `machine/lib/base-switch.js`, its route and pending checks in `machine/service.js`, `machine/test/base-switch.test.js` | Standard (gpt-6.1-terra) | worker-17 | Spec Validation rows for its items | done |
 | T6 | Branch picker and create form, on New thread (S3, S4, S9) | `viewer/pages/branch-picker.js`, `viewer/pages/new.{js,html,css}`, `viewer/test/app-new-thread.spec.js` | Standard, Claude | worker-13 | Spec Validation rows for its items | done |
 | T14 | Starting branch in Projects settings (S2, S4, S9) | `viewer/pages/projects.{js,html}`, `viewer/test/app-repo-law.spec.js` | Standard, effort high | worker-18 | Spec Validation rows for its items | done |
-| T7 | tricky: Hub half of switching: command, pending switch, pull request base, refusals, Archive (S7, C2, C3) | `viewer/app/base-switch.js`, the callers named in S7, `viewer/app/wc.js`, `viewer/test/app-base-switch.test.js` | Standard, Claude | worker-20 | Spec Validation rows for its items | in_progress |
+| T7 | tricky: Hub half of switching: command, pending switch, pull request base, refusals, Archive (S7, C2, C3) | `viewer/app/base-switch.js`, the callers named in S7, `viewer/app/wc.js`, `viewer/test/app-base-switch.test.js` | Standard, Claude | worker-20 | Spec Validation rows for its items | done |
 | T15 | Native agents and their edit tool compare repositories by identity, not by base (S1) | `machine/lib/native/{selection,edit,documents}.js`, `machine/test/{native-runner,native-providers}.test.js` | Standard, Claude | worker-14 | the two suites | done |
 | T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard (gpt-6.1-terra) | worker-3 | Spec Validation rows for its items | done |
 | T9 | Failed-start picker, saved idea edit form and thread header (S5, S9, C1) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/app-edit-stub.spec.js` | Standard, Claude | worker-21 | Spec Validation rows for its items | done |
-| T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude | worker-22 | Spec Validation rows for its items | in_progress |
+| T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude | worker-22 | Spec Validation rows for its items | done |
 
 ## Log
 
@@ -626,3 +626,10 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: T9, branch picker: a new fallback option carries the branch in trouble.
 - 2026-12-25 — Choice: sub-lead, thread header on phones: 'on <branch>' comes before the project name, unlike the mockup, because a phone cuts the end of the line off and the branch was lost.
 - 2026-12-25 — Choice: sub-lead, failed-start card: the extra hint shows only when GitHub was unreachable, since it repeated the message otherwise.
+- 2026-12-25 — T7 accepted (band: self, no scout here): report, module and 20 tests read, script applied by the sub-lead.
+- 2026-12-25 — T10 accepted (band: self, no scout here): script applied, references remapped twice and the changed ones settled by the sub-lead; both scripts removed.
+- 2026-12-25 — Choice: T7, wc.js: switch and create-branch answers are JSON with ok, outcome and message; the hub keeps each member's last ending so a repeated command answers the same; the list and restart context field is base_switch.
+- 2026-12-25 — Choice: T7, finish: a merged pull request counts as finished only when an earlier push may have landed and its head is the checked commit on the new base; a push the machine refuses also puts the pull request's base back.
+- 2026-12-25 — Choice: T7, create-branch: uses the machine route directly, since the path is the thread's own; a machine without the switch route is reported as needing an update.
+- 2026-12-25 — Choice: T10, test map: branch-picker maps to four specs instead of the whole viewer suites; the switch modules are additive.
+- 2026-12-25 — Choice: T10, guide: the 'failure on the main branch' line in the verification page now names the thread's starting branch, a page the brief did not list.
