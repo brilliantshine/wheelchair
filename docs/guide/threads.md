@@ -22,7 +22,7 @@ A thread has its own worktree, a separate checkout of the project, and branch, a
 
 A new thread’s branch gets a short readable name from its first title, followed by the thread ID. Retitling does not rename the branch. A later round starts on a new branch. Existing threads and branches already on GitHub keep their names.
 
-Source: `viewer/app/branch-name.js:17`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1678`, `viewer/pages/new.html:21`, `viewer/pages/new.html:23`, `viewer/pages/new.html:46`, `protocol/app/repo-law.md:3`
+Source: `viewer/app/branch-name.js:17`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1679`, `viewer/pages/new.html:21`, `viewer/pages/new.html:23`, `viewer/pages/new.html:46`, `protocol/app/repo-law.md:3`
 
 
 ### How do I report a problem?
@@ -137,7 +137,7 @@ For other holds, respond to a prompt or clear or send unfinished text that belon
 
 Separately, a queue watchdog posts **Queued messages are stalled** when a live agent's queued message waits with nothing moving it for about 3 minutes while idle or about 30 minutes while busy with no new transcript activity. Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. Stopped leads keep their existing recovery controls.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3655`, `machine/service.js:1619`, `viewer/app/sessions.js:3542-3543`, `viewer/app/delivery-checks.js:8-9`, `viewer/app/delivery-checks.js:146-163`, `viewer/app/delivery-checks.js:178-190`, `viewer/app/delivery-checks.js:79-88`, `viewer/app/sessions.js:1655-1660`, `viewer/app/sessions.js:1663-1669`, `viewer/app/delivery-checks.js:123-142`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3656`, `machine/service.js:1620`, `viewer/app/sessions.js:3542-3543`, `viewer/app/delivery-checks.js:8-9`, `viewer/app/delivery-checks.js:146-163`, `viewer/app/delivery-checks.js:178-190`, `viewer/app/delivery-checks.js:79-88`, `viewer/app/sessions.js:1655-1660`, `viewer/app/sessions.js:1663-1669`, `viewer/app/delivery-checks.js:123-142`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
 
 ### What happens to messages when a helper stops?
 
