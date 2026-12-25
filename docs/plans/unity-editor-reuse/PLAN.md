@@ -160,7 +160,7 @@ None. Nothing in the Spec exists at the approved commit.
 | T2 | tricky: Editor command, per-copy launch guard, starter handoff and session lifetime | machine/lib/win.js, win-args.js, viewer/app/wc.js, win-args, win-service, win, wc-win tests | standard | | win-args, win-service, win, wc-win tests | pending |
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard | | win-service, archive, planning and cleanup tests | pending |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard | | win-service, service and native integration tests | pending |
-| T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | in_progress |
+| T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
 | T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard | | windows-live.sh run by the sub-lead | pending |
 
 ## Log
@@ -168,3 +168,13 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — Decomposed: T1 and T5 run together, then T2, T3, T4 and T6 in sequence because they share win.js and service.js.
 - 2026-12-24 — Check Once Built owner: sub-lead, on the integrated build with T6's live script, a disposable project and an isolated service.
 - 2026-12-24 — T5 attempt 1 (e2433926b) sent back, same tier, corrected brief: conflicting sandboxed batch rule, batch command lost, missing prepare results, choices not reported. Tests passed (3 and 8).
+- 2026-12-24 — T5 accepted (band: scout): attempt 2, 74c059e0e; win-launch 4 and win-service 8 tests pass on my rerun. I then changed one verifier phrase and one shifted guide citation.
+- 2026-12-24 — To do after T4: replace the reusable-editor guide citations with the lines that implement the behaviour.
+- 2026-12-24 — Choice: T5, win-prompt.js: keep MCP server argument detection beside explicit Unity tool metadata.
+- 2026-12-24 — Choice: T5, service.js: ProjectVersion.txt presence marks a Unity project even when its version cannot be parsed.
+- 2026-12-24 — Choice: T5, win-prompt.js: placeholders stand in for an unknown copy path or editor path.
+- 2026-12-24 — Choice: T5, win-prompt.js: other sandboxed roles report a blocked launch and a blocked batch test.
+- 2026-12-24 — Choice: T5, win-prompt.js: a long first import uses win start with the same batch arguments.
+- 2026-12-24 — Choice: T5, win-launch test: checks only each role file's Windows paragraph against the injected text.
+- 2026-12-24 — Choice: T5, sub-lead.md: the starter handoff text covers sandboxed direct workers only (found in the diff, not reported).
+- 2026-12-24 — T1 attempt 1 (0f780a67c): my read found editor scan failures blocking ordinary app cleanup and launch, helper exits treated as errors, and quit requests saved after asking. 42 tests passed. Going back with a corrected brief, same tier.

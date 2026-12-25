@@ -18,7 +18,7 @@ function promptLines({ health, wsl, loaded, mcp, copy, cli, codexMode, unityProj
   } else {
     const executable = version && unityExists ? `C:\\Program Files\\Unity\\Hub\\Editor\\${version}\\Editor\\Unity.exe` : '<Unity.exe>';
     const project = copy || '<copy_windows from win info>';
-    lines.push(`Prefer connected tests when supported. Before a mandatory batch-only test, confirm you are permitted to run it; if not, report the blocked test and leave Unity open. Otherwise request a normal quit with \`${cmd} editor --close\`, wait for \`${cmd} editor --status\` to say absent, then run \`${cmd} run -- "${executable}" -batchmode -runTests -projectPath "${project}" -testResults "${project}\\Logs\\wheelchair-results.xml"\`. Read results through \`copy_linux\` from \`${cmd} info\` (\`Logs/\` is ignored). If a first import would outlast the run limit, use \`${cmd} start\` with the same batch arguments and poll \`${cmd} status\`.`);
+    lines.push(`Prefer connected tests when supported. Before a mandatory batch-only test, confirm you are permitted to run it; if not, ${role === 'verifier' ? 'report COULD NOT TRY' : 'report the blocked test'} and leave Unity open. Otherwise request a normal quit with \`${cmd} editor --close\`, wait for \`${cmd} editor --status\` to say absent, then run \`${cmd} run -- "${executable}" -batchmode -runTests -projectPath "${project}" -testResults "${project}\\Logs\\wheelchair-results.xml"\`. Read results through \`copy_linux\` from \`${cmd} info\` (\`Logs/\` is ignored). If a first import would outlast the run limit, use \`${cmd} start\` with the same batch arguments and poll \`${cmd} status\`.`);
   }
   return lines;
 }
