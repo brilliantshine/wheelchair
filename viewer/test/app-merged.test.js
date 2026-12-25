@@ -670,3 +670,22 @@ test('package_done requires finished_at with coordinator refresh prompt and vali
     assert.equal((await f.hub.thread(t.id)).cards.filter(c => c.kind === 'package_done').length, 1);
   } finally { await f.hub.close(); f.restore(); }
 });
+
+test('queued first-round completion is polled without merging the second round', async () => {
+  const completion = require('../app/completion-merges.js');
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const f = await fixture(`printf '{"state":"MERGED","headRefOid":"${'a'.repeat(40)}"}'`);
+  try {
+    const t = finishedRound();
+    const previous = t._completion_evidence['done:done'].snapshot;
+    delete t._completion_evidence['done:done'];
+    t._completion_pending = [previous];
+    t.project = '/tmp/project'; t.machine = 'hub'; t.queues = {}; t.asides = [];
+    await f.hub.save(t);
+    await f.hub.pollMerged();
+    const saved = await f.hub.thread(t.id);
+    assert.ok((await calls(f)).length > 0);
+    assert.equal(saved._completion_pending.length, 0);
+    assert.equal(completion.isMerged(saved), false);
+  } finally { f.restore(); }
+});
