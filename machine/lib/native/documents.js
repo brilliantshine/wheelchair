@@ -65,6 +65,43 @@ async function assign(service, session, slug) {
   try { await handle.sync(); } finally { await handle.close(); }
 }
 
+async function released(service, session) {
+  const file = assignmentFile(service, session);
+  const dir = path.dirname(file);
+  const prefix = path.basename(file, '.json') + '.round-';
+  let names;
+  try { names = await fs.readdir(dir); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  const slugs = [];
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !/^\d+\.json$/.test(name.slice(prefix.length))) continue;
+    const record = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
+    if (typeof record.slug === 'string') slugs.push(record.slug);
+  }
+  return slugs;
+}
+
+async function release(service, session, { slug, operation, n }) {
+  check(typeof operation === 'string' && operation && Number.isSafeInteger(n) && n > 0, 'invalid release');
+  const file = assignmentFile(service, session);
+  const dest = file.slice(0, -5) + `.round-${n}.json`;
+  let prior;
+  try { prior = JSON.parse(await fs.readFile(dest, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (prior) {
+    check(prior.operation === operation && prior.slug === slug, 'plan release changed');
+    return;
+  }
+  let record;
+  try { record = JSON.parse(await fs.readFile(file, 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  check(record.checkout === checkout(session) && record.slug === slug, 'plan assignment changed');
+  const temp = path.join(path.dirname(file), randomUUID());
+  await fs.writeFile(temp, JSON.stringify({ ...record, operation }), { flag: 'wx', mode: 0o600, flush: true });
+  try { await fs.rename(temp, file); await fs.rename(file, dest); }
+  finally { await fs.unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+}
+
 function planSlug(file) {
   return typeof file === 'string' && /^docs\/plans\/([a-z0-9][a-z0-9-]*)\//.exec(file)?.[1];
 }
@@ -233,4 +270,4 @@ async function document(service, session, input, run, identity) {
   return result;
 }
 
-module.exports = { planSlug, launchPlan, allowed, binding, document, workspace };
+module.exports = { planSlug, launchPlan, allowed, binding, document, workspace, release, released };
