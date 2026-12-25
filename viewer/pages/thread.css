@@ -1473,3 +1473,10 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
 .progress-gap-disclosure:focus-visible { outline: 2px solid var(--accent-vis); }
 .progress-gap-detail { margin: 8px 0 2px 21px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink-2); font: 11px/1.55 monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .progress-gap-detail[hidden] { display: none; }
+
+.card-round { background: transparent; border: 0; padding: 0; }
+.round-divider { text-align: center; color: var(--dim); font-size: 12px; margin: 8px 0; }
+.round-reminder { font-size: 12px; color: var(--dim); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+.round-reminder summary { color: var(--ink-2); cursor: pointer; }
+.round-reminder-body { padding-top: 8px; }
+.round-reminder-body a { display: block; }
