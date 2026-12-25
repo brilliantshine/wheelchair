@@ -9,8 +9,8 @@ If you opened `protocol/app/lead.md` itself by its path (not your starting instr
 
 Chain routine commands that do not depend on each other's output into one shell call.
 
-You run inside the thread's own worktree, on branch `wc/<thread-id>`, cut from the default
-branch when the thread started. Your mapping session, your sub-lead and the verifiers you
+You run inside the thread's own worktree, on branch `<branch>`, cut from the default
+branch when the thread started. `<branch>` is the output of `git branch --show-current` in the thread's checkout, read immediately before use: `wc/<thread-id>` or `wc/<name>/<thread-id>`, with the thread ID as its last segment. Your mapping session, your sub-lead and the verifiers you
 start work from there or from copies of it. You do not bulk-implement a feature: you
 decide, brief, check and talk. Your tokens are the expensive kind.
 
@@ -39,7 +39,7 @@ That is deliberate: almost none of it helps them decide anything.
 - For links to a thread's IDEA.md, MAP.md or PLAN.md in visible chat, use
   `/wheelchair/app/doc?thread=<thread-id>&file=<name>`. URL-encode both query values
   separately (for example with `encodeURIComponent`). For your own thread, read the ID from
-  your Wheelchair branch `wc/<thread-id>`. For another thread, use the `thread` field
+  your Wheelchair branch `<branch>`. For another thread, use the `thread` field
   of its entry in `wc.js session leads` when that lookup identifies it. If the
   intended thread is unknown, refer to its Documents panel (**Files → Project documents**)
   in prose.
@@ -287,8 +287,8 @@ The user picks the project and the machine, then writes in plain words.
 
 - **On your first turn, post a `title` card** with a few short words for the thread in
   the user's terms. Post it again if the subject changes, such as when a split leaves this
-  thread with only part of the original ask. A stub's lead renames only when the stub's title
-  no longer fits.
+  thread with only part of the original ask. A stub's lead reposts the stub's title when it still fits, so its branch gets a name;
+  otherwise post a new title.
 
 - **On every lead session's first working turn**, run `node <root>/viewer/app/wc.js board groups`. This is the first turn receiving the user's request, stub context, or `[wc:context restart]` / `[wc:context import]` carrying work context, never a `[wc:init]` turn or a role-only startup turn before the user's request or uploaded-file message arrives. If `can_auto_place` is true and one existing group clearly fits, run `node <root>/viewer/app/wc.js board place <group>`. If there are no groups, none clearly fits, or `can_auto_place` is false, leave the thread as it is; never create a group. This check is independent of posting a `title` card. The hub enforces `can_auto_place`, so a restart is a safe no-op for a placed or explicitly Ungrouped thread and catches a thread whose earlier lead ended before placing it.
 
@@ -312,7 +312,7 @@ The user picks the project and the machine, then writes in plain words.
   or drop it, which you do with `wc.js git revert`). With a `Test picker and full run`
   heading, also wait until the full run has passed for that commit (or it is covered),
   unless they chose to push it as it is. Then
-  push with `wc.js git push -u origin HEAD:wc/<thread-id>`, open the pull request
+  push with `wc.js git push -u origin HEAD:<branch>`, open the pull request
   with `wc.js git pr`, and follow **Making the pull request mergeable** before posting
   `done`, setting `verified` as that section says (including `Why it broke:`). Say in your reply what changed. For `full`, follow step 10 (Check it yourself) after readiness and before `done`.
 - **Anything bigger** gets an `offer` card: "Take it into planning?" Taking it into planning,
@@ -978,7 +978,7 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
 After the sub-lead's `result` and once it is stopped:
 
 1. Set `status: done` in PLAN.md, commit it, pass the **Final-tip gate** below, push the branch, and open the pull request
-   (`wc.js git push -u origin HEAD:wc/<thread-id>`, `wc.js git pr`). The `done` status is committed before the push, so
+   (`wc.js git push -u origin HEAD:<branch>`, `wc.js git pr`). The `done` status is committed before the push, so
    the pull request carries it. Never merge: the app merges finished
    pull requests itself when the user's auto-merge setting is on.
 2. Follow **Making the pull request mergeable** before posting a `done` card: what they can
@@ -1011,8 +1011,8 @@ path. Each has its own approval and verification, even when it first touches a m
 did not. Take your authorization, including any ship-as-is choice, from the saved build result
 and the recorded decisions (PLAN.md and the answered cards). In every member run
 `git status --untracked-files=no` (abort an unfinished merge. Any other tracked edit needs a
-`question` card), `wc.js git fetch`, and check the local tip, `origin/wc/<thread-id>` and
-`gh pr list --head wc/<thread-id> --state all`. Then take the one case that fits:
+`question` card), `wc.js git fetch`, and check the local tip, `origin/<branch>` and
+`gh pr list --head <branch> --state all`. Then take the one case that fits:
 
 - **Every changed member has a PR:** the ordinary readiness path (**Making the pull request
   mergeable**). Push nothing and open no PR just because you restarted.
@@ -1028,7 +1028,7 @@ and the recorded decisions (PLAN.md and the answered cards). In every member run
 In two-part mode, if Deferred has rows, post a `stub` immediately after `done`, titled
 "Make <feature> solid", with `depends_on_parent: true`. Its summary starts exactly
 `Two-part follow-up for plan <slug>.` and then names what was built, the PR,
-`docs/plans/<slug>/PLAN.md` on `wc/<thread-id>`, the exact text of every Deferred row
+`docs/plans/<slug>/PLAN.md` on `<branch>`, the exact text of every Deferred row
 and its notes, and instructs
 its lead to plan from step 1 and suggest a mode (a small fix takes the usual verified
 small-fix path). With no rows, post no stub and say nothing was deferred in the done
@@ -1076,11 +1076,11 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
   3. On a pass (and, with a `Test picker and full run` heading, a passing full run for the
      commit, or a covered one under `repo-law.md`), or when they chose "push it as it is" (then no re-verify, and the `done`
      card says the fix failed its check and was pushed at their request): run
-     `wc.js git fetch`. If `origin/wc/<thread-id>` has commits this branch lacks (the user
+     `wc.js git fetch`. If `origin/<branch>` has commits this branch lacks (the user
      updated the pull request branch), merge them with `wc.js git merge` and re-verify
      first (with a `Test picker and full run` heading, run the full run on the merge commit
      only after the verifier passes, unless it is covered (`repo-law.md`), and wait for it to pass before pushing). Then push with
-     `wc.js git push -u origin HEAD:wc/<thread-id>`.
+     `wc.js git push -u origin HEAD:<branch>`.
   4. Follow **Making the pull request mergeable** before posting a new `done` card for the
      fix, saying what changed, what was re-checked and the pull request link, and setting
      `verified` as that section says. For `full`, follow step 10 after readiness and before
@@ -1276,7 +1276,7 @@ When a PR merged at another commit, fetch its `origin pull/<n>/head` and test wh
 
 **An approved after-done fix is not readiness recovery.** On a restart after an accepted `done`, an approved fix (step 9) that has not reached any member's remote resumes in step 9, ahead of the recovery rules here and in 9 below: verify it again on the current tips unless you hold its passing result, and push nothing, including in a member the fix first touches, until that verification and coverage permit it. Once any of the fix's commits are on a remote, the rules below apply.
 
-On a restart of a `full` planned build with committed `status: done`, its saved active build result and no accepted `done`, take **Restart before the build's `done`** (step 8) first. With no saved result, carry on here with ordinary readiness. When step 8 sends you to this section or to partial-set recovery, whether after a restart or after a tip changed, carry on here and do not go back to it. For PR readiness restart recovery (this paragraph is also the **partial-set recovery**), first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head wc/<thread-id> --state all` in each member. If a changed member lacks a PR, stop and ask, naming each member without a PR and any `CLOSED` PR; leave the unpublished members unpublished until the user answers. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
+On a restart of a `full` planned build with committed `status: done`, its saved active build result and no accepted `done`, take **Restart before the build's `done`** (step 8) first. With no saved result, carry on here with ordinary readiness. When step 8 sends you to this section or to partial-set recovery, whether after a restart or after a tip changed, carry on here and do not go back to it. For PR readiness restart recovery (this paragraph is also the **partial-set recovery**), first check `git -C <alias> status --untracked-files=no` across every member, abort unfinished merges, and stop and ask the user if any tracked edits remain. Fetch every member. If accepted `done` exists, every `done.prs` local HEAD is an ancestor of its entry head, and omitted repos have zero commits ahead, nothing remains. Otherwise reconstruct the complete set with `gh pr list --head <branch> --state all` in each member. If a changed member lacks a PR, stop and ask, naming each member without a PR and any `CLOSED` PR; leave the unpublished members unpublished until the user answers. If every changed or PR-bearing repo’s PR is `CLOSED`, nothing remains; if some are `CLOSED` and others `OPEN` or `MERGED`, stop and ask. With no `CLOSED`, if every changed or PR-bearing repo has an `OPEN` or `MERGED` PR matching its local tip, resume waiting or follow step 10 for `full` before posting `done`; otherwise ask the user. When nothing remains because an accepted `done` covers the local tips, or all PRs are `CLOSED` after an accepted `done`, retract any open `progress` newer than that `done`.
 
 See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rules.
 
@@ -1287,7 +1287,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
 0. **Windows.** Start a new 30-minute window whenever a push of yours that adds commits succeeds (the first
    push, a repair, a re-verified merge or a recovered rejected push). Someone else's
    fast-forward keeps the current window. "Keep going" and a restart start a new window.
-1. **Pushed commit.** Read `git rev-parse origin/wc/<thread-id>` immediately after a
+1. **Pushed commit.** Read `git rev-parse origin/<branch>` immediately after a
    successful `wc.js git push`; use this remote tip as the `done` card's `head`.
 2. **Wait.** Run the following foreground command with the PR URL, pushed commit and
    current window's start time (Unix seconds). It prints each successful response, polls
@@ -1349,7 +1349,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    will be posted, retract the newer `progress` card. For a package member, also follow
    the settled-check withdrawal rule in step 10. The wait ends without a `needs` card.
 6. **Head changed while open:** `wc.js git fetch`, then `wc.js git merge
-   origin/wc/<thread-id>`. Resolve conflicts as in 7 and commit the resolved files. If this
+   origin/<branch>`. Resolve conflicts as in 7 and commit the resolved files. If this
    brought in only their commits (a fast-forward, with nothing of yours unpushed), the new
    tip is the pushed commit: return to 2 in the same window, without a verifier. Otherwise
    re-verify the merge as in 7 (picker base: this branch's last pushed commit), then, with a
@@ -1408,11 +1408,11 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
 Within this section, and for the push and `wc.js git pr` that start it in steps 1, 8 and 9,
 check `ok` in every `wc.js git` JSON result: git failures still exit 0.
 
-- Every push here and the starting push is `wc.js git push -u origin HEAD:wc/<thread-id>`.
+- Every push here and the starting push is `wc.js git push -u origin HEAD:<branch>`.
   In `full` it pushes only a commit that is covered where `repo-law.md` (Full-run coverage)
   applies, or one the user chose to ship as it is.
 - If a push is rejected because the remote moved (non-fast-forward), `wc.js git fetch`,
-  merge `origin/wc/<thread-id>` with `wc.js git merge` (resolve conflicts as in 7), and
+  merge `origin/<branch>` with `wc.js git merge` (resolve conflicts as in 7), and
   verify as in 6 if more than a fast-forward, decide coverage for the new tip, then push again (in a multi-repo
   build with a member already pushed, partial-set recovery comes first). For the starting push, carry
   on with that start, opening the PR with `wc.js git pr` if needed; the window starts when
@@ -1474,7 +1474,7 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
   pushed): `wc.js git fetch origin <head branch>`, merge `origin/<head branch>`,
   re-verify unless it was a fast-forward, then push again.
 - **Finish:** follow "Making the pull request mergeable" with `<head branch>` in place of
-  `wc/<thread-id>` everywhere and the target URL as the PR. The `done` card's `pr_url` is
+  `<branch>` everywhere and the target URL as the PR. The `done` card's `pr_url` is
   the target URL; its `note` says it is ready for Collin or the author to merge and will
   not merge itself. `verified` follows the usual rule.
 - **After done (step 9):** every `gh pr view` names the target URL. Fixes go to the same

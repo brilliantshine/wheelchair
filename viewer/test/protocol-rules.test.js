@@ -32,7 +32,7 @@ for (const role of ['worker', 'mapper', 'designer', 'sub-lead', 'reviewer', 'ver
 
 test('visible chat roles explain how to link to a known thread’s plan documents', () => {
   const idSources = {
-    lead: ['Wheelchair branch `wc/<thread-id>`', '`thread` field', '`wc.js session leads`'],
+    lead: ['Wheelchair branch `<branch>`', '`thread` field', '`wc.js session leads`'],
     assistant: ['`wc.js assistant threads`', '`wc.js assistant thread <id>`', '`threads[].id`', 'top-level `id`'],
     'project-lead': ['`wc.js project-lead threads`', '`wc.js project-lead thread <id>`', '`threads[].id`', 'top-level `id`'],
   };
@@ -621,4 +621,18 @@ test('worker and verifier point risky test judgments to the standard', () => {
     assert.match(text, /fallible\s+allocation,\s+raises\s+a\s+payload\s+limit,\s+or\s+adds\s+concurrency\s+over\s+a\s+stream,\s+pipe\s+or\s+socket[\s\S]*?`<root>\/protocol\/testing\.md`,\s+Coverage\s+for\s+risky\s+changes/);
     assert.doesNotMatch(text, /64\s+KiB/);
   }
+});
+
+test('thread branch rules use the current branch and name stub branches', () => {
+  const lead = read('lead');
+  const sub = read('sub-lead');
+  assert.match(lead, /`<branch>` is the output of `git branch --show-current` in the thread's checkout, read immediately before use/);
+  assert.match(lead, /`wc\/<thread-id>` or `wc\/<name>\/<thread-id>`, with the thread ID as its last segment/);
+  assert.match(lead, /On your first turn, post a `title` card/);
+  assert.match(lead, /stub's lead reposts the stub's title when it still fits/);
+  assert.equal((lead.match(/wc\/<thread-id>/g) || []).length, 1);
+  assert.doesNotMatch(sub, /wc\/<thread-id>/);
+  assert.match(sub, /`<branch>` \(the output of `git branch --show-current`/);
+  assert.ok(read('project-lead').includes("git branch -r --list 'origin/wc/<id>' 'origin/wc/*/<id>'"));
+  assert.ok(read('project-lead').includes('<printed-branch>:docs/plans/<slug>/PLAN.md'));
 });
