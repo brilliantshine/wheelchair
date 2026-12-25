@@ -27,6 +27,14 @@ A title card changes the thread title in the card handler (viewer/app/cards.js:5
 
 Comparison media captures the repository default and checkout SHA as evidence (viewer/app/comparison-media.js:100). Live restart saves a default branch field and can carry it into a replacement (viewer/app/live-restart.js:27, viewer/app/live-restart.js:541). Existing session records and worktrees can retain old base-related state (machine/service.js:2545); the complete live-session and evidence inventory and any propagation mechanism remain unchecked.
 
+## New thread screen (partial)
+
+The page loads `/new-thread?machine=...` and `/multi-repo-projects` together, filtering multi-repo projects to the selected machine; if the latter fails the single-repo picker still works (viewer/pages/new.js:545, viewer/pages/new.js:554). The picker combines saved, found, previously used and multi-repo projects (viewer/pages/new.js:385). Changing machine clears the selection and reloads; changing project reloads board groups (viewer/pages/new.js:588, viewer/pages/new.js:606). Group choices come from `/boards` for that machine and project and are added to the body only if still valid (viewer/pages/new.js:362, viewer/pages/new.js:378).
+
+Starting posts project and machine, optional group and verification, and message or title to `/threads`; attachments are sent afterward (viewer/pages/new.js:925, viewer/pages/new.js:941, viewer/pages/new.js:950). Saving an idea posts the same endpoint with `stub: true`, message and optional file count and title (viewer/pages/new.js:962, viewer/pages/new.js:975).
+
 ## Not checked
 
 Map refresh comparisons against origin/main; New thread controls and creation timing; restart, account switch, lead replacement, worker and verifier paths in full; every default-branch consumer and independent recomputation; complete protocol rules and how agents learn the base; stubs, follow-ups, packages, saved ideas and imports; project settings; branch listing and creation routes, credentials and errors; deleted, renamed and force-pushed base behavior beyond the plan lookup above; relevant tests; hub/machine version mismatch. Further mapping is required before planning.
+
+The default_branch consumers, protocol wording, wc.js git PR arguments, moving commits between bases, and deleted or renamed base branches are covered by separate research.
