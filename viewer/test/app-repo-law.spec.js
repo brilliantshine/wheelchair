@@ -140,10 +140,19 @@ test('Projects: a created branch is saved as the starting branch', async ({ page
   const created = serveBranches();
   await knowProjects();
   await open(page, ALPHA);
+  // The repository default line gives way to the create form, and returns with Cancel.
+  const fallback = branchRows(page).locator('.base-branch-default');
+  await expect(fallback).toBeVisible();
+  await branchField(page).click();
+  await page.getByRole('button', { name: 'Create a branch…' }).click();
+  await expect(fallback).toBeHidden();
+  await branchRows(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(fallback).toBeVisible();
   await branchField(page).click();
   await createBranch(page, 'hotfix');
   await expect.poll(savedBranches).toEqual({ [ALPHA]: 'hotfix' });
   await expect(branchField(page)).toHaveText('hotfix');
+  await expect(fallback).toBeVisible();
   expect(created).toEqual([{ project: ALPHA, name: 'hotfix', from: 'main' }]);
 });
 

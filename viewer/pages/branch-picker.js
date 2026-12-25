@@ -176,9 +176,12 @@
         row.id = `${id}-option-${index}`;
         row.setAttribute('role', 'option');
         row.setAttribute('aria-selected', String(entry.value === value));
-        const mark = el('span', 'branch-mark');
-        if (entry.value === value) mark.innerHTML = CHECK;
-        row.append(mark, el('span', 'branch-name', entry.text + (entry.missing ? MISSING : '')));
+        if (entry.value === value) {
+          const mark = el('span', 'branch-mark');
+          mark.innerHTML = CHECK;
+          row.append(mark);
+        }
+        row.append(el('span', 'branch-name', entry.text + (entry.missing ? MISSING : '')));
         // Focus stays in the search box.
         row.addEventListener('mousedown', (event) => event.preventDefault());
         row.addEventListener('click', () => select(entry.value));

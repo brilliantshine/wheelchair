@@ -6,16 +6,14 @@ const { execFileSync } = require('node:child_process');
 const { MachineService } = require('../../../machine/service.js');
 const { freePort, makeDir, startServer } = require('./server.js');
 
-async function setupRealMachine({ machineOptions, machineConfig, beforeViewerStart } = {}) {
-  const root = await makeDir('real-machine-');
-  const state = path.join(root, 'machine');
-  const hubState = path.join(root, 'hub');
-  const bin = path.join(root, 'bin');
-  const home = path.join(root, 'home');
+const git = (...args) => execFileSync('git', args, { stdio: 'ignore' });
+
+// The project and its origin, built once per process and copied for each machine.
+let template;
+async function buildTemplate() {
+  const root = await makeDir('real-machine-template-');
   const project = path.join(root, 'project');
   const origin = path.join(root, 'origin.git');
-  await Promise.all([state, hubState, bin, home, project].map(dir => fs.mkdir(dir, { recursive: true })));
-  const git = (...args) => execFileSync('git', args, { stdio: 'ignore' });
   git('init', '--bare', '--initial-branch=main', origin);
   git('init', '--initial-branch=main', project);
   git('-C', project, 'config', 'user.name', 'Integration test');
@@ -25,6 +23,23 @@ async function setupRealMachine({ machineOptions, machineConfig, beforeViewerSta
   git('-C', project, 'commit', '-m', 'initial');
   git('-C', project, 'remote', 'add', 'origin', origin);
   git('-C', project, 'push', '-u', 'origin', 'main');
+  return root;
+}
+
+async function setupRealMachine({ machineOptions, machineConfig, beforeViewerStart } = {}) {
+  const root = await makeDir('real-machine-');
+  const state = path.join(root, 'machine');
+  const hubState = path.join(root, 'hub');
+  const bin = path.join(root, 'bin');
+  const home = path.join(root, 'home');
+  const project = path.join(root, 'project');
+  const origin = path.join(root, 'origin.git');
+  await Promise.all([state, hubState, bin, home].map(dir => fs.mkdir(dir, { recursive: true })));
+  const source = await (template ||= buildTemplate());
+  await Promise.all([['project', project], ['origin.git', origin]].map(([name, target]) => fs.cp(path.join(source, name), target, { recursive: true })));
+  git('-C', project, 'remote', 'set-url', 'origin', origin);
+  // The copied files are new to the index.
+  git('-C', project, 'update-index', '--refresh');
   const panePrefix = path.join(root, 'tmux-pane-');
   const bufPrefix = path.join(root, 'tmux-buf-');
   const script = `#!/bin/sh

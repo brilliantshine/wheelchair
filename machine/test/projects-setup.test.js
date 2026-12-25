@@ -5,6 +5,32 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const p = require('../lib/projects');
+const { execFileSync } = require('node:child_process');
+
+const gitText = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
+// A bare remote and a clone of it with one commit on main, built once and copied for each test.
+let branchTemplate;
+async function buildBranchTemplate() {
+  const root = await makeTemp('branch-template-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  gitText('init', '--bare', '--initial-branch=main', remote);
+  gitText('init', '--initial-branch=main', repo);
+  gitText('-C', repo, 'config', 'user.email', 'test@example.com');
+  gitText('-C', repo, 'config', 'user.name', 'Test');
+  gitText('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
+  gitText('-C', repo, 'remote', 'add', 'origin', remote);
+  gitText('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  return root;
+}
+async function branchRepository(prefix) {
+  const source = await (branchTemplate ||= buildBranchTemplate());
+  const root = await makeTemp(prefix);
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  await fs.cp(path.join(source, 'remote.git'), remote, { recursive: true });
+  await fs.cp(path.join(source, 'repo'), repo, { recursive: true });
+  gitText('-C', repo, 'remote', 'set-url', 'origin', remote);
+  return { root, remote, repo, git: gitText };
+}
 
 test('GitHub parsing and containment', () => {
   assert.deepEqual(p.parseGitHubRepo(' git@github.com:Owner/Repo.git '), {
@@ -535,17 +561,8 @@ test('clone prunes created parents and refuses an occupied different repository'
 });
 
 test('branch listing reads default and hides wheelchair branches', async () => {
-  const { execFileSync } = require('node:child_process');
   const branches = require('../lib/branches');
-  const root = await makeTemp('branches-');
-  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
-  const git = (...args) => execFileSync('git', args, { stdio: 'pipe' });
-  git('init', '--bare', '--initial-branch=main', remote);
-  git('init', '--initial-branch=main', repo);
-  git('-C', repo, 'config', 'user.email', 'test@example.com');
-  git('-C', repo, 'config', 'user.name', 'Test');
-  git('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
-  git('-C', repo, 'remote', 'add', 'origin', remote);
+  const { repo, git } = await branchRepository('branches-');
   for (const name of ['main', 'dev', 'wc/thread', 'wc-tools/keys', 'wc-abc123-w2']) git('-C', repo, 'push', 'origin', `HEAD:refs/heads/${name}`);
   assert.deepEqual(await branches.list(repo), { default: 'main', branches: ['dev', 'main'] });
   assert.equal(branches.hiddenPrefix('wc/thread'), 'wc/');
@@ -555,17 +572,8 @@ test('branch listing reads default and hides wheelchair branches', async () => {
 });
 
 test('fetchBase refreshes a branch and distinguishes deletion from offline', async () => {
-  const { execFileSync } = require('node:child_process');
   const { fetchBase } = require('../lib/branches');
-  const root = await makeTemp('fetch-base-');
-  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
-  const git = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
-  git('init', '--bare', '--initial-branch=main', remote);
-  git('init', '--initial-branch=main', repo);
-  git('-C', repo, 'config', 'user.email', 'test@example.com');
-  git('-C', repo, 'config', 'user.name', 'Test');
-  git('-C', repo, 'commit', '--allow-empty', '-m', 'first');
-  git('-C', repo, 'remote', 'add', 'origin', remote);
+  const { root, repo, git } = await branchRepository('fetch-base-');
   git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/dev');
   await fetchBase(repo, 'dev');
   git('-C', repo, 'commit', '--allow-empty', '-m', 'second');
@@ -579,20 +587,14 @@ test('fetchBase refreshes a branch and distinguishes deletion from offline', asy
 });
 
 test('create branches from default and selected source and reports refusals', async () => {
-  const { execFileSync } = require('node:child_process');
   const { create } = require('../lib/branches');
-  const root = await makeTemp('create-branch-');
-  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
-  const git = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
-  git('init', '--bare', '--initial-branch=main', remote);
-  git('init', '--initial-branch=main', repo);
-  git('-C', repo, 'config', 'user.email', 'test@example.com');
-  git('-C', repo, 'config', 'user.name', 'Test');
-  git('-C', repo, 'commit', '--allow-empty', '-m', 'first');
-  git('-C', repo, 'remote', 'add', 'origin', remote);
-  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  const { root, remote, repo, git } = await branchRepository('create-branch-');
   const first = git('-C', repo, 'rev-parse', 'HEAD');
+  // A local annotated tag on the source commit stays local.
+  git('-C', repo, 'config', 'push.followTags', 'true');
+  git('-C', repo, 'tag', '-a', 'local-note', '-m', 'note');
   assert.deepEqual(await create(repo, { name: 'dev' }), { outcome: 'created', name: 'dev', commit: first });
+  assert.equal(git('-C', remote, 'for-each-ref', 'refs/tags'), '');
   git('-C', repo, 'commit', '--allow-empty', '-m', 'second');
   git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/other');
   const second = git('-C', repo, 'rev-parse', 'HEAD');
@@ -614,19 +616,10 @@ test('create branches from default and selected source and reports refusals', as
 });
 
 test('create reads back a push whose reply was lost', async () => {
-  const { execFileSync } = require('node:child_process');
   const { create } = require('../lib/branches');
-  const root = await makeTemp('lost-reply-');
-  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo'), bin = path.join(root, 'bin');
-  const git = (...args) => execFileSync('git', args, { stdio: 'pipe', encoding: 'utf8' }).trim();
+  const { root, repo, git } = await branchRepository('lost-reply-');
+  const bin = path.join(root, 'bin');
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  git('init', '--bare', '--initial-branch=main', remote);
-  git('init', '--initial-branch=main', repo);
-  git('-C', repo, 'config', 'user.email', 'test@example.com');
-  git('-C', repo, 'config', 'user.name', 'Test');
-  git('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
-  git('-C', repo, 'remote', 'add', 'origin', remote);
-  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
   const commit = git('-C', repo, 'rev-parse', 'HEAD');
   await fs.mkdir(bin);
   await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh\n"${realGit}" "$@"\nstatus=$?\nif [ "$3" = push ] && [ "$status" = 0 ]; then exit 1; fi\nexit "$status"\n`, { mode: 0o755 });
@@ -638,18 +631,8 @@ test('create reads back a push whose reply was lost', async () => {
 });
 
 test('branch routes require hub authorization and serve the repository', async () => {
-  const { execFileSync } = require('node:child_process');
   const { service, temp, api, hubHeader } = require('./helpers/service-fixture');
-  const root = await makeTemp('branch-routes-');
-  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
-  const git = (...args) => execFileSync('git', args, { stdio: 'pipe' });
-  git('init', '--bare', '--initial-branch=main', remote);
-  git('init', '--initial-branch=main', repo);
-  git('-C', repo, 'config', 'user.email', 'test@example.com');
-  git('-C', repo, 'config', 'user.name', 'Test');
-  git('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
-  git('-C', repo, 'remote', 'add', 'origin', remote);
-  git('-C', repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  const { repo } = await branchRepository('branch-routes-');
   const env = await service(await temp(), { realGit: true });
   try {
     assert.equal((await api(env, 'POST', '/v1/branches', { project: repo })).status, 401);

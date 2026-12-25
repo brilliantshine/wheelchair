@@ -517,6 +517,12 @@ test('a branch found by search beyond the cut list is sent with Start', async ({
   await startFrom(page).click();
   await expect(branchOptions(page)).toHaveText(['Project default (dev)', 'main', 'release', 'staging', 'testing']);
   await expect(page.locator('.branch-count')).toHaveText('Showing 5 of 6 branches · Search to find more');
+  // Only the selected row has a mark, and other names start where it does.
+  await expect(page.locator('.branch-mark')).toHaveCount(1);
+  await expect(startFrom(page).locator('svg.branch-chevron')).toHaveCount(1);
+  const mark = await branchOptions(page).first().locator('svg.branch-check').boundingBox();
+  const other = await branchOptions(page).nth(1).locator('.branch-name').boundingBox();
+  expect(other.x).toBeCloseTo(mark.x, 0);
   await found(page).fill('search');
   await expect(branchOptions(page)).toHaveText(['feature/search']);
   await expect(page.locator('.branch-count')).toHaveText('1 result');

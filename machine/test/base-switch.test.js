@@ -26,9 +26,12 @@ function commit(dir, files, message) {
 }
 const BASE_FILES = { 'a.txt': 'one\ntwo\nthree\n', 'gone.txt': 'delete me\n', 'old-name.txt': 'a long enough file\nfor rename\ndetection to work\n', 'run.sh': '#!/bin/sh\n', 'data.bin': Buffer.from([0, 1, 2, 3]) };
 
-// main, and dev one commit ahead of it; the thread's branch is cut from dev.
-function repository(root, name) {
-  const bare = path.join(root, `${name}.git`), other = path.join(root, `${name}-other`), repo = path.join(root, `${name}-repo`), worktree = path.join(root, `${name}-work`);
+// main, and dev one commit ahead of it, with two clones. Built once and copied for each fixture.
+let built;
+function template() {
+  if (built) return built;
+  const root = makeTempSync('base-switch-template-');
+  const bare = path.join(root, 'remote.git'), other = path.join(root, 'other'), repo = path.join(root, 'repo');
   execFileSync('git', ['init', '-q', '--bare', '--initial-branch=main', bare]);
   execFileSync('git', ['clone', '-q', bare, other], { stdio: 'ignore' });
   configure(other);
@@ -39,6 +42,15 @@ function repository(root, name) {
   run(other, 'push', '-q', 'origin', 'dev');
   execFileSync('git', ['clone', '-q', bare, repo], { stdio: 'ignore' });
   configure(repo);
+  return built = { bare, other, repo };
+}
+
+// A copy of the template; the thread's branch is cut from dev.
+function repository(root, name) {
+  const bare = path.join(root, `${name}.git`), other = path.join(root, `${name}-other`), repo = path.join(root, `${name}-repo`), worktree = path.join(root, `${name}-work`);
+  const from = template();
+  for (const [source, target] of [[from.bare, bare], [from.other, other], [from.repo, repo]]) fs.cpSync(source, target, { recursive: true });
+  for (const clone of [other, repo]) run(clone, 'remote', 'set-url', 'origin', bare);
   run(repo, 'worktree', 'add', '-q', '--no-track', '-b', BRANCH, worktree, 'origin/dev');
   // Pushes a commit to a branch from somewhere else.
   const elsewhere = (branch, files, message) => {

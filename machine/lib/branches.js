@@ -56,7 +56,7 @@ async function create(repo, { name, from } = {}) {
   const read = async () => (await run('ls-remote', '--heads', 'origin', ref)).stdout.trim().split(/\s+/)[0] || null;
   try { if (await read()) return refused('exists', `${name} already exists.`); } catch (_) { return refused('unreachable', "Couldn't reach GitHub. Nothing was created."); }
   try {
-    await run('push', '--no-verify', `--force-with-lease=${ref}:`, 'origin', `${source.commit}:${ref}`);
+    await run('push', '--no-verify', '--no-follow-tags', `--force-with-lease=${ref}:`, 'origin', `${source.commit}:${ref}`);
     return { outcome: 'created', name, commit: source.commit };
   } catch (error) {
     let actual;
