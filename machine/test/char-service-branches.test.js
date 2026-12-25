@@ -232,3 +232,62 @@ test('login starts each tool with its own executable and working directory', asy
     }
   } finally { for (const [key, value] of Object.entries(prior)) value === undefined ? delete process.env[key] : process.env[key] = value; }
 });
+
+test('round refuses while a merge waits in the Windows check', async () => {
+  const m = machine(), id = '0123456789ab', dir = makeTempSync('round-git-');
+  const session = m.sessions.lead = { name: 'wc-lead', thread_id: id, role: 'lead', status: 'ready', worktree: dir };
+  let entered; const started = new Promise(resolve => { entered = resolve; });
+  let resume; const gate = new Promise(resolve => { resume = resolve; });
+  m.win.withMergeCheck = async () => { entered(); await gate; return { ok: true, status: 0, stdout: '', stderr: '' }; };
+  const merge = m.git(session, { operation: 'merge', args: ['worker'] });
+  await started;
+  const { startRound } = require('../lib/thread-round');
+  const input = { operation: 'op', thread_id: id, project: dir, n: 2, from: `wc/${id}`, to: `wc/new-r2/${id}`, slug: null, heads: {} };
+  try {
+    const result = await startRound(m, input, { command: () => { throw Error('git should not run'); }, commandAsync: async () => {} });
+    assert.deepEqual(result, { outcome: 'refused', reason: 'a git operation is running' });
+  } finally { resume(); await merge; }
+  assert.equal(m.threadGitOperations.has(id), false);
+});
+
+test('round journal fences writes and helper starts across service restart', async () => {
+  const stateDir = makeTempSync('round-fence-'), id = '0123456789ab';
+  const journal = path.join(stateDir, 'thread-rounds', `${id}.json`);
+  fs.mkdirSync(path.dirname(journal), { recursive: true });
+  fs.writeFileSync(journal, JSON.stringify({ state: 'incomplete' }));
+  const m = new MachineService({ stateDir });
+  const session = { role: 'lead', thread_id: id, worktree: stateDir };
+  for (const operation of ['fetch', 'commit-document', 'merge']) {
+    await assert.rejects(m.git(session, { operation }), { status: 409, message: 'a new round is starting' });
+  }
+  await assert.rejects(m.start({ role: 'worker', thread_id: id, cli: 'codex', token: 'x' }), { status: 409, message: 'a new round is starting' });
+  const documents = require('../lib/native/documents'), original = documents.document;
+  const git = require('node:child_process').spawnSync;
+  try {
+    documents.document = async (_service, _session, input) => ({ operation: input.operation });
+    assert.deepEqual(await m.git(session, { operation: 'read-document' }), { operation: 'read-document' });
+    assert.equal(git('git', ['init', stateDir]).status, 0);
+    const origin = path.join(stateDir, 'origin.git'); assert.equal(git('git', ['init', '--bare', origin]).status, 0);
+    assert.equal(git('git', ['-C', stateDir, 'remote', 'add', 'origin', origin]).status, 0);
+    m.startNamed = async input => ({ ...input, status: 'ready' });
+    for (const state of ['refused', 'finished']) {
+      fs.writeFileSync(journal, JSON.stringify({ state }));
+      assert.deepEqual(await m.git(session, { operation: 'commit-document' }), { operation: 'commit-document' });
+      assert.equal((await m.git(session, { operation: 'fetch', args: ['origin'] })).ok, true);
+      assert.equal((await m.start({ name: `wc-${id}-${state}`, role: 'worker', thread_id: id, cli: 'codex', token: 'x' })).status, 'ready');
+    }
+  } finally { documents.document = original; }
+});
+
+test('uncontended start reserves synchronously and waits for a held thread lock', async () => {
+  const m = machine(), id = '0123456789ab';
+  let complete; m.startNamed = input => new Promise(resolve => { complete = () => resolve({ ...input, name: input.name, status: 'ready' }); });
+  const input = { name: 'wc-round-worker', role: 'worker', thread_id: id, cli: 'codex', token: 'x' };
+  const first = m.start(input); assert.equal(typeof complete, 'function');
+  const second = m.start(input); complete(); await Promise.all([first, second]);
+  let unlock; const held = m.withThreadLock(id, () => new Promise(resolve => { unlock = resolve; }));
+  const journal = path.join(m.stateDir, 'thread-rounds', `${id}.json`); fs.mkdirSync(path.dirname(journal), { recursive: true });
+  const next = m.start({ ...input, name: 'wc-round-worker-2' });
+  fs.writeFileSync(journal, JSON.stringify({ state: 'working' })); unlock(); await held;
+  await assert.rejects(next, { status: 409, message: 'a new round is starting' });
+});

@@ -59,6 +59,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
     if (!lead || Boolean(lead.repos) !== Boolean(input.multi_repo) || !members.length || members.some(m => !m.path || !m.worktree)) return outcome(fresh ? 'refused' : 'incomplete', 'workspace is incomplete');
     const queues = [...new Set(members.map(m => path.resolve(m.path)))].sort();
     const run = async () => {
+      if (service.threadGitOperations?.get(input.thread_id)) return outcome(fresh ? 'refused' : 'incomplete', 'a git operation is running');
       const active = Object.values(service.sessions).filter(s => s.thread_id === input.thread_id && !s.name?.startsWith('wc-login-') && !s.aside)
         .filter(s => s.status === 'starting' || service.isAgentLive(s, service.liveTmux()) !== false);
       if (service.archiveFenced(input.thread_id) || service.archivingThreads.has(input.thread_id) || service.archivedThreads.has(input.thread_id)
@@ -69,8 +70,14 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       for (const m of members) {
         const rec = journal.members[m.alias];
         const branch = state(m);
-        if (branch !== input.from && !(rec?.base && branch === input.to && git(m.worktree, 'merge-base', '--is-ancestor', rec.base, 'HEAD').ok))
+        if (branch !== input.from && !(rec?.base && branch === input.to))
           return outcome(fresh ? 'refused' : 'incomplete', 'checkout unavailable or on another branch');
+        if (rec && !['base', 'saving'].includes(rec.step)) {
+          const old = git(m.worktree, 'rev-parse', '--verify', `refs/heads/${input.from}`);
+          if (!old.ok || old.stdout.trim() !== rec.tip) return outcome('incomplete', 'old branch changed');
+        }
+        if (branch === input.to && git(m.worktree, 'rev-parse', 'HEAD').stdout.trim() !== rec.base)
+          return outcome('incomplete', 'new branch changed');
         if (operation(m)) return outcome(fresh ? 'refused' : 'incomplete', 'git operation in progress');
       }
       if (fresh) {
@@ -86,13 +93,28 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
         }
         write('begin');
       }
+      const refuse = reason => {
+        let undone = true;
+        for (const previous of [...members].reverse()) {
+          const saved = journal.members[previous.alias];
+          if (!saved || state(previous) !== input.to) continue;
+          const tip = git(previous.worktree, 'rev-parse', '--verify', `refs/heads/${input.to}`).stdout.trim();
+          const old = git(previous.worktree, 'rev-parse', '--verify', `refs/heads/${input.from}`);
+          if (tip !== saved.base || !old.ok || old.stdout.trim() !== saved.tip) { undone = false; continue; }
+          saved.step = 'rolling-back'; write(`rolling-back:${previous.alias}`);
+          if (!git(previous.worktree, 'checkout', '--no-overwrite-ignore', input.from).ok) { undone = false; continue; }
+          saved.step = 'removing'; write(`removing:${previous.alias}`);
+          if (!git(previous.worktree, 'branch', '-D', input.to).ok) undone = false;
+        }
+        return outcome(undone ? 'refused' : 'incomplete', reason);
+      };
       for (const m of members) {
         if (!journal.members[m.alias]) {
           const fetched = await remote(m.path, 'fetch', 'origin');
-          if (!fetched.ok) return outcome('incomplete', 'fetch failed');
+          if (!fetched.ok) return refuse('fetch failed');
           const defaultBranch = await service.defaultBranch(m.path);
           const base = git(m.worktree, 'rev-parse', '--verify', `refs/remotes/origin/${defaultBranch}^{commit}`);
-          if (!base.ok) return outcome('incomplete', 'default branch unavailable');
+          if (!base.ok) return refuse('default branch unavailable');
           const tip = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
           const saved = previous[m.alias]?.saved === tip ? tip : null;
           journal.members[m.alias] = { base: base.stdout.trim(), tip, saved, step: saved ? 'saved' : 'base' };
@@ -112,14 +134,14 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
             rec.saved = head;
           } else {
             const status = git(m.worktree, 'status', '--porcelain', '--untracked-files=all');
-            if (!status.ok) return outcome('incomplete', 'status failed');
+            if (!status.ok) return refuse('status failed');
             if (status.stdout.trim()) {
               const added = git(m.worktree, 'add', '-A');
-              if (!added.ok) return outcome('incomplete', 'save failed');
+              if (!added.ok) return refuse('save failed');
               const args = [];
               if (!git(m.worktree, 'config', 'user.name').stdout.trim()) args.push('-c', 'user.name=wheelchair');
               if (!git(m.worktree, 'config', 'user.email').stdout.trim()) args.push('-c', 'user.email=wheelchair@localhost');
-              if (!git(m.worktree, ...args, 'commit', '-m', `Saved before round ${input.n}`).ok) return outcome('incomplete', 'save failed');
+              if (!git(m.worktree, ...args, 'commit', '--no-verify', '-m', `Saved before round ${input.n}`).ok) return refuse('save failed');
               head = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim(); rec.saved = head;
             }
           }
@@ -134,7 +156,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
           }
           if (known) {
             const list = git(m.worktree, 'rev-list', '--reverse', `${merged}..${rec.tip}`);
-            if (!list.ok) return outcome('incomplete', 'cannot inspect old commits');
+            if (!list.ok) return refuse('cannot inspect old commits');
             rec.left_over = list.stdout.trim() ? list.stdout.trim().split('\n') : [];
             if (rec.saved && !rec.left_over.includes(rec.saved)) rec.left_over.push(rec.saved);
           } else { rec.left_over = rec.saved ? [rec.saved] : []; rec.unknown_head = true; }
@@ -150,17 +172,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
         rec.step = 'switching'; write(`checkout:${m.alias}`);
         const moved = git(m.worktree, 'checkout', '--no-overwrite-ignore', '--no-track', '-b', input.to, rec.base);
         if (!moved.ok) {
-          let undone = true;
-          for (const previous of [...members].reverse()) {
-            const saved = journal.members[previous.alias];
-            if (!saved || state(previous) !== input.to) continue;
-            saved.step = 'rolling-back'; write(`rolling-back:${previous.alias}`);
-            if (!git(previous.worktree, 'checkout', '--no-overwrite-ignore', input.from).ok) { undone = false; continue; }
-            const tip = git(previous.worktree, 'rev-parse', '--verify', `refs/heads/${input.to}`).stdout.trim();
-            if (tip === saved.base) { saved.step = 'removing'; write(`removing:${previous.alias}`); if (!git(previous.worktree, 'branch', '-D', input.to).ok) undone = false; }
-            else undone = false;
-          }
-          return outcome(undone ? 'refused' : 'incomplete', 'checkout failed');
+          return refuse('checkout failed');
         }
         rec.step = 'switched'; write(`switched:${m.alias}`);
       }
