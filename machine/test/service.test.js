@@ -3609,3 +3609,15 @@ test('thread round route is hub authorized and advertised', async () => {
     assert.notEqual((await api(env, 'POST', '/v1/thread-round', {}, agentHeader('bad'))).status, 200);
   } finally { await env.close(); }
 });
+
+test('round relay permits only a thread lead and forwards its request', async () => {
+  const hub = await hubServer(200); const env = await service(await temp(), { config: { hub_url: hub.url } });
+  try {
+    const started = await start(env); const lead = env.instance.sessions[started.name];
+    const body = { action: 'start', record: 'x', proof: 'p', title: 'Next', work: 'fix' };
+    const response = await api(env, 'POST', '/v1/agent/round', body, agentHeader(lead.token));
+    assert.equal(response.status, 200); assert.ok(hub.calls.some(call => call.path === '/api/machine/round'));
+    lead.role = 'worker';
+    assert.equal((await api(env, 'POST', '/v1/agent/round', body, agentHeader(lead.token))).status, 403);
+  } finally { await env.close(); await hub.close(); }
+});

@@ -2374,7 +2374,7 @@ class MachineService {
           || item.token !== input.token)) {
         throw Object.assign(new Error('required native launch identity mismatch'), { status: 409 });
       }
-      return publicSession(item);
+      return { ...publicSession(item), ...(item.transport === 'native' && item.role === 'lead' && !item.assistant && !item.project_lead ? { round_capable: true } : {}) };
     };
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
@@ -7390,7 +7390,7 @@ class MachineService {
     const safeAttempt = typeof attempt === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(attempt) ? attempt : '-';
     this.log(`launch hop=${hop} action=${action} attempt=${safeAttempt} elapsed_ms=${elapsed} outcome=${outcome}`);
   }
-  async forwardSession(agent, input, { deadline, signal } = {}) {
+  async forwardSession(agent, input, { deadline, signal, route = 'session' } = {}) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
     const launch = input?.action === 'start';
     const started = Date.now();
@@ -7412,7 +7412,7 @@ class MachineService {
       }
       const attemptTimeout = launch ? Math.min(5000, until - attemptStarted) : 5000;
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${route}`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
         if (response.status >= 200 && response.status < 300) {
           if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'success');
           return JSON.parse(response.body || '{}');
@@ -8967,9 +8967,10 @@ class MachineService {
         response.writeHead(url.pathname === '/v1/agent/board' ? relay.status : (relay.status >= 200 && relay.status < 300 ? 200 : relay.status), { 'content-type': 'application/json; charset=utf-8' });
         return response.end(relay.body);
       }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/session') {
+      if (request.method === 'POST' && ['/v1/agent/session', '/v1/agent/round'].includes(url.pathname)) {
         const ingressDeadline = Date.now() + this.retryWindow;
         const agent = await this.authorize(request, 'agent');
+        if (url.pathname === '/v1/agent/round' && (agent.role !== 'lead' || agent.assistant || agent.project_lead)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
         const rawDeadline = request.headers['x-wheelchair-launch-deadline'];
         const deadline = Math.min(ingressDeadline, typeof rawDeadline === 'string' && /^\d{1,16}$/.test(rawDeadline) ? Number(rawDeadline) : Infinity);
         const bodyTimer = rawDeadline === undefined ? null : setTimeout(() => request.destroy(), Math.max(0, deadline - Date.now()));
@@ -8986,7 +8987,7 @@ class MachineService {
         const closed = () => { if (!response.writableEnded) controller.abort(); };
         response.on('close', closed);
         try {
-          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal });
+          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal, route: url.pathname.endsWith('/round') ? 'round' : 'session' });
           if (response.destroyed) return;
           return send(response, 200, result);
         } finally { response.off('close', closed); }
