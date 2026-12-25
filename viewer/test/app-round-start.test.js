@@ -226,6 +226,7 @@ test('one failing start does not stop another, archived threads included', async
   await start.sweep(hub);
   assert.equal(start.pending(await hub.thread(ids[0])), true);
   assert.equal((await hub.thread(ids[1])).round.n, 2);
+});
 
 test('start saves, retries and enforces the lead and scope', async () => {
   const { Hub } = require('../app/hub.js');
