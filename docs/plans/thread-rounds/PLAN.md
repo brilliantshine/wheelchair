@@ -421,6 +421,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T36 | Remediation 9: the five real gaps from verification attempt 9 | viewer/app follow-through.js, follow-through-consent.js, round-start.js, packages.js, rounds.js, threads.js, chat.js, chat-cache.js, project-lead-actions.js; app-round-start.test.js, app-packages.test.js, project-lead.test.js | sub-lead | sub-lead | every Spec command | done |
 | T37 | Remediation 10: the five real gaps from verification attempt 10 | viewer/app round-start.js, private-secrets.js, packages.js; viewer/pages/thread.js; app-round-start.test.js, app-private-secret-card.test.js, app-packages.test.js, app-merged.spec.js, helpers/finished-round.js | sub-lead | sub-lead | every Spec command | done |
 | T38 | Remediation 11: the two real gaps from verification attempt 11 | viewer/pages/thread.js; protocol/app lead.md, cards-lead.md; app-merged.spec.js | sub-lead | sub-lead | every Spec command | done |
+| T39 | Remediation 12: the three gaps from verification attempt 12 | viewer/app rounds.js, chat.js, documents.js, cards.js, follow-through-consent.js, threads.js, API.md; viewer/pages thread.js, assistant-popup.js; protocol/app lead.md, assistant.md, project-lead.md; docs/guide/pull-requests.md; their tests | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -577,3 +578,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: Verification attempt 11: both verifiers reported gaps, three after merging. One is a rare path, now in Accepted Risks; the other two are fixed in T38 (REMEDIATION-11.md).
 - 2026-12-25 — T38 accepted (written by the sub-lead): every Spec command and 282 browser tests pass.
 - 2026-12-25 — Choice: T38, thread.js: a pinned saved list has the same heading as inside the merged card, "Saved for later: N things", and names its round only when that round is an earlier one.
+- 2026-12-25: Verification attempt 12: both verifiers reported gaps, three after merging, all fixed in T39 (REMEDIATION-12.md).
+- 2026-12-25 — T39 accepted (written by the sub-lead): every Spec command and 283 browser tests pass.
+- 2026-12-25 — Choice: T39, thread.js, documents.js: every plan document link the app builds names its plan, also for the current round, so a link opened or kept in one round still opens that plan later. A link without a plan name keeps opening the current round's.
+- 2026-12-25 — Choice: T39, cards.js: a follow-up opened from a chat request, with no card behind it, builds on the round it was asked in.
