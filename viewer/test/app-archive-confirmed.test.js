@@ -955,3 +955,63 @@ test('an aside start carries the owning thread id, and a body saved before that 
   assert.equal(fresh.mode, 'fork');
   assert.deepEqual(posts.find((body) => body.turn_id === legacyBody.turn_id), legacyBody, 'an already saved body is sent exactly as saved');
 });
+
+// A pending round start is settled before Archive, on both paths.
+const roundStart = require('../app/round-start.js');
+const { beforeRound2 } = require('./helpers/finished-round.js');
+async function pendingRound(t, reply) {
+  const first = beforeRound2();
+  const f = await fixture(t, { thread: { slug: 'first', cards: first.cards, _completion_evidence: first._completion_evidence } });
+  const saved = await f.thread();
+  const head = 'a'.repeat(40);
+  saved._round_start = { id: 'decision', n: 2, from: saved.branch, to: `wc/second-r2/${ID}`, title: 'Second', work: 'plan', slug: 'first',
+    facts: { done_card: 'done', prs: [{ pr_url: first.cards.find(c => c.id === 'done').pr_url, head }], heads: { primary: head } }, at: now() };
+  await f.hub.save(saved);
+  const call = f.hub.call.bind(f.hub);
+  f.rounds = [];
+  f.hub.call = async (machine, route, method, body, ...rest) => {
+    if (route !== '/v1/thread-round') return call(machine, route, method, body, ...rest);
+    // The machine call must not hold the thread lock.
+    await f.hub.withThread(ID, async () => {});
+    f.rounds.push(body);
+    return reply(body);
+  };
+  return f;
+}
+const finishedReply = b => ({ outcome: 'finished', receipt: { operation: b.operation, n: b.n, from: b.from, to: b.to, members: [{ alias: 'primary', base: b.heads.primary, tip: b.heads.primary, saved: null, left_out: [] }] } });
+const refusedReply = () => ({ outcome: 'refused', reason: 'busy' });
+const lostReply = () => { throw new Error('offline'); };
+for (const [path_, run] of [
+  ['confirmed', f => f.confirm()],
+  ['legacy', async f => { try { return { status: 200, body: await f.hub.archive(ID) }; } catch (error) { return { status: error.status, body: { error: error.message } }; } }],
+]) {
+  test(`${path_} Archive goes on with the new round once a pending start finished`, async t => {
+    const f = await pendingRound(t, finishedReply);
+    const reply = await run(f);
+    assert.ok([200, 202].includes(reply.status), JSON.stringify(reply.body));
+    const saved = await f.thread();
+    assert.equal(f.rounds.length, 1);
+    assert.equal(saved.archived, true);
+    assert.equal(saved.round.n, 2);
+    assert.equal(saved.rounds.length, 1);
+    assert.equal(roundStart.pending(saved), false);
+  });
+  test(`${path_} Archive goes on without a round once a pending start was refused`, async t => {
+    const f = await pendingRound(t, refusedReply);
+    const reply = await run(f);
+    assert.ok([200, 202].includes(reply.status), JSON.stringify(reply.body));
+    const saved = await f.thread();
+    assert.equal(saved.archived, true);
+    assert.equal(saved.round, undefined);
+    assert.equal(roundStart.pending(saved), false);
+  });
+  test(`${path_} Archive is refused and changes nothing while the start's answer is unknown`, async t => {
+    const f = await pendingRound(t, lostReply);
+    const before = await f.thread();
+    const reply = await run(f);
+    assert.equal(reply.status, 409);
+    assert.match(reply.body.error, /new round is still starting \(offline\)/);
+    assert.deepEqual(await f.thread(), before);
+    assert.equal(archiveCalls(f.machine).length, 0);
+  });
+}
