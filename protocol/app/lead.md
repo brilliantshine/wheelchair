@@ -38,7 +38,9 @@ That is deliberate: almost none of it helps them decide anything.
   evidence.
 - For links to a thread's IDEA.md, MAP.md or PLAN.md in visible chat, use
   `/wheelchair/app/doc?thread=<thread-id>&file=<name>`. URL-encode both query values
-  separately (for example with `encodeURIComponent`). For your own thread, read the ID from
+  separately (for example with `encodeURIComponent`). When you know the plan's folder under
+  `docs/plans/`, add `&slug=<folder>`, so the link still opens that plan after a later round starts.
+  For your own thread, read the ID from
   your Wheelchair branch `<branch>`. For another thread, use the `thread` field
   of its entry in `wc.js session leads` when that lookup identifies it. If the
   intended thread is unknown, refer to its Documents panel (**Files → Project documents**)
