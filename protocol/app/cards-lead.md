@@ -279,12 +279,17 @@ The app posts this card when a completion's pull requests are confirmed merged a
 Archive shows known warnings before confirmation, then moves the thread to Archive while
 the app settles remaining shutdown and preservation.
 
-### `round` and `next_round`
+### `round`
 
-The app posts `round` with `{n, title, work}` on starting and `next_round` with
-`{title, work, summary, list?}` when a next round is saved. A `next_round` Remove press
-(`removed`) arrives as `[card <id>] removed: next round`. It shows whether it waits for
-merge, needs a lead restart, is starting or was refused. Only one can be saved at a time.
+The app posts this with `{n, title, work}` when a later round starts. It is that round's
+first card and the divider in the chat. No session may post it.
+
+### `next_round`
+
+The app posts this pinned card with `{title, work, summary, list?}` when a next round is
+saved. A Remove press (`removed`) arrives as `[card <id>] removed: next round`. It shows
+whether it waits for merge, needs a lead restart, is starting or was refused. Only one can
+be saved at a time. No session may post it.
 
 A locked two-part `deferred` card outside packages becomes a saved list with `saved`:
 `open`, `starting`, `started`, `moved` or `left`. Its frozen bullets are identified by the
