@@ -648,6 +648,22 @@ async function dismissEmptyLeadNotice(hub, value) {
 }
 async function handleSettings(hub, request, response, url, bits, body) {
   const retryPlacement = () => { if (typeof hub?.allThreads === 'function') setImmediate(() => retryWaiting(hub).catch(() => {})); };
+  if (bits[1] === 'project-base-branch' && bits.length === 2 && request.method === 'PUT') {
+    const project = normalizeProjectPath(body?.project), branch = body?.branch;
+    if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
+    if (branch !== null) {
+      if (typeof branch !== 'string' || !branch || branch.startsWith('-')) throw appError(400, "That isn't a valid branch name.");
+      const hidden = require('../../machine/lib/branches.js').hiddenPrefix(branch);
+      if (hidden) throw appError(400, `Names starting with ${hidden} are used by threads. Pick another.`);
+      const { spawnSync } = require('node:child_process');
+      if (spawnSync('git', ['check-ref-format', '--branch', branch], { stdio: 'ignore' }).status !== 0) throw appError(400, "That isn't a valid branch name.");
+    }
+    const value = await settings.update(hub, current => {
+      if (branch === null) delete current.project_base_branch[project];
+      else Object.defineProperty(current.project_base_branch, project, { value: branch, writable: true, enumerable: true, configurable: true });
+    });
+    return send(response, 200, { project, branch, project_base_branch: value.project_base_branch });
+  }
   if (bits[1] === 'project-repo-law' && bits.length === 2 && request.method === 'PUT') {
     const project = normalizeProjectPath(body?.project), parsed = settings.normalizeRepoLawPath(body?.path);
     if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
@@ -711,10 +727,10 @@ async function handleSettings(hub, request, response, url, bits, body) {
   if (bits[1] === 'projects' && bits.length === 2 && request.method === 'GET') {
     const settings_revision = hub.settingsRevisions().settings;
     const value = settings.normalize(await hub.state.settings(null));
-    const { multi_repo_projects, project_verification, project_repo_law, project_pr_ci_wait,
+    const { multi_repo_projects, project_verification, project_repo_law, project_base_branch, project_pr_ci_wait,
       project_ci_seen, default_project_folder, saved_dirs, disconnected_projects } = value;
     return send(response, 200, { settings_revision, multi_repo_projects, project_verification,
-      project_repo_law, project_pr_ci_wait, project_ci_seen, default_project_folder, saved_dirs,
+      project_repo_law, project_base_branch, project_pr_ci_wait, project_ci_seen, default_project_folder, saved_dirs,
       disconnected_projects });
   }
   if (bits.length === 1 && request.method === 'GET') {
