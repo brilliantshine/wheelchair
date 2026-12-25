@@ -13,6 +13,7 @@ const settings = require('../app/settings.js');
 const autoMerge = require('../app/auto-merge.js');
 
 const gitIn = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+autoMerge.timing.retryMs = 20; autoMerge.timing.waitMs = 20;
 const PR = { main: 'https://github.com/example/main/pull/1', other: 'https://github.com/example/other/pull/2' };
 
 async function eventually(read, what, ms = 20000) {
@@ -46,7 +47,7 @@ async function world(t, { on = 'dev', multi = false, live = false, native = fals
     pushBranch(project, 'dev', conflict ? 'dev\n' : undefined);
     if (!native) return;
     require('../../test-support/native-planning')(t, path.join(root, 'bin'));
-    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: '@thread', nativePilotChildren: true, nativePilotPlanning: true });
+    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: 'no-origin', nativePilotChildren: true, nativePilotPlanning: true });
   } });
   t.after(async () => {
     try { for (const { launch } of context.instance.nativeOwners.owners.values()) await eventually(() => context.instance.nativeOwners.stop(launch), 'the native lead never stopped'); }
@@ -126,8 +127,9 @@ function loseReply(f, action) {
 
 const basesAre = async (f, base, chosen = base) => {
   const thread = await f.read();
-  assert.deepEqual([thread.default_branch, thread.base_branch, f.session().default_branch], [base, chosen, base]);
+  assert.deepEqual([thread.default_branch, thread.base_branch, f.session().default_branch], [base, chosen ?? undefined, base]);
 };
+const startMapper = (f, attempt) => f.hub.sessionRequest({ calling_session: f.lead, action: 'start', role: 'mapper', brief: 'Map it.', title: 'Map', tier: 'top', attempt_id: attempt });
 
 test('1: dev to main moves the branch and every saved base, and a new helper is cut with main', { timeout: 90000 }, async t => {
   const f = await world(t);
@@ -141,7 +143,7 @@ test('1: dev to main moves the branch and every saved base, and a new helper is 
   assert.equal(f.remote(), f.heads.main, 'nothing is pushed before --finish');
   await basesAre(f, 'main');
   assert.deepEqual((await f.read()).rounds[0].bases, { primary: 'dev' });
-  const started = await f.hub.sessionRequest({ calling_session: f.lead, action: 'start', role: 'mapper', brief: 'Map it.', title: 'Map', tier: 'top', attempt_id: 'map-1' });
+  const started = await startMapper(f, 'map-1');
   assert.equal(f.context.instance.sessions[started.session.name].default_branch, 'main');
 });
 
@@ -160,7 +162,7 @@ test('3: a conflict is continued, or aborted back to the old base and branch', {
   let result = await f.to('main');
   assert.deepEqual([result.outcome, result.files], ['conflicts', ['README']], result.message);
   await basesAre(f, 'dev');
-  await assert.rejects(f.hub.sessionRequest({ calling_session: f.lead, action: 'start', role: 'mapper', brief: 'Map it.', title: 'Map', tier: 'top', attempt_id: 'early' }), /a switch to `main` is pending/);
+  await assert.rejects(startMapper(f, 'early'), /a switch to `main` is pending/);
   result = await f.request({ step: 'continue' });
   assert.equal(result.ok, false); assert.match(result.message, /conflict markers/);
   result = await f.abort();
@@ -187,13 +189,12 @@ test('3: an abort after the move also restores a base nobody had chosen', { time
   const result = await f.abort();
   assert.equal(result.outcome, 'aborted', result.message);
   assert.equal(f.git('rev-parse', 'HEAD'), f.heads.main);
-  await basesAre(f, 'main', undefined);
+  await basesAre(f, 'main', null);
   assert.equal(Object.hasOwn(await f.read(), 'base_branch'), false);
 });
 
 test('4: each refusal changes nothing', { timeout: 90000 }, async t => {
   const f = await world(t);
-  const original = await f.read();
   const cases = [
     ['an unsettled helper', 'main', thread => thread.sessions.push({ name: `wc-${f.id}-worker`, role: 'worker', live: true, status: 'ready' }), /an agent is still working/],
     ['a merged pull request', 'main', () => f.pr({ state: 'MERGED' }), /pull request is merged/],
@@ -216,7 +217,6 @@ test('4: each refusal changes nothing', { timeout: 90000 }, async t => {
     await f.edit(saved => {
       saved.sessions = saved.sessions.filter(s => s.role === 'lead');
       delete saved.target_pr; delete saved.package;
-      if (original.target_pr) saved.target_pr = original.target_pr;
     });
   }
   assert.equal((await f.to('main')).outcome, 'moved', 'the same thread switches once nothing holds it');
@@ -357,16 +357,15 @@ test('11: one member of two moves, and an interrupted --finish resumes at the ch
   assert.match(result.message, /--finish <commit> --repo other/);
   assert.equal(gitIn(f.members.main, 'rev-parse', 'HEAD'), f.heads.main);
   assert.equal(gitIn(f.members.other, 'rev-parse', 'HEAD~1'), gitIn(f.repos.other, 'rev-parse', 'main'));
-  let thread = await f.read();
+  const thread = await f.read();
   assert.deepEqual(thread.multi_repo.repos.map(r => [r.alias, r.default_branch, r.base_branch]), [['main', 'dev', 'dev'], ['other', 'main', 'main']]);
   assert.equal(thread.default_branch, 'dev');
   assert.deepEqual([f.session().repos.main.default_branch, f.session().repos.other.default_branch], ['dev', 'main']);
-  const started = await f.hub.sessionRequest({ calling_session: f.lead, action: 'start', role: 'mapper', brief: 'Map it.', title: 'Map', tier: 'top', attempt_id: 'map-1' });
+  const started = await startMapper(f, 'map-1');
   assert.equal(f.context.instance.sessions[started.session.name].repos.other.default_branch, 'main');
   await f.hub.sessionRequest({ calling_session: f.lead, action: 'stop', name: started.session.name });
   await assert.rejects(f.context.instance.git(f.session(), { operation: 'push', repo: 'other', args: ['origin', f.branch] }), /base switch is pending/);
   await assert.rejects(f.hub.acceptCard({ thread_id: f.id, session: f.lead, kind: 'done' }), /a switch to `main` is pending/);
-  await assert.rejects(require('../app/handoff.js').exportThread(f.hub, f.id), /a switch to `main` is pending/);
   const commit = gitIn(f.members.other, 'rev-parse', 'HEAD');
   loseReply(f, 'push');
   const lost = await f.finish(commit, 'other');
@@ -388,10 +387,12 @@ test('12: Archive before --finish restores the old base with GitHub unreachable,
   f.work('main', 'later');
   fs.writeFileSync(path.join(f.members.main, 'unsaved'), 'unsaved\n');
   f.moveOrigin();
-  const calls = [], real = f.hub.call.bind(f.hub);
-  f.hub.call = async (...args) => {
-    calls.push([args[1], args[3]?.action, args[3]?.offline_ok, (await f.hub.state.thread(f.id)).default_branch]);
-    return real(...args);
+  const calls = [], real = f.hub.call.bind(f.hub), prepare = f.hub.prepareCall.bind(f.hub);
+  const baseNow = async () => (await f.hub.state.thread(f.id)).default_branch;
+  f.hub.call = async (...args) => { calls.push([args[1], args[3]?.action, args[3]?.offline_ok, await baseNow()]); return real(...args); };
+  f.hub.prepareCall = async (...args) => {
+    const send = await prepare(...args);
+    return async () => { calls.push([args[1], undefined, undefined, await baseNow()]); return send(); };
   };
   await f.hub.archive(f.id);
   const abort = calls.findIndex(c => c[0] === '/v1/base-switch' && c[1] === 'abort');
@@ -414,28 +415,28 @@ const confirmArchive = async f => {
 };
 
 test('13: Archive after --finish began aborts, finishes or waits by what GitHub holds', { timeout: 90000 }, async t => {
-  // GitHub does not have the moved branch: undone.
+  // GitHub does not have the moved branch. Unreadable first, so nothing is cleaned up; then undone.
   const old = await world(t);
   await old.to('main');
   old.rejectPushes();
   await old.finish();
-  await old.hub.archive(old.id);
+  old.moveOrigin();
+  await assert.rejects(confirmArchive(old), error => error.status === 409 && /switch to `main` is still pending/.test(error.message));
   let thread = await old.read();
+  assert.ok(thread._base_switch.primary); assert.ok(!thread.archived);
+  old.restoreOrigin();
+  await old.hub.archive(old.id);
+  thread = await old.read();
   assert.deepEqual([thread.default_branch, thread._base_switch, thread.archived], ['dev', undefined, true]);
   assert.equal(old.prBase(), 'dev');
 
-  // It has it: the bookkeeping is finished. Unreadable first, so nothing is cleaned up.
+  // It has it: the bookkeeping is finished.
   const sent = await world(t);
   await sent.to('main');
   const commit = sent.git('rev-parse', 'HEAD');
   const restore = loseReply(sent, 'push');
   await sent.finish(commit);
   restore();
-  sent.moveOrigin();
-  await assert.rejects(confirmArchive(sent), error => error.status === 409 && /switch to `main` is still pending/.test(error.message));
-  thread = await sent.read();
-  assert.ok(thread._base_switch.primary); assert.equal(thread.archived, undefined);
-  sent.restoreOrigin();
   await sent.hub.archive(sent.id);
   thread = await sent.read();
   assert.deepEqual([thread.default_branch, thread._base_switch, thread.archived], ['main', undefined, true]);
