@@ -296,6 +296,21 @@ test('round HTTP retries join a single machine operation and reject another mach
 
 const LEAD = 'wc-abcdef123456-lead';
 // A real hub over a finished round 1. `pr` is what GitHub says about its pull request.
+// Hands a queued decision to the lead the way a delivery does.
+async function handOver(edit, match) {
+  let record;
+  await edit(saved => {
+    const follow = require('../app/follow-through.js');
+    const lead = saved.sessions[0], entry = lead.queue.find(match);
+    entry.submit_id = `submit-${entry.id}`;
+    record = follow.reserve(saved, lead, entry);
+    follow.publish(saved, lead, entry, record, entry.text);
+    if (record.state === 'pending') record.state = 'confirmed';
+    lead.queue = saved.queues[lead.name] = lead.queue.filter(item => item !== entry);
+    record = structuredClone(record);
+  });
+  return record;
+}
 async function world(t, { pr = 'MERGED', change = () => {}, stateDir = path.join(makeTempSync('round-next-'), 'state') } = {}) {
   const { Hub } = require('../app/hub.js');
   const w = { pr, starts: [], hubs: [] };
@@ -338,20 +353,7 @@ async function world(t, { pr = 'MERGED', change = () => {}, stateDir = path.join
       consent: { record: id, proof: `proof-${id}`, actions: { keep: 'round', leave: 'none' } },
       round: { option: 'keep', when: 'after-merge', title: 'Search', work: 'plan', summary: 'Search filters', ...round } });
   };
-  // Hands a queued decision to the lead the way a delivery does.
-  w.deliver = async match => {
-    let record;
-    await w.edit(saved => {
-      const lead = saved.sessions[0], entry = lead.queue.find(match);
-      entry.submit_id = `submit-${entry.id}`;
-      record = require('../app/follow-through.js').reserve(saved, lead, entry);
-      require('../app/follow-through.js').publish(saved, lead, entry, record, entry.text);
-      if (record.state === 'pending') record.state = 'confirmed';
-      lead.queue = saved.queues[lead.name] = lead.queue.filter(item => item !== entry);
-      record = structuredClone(record);
-    });
-    return record;
-  };
+  w.deliver = match => handOver(w.edit, match);
   w.command = record => start.start(w.hub, w.id, LEAD, { record: record.id, proof: record.proof, title: record.round.title, work: record.round.work, list: record.round.list });
   return w;
 }
@@ -617,4 +619,174 @@ test('chat, Archive and export name the saved round and list, and the raw record
   assert.equal(chat.thread.round_start.allowed, true);
   const { listThreads } = require('../app/routes.js');
   assert.equal((await listThreads(w.hub)).find(row => row.id === w.id).next_round, undefined);
+});
+
+// ---- End to end: a real hub, a real machine service and real repositories -------------------------
+
+const { execFile, execFileSync } = require('node:child_process');
+const gitIn = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+async function eventually(read, what, ms = 20000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { const value = await read(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 30)); }
+  assert.fail(what);
+}
+
+// A live lead whose round 1 pull request was squash-merged. `gh` answers from a file.
+async function shipped(t, { native = false, state = 'MERGED' } = {}) {
+  const { setupRealMachine } = require('./helpers/real-machine');
+  const { api, thread: makeThread } = require('./helpers/app');
+  const fsp = require('node:fs/promises');
+  const { onto } = require('./helpers/finished-round');
+  const context = await setupRealMachine({ async beforeViewerStart({ instance, project, root }) {
+    await fsp.writeFile(path.join(root, 'bin', 'gh'), `#!/bin/sh\ncat '${root}/pr.json'\n`, { mode: 0o755 });
+    if (!native) return;
+    require('../../test-support/native-planning')(t, path.join(root, 'bin'));
+    Object.assign(instance.options, { nativePilotProject: project, nativeRequired: true, nativePilotDocuments: '@thread', nativePilotChildren: true, nativePilotPlanning: true });
+  } });
+  t.after(async () => {
+    try { for (const { launch } of context.instance.nativeOwners.owners.values()) await eventually(() => context.instance.nativeOwners.stop(launch), 'the native lead never stopped'); }
+    finally { await context.close(); }
+  });
+  context.instance.config.hub_url = context.server.url;
+  const made = await makeThread(context, { project: context.project, cli: native ? 'codex' : 'claude' });
+  assert.ok(made.id, JSON.stringify(made));
+  const f = { context, id: made.id, lead: made.sessions[0].name, worktree: made.sessions[0].worktree, branch: made.sessions[0].branch };
+  await eventually(() => context.instance.sessions[f.lead]?.status === 'ready', 'the lead never became ready');
+  f.git = (...args) => gitIn(f.worktree, ...args);
+  f.session = () => context.instance.sessions[f.lead];
+  const file = path.join(context.state, 'threads', `${f.id}.json`);
+  f.read = async () => JSON.parse(await fsp.readFile(file, 'utf8'));
+  f.api = (route, options) => api(context, `/threads/${f.id}${route}`, options);
+  f.pr = (value, head) => fsp.writeFile(path.join(context.root, 'pr.json'), JSON.stringify({ state: value, headRefOid: head, headRefName: f.branch, baseRefName: 'main' }));
+  // Round 1's plan and work, on its own branch and then squashed onto main.
+  await fsp.mkdir(path.join(f.worktree, 'docs/plans/first'), { recursive: true });
+  await fsp.writeFile(path.join(f.worktree, 'docs/plans/first/IDEA.md'), 'Round one\n');
+  await fsp.writeFile(path.join(f.worktree, 'shipped'), 'round one\n');
+  f.git('add', '.'); f.git('commit', '-qm', 'round one'); f.git('push', '-q', 'origin', f.branch);
+  f.head = f.git('rev-parse', 'HEAD');
+  gitIn(context.project, 'merge', '-q', '--squash', f.branch); gitIn(context.project, 'commit', '-qm', 'Round one (#1)'); gitIn(context.project, 'push', '-q', 'origin', 'main');
+  f.base = gitIn(context.project, 'rev-parse', 'main');
+  await f.pr(state, f.head);
+  const facts = beforeRound2();
+  const thread = await f.read();
+  onto(thread, JSON.parse(JSON.stringify(facts).replaceAll('a'.repeat(40), f.head).replaceAll(facts.branch, f.branch)));
+  if (state !== 'MERGED') {
+    for (const key of ['_completion_evidence', 'merge_noticed_url', 'merge_noticed_at']) delete thread[key];
+    thread.cards = thread.cards.filter(c => c.kind !== 'merged'); thread.last_status = 'done';
+  }
+  await fsp.writeFile(file, JSON.stringify(thread, null, 2));
+  return f;
+}
+const press = (f, text) => f.api('/cards/merged/press', { method: 'POST', body: { action: 'next-round', value: text } });
+
+test('C1: a lost reply and a repeated command start one round, and the same lead commits and pushes on it', { timeout: 90000 }, async t => {
+  const f = await shipped(t);
+  const machineRound = require('../../machine/lib/thread-round.js'), real = machineRound.startRound;
+  let calls = 0;
+  t.mock.method(machineRound, 'startRound', async (...args) => {
+    const answer = await real(...args);
+    if (++calls === 1) { assert.equal(answer.outcome, 'finished'); throw Object.assign(new Error('the reply was lost'), { status: 502 }); }
+    return answer;
+  });
+  const pressed = await press(f, 'Add search filters');
+  assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
+  const record = await eventually(async () => (await f.read()).follow_through?.find(r => r.card_id === 'merged' && r.proof), 'the decision never reached the lead');
+  const wc = (...args) => new Promise(resolve => execFile(process.execPath, [require.resolve('../app/wc.js'), ...args], { cwd: f.worktree, encoding: 'utf8',
+    env: { ...process.env, WHEELCHAIR_SESSION_TOKEN: f.session().token, WHEELCHAIR_MACHINE_ORIGIN: `http://127.0.0.1:${f.context.machine.port}`, WHEELCHAIR_MACHINE_URL: '', WHEELCHAIR_REPOS: '' } },
+  (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr })));
+  const command = ['round', 'start', '--record', record.id, '--proof', record.proof, '--title', 'Search filters', '--work', 'plan'];
+  const first = await wc(...command);
+  assert.notEqual(first.code, 0); assert.match(first.stderr + first.stdout, /run the same command again/);
+  assert.equal((await f.read()).cards.filter(c => c.kind === 'round').length, 0);
+  const second = await wc(...command);
+  assert.equal(second.code, 0, second.stderr);
+  const again = await wc(...command);
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal(calls, 2, 'a finished start is answered from its record');
+  const saved = await f.read();
+  assert.equal(saved.cards.filter(c => c.kind === 'round').length, 1);
+  assert.equal(saved.round.n, 2);
+  const branch = saved.branch;
+  assert.match(branch, new RegExp(`^wc/search-filters-r2/${f.id}$`));
+  assert.equal(f.git('branch', '--show-current'), branch);
+  assert.equal(f.git('rev-parse', 'HEAD'), f.base);
+  assert.equal(f.session().branch, branch);
+  assert.deepEqual(saved.sessions.filter(s => s.role === 'lead').map(s => [s.name, s.live, s.branch]), [[f.lead, true, branch]]);
+  require('node:fs').writeFileSync(path.join(f.worktree, 'filters'), 'round two\n');
+  const commit = await wc('git', 'commit', '--paths', 'filters', '-m', 'Add filters');
+  assert.equal(JSON.parse(commit.stdout).ok, true, commit.stderr + commit.stdout);
+  const push = await wc('git', 'push', '-u', 'origin', `HEAD:${branch}`);
+  assert.equal(JSON.parse(push.stdout).ok, true, push.stderr + push.stdout);
+  assert.equal(f.git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0], f.git('rev-parse', 'HEAD'));
+  assert.equal(f.git('ls-remote', 'origin', `refs/heads/${f.branch}`).split('\t')[0], f.head, 'round 1 keeps its own branch');
+});
+
+test('C2: a native lead already running starts the round with its own tool and writes the new idea', { timeout: 90000 }, async t => {
+  const f = await shipped(t, { native: true });
+  const marker = name => path.join(f.context.root, 'bin', name), fs = require('node:fs');
+  assert.equal(f.session().transport, 'native');
+  const owner = f.context.instance.nativeOwners.owners.get(f.lead);
+  fs.writeFileSync(marker('next-idea'), '---\nslug: second\nstatus: draft\n---\n\nSearch filters.\n');
+  const pressed = await press(f, 'Add search filters');
+  assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
+  await eventually(() => {
+    if (fs.existsSync(marker('refused-why'))) assert.fail(`the lead's ${fs.readFileSync(marker('refused'), 'utf8')} call was refused: ${fs.readFileSync(marker('refused-why'), 'utf8')}`);
+    return fs.existsSync(marker('document'));
+  }, 'the new idea was never saved', 40000);
+  const saved = await f.read();
+  assert.equal(saved.round.n, 2);
+  assert.equal(saved.cards.filter(c => c.kind === 'round').length, 1);
+  assert.equal(f.git('branch', '--show-current'), saved.branch);
+  assert.equal(f.git('show', 'HEAD:docs/plans/second/IDEA.md').includes('Search filters.'), true);
+  assert.equal(f.git('rev-parse', 'HEAD~1'), f.base);
+  assert.equal(f.context.instance.nativeOwners.owners.get(f.lead), owner, 'the same lead process is still running');
+  assert.equal(saved.sessions.filter(s => s.role === 'lead').length, 1);
+});
+
+test('C3: a pull request that merges while a helper works starts the saved round once the helper ends', { timeout: 90000 }, async t => {
+  // The hub runs in this process so the test can fire its minute timer; the machine and its repository are real.
+  const f = await shipped(t, { state: 'OPEN' });
+  await f.context.server.stop();
+  const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: f.context.state, codeVersion: '' });
+  await hub.init();
+  t.after(() => hub.close());
+  t.mock.method(gate, 'readPrView', async () => JSON.parse(require('node:fs').readFileSync(path.join(f.context.root, 'pr.json'), 'utf8')));
+  const tick = async () => { await hub.pollMerged(); await start.sweep(hub); };
+  const edit = fn => hub.withThread(f.id, async () => { const saved = await hub.thread(f.id); fn(saved); await hub.save(saved); });
+  const helper = `wc-${f.id}-worker`;
+  await edit(saved => {
+    saved.sessions.push({ ...saved.sessions[1], name: helper, role: 'worker', started_by: f.lead, status: 'ready', live: true });
+  });
+  // The user accepts the lead's question, which saves the next round.
+  const thread = await hub.thread(f.id);
+  thread.follow_through = [{ id: 'request', kind: 'chat', text: 'Filters too', input_id: 'input', at: '2026-01-01T12:00:00Z', lead: f.lead, submit_id: 's', proof: 'proof', state: 'confirmed', budget: 1, waits: [], receipts: ['proof'] }];
+  await hub.withThread(f.id, () => hub.save(thread));
+  const question = await hub.acceptCard({ thread_id: f.id, session: f.lead, kind: 'question', fits: 'Next', question: 'Where?', why: 'Close', leaning: 'keep',
+    options: [{ id: 'keep', label: 'Save it as the next round', consequence: 'Starts after the merge' }, { id: 'leave', label: 'Leave it', consequence: 'Nothing' }],
+    consent: { record: 'request', proof: 'proof', actions: { keep: 'round', leave: 'none' } },
+    round: { option: 'keep', when: 'after-merge', title: 'Search filters', work: 'plan', summary: 'Filters' } });
+  await hub.press(f.id, question.id, { action: 'picked', value: 'Save it as the next round' });
+  assert.equal((await hub.thread(f.id)).next_round.title, 'Search filters');
+  const decision = async () => {
+    const saved = await hub.thread(f.id);
+    return [...(saved.follow_through || []), ...(saved.sessions[0].queue || []).map(entry => entry.follow).filter(Boolean)].filter(r => r.round?.source === 'next_round');
+  };
+  await f.pr('MERGED', f.head);
+  await tick(); await tick();
+  assert.equal((await decision()).length, 0, 'a working helper holds the round');
+  assert.match(start.nextState(hub, await hub.thread(f.id)).reason || '', /helper|working/);
+  await edit(saved => { Object.assign(saved.sessions.find(s => s.name === helper), { status: 'stopped', live: false }); });
+  await tick(); await tick();
+  await tick();
+  assert.equal((await decision()).length, 1, 'the lead is told once');
+  // The stand-in terminal confirms no second message, so the queued one is handed over here.
+  const record = await handOver(edit, entry => entry.follow?.round?.source === 'next_round');
+  await start.start(hub, f.id, f.lead, { record: record.id, proof: record.proof, title: 'Search filters', work: 'plan' });
+  await tick();
+  const saved = await hub.thread(f.id);
+  assert.deepEqual(saved.cards.filter(c => c.kind === 'round').map(c => [c.n, c.title]), [[2, 'Search filters']]);
+  assert.equal(saved.next_round, undefined);
+  assert.equal(f.git('branch', '--show-current'), saved.branch);
+  assert.equal((await decision()).length, 1);
 });
