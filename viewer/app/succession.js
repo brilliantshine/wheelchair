@@ -147,7 +147,7 @@ async function projectAdmitted(hub, thread) {
 }
 
 async function assessApproval(hub, thread) {
-  const approval = thread.pinned?.approval || (thread.cards || []).findLast(card => card.kind === 'approval');
+  const approval = (!thread.round && thread.pinned?.approval) || require('./rounds.js').currentCards(thread).findLast(card => card.kind === 'approval');
   if (!approval) return {};
   const remote = require('./remote-plan.js');
   let status;
@@ -159,7 +159,7 @@ async function assessApproval(hub, thread) {
     status = await require('./views.js').readStatus({ ...thread, last_status: undefined });
   }
   const after = Date.parse(approval.answered_at || approval.created_at || approval.at);
-  const buildOwner = approval.answered_action === 'start-building' && (thread.sessions || []).some(session =>
+  const buildOwner = approval.answered_action === 'start-building' && require('./rounds.js').currentSessions(thread).some(session =>
     session.role === 'sub-lead' && session.purpose !== 'planning' && session.started_by === approval.session && session.ready
     && Date.parse(session.created_at) >= after);
   return { approval_card: approval, plan_status: status, build_owner: buildOwner };
@@ -376,10 +376,10 @@ function accountSnapshot(accounts, id) {
 
 function childrenContext(thread) {
   const reports = new Map();
-  for (const card of thread.cards || []) {
+  for (const card of require('./rounds.js').currentCards(thread)) {
     if (card.kind === 'result' && card.summary) reports.set(card.session, card.summary);
   }
-  return thread.sessions.filter(session => session.live && session.role !== 'lead').map(session => ({
+  return require('./rounds.js').currentSessions(thread).filter(session => session.live).map(session => ({
     name: session.name, role: session.role, title: session.title || session.brief_title || session.role,
     started_by: session.started_by, status: session.finished ? 'finished' : session.status,
     result_summary: reports.get(session.name) || null,

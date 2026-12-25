@@ -1479,3 +1479,13 @@ test('finished switch with an uncertain rename reports its exited lead before ma
   await until(() => f.starts.length >= 2);
   assert.equal(f.starts[1].branch, target);
 });
+
+test('succession ignores finished round approval and helpers', async () => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  const policy = require('../app/succession-policy.js');
+  thread.pinned.approval = thread.cards.find(c => c.id === 'approval');
+  thread.sessions.find(s => s.name === 'sub').live = true;
+  assert.equal(policy.approvalHold(thread), false);
+  assert.deepEqual(await succession.assessApproval({}, thread), {});
+  assert.deepEqual(succession.childrenContext(thread), []);
+});

@@ -181,3 +181,14 @@ test('S1: a builder waiting for capacity does not start under a press that preda
   assert.ok(starts.includes(fresh), 'the fresh builder start request reached the machine service');
   assert.ok(!starts.includes(waiting));
 });
+
+test('new round does not inherit planning assignments or an old build press', async () => {
+  const planning = require('../app/planning.js');
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  const old = thread.sessions.find(s => s.name === 'sub');
+  old.purpose = 'planning'; old.planning = { launch: 'reserved' };
+  assert.equal(planning.assignments(thread).length, 0);
+  assert.equal(planning.pressAtReservation(thread, { created_at: '2026-01-03T00:00:00Z' }), null);
+  assert.equal(await planning.assertBuild({}, thread), null);
+  await assert.rejects(planning.bindPress({}, thread, thread.cards.find(c => c.id === 'approval')), /not the current approval/);
+});

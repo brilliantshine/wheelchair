@@ -400,7 +400,7 @@ function deriveSourceFacts(previous, thread, now = Date.now()) {
   }
 
   const prevCardsById = new Map((old.cards || []).filter((c) => c?.id).map((c) => [c.id, c]));
-  for (const card of thread.cards || []) {
+  for (const card of require('./rounds.js').currentCards(thread)) {
     const cardId = safeId(card?.id);
     if (!cardId) continue;
     const prevCard = prevCardsById.get(card.id);
@@ -580,7 +580,7 @@ function collectOpenBaselineFacts(source, now, { includeDelegationOnly = false }
   }
 
   if (includeDelegationOnly) {
-    for (const card of source.cards || []) {
+    for (const card of require('./rounds.js').currentCards(source)) {
       const cardId = safeId(card?.id);
       if (!cardId || seenCardIds.has(card.id)) continue;
       let delFields = null;
@@ -744,7 +744,7 @@ function computeFactOpenState(fact, source, now = Date.now()) {
   if (fact.category === 'completion') return false;
   if (fact.card_id) {
     if (fact.card_kind === 'offer') {
-      return (source.cards || []).some((c) => c.id === fact.card_id && isOpenOfferCard(c));
+      return require('./rounds.js').currentCards(source).some((c) => c.id === fact.card_id && isOpenOfferCard(c));
     }
     if (fact.card_kind === 'check') {
       const card = (source.cards || []).find((c) => c.id === fact.card_id);

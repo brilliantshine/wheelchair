@@ -1148,3 +1148,11 @@ test('(R1-4) obsolete broken check for older Done with same commit on different 
   assert.equal((withCurrentCheck._project_follow_journal?.facts || []).some((f) => f.card_id === 'check-new'), true);
   assert.equal(projectFollow.computeFactOpenState({ card_id: 'check-new', card_kind: 'check', category: 'decision' }, withCurrentCheck), true);
 });
+
+test('new round baseline does not inherit an earlier open offer', () => {
+  const source = require('./helpers/finished-round.js').finishedRound();
+  source.cards.find(c => c.id === 'offer').answered = false;
+  const facts = projectFollow.collectOpenBaselineFacts(source, Date.now(), { includeDelegationOnly: true });
+  assert.equal(facts.some(f => f.card_id === 'offer'), false);
+  assert.equal(projectFollow.computeFactOpenState({ category: 'decision', card_kind: 'offer', card_id: 'offer' }, source), false);
+});
