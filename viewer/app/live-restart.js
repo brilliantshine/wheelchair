@@ -19,7 +19,7 @@ const ENDED_IDENTITIES_MAX = 50;
 const ATTEMPT_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 
 const SAFE_RECEIPT_FIELDS = [
-  'transport', 'native_runtime', 'native_initial', 'session_instance', 'pane_generation',
+  'transport', 'native_runtime', 'native_initial', 'session_instance', 'pane_generation', 'round_capable',
   'status',
   'worktree',
   'created_worktree',
