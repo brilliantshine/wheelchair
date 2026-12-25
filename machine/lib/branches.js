@@ -38,3 +38,33 @@ async function fetchBase(repo, base) {
 }
 module.exports.fetchBase = fetchBase;
 module.exports.missingMessage = missingMessage;
+
+async function create(repo, { name, from } = {}) {
+  const run = (...args) => exec('git', ['-C', repo, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 60000 });
+  const refused = (code, message, reason) => ({ outcome: 'refused', code, message, ...(reason ? { reason } : {}) });
+  if (typeof name !== 'string' || !name || name.startsWith('-')) return refused('invalid', "That isn't a valid branch name.");
+  try { await run('check-ref-format', '--branch', name); } catch (_) { return refused('invalid', "That isn't a valid branch name."); }
+  const hidden = hiddenPrefix(name);
+  if (hidden) return refused('hidden', `Names starting with ${hidden} are used by threads. Pick another.`);
+  if (!from) {
+    try { from = (await list(repo)).default; } catch (_) { return refused('unreachable', "Couldn't reach GitHub. Nothing was created."); }
+  }
+  const source = await fetchBase(repo, from);
+  if (!source.ok) return source.code === 'base_missing' ? refused('source_missing', `${from} no longer exists on GitHub.`) : refused('unreachable', "Couldn't reach GitHub. Nothing was created.");
+  const ref = `refs/heads/${name}`;
+  const read = async () => (await run('ls-remote', '--heads', 'origin', ref)).stdout.trim().split(/\s+/)[0] || null;
+  try { if (await read()) return refused('exists', `${name} already exists.`); } catch (_) { return refused('unreachable', "Couldn't reach GitHub. Nothing was created."); }
+  try {
+    await run('push', '--no-verify', `--force-with-lease=${ref}:`, 'origin', `${source.commit}:${ref}`);
+    return { outcome: 'created', name, commit: source.commit };
+  } catch (error) {
+    let actual;
+    try { actual = await read(); } catch (_) { return refused('unreachable', "Couldn't reach GitHub. Nothing was created."); }
+    if (actual === source.commit) return { outcome: 'created', name, commit: source.commit };
+    if (actual) return refused('exists', `${name} already exists.`);
+    const reason = (error.stderr || error.message).trim();
+    if (/permission denied|403|not authorized|access denied|write access/i.test(reason)) return refused('no_push', "This machine's GitHub account can't push to this repository.");
+    return refused('rule', `GitHub's rules don't allow creating ${name}.`, reason);
+  }
+}
+module.exports.create = create;
