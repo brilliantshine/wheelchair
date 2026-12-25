@@ -192,3 +192,18 @@ test('new round does not inherit planning assignments or an old build press', as
   assert.equal(await planning.assertBuild({}, thread), null);
   await assert.rejects(planning.bindPress({}, thread, thread.cards.find(c => c.id === 'approval')), /not the current approval/);
 });
+
+test('an earlier Done cannot release this round’s accepted build hold', async t => {
+  const planning = require('../app/planning.js');
+  const remote = require('../app/remote-plan.js');
+  const settings = require('../app/settings.js');
+  t.mock.method(settings, 'projectAdmission', async () => {});
+  t.mock.method(remote, 'isRemote', async () => true);
+  t.mock.method(remote, 'call', async () => ({ plan_head: 'b'.repeat(40), status: 'approved', plan_revision: 'revision' }));
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.slug = 'second';
+  thread.cards.push({ id: 'approval-2', kind: 'approval', answered: true, answered_action: 'start-building', at: '2026-01-02T00:00:01.000Z' });
+  await assert.rejects(planning.start({}, thread, thread.sessions[0], {
+    role: 'sub-lead', attempt_id: 'new-attempt', input_commit: 'a'.repeat(40),
+  }), /an approval is open or the build was accepted/);
+});

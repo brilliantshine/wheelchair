@@ -1156,3 +1156,23 @@ test('new round baseline does not inherit an earlier open offer', () => {
   assert.equal(facts.some(f => f.card_id === 'offer'), false);
   assert.equal(projectFollow.computeFactOpenState({ category: 'decision', card_kind: 'offer', card_id: 'offer' }, source), false);
 });
+
+
+test('a late merge observation from an earlier round is not a new round completion', () => {
+  const after = require('./helpers/finished-round.js').finishedRound();
+  const previous = structuredClone(after);
+  previous._completion_evidence['done:done'].merged = false;
+  projectFollow.deriveSourceFacts(previous, after);
+  assert.equal((after._project_follow_journal?.facts || []).some(f => f.milestone === 'merged'), false);
+});
+
+test('a prior round broken Check remains an open decision when its own completion matches', t => {
+  const source = require('./helpers/finished-round.js').finishedRound();
+  const check = source.cards.find(c => c.id === 'check');
+  check.steps[0].agent = 'broken';
+  const consent = require('../app/follow-through-consent.js');
+  t.mock.method(consent, 'currentCheckDone', (thread, card) => card === check ? source.cards.find(c => c.id === 'done') : null);
+  const facts = projectFollow.collectOpenBaselineFacts(source, Date.now(), { includeDelegationOnly: true });
+  assert.ok(facts.some(f => f.card_id === 'check'));
+  assert.equal(projectFollow.computeFactOpenState({ category: 'decision', card_kind: 'check', card_id: 'check' }, source), true);
+});
