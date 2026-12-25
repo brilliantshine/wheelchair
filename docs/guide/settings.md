@@ -6,13 +6,18 @@ Settings controls how wheelchair chooses agents and how the app looks and commun
 
 Under **Settings → You → Help**, choose **Report a problem** to make an app-wide report. See [reporting a problem](threads.md#how-do-i-report-a-problem) for what it contains and how to review and save it.
 
-Source: `viewer/pages/settings.js:3856`
+Source: `viewer/pages/settings.js:3951`
+### What do the Voice settings do?
+
+These settings apply to this browser only. **Spoken replies** turns reading aloud on or off (off by default). **Review before sending** keeps dictated words in the box for you to check (on by default); turn it off to send when you stop. **Push-to-talk shortcut** changes the computer shortcut. A shortcut must include **Ctrl**, **Alt** or **Meta** and one other key; combinations without one of those modifiers are refused. Choose the **Voice** and set **Speed** from 0.75× to 1.5×.
+
+Source: `viewer/pages/voice.js:5-10`, `viewer/pages/voice.js:230-233`, `viewer/pages/voice.js:123-130`, `viewer/pages/settings.js:1071-1088`, `viewer/pages/settings.js:1093-1109`, `viewer/pages/settings.js:1117-1123`
 
 ### How long does a Run a command card wait before expiring?
 
 By default, a waiting card expires after 1 hour. Under **Settings → Threads**, choose another interval or **Never**; changes also apply to cards already waiting.
 
-Source: `viewer/app/settings.js:107`, `viewer/pages/settings.js:1380`, `viewer/pages/settings.js:1398`, `viewer/pages/settings.js:1403`
+Source: `viewer/app/settings.js:109`, `viewer/pages/settings.js:1474`, `viewer/pages/settings.js:1492`, `viewer/pages/settings.js:1497`
 
 ### Can I choose the default verification level?
 
@@ -24,13 +29,13 @@ Source: `viewer/pages/projects.html:111`, `viewer/pages/projects.html:112`, `vie
 
 Yes. Under **Models**, **Reviewers and checkers** lets you choose **Mix families**, which uses different AI providers for plan reviewers and the checker where available, or an available provider, a company supplying an AI service. If a selected family is unavailable, the app can fall back and report that.
 
-Source: `viewer/pages/settings.js:1253`, `viewer/pages/settings.js:1254`, `viewer/app/balancer.js:340`
+Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`, `viewer/app/balancer.js:353`
 
 ### Can I set model tiers and escalation?
 
 Yes. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Set models and role tiers under **Models**; **Escalation** offers **What steps up first**, **Highest effort**, **Highest tier** and **Ask me before**. Escalation changes apply to builds started afterwards.
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1299`, `viewer/pages/settings.js:1324`, `viewer/pages/settings.js:1341`, `viewer/pages/settings.js:1356`, `viewer/pages/settings.js:1357`, `viewer/pages/settings.js:1358`, `viewer/pages/settings.js:1359`, `viewer/pages/settings.js:1360`
+Source: `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:30`, `viewer/pages/settings.js:1393`, `viewer/pages/settings.js:1418`, `viewer/pages/settings.js:1435`, `viewer/pages/settings.js:1450`, `viewer/pages/settings.js:1451`, `viewer/pages/settings.js:1452`, `viewer/pages/settings.js:1453`, `viewer/pages/settings.js:1454`
 
 ### How do existing Antigravity model settings carry over?
 
@@ -42,7 +47,7 @@ Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`,
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider reserved for leads. The checkboxes choose which roles go elsewhere or wait when current capacity is below the margin and a refill is known. Once current capacity falls below **Warn me below (%)**, a forecast of capacity below the margin at refill can also hold those roles. Forecast warnings may appear earlier. **Save for leads** changes which provider is tried first for sessions without a provider preference.
 
-Source: `viewer/pages/settings.js:2703`, `viewer/pages/settings.js:2827-2833`, `viewer/app/balancer.js:148-150`, `viewer/app/usage.js:257-266`
+Source: `viewer/pages/settings.js:2768`, `viewer/pages/settings.js:2899-2905`, `viewer/app/balancer.js:148-150`, `viewer/app/usage.js:257-266`
 
 ### How often will agents draw diagrams?
 
@@ -54,19 +59,19 @@ Source: `viewer/pages/settings.js:489`, `viewer/pages/settings.js:490`, `viewer/
 
 Yes. Under **Agent behavior**, templates set role behavior and can be scoped to **All projects** or a project. **Lessons learned** are guidance saved by agents for future agents, with possible AI and project limits.
 
-Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1616`, `viewer/pages/settings.js:2002`, `viewer/pages/settings.js:1657`
+Source: `viewer/pages/settings.js:17`, `viewer/pages/settings.js:1681`, `viewer/pages/settings.js:2067`, `viewer/pages/settings.js:1722`
 
 ### Can I change the writing style and appearance?
 
 Yes. Under **You**, **Writing style** controls length, lists and headings, technical terms, phrases to avoid and your own instructions; only leads follow it. Theme modes are system, light and dark, with presets and custom colors. **Background Customization** lets you set a background across devices.
 
-Source: `viewer/pages/settings.js:2147`, `viewer/pages/settings.js:2153`, `viewer/pages/settings.js:2154`, `viewer/pages/settings.js:2155`, `viewer/pages/settings.js:2157`, `viewer/pages/settings.js:2161`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:3049`, `viewer/app/theme.js:7`
+Source: `viewer/pages/settings.js:2212`, `viewer/pages/settings.js:2218`, `viewer/pages/settings.js:2219`, `viewer/pages/settings.js:2220`, `viewer/pages/settings.js:2222`, `viewer/pages/settings.js:2226`, `viewer/app/theme.js:4`, `viewer/app/theme.js:5`, `viewer/app/theme.js:28`, `viewer/pages/settings.js:3121`, `viewer/app/theme.js:7`
 
 ### Can I turn the assistant and project leads on or off?
 
 Yes. Use the separate **Personal assistant** and **Project leads** switches under **Assistant and project leads**. Turning a switch off starts stopping the running session, but that acknowledgment alone does not confirm the stop has finished. For a session with waiting messages or an inherited permission hold when you turn it off, wait for **Stop confirmed** in **Agents** before turning the switch back on and starting a replacement. Eligible queued messages stay with the original session while it remains live. See [personal assistant and project lead](assistant-and-project-lead.md) for their scope.
 
-Source: `viewer/pages/settings.js:1368`, `viewer/pages/settings.js:1371`, `viewer/app/project-lead.js:461`, `viewer/app/agents.js:228-249`, `viewer/pages/agents.js:269-272`
+Source: `viewer/pages/settings.js:1463`, `viewer/pages/settings.js:1466`, `viewer/app/project-lead.js:461`, `viewer/app/agents.js:228-249`, `viewer/pages/agents.js:269-272`
 
 ### Why did updating wheelchair stop with "Local uncommitted changes"?
 
@@ -80,4 +85,4 @@ Under **Settings → AI providers → Harnesses**, **Keep agent programs updated
 
 Each installed program shows its version and, when available, whether it was updated, already current, failed, is updating, is waiting for agents to finish, or was installed outside wheelchair. Failed updates show the error.
 
-Source: `viewer/pages/settings.js:3283-3292`, `viewer/pages/settings.js:3363-3370`, `viewer/app/harness-update.js:30-38`, `viewer/app/harness-update.js:43-55`
+Source: `viewer/pages/settings.js:3378-3387`, `viewer/pages/settings.js:3458-3465`, `viewer/app/harness-update.js:30-38`, `viewer/app/harness-update.js:43-55`

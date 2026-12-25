@@ -1,0 +1,32 @@
+/* Voice controls shared by the thread composer and the assistant pop-up. Each places its own mic button. */
+.voice-mic-icon { display: flex; }
+.voice-mic-icon svg { width: 18px; height: 18px; }
+.voice-above { width: 100%; max-width: 820px; margin: 0 auto; }
+.voice-listening { display: flex; align-items: center; gap: 9px; padding: 0 0 8px 10px; color: var(--ink-2); font-size: 13px; }
+.voice-listening[hidden], .voice-note[hidden], .voice-unlock[hidden] { display: none; }
+.voice-listening-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--warn); }
+.voice-meter { display: flex; align-items: center; gap: 3px; height: 23px; margin-left: auto; }
+.voice-meter i { width: 3px; height: 8px; border-radius: 3px; background: var(--accent-vis);
+  opacity: calc(0.35 + var(--voice-level, 0)); }
+.voice-meter i:nth-child(3n) { height: 20px; }
+.voice-meter i:nth-child(2n) { height: 14px; }
+.voice-discard { display: grid; place-items: center; flex: none; width: 36px; height: 36px; min-height: 36px; padding: 0; }
+.voice-discard svg { width: 18px; height: 18px; }
+.voice-note { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--ink-2); font-size: 12px; }
+.voice-unlock { display: block; margin: 0 0 8px auto; min-height: 36px; padding: 5px 10px; font-size: 12px; }
+.voice-speech-row { display: flex; align-items: center; gap: 9px; margin-top: 12px;
+  color: var(--dim); font-size: 12px; }
+.voice-stop-speaking { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 10px; border-radius: 8px; }
+.voice-stop-speaking svg { width: 14px; height: 14px; }
+.voice-switch-track { position: relative; flex: none; width: 34px; height: 18px; border: 1px solid var(--line-2);
+  border-radius: 999px; background: var(--panel-2); }
+.voice-switch-track::after { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--dim); content: ''; transition: transform 120ms ease; }
+.voice-toggle[aria-checked="true"] .voice-switch-track { border-color: var(--accent-vis); background: var(--accent-vis); }
+.voice-toggle[aria-checked="true"] .voice-switch-track::after { background: var(--bg); transform: translateX(16px); }
+
+@media (max-width: 899px) {
+  .voice-discard, .voice-unlock { min-height: 44px; }
+  .voice-discard { width: 44px; height: 44px; }
+}

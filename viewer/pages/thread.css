@@ -628,6 +628,19 @@ iframe.mockup-frame { display: block; position: absolute; top: 0; left: 0; borde
 #before-handoff { margin: 12px; }
 #handoff-history p { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Voice: an icon the size of its neighbours in the composer row, and a strip above the box while the mic is on. */
+#composer .send-row { grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-areas: 'ta voice attach btn'; align-items: end; }
+#composer textarea { grid-area: ta; }
+#composer .voice-mic { grid-area: voice; display: grid; place-items: center; width: 36px; height: 36px; min-height: 36px; padding: 0; }
+#composer .voice-mic.is-listening { border-color: var(--warn-line); color: var(--warn); }
+#chat > .card:has(> .voice-speech-row) { margin-bottom: 46px; }
+#chat > .card > .voice-speech-row { position: absolute; top: 100%; left: 0; margin-top: 12px; }
+.head-actions.menu-open > .voice-toggle { justify-content: space-between; }
+@media (max-width: 899px) {
+  #composer .voice-mic { width: 44px; height: 44px; min-height: 44px; border-radius: 10px; }
+}
+
 /* ---- check card ---- */
 .card-check { min-width: 0; max-width: 100%; }
 .card-check .check-update { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -722,8 +735,8 @@ body.assistant-thread .col-side, body.assistant-thread #files-toggle, body.assis
 }
 
 body.assistant-thread #composer .composer-box:has(textarea:focus-visible) { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
-body.personal-assistant-thread #composer .send-row { grid-template-columns: 1fr auto; grid-template-areas: "ta btn"; align-items: end; }
-body.assistant-thread:not(.personal-assistant-thread) #composer .send-row { grid-template-columns: 1fr auto auto; grid-template-areas: "ta attach btn"; align-items: end; }
+body.personal-assistant-thread #composer .send-row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "ta voice btn"; align-items: end; }
+body.assistant-thread:not(.personal-assistant-thread) #composer .send-row { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "ta voice attach btn"; align-items: end; }
 body.assistant-thread #composer textarea { height: 36px; min-height: 36px; max-height: 120px; line-height: 20px; overflow-y: hidden; border: 0; padding: 8px 0; }
 body.assistant-thread #composer textarea:focus-visible { outline: 0; }
 body.personal-assistant-thread #attachments, body.personal-assistant-thread #attachment-error { display: none; }
