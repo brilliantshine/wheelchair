@@ -367,3 +367,50 @@ test('a confirmed rename updates saved session and member branches without touch
   assert.deepEqual(thread.sessions.map(s => s.branch), [target, 'other']);
   assert.deepEqual(Object.values(thread.sessions[0].repos).map(r => r.branch), [target, 'main']);
 });
+
+test('real machine lost rename reply is reconciled before Done checks the named PR', { timeout: 30000 }, async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const { createHarness, startBoundCodexThread, waitFor } = require('./helpers/hub-machine');
+  const h = await createHarness();
+  try {
+    const { threadId, leadName } = await startBoundCodexThread(h);
+    const target = `wc/lost-reply/${threadId}`;
+    const state = async () => JSON.parse(await fs.readFile(path.join(h.hubStateDir, 'threads', `${threadId}.json`), 'utf8'));
+    const initial = await state();
+    assert.equal(initial.branch, `wc/${threadId}`);
+    let dropped = false;
+    await h.installProxy(async ({ req, res, forward }) => {
+      if (req.url === '/v1/thread-branch' && !dropped) {
+        const result = await forward();
+        assert.deepEqual(JSON.parse(result.body), { result: 'named', branch: target });
+        dropped = true;
+        res.destroy();
+        return true;
+      }
+      return false;
+    });
+    const title = await h.api('/machine/cards', { method: 'POST', secret: h.secret,
+      body: { thread_id: threadId, session: leadName, kind: 'title', title: 'Lost reply' } });
+    assert.equal(title.status, 202, JSON.stringify(title.body));
+    const unsure = await waitFor(async () => { const row = await state(); return dropped && row.branch_unsure && row; }, { timeoutMs: 5000, label: 'lost rename' });
+    assert.equal(unsure.branch, `wc/${threadId}`);
+    assert.equal(execFileSync('git', ['-C', unsure.worktree, 'branch', '--show-current'], { encoding: 'utf8' }).trim(), target);
+    const head = execFileSync('git', ['-C', unsure.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const gh = path.join(process.env.PATH.split(path.delimiter)[0], 'gh');
+    const oldGh = await fs.readFile(gh);
+    const pr = { state: 'OPEN', mergeStateStatus: 'CLEAN', headRefName: target, baseRefName: 'main', headRefOid: head, statusCheckRollup: [] };
+    await fs.writeFile(gh, `#!/bin/sh\nprintf '%s' '${JSON.stringify(pr)}'\n`, { mode: 0o755 });
+    try {
+      const done = await h.api('/machine/cards', { method: 'POST', secret: h.secret,
+        body: { thread_id: threadId, session: leadName, kind: 'done', title: 'Done', can_do: ['Use'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1', head } });
+      assert.equal(done.status, 202, JSON.stringify(done.body));
+      const saved = await state();
+      assert.equal(saved.branch, target);
+      assert.equal(saved.branch_unsure, undefined);
+      assert.ok(saved.cards.some(card => card.kind === 'done'));
+      assert.equal(h.proxy.calls.filter(call => call.path === '/v1/thread-branch').length, 2);
+    } finally { await fs.writeFile(gh, oldGh, { mode: 0o755 }); }
+  } finally { await h.close(); }
+});
