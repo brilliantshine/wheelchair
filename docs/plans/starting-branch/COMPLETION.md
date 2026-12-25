@@ -74,6 +74,9 @@ verified-by:
 - On phones the header shows "on <branch>" before the project name; the mockup shows it after. The
   line's end is cut off on a phone, so with the mockup's order the branch disappeared. Collin chose "Branch first on phones"
   (source: user, card 17141d9c-fc12-6896-fca6-35a9f575015f). Desktop follows the mockup.
+- The branch behind the default option cannot be picked by its own name, though S1 says picking the repository default by
+  name is a choice. The approved screens leave it out of the list, and they were kept (source: defaulted). It only matters
+  for a saved idea opened after the project setting changes.
 - The failed-start card and the saved idea form have no mockup; they use the shared picker.
 - Task splits, retries and every choice a worker made are in PLAN.md's Log.
 
