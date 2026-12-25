@@ -786,7 +786,7 @@ async function abort(hub, thread, op) {
   });
 }
 
-async function withRestartAdmission(hub, threadId, operation, canCancel = () => true) {
+async function withRestartAdmission(hub, threadId, operation, canCancel = () => true, beforeCancel = async () => {}) {
   if (!restarting.has(hub)) restarting.set(hub, new Set());
   const active = restarting.get(hub);
   let cancellation;
@@ -794,6 +794,7 @@ async function withRestartAdmission(hub, threadId, operation, canCancel = () => 
     const result = await hub.withCoordinatedThread(threadId, async () => {
       const thread = await hub.thread(threadId);
       if (!pending(thread) || !canCancel(thread)) return operation();
+      await beforeCancel(thread);
       const op = thread._succession;
       if (active.has(threadId) || op.cancel_for === 'archive' || (op.decision && op.decision !== 'aborted')) {
         throw appError(409, 'Lead succession is settling');
