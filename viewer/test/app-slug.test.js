@@ -160,7 +160,7 @@ test('an approval in round 2 never takes a restored round 1 plan (S2, S4)', asyn
   };
   // Another machine names the only new plan directory it finds, or the plan it is asked for.
   const remote = { state: { machines: async () => ({}), resolveMachine: async (_, name) => name },
-    client: { call: async (_machine, _route, _method, input) => input.action === 'discover' ? { slug: 'first' } : { plan_head: 'a'.repeat(40), status: 'approved', plan_revision: 'b'.repeat(40) } } };
+    client: { call: async (_machine, _route, _method, input) => input.action === 'discover' ? { slug: 'first', slugs: ['first'] } : { plan_head: 'a'.repeat(40), status: 'approved', plan_revision: 'b'.repeat(40) } } };
   const local = { state: { machines: async () => ({}), resolveMachine: async () => 'hub' } };
   for (const [hub, thread] of [[local, round2()], [remote, round2({ machine: 'elsewhere' })]]) {
     await assert.rejects(captureRevision(hub, thread), { status: 409, message: /no committed revision to approve/ });
