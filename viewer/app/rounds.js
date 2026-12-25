@@ -69,10 +69,13 @@ function labels(thread) {
     ...(n > 1 || done ? { round_number: n } : {}) };
 }
 // The round a card belongs to, named for the page.
-function nameOf(thread, card) {
+function ofCard(thread, card) {
   const n = forCard(thread, card);
-  const record = n === number(thread) ? current(thread) : earlier(thread).find(round => round.n === n);
-  return { round_number: n, round_title: record?.title ?? null };
+  return n === number(thread) ? current(thread) : earlier(thread).find(round => round.n === n);
+}
+function nameOf(thread, card) {
+  const record = ofCard(thread, card);
+  return { round_number: forCard(thread, card), round_title: record?.title ?? null };
 }
 // What a finished round shipped, for the line under the next round's divider.
 function shipped(thread, n) {
@@ -82,4 +85,4 @@ function shipped(thread, n) {
   return { n, title: round.title ?? null, prs: (round.prs || []).map(({ repo, pr_url }) => ({ ...(repo ? { repo } : {}), pr_url })),
     ...(done ? { done: { title: done.title, can_do: done.can_do || [], ...(done.note ? { note: done.note } : {}) } } : {}) };
 }
-module.exports = { nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };
+module.exports = { ofCard, nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };
