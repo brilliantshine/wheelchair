@@ -329,6 +329,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 
 ### Round 1 — 2026-12-25
 
+**Lanes:** claude / opus (intent); second family (mechanics); cross-family: yes.
+
 **Input:** `412016f18052b1f61a9a7872a3c22589dc5f9410`. **State:** reserved.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
