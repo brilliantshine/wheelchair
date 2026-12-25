@@ -380,20 +380,18 @@ class WinBridge {
 
   async remove(ctx, saveUnresolved) {
     if (this.nativeSharing(ctx)) {
-      this.service.log('keeping Windows copy while native ownership is unresolved');
-      return;
+      return { reason: 'Native ownership is unresolved.' };
     }
     if (this.apps.apps?.some(app => app.kind === 'editor' && app.running && app.copyKey === ctx.key)) {
-      this.service.log('keeping Windows copy while an editor is open');
-      return;
+      return { reason: 'An editor is still open.' };
     }
     const state = readState(this.stateDir, ctx.key);
     const worktree = fs.existsSync(ctx.worktree) ? ctx.worktree : state.git_dir;
     if (!worktree || !fs.existsSync(worktree)) {
-      this.service.log(`cannot delete Windows copy ${ctx.copy.linux}: repository is unavailable`);
-      return;
+      return { reason: 'The repository needed to delete the Windows copy is unavailable.' };
     }
     await deleteCopy({ ...ctx, worktree }, { saveUnresolved });
+    return null;
   }
 
   // The caller holds any thread and session locks before entering this gate.
@@ -459,8 +457,10 @@ class WinBridge {
         const latest = readState(this.stateDir, ctx.key);
         delete latest.retire;
         writeState(this.stateDir, ctx.key, latest);
-        if (kind === 'verifier' || kind === 'planning' || kind === 'merge') await this.remove(ctx, false);
-        else if (!latest.last_failed) await this.remove(ctx, true);
+        let failure;
+        if (kind === 'verifier' || kind === 'planning' || kind === 'merge') failure = await this.remove(ctx, false);
+        else if (!latest.last_failed) failure = await this.remove(ctx, true);
+        if (failure) return keep(failure.reason);
         return { kept: false, value };
       });
     } finally { this.retiring.delete(ctx.key); this.retireTasks.delete(ctx.key); finish(); }
