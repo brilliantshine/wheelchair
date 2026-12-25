@@ -9,7 +9,7 @@ const { run, cancelSave } = require('./windows-live-scenarios');
 function fake(options = {}) {
   const repo = makeTempSync('unity-live-');
   fs.mkdirSync(path.join(repo, 'Assets'));
-  let closes = 0, time = 0, calls = 0, open = false, dirty = false, name = '', saved = '', seeded = false;
+  let modal = false, closes = 0, time = 0, calls = 0, open = false, dirty = false, name = '', saved = '', seeded = false;
   const identity = { pid: 42, created: '123' };
   const deps = {
     repo, timeoutMs: 30000,
@@ -18,7 +18,8 @@ function fake(options = {}) {
       if (args[0] === 'sync') { fs.writeFileSync(path.join(repo, 'Assets', 'Live.unity'), saved); return { to_windows: [], to_linux: [], conflicts: [], unresolved: [], skipped: [] }; }
       if (args[1] === '--close') {
         if (++closes <= options.blocked) return { state: 'blocked', reason: 'Unity refused the quit request; close the editor or resolve its window and retry.' };
-        open = false; return { reason: 'Quit requested; finish any save prompt and wait for the editor to exit.', state: 'open', owned: true, pid: 42 }; }
+        modal = dirty;
+        open = dirty; return { reason: 'Quit requested; finish any save prompt and wait for the editor to exit.', state: 'open', owned: true, pid: 42 }; }
       if (args[1] === '--status') return { state: open ? 'open' : 'absent', owned: true, pid: open ? 42 : undefined };
       open = true; calls++; return { state: calls === 1 ? 'starting' : 'open', owned: true, pid: 42 };
     },
@@ -27,15 +28,26 @@ function fake(options = {}) {
     lead: 'lead',
     stopSession: async name => { assert.equal(name, 'lead'); },
     otherWin: (...args) => deps.win(...args),
-    api: async () => ({}),
+    copy: repo, thread: 'fixture',
+    requests: () => closes,
+    api: async route => {
+      assert.equal(route, '/v1/archive');
+      assert.equal(modal, true);
+      return { kept: [{ worktree: repo, reason: 'save prompt' }] };
+    },
     discover: async () => ({ editor: open && !options.duplicate ? identity : null, ambiguous: !!options.duplicate, batch: [] }),
     drive: async (op, value) => {
-      if (options.silent || time < options.loadedAt) return null;
+      if (modal || options.silent || time < options.loadedAt) return null;
       if (op === 'edit') { name = value; dirty = true; }
       if (op === 'save') { saved = name; dirty = false; }
       return { ok: true, pid: 42, dirty, scene: 'Assets/Live.unity' };
     },
-    prompt: async () => ({ windows: [{ handle: '9', class: 'UnityWndClass', title: 'Unity', enabled: true }] }),
+    prompt: async (_, cancel) => {
+      if (cancel) modal = false;
+      const windows = [{ handle: '9', class: 'UnityWndClass', title: 'Unity', enabled: !modal }];
+      if (modal && !options.missing) windows.push({ class: '#32770', title: 'Scene(s) Have Been Modified', handle: '10', enabled: true });
+      return { windows };
+    },
     seedLibrary: () => { seeded = true; },
   };
   return { deps, seeded: () => seeded, calls: () => calls };
@@ -91,4 +103,11 @@ test('restart preserves ownership and process creation time', async () => {
   const f = fake();
   assert.equal(await run('restart', f.deps), 0);
   assert.equal(f.calls(), 3);
+});
+
+test('archive retains both folders without asking again', async () => {
+  assert.equal(await run('dirty-quit', fake().deps), 0);
+});
+test('silent editor with no recognizable save prompt lacks coverage', async () => {
+  assert.equal(await run('dirty-quit', fake({ missing: true }).deps), 77);
 });

@@ -147,6 +147,58 @@ async function restart(deps, ctx) {
   await reuse(deps, ctx, identity, deps.win);
   await closeEditor(deps, ctx, identity);
 }
+async function sceneCommand(deps, ctx, identity, op, value = '') {
+  const answer = await deps.drive(op, value, Math.min(30000, ctx.remaining(op)));
+  if (!answer) await deps.prompt(identity);
+  check(answer?.pid === identity.pid && answer.scene === 'Assets/Live.unity', op, answer);
+  ctx.log(`${op} dirty=${answer.dirty}`);
+  return answer;
+}
+async function modified(deps, ctx) {
+  const identity = await openEditor(deps, ctx);
+  await sceneCommand(deps, ctx, identity, 'open');
+  check((await sceneCommand(deps, ctx, identity, 'edit', 'LiveDirty')).dirty, 'dirty before quit');
+  const close = await deps.win('editor', '--close');
+  ctx.log(JSON.stringify(close));
+  check(close.state === 'open' && close.pid === identity.pid && /save prompt|wait for the editor/i.test(close.reason), 'quit explains prompt', close);
+  const end = deps.clock.now() + Math.min(90000, ctx.remaining('save prompt'));
+  let windows;
+  while (deps.clock.now() < end) {
+    await oneEditor(deps, identity.pid, identity.created);
+    const status = await deps.win('editor', '--status');
+    check(status.state === 'open' && status.pid === identity.pid, 'dirty editor stays open', status);
+    if (!await deps.drive('ping', '', Math.min(2000, ctx.remaining('prompt ping')))) {
+      ({ windows } = await deps.prompt(identity));
+      if (hasSave(windows)) return identity;
+      if (windows.some(w => w.class === '#32770')) break;
+    }
+    await deps.clock.sleep(500);
+  }
+  throw new NotCovered(`save prompt missing: ${JSON.stringify(windows || (await deps.prompt(identity)).windows)}`);
+}
+async function resumeDirty(deps, ctx, identity) {
+  check(await cancelSave(deps, identity), 'cancel save prompt');
+  check((await sceneCommand(deps, ctx, identity, 'ping')).dirty, 'cancel preserves dirty scene');
+}
+async function dirtyQuit(deps, ctx) {
+  const identity = await modified(deps, ctx);
+  const before = deps.requests(identity.pid);
+  check(before === 1, 'one explicit quit request', before);
+  let result;
+  do {
+    result = await deps.api('/v1/archive', { thread_id: deps.thread });
+    ctx.log(JSON.stringify(result));
+    if (result.pending) await ctx.sleep(500, 'archive');
+  } while (result.pending);
+  check(result.kept?.some(item => item.worktree === deps.repo && item.reason?.trim()) &&
+    fs.existsSync(deps.repo) && fs.existsSync(deps.copy), 'archive retains both directories with reason', result);
+  await oneEditor(deps, identity.pid, identity.created);
+  check(hasSave((await deps.prompt(identity)).windows), 'original prompt remains');
+  check(deps.requests(identity.pid) === before, 'archive adds no quit request');
+  await resumeDirty(deps, ctx, identity);
+  check(!(await sceneCommand(deps, ctx, identity, 'save')).dirty, 'saved after archive');
+  await closeEditor(deps, ctx, identity);
+}
 async function run(name, deps) {
   const ctx = context(deps);
   try {
@@ -154,6 +206,7 @@ async function run(name, deps) {
     else if (name === 'clean-quit') await cleanQuit(deps, ctx);
     else if (name === 'shared') await shared(deps, ctx);
     else if (name === 'restart') await restart(deps, ctx);
+    else if (name === 'dirty-quit') await dirtyQuit(deps, ctx);
     else throw new NotCovered('not built yet');
     return 0;
   } catch (error) {

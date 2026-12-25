@@ -354,12 +354,17 @@ async function main() {
     }
     await commit(['.gitignore', 'Packages', 'Assets', 'ProjectSettings'], 'Unity fixture');
   }
+  function requests(pid) {
+    const apps = JSON.parse(fs.readFileSync(path.join(state, 'win', 'apps.json'), 'utf8'));
+    const editor = apps.find(app => app.kind === 'editor' && app.pid === pid);
+    return editor.events.filter(event => event.type === 'quit-request').length;
+  }
   const info = await win('info'); expect(info.ok && info.ready, 'info reports ready', info); copy = info.copy_linux; copyWindows = info.copy_windows;
   if (selected[0] !== 'classic') {
     const sync = await win('sync');
     expect(!sync.conflicts.length && !sync.unresolved.length, 'fixture sync is clean', sync);
     if (selected[0] !== 'slow-startup') useLibrary();
-    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, restart, timeoutMs: Math.max(1, deadline - Date.now()) });
+    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, restart, requests, thread, copy, timeoutMs: Math.max(1, deadline - Date.now()) });
   }
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');
   expect(fs.readFileSync(path.join(copy, 'linux.txt'), 'utf8') === 'linux edit\n' && fs.readFileSync(path.join(repo, 'windows.txt'), 'utf8') === 'windows edit\n', 'sync round trip');
@@ -405,7 +410,7 @@ async function main() {
     process.exit(code);
   }
   if (!process.env.WHEELCHAIR_UNITY && selected[0] !== 'classic') { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
-  if (!['classic', 'slow-startup', 'clean-quit', 'shared', 'restart'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
+  if (!['classic', 'slow-startup', 'clean-quit', 'shared', 'restart', 'dirty-quit'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   let code = 1;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
   deadline = Date.now() + timeoutMs;
