@@ -7,6 +7,7 @@
      value: null,             // the picked branch; null is the default choice
      useSetting: true,        // false where the value is itself the project setting (Projects)
      onChange(value) {},      // the user picked or created a branch
+     onLoad(data) {},         // optional: each read of the list; the GET /branches answer, or null
    });
    picker.load(machine, repositoryPath);
    picker.value, picker.setValue(value), picker.focus(), picker.destroy(), picker.trigger */
@@ -330,6 +331,7 @@
       if (creating) fillSources();
       render();
       if (held && answer) trigger.focus();
+      if (options.onLoad) options.onLoad(data);
     }
 
     function load(nextMachine, nextProject) {
