@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:639-675`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1205-1219`, `viewer/pages/assistant-popup.js:1267-1297`, `viewer/app/routes.js:1891-1895`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:322`
+Source: `viewer/pages/agents.js:563-574`, `viewer/pages/agents.js:590-621`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:639-675`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1205-1219`, `viewer/pages/assistant-popup.js:1267-1297`, `viewer/app/routes.js:1892-1896`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:322`
 
 ### Which AI providers can I use?
 
