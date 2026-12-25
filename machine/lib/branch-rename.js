@@ -12,6 +12,14 @@ async function renameThreadBranch(service, input, { command, commandAsync, limit
   }
   return service.withThreadLock(input.thread_id, async () => {
     if (Date.now() >= deadline) return { result: 'later', reason: 'request expired' };
+    const lead = Object.values(service.sessions).filter(session => session.thread_id === input.thread_id && session.role === 'lead' && session.worktree)
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+    if (!lead) return { result: 'later', reason: 'lead checkout not found' };
+    if (Boolean(lead.repos) !== Boolean(input.multi_repo)) return { result: 'later', reason: 'workspace type differs' };
+    const members = lead.repos ? Object.values(lead.repos).map(({ path, worktree }) => ({ path, worktree }))
+      : [{ path: input.project, worktree: lead.worktree }];
+    if (!members.length || members.some(member => typeof member.path !== 'string' || typeof member.worktree !== 'string'))
+      return { result: 'later', reason: 'workspace is incomplete' };
     return { result: 'later', reason: 'rename not yet available' };
   });
 }
