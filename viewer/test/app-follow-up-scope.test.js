@@ -435,9 +435,13 @@ test('10 a scoped classification needs the context and receipt delivered with th
     error => [409, 422].includes(error.status) && pattern.test(error.message));
   await reject(record => { delete record.scope_context; });
   await reject(record => { record.scope_context.proof = 'someone-elses'; });
-  await reject(record => { record.scope_context.option = 'no'; });
+  await reject(record => { record.scope_context.digests = { no: record.scope_context.digests.yes }; });
   await reject(record => { record.scope_context.answer = 'different'; });
-  await reject(record => { record.scope_context.digest = 'stale'; });
+  await reject(record => { record.scope_context.digests.yes = 'stale'; });
+  // The shape saved before a card could carry two scopes.
+  const old = record => { const { digests, ...rest } = record.scope_context; record.scope_context = { ...rest, option: 'yes', digest: digests.yes }; };
+  await reject(record => { old(record); record.scope_context.option = 'no'; });
+  await reject(record => { old(record); record.scope_context.digest = 'stale'; });
   await reject((record, offered) => { offered.scope.stub.title = 'edited'; });
   await reject(record => { record.proof = 'rotated-receipt'; }, /answer context|delivery|proof/);
   await classify(record => { delete record.scope_context; }, 'none');
@@ -526,7 +530,7 @@ test('round card schemas and scoped consent validate their fields and roles', ()
   assert.equal(validate('question', later, 'lead').ok, true);
   const bad = change => { const q = base(); change(q); assert.equal(validate('question', q, 'lead').ok, false, JSON.stringify(q)); };
   for (const key of ['option', 'when', 'title', 'work', 'summary']) bad(q => { delete q.round[key]; });
-  for (const [key, value] of [['option', ' '], ['when', 'later'], ['title', ' '], ['work', 'other'], ['summary', ' '], ['list', '']]) bad(q => { q.round[key] = value; });
+  for (const [key, value] of [['option', ' '], ['when', 'later'], ['title', ' '], ['title', 'Two\nlines'], ['work', 'other'], ['summary', ' '], ['list', '']]) bad(q => { q.round[key] = value; });
   bad(q => { q.round.extra = true; });
   bad(q => { delete q.round; });
   bad(q => { delete q.consent; });
