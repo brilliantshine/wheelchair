@@ -292,6 +292,11 @@ function actionable(thread, record, lead) {
     && !record.claim && !waiting(thread, record);
 }
 
+// Whether the lead named on the record has it: a submission reached that lead. A handed-over record keeps
+// the old lead's delivery, so only a submission of its own to the new one counts.
+const withLead = (record) => Boolean(record.delivered_at
+  && (!record.awaiting_recovery || (record.proof && record.recovery_receipt === record.proof)));
+
 // Give a replacement lead the unfinished records of leads that are gone, budgets unchanged.
 function transfer(thread, name) {
   for (const record of records(thread)) {
@@ -594,5 +599,5 @@ function busy(thread) {
 module.exports = { chatOfferReply, chatOfferInstruction,
   CONTEXT, SOURCE, actionable, addWait, assertCurrentReceipt, boundary, busy, check, claim, confirm, continuation, delivered,
   dispose, drop, eligible, find, firstLast, firstRecord, firstState, interrupt, mayDispatch, needsCheck, prepare, publication, publish,
-  records, reserve, restartContext, settle, settleOutgoing, strip, transfer, unsentFirst, verifyReceipt, waitActive, wake,
+  records, reserve, restartContext, settle, settleOutgoing, strip, transfer, unsentFirst, verifyReceipt, waitActive, wake, withLead,
 };
