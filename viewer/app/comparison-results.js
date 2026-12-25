@@ -71,7 +71,7 @@ function resolve(thread, machine, id, sharing, checkpoint) {
   const s = workRounds.currentSessions(thread).find(x => x.name === e.binding.reporter && x.attempt_id === e.binding.attempt_id);
   if (!s || !equal(binding(thread, s, e.binding.revision), e.binding)) reject();
   if (e.binding.role === 'worker') {
-    const card = thread.cards.find(c => c.id === id && c.kind === 'result' && c.session === s.name);
+    const card = workRounds.currentCards(thread).find(c => c.id === id && c.kind === 'result' && c.session === s.name);
     if (!card || card.outcome !== 'done' || card.task !== e.binding.task || !equal(card.commits ?? card.commit, e.binding.revision) || !Object.entries(e.payload).every(([key, value]) => equal(card[key], value))) reject();
   } else {
     const r = (thread.comparison_rounds || []).find(x => x.id === e.binding.round_id);
