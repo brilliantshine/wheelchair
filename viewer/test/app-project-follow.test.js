@@ -1158,8 +1158,10 @@ test('new round baseline does not inherit an earlier open offer', () => {
 });
 
 
-test('a late merge observation from an earlier round is not a new round completion', () => {
+test('a late merge observation from an earlier round is not a new round completion', t => {
   const after = require('./helpers/finished-round.js').finishedRound();
+  after._completion_evidence['done:done'].historical = false;
+  t.mock.method(completion, 'canonical', () => null);
   const previous = structuredClone(after);
   previous._completion_evidence['done:done'].merged = false;
   projectFollow.deriveSourceFacts(previous, after);
