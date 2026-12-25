@@ -414,3 +414,77 @@ test('real machine lost rename reply is reconciled before Done checks the named 
     } finally { await fs.writeFile(gh, oldGh, { mode: 0o755 }); }
   } finally { await h.close(); }
 });
+
+async function integrationPlan(h, id) {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const read = async () => JSON.parse(await fs.readFile(path.join(h.hubStateDir, 'threads', `${id}.json`), 'utf8'));
+  const row = await read();
+  const dir = path.join(row.worktree, 'docs/plans/fixture');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'PLAN.md'), '---\nstatus: approved\n---\n');
+  const git = (...args) => execFileSync('git', ['-C', row.worktree, ...args], { stdio: 'pipe' }).toString().trim();
+  git('add', 'docs/plans/fixture/PLAN.md');
+  git('commit', '-m', 'fixture plan');
+  await h.runWithStoppedHub(async hub => { const thread = await hub.thread(id); thread.slug = 'fixture'; await hub.save(thread); });
+  return { read, git };
+}
+
+async function integrationGithubOrigin(h) {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { execFileSync } = require('node:child_process');
+  const ssh = path.join(h.root, 'local-ssh');
+  const origin = path.join(h.root, 'origin.git');
+  await fs.writeFile(ssh, `#!/bin/sh\ncase "$*" in\n  *git-upload-pack*) exec git-upload-pack '${origin}' ;;\n  *git-receive-pack*) exec git-receive-pack '${origin}' ;;\n  *) exit 1 ;;\nesac\n`, { mode: 0o755 });
+  const git = (...args) => execFileSync('git', ['-C', h.worktree, ...args], { stdio: 'pipe' });
+  git('config', 'core.sshCommand', ssh);
+  git('remote', 'set-url', 'origin', 'git@github.com:owner/fixture.git');
+}
+
+for (const action of ['child', 'export']) test(`real ${action} waits for the real title rename and uses its reply`, { timeout: 30000 }, async () => {
+  const { createHarness, startBoundCodexThread } = require('./helpers/hub-machine');
+  const h = await createHarness();
+  let release;
+  try {
+    await integrationGithubOrigin(h);
+    const { threadId, leadName } = await startBoundCodexThread(h);
+    const { read } = await integrationPlan(h, threadId);
+    assert.equal((await read()).branch, `wc/${threadId}`);
+    let reply;
+    const entered = new Promise(resolve => { reply = resolve; });
+    const held = new Promise(resolve => { release = resolve; });
+    await h.installProxy(async ({ req, res, forward }) => {
+      if (req.url !== '/v1/thread-branch') return false;
+      const result = await forward();
+      const body = JSON.parse(result.body);
+      reply(body);
+      await held;
+      res.writeHead(result.status, result.headers); res.end(result.body);
+      return true;
+    });
+    const title = await h.api('/machine/cards', { method: 'POST', secret: h.secret,
+      body: { thread_id: threadId, session: leadName, kind: 'title', title: 'Held rename' } });
+    assert.equal(title.status, 202, JSON.stringify(title.body));
+    const named = await entered;
+    assert.deepEqual(named, { result: 'named', branch: `wc/held-rename/${threadId}` });
+    let finished = false;
+    const pending = (action === 'child'
+      ? h.api('/machine/session', { method: 'POST', secret: h.secret, body: { calling_session: leadName, action: 'start', role: 'verifier', cli: 'codex', attempt_id: 'held-rename' } })
+      : h.api(`/threads/${threadId}/export`, { method: 'POST', body: {} })).finally(() => { finished = true; });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(finished, false);
+    release();
+    let timer;
+    const result = await Promise.race([pending, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${action} hung`)), 5000); })]).finally(() => clearTimeout(timer));
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    if (action === 'child') {
+      const child = h.machine.sessions[result.body.session.name];
+      assert.ok(child);
+      const { execFileSync } = require('node:child_process');
+      assert.equal(execFileSync('git', ['-C', child.worktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), execFileSync('git', ['-C', h.worktree, 'rev-parse', named.branch], { encoding: 'utf8' }).trim());
+      assert.ok(h.proxy.calls.some(call => call.path === '/v1/sessions' && call.body.verify_ref === named.branch));
+    } else assert.equal(result.body.branch, named.branch);
+  } finally { release?.(); await h.close(); }
+});
