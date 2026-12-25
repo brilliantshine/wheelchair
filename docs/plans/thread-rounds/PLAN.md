@@ -12,11 +12,6 @@ created: 2026-12-24
 
 Ordered by leverage; discussed one at a time.
 
-### Q1: What happens to bigger work asked for while the pull request is still open?
-- **Context:** Small fixes already join an open pull request. Work needing parallel agents is sent to a new thread (`protocol/app/lead.md`, step 9).
-- **Options:** wait and start as the next round once merged; add it to the open pull request; choose each time.
-- **Recommendation:** wait for the merge, saved in this thread as the next round.
-
 ### Q2: Where does a two-part plan's saved hardening list go?
 - **Context:** Today it always becomes a separate follow-up thread right after Done.
 - **Options:** offer it as this thread's next round; keep the separate thread.
@@ -52,10 +47,12 @@ Append-only.
 | D9 | A handoff exports the current round in the existing format | Earlier rounds are in the chat history and the repository; no request needs more | defaulted |
 | D10 | A released slug is accepted for a running lead instead of rewriting its saved owner binding | The binding is written to `owner.json` at launch (`machine/lib/native/runner.js:87`) and reread after a service restart, so rewriting it would need two files changed together | defaulted |
 | D11 | Keep going here on the merged card takes the request in a box on the card | Pressing a button, typing, and then being asked the same choice again would be one step too many | defaulted |
+| D12 | Bigger work asked for before the pull request merges is saved in the thread as the next round and starts once it merges. Small fixes still join the open pull request | Finished work ships without waiting, and each pull request stays about one thing | user |
+| D13 | A thread holds one saved next round; more related requests are added to it | One pinned line the user can see and remove; several queued rounds would need ordering and nobody asked for that | defaulted |
 
 ## Spec
 
-Working draft. Q1 to Q3 still add to it; the final pass follows once they are settled.
+Working draft. Q2 and Q3 still add to it; the final pass follows once they are settled.
 
 ### Terms
 
@@ -134,6 +131,15 @@ The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>
 - Evidence: `thread.round.decision` shows the start; a linked Done (`fix`) or question, offer or approval (`plan`) in this round completes it. The request stays open in between, so a replacement lead continues the work.
 - A merged Check's **Fix it now** leads to the choice question, leaning to a round.
 
+### S5b. Saving the next round before the merge
+
+- When the user asks for more work while this round is still being planned, built, checked or waiting to merge, the lead posts the choice question with **Save it as the next round**, **Open a new thread** and **Leave it**. Work that belongs in the current plan still changes that plan while planning is open, and a small fix still joins an open pull request.
+- The first option is the consent action `round` with the same frozen scope; because the round cannot start yet, it is saved as `thread.next_round = {card, decision, title, work, summary}` and shown as a pinned `next_round` card, "Next round: <title>", with Remove. The user's press authorizes the start after the merge; nothing asks again.
+- One saved next round per thread. A further request adds to it through a fresh question that shows the combined scope and replaces the card once accepted. Remove drops it and closes its request.
+- When every pull request of the round is merged, the hub tells the live lead once, and the lead runs the round start with the saved decision. The merged card then reads "Next round: <title> is starting" in place of **Keep going here**. With no live lead the message waits for the next one, and the restart context carries `next_round`.
+- If the pull request is closed without merging, the saved round stays and the lead asks what to do with it.
+- `viewer/app/round-start.js` owns `next_round`. The start checks in S3 still apply; a temporary refusal, such as a helper still finishing, is retried by the lead and never drops the saved round.
+
 ### S6. What the lead recommends
 
 Keep going here when the work builds on, corrects or extends what this thread shipped. Open a new thread when it has nothing to do with it, or when the user wants both at once. The question's `why` gives the reason. The user can pick either.
@@ -161,7 +167,7 @@ A follow-up stores `parent_round`. For a finished round it becomes ready from th
 ### Owners
 
 - What the current round is, its cards, helpers and frozen facts: `viewer/app/rounds.js`; callers are every reader in S2, S7 and S8.
-- Whether a round may start, `_round_start`, the finishing save: `viewer/app/round-start.js`; callers are the hub route and startup recovery.
+- Whether a round may start, `_round_start`, `next_round`, the finishing save: `viewer/app/round-start.js`; callers are the hub route and startup recovery.
 - Moving checkouts, saving work, journal and receipt: `machine/lib/thread-round.js`; caller is the machine route.
 - Round branch name: `machine/lib/thread-branch.js`; callers are both of the above.
 - Plan assignment and release: `machine/lib/native/documents.js`; caller is `thread-round.js`.
