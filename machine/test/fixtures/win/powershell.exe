@@ -19,6 +19,38 @@ if (!match) {
 }
 const args = JSON.parse(Buffer.from(match[2], 'base64').toString());
 switch (match[1]) {
+  case 'unityscan': {
+    const file = path.join(process.env.WC_FAKE_APP_DIR, 'unity.json');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (data.fail) { process.stderr.write('scan failed'); process.exit(1); }
+    console.log(data.raw === undefined ? JSON.stringify(data.processes.filter(p => !p.vanished)) : data.raw);
+    break;
+  }
+  case 'unitylaunch': {
+    const dir = process.env.WC_FAKE_APP_DIR;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'launch.json'), JSON.stringify(args));
+    fs.writeFileSync(linuxPath(args.files.launcher), JSON.stringify({ pid: 999, created: '133000000000000002' }));
+    fs.renameSync(linuxPath(args.files.claim), linuxPath(args.files.claimed));
+    const identity = { pid: 900, created: '133000000000000001' };
+    fs.writeFileSync(linuxPath(args.files.started), JSON.stringify(identity));
+    console.log(JSON.stringify(identity));
+    break;
+  }
+  case 'unityidentity': {
+    const data = JSON.parse(fs.readFileSync(path.join(process.env.WC_FAKE_APP_DIR, 'unity.json'), 'utf8'));
+    if (data.identityFailures) { data.identityFailures--; fs.writeFileSync(path.join(process.env.WC_FAKE_APP_DIR, 'unity.json'), JSON.stringify(data)); process.stderr.write('identity failed'); process.exit(1); }
+    console.log(JSON.stringify(data.processes.some(p => !p.vanished && p.pid === args.pid && p.created === args.created)));
+    break;
+  }
+  case 'unityquit': {
+    const dir = process.env.WC_FAKE_APP_DIR;
+    const data = JSON.parse(fs.readFileSync(path.join(dir, 'unity.json'), 'utf8'));
+    if (data.quitFail) { process.stderr.write('quit failed'); process.exit(1); }
+    const p = data.processes.find(p => p.pid === args.pid && p.created === args.created);
+    console.log(JSON.stringify(!p ? 'gone' : p.handle === '0' ? 'missing-window' : (data.quit || 'requested')));
+    break;
+  }
   case 'appwrap': {
     const settings = JSON.parse(args.argv[0] || '{}');
     const dir = process.env.WC_FAKE_APP_DIR;
@@ -47,6 +79,12 @@ switch (match[1]) {
   case 'appwindows': {
     const windows = [];
     for (const app of args.apps) {
+      if (app.pid) {
+        const data = JSON.parse(fs.readFileSync(path.join(process.env.WC_FAKE_APP_DIR, 'unity.json'), 'utf8'));
+        const p = data.processes.find(p => p.pid === app.pid);
+        if (p && p.handle !== '0') windows.push({ handle: p.handle, title: p.title, pid: p.pid, app_id: app.id, minimized: false });
+        continue;
+      }
       try {
         const record = JSON.parse(fs.readFileSync(path.join(process.env.WC_FAKE_APP_DIR, app.id + '.json')));
         for (const window of record.settings.windows || []) windows.push({ ...window, pid: record.pid + 10000, app_id: app.id });
