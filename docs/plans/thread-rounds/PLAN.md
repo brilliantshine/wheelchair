@@ -379,7 +379,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-8 | S1, S2, S8 command | in_progress |
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-9 | S2 approvals command | in_progress |
 | T5 | Round-scoped handoff, documents, mockups and comparison builds | handoff*, peers, documents, views, remote-plan, gallery*, comparison-* and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-10 | S7, S9 command; mockup and comparison tests | in_progress |
-| T6 | Round-scoped card admission, new card kinds and saved-list admission | cards.js, card.js and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-11 | `app-hub.test.js app-done-gate.test.js` | in_progress |
+| T6 | Round-scoped card admission | viewer/app/cards.js, pr-gate, signin-requests, private-secrets, delivery-checks and their tests | Standard (gpt-6.1-terra), effort high | | `app-hub.test.js app-done-gate.test.js` | pending |
 | T7 | Round start in the hub: checks, pending start, finishing save, recovery and command (tricky) | round-start.js, routes, hub, sessions, wc.js, thread-work and their tests | Standard | | `app-round-start.test.js wc-cli.test.js` | pending |
 | T8 | Choice consent, merged-card request, saved next round and saved lists (C4) (tricky) | follow-through*, round-start.js, threads.js, cards.js, routes and their tests | Standard | | S5 command | pending |
 | T9 | Pages: round divider, header, list labels and Files by round | viewer/pages/, browser specs | Standard | | `app-threads.spec.js` | pending |
@@ -389,6 +389,8 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
 | T14 | Machine route and fences; a running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/, service.js, native tests | Standard | | native-runner and thread-round tests | pending |
 | T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | in_progress |
+| T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | | card validation test | pending |
+| T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard | | `app-hub.test.js app-done-gate.test.js` | pending |
 
 ## Log
 
@@ -405,3 +407,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24 — Choice: T11, project-lead.md: the branch lookup wording covers a thread's earlier round branches.
 - 2026-12-24 — T1 accepted (band: scout; no scout available, read by the sub-lead): 4 tests pass on rerun. The sub-lead corrected the fixture after the merge: no target pull request by default (option `targetPr`), build result from the sub-lead, helpers created after the approval, real session states, check after Done.
 - 2026-12-24 — Choice: T1, finished-round.js: synthetic times, names and content for values the brief left open.
+- 2026-12-24: T6 first attempt (worker-11) stopped with no changes and no named error. Split into T6 (admission, effort raised medium to high), T16 (card fields, in parallel) and T17 (saved list at Done, after both).
