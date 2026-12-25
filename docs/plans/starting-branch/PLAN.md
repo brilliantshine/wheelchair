@@ -46,6 +46,7 @@ None.
 | 18 | After a switch the pull request shows the thread's work as one combined commit; the originals stay in a local backup | Conflicts at most once and nothing is lost | user |
 | 19 | MAP.md's Not checked list is resolved by Evidence and the planning assignment's source reading, not by the map: creation and restart paths, settings pattern, follow-up and package creation, branch routes, version mismatch, assistant and project-lead starts, tests. GitHub's handling of a deleted base (closing or retargeting the pull request) is not relied on: S5 covers both | The mapper left the map partial | defaulted |
 | 20 | Archive settles a pending switch before cleanup, as S7 says | Archive then sees an ordinary checkout on the thread's branch | defaulted |
+| 21 | A finished round remembers its base, and a follow-up of that round uses it; `wheelchair_round` gets the same base option | Rereading the merged rounds work: later rounds can move to another branch, and native leads start rounds with that tool | defaulted |
 
 ## Evidence
 
@@ -71,9 +72,12 @@ Found by the lead from source; MAP.md is partial.
 - Verification level is the closest existing pattern: per project, per thread, on New thread, in the
   handoff file (`viewer/app/handoff.js:25,130`), and in the assistant and project-lead commands
   (`viewer/app/assistant-actions.js:189`, `viewer/app/project-lead-actions.js:483,540`).
-- Thread d33b7dd4b4fe (branch `wc/keep-going-in-a-thread-after-its-pr-is/d33b7dd4b4fe`, unmerged) adds
-  `machine/lib/thread-round.js`, whose line 119 cuts a round's branch from the repository default, and
+- Thread d33b7dd4b4fe merged as pull request 436 and is in this branch. It adds
+  `machine/lib/thread-round.js`, whose lines 120-121 cut a round's branch from the repository default, and
   `viewer/app/rounds.js` and `round-start.js`. Round branches are named `wc/<name>-r<N>/<thread id>`.
+  A finished round is frozen by `freeze` in `rounds.js` with its branch and pull requests but no base, and
+  a follow-up finds the round it builds on with `builtOn`. A round starts through `wc.js round start` or
+  the native tool `wheelchair_round` (`machine/lib/native/tools.js:296`).
 - No route lists branches. `ls-remote` is already used on the machine (`machine/service.js:7708`,
   `machine/lib/project-tools.js:66`), and `project-tools.js:268` creates a remote branch safely with
   `--force-with-lease=refs/heads/<new>:`.
@@ -81,8 +85,7 @@ Found by the lead from source; MAP.md is partial.
 
 ## Spec
 
-Built after thread d33b7dd4b4fe merges, on the default branch that contains it (Decision 10).
-References to `thread-round.js` are to that work at `ca05c1655`; reread it before building.
+Built on the merged rounds work (Decision 10, pull request 436).
 
 **The base** below means the branch a thread's work starts from and its pull request targets.
 
@@ -108,6 +111,8 @@ References to `thread-round.js` are to that work at `ca05c1655`; reread it befor
 - `createWorktree` and `createMultiWorktree` cut a new lead checkout from the freshly fetched base and
   report that base as `default_branch` in every return path (new, existing, planning, imported,
   verifier, worker). An existing checkout is never re-cut.
+- `freeze` in `viewer/app/rounds.js` saves the finished round's effective base, per member. A round saved
+  before this feature has none and reads as the thread's present base.
 - Restart, account switch and live restart keep the base. Session records' saved `multi_repo` carries it.
 
 A branch picked for the thread itself, before it starts, wins in every row; the row gives the fallback.
@@ -116,10 +121,10 @@ A branch picked for the thread itself, before it starts, wins in every row; the 
 |---|---|
 | New thread | The picker's choice, else the setting |
 | Saved idea | A branch picked when saving is kept; otherwise the setting when it is opened |
-| Follow-up that depends on its parent | The parent's effective base, matched by repository path and read when it is opened; the setting for a repository the parent lacks |
+| Follow-up that depends on its parent | The effective base of the parent's round it builds on (`builtOn` in `viewer/app/rounds.js`), matched by repository path and read when it is opened; the setting for a repository the parent lacks |
 | Independent follow-up | The setting when it is opened |
 | Package part | The coordinator's effective base, matched the same way |
-| New round of the same thread | The thread's effective base, per member, in place of `service.defaultBranch` in `machine/lib/thread-round.js`. `wc.js round start` takes an optional `--base <branch>` (`<alias>:<branch>` for multi-repo, repeatable) that replaces it for this and later rounds. A round start in flight or finished keeps its resolved bases, and a retry of it naming others is refused; a start refused for a missing base keeps none |
+| New round of the same thread | The thread's effective base, per member, in place of `service.defaultBranch` in `machine/lib/thread-round.js`. `wc.js round start` and the native `wheelchair_round` tool take an optional `--base <branch>` (`<alias>:<branch>` for multi-repo, repeatable) that replaces it for this and later rounds and counts as a choice. The lead passes it only when the user asked for another branch. A round start in flight or finished keeps its resolved bases, and a retry of it naming others is refused; a refused start keeps none. Finishing the start saves the base on the hub thread and the machine's session records |
 | Assistant or project lead `start` and `save-idea` | An optional `--base <branch>`, passed like `--verification`; else the setting |
 | Imported handoff | The base in the file |
 
@@ -355,7 +360,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | S1 multi-repo | `machine/test/multi-repo-workspace.test.js`, `viewer/test/multi-repo-projects.test.js` |
 | S1 planning checkout, restart | `machine/test/planning-sub-lead.test.js`, `machine/test/service-live-restart.test.js`, `viewer/test/app-live-restart.test.js` |
 | S1 new, saved, follow-up, package, assistant, project lead | `viewer/test/app-new-thread.test.js`, `app-new-stub.test.js`, `app-packages.test.js`, `assistant.test.js`, `app-project-lead-parity.test.js` |
-| S1, S5 rounds | that thread's `viewer/test/app-round-start.test.js` real hub and machine fixture: a `dev` thread starts round 2 at freshly fetched `dev`; an out-of-date machine and a missing base refuse before the checkout moves; `--base` works |
+| S1, S5 rounds | that thread's `viewer/test/app-round-start.test.js` real hub and machine fixture: a `dev` thread starts round 2 at freshly fetched `dev`; an out-of-date machine and a missing base refuse before the checkout moves; `--base` works from `wc.js` and `wheelchair_round` (`machine/test/native-runner.test.js`); after round 2 moves from `main` to `dev`, a follow-up of round 1 starts from `main` |
 | S1 base stays put | `viewer/test/app-new-thread.test.js`: a later start after the repository default is renamed keeps the recorded base, single and multi-repo |
 | S5 failed start | `viewer/test/app-new-thread.test.js`, `app-new-stub.test.js`: message shown, another branch picked, the first message delivered once |
 | S1 handoff | `viewer/test/app-handoff.test.js`, `app-handoff-import.test.js`: files without a choice (plain and with a gallery) keep today's version and shape; a file with one uses the new version and survives import |
