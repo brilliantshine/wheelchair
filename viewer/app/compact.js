@@ -7,7 +7,7 @@ const { deliveredAt } = require('./chat-sent.js');
 const { view, selectionFor, isMockupCard } = require('./gallery.js');
 const mockups = require('./chat-mockups.js');
 const { splitAttached } = require('../pages/attachment-body.js');
-const KINDS = new Set(['round', 'offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
+const KINDS = new Set(['round', 'next_round', 'offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
 const hash = (value) => createHash('sha256').update(value).digest('base64url');
 const cursor = (key) => Buffer.from(key).toString('base64url');
 function decodeCursor(value) {
@@ -227,7 +227,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
       if (pendingAt.has(at)) deliveredTimes.add(at);
     }
   }
-  return { thread, asides: result.asides, taken_back: result.taken_back, documents: result.documents, queued: result.queued,
+  return { thread, asides: result.asides, taken_back: result.taken_back, documents: result.documents, ...(result.earlier_rounds ? { earlier_rounds: result.earlier_rounds } : {}), queued: result.queued,
     page: { rows: pageRows.map(({ key, item, card_id, gallery, mockup_reply, comparison }) => comparison ? { key, kind: 'comparison', comparison } : item ? { key, item } : gallery ? { key, gallery: true } : mockup_reply ? { key, mockup_reply } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
     ...(galleryWarning ? { gallery_warning: galleryWarning } : {}),
     ...(comparisonEntry ? { comparison_target: { group: comparisonTarget.comparison.id, entry: comparisonEntry } } : {}),
