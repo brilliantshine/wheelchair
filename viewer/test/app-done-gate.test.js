@@ -147,3 +147,13 @@ test('done accepts the saved named branch', async () => {
     assert.equal((await f.hub.thread('one')).cards.length, 1);
   } finally { f.restore(); }
 });
+
+test('currentDone uses only the current round and its import', () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const { currentDone } = require('../app/cards.js');
+  const thread = finishedRound({ imported: true });
+  assert.equal(currentDone(thread), undefined);
+  const done = { id: 'new-done', kind: 'done', at: '2026-01-03T00:00:00Z' };
+  thread.cards.push(done);
+  assert.equal(currentDone(thread), done);
+});

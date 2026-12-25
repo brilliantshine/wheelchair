@@ -1,4 +1,5 @@
 'use strict';
+const rounds = require('./rounds.js');
 const { savedBranch } = require('./branch-name.js');
 const { idOnly } = require('../../machine/lib/thread-branch.js');
 
@@ -135,8 +136,9 @@ function retractCard(card, by, note) {
 }
 
 function currentDone(thread) {
-  return [...(thread.cards || [])].reverse().find((card) => card.kind === 'done' && !card.retracted_at && !card.replaced
-    && (!thread.imported?.at || Date.parse(card.created_at || card.at) > Date.parse(thread.imported.at)));
+  const imported = rounds.imported(thread);
+  return [...rounds.currentCards(thread)].reverse().find((card) => card.kind === 'done' && !card.retracted_at && !card.replaced
+    && (!imported?.at || Date.parse(card.created_at || card.at) > Date.parse(imported.at))); 
 }
 
 function deferredForStub(thread, done, stub) {
