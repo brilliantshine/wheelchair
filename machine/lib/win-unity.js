@@ -57,7 +57,7 @@ ConvertTo-Json -InputObject $rows -Compress
   }).map(p => p.pid));
   const batch = matches.filter(p => !helpers.has(p.pid) && p.argv.some(a => a.toLowerCase() === '-batchmode'));
   const editors = matches.filter(p => !helpers.has(p.pid) && !p.argv.some(a => a.toLowerCase() === '-batchmode'));
-  return { editor: editors.length === 1 ? { ...editors[0], state: isOpen(editors[0]) ? 'open' : 'starting' } : null, batch, ambiguous: editors.length > 1 };
+  return { editors: editors.map(({ pid, created }) => ({ pid, created })), editor: editors.length === 1 ? { ...editors[0], state: isOpen(editors[0]) ? 'open' : 'starting' } : null, batch, ambiguous: editors.length > 1 };
 }
 async function identityAlive(winEnv, pid, created) {
   const args = { pid, created: String(created) }; const data = Buffer.from(JSON.stringify(args)).toString('base64');
