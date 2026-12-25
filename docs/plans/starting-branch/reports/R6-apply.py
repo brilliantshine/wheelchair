@@ -148,7 +148,8 @@ async function movedWithIgnored() {
   const f = fixture(); ignoring(f);
   commit(f.worktree, { 'conf/app.txt': 'app\\n' }, 'add conf');
   write(f.worktree, IGNORED);
-  movedOnto(f, await f.call('start'));
+  const moved = await f.call('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
   write(f.worktree, { 'conf/app.txt': 'edited\\n' });
   return f;
 }
@@ -223,7 +224,8 @@ test('a second switch is not refused for what was ignored before the first, and 
   assert.deepEqual(everything.filter(name => Object.hasOwn(IGNORED, name)), []);
 
   const g = await finishedThen('rel');
-  movedOnto(g, await g.next('start'), 'rel');
+  const moved = await g.next('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
   write(g.worktree, { 'conf/app.txt': 'again\\n' });
   assert.deepEqual(await committed(g, ['conf']), ['conf/app.txt'], 'a file still untracked stays protected');
   onDisk(g);
@@ -232,7 +234,8 @@ test('a second switch is not refused for what was ignored before the first, and 
 test('a second switch that is aborted keeps the list of the first, and a file committed on purpose drops off', async () => {
   const f = await finishedThen('rel');
   assert.deepEqual(await committed(f, ['.env']), ['.env']);
-  movedOnto(f, await f.next('start'), 'rel');
+  const moved = await f.next('start');
+  assert.equal(moved.outcome, 'moved', JSON.stringify(moved));
   const answer = await f.next('abort');
   assert.deepEqual([answer.outcome, answer.new_work], ['aborted', false], JSON.stringify(answer));
   onDisk(f);
