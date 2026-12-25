@@ -453,12 +453,18 @@ function withPeerItems(items, thread) {
 
 async function chat(hub, id) { return (await chatWithSnapshot(hub, id)).result; }
 
-function parentPrKey(parent) {
-  if (!parent) return null;
-  const prUrl = require('./handoff.js').donePr(parent, { includeReplaced: true });
-  const prs = require('./multi-repo.js').isMultiRepoThread(parent) ? require('./cards.js').currentDone(parent)?.prs : undefined;
-  return JSON.stringify([prUrl, prs]);
+// The pull request a follow-up builds on, from the parent's round it came from.
+function parentPr(parent, child) {
+  if (!parent) return { parent_pr_url: null };
+  const rounds = require('./rounds.js'), multi = require('./multi-repo.js').isMultiRepoThread(parent);
+  const round = rounds.builtOn(parent, child);
+  if (round.n !== rounds.number(parent)) {
+    const prs = round.prs || [];
+    return { parent_pr_url: (prs.find(pr => pr.repo === parent.multi_repo?.primary) || prs[0])?.pr_url || null, ...(multi ? { parent_prs: prs } : {}) };
+  }
+  return { parent_pr_url: require('./handoff.js').donePr(parent, { includeReplaced: true }), ...(multi ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}) };
 }
+const parentPrKey = (parent, child) => (parent ? JSON.stringify(parentPr(parent, child)) : null);
 
 // Memory carries references to visible messages, so resolve them with the same
 // transcript visibility and durable sent-item matching as conversation history.
@@ -674,8 +680,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     ...require('./archive-confirmed.js').publicArchive(thread, { machine: hub?.machineReachability?.(thread.machine), packageParts: deps.packageParts }),
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
-    parent_pr_url: prOf(parent),
-    ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
+    ...parentPr(parent, thread),
   };
   const transfers = require('./typing-transfers.js');
   for (const session of publicThread.sessions) {
