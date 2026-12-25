@@ -56,7 +56,7 @@ function refresh(hub, snapshot) {
         });
         if (!saved) return;
       }
-      state(hub).files.set(fileKey({ ...current, slug }), Array.isArray(result.files) ? result.files.filter((f) => documents.FILES.includes(f)) : []);
+      state(hub).files.set(fileKey({ ...current, slug }), Array.isArray(result.files) ? documents.FILES.filter((f) => result.files.includes(f)) : []);
     });
   })().catch(() => {}).finally(() => { s.flight.delete(key); hub.remotePlanPromises?.delete(promise); });
   hub.remotePlanPromises?.add(promise);
