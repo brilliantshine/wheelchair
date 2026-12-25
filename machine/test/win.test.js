@@ -547,3 +547,36 @@ test('editor worker handoff accepts only a registered live direct worker', async
   session.cli = 'codex';
   await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { status: 403 });
 });
+
+test('a running job releases the copy lock for status and stop', async () => {
+  const { bridge, session, apps } = realFixture();
+  let started, finish;
+  const ready = new Promise(resolve => { started = resolve; });
+  apps.run = async (_session, args) => { args.onStarted(); started(); return new Promise(resolve => { finish = resolve; }); };
+  apps.status = () => ({ apps: [], exited: [] });
+  apps.stop = async () => { finish({ exit_code: 0 }); return { stopped: ['job'], wasRunning: true, copyKeys: [] }; };
+  const job = bridge.handle(session, { op: 'run', args: ['--', 'fake.exe'] });
+  await ready;
+  const status = await bridge.handle(session, { op: 'status', args: [] });
+  assert.deepEqual(status.apps, []);
+  const stop = await bridge.handle(session, { op: 'stop', args: [] });
+  assert.deepEqual(stop.stopped, ['job']);
+  await job;
+});
+
+test('archive waits for a status lock then performs final sync', async () => {
+  const { bridge, session } = realFixture();
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const ctx = await bridge.context(session);
+  fs.writeFileSync(path.join(ctx.copy.linux, 'final-after-status'), 'windows');
+  let release, entered;
+  const held = new Promise(resolve => { release = resolve; });
+  const ready = new Promise(resolve => { entered = resolve; });
+  const status = bridge.withCopyLock(ctx.key, async () => { entered(); await held; });
+  await ready;
+  assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
+  release(); await status;
+  assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
+  await Promise.all([...bridge.copyLocks.values()]);
+  assert.equal(fs.readFileSync(path.join(session.worktree, 'final-after-status'), 'utf8'), 'windows');
+});

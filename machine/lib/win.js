@@ -222,7 +222,7 @@ class WinBridge {
         let app = this.apps.apps.find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
         let state;
         if (app) {
-          state = await this.apps.reconcileEditor(app);
+          state = await this.apps.reconcileEditor(app, found);
           if (state.state === 'gone') app = null;
           else if (state.state === 'intent') {
             if (state.discovered) this.markUnity(ctx);
@@ -233,19 +233,19 @@ class WinBridge {
           this.register(ctx, session);
           app = { id: crypto.randomUUID(), kind: 'editor', copyKey: ctx.key, session: session.name, projectPath: ctx.copy.windows, program: 'Unity.exe', pid: found.editor.pid, created: found.editor.created, running: true, owned: false, events: [] };
           this.apps.apps.push(app);
-          this.apps.editorEvent(app, 'reuse', 'external editor found');
+          if (!args.status && !args.close) this.apps.editorEvent(app, 'reuse', 'external editor found');
           state = { state: found.editor.state };
         }
         if (app) {
           this.markUnity(ctx);
           const owned = app.owned !== false;
           if (args.close) {
-            const quit = await this.apps.quitEditor(app, 'explicit editor close', { explicit: true });
+            const quit = await this.apps.quitEditor(app, 'explicit editor close', { explicit: true, state });
             if (quit === 'gone') return result('absent', 'The editor has exited.', { owned });
             if (quit !== 'requested') return result('blocked', `Unity quit returned ${quit}; close the editor or resolve its window and retry.`, { owned, pid: app.pid });
             return result(state.state, 'Quit requested; finish any save prompt and wait for the editor to exit.', { owned, pid: app.pid });
           }
-          if (owned) await this.apps.reuseEditor(app, 'editor requested');
+          if (!args.status && !args.close && owned) await this.apps.reuseEditor(app, 'editor requested', state);
           const launched = (app.events?.find(e => e.type === 'launch-intent') || app.events?.find(e => e.type === 'reuse'))?.at;
           const elapsed = launched ? Math.floor((Date.now() - Date.parse(launched)) / 1000) : 0;
           return result(state.state, elapsed >= 600 && state.state === 'starting' ? `Editor still starting after ${elapsed} seconds; ask for help and do not relaunch.` : 'Matching Unity editor found.', { owned, pid: app.pid });
@@ -447,7 +447,7 @@ class WinBridge {
       const stopping = [...this.stopTasks.values()].find(item => item.session.worktree && worktreeKey(item.session.worktree) === ctx.key);
       const running = stopping?.task || this.readying.get(ctx.key) || this.copyLocks.get(ctx.key) || this.running.get(ctx.key);
       if (running) {
-        if (!stopping) this.archiveAttempted.add(ctx.key);
+        if (!stopping && (this.readying.has(ctx.key) || this.running.has(ctx.key))) this.archiveAttempted.add(ctx.key);
         pending.push(ctx.state.last_session);
       } else if (!this.archiveAttempted.has(ctx.key) && this.needsFinal(ctx)) {
         this.archiveAttempted.add(ctx.key);
@@ -587,7 +587,7 @@ class WinBridge {
       if (!target || target.role !== 'worker' || target.started_by !== session.name || target.thread_id !== session.thread_id || (target.started_by_instance && target.started_by_instance !== session.session_instance)) throw error(403, 'worker must be your live direct child in this thread');
       this.check(target);
       const registered = this.registry().find(item => item.worktree === target.worktree && item.threadId === target.thread_id);
-      if (!registered) throw error(409, 'worker has no registered Windows copy');
+      if (!registered) throw error(409, 'worker has no registered Windows copy; run win sync first');
     }
     try {
       let ctx;
@@ -606,28 +606,34 @@ class WinBridge {
       this.check(session);
       if (op === 'editor') return await this.editor(target, ctx, args);
       if (op === 'path') return { path: /^[a-z]:[\\/]|^\\\\/i.test(args.path) ? this.winEnv.toLinux(args.path) : this.winEnv.toWindows(args.path) };
-      const interactiveUnity = ['run', 'start'].includes(op) && path.win32.basename(args.program).toLowerCase() === 'unity.exe' && unity.samePath(unity.projectPath(args.argv), ctx.copy.windows) && !args.argv.some(a => a.toLowerCase() === '-batchmode');
+      const projectArg = ['run', 'start'].includes(op) ? unity.projectPath(args.argv) : null;
+      const resolvedProject = projectArg && path.win32.resolve(ctx.copy.windows, projectArg);
+      const interactiveUnity = ['run', 'start'].includes(op) && path.win32.basename(args.program).toLowerCase() === 'unity.exe' && unity.samePath(resolvedProject, ctx.copy.windows) && !args.argv.some(a => a.toLowerCase() === '-batchmode');
       if (interactiveUnity && op === 'run') throw error(400, 'Use win editor for an interactive Unity editor.');
-      if (interactiveUnity) return await this.editor(session, ctx, {}, { program: args.program, argv: args.argv, env: args.env });
-      if (['sync', 'run', 'start'].includes(op)) return await this.withCopyLock(ctx.key, async () => {
-        await this.create(ctx, session);
-        const sync = await this.syncLocked(ctx);
-        this.check(session);
-        if (op === 'sync') return sync;
-        const launch = { ...args, cwd: ctx.copy.windows, copyKey: ctx.key };
-        const result = await this.apps[op](session, launch);
-        if (op === 'run') {
-          this.markKey(ctx.key);
-          return { ...result, sync: await this.syncLocked(ctx) };
-        }
-        return { ...result, sync };
-      });
-      if (['status', 'windows', 'shot', 'stop'].includes(op) && fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'))) await this.editor(session, ctx, { status: true });
+      if (interactiveUnity) { const argv = [...args.argv]; argv[argv.findIndex(a => a.toLowerCase() === '-projectpath') + 1] = ctx.copy.windows; return await this.editor(session, ctx, {}, { program: args.program, argv, env: args.env }); }
+      if (['sync', 'run', 'start'].includes(op)) {
+        const prepared = await this.withCopyLock(ctx.key, async () => {
+          await this.create(ctx, session);
+          const sync = await this.syncLocked(ctx);
+          this.check(session);
+          if (op === 'sync') return { result: sync };
+          const launch = { ...args, cwd: ctx.copy.windows, copyKey: ctx.key };
+          if (op === 'start') return { result: { ...await this.apps.start(session, launch), sync } };
+          let started;
+          const ready = new Promise(resolve => { started = resolve; });
+          const job = this.apps.run(session, { ...launch, onStarted: started });
+          await Promise.race([ready, job]);
+          return { job };
+        });
+        if (!prepared.job) return prepared.result;
+        const result = await prepared.job;
+        this.markKey(ctx.key);
+        return { ...result, sync: await this.withCopyLock(ctx.key, () => this.syncLocked(ctx)) };
+      }
+      let editorState;
+      if (['status', 'windows', 'shot', 'stop'].includes(op) && fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'))) editorState = await this.editor(session, ctx, { status: true });
       if (op === 'status') return await this.withCopyLock(ctx.key, async () => {
-        for (const app of (this.apps.apps || []).filter(a => a.kind === 'editor' && a.running && a.copyKey === ctx.key)) {
-          try { await this.apps.reconcileEditor(app); } catch (err) { this.service.log(err); }
-        }
-        const { exited, ...result } = await this.apps.status(session, args.id, ctx.key);
+                const { exited, ...result } = await this.apps.status(session, args.id, ctx.key);
         if (exited.length && this.exists(ctx)) {
           this.markKey(ctx.key);
           result.sync = await this.syncLocked(ctx);
@@ -636,13 +642,13 @@ class WinBridge {
       });
       if (op === 'stop') return await this.withCopyLock(ctx.key, async () => {
         if (sandboxed(session) && args.id && this.apps.apps?.some(a => a.id === args.id && a.running && a.kind === 'editor' && a.copyKey === ctx.key)) throw error(403, SANDBOX);
-        const { wasRunning, copyKeys, ...result } = await this.apps.stop(session, args.id, ctx.key, { controlEditor: !sandboxed(session) });
+        const { wasRunning, copyKeys, ...result } = await this.apps.stop(session, args.id, ctx.key, { controlEditor: !sandboxed(session), editorState });
         if (wasRunning) for (const key of copyKeys) this.markKey(key);
         if (this.exists(ctx)) result.sync = await this.syncLocked(ctx);
         return result;
       });
-      if (op === 'windows') return await this.withCopyLock(ctx.key, () => this.apps.windows(session, ctx.key));
-      if (op === 'shot') return await this.withCopyLock(ctx.key, () => this.apps.shot(session, args.handle, ctx.key));
+      if (op === 'windows') return await this.withCopyLock(ctx.key, () => this.apps.windows(session, ctx.key, editorState));
+      if (op === 'shot') return await this.withCopyLock(ctx.key, () => this.apps.shot(session, args.handle, ctx.key, editorState));
       throw error(400, 'unknown operation');
     } catch (err) {
       if (!err.status) err.status = 422;

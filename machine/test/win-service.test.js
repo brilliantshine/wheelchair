@@ -249,6 +249,9 @@ test('editor requests share one launch across sessions and preserve it on stop',
     const close = await win(e, 'worker-token', 'editor', ['--close']);
     assert.equal(close.body.state, 'open'); assert.match(close.body.reason, /Quit requested/);
     assert.equal(app.running, true);
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'open');
+    const stopAll = await win(e, 'worker-token', 'stop');
+    assert.match(stopAll.body.editors[0].result, /still open/);
     assert.equal((await win(e, 'worker-token', 'editor', ['--close'])).body.state, 'open');
     assert.equal(app.events.filter(event => event.type === 'quit-request').length, 2);
     write(unityFile, JSON.stringify({ fail: true, processes: [processRow] }));
@@ -289,8 +292,14 @@ test('external editor and batch job are copy scoped and scan errors stay local',
     write(unityFile, JSON.stringify({ processes: [row] }));
     const external = await win(e, 'lead-token', 'editor', ['--status']);
     assert.equal(external.body.state, 'open'); assert.equal(external.body.owned, false); assert.equal(external.body.pid, 42);
+    const externalApp = e.instance.win.apps.apps.find(item => item.pid === 42);
+    assert.equal(externalApp.events.filter(event => event.type === 'reuse').length, 0);
+    await win(e, 'lead-token', 'editor', ['--status']);
+    assert.equal(externalApp.events.filter(event => event.type === 'reuse').length, 0);
+    const explicitStop = await win(e, 'lead-token', 'stop', [externalApp.id]);
+    assert.match(explicitStop.body.editors[0].result, /outside Wheelchair.*hand/);
     const close = await win(e, 'lead-token', 'editor', ['--close']);
-    assert.equal(close.body.state, 'open'); assert.equal(close.body.owned, false); assert.match(close.body.reason, /Quit requested/);
+    assert.equal(close.body.state, 'blocked'); assert.equal(close.body.owned, false); assert.match(close.body.reason, /outside Wheelchair.*hand/);
     const old = e.instance.win.apps.apps.find(item => item.pid === row.pid && item.running);
     write(unityFile, JSON.stringify({ processes: [{ ...row, created: '456' }] }));
     const reused = await win(e, 'lead-token', 'editor', ['--status']);
