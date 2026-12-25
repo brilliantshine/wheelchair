@@ -3,7 +3,7 @@
   // The app's plan document page: one of a thread's MAP.md, IDEA.md or PLAN.md, rendered in
   // the app. Live and archived threads are both read through the hub's /doc route.
   const API = '/wheelchair/api';
-  const FILES = ['MAP.md', 'IDEA.md', 'PLAN.md'];
+  const FILES = ['IDEA.md', 'MAP.md', 'PLAN.md'];
   const params = new URLSearchParams(location.search);
   const path = params.get('path');
   const legacy = path !== null && !params.has('thread') && !params.has('file');
