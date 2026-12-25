@@ -164,6 +164,8 @@ test('each member of a multi-repo lead start follows its own remote default', as
 
 rounds = 'machine/test/thread-round.test.js'
 replace(rounds, "defaultBranch: async () => 'main', persistSessions", "startDefault: async () => 'main', persistSessions")
+replace(rounds, "a.service.defaultBranch = async p => p === b.repo", "a.service.startDefault = async p => p === b.repo")
+replace(rounds, "a.service.defaultBranch = async () => 'main';", "a.service.startDefault = async () => 'main';")
 append(rounds, """
 test('a round with no named base starts from the default the remote has now', async () => {
   const { MachineService } = require('../service');
@@ -211,15 +213,20 @@ test('through the real hub and machine, a renamed default is what a new thread r
   const bases = record => [record.default_branch, record.repository_default];
   assert.deepEqual(bases(await read()), ['dev', 'dev']);
   const lead = Object.values(context.instance.sessions).find(session => session.thread_id === made.body.id);
-  const response = await fetch(`http://127.0.0.1:${context.machine.port}/v1/agent/session`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': lead.token },
-    body: JSON.stringify({ action: 'start', role: 'worker', provider: 'claude', attempt_id: 'worker-one' }),
-    signal: AbortSignal.timeout(40000),
-  });
-  const worker = await response.json();
-  assert.equal(response.status, 200, JSON.stringify(worker));
-  assert.equal(context.instance.sessions[worker.session.name].repository_default, 'main', 'the worker reports the clone value');
+  const start = async (caller, role) => {
+    const response = await fetch(`http://127.0.0.1:${context.machine.port}/v1/agent/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': caller.token },
+      body: JSON.stringify({ action: 'start', role, attempt_id: `${role}-one` }),
+      signal: AbortSignal.timeout(40000),
+    });
+    const answer = await response.json();
+    assert.equal(response.status, 200, `${role}: ${JSON.stringify(answer)}`);
+    return context.instance.sessions[answer.session.name];
+  };
+  const builder = await start(lead, 'sub-lead');
+  const worker = await start(builder, 'worker');
+  assert.equal(worker.repository_default, 'main', 'the worker reports the clone value');
   assert.deepEqual(bases(await read()), ['dev', 'dev']);
 });
 """)
