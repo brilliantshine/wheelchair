@@ -106,6 +106,8 @@ function reserve(thread, target, entry, { retrying = false, midTurn = false } = 
     record.receipts.push(record.proof);
   }
   if (midTurn && !steeredTarget(target) && !record.steered) record.shared = true;
+  const saved = record.state === 'pending' && require('./follow-through-consent.js').savedByPress(thread, record);
+  if (saved) { record.evidence = saved; settle(record, 'done'); }
   return record;
 }
 
