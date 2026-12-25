@@ -401,7 +401,7 @@ function chatCardSelector(cards, thread) {
 function shownPins(thread) {
   const current = require('./rounds.js').currentCards(thread);
   const built = current.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
-  const shownList = (card) => card.kind === 'deferred' && ['open', 'next', 'starting'].includes(card.saved);
+  const shownList = require('./round-start.js').listWaits;
   const saved = (thread.cards || []).filter(shownList);
   return [...Object.values(thread.pinned || {}).filter(card => !saved.some(item => item.id === card.id)), ...saved].filter((card) => {
     if (card.kind === 'deferred' && card.saved && !shownList(card)) return false;
