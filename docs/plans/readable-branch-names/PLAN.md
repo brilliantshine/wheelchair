@@ -332,7 +332,7 @@ None.
 | T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | worker-2 (gpt-6.1-terra) | 8 | done |
 | T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | worker-12 (gpt-6.1-terra, xhigh) | 5, 9 | done |
 | T7 | Deciding and settling the name in the hub: logic, title card, starts, lead restart, done (S3, S2 hub); tricky | `viewer/app/branch-name.js`, `{sessions,threads,cards,hub}.js` call sites, `viewer/test/branch-name.test.js` | standard | worker-11 (gpt-6.1-terra, xhigh) | 6 | done |
-| T8 | Real hub and real machine around a rename, after T3, T6, T11; Check Once Built 1-5 | existing real-machine viewer tests | standard | worker-15 (gpt-6.1-terra, xhigh) | Check Once Built 1-5 | in_progress |
+| T8 | Real hub and real machine around a rename, after T3, T6, T11; Check Once Built 1-5 | existing real-machine viewer tests | standard | worker-15 (gpt-6.1-terra, xhigh) | Check Once Built 1-5 | done |
 | T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | worker-17 (gpt-6.1-terra) | 8, 10 | done |
 | T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard | worker-14 (gpt-6.1-terra, xhigh) | 6, 7 | done |
@@ -385,3 +385,5 @@ None.
 - 2026-12-24 — T8 split: worker-15 proved row 3 and stopped with rows 1, 2, 4 and 5 undone. It continues with 1 and 2; rows 4 and 5 become T12.
 - 2026-12-24 — T9 accepted (band: self, no scout): API docs, routers and guide text match the built code; protocol-rules 94 pass. The guide's line-number remap follows the last merge.
 - 2026-12-24 — Choice: T9, `docs/guide/multi-repo.md`: added one sentence saying every repository in a thread shares the branch name.
+- 2026-12-24 — T8 accepted (band: self, tests only): Check Once Built 1, 2 and 3 pass with a real app, machine, card path and temporary Git origins; `branch-name.test.js` run three times on the merged branch.
+- 2026-12-24 — Choice: T8, tests: child start and export use separate threads, because a running child blocks export; the GitHub-shaped origin is a local SSH shim over a real bare repository.
