@@ -17,8 +17,9 @@ Log and is deleted from here.
 
 ### Q1: Which Godot tool does the entry add?
 - **Context:** Unity has one obvious server; Godot has many. Each session works in its own copy, so two editors are open at once.
-- **Options:** gdharness (free port per project, checks project and PID; Godot 4.7+, young, mostly one author); satelliteoflove/godot-mcp (Godot 4.5+, older and more used; fixed port 6550 unless overridden in the editor and in GODOT_PORT, so wheelchair would assign ports); Coding-Solo/godot-mcp (most stars, no commits since 2026-04, no screenshots listed).
-- **Recommendation:** gdharness, after a live trial with two copies on Windows Godot 4.8.
+- **Options:** hi-godot/godot-ai (MIT, about 4.3k stars, pushed 2026-12-25, Godot 4.7+; one shared server for same-version editors, agents pick theirs by `session_id`, like Unity's instance selection; telemetry on by default with a documented opt-out); gdharness (MIT, free port per project, checks project and PID; Godot 4.7+, 3 months old, mostly one author); satelliteoflove/godot-mcp (MIT, Godot 4.5+, a port per open copy that wheelchair would assign). Coding-Solo/godot-mcp dropped: no commits since 2026-04, no screenshots listed.
+- **Official server:** none found from Godot (searched 2026-12-25; no MCP repo in the godotengine GitHub org).
+- **Recommendation:** hi-godot/godot-ai, telemetry off, after a live trial with two copies on Windows Godot 4.8; gdharness if the trial fails. Found after the first card for this question, which Collin answered with questions, not a choice.
 
 ### Q2: What happens to unsaved work when a session's Godot has to close?
 - **Context:** gdharness's own `quit_editor` saves every open scene and then quits; it checks scenes, not every unsaved script or resource (MAP.md). Unity's path asks for a normal quit and pauses at the save prompt.
@@ -36,11 +37,12 @@ promoted to a Constraint or Accepted Risk, or waved off by the user.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | gdharness launches the editor outside its process tree, so it outlives the server and session | Wheelchair must find that editor by project path and close it before final sync, merge and copy retirement | yes (draft) | |
-| W2 | gdharness is unproven here | Live trial: two copies, two servers, Godot 4.8, server started from WSL | with Q1 | |
+| W1 | If gdharness is chosen: it launches the editor outside its process tree, so it outlives the server and session | Wheelchair must find that editor by project path and close it before final sync, merge and copy retirement | yes (draft) | |
+| W2 | The chosen server is unproven here | Live trial: two copies, two servers, Godot 4.8, server started from WSL | with Q1 | |
 | W3 | Built-in matcher needs exact args; a pinned `gdharness@x.y.z` stops matching when the pin moves | Matcher rule for a versioned package | no | |
 | W4 | Nothing sets `GDHARNESS_PROJECT`; `npx.cmd` is not wrapped by the ready-file proxy | Launch form (`cmd.exe /c` or node.exe) and where the variable is set | no | |
 | W5 | Map left Unity branches, `unity_open` UI text and per-CLI env passing untraced | Trace each one the Spec relies on | no | |
+| W6 | godot-ai was not in the map | Read its source: launch form, editor open/close, saving on quit, files written, shared server lifetime, telemetry switch | no | |
 
 ## Decision Log
 
