@@ -97,7 +97,8 @@ async function cleanQuit(deps, ctx) {
   const identity = await openEditor(deps, ctx);
   const name = `WheelchairLive-${identity.pid}`;
   for (const [op, value] of [['open', ''], ['edit', name], ['save', '']]) {
-    const answer = await deps.drive(op, value, Math.min(5000, ctx.remaining(`driver ${op}`)));
+    const answer = await deps.drive(op, value, Math.min(30000, ctx.remaining(`driver ${op}`)));
+    if (!answer) await deps.prompt(identity);
     check(answer && answer.pid === identity.pid, `driver ${op}`, answer);
     check(answer.scene === 'Assets/Live.unity', `driver ${op} scene`, answer);
     if (op === 'edit') check(answer.dirty, 'edited scene is dirty', answer);

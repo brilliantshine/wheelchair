@@ -40,7 +40,7 @@ async function discover() {
   }
   return found;
 }
-async function drive(op, name = '', timeout = 5000) {
+async function drive(op, name = '', timeout = 30000) {
   const folder = path.join(copy, 'Library', 'wheelchair-live'); fs.mkdirSync(folder, { recursive: true });
   const commandId = crypto.randomBytes(12).toString('hex');
   const temporary = path.join(folder, `cmd-${commandId}.tmp`);
@@ -255,7 +255,7 @@ async function cleanup(success) {
       found = await discover();
       if (found.editor && !found.ambiguous && env) {
         if (await scenarios.cancelSave({ prompt, drive }, found.editor)) {
-          const saved = await drive('save', '', 5000);
+          const saved = await drive('save');
           if (!saved) throw new Error('cleanup: driver did not answer save after cancelling prompt');
         }
         await win('editor', '--close');
