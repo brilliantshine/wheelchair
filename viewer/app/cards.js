@@ -138,7 +138,7 @@ function retractCard(card, by, note) {
 function currentDone(thread) {
   const imported = rounds.imported(thread);
   return [...rounds.currentCards(thread)].reverse().find((card) => card.kind === 'done' && !card.retracted_at && !card.replaced
-    && (!imported?.at || Date.parse(card.created_at || card.at) > Date.parse(imported.at))); 
+    && (!imported?.at || Date.parse(card.created_at || card.at) > Date.parse(imported.at)));
 }
 
 function deferredForStub(thread, done, stub) {
