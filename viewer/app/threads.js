@@ -797,6 +797,7 @@ async function archiveLegacy(hub, id, by, confirmed, whileLegacy) {
   let thread = await hub.thread(id);
   const existing = confirmed.legacyReply(thread);
   if (existing) return existing;
+  if (require('./round-start.js').pending(thread)) throw appError(409, 'a new round is starting');
   if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
