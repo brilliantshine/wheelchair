@@ -41,7 +41,7 @@ function refresh(hub, snapshot) {
     if (!documents.validSlug(slug)) return;
     const result = await call(hub, snapshot, 'list', { slug });
     await hub.withThread(snapshot.id, async () => {
-      const matches = current => rounds.number(current) === roundNumber && !rounds.earlier(current).some(round => round.slug === slug) && !current.target_pr && current.branch === snapshot.branch && current.machine === snapshot.machine && current.project === snapshot.project && current.slug === snapshot.slug && current.default_branch === snapshot.default_branch && primaryRepo(current).path === expectedPath && (primaryRepo(current).default_branch || 'main') === expectedBranch;
+      const matches = current => rounds.number(current) === roundNumber && Boolean(rounds.ownSlug(current, [slug])) && !current.target_pr && current.branch === snapshot.branch && current.machine === snapshot.machine && current.project === snapshot.project && current.slug === snapshot.slug && current.default_branch === snapshot.default_branch && primaryRepo(current).path === expectedPath && (primaryRepo(current).default_branch || 'main') === expectedBranch;
       const current = await hub.pollingThread(snapshot.id);
       if (!matches(current)) return;
       const changed = !current.slug || (result.status != null && current.last_status !== result.status);
