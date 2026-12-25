@@ -196,7 +196,9 @@ class Hub {
       this.queueRetryRuns.add(run);
       launch('queueRetryPromise', () => require('./quiet.js').checkQuiet(this).then(() => require('./follow-through.js').check(this)));
     }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), require('./project-follow.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this), require('./harness-update.js').tick(this)])); }, 60_000);
+    // On its own promise, so a machine that does not answer holds up nothing else.
+    const sweepRounds = () => launch('roundStartPromise', () => require('./round-start.js').sweep(this));
+    this.waitTimer = setInterval(() => { if (this.closed) return; sweepRounds(); launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), require('./project-follow.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this), require('./harness-update.js').tick(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
@@ -208,6 +210,7 @@ class Hub {
     launch('archivePromise', () => require('./archive-confirmed.js').tick(this));
     // Skipped with nothing scheduled, so an idle hub's startup does no extra work.
     if (this.threadWork.ids('project_schedule').length) launch('schedulePromise', () => require('./project-schedule.js').tick(this));
+    sweepRounds();
     launch('mergePollPromise', () => this.pollMerged());
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
@@ -631,6 +634,7 @@ class Hub {
   }
   async archive(id, by) {
     const confirmed = require('./archive-confirmed.js');
+    await require('./round-start.js').settleForArchive(this, id);
     const running = this.withCoordinatedThread(id, () => threads.archive(this, id, by));
     confirmed.trackLegacy(this, id, running);
     const result = await running;
