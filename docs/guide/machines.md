@@ -32,6 +32,12 @@ Partly. The Windows bridge lets an agent run and inspect supported Windows apps 
 
 Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:343`, `protocol/app/worker.md:75`, `protocol/app/worker.md:77`, `machine/lib/win-tool-proxy.js:17`
 
+### What happens to a reusable Unity editor?
+
+A reusable Unity editor stays open when its session ends, so another agent can reuse it on the same project copy. Before a worker merge or copy retirement, Wheelchair requests a normal quit. Save prompts pause cleanup and keep the files; Wheelchair never force-quits the editor.
+
+Source: `protocol/app/worker.md`, `machine/lib/win.js`, `machine/lib/win-apps.js`
+
 ### Can agents use Docker Desktop on Windows?
 
 Yes, through WSL2 (untested; macOS Docker Desktop is not covered here). Turn on **Docker Desktop → Settings → Resources → WSL Integration** for your WSL2 distribution so `docker` and `docker compose` work natively inside WSL2, and keep repositories under your Linux home folder (`~/...`). Because each thread gets its own separate working copy (a git worktree), two threads running at once can collide on hardcoded ports or container names unless your Compose setup isolates them. You do not need the Windows bridge just for Docker Desktop. See [Docker Desktop on Windows](../../README.md#docker-desktop-on-windows).

@@ -220,6 +220,8 @@ When a stopgap is approved in a build, commit the PLAN.md Log line
 
 On sub-lead restart, run `session list`. Let any still-live researcher started by the dead sub-lead finish so its report routes to the replacement sub-lead (researchers started by the lead route to the lead), and stop it once its `result` arrives. Start a fresh researcher with a new `--attempt` only if it died or its report is missing.
 
+When a sandboxed direct worker asks for Unity launch or normal quit, use `node <root>/viewer/app/wc.js win editor --for-worker <session>` to launch, or add `--close` to request quit. Report the outcome to the worker; if you lack permission or Unity remains open, surface the reason. The worker retries `--prepare-merge` itself after exit. If merge is refused for Unity reasons, return it to the worker for reconciliation and checking; do not prepare on its behalf.
+
 ## A finished worker is a claim
 
 For multi-repo, `wc.js diff size` aggregates all member repos, excludes `docs/plans/` only in primary, and emits a runnable scout command with absolute worktree paths. Merge every ahead worker branch before removing the workspace; target the current owner session, including a replacement worker session.
