@@ -100,7 +100,6 @@ function roundDecision(thread, session, input) {
   // A typed request has no frozen title: a repeat must name the round it already began.
   const begun = thread._round_start?.id === record.id ? thread._round_start : thread.round?.decision === record.id ? thread.round : null;
   if (source === 'merged' && begun && (input.title !== begun.title || input.work !== begun.work)) throw appError(422, 'that decision already began a different round scope');
-  if (source === 'merged' && !repeat && input.list && !thread.cards?.some(card => card.id === input.list && card.kind === 'deferred' && card.saved === 'open')) throw appError(422, 'that saved list is not open');
   if (earlier && thread._round_start?.id !== record.id && thread.round?.decision !== record.id) throw appError(409, `that decision already started round ${earlier.n}`);
   return { record, scope: { title: source === 'merged' ? input.title : frozen.title, work: source === 'merged' ? input.work : frozen.work, summary: frozen.summary, list: source === 'merged' ? input.list : frozen.list, source, card: offered ? record.card_id : frozen.card }, repeat };
 }
