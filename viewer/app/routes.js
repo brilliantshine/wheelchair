@@ -1,4 +1,5 @@
 'use strict';
+const { branchField } = require('./branch-name.js');
 
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
@@ -1379,7 +1380,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
         throw error;
       }))?.title ?? null : null,
     });
-    const base = { thread_id: id, project: thread.project };
+    const base = { thread_id: id, project: thread.project, ...branchField(thread) };
     const call = async (input) => {
       try { return await hub.client.tryCheckout(thread.machine, input); }
       catch (error) {

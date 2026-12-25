@@ -1,4 +1,6 @@
 'use strict';
+const { savedBranch } = require('./branch-name.js');
+const { idOnly } = require('../../machine/lib/thread-branch.js');
 
 // Spec "How the app reads and drives a session" and protocol/app/cards.md.
 const crypto = require('node:crypto');
@@ -151,7 +153,7 @@ function ownsDeferredStub(thread, done, stub, deferred, slug) {
   const prefix = `Two-part follow-up for plan ${slug}.`;
   return stub.summary.startsWith(prefix)
     && stub.summary.includes(`docs/plans/${slug}/PLAN.md`)
-    && stub.summary.includes(`wc/${thread.id}`)
+    && (stub.summary.includes(savedBranch(thread)) || stub.summary.includes(idOnly(thread.id)))
     && deferred.bullets.every(item => stub.summary.includes(item.text))
     && !thread.cards.slice(doneIndex + 1).some(card => card.kind === 'stub' && card.thread_id
       && card.depends_on_parent && !card.adds_to && card.summary?.startsWith(prefix));
