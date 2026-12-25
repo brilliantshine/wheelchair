@@ -577,7 +577,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | R1 | Check a switch before touching the pull request, and four smaller switch fixes (remediation 1) | `viewer/app/base-switch.js`, `machine/lib/base-switch.js`, `machine/API.md`, their two test files | Standard, Claude | worker-23 | REMEDIATION-1.md | done |
 | R2 | One owner for the project setting in the picker; Projects settings order (remediation 1) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/{branch-picker.js,projects.html}`, `viewer/test/{app-settings.test.js,app-new-thread.spec.js,app-repo-law.spec.js}` | Standard, Claude | worker-24 | REMEDIATION-1.md | done |
 | R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | worker-25 | REMEDIATION-2.md | done |
-| R4 | A switch never publishes, deletes or loses files that are not the thread’s change (remediation 3); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js`, their two test files, `machine/API.md` | Standard, Claude | — | REMEDIATION-3.md | pending |
+| R4 | A switch never publishes, deletes or loses files that are not the thread’s change (remediation 3); tricky | `machine/lib/base-switch.js`, `viewer/app/base-switch.js`, their two test files, `machine/API.md` | Standard, Claude | worker-26 | REMEDIATION-3.md | in_progress |
 
 ## Log
 
@@ -667,3 +667,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R3, real-machine.js: the index is refreshed after the copy.
 - 2026-12-25 — Choice: sub-lead, R3: the hub's switch tests keep a real machine and hub each; the resettable harness drives a fake machine.
 - 2026-12-25 — Verification attempt 3 on b5fe5c308: FAIL from both verifiers, only on switching. Four gaps go to R4 (REMEDIATION-3.md), one rare path to Accepted Risks. The GPT verifier had history and a browser, so its check was complete; the fixes of attempt 2 held.
+- 2026-12-25 — R4 started: worker-26, Standard, Claude.
