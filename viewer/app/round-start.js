@@ -143,6 +143,8 @@ async function settleOnce(hub, threadId) {
   let reply;
   try { reply = await hub.call(snapshot.machine, '/v1/thread-round', 'POST', body, 120000); }
   catch (error) { reply = error.status === 404 && error.message === 'not found' ? { outcome: 'refused', reason: 'this machine needs updating' } : { outcome: 'incomplete', reason: error.message }; }
+  // A closed hub writes nothing more; the saved start is finished by the next one.
+  if (hub.closed) return { outcome: 'incomplete', reason: 'the app is restarting' };
   return hub.withThread(threadId, async () => {
     const thread = await hub.thread(threadId);
     if (thread._round_start?.id !== start.id) return { outcome: 'incomplete', reason: 'round start changed' };
@@ -162,4 +164,18 @@ function settle(hub, threadId) {
   map.set(threadId, promise);
   return promise;
 }
-module.exports = { allowed, refusal, check, publicState, begin, settle, finish, result, pending };
+
+// Archive waits for the answer to a pending start and goes on unless that answer is unknown.
+// Called without the thread lock: the machine may take a while.
+async function settleForArchive(hub, threadId) {
+  if (!pending(await hub.thread(threadId))) return;
+  const answer = await settle(hub, threadId);
+  if (answer?.outcome === 'incomplete') throw appError(409, `A new round is still starting (${answer.reason}). Try archiving again in a minute.`);
+}
+
+// Finishes every start a restart or an unreachable machine left behind; no lead is needed.
+async function sweep(hub) {
+  const ids = await hub.threadWork.candidateIds(hub, 'round_start');
+  await Promise.allSettled(ids.map(id => settle(hub, id)));
+}
+module.exports = { settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
