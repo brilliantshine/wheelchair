@@ -407,7 +407,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 
 **Lanes:** claude / opus (intent); second family (mechanics); cross-family: yes.
 
-**Input:** `e8e7f51dd0c9e0966b558f7a0184bff0f1baf1c6`. **State:** reserved.
+**Input:** `b3ca97fe6d9003e66fcd4cf7a6b2a0dc529d38e2`. **State:** reserved.
 
 **Changed since Round 1:** S1 (base fixed at first start, `repository_default`, parent and package matching, `round start --base`), S3 (missing choice marked), S5 (repository names, unreachable versus missing, rounds, running threads), S7 (rewritten), S8 merged row, S9 saved idea, Not doing, Validation, Accepted Risks, Check Once Built.
 
