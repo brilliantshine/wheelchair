@@ -283,9 +283,12 @@ async function main() {
   const liveRoot = path.resolve(process.env.WHEELCHAIR_LIVE_ROOT || path.join(process.env.HOME, '.local/state/wheelchair-windows-live'));
   const forbidden = path.resolve(process.env.HOME, '.local/state/wheelchair');
   if (liveRoot === forbidden || liveRoot.startsWith(`${forbidden}${path.sep}`)) throw new Error('WHEELCHAIR_LIVE_ROOT must be outside wheelchair state');
-  fs.mkdirSync(liveRoot, { recursive: true });
-  const actualRoot = fs.realpathSync(liveRoot), actualForbidden = fs.existsSync(forbidden) ? fs.realpathSync(forbidden) : forbidden;
+  let ancestor = liveRoot;
+  while (!fs.existsSync(ancestor)) ancestor = path.dirname(ancestor);
+  const actualRoot = path.resolve(fs.realpathSync(ancestor), path.relative(ancestor, liveRoot));
+  const actualForbidden = fs.existsSync(forbidden) ? fs.realpathSync(forbidden) : forbidden;
   if (actualRoot === actualForbidden || actualRoot.startsWith(`${actualForbidden}${path.sep}`)) throw new Error('WHEELCHAIR_LIVE_ROOT must be outside wheelchair state');
+  fs.mkdirSync(actualRoot, { recursive: true });
   dir = path.join(actualRoot, id); fs.mkdirSync(dir);
   const bin = path.join(dir, 'bin'), state = path.join(dir, 'state'), sessions = path.join(dir, 'sessions'); repo = path.join(dir, 'repo');
   fs.mkdirSync(bin); fs.mkdirSync(state); fs.mkdirSync(repo); fs.writeFileSync(sessions, '');
