@@ -7,8 +7,10 @@ const { matches } = require('./thread-branch');
 async function renameThreadBranch(service, input, { command, commandAsync, limitMs = 6000 }) {
   const deadline = Date.now() + limitMs;
   if (!input || !matches(input.from, input.thread_id) || !matches(input.to, input.thread_id)
-      || input.from === input.to || typeof input.project !== 'string' || !path.isAbsolute(input.project)
-      || (input.multi_repo !== undefined && (!input.multi_repo || typeof input.multi_repo !== 'object' || Array.isArray(input.multi_repo)))) {
+      || input.from === input.to || typeof input.project !== 'string'
+      || (input.multi_repo !== undefined && (!input.multi_repo || typeof input.multi_repo !== 'object' || Array.isArray(input.multi_repo)))
+      // A multi-repo thread's project is its group, as in a session start; its members come from the lead's record.
+      || (input.multi_repo ? input.project !== `multi:${input.multi_repo.id}` : !path.isAbsolute(input.project))) {
     throw Object.assign(new Error('invalid branch rename request'), { status: 400 });
   }
   const later = reason => ({ result: 'later', reason });
