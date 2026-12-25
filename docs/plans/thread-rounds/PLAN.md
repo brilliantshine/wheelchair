@@ -289,7 +289,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | If a finished round's old branch was deleted and its commit is gone from another machine, its files show as absent, not unavailable | Needs a deleted branch and a cleaned-up commit; the files stay in the default branch | build |
 | A saved next round can be sent to the lead on the previous round's merge result, if another round starts and finishes while GitHub is being asked | Needs a whole round start inside one GitHub lookup | verification-3 |
 | Repeating a round's start command after yet another round has started returns "already started round N" instead of the saved success | A command is repeated right after a lost reply, not a whole round later; nothing is started twice or lost | verification-3 |
-| A saved next round that names a saved list cannot start once another accepted choice has used that list | Needs two choices naming the same list; the card says the list was already started, and Remove clears it | verification-4 |
+| A saved next round that names a saved list cannot start once another accepted choice has used that list | Needs two choices naming the same list; the list's card says it was started, though the next round's card may only say the lead stopped; Remove clears it | verification-4 |
 | An answer typed in a question's box while a round is starting still reaches the lead and closes the question | Needs an answer in the moments a start is pending; refusing it could lose the user's words, and the app refuses it as a round choice | verification-5 |
 
 ## Check Once Built
@@ -416,6 +416,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T32 | Remediation 5: the three real gaps from verification attempt 5 (tricky) | viewer/app round-start.js, follow-through.js, chat.js, routes.js; their tests | sub-lead | sub-lead | every Spec command | done |
 | T33 | Remediation 6: the three real gaps from verification attempt 6 (tricky) | machine/lib/thread-round.js; viewer/app round-start.js, follow-through-consent.js, cards.js; lead.md; their tests | sub-lead | sub-lead | every Spec command | done |
 | T34 | Remediation 7: the three gaps from verification attempt 7 (tricky) | viewer/app round-start.js, follow-through-consent.js, chat.js, archive-confirmed.js; viewer/pages thread.js, thread.css; their tests | sub-lead | sub-lead | every Spec command | done |
+| T35 | Remediation 8: the two real gaps from verification attempt 8 | viewer/app follow-through-consent.js; app-round-start.test.js, app-threads.spec.js | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -558,3 +559,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: Verification attempt 7 failed with three gaps after merging, all fixed in T34 (REMEDIATION-7.md).
 - 2026-12-25 — T34 accepted (written by the sub-lead): every Spec command, the follow-through tests and 276 browser tests pass.
 - 2026-12-25 — Choice: T34, round-start.js: with several pull requests, one closed without merging is told to the lead even while another is still open.
+- 2026-12-25: Verification attempt 8: one verifier passed, the other reported three gaps. One led to no change; the other two are T35 (REMEDIATION-8.md).
+- 2026-12-25 — T35 accepted (written by the sub-lead): every Spec command, the follow-through tests and 278 browser tests pass.
+- 2026-12-25 — Choice: T35, round-start.js: an older answer that saves a next round is kept beside a newer choice to start a round now. The newer one starts and the saved round waits for the next merge, the same as with the buttons.
