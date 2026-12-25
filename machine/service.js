@@ -1396,6 +1396,18 @@ class MachineService {
     if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
     return true;
   }
+  async retryWindowsRetirement(retire) {
+    const session = this.sessions[retire.session];
+    if (!session || session.status !== 'stopped' || this.archiveFenced(session.thread_id)) return;
+    await this.withThreadLock(session.thread_id, () => this.withSessionLock(session.name, async () => {
+      if (this.archiveFenced(session.thread_id)) return;
+      if (retire.kind === 'planning') await this.removePlanningCheckout(session.name);
+      else if (retire.kind === 'verifier' && await this.removeVerifierCheckout(session)) {
+        session.worktree_removed = true;
+        await this.persistSessions();
+      }
+    }));
+  }
   async retireVerifierCheckout(session) {
     // A confirmed Archive records the verifier checkout's custody first and removes it safely.
     if (this.archiveFenced(session.thread_id)) return;
@@ -5984,9 +5996,7 @@ class MachineService {
       if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
       return { gone: true };
       } });
-      if (retirement.kept && !retirement.reason.includes('checkout retained')) {
-        if (!kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, 'unity_open');
-      }
+      if (retirement.kept && !kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, 'unity_open');
 
     }
     return { committed, removed, kept };
@@ -6089,7 +6099,7 @@ class MachineService {
     const bridge = this.win.archiveCheck(threadId);
     if (bridge.pending.length || pending.length) return { pending: true, pending_sessions: [...new Set([...bridge.pending, ...pending.map(session => session.name)])], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     const { committed, removed, kept } = await this.teardownWorktrees(sessions);
-    await this.win.archiveFinish(threadId).catch(error => this.log(error));
+    await this.win.archiveFinish(threadId, kept).catch(error => this.log(error));
     const keptWorktrees = new Set(kept.map(item => path.resolve(item.worktree)));
     for (const session of sessions) {
       const worktree = typeof session.worktree === 'string' ? path.resolve(session.worktree) : null;

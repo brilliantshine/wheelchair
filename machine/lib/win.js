@@ -269,6 +269,7 @@ class WinBridge {
 
   async beforeLaunch(session, options = {}) {
     if (session.repos) return;
+    if (session.worktree && this.retiring.has(worktreeKey(session.worktree))) throw error(409, 'This Windows copy is being retired; retry after cleanup.');
     let timer;
     let token;
     if (this.detected.wsl && TOOL_ROLES.has(session.role) && options.wrappedTools) {
@@ -438,7 +439,13 @@ class WinBridge {
           try { await this.syncLocked(ctx); } catch (err) { return keep(`Final Windows sync failed: ${err.message}.`); }
         }
         const value = await destroy();
-        if (value && value.gone === false) return keep(value.reason || 'Checkout removal failed.');
+        if (value && value.gone === false) {
+          const reason = `Windows copy ${ctx.copy.linux}: ${value.reason || 'Checkout removal failed.'}`;
+          const latest = readState(this.stateDir, ctx.key);
+          latest.retire = { reason, at: new Date().toISOString(), session: session.name, kind };
+          writeState(this.stateDir, ctx.key, latest);
+          return { kept: true, reason };
+        }
         const latest = readState(this.stateDir, ctx.key);
         delete latest.retire;
         writeState(this.stateDir, ctx.key, latest);
@@ -467,7 +474,7 @@ class WinBridge {
       const ctx = await this.context(session);
       if (this.readying.has(ctx.key)) await this.readying.get(ctx.key);
       if (!this.exists(ctx)) return;
-      if (session.role === 'verifier' || session.purpose === 'planning') await this.remove(ctx, false);
+      if (session.role === 'verifier' || session.purpose === 'planning') await this.retire(session, { kind: session.role === 'verifier' ? 'verifier' : 'planning', destroy: async () => ({ gone: true }) });
       else if ((session.role === 'lead' || session.role === 'sub-lead') && !this.liveSharing(ctx, session.name) && readState(this.stateDir, ctx.key).used_since_ok && fs.existsSync(ctx.worktree)) await this.sync(ctx);
     }).catch(err => this.service.log(err)).finally(() => this.stopTasks.delete(session.name));
     this.stopTasks.set(session.name, { task, session });
@@ -509,7 +516,7 @@ class WinBridge {
       if (running) {
         if (!stopping && (this.readying.has(ctx.key) || this.running.has(ctx.key))) this.archiveAttempted.add(ctx.key);
         pending.push(ctx.state.last_session);
-      } else if (!this.archiveAttempted.has(ctx.key) && this.needsFinal(ctx)) {
+      } else if (!ctx.state.retire && !ctx.state.unity_used && !this.apps.apps.some(app => app.kind === 'editor' && app.running && app.copyKey === ctx.key) && !fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt')) && !this.archiveAttempted.has(ctx.key) && this.needsFinal(ctx)) {
         this.archiveAttempted.add(ctx.key);
         this.sync(ctx).catch(err => this.service.log(err));
         pending.push(ctx.state.last_session);
@@ -520,18 +527,18 @@ class WinBridge {
 
   // Copies whose last reconcile failed: the copy and its checkout are both kept.
   archiveFailed(threadId) {
-    return this.registry().filter(ctx => ctx.threadId === threadId && ctx.state.last_failed)
-      .map(ctx => ({ worktree: ctx.worktree, copy: ctx.copy.linux }));
+    return this.registry().filter(ctx => ctx.threadId === threadId && (ctx.state.last_failed || ctx.state.retire))
+      .map(ctx => ({ worktree: ctx.worktree, copy: ctx.copy.linux, ...(ctx.state.retire ? { reason: ctx.state.retire.reason, retire: true } : {}) }));
   }
 
-  async archiveFinish(threadId) {
+  async archiveFinish(threadId, kept = []) {
     const threadDirs = new Set();
     for (const ctx of this.registry().filter(item => item.threadId === threadId)) {
       threadDirs.add(path.dirname(ctx.copy.linux));
       if (this.running.has(ctx.key)) await this.running.get(ctx.key).catch(() => {});
       const state = readState(this.stateDir, ctx.key);
-      if (state.last_failed) {
-        this.service.log(`keeping Windows copy ${ctx.copy.linux}: last reconcile failed`);
+      if (state.last_failed || state.retire || kept.some(item => path.resolve(item.worktree) === path.resolve(ctx.worktree))) {
+        this.service.log(`keeping Windows copy ${ctx.copy.linux}: checkout or retirement retained`);
         continue;
       }
       try { await this.remove(ctx, true); } catch (err) { this.service.log(err); }
@@ -556,6 +563,10 @@ class WinBridge {
     const result = await this.apps.sweep(allLive);
     for (const key of result.copyKeys) this.markKey(key);
     for (const ctx of this.registry()) {
+      if (ctx.state.retire && ['verifier', 'planning'].includes(ctx.state.retire.kind)) {
+        await this.service.retryWindowsRetirement?.(ctx.state.retire).catch(err => this.service.log(err));
+        continue;
+      }
       if (ctx.state.thread_worktree && !this.liveSharing(ctx) && this.needsFinal(ctx) && !this.running.has(ctx.key)) {
         try { await this.sync(ctx); } catch (err) { this.service.log(err); }
       }
