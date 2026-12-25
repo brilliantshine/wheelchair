@@ -74,7 +74,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 **What moves.** Only this thread's own changes, replayed on the new branch as one combined commit. Other work on the old branch does not come along. The originals are kept in a local backup.
 
-**Conflicts.** The lead fixes them and carries on, or aborts. Aborting puts the old branch and base back and keeps anything new in the backup. Once GitHub has the moved branch, the switch can only be finished.
+**Conflicts.** The lead fixes them and carries on, or aborts. Aborting puts the old branch and base back and keeps anything new in the backup. Files the old branch ignored, such as a `.env`, stay in the checkout and are never committed or backed up. Once GitHub has the moved branch, the switch can only be finished.
 
 **What is checked again.** Earlier test runs, verification, screen comparisons and done cards count as history. The lead rechecks the plan or verifies again, depending on how far the thread got; on **Full**, a fresh verifier and full run come before the move is pushed. An open pull request is pointed at the new branch when the switch finishes, and the lead tells you what moved, any conflicts and what was checked.
 
@@ -82,7 +82,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 After a merge, start [a new round from another branch](#can-a-new-round-start-from-another-branch) instead.
 
-Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:156-196`, `machine/lib/base-switch.js:247-274`, `machine/lib/base-switch.js:298-322`, `machine/lib/base-switch.js:392-396`, `machine/service.js:7367`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:219-231`, `viewer/app/base-switch.js:408-426`
+Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:222-264`, `machine/lib/base-switch.js:316-350`, `machine/lib/base-switch.js:374-402`, `machine/lib/base-switch.js:472-476`, `machine/service.js:7367`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:224-236`, `viewer/app/base-switch.js:417-435`
 
 ### Can a new round start from another branch?
 
