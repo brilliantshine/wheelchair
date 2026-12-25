@@ -1265,6 +1265,13 @@ test('branch routes accept known projects and pass through machine answers', asy
     assert.equal((await api(context, '/branches?machine=hub&project=%2Ftmp%2Funknown')).status, 404);
     assert.equal((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/unknown', name: 'dev' } })).status, 404);
     assert.deepEqual(calls, [{ route: '/v1/branches', input: { project: '/tmp/branch-project' } }, { route: '/v1/branches/create', input: { project: '/tmp/branch-project', name: 'dev', from: 'main' } }]);
+    for (const answer of [
+      { outcome: 'created', name: 'dev', commit: '0123456789012345678901234567890123456789' },
+      ...['invalid', 'hidden', 'exists', 'source_missing', 'no_push', 'rule', 'unreachable'].map(code => ({ outcome: 'refused', code, message: 'refused', ...(code === 'rule' ? { reason: 'rule denied' } : {}) })),
+    ]) {
+      context.machine.branchAnswer = () => ({ status: 200, body: answer });
+      assert.deepEqual((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/branch-project', name: 'dev', from: 'main' } })).body, answer);
+    }
     context.machine.branchAnswer = () => ({ status: 503, body: { error: 'unavailable' } });
     assert.deepEqual(await api(context, url), { status: 503, body: { error: 'unavailable' } });
   });
