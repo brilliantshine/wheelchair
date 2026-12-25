@@ -1,7 +1,7 @@
 ---
 slug: starting-branch
 status: draft   # draft | confirmed
-mode: thorough   # thorough | two-part | proof-of-concept
+mode: two-part   # thorough | two-part | proof-of-concept
 created: 2026-12-25
 ---
 
