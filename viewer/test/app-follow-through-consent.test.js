@@ -893,6 +893,7 @@ test('R16 locked Deferred handoff discovers committed plan cold and cached over 
 });
 
 test('round press binds the frozen option and scope', () => run([record('round-source')], async (f) => {
+  await f.pr('MERGED');
   const thread = structuredClone(await f.read());
   const spec = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' };
   const card = { id: 'round-card', round: spec, options: [{ id: 'go', label: 'Keep going here' }, { id: 'leave', label: 'Leave it' }], consent: { record: 'round-source', actions: { go: 'round', leave: 'none' } } };
@@ -934,6 +935,7 @@ test('a broken check of a finished round can be pressed but only leads to a new 
 }));
 
 test('each offered choice binds only its own scope and changed scope is refused', () => run([record('source')], async f => {
+  await f.pr('MERGED');
   const thread = structuredClone(await f.read());
   const card = { id: 'choice', round: { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' }, options: [{ id: 'go', label: 'Keep going here' }, { id: 'open', label: 'Open a new thread' }, { id: 'leave', label: 'Leave it' }], consent: { record: 'source', actions: { go: 'round', open: 'follow-up', leave: 'none' } } };
   const save = await consent.prepareConsentCard(f.hub, thread, thread.sessions[1], card); save(card);
