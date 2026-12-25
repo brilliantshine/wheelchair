@@ -209,6 +209,14 @@ function error(message, status = 422) { return Object.assign(new Error(message),
 
 const { registerCapture } = require('./upload-scope');
 
+function quitBlockedReason(result) {
+  if (result === 'blocked: opened outside Wheelchair; close it by hand') return 'This editor was opened outside Wheelchair; close it by hand.';
+  if (result === 'missing-window') return 'The Unity window is missing; restore it and retry.';
+  if (result === 'refused') return 'Unity refused the quit request; close the editor or resolve its window and retry.';
+  if (result === 'outstanding') return 'A quit request is outstanding; finish the save prompt and wait for the editor to exit.';
+  return null;
+}
+
 class AppTracker {
   constructor({ winEnv, stateDir, log = () => {}, onAppClosed = () => {} }) {
     this.winEnv = winEnv;
@@ -509,7 +517,7 @@ $identity
     for (const app of selected.filter(a => a.running && a.kind === 'editor')) {
       if (!id) { editorResults.push({ id: app.id, result: 'still open; use win stop <editor id> or win editor --close to close it' }); }
       else if (controlEditor) {
-        { try { const result = editorState?.state === 'blocked' ? `blocked: ${editorState.reason}` : await this.quitEditor(app, 'explicit stop', { explicit: true, state: editorState }); editorResults.push({ id: app.id, result: ['outstanding', 'missing-window', 'refused'].includes(result) ? `blocked: ${result}; resolve the Unity window or save prompt and retry` : result }); } catch (e) { editorResults.push({ id: app.id, result: `blocked: ${e.message}; resolve the issue and retry` }); } }
+        { try { const result = editorState?.state === 'blocked' ? `blocked: ${editorState.reason}` : await this.quitEditor(app, 'explicit stop', { explicit: true, state: editorState }); editorResults.push({ id: app.id, result: quitBlockedReason(result) ? `blocked: ${quitBlockedReason(result)}` : result }); } catch (e) { editorResults.push({ id: app.id, result: `blocked: ${e.message}; resolve the issue and retry` }); } }
       }
     }
     await Promise.all(running.map(a => this.terminate(a)));
@@ -522,4 +530,4 @@ $identity
   }
 }
 
-module.exports = { AppTracker };
+module.exports = { AppTracker, quitBlockedReason };

@@ -569,6 +569,7 @@ test('archive waits for a status lock then performs final sync', async () => {
   await bridge.handle(session, { op: 'sync', args: [] });
   const ctx = await bridge.context(session);
   fs.writeFileSync(path.join(ctx.copy.linux, 'final-after-status'), 'windows');
+  bridge.markKey(ctx.key);
   let release, entered;
   const held = new Promise(resolve => { release = resolve; });
   const ready = new Promise(resolve => { entered = resolve; });

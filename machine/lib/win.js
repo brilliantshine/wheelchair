@@ -13,6 +13,7 @@ const { parseWinOp } = require('./win-args');
 const { TOOL_ROLES } = require('./project-mcp');
 const { createWinForward } = require('./win-forward');
 const unity = require('./win-unity');
+const { quitBlockedReason } = require('./win-apps');
 
 const error = (status, message) => Object.assign(new Error(message), { status });
 const NOT_WSL = 'the Windows bridge only works when Wheelchair runs in WSL';
@@ -242,7 +243,7 @@ class WinBridge {
           if (args.close) {
             const quit = await this.apps.quitEditor(app, 'explicit editor close', { explicit: true, state });
             if (quit === 'gone') return result('absent', 'The editor has exited.', { owned });
-            if (quit !== 'requested') return result('blocked', `Unity quit returned ${quit}; close the editor or resolve its window and retry.`, { owned, pid: app.pid });
+            if (quit !== 'requested') return result('blocked', quitBlockedReason(quit) || `Unity quit returned ${quit}; resolve the issue and retry.`, { owned, pid: app.pid });
             return result(state.state, 'Quit requested; finish any save prompt and wait for the editor to exit.', { owned, pid: app.pid });
           }
           if (!args.status && !args.close && owned) await this.apps.reuseEditor(app, 'editor requested', state);
@@ -633,7 +634,7 @@ class WinBridge {
       let editorState;
       if (['status', 'windows', 'shot', 'stop'].includes(op) && fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'))) editorState = await this.editor(session, ctx, { status: true });
       if (op === 'status') return await this.withCopyLock(ctx.key, async () => {
-                const { exited, ...result } = await this.apps.status(session, args.id, ctx.key);
+        const { exited, ...result } = await this.apps.status(session, args.id, ctx.key);
         if (exited.length && this.exists(ctx)) {
           this.markKey(ctx.key);
           result.sync = await this.syncLocked(ctx);
