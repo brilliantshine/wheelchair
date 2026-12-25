@@ -39,7 +39,7 @@ Yes. Choose **Create a branch…** at the bottom of the branch list, give it a n
 
 The form says why when it cannot: the name is not valid or is one wheelchair uses for threads, the branch already exists (with **Use it**), the source branch is gone, this machine's GitHub account cannot push, one of GitHub's rules refuses it, or GitHub cannot be reached, in which case nothing was created.
 
-Source: `viewer/pages/branch-picker.js:102-141`, `viewer/pages/branch-picker.js:247-307`, `machine/lib/branches.js:13-17`, `machine/lib/branches.js:45-70`
+Source: `viewer/pages/branch-picker.js:102-141`, `viewer/pages/branch-picker.js:250-310`, `machine/lib/branches.js:13-17`, `machine/lib/branches.js:45-70`
 
 ### What if the branch is gone, or GitHub cannot be reached?
 
@@ -49,7 +49,7 @@ Source: `viewer/pages/branch-picker.js:102-141`, `viewer/pages/branch-picker.js:
 
 **In a running thread.** It keeps its checkout and work. The lead asks whether to create the branch again or move the thread to another one.
 
-Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions.js:1352-1367`, `viewer/app/threads.js:157-165`, `viewer/app/threads.js:180-207`, `viewer/pages/branch-picker.js:312-332`, `viewer/pages/branch-picker.js:163-167`, `protocol/app/lead.md:118`
+Source: `machine/lib/branches.js:27-43`, `viewer/app/sessions.js:1352-1367`, `viewer/app/threads.js:157-165`, `viewer/app/threads.js:180-207`, `viewer/pages/branch-picker.js:315-335`, `viewer/pages/branch-picker.js:163-167`, `protocol/app/lead.md:118`
 
 ### How do I see which branch a thread is on?
 
