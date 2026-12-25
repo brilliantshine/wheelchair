@@ -23,6 +23,8 @@ context.
 ## What good looks like
 
 - After a merge, asking for more work offers "Keep going here" beside opening a new thread.
+- The lead recommends keeping going for closely related work, and recommends a new thread,
+  saying why, when the request has nothing to do with this one. The user can pick either.
 - A small follow-up goes straight to a fix and a new pull request in the same thread.
 - A bigger follow-up goes through the full workflow again in the same thread.
 - Earlier rounds stay readable in the chat, with their plans and pull requests.
