@@ -712,3 +712,51 @@ test('worker checkout removal records success when copy deletion is refused or t
     } finally { await e.close(); }
   }
 });
+
+
+test('worker preparation gates the service merge and reconciles saved edits', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'prepare-worker');
+    git(dir, 'worktree', 'add', '-b', 'prepare-worker', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    const caller = { role: 'sub-lead', thread_id: session.thread_id, worktree: dir };
+    git(dir, 'config', 'user.name', 'Test'); git(dir, 'config', 'user.email', 'test@example.com');
+    write(path.join(checkout, 'worker-file'), 'first\n'); git(checkout, 'add', '.'); git(checkout, 'commit', '-m', 'worker');
+    const older = git(checkout, 'rev-parse', 'HEAD');
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    session.cli = 'codex'; session.started_by = f.lead.name;
+    const restricted = await win(e, 'worker-token', 'editor', ['--prepare-merge']);
+    assert.equal(restricted.body.state, 'needs-owner-close', JSON.stringify(restricted.body));
+    const close = await win(e, 'lead-token', 'editor', ['--for-worker', worker.name, '--close']);
+    assert.equal(close.status, 200);
+    write(unityFile, JSON.stringify({ processes: [] }));
+    const merge = args => e.instance.git(caller, { operation: 'merge', args });
+    await assert.rejects(merge(['prepare-worker']), /send this back/i);
+    write(path.join(ctx.copy.linux, 'saved-file'), 'saved on Windows\n');
+    let ready = (await win(e, 'worker-token', 'editor', ['--prepare-merge'])).body;
+    assert.equal(ready.state, 'dirty'); assert.ok(ready.paths.includes('saved-file'));
+    git(checkout, 'add', '.'); git(checkout, 'commit', '-m', 'saved');
+    ready = (await win(e, 'worker-token', 'editor', ['--prepare-merge'])).body;
+    assert.equal(ready.state, 'ready'); assert.equal(ready.head, git(checkout, 'rev-parse', 'HEAD'));
+    await assert.rejects(merge(['--no-edit', older]), /send this back/i);
+    assert.equal((await win(e, 'worker-token', 'editor', ['--prepare-merge'])).body.state, 'ready');
+    write(path.join(ctx.copy.linux, 'later-file'), 'later\n');
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+    await assert.rejects(merge(['prepare-worker']), /send this back/i);
+    assert.equal((await win(e, 'worker-token', 'editor', ['--prepare-merge'])).body.state, 'dirty');
+    git(checkout, 'add', '.'); git(checkout, 'commit', '-m', 'later sync');
+    assert.equal((await win(e, 'worker-token', 'editor', ['--prepare-merge'])).body.state, 'ready');
+    session.cli = 'claude';
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    await assert.rejects(merge(['prepare-worker']), /send this back/i);
+    write(unityFile, JSON.stringify({ processes: [] }));
+    assert.equal((await win(e, 'worker-token', 'editor', ['--prepare-merge'])).body.state, 'ready');
+    write(path.join(checkout, 'another'), 'new\n'); git(checkout, 'add', '.'); git(checkout, 'commit', '-m', 'new tip');
+    await assert.rejects(merge([git(checkout, 'rev-parse', 'HEAD')]), /send this back/i);
+    assert.equal((await win(e, 'worker-token', 'editor', ['--prepare-merge'])).body.state, 'ready');
+    assert.equal((await merge(['--no-edit', git(checkout, 'rev-parse', 'HEAD'), git(dir, 'branch', '--show-current')])).ok, true);
+    assert.equal(fs.readFileSync(path.join(dir, 'saved-file'), 'utf8'), 'saved on Windows\n');
+  } finally { await e.close(); }
+});
