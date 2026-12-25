@@ -6,6 +6,7 @@ const http = require('node:http');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
+const scenarios = require('./windows-live-scenarios');
 const unityDiscovery = require('../lib/win-unity');
 
 const root = path.resolve(__dirname, '../..');
@@ -74,7 +75,7 @@ public static class LiveWindows {
 '@
 function Windows { $list=[Collections.Generic.List[object]]::new(); [LiveWindows]::EnumWindows({ param($h,$l) [uint32]$owner=0; [void][LiveWindows]::GetWindowThreadProcessId($h,[ref]$owner); if ($owner -eq $a.pid -and [LiveWindows]::IsWindowVisible($h)) { $c=[Text.StringBuilder]::new(256); $t=[Text.StringBuilder]::new(1024); [void][LiveWindows]::GetClassName($h,$c,$c.Capacity); [void][LiveWindows]::GetWindowText($h,$t,$t.Capacity); $list.Add([pscustomobject]@{handle=$h.ToInt64().ToString(); class=$c.ToString(); title=$t.ToString(); enabled=[LiveWindows]::IsWindowEnabled($h)}) }; return $true },[IntPtr]::Zero) | Out-Null; return $list.ToArray() }
 $before=@(Windows)
-if ($a.cancel) { foreach ($w in $before) { if ($w.class -eq '#32770' -and $w.handle -ne $p.MainWindowHandle.ToInt64().ToString()) { [void][LiveWindows]::PostMessage([IntPtr]::new([long]$w.handle),0x111,[IntPtr]::new(2),[IntPtr]::Zero) } }; Start-Sleep -Milliseconds 300 }
+if ($a.cancel) { foreach ($w in $before) { if ($w.class -eq '#32770' -and $w.title -ceq '${scenarios.saveTitle}') { [void][LiveWindows]::PostMessage([IntPtr]::new([long]$w.handle),0x111,[IntPtr]::new(2),[IntPtr]::Zero) } }; Start-Sleep -Milliseconds 300 }
 $after=@(Windows)
 ConvertTo-Json -InputObject @{before=$before; windows=$after} -Depth 4 -Compress`;
   const result = await psEnv.ps(script); if (result.code) throw new Error(`window listing: ${result.stderr}`);
@@ -253,9 +254,7 @@ async function cleanup(success) {
     try {
       found = await discover();
       if (found.editor && !found.ambiguous && env) {
-        const windows = await prompt(found.editor);
-        if (windows.windows.some(w => w.class === '#32770')) {
-          await prompt(found.editor, true);
+        if (await scenarios.cancelSave({ prompt, drive }, found.editor)) {
           const saved = await drive('save', '', 5000);
           if (!saved) throw new Error('cleanup: driver did not answer save after cancelling prompt');
         }
@@ -335,7 +334,6 @@ async function main() {
     const sync = await win('sync');
     expect(!sync.conflicts.length && !sync.unresolved.length, 'fixture sync is clean', sync);
     if (selected[0] !== 'slow-startup') useLibrary();
-    const scenarios = require('./windows-live-scenarios');
     return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, timeoutMs: Math.max(1, deadline - Date.now()) });
   }
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');

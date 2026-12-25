@@ -2,6 +2,17 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const saveTitle = 'Scene(s) Have Been Modified';
+function hasSave(windows) {
+  return windows.some(w => w.class === '#32770' && w.title === saveTitle);
+}
+async function cancelSave(deps, identity) {
+  const { windows } = await deps.prompt(identity);
+  if (!hasSave(windows) || await deps.drive('ping', '', 2000)) return false;
+  const after = await deps.prompt(identity, true);
+  check(!hasSave(after.windows), 'save prompt dismissed', after);
+  return true;
+}
 class NotCovered extends Error {}
 function check(condition, message, detail) {
   if (!condition) throw new Error(`${message}: ${JSON.stringify(detail)}`);
@@ -111,4 +122,4 @@ async function run(name, deps) {
     throw error;
   }
 }
-module.exports = { run, slowStartup, cleanQuit, openEditor, closeEditor, NotCovered };
+module.exports = { hasSave, saveTitle, cancelSave, run, slowStartup, cleanQuit, openEditor, closeEditor, NotCovered };

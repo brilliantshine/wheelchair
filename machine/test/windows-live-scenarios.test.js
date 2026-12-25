@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { makeTempSync } = require('../../test-support/run-dir');
-const { run } = require('./windows-live-scenarios');
+const { run, cancelSave } = require('./windows-live-scenarios');
 
 function fake(options = {}) {
   const repo = makeTempSync('unity-live-');
@@ -45,4 +45,19 @@ test('a duplicate editor fails', async () => {
 });
 test('silent driver without a dialog is not covered', async () => {
   const f = fake({ silent: true }); assert.equal(await run('clean-quit', f.deps), 77);
+});
+
+test('cancel targets only the silent modified-scene dialog', async () => {
+  const { deps } = fake({ silent: true });
+  let cancelled = false;
+  const windows = [{ class: 'UnityContainerWndClass' }, { class: '#32770', title: 'Other' }];
+  deps.prompt = async (_, cancel) => {
+    if (cancel) { cancelled = true; windows.pop(); }
+    return { windows };
+  };
+  assert.equal(await cancelSave(deps, {}), false);
+  assert.equal(cancelled, false);
+  windows.push({ class: '#32770', title: 'Scene(s) Have Been Modified' });
+  assert.equal(await cancelSave(deps, {}), true);
+  assert.equal(cancelled, true);
 });
