@@ -241,3 +241,46 @@ Worker's other runs:
 - With 450 ms waits inserted: passed.
 - Whole file: 240 passed.
 - Firefox x5 under CPU load: passed.
+
+### Remediation 8
+
+Verification attempt 8 (`b91fe672e`): both verifiers PASS (claude). Full run on `b842e76ab`, the same code plus plan Log lines:
+
+```text
+commit b842e76abfbcfc6b795536e3c7eac2093890312d
+suite viewer-browser exit 1 seconds 2194
+suite viewer-node exit 1 seconds 489
+suite machine exit 1 seconds 635
+suite test-support exit 0 seconds 211
+suite sensitivity exit 0 seconds 8
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 116
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 36
+```
+
+| Suite | Seconds | Share of limit |
+|---|---|---|
+| viewer-browser | 2194 | 61% |
+| viewer-node | 489 | 54% |
+| machine | 635 | 53% |
+| test-support | 211 | 35% |
+| everything else | | 20% or less |
+
+The load average was 2-6 at the start.
+
+Failures confirmed on the base:
+
+- The viewer-node and machine failures are the same lists as Remediation 5's run.
+- Browser: `app-settings.spec.js:781` and `background-settings-surfaces.spec.js:124`.
+
+Two browser failures were new. Neither reproduced on the base 63d567e95 (26 runs each under CPU load), so both were fixed (`REMEDIATION-8.md`):
+
+- **T22**, `viewer/test/app-project-board.spec.js:203-215`. Failure: Chromium `:367`, a phone hold that did not register under load.
+  - Fix: `hold()` presses, waits for the page's hold to fire (a `.holding` element appears and then goes, seen by a MutationObserver), then releases. This replaces a fixed real 460 ms against the page's 400 ms timer.
+  - Sub-lead: quick manage gestures x3 under CPU load, both browsers, 33 passed.
+- **T23**, `viewer/test/app-picture-zoom.spec.js:1080-1083`. Failure: Firefox `:1067`, `world.chat.length` read before the route handler recorded the poll.
+  - Fix: the test waits for a chat-poll request sent after `from`, and for its response, before reading the count.
+  - Sub-lead: x5 under CPU load, both browsers, 10 passed.
+
+No assertion changed in either fix.
