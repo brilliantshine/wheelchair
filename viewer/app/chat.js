@@ -683,6 +683,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   delete publicThread.rounds;
   delete publicThread.round;
   delete publicThread._round_start;
+  delete publicThread._round_choice;
   delete publicThread.next_round;
   if (!isSpecial) {
     const roundStart = require('./round-start.js');
