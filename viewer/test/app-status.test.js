@@ -199,3 +199,18 @@ test('finished rounds do not supply current status or merge evidence', () => {
   assert.equal(status.resolveThreadStatus(thread, null).key, 'building');
   assert.equal(status.resolveThreadStatus(polling.projectThread(thread), null).key, 'building');
 });
+
+test('needs are scoped to the current round while old broken checks retain their Done', () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const thread = finishedRound();
+  const boundary = thread.cards.findIndex(c => c.id === 'round-2');
+  const question = { id: 'old-question', kind: 'question', question: 'Old?' };
+  const need = { id: 'old-need', kind: 'needs', title: 'Old need' };
+  thread.cards.splice(boundary, 0, question, need);
+  const check = thread.cards.find(c => c.id === 'check');
+  check.steps[0].agent = 'broken';
+  assert.deepEqual(status.collectNeeds(thread), []);
+  assert.equal(require('../app/follow-through-consent.js').currentCheckDone(thread, check)?.id, 'done');
+  thread.cards.push({ ...question, id: 'new-question' }, { ...need, id: 'new-need' });
+  assert.deepEqual(status.collectNeeds(thread).map(c => c.card_id), ['new-question', 'new-need']);
+});
