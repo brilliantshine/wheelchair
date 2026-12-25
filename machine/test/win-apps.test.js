@@ -116,3 +116,151 @@ test('sweep terminates dead sessions and returns their copy keys', async () => {
   assert.equal(tracker.status({ name: 'wc-live' }, live.id).apps[0].running, true);
   await tracker.killSession('wc-live');
 });
+
+const unity = require('../lib/win-unity');
+test('Unity discovery matches exact parsed paths, excludes helpers and distinguishes batch and ambiguity', async () => {
+  const { winEnv, fakeDir } = setup();
+  fs.mkdirSync(fakeDir, { recursive: true });
+  const proc = (pid, parent, commandLine, title = '') => ({ pid, parent, created: `13300000000000000${pid}`, commandLine, title, handle: title ? '10' : '0' });
+  const editor = proc(1, 0, '"C:\\Program Files\\Unity.exe" -PROJECTPATH "C:\\My Project\\\\"', 'My Project - Unity 2022.3');
+  const helper = proc(2, 1, 'Unity.exe -batchMode -name AssetImportWorker0 -projectPath "c:/my project"');
+  const batch = proc(3, 0, 'Unity.exe -batchmode -projectPath "C:\\MY PROJECT"');
+  const sibling = proc(4, 0, 'Unity.exe -projectPath "C:\\My Project2"');
+  const scan = rows => fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: rows }));
+  scan([editor, helper, batch, sibling]);
+  const found = await unity.discover(winEnv, 'c:/my project/');
+  assert.equal(found.editor.pid, 1); assert.equal(found.editor.state, 'open');
+  assert.deepEqual(found.batch.map(p => p.pid), [3]); assert.equal(found.ambiguous, false);
+  scan([editor, helper, batch, { ...editor, pid: 5 }]);
+  const multiple = await unity.discover(winEnv, 'C:\\My Project');
+  assert.equal(multiple.ambiguous, true);
+  assert.deepEqual(multiple.editors, [1, 5].map(pid => ({ pid, created: editor.created })));
+  scan([{ ...editor, created: null }]); await assert.rejects(unity.discover(winEnv, 'C:\\My Project'), /identity/);
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ fail: true })); await assert.rejects(unity.discover(winEnv, 'C:\\My Project'), /scan failed/);
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ raw: 'bad' })); await assert.rejects(unity.discover(winEnv, 'C:\\My Project'), /invalid output/);
+  assert.deepEqual(unity.commandLineArgs('a "b c" d\\\\\\"e'), ['a', 'b c', 'd\\"e']);
+});
+
+test('editor intents reconcile, survive cleanup and quit only matching identities', async () => {
+  const { tracker, winEnv, stateDir, fakeDir } = setup();
+  fs.mkdirSync(fakeDir, { recursive: true });
+  const proc = { pid: 900, parent: 1, created: '133000000000000001', commandLine: 'Unity.exe -projectPath C:\\copy', handle: '1', title: 'Unity 2022.3' };
+  const scan = (processes, quit) => fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes, quit }));
+  scan([]);
+  const app = await tracker.launchEditor(session, { copyKey: 'copy', projectPath: 'C:\\copy', cwd: 'C:\\copy', program: 'Unity.exe', reason: 'test' });
+  app.pid = null; app.created = null; tracker.save(); scan([proc]);
+  const recovered = new AppTracker({ winEnv, stateDir }); await recovered.startup();
+  const editor = recovered.apps[0]; assert.equal(editor.pid, 900);
+  assert.equal(editor.created, proc.created);
+  assert.deepEqual((await recovered.windows({ name: 'wc-two' }, 'copy')).windows.map(w => w.handle), ['1']);
+  assert.deepEqual((await recovered.windows({ name: 'wc-two' }, 'other')).windows, []);
+  await recovered.killSession(session.name); assert.equal(editor.running, true);
+  assert.deepEqual(await recovered.sweep(new Set()), { copyKeys: [] });
+  assert.equal((await recovered.stop({ name: 'wc-two' }, editor.id, 'copy')).editors[0].result, 'requested');
+  assert.equal(await recovered.quitEditor(editor, 'merge'), 'outstanding');
+  assert.equal(editor.events.filter(e => e.type === 'quit-request').length, 1);
+  editor.quitOutstanding = false; scan([{ ...proc, handle: '0' }]); assert.equal(await recovered.quitEditor(editor, 'merge'), 'missing-window');
+  scan([proc], 'refused'); assert.equal(await recovered.quitEditor(editor, 'merge'), 'refused');
+  scan([{ ...proc, created: '133000000000000009' }]);
+  assert.equal(await recovered.waitForExit(editor, { timeout: 0 }), true);
+  assert.equal(editor.running, false);
+  assert.ok(editor.events.some(e => e.type === 'exit'));
+});
+
+
+test('interrupted intent never claims an external editor and clears only after launcher and editor are absent', async () => {
+  const { tracker, fakeDir } = setup();
+  fs.mkdirSync(fakeDir, { recursive: true });
+  const editor = { pid: 700, parent: 1, created: '133000000000000007', commandLine: 'Unity.exe -projectPath C:\\copy', handle: '1', title: 'Unity 2022.3' };
+  const scan = processes => fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes }));
+  const app = { id: require('node:crypto').randomUUID(), kind: 'editor', copyKey: 'copy', session: session.name, projectPath: 'C:\\copy', pid: null, created: null, running: true, events: [] };
+  tracker.apps.push(app); tracker.save();
+  const files = tracker.editorFiles(app);
+  fs.writeFileSync(files.claimed, '');
+  fs.writeFileSync(files.launcher, JSON.stringify({ pid: 999, created: '133000000000000002' }));
+  scan([{ ...editor, pid: 999, created: '133000000000000002', commandLine: 'Unity.exe -projectPath C:\\other' }]);
+  assert.equal((await tracker.reconcileEditor(app)).state, 'intent');
+  scan([editor]);
+  const state = await tracker.reconcileEditor(app);
+  assert.equal(state.state, 'intent'); assert.equal(state.discovered.pid, 700); assert.equal(app.pid, null);
+  await assert.rejects(tracker.quitEditor(app, 'test'), /unresolved/);
+  await assert.rejects(tracker.launchEditor(session, { copyKey: 'copy' }), /reconcile/);
+  scan([]); assert.equal((await tracker.reconcileEditor(app)).state, 'gone');
+  assert.equal(app.running, false);
+});
+
+
+test('version resolution and starting state use project and mounted editor', () => {
+  const { winEnv, stateDir } = setup();
+  const project = path.join(stateDir, 'project');
+  fs.mkdirSync(path.join(project, 'ProjectSettings'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.1f1\n');
+  const exe = winEnv.toLinux('C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.1f1\\Editor\\Unity.exe');
+  fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, '');
+  assert.equal(unity.readVersion(project), '2022.3.1f1');
+  assert.equal(unity.resolveEditor(winEnv, '2022.3.1f1'), 'C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.1f1\\Editor\\Unity.exe');
+  assert.equal(unity.isOpen({ handle: '0', title: 'Unity 2022.3' }), false);
+  assert.equal(unity.isOpen({ handle: '5', title: 'Importing assets' }), false);
+});
+
+
+test('ordinary operations and startup continue through editor scan failures', async () => {
+  const { tracker, stateDir, fakeDir, winEnv } = setup();
+  fs.mkdirSync(fakeDir, { recursive: true });
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ fail: true, processes: [] }));
+  const makeEditor = () => ({ id: require('node:crypto').randomUUID(), kind: 'editor', session: session.name, copyKey: 'copy', projectPath: 'C:\\copy', pid: 12, created: '123', running: true, events: [] });
+  tracker.apps.push(makeEditor(), makeEditor()); tracker.save();
+  const ordinary = await tracker.start(session, opts({ duration: 10000 }));
+  await tracker.killSession(session.name);
+  const another = await tracker.start({ name: 'wc-dead' }, opts({ duration: 10000 }));
+  await tracker.sweep(new Set());
+  assert.ok(tracker.apps.filter(a => a.kind === 'editor').every(a => a.running));
+  assert.ok(ordinary.id && another.id);
+  fs.writeFileSync(path.join(fakeDir, 'processes.json'), '{}');
+  const logs = []; const recovered = new AppTracker({ winEnv, stateDir, log: e => logs.push(e) });
+  await recovered.startup();
+  assert.equal(logs.length, 2);
+  assert.ok(recovered.apps.filter(a => a.kind === 'editor').every(a => a.running));
+});
+
+test('vanished processes and orphaned workers do not confuse discovery', async () => {
+  const { winEnv, fakeDir } = setup(); fs.mkdirSync(fakeDir, { recursive: true });
+  const row = (pid, commandLine, extra = {}) => ({ pid, parent: 42, created: String(pid), commandLine, handle: '0', title: '', ...extra });
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [
+    row(1, 'Unity.exe -batchmode -name AssetImportWorker1 -projectPath C:\\copy'),
+    row(2, 'Unity.exe -batchmode -projectPath C:\\copy\\AssetImportWorker'),
+    row(3, '', { vanished: true, created: null })
+  ] }));
+  const found = await unity.discover(winEnv, 'C:\\copy');
+  assert.equal(found.editor, null); assert.deepEqual(found.batch, []);
+  assert.equal((await unity.discover(winEnv, 'C:\\copy\\AssetImportWorker')).batch.length, 1);
+});
+
+test('editor wait retries identity failures and records one observed exit with cleanup', async () => {
+  const closed = []; const { tracker, fakeDir } = setup(a => closed.push(a.id));
+  fs.mkdirSync(fakeDir, { recursive: true });
+  const app = await tracker.launchEditor(session, { copyKey: 'copy', projectPath: 'C:\\copy', cwd: 'C:\\copy', program: 'Unity.exe', env: [['FOO', 'bar'], ['wheelchair_session_token', 'secret']] });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fakeDir, 'launch.json'))).env, [['FOO', 'bar']]);
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [], identityFailures: 1 }));
+  let clock = 0;
+  assert.equal(await tracker.waitForExit(app, { timeout: 5, interval: 1, now: () => clock, sleep: async n => { clock += n; } }), true);
+  assert.deepEqual(closed, [app.id]);
+  assert.ok(Object.values(tracker.editorFiles(app)).every(f => !fs.existsSync(f)));
+  await tracker.waitForExit(app, { timeout: 0 }); assert.equal(closed.length, 1);
+  const other = { ...app, running: true };
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [], identityFailures: 1 }));
+  await assert.rejects(tracker.waitForExit(other, { timeout: 0 }), /identity failed/);
+});
+
+
+test('quit intent survives an uncertain request and prevents a second prompt', async () => {
+  const { tracker, stateDir, fakeDir, winEnv } = setup(); fs.mkdirSync(fakeDir, { recursive: true });
+  const proc = { pid: 900, parent: 1, created: '133000000000000001', commandLine: 'Unity.exe -projectPath C:\\copy', handle: '1', title: 'Unity 2022.3' };
+  fs.writeFileSync(path.join(fakeDir, 'unity.json'), JSON.stringify({ processes: [proc], quitFail: true }));
+  const app = await tracker.launchEditor(session, { copyKey: 'copy', projectPath: 'C:\\copy', cwd: 'C:\\copy', program: 'Unity.exe' });
+  await assert.rejects(tracker.quitEditor(app, 'retire'), /quit failed/);
+  const recovered = new AppTracker({ winEnv, stateDir }); await recovered.startup();
+  assert.equal(recovered.apps[0].quitOutstanding, true);
+  assert.equal(await recovered.quitEditor(recovered.apps[0], 'retry'), 'outstanding');
+  assert.equal(recovered.apps[0].events.filter(e => e.type === 'quit-request').length, 1);
+});

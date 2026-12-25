@@ -54,7 +54,7 @@ agents own neither tmux nor the machine secret.
 | `lib/aside-turns.js` | Durable headless aside turns, CLI spawning, parsing and restart recovery. |
 | `lib/sudo.js` | Durable sudo request registration, polling, outcome delivery and cancellation. |
 | `lib/commands.js` | Run a command card: hub-started user commands in their own process group, durable tracking, restart cleanup and outcome delivery. |
-| `lib/win.js` | Windows bridge lifecycle, session routing, readying and copy cleanup with native checkout ownership checks, Windows tool tracking across restarts, cached bridge health (background probe), and the per-session ready file (`win-ready/<session>`) the Windows tool go-between polls. |
+| `lib/win.js` | Windows bridge lifecycle, session routing, readying, merge readiness and copy retirement gates for Unity, final sync and native checkout ownership, Windows tool tracking across restarts, cached bridge health (background probe), and the per-session ready file (`win-ready/<session>`) the Windows tool go-between polls. |
 | `lib/win-env.js` | WSL detection (kernel, enabled interop), Windows paths, interop and PowerShell environment, the health probe. |
 | `lib/win-disk.js` | `win info` disk report: cached background copy-size walks, Git object size, conflict ref count, Windows free space and warnings. |
 | `lib/win-prompt.js` | Pure builder for the bridge-broken and MCP for Unity lines added to a tool-role session's prompt file. |
@@ -64,10 +64,11 @@ agents own neither tmux nor the machine secret.
 | `lib/win-forward.js` | Forwards for Windows localhost tools: private Linux ports, `win/forwards.json` record and restore, one relay per connection, status checks. |
 | `lib/win-relay.ps1` | The Windows relay a forward runs per connection (`connect`) or per status check (`check`): dials the tool port, refuses ports that lead back to Linux, then pipes bytes. |
 | `lib/win-args.js` | Windows bridge argument validation. |
+| `lib/win-unity.js` | Unity process discovery, identity, normal quit and project editor resolution. |
 | `lib/win-apps.js` | Windows app tracking for the bridge: PowerShell wrapper in a named Job Object, run/start/status/stop, window listing and screenshots, `apps.json`, restart cleanup and sweep. |
 | `lib/win-tool-wrap.js` | Pure builder of the per-session `replaceEntries` map that launches WSL tool roles' Windows stdio MCP entries through the go-between, and the tool-list cache key. |
 | `lib/win-tool-proxy.js` | The Windows tool go-between: stands in for a Windows stdio MCP server until the copy's ready file says `ready`, then starts the real tool, hands off and keeps its last tool list in `win-tool-lists/`. |
-| `test/windows-live.sh`, `test/windows-live.js` | Live Windows bridge check through the real service on a WSL machine, with an optional Unity part (`WHEELCHAIR_UNITY`, fixture `test/fixtures/unity-min/`) that also checks the MCP for Unity stdio server when Windows has `uvx.exe`; exit 77 when not WSL or Unity is skipped. |
+| `test/windows-live.sh`, `test/windows-live.js`, `test/windows-live-scenarios.js` | Live Windows bridge check through the real service on a WSL machine. `WHEELCHAIR_UNITY_ONLY` picks reusable-editor scenarios (`slow-startup`, `shared`, `restart`, `clean-quit`, `dirty-quit`, `cancel`, `worker-merge`, or `all`) on disposable projects; the default `classic` has an optional Unity part (`WHEELCHAIR_UNITY`, fixture `test/fixtures/unity-min/`) that also checks the MCP for Unity stdio server when Windows has `uvx.exe`; exit 77 when not WSL or Unity is skipped. |
 | `lib/screen.js` | Per-session invisible X screens for `POST /v1/agent/screen`: Xvfb with a per-screen cookie, app launch (sandboxed for Codex), screenshots, validated xdotool input, one systemd user slice per screen for teardown, the 60 s sweep and startup cleanup. `test/screen-live.sh` drives it against real Xvfb. |
 | `lib/screen-input.js` | X-tool layer for screens: window listing, screenshots, pointer, typing, key deadlines and releases, auto-focus. |
 | `lib/screen-args.js` | Pure validation of `wc.js screen` arguments (fixed key list, limits) and `xwininfo` output parsing. |

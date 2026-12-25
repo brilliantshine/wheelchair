@@ -512,8 +512,8 @@ class ArchiveConfirmed {
       if (entry.code === 'preserve_not_ready') { if (!pending.some(old => old.code === 'preserve_not_ready')) pending.push(item('preserve_not_ready', entry.reason, entry.worktree)); }
       else attention.push(item(entry.code || 'worktree_kept', entry.reason, entry.worktree));
     }
-    await service.win.archiveFinish(id).catch(error => service.log(error));
-    for (const failed of service.win.archiveFailed(id)) attention.push(item('windows_reconcile_failed', 'A Windows copy could not be reconciled; both the copy and the checkout are kept', failed.copy));
+    await service.win.archiveFinish(id, outcome.kept).catch(error => service.log(error));
+    for (const failed of service.win.archiveFailed(id)) attention.push(item(failed.retire ? 'unity_open' : 'windows_reconcile_failed', failed.reason || 'A Windows copy could not be reconciled; both the copy and the checkout are kept', failed.copy));
 
     // Forget only what is settled: verified transcript, no kept checkout, no unconfirmed input.
     const keptWorktrees = new Set(outcome.kept.map(entry => path.resolve(entry.worktree)));
@@ -549,7 +549,7 @@ class ArchiveConfirmed {
     const service = this.service;
     const resolved = path.resolve(worktree);
     const failed = service.win.archiveFailed(record.thread_id).find(entry => path.resolve(entry.worktree) === resolved);
-    if (failed) return { code: 'windows_reconcile_failed', reason: 'Windows reconciliation failed; checkout kept with its Windows copy' };
+    if (failed && !failed.retire) return { code: 'windows_reconcile_failed', reason: 'Windows reconciliation failed; checkout kept with its Windows copy' };
     const lock = ['index.lock', 'HEAD.lock'].map(name => service.gitPath(worktree, name)).find(file => file && fs.existsSync(file));
     if (lock) return { code: 'git_writer_active', reason: `a Git writer left ${path.basename(lock)} in the checkout` };
     const owner = sessions.find(session => (session.repos ? Object.values(session.repos).some(member => path.resolve(member.worktree) === resolved) : session.worktree && path.resolve(session.worktree) === resolved));

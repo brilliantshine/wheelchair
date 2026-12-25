@@ -201,6 +201,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I use a Mac?](machines.md#can-i-use-a-mac)
 - [Can I use Windows?](machines.md#can-i-use-windows)
 - [Can agents use Windows apps and project tools?](machines.md#can-agents-use-windows-apps-and-project-tools)
+- [What happens to a reusable Unity editor?](machines.md#what-happens-to-a-reusable-unity-editor)
 - [Can agents use Docker Desktop on Windows?](machines.md#can-agents-use-docker-desktop-on-windows)
 
 ## Settings and appearance

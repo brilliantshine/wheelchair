@@ -1390,12 +1390,28 @@ class MachineService {
       if (session.comparison_build?.mode === 'comparison') {
         try { await fsp.lstat(member.worktree); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
       }
-      const removed = command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
-      if (!removed.ok && session.comparison_build?.mode === 'comparison') return false;
-      if (removed.ok && !session.repos) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+      const retirement = await this.win.retire(session, { kind: 'verifier', destroy: async () => {
+        const removed = command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
+        return { gone: removed.ok || !fs.existsSync(member.worktree), reason: removed.stderr.trim() || 'git worktree remove failed', removed };
+      } });
+      if (retirement.kept || (!retirement.value.gone && session.comparison_build?.mode === 'comparison')) return false;
     }
     if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
     return true;
+  }
+  async retryWindowsRetirement(retire) {
+    const session = this.sessions[retire.session];
+    if (!session || session.status !== 'stopped' || this.archiveFenced(session.thread_id)) return;
+    await this.withThreadLock(session.thread_id, () => this.withSessionLock(session.name, async () => {
+      if (this.archiveFenced(session.thread_id)) return;
+      if (retire.kind === 'planning') await this.removePlanningCheckout(session.name);
+      else if (retire.kind === 'verifier' && session.comparison_build?.mode === 'comparison') {
+        await this.win.retire(session, { kind: 'verifier', destroy: async () => ({ gone: true }) });
+      } else if (retire.kind === 'verifier' && await this.removeVerifierCheckout(session)) {
+        session.worktree_removed = true;
+        await this.persistSessions();
+      }
+    }));
   }
   async retireVerifierCheckout(session) {
     // A confirmed Archive records the verifier checkout's custody first and removes it safely.
@@ -1682,7 +1698,10 @@ class MachineService {
       const owner = this.nativeOwners.owners.get(name);
       if (!owner?.planningAttempt || (await this.nativeOwners.inspect(owner.launch)).process !== 'stopped') return false;
     }
-    return planning.removeCheckout(this.stateDir, name, { run: commandAsync, inRepoQueue: this.inRepoQueue.bind(this) });
+    return planning.removeCheckout(this.stateDir, name, { run: commandAsync, inRepoQueue: this.inRepoQueue.bind(this), retire: async (record, destroy) => {
+      const session = this.sessions[name] || { name, thread_id: record.thread_id, worktree: record.root, repos: record.members.length > 1 ? {} : undefined };
+      return this.win.retire(session, { kind: 'planning', destroy });
+    } });
   }
   async sweepPlanningCheckouts() {
     for (const record of await planning.listRecords(this.stateDir)) {
@@ -3189,10 +3208,11 @@ class MachineService {
       ]);
       clearTimeout(timer);
       env.push(...Object.entries(extra));
+      const unityProject = fs.existsSync(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'));
       let version;
       try { version = (await fsp.readFile(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'), 'utf8')).match(/^m_EditorVersion:\s*(\S+)/m)?.[1]; } catch {}
       const unityExists = !!version && fs.existsSync(path.join(mount, 'c/Program Files/Unity/Hub/Editor', version, 'Editor/Unity.exe'));
-      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, version, unityExists });
+      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists });
       if (!resume && hasValidScript && adapters[session.cli].shellToolsOnly?.(session)) lines.push(`Folder tools: this session can't call them through MCP. Run \`node ${ROOT}/viewer/app/wc.js tool list\` to see them and \`node ${ROOT}/viewer/app/wc.js tool run <name> --input '<json>'\` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s).${machineKeyedTools(session) ? ' `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result.' : validScripts.some(row => row.tool.keys.length) && adapter.keyedToolsReason?.(session) ? ` Tools that need keys aren't available in this session (${adapter.keyedToolsReason(session)}).` : ''}`);
       if (!resume && lines.length) await atomicWrite(promptPath, rolePrompt + "\n\n" + lines.join("\n"));
     }
@@ -5929,7 +5949,7 @@ class MachineService {
       : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
     const worktrees = [...new Map(found.map(item => [path.resolve(item.worktree), item])).values()];
     const committed = []; const removed = []; const kept = [];
-    const keep = async (worktree, reason, code) => { kept.push({ worktree, reason, ...(code && after ? { code } : {}) }); await after?.(worktree, { state: 'kept', reason }); };
+    const keep = async (worktree, reason, code) => { kept.push({ worktree, reason, ...(code && after ? { code } : {}) }); await after?.(worktree, { state: 'kept', reason }); return reason; };
     for (const item of worktrees) {
       const { session, detached } = item;
       const worktree = path.resolve(item.worktree);
@@ -5940,45 +5960,48 @@ class MachineService {
       try { fs.statSync(worktree); } catch (error) { if (error.code === 'ENOENT') { await after?.(worktree, { state: 'removed', absent: true }); continue; } }
       const guard = await protect?.(worktree);
       if (guard) { await keep(worktree, guard.reason, guard.code); continue; }
-      const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-      const prior_detail = await before?.(worktree, { head_before: head.ok ? head.stdout.trim() : null });
-      if (detached && this.rebaseInProgress(worktree)) {
-        await keep(worktree, 'rebase in progress', 'rebase_in_progress'); continue;
-      } else if (detached) {
-        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
-        if (!status.ok || status.stdout.trim()) { await keep(worktree, status.stderr.trim() || 'worktree has uncommitted changes', 'worktree_dirty'); continue; }
-      } else if (this.mergeInProgress(worktree)) {
-        const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
-        if (!result.ok) { await keep(worktree, result.reason, 'commit_failed'); continue; }
-        committed.push({ worktree, commit: result.commit });
-      } else if (this.rebaseInProgress(worktree)) {
-        await keep(worktree, 'rebase in progress', 'rebase_in_progress');
-        continue;
-      } else {
-        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
-        if (!status.ok) { await keep(worktree, status.stderr.trim() || 'git status failed', 'status_failed'); continue; }
-        if (status.stdout.trim()) {
-          const result = this.archiveCommit(worktree, 'WIP: archived');
-          if (!result.ok) { await keep(worktree, result.reason, 'commit_failed'); continue; }
+      const retirement = await this.win.retire(session, { kind: detached ? 'verifier' : 'other', destroy: async () => {
+        const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+        const prior_detail = await before?.(worktree, { head_before: head.ok ? head.stdout.trim() : null });
+        if (detached && this.rebaseInProgress(worktree)) {
+          return { gone: false, reason: await keep(worktree, 'rebase in progress', 'rebase_in_progress'), alreadyKept: true };
+        } else if (detached) {
+          const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+          if (!status.ok || status.stdout.trim()) { return { gone: false, reason: await keep(worktree, status.stderr.trim() || 'worktree has uncommitted changes', 'worktree_dirty'), alreadyKept: true }; }
+        } else if (this.mergeInProgress(worktree)) {
+          const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
+          if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, 'commit_failed'), alreadyKept: true }; }
           committed.push({ worktree, commit: result.commit });
-          await after?.(worktree, { commit: result.commit });
+        } else if (this.rebaseInProgress(worktree)) {
+          return { gone: false, reason: await keep(worktree, 'rebase in progress', 'rebase_in_progress'), alreadyKept: true };
+        } else {
+          const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+          if (!status.ok) { return { gone: false, reason: await keep(worktree, status.stderr.trim() || 'git status failed', 'status_failed'), alreadyKept: true }; }
+          if (status.stdout.trim()) {
+            const result = this.archiveCommit(worktree, 'WIP: archived');
+            if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, 'commit_failed'), alreadyKept: true }; }
+            committed.push({ worktree, commit: result.commit });
+            await after?.(worktree, { commit: result.commit });
+          }
         }
-      }
-      const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
-      if (!clean.ok) { await keep(worktree, clean.stderr.trim() || 'git status failed', 'status_failed'); continue; }
-      if (clean.stdout.trim()) { await keep(worktree, 'worktree has uncommitted changes', 'worktree_dirty'); continue; }
-      // An interrupted earlier pass may have committed before it was stopped: the head moved
-      // since the manifest recorded it, so keep that commit in the cumulative evidence.
-      if (prior_detail?.head_before && !committed.some(entry => entry.worktree === worktree)) {
-        const now = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-        if (now.ok && now.stdout.trim() !== prior_detail.head_before) { committed.push({ worktree, commit: now.stdout.trim() }); await after?.(worktree, { commit: now.stdout.trim() }); }
-      }
-      const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
-      if (!result.ok) { await keep(worktree, result.stderr.trim() || 'git worktree remove failed', 'remove_failed'); continue; }
-      removed.push(worktree);
-      await after?.(worktree, { state: 'removed' });
-      if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
-      await this.win.onWorktreeRemoved(session, { kind: 'other' }).catch(error => this.log(error));
+        const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
+        if (!clean.ok) { return { gone: false, reason: await keep(worktree, clean.stderr.trim() || 'git status failed', 'status_failed'), alreadyKept: true }; }
+        if (clean.stdout.trim()) { return { gone: false, reason: await keep(worktree, 'worktree has uncommitted changes', 'worktree_dirty'), alreadyKept: true }; }
+        // An interrupted earlier pass may have committed before it was stopped: the head moved
+        // since the manifest recorded it, so keep that commit in the cumulative evidence.
+        if (prior_detail?.head_before && !committed.some(entry => entry.worktree === worktree)) {
+          const now = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+          if (now.ok && now.stdout.trim() !== prior_detail.head_before) { committed.push({ worktree, commit: now.stdout.trim() }); await after?.(worktree, { commit: now.stdout.trim() }); }
+        }
+        const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
+        if (!result.ok) { return { gone: false, reason: await keep(worktree, result.stderr.trim() || 'git worktree remove failed', 'remove_failed'), alreadyKept: true }; }
+        removed.push(worktree);
+        await after?.(worktree, { state: 'removed' });
+        if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
+        return { gone: true };
+      } });
+      if (retirement.kept && !kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, 'unity_open');
+
     }
     return { committed, removed, kept };
   }
@@ -6080,7 +6103,10 @@ class MachineService {
     const bridge = this.win.archiveCheck(threadId);
     if (bridge.pending.length || pending.length) return { pending: true, pending_sessions: [...new Set([...bridge.pending, ...pending.map(session => session.name)])], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     const { committed, removed, kept } = await this.teardownWorktrees(sessions);
-    await this.win.archiveFinish(threadId).catch(error => this.log(error));
+    await this.win.archiveFinish(threadId, kept).catch(error => this.log(error));
+    for (const item of this.win.archiveFailed(threadId)) {
+      if (item.retire && !kept.some(entry => path.resolve(entry.worktree) === path.resolve(item.worktree))) kept.push({ worktree: item.worktree, reason: item.reason });
+    }
     const keptWorktrees = new Set(kept.map(item => path.resolve(item.worktree)));
     for (const session of sessions) {
       const worktree = typeof session.worktree === 'string' ? path.resolve(session.worktree) : null;
@@ -7259,8 +7285,13 @@ class MachineService {
     if (!branch.ok || !branch.stdout.trim() || branch.stdout.trim() === 'HEAD') die('worker branch cannot be determined');
     if (!command('git', ['merge-base', '--is-ancestor', branch.stdout.trim(), 'HEAD'], { cwd }).ok) die('worker branch is not fully merged into yours');
     if (await this.deferComparisonWorkerCleanup(caller, worker, branch.stdout.trim())) return { ok: true, status: 0, stdout: '', stderr: '', deferred: true };
-    const result = command('git', ['worktree', 'remove', path.resolve(worker.worktree)], { cwd });
-    if (result.ok) { worker.worktree_removed = true; await this.persistSessions(); await this.win.onWorktreeRemoved(worker, { kind: 'merge' }).catch(error => this.log(error)); }
+    const retirement = await this.win.retire(worker, { kind: 'merge', destroy: async () => {
+      const result = command('git', ['worktree', 'remove', path.resolve(worker.worktree)], { cwd });
+      return { gone: result.ok, reason: result.stderr.trim() || 'git worktree remove failed', result };
+    } });
+    if (retirement.kept) die(retirement.reason);
+    const result = retirement.value.result;
+    if (result.ok) { worker.worktree_removed = true; await this.persistSessions(); }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
   async git(session, input) {
@@ -7297,7 +7328,7 @@ class MachineService {
       result = run('git', [...gitIdentityArgs(cwd), 'commit', '-m', input.message, ...(merging ? [] : ['--', ...input.paths])]);
     }
     if (operation === 'fetch') result = run('git', ['fetch', ...args]);
-    if (operation === 'merge') result = run('git', [...gitIdentityArgs(cwd), 'merge', ...args]);
+    if (operation === 'merge') result = await this.win.withMergeCheck(session, cwd, args, () => run('git', [...gitIdentityArgs(cwd), 'merge', ...args]));
     if (operation === 'cherry-pick') result = run('git', [...gitIdentityArgs(cwd), 'cherry-pick', ...args]);
     if (operation === 'revert') result = run('git', [...gitIdentityArgs(cwd), 'revert', ...args]);
     if (operation === 'push') result = run('git', ['push', ...args]);
