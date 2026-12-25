@@ -104,8 +104,8 @@ Run `wc.js round start --record <id> --proof <proof> --title <title> --work fix|
 [--list <card id>]` alone, with no other command alongside it; native leads use
 `wheelchair_round` with the same fields. Use the delivered record and proof and the frozen
 scope, if any. Tell the user about any work left on the old branch. Chat retains earlier rounds and Files groups their documents by round. Archive names an open saved
-list or next round; neither starts while archived. A new round uses a new
-plan and slug, a fresh eight-review-round cap, and a new title only if the subject changes.
+list or next round; neither starts while archived. A new round has a fresh
+eight-review-round cap, a new plan and slug if it is planned (a small fix writes no plan), and a new title only if the subject changes.
 A fix choice covers the described fix; a plan choice covers planning, with normal idea,
 plan and Start building approvals. Changing between fix and plan needs a new question.
 
