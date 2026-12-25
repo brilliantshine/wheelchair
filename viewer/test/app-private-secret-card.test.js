@@ -816,6 +816,51 @@ test('§3.7 Round 14 + HTTP handoff: older/same-head open, export/advance blocke
   });
 });
 
+test('an open request holds a new round back, and the same lead can ask again once the round begins', async (t) => {
+  await withPrivateContext(async (context) => {
+    const { hub, broker } = context, start = require('../app/round-start.js');
+    const made = await thread(context), lead = made.sessions.find((s) => s.role === 'lead').name;
+    await markLeadReady(context, made.id, lead);
+    const read = () => hub.thread(made.id);
+    const edit = (change) => hub.withThread(made.id, async () => { const saved = await read(); change(saved); await hub.save(saved); });
+    const ask = (why) => machinePost(context, '/machine/cards', {
+      thread_id: made.id, session: lead, delivery_id: crypto.randomUUID(), kind: 'private_secret', tool_id: TOOL_ID, revision: REVISION, why,
+    });
+    const supplied = async (cardId) => {
+      const admission = Object.values((await read()).private_secret_admissions).find((a) => a.card_id === cardId);
+      broker.admissions.get(admission.admission_id).state = 'supplied';
+      await privateSecrets.reconcileAdmission(hub, made.id, admission.admission_id, { allowCreate: false });
+      const told = `[card ${cardId}] private secret supplied`, saved = await read();
+      return [...broker.deliveries, ...saved.sessions.find((s) => s.name === lead).queue].some((item) => item.text.includes(told));
+    };
+    const head = 'a'.repeat(40);
+    await edit((saved) => saved.cards.push({ id: 'done', kind: 'done', title: 'Shipped', session: lead, pr_url: 'https://github.com/example/repo/pull/1', head, at: new Date().toISOString() }));
+    t.mock.method(require('../app/pr-gate.js'), 'readPrView', async () => ({ state: 'MERGED', headRefOid: head }));
+    const call = hub.call.bind(hub);
+    hub.call = async (machine, route, ...rest) => {
+      if (route === '/v1/status') return { thread_rounds: 1 };
+      if (route !== '/v1/thread-round') return call(machine, route, ...rest);
+      const b = rest[1];
+      return { outcome: 'finished', receipt: { operation: b.operation, n: b.n, from: b.from, to: b.to, members: [{ alias: 'primary', base: head, tip: head, saved: null, left_over: [] }] } };
+    };
+    const begin = () => hub.withThread(made.id, async () => start.begin(hub, await read(), { id: 'decision', title: 'Second round', work: 'plan' }));
+
+    const first = await ask('Before the round');
+    assert.equal(first.status, 202);
+    await assert.rejects(begin(), (error) => error.status === 422 && /private credential request is still open/.test(error.message));
+    assert.equal(await supplied(first.body.id), true);
+
+    await begin();
+    const during = await ask('While it starts');
+    assert.equal(during.status, 409); assert.match(during.body.detail, /a new round is starting/);
+    assert.equal((await start.settle(hub, made.id)).outcome, 'finished');
+    const second = await ask('In round 2');
+    assert.equal(second.status, 202, JSON.stringify(second.body));
+    assert.equal(privateSecrets.hasUnresolvedRequest(await read()), true);
+    assert.equal(await supplied(second.body.id), true);
+  });
+});
+
 test('§3.8 receipts persisted while lead stopped select newest same-run lead, not always origin session', async () => {
   await withPrivateContext(async (context) => {
     const t = await thread(context);
