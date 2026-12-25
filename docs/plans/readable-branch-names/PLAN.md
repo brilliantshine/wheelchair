@@ -336,7 +336,7 @@ None.
 | T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | worker-17 (gpt-6.1-terra) | 8, 10 | done |
 | T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard | worker-14 (gpt-6.1-terra, xhigh) | 6, 7 | done |
-| T12 | A real multi-repo rename, then a lead restart and an automatic switch (Check Once Built 4 and 5), split from T8 | `viewer/test/app-planning-remote-{single,multi}.test.js`, `viewer/test/app-lead-succession.test.js` | standard | worker-19 (gpt-6.1-terra, xhigh) | 4, 5 | in_progress |
+| T12 | A real multi-repo rename, then a lead restart and an automatic switch (Check Once Built 4 and 5), split from T8 | `viewer/test/app-planning-remote-{single,multi}.test.js`, `viewer/test/app-lead-succession.test.js` | standard | worker-19 (gpt-6.1-terra, xhigh) | 4, 5 | done |
 
 ## Log
 
@@ -390,3 +390,5 @@ None.
 - 2026-12-24 — Check Once Built 4 found a real bug: the machine's rename route refused every multi-repo thread, because it required a path where the app sends `multi:<id>`. Fixed by the sub-lead in `machine/lib/branch-rename.js`; the machine test now sends the real value and fails without the fix (T2's tests used a path the app never sends).
 - 2026-12-24 — Check Once Built 4 passes (`app-planning-remote-single.test.js`, 22 pass). Its fixture's second repository got its own origin, because the first one was its origin and made the branch look published.
 - 2026-12-24 — T12: worker-18 was stopped after reporting row 4; its test was finished and committed by the sub-lead. worker-19 does row 5.
+- 2026-12-24 — T12 accepted (band: self, tests only): Check Once Built 5 passes with a real machine, two real repositories and a real lost reply. The test stops at the new lead existing on the machine on the named branch; the fake CLI cannot report it ready.
+- 2026-12-24 — Choice: T12, tests: account, usage and lead-input readings are faked, and the old lead is marked ready directly because a fake terminal sends no readiness event.
