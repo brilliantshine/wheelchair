@@ -577,8 +577,29 @@ test('advancing a round two handoff carries its Done only in that round', async 
   assert.equal(rounds.imported(saved).stage, 'done');
   assert.equal(handoff.donePr(saved), pr);
   assert.equal(handoff.stageFor(saved, { plan_status: 'done' }), 'done');
+  const status = require('../app/status.js');
+  assert.equal(status.doneBoundary(saved).pr_url, pr);
+  assert.equal(status.resolveThreadStatus(saved, 'done').key, 'done');
+  saved.cards.push({ id: 'merged-2', kind: 'merged', pr_url: pr, system: true });
   saved.round = { n: 3, card: 'round-3', started_at: '2027-01-01T00:00:00Z' };
   saved.cards.push({ id: 'round-3', kind: 'round' });
   assert.equal(rounds.imported(saved), null);
   assert.equal(handoff.donePr(saved), null);
+  assert.equal(status.doneBoundary(saved), null);
+  assert.notEqual(status.resolveThreadStatus(saved, null).key, 'done');
+});
+
+
+test('import records its landing round and legacy imports mean round one', async () => {
+  const rounds = require('../app/rounds.js');
+  const legacy = { imported: { stage: 'approved' } };
+  assert.equal(rounds.imported(legacy), legacy.imported);
+  for (const round of [1, 2]) {
+    const f = await operationFixture({ inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', relation: 'ahead', worktree_exists: false } });
+    const thread = { id: file.thread.id, machine: 'hub', project: '/project', slug: 'title', branch: file.branch, sessions: [], cards: [], queues: {}, pinned: {} };
+    if (round === 2) { thread.round = { n: 2, card: 'round-2', started_at: '2026-01-02T00:00:00Z' }; thread.cards.push({ id: 'round-2', kind: 'round' }); }
+    await f.hub.save(thread);
+    assert.equal((await importHandoff(f.hub, bytes(), 'hub', '/project')).outcome, 'advanced');
+    assert.equal((await f.hub.thread(file.thread.id)).imported.round, round);
+  }
 });
