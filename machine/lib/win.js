@@ -270,7 +270,6 @@ class WinBridge {
 
   async beforeLaunch(session, options = {}) {
     if (session.repos) return;
-    if (session.worktree && this.retiring.has(worktreeKey(session.worktree))) throw error(409, 'This Windows copy is being retired; retry after cleanup.');
     let timer;
     let token;
     if (this.detected.wsl && TOOL_ROLES.has(session.role) && options.wrappedTools) {
@@ -298,6 +297,8 @@ class WinBridge {
   async prepareLaunch(session, { windowsTools, wrappedTools, token } = {}) {
     try {
       if (!this.detected.wsl || !TOOL_ROLES.has(session.role)) return;
+      const key = session.worktree && worktreeKey(session.worktree);
+      while (key && this.retiring.has(key)) await this.retireTasks.get(key);
       if (wrappedTools && !token) {
         try { token = await this.beginReady(session); } catch (err) { this.service.log(err); }
       }
@@ -397,6 +398,8 @@ class WinBridge {
   // The caller holds any thread and session locks before entering this gate.
   async retire(session, { kind, destroy }) {
     if (!this.detected.wsl || session.repos || !session.worktree) return { kept: false, value: await destroy() };
+    const stopping = this.stopTasks.get(session.name);
+    if (stopping) await stopping.termination;
     const ctx = await this.context(session);
     if (this.retiring.has(ctx.key)) {
       await this.retireTasks.get(ctx.key);
@@ -410,57 +413,59 @@ class WinBridge {
       if (this.readying.has(ctx.key)) await this.readying.get(ctx.key);
       return await this.withCopyLock(ctx.key, async () => {
         if (!this.exists(ctx)) return { kept: false, value: await destroy() };
-        const keep = reason => {
-          const message = `Windows copy ${ctx.copy.linux}: ${reason} Finish or cancel the save prompt and close Unity by hand; cleanup finishes on its next retry.`;
+        const keep = (reason, action) => {
+          const message = `Windows copy ${ctx.copy.linux}: ${reason} ${action} Cleanup finishes on its next retry.`;
           const state = readState(this.stateDir, ctx.key);
           state.retire = { reason: message, at: new Date().toISOString(), session: session.name, kind };
           writeState(this.stateDir, ctx.key, state);
           return { kept: true, reason: message };
         };
-        if (this.nativeSharing(ctx)) return keep('Native ownership is unresolved.');
         const state = readState(this.stateDir, ctx.key);
         let app = (this.apps.apps || []).find(a => a.kind === 'editor' && a.copyKey === ctx.key && a.running);
         const unityCopy = state.unity_used || app || fs.existsSync(path.join(ctx.worktree, 'ProjectSettings', 'ProjectVersion.txt'));
         if (unityCopy) {
+          if (this.nativeSharing(ctx)) return keep('Native ownership is unresolved.', 'Wait for the native owner to stop or resolve its ownership.');
           try {
             const found = await unity.discover(this.winEnv, ctx.copy.windows);
-            if (found.ambiguous) return keep('Multiple Unity editors match this copy.');
-            if (found.batch.length) return keep('A Unity batch job is using this copy.');
+            if (found.ambiguous) return keep('Multiple Unity editors match this copy.', 'Close the editors by hand and retry.');
+            if (found.batch.length) return keep('A Unity batch job is using this copy.', 'Wait for the batch job to finish.');
             let editorState = app && await this.apps.reconcileEditor(app, found);
             if (editorState?.state === 'gone') app = null;
-            if (editorState?.state === 'intent') return keep('A Unity launch is unresolved.');
-            if (found.editor && !app) return keep('An external Unity editor is using this copy.');
+            if (editorState?.state === 'intent') return keep('A Unity launch is unresolved.', 'Check Windows and retry.');
+            if (found.editor && !app) return keep('An external Unity editor is using this copy.', quitBlockedReason('blocked: opened outside Wheelchair; close it by hand'));
             if (app) {
               const quit = await this.apps.quitEditor(app, 'copy retirement', { state: editorState });
               if (quit === 'requested') {
-                if (!await this.apps.waitForExit(app, { timeout: this.retireTimeoutMs })) return keep('Unity is still open.');
+                if (!await this.apps.waitForExit(app, { timeout: this.retireTimeoutMs })) return keep('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
               } else if (quit === 'outstanding') {
-                if (!await this.apps.waitForExit(app, { timeout: 0 })) return keep('Unity is still open.');
-              } else if (quit !== 'gone') return keep(quitBlockedReason(quit) || `Unity quit returned ${quit}.`);
+                if (!await this.apps.waitForExit(app, { timeout: 0 })) return keep('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
+              } else if (quit !== 'gone') return keep(quitBlockedReason(quit) || `Unity quit returned ${quit}.`, 'Check Windows and retry.');
             }
-          } catch (err) { return keep(`Could not confirm Unity has exited: ${err.message}.`); }
+          } catch (err) { return keep(`Could not confirm Unity has exited: ${err.message}.`, 'Check Windows and retry.'); }
         }
-        if (kind === 'merge' || kind === 'other') {
+        if (kind === 'other' || (kind === 'merge' && unityCopy)) {
           if (this.needsFinal(ctx)) {
-            try { await this.syncLocked(ctx); } catch (err) { return keep(`Final Windows sync failed: ${err.message}.`); }
+            try { await this.syncLocked(ctx); } catch (err) { return keep(`Final Windows sync failed: ${err.message}.`, 'Resolve the sync failure and retry.'); }
           }
-          if (unityCopy && readState(this.stateDir, ctx.key).last_failed) return keep('The last Windows sync failed.');
+          if (unityCopy && readState(this.stateDir, ctx.key).last_failed) return keep('The last Windows sync failed.', 'Resolve the sync failure and retry.');
         }
         const value = await destroy();
         if (value && value.gone === false) {
           const reason = `Windows copy ${ctx.copy.linux}: ${value.reason || 'Checkout removal failed.'}`;
           const latest = readState(this.stateDir, ctx.key);
-          latest.retire = { reason, at: new Date().toISOString(), session: session.name, kind };
+          delete latest.retire;
           writeState(this.stateDir, ctx.key, latest);
           return { kept: true, reason };
         }
         const latest = readState(this.stateDir, ctx.key);
         delete latest.retire;
         writeState(this.stateDir, ctx.key, latest);
-        let failure;
-        if (kind === 'verifier' || kind === 'planning' || kind === 'merge') failure = await this.remove(ctx, false);
-        else if (!latest.last_failed) failure = await this.remove(ctx, true);
-        if (failure) return keep(failure.reason);
+        try {
+          let failure;
+          if (kind === 'verifier' || kind === 'planning' || kind === 'merge') failure = await this.remove(ctx, false);
+          else if (!latest.last_failed) failure = await this.remove(ctx, true);
+          if (failure) this.service.log(`keeping Windows copy ${ctx.copy.linux}: ${failure.reason}`);
+        } catch (err) { this.service.log(err); }
         return { kept: false, value };
       });
     } finally { this.retiring.delete(ctx.key); this.retireTasks.delete(ctx.key); finish(); }
@@ -487,7 +492,7 @@ class WinBridge {
       if (session.role === 'verifier' || session.purpose === 'planning') await this.retire(session, { kind: session.role === 'verifier' ? 'verifier' : 'planning', destroy: async () => ({ gone: true }) });
       else if ((session.role === 'lead' || session.role === 'sub-lead') && !this.liveSharing(ctx, session.name) && readState(this.stateDir, ctx.key).used_since_ok && fs.existsSync(ctx.worktree)) await this.sync(ctx);
     }).catch(err => this.service.log(err)).finally(() => this.stopTasks.delete(session.name));
-    this.stopTasks.set(session.name, { task, session });
+    this.stopTasks.set(session.name, { task, termination, session });
   }
 
   async onWorktreeRemoved(session, { kind }) {

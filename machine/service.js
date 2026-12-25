@@ -1402,7 +1402,9 @@ class MachineService {
     await this.withThreadLock(session.thread_id, () => this.withSessionLock(session.name, async () => {
       if (this.archiveFenced(session.thread_id)) return;
       if (retire.kind === 'planning') await this.removePlanningCheckout(session.name);
-      else if (retire.kind === 'verifier' && await this.removeVerifierCheckout(session)) {
+      else if (retire.kind === 'verifier' && session.comparison_build?.mode === 'comparison') {
+        await this.win.retire(session, { kind: 'verifier', destroy: async () => ({ gone: true }) });
+      } else if (retire.kind === 'verifier' && await this.removeVerifierCheckout(session)) {
         session.worktree_removed = true;
         await this.persistSessions();
       }
@@ -5944,7 +5946,7 @@ class MachineService {
       : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
     const worktrees = [...new Map(found.map(item => [path.resolve(item.worktree), item])).values()];
     const committed = []; const removed = []; const kept = [];
-    const keep = async (worktree, reason, code) => { kept.push({ worktree, reason, ...(code && after ? { code } : {}) }); await after?.(worktree, { state: 'kept', reason }); };
+    const keep = async (worktree, reason, code) => { kept.push({ worktree, reason, ...(code && after ? { code } : {}) }); await after?.(worktree, { state: 'kept', reason }); return reason; };
     for (const item of worktrees) {
       const { session, detached } = item;
       const worktree = path.resolve(item.worktree);
@@ -5956,45 +5958,44 @@ class MachineService {
       const guard = await protect?.(worktree);
       if (guard) { await keep(worktree, guard.reason, guard.code); continue; }
       const retirement = await this.win.retire(session, { kind: detached ? 'verifier' : 'other', destroy: async () => {
-      const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-      const prior_detail = await before?.(worktree, { head_before: head.ok ? head.stdout.trim() : null });
-      if (detached && this.rebaseInProgress(worktree)) {
-        await keep(worktree, 'rebase in progress', 'rebase_in_progress'); return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true };
-      } else if (detached) {
-        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
-        if (!status.ok || status.stdout.trim()) { await keep(worktree, status.stderr.trim() || 'worktree has uncommitted changes', 'worktree_dirty'); return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true }; }
-      } else if (this.mergeInProgress(worktree)) {
-        const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
-        if (!result.ok) { await keep(worktree, result.reason, 'commit_failed'); return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true }; }
-        committed.push({ worktree, commit: result.commit });
-      } else if (this.rebaseInProgress(worktree)) {
-        await keep(worktree, 'rebase in progress', 'rebase_in_progress');
-        return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true };
-      } else {
-        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
-        if (!status.ok) { await keep(worktree, status.stderr.trim() || 'git status failed', 'status_failed'); return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true }; }
-        if (status.stdout.trim()) {
-          const result = this.archiveCommit(worktree, 'WIP: archived');
-          if (!result.ok) { await keep(worktree, result.reason, 'commit_failed'); return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true }; }
+        const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+        const prior_detail = await before?.(worktree, { head_before: head.ok ? head.stdout.trim() : null });
+        if (detached && this.rebaseInProgress(worktree)) {
+          return { gone: false, reason: await keep(worktree, 'rebase in progress', 'rebase_in_progress'), alreadyKept: true };
+        } else if (detached) {
+          const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+          if (!status.ok || status.stdout.trim()) { return { gone: false, reason: await keep(worktree, status.stderr.trim() || 'worktree has uncommitted changes', 'worktree_dirty'), alreadyKept: true }; }
+        } else if (this.mergeInProgress(worktree)) {
+          const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
+          if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, 'commit_failed'), alreadyKept: true }; }
           committed.push({ worktree, commit: result.commit });
-          await after?.(worktree, { commit: result.commit });
+        } else if (this.rebaseInProgress(worktree)) {
+          return { gone: false, reason: await keep(worktree, 'rebase in progress', 'rebase_in_progress'), alreadyKept: true };
+        } else {
+          const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+          if (!status.ok) { return { gone: false, reason: await keep(worktree, status.stderr.trim() || 'git status failed', 'status_failed'), alreadyKept: true }; }
+          if (status.stdout.trim()) {
+            const result = this.archiveCommit(worktree, 'WIP: archived');
+            if (!result.ok) { return { gone: false, reason: await keep(worktree, result.reason, 'commit_failed'), alreadyKept: true }; }
+            committed.push({ worktree, commit: result.commit });
+            await after?.(worktree, { commit: result.commit });
+          }
         }
-      }
-      const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
-      if (!clean.ok) { await keep(worktree, clean.stderr.trim() || 'git status failed', 'status_failed'); return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true }; }
-      if (clean.stdout.trim()) { await keep(worktree, 'worktree has uncommitted changes', 'worktree_dirty'); return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true }; }
-      // An interrupted earlier pass may have committed before it was stopped: the head moved
-      // since the manifest recorded it, so keep that commit in the cumulative evidence.
-      if (prior_detail?.head_before && !committed.some(entry => entry.worktree === worktree)) {
-        const now = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
-        if (now.ok && now.stdout.trim() !== prior_detail.head_before) { committed.push({ worktree, commit: now.stdout.trim() }); await after?.(worktree, { commit: now.stdout.trim() }); }
-      }
-      const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
-      if (!result.ok) { await keep(worktree, result.stderr.trim() || 'git worktree remove failed', 'remove_failed'); return { gone: false, reason: kept.at(-1)?.reason, alreadyKept: true }; }
-      removed.push(worktree);
-      await after?.(worktree, { state: 'removed' });
-      if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
-      return { gone: true };
+        const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
+        if (!clean.ok) { return { gone: false, reason: await keep(worktree, clean.stderr.trim() || 'git status failed', 'status_failed'), alreadyKept: true }; }
+        if (clean.stdout.trim()) { return { gone: false, reason: await keep(worktree, 'worktree has uncommitted changes', 'worktree_dirty'), alreadyKept: true }; }
+        // An interrupted earlier pass may have committed before it was stopped: the head moved
+        // since the manifest recorded it, so keep that commit in the cumulative evidence.
+        if (prior_detail?.head_before && !committed.some(entry => entry.worktree === worktree)) {
+          const now = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+          if (now.ok && now.stdout.trim() !== prior_detail.head_before) { committed.push({ worktree, commit: now.stdout.trim() }); await after?.(worktree, { commit: now.stdout.trim() }); }
+        }
+        const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
+        if (!result.ok) { return { gone: false, reason: await keep(worktree, result.stderr.trim() || 'git worktree remove failed', 'remove_failed'), alreadyKept: true }; }
+        removed.push(worktree);
+        await after?.(worktree, { state: 'removed' });
+        if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
+        return { gone: true };
       } });
       if (retirement.kept && !kept.some(entry => entry.worktree === worktree)) await keep(worktree, retirement.reason, 'unity_open');
 
@@ -6100,6 +6101,9 @@ class MachineService {
     if (bridge.pending.length || pending.length) return { pending: true, pending_sessions: [...new Set([...bridge.pending, ...pending.map(session => session.name)])], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     const { committed, removed, kept } = await this.teardownWorktrees(sessions);
     await this.win.archiveFinish(threadId, kept).catch(error => this.log(error));
+    for (const item of this.win.archiveFailed(threadId)) {
+      if (item.retire && !kept.some(entry => path.resolve(entry.worktree) === path.resolve(item.worktree))) kept.push({ worktree: item.worktree, reason: item.reason });
+    }
     const keptWorktrees = new Set(kept.map(item => path.resolve(item.worktree)));
     for (const session of sessions) {
       const worktree = typeof session.worktree === 'string' ? path.resolve(session.worktree) : null;

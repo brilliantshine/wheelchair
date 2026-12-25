@@ -95,8 +95,19 @@ test('stop and merge remove copies and archive waits for final reconciliation', 
     const verifierDir = path.join(e.root, 'verifier'); git(main, 'worktree', 'add', '-b', 'verify', verifierDir);
     const verifier = await start(e, 'verifier', verifierDir); e.instance.sessions[verifier.name].created_worktree = true;
     const vi = await win(e, 'verifier-token', 'sync'); assert.equal(vi.status, 200, JSON.stringify(vi.body)); const vc = (await win(e, 'verifier-token', 'info')).body.copy_linux;
-    await e.instance.stop(verifier.name);
+    let releaseKill, killStarted;
+    const killGate = new Promise(resolve => { releaseKill = resolve; });
+    const started = new Promise(resolve => { killStarted = resolve; });
+    const kill = e.instance.win.killSession.bind(e.instance.win);
+    e.instance.win.killSession = async name => { killStarted(); await killGate; return kill(name); };
+    const stopping = e.instance.stop(verifier.name);
+    await started;
+    assert.equal(fs.existsSync(vc), true);
+    assert.equal(fs.existsSync(verifierDir), true);
+    releaseKill();
+    await stopping;
     await e.instance.win.stopTasks.get(verifier.name)?.task;
+    e.instance.win.killSession = kill;
     assert.equal(fs.existsSync(vc), false);
     const workerDir = path.join(e.root, 'worker'); git(main, 'worktree', 'add', '-b', 'worker', workerDir);
     const sub = await start(e, 'sub-lead', main); const worker = await start(e, 'worker', workerDir); e.instance.sessions[worker.name].created_worktree = true;
@@ -473,11 +484,15 @@ test('retirement refuses new launches while active and releases the refusal when
     const operation = e.instance.win.retire(session, { kind: 'other', destroy: async () => { entered(); await hold; return { gone: false, reason: 'test retention' }; } });
     await enteredGate;
     assert.equal((await win(e, 'worker-token', 'sync')).status, 409);
+    let launched = false;
+    const preparing = e.instance.win.beforeLaunch(session).then(() => { launched = true; });
+    await Promise.resolve(); assert.equal(launched, false);
     let secondRan = false;
     const second = e.instance.win.retire(session, { kind: 'other', destroy: async () => { secondRan = true; return { gone: false, reason: 'second retention' }; } });
     assert.equal(secondRan, false);
     release(); assert.equal((await operation).kept, true);
     assert.equal((await second).kept, true); assert.equal(secondRan, true);
+    await preparing; assert.equal(launched, true);
     assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
   } finally { await e.close(); }
 });
@@ -636,4 +651,64 @@ test('confirmed archive reports a Unity save prompt and includes the final save 
     assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), false);
     assert.equal(git(dir, 'show', 'confirmed-archive-worker:confirmed-saved.txt'), 'saved');
   } finally { await e.close(); }
+});
+
+
+test('comparison verifier retry retires only the copy while evidence is held', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const checkout = path.join(e.root, 'comparison-verifier');
+    git(dir, 'worktree', 'add', '-b', 'comparison-verifier', checkout);
+    const session = e.instance.sessions[worker.name]; session.worktree = checkout; session.created_worktree = true;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    session.role = 'verifier'; session.status = 'stopped'; session.comparison_build = { mode: 'comparison' };
+    await e.instance.win.retire(session, { kind: 'verifier', destroy: async () => ({ gone: true }) });
+    assert.ok(require('../lib/win-sync').readState(e.state, ctx.key).retire);
+    write(unityFile, JSON.stringify({ processes: [] }));
+    await e.instance.win.sweep();
+    assert.ok(fs.existsSync(checkout)); assert.equal(fs.existsSync(ctx.copy.linux), false);
+    assert.notEqual(session.worktree_removed, true);
+  } finally { await e.close(); }
+});
+
+test('legacy archive reports a retained editor on a checkout it did not create', async () => {
+  const f = await editorSetup(); const { e, dir, unityFile, worker } = f;
+  try {
+    const session = e.instance.sessions[worker.name]; session.created_worktree = false;
+    e.instance.win.retireTimeoutMs = 5;
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'starting');
+    const ctx = await e.instance.win.context(session);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity' }] }));
+    let result;
+    for (let i = 0; i < 5; i++) {
+      result = await e.instance.archive(session.thread_id);
+      await Promise.all([...e.instance.win.stopTasks.values()].map(item => item.task));
+      if (!result.pending) break;
+    }
+    assert.equal(result.pending, undefined, JSON.stringify(result));
+    assert.match(result.kept.find(item => item.worktree === dir)?.reason || '', /save prompt/);
+    assert.ok(fs.existsSync(dir)); assert.ok(fs.existsSync(ctx.copy.linux));
+    assert.ok(e.instance.sessions[session.name]?.archived_pending);
+  } finally { await e.close(); }
+});
+
+test('worker checkout removal records success when copy deletion is refused or throws', async () => {
+  for (const throws of [false, true]) {
+    const e = await service(); try {
+      const dir = repo(e.root), checkout = path.join(e.root, 'remove-worker');
+      git(dir, 'worktree', 'add', '-b', 'remove-worker', checkout);
+      const worker = await start(e, 'worker', checkout);
+      const session = e.instance.sessions[worker.name]; session.created_worktree = true;
+      assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+      session.status = 'stopped';
+      const ctx = await e.instance.win.context(session);
+      e.instance.win.remove = async () => { if (throws) throw new Error('copy deletion failed'); return { reason: 'copy deletion refused' }; };
+      const result = await e.instance.removeWorkerWorktree({ role: 'sub-lead', thread_id: session.thread_id }, session.name, dir);
+      assert.equal(result.ok, true); assert.equal(session.worktree_removed, true);
+      assert.equal(fs.existsSync(checkout), false); assert.equal(fs.existsSync(ctx.copy.linux), true);
+    } finally { await e.close(); }
+  }
 });
