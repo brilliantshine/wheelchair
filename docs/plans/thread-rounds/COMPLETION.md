@@ -2,7 +2,7 @@
 slug: thread-rounds
 date: 2026-12-25
 implemented-by: standard workers (gpt-6.1-terra) and the sub-lead (claude)
-verified-by: [claude, gpt]
+verified-by: []
 ---
 
 # Completion Report — Keep going in the same thread after its work is done
