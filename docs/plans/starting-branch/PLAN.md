@@ -575,7 +575,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude | worker-22 | Spec Validation rows for its items | done |
 | R1 | Check a switch before touching the pull request, and four smaller switch fixes (remediation 1) | `viewer/app/base-switch.js`, `machine/lib/base-switch.js`, `machine/API.md`, their two test files | Standard, Claude | worker-23 | REMEDIATION-1.md | done |
 | R2 | One owner for the project setting in the picker; Projects settings order (remediation 1) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/{branch-picker.js,projects.html}`, `viewer/test/{app-settings.test.js,app-new-thread.spec.js,app-repo-law.spec.js}` | Standard, Claude | worker-24 | REMEDIATION-1.md | done |
-| R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | worker-25 | REMEDIATION-2.md | in_progress |
+| R3 | Creating a branch sends no tags; picker and settings match the mockups; shared test repositories (remediation 2) | `machine/lib/branches.js`, `viewer/pages/{branch-picker.js,branch-picker.css,projects.js}`, `viewer/test/{app-new-thread.spec.js,app-repo-law.spec.js,helpers/real-machine.js}`, `machine/test/{projects-setup.test.js,base-switch.test.js}` | Standard, Claude | worker-25 | REMEDIATION-2.md | done |
 
 ## Log
 
@@ -660,3 +660,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — R3 started: worker-25, Standard, Claude.
 - 2026-12-25 — The lead agreed to split attempt 3: the GPT verifier does a complete check that stands on its own; the Claude verifier is an extra check of hub, machine, switching and C1 to C4, because its sandbox has no history, node_modules or browser. If the GPT verifier lands elsewhere or without those, stop and tell the lead.
 - 2026-12-25 — Collin chose "Branch first on phones" (card 17141d9c-fc12-6896-fca6-35a9f575015f): phones show "on dev · wheelchair / starting-branch", desktop follows the mockup. An agreed deviation from mockup-thread-phone-v2.html.
+- 2026-12-25 — R3 accepted (band: self, no scout here): diff and scripts read by the sub-lead; 160 Chromium, 52 machine and 46 hub tests pass, then the whole viewer Node, machine and test-support suites.
+- 2026-12-25 — Choice: R3, branch-picker.css: the settings line follows the create form through a sibling rule, so projects.js is unchanged.
+- 2026-12-25 — Choice: R3, real-machine.js: the index is refreshed after the copy.
+- 2026-12-25 — Choice: sub-lead, R3: the hub's switch tests keep a real machine and hub each; the resettable harness drives a fake machine.
