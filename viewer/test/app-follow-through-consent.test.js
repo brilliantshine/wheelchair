@@ -1009,6 +1009,32 @@ test('round decision checks scope, replacement, repeat and receipt', () => run([
   assert.equal(consent.roundDecision(thread, thread.sessions[1], input).repeat, false);
 }));
 
+test('a repeated round decision is accepted after its round began, only with the same scope', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  const saved = record('saved', { kind: 'card', card_id: 'c', round: { source: 'next_round', card: 'c', title: 'Next', work: 'fix', summary: 'Repair' } });
+  const typed = record('typed', { kind: 'card', card_id: 'm', round: { source: 'merged', card: 'm' } });
+  thread.follow_through.push(saved, typed);
+  const lead = thread.sessions[1];
+  const next = { record: 'saved', proof: 'proof-saved', title: 'Next', work: 'fix' };
+  // The finishing save dropped the saved next round and used the list.
+  thread.round = { decision: 'saved', title: 'Next', work: 'fix' };
+  assert.equal(consent.roundDecision(thread, lead, next).repeat, true);
+  thread.round = undefined;
+  assert.throws(() => consent.roundDecision(thread, lead, next), /replaced or removed/);
+  const request = { record: 'typed', proof: 'proof-typed', title: 'Search', work: 'plan', list: 'list' };
+  thread.cards.push({ id: 'list', kind: 'deferred', saved: 'open' });
+  assert.equal(consent.roundDecision(thread, lead, request).scope.title, 'Search');
+  thread.cards.at(-1).saved = 'started';
+  assert.throws(() => consent.roundDecision(thread, lead, request), /not open/);
+  for (const key of ['_round_start', 'round']) {
+    thread[key] = { id: 'typed', decision: 'typed', title: 'Search', work: 'plan' };
+    assert.equal(consent.roundDecision(thread, lead, request).repeat, true);
+    assert.throws(() => consent.roundDecision(thread, lead, { ...request, title: 'Other' }), /different round scope/);
+    assert.throws(() => consent.roundDecision(thread, lead, { ...request, work: 'fix' }), /different round scope/);
+    delete thread[key];
+  }
+}));
+
 test('round decision refuses a saved question and a changed question scope', () => run([], async f => {
   const thread = structuredClone(await f.read());
   const scope = { option: 'go', when: 'after-merge', title: 'Next', work: 'plan', summary: 'More', list: 'list' };
