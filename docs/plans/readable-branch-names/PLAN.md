@@ -335,7 +335,7 @@ None.
 | T8 | Real hub and real machine around a rename, after T3, T6, T11; Check Once Built 1-5 | existing real-machine viewer tests | standard | | Check Once Built 1-5 | pending |
 | T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | | 8, 10 | pending |
 | T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | done |
-| T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard |  | 6, 7 | pending |
+| T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard | worker-14 (gpt-6.1-terra, xhigh) | 6, 7 | in_progress |
 
 ## Log
 
@@ -373,3 +373,4 @@ None.
 - 2026-12-24 — Choice: T7, browser privacy: the three fields are removed in the shared JSON serializer (`chat-cache.js`) through `publicThread`, not at each route.
 - 2026-12-24 — Choice: T7, tests: in-process hub with the existing fake machine, a temporary `gh` shim for Done, and an additive test-map entry.
 - 2026-12-24 — Choice: sub-lead, `hub.js`: Done takes the thread lock before the pull request check only when a name is waiting (`branch-name.js` `waiting`), so other threads behave as before. The existing multi-repo deadline test showed the need. Fixed by the sub-lead because the worker had already sent its result.
+- 2026-12-24 — T11 started (worker-14). worker-13 was stopped within a minute, before changing anything, because it began from a commit missing half of the `waiting` change.
