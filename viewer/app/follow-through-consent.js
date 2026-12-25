@@ -48,6 +48,7 @@ function claim(thread, session, id, proof) {
 // Authority comes from the notification tied to the exact card's accepted outcome.
 function consentOf(thread, record) {
   if (record.kind !== 'card') return null;
+  if (record.round) return { card: record.round.card, action: 'round', via: 'press' };
   const review = findCard(thread, record.card_id);
   if (review?.review_stub && review._review_answer?.notification === record.input_id && review._review_answer.option === review.review_stub.option) {
     return record.consent?.card === record.card_id ? record.consent : { card: record.card_id, action: null, via: 'box' };
@@ -62,7 +63,7 @@ function consentOf(thread, record) {
 // A press of an offer's option: frozen scope and its binding, or null for an offer with no scope.
 const scopedEntry = (thread, record) => {
   const entry = record.card_id && entryFor(thread, record.card_id);
-  return entry?.offer.scope ? entry : null;
+  return entry?.offer.scope || entry?.offer.round ? entry : null;
 };
 
 // All workflow effects must come from the affirmative outcome on this exact card.
@@ -83,11 +84,29 @@ function assertWorkflowConsent(thread, record, action) {
   }
 }
 
+function roundDecision(thread, session, input) {
+  const record = claim(thread, session, input.record, input.proof);
+  const earlier = (thread.rounds || []).find(round => round.decision === record.id);
+  const repeat = thread._round_start?.id === record.id || thread.round?.decision === record.id || Boolean(earlier);
+  followThrough.assertCurrentReceipt(thread, session.name, record, input.proof);
+  assertWorkflowConsent(thread, record, 'round');
+  const offered = record.card_id && entryFor(thread, record.card_id)?.offer.round;
+  const frozen = offered || record.round;
+  if (!frozen) throw appError(422, 'that decision has no round scope');
+  if (offered?.when === 'after-merge') throw appError(422, 'that round is saved and starts by itself');
+  const source = offered ? 'question' : frozen.source;
+  if (source === 'next_round' && frozen.card !== thread.next_round?.card) throw appError(409, 'that next round was replaced or removed');
+  if (source !== 'merged' && (input.title !== frozen.title || input.work !== frozen.work || (input.list ?? null) !== (frozen.list ?? null))) throw appError(422, 'that decision approved a different round scope');
+  if (source === 'merged' && input.list && !thread.cards?.some(card => card.id === input.list && card.kind === 'deferred' && card.saved === 'open')) throw appError(422, 'that saved list is not open');
+  if (earlier && thread._round_start?.id !== record.id && thread.round?.decision !== record.id) throw appError(409, `that decision already started round ${earlier.n}`);
+  return { record, scope: { title: source === 'merged' ? input.title : frozen.title, work: source === 'merged' ? input.work : frozen.work, summary: frozen.summary, list: source === 'merged' ? input.list : frozen.list, source, card: offered ? record.card_id : frozen.card }, repeat };
+}
+
 function prUrls(thread) {
   const completion = require('./completion-merges.js').canonical(thread);
   const recorded = (completion?.prs || []).map((entry) => entry.pr_url).filter(Boolean);
   if (recorded.length) return recorded;
-  const url = thread.imported?.pr_url || thread.target_pr?.url;
+  const url = require('./rounds.js').imported(thread)?.pr_url || thread.target_pr?.url;
   return url ? [url] : [];
 }
 
@@ -448,14 +467,19 @@ function scopedAnswerContext(thread, record) {
   const entry = record.kind === 'card' && !record.consent ? scopedEntry(thread, record) : null;
   const outcome = entry?.offer.outcome;
   if (!outcome || outcome.via !== 'box' || outcome.notification !== record.input_id) return '';
-  const scope = entry.offer.scope;
-  const option = (thread.cards.find(item => item.id === record.card_id)?.options || []).find(item => item.id === scope.option);
-  const payload = scope.op === 'add'
-    ? { operation: 'add', adds_to: scope.adds_to, target_title: scope.target_title, text: scope.add_text }
-    : { operation: 'open', title: scope.stub.title, summary: scope.stub.summary, depends_on_parent: scope.stub.depends_on_parent, commits: scope.stub.commits, group: scope.stub.group_name };
-  record.scope_context = { offer: record.card_id, option: scope.option, digest: scopeDigest(scope), answer: sha(outcome.value), proof: record.proof };
-  return `Scoped answer context (JSON data): ${encodeFollowData({ offer: record.card_id, option: scope.option, label: option?.label ?? null, ...payload })}\n`
-    + 'Classify as follow-up only if the answer above unconditionally accepts exactly this payload; a condition, a different scope or target, a question or a decline is none. Classify any other offered action as usual.';
+  const scopes = [entry.offer.scope, entry.offer.round].filter(Boolean);
+  const contexts = scopes.map(scope => {
+    const option = (thread.cards.find(item => item.id === record.card_id)?.options || []).find(item => item.id === scope.option);
+    const payload = scope === entry.offer.round
+      ? { operation: 'round', when: scope.when, title: scope.title, work: scope.work, summary: scope.summary, ...(scope.list === undefined ? {} : { list: scope.list }) }
+      : scope.op === 'add'
+        ? { operation: 'add', adds_to: scope.adds_to, target_title: scope.target_title, text: scope.add_text }
+        : { operation: 'open', title: scope.stub.title, summary: scope.stub.summary, depends_on_parent: scope.stub.depends_on_parent, commits: scope.stub.commits, group: scope.stub.group_name };
+    return { option: scope.option, label: option?.label ?? null, ...payload };
+  });
+  record.scope_context = { offer: record.card_id, digests: Object.fromEntries(scopes.map(scope => [scope.option, scopeDigest(scope)])), answer: sha(outcome.value), proof: record.proof };
+  return `Scoped answer context (JSON data): ${encodeFollowData(contexts.length === 1 ? { offer: record.card_id, ...contexts[0] } : { offer: record.card_id, scopes: contexts })}\n`
+    + 'Classify as the offered action only if the answer unconditionally accepts exactly its payload; a condition, a different scope or target, a question or a decline is none.';
 }
 
 // Called before the question card is stored. Returns the link to apply once it has an id.
@@ -666,12 +690,13 @@ async function applyDisposition(hub, thread, session, input) {
       const outcome = entry?.offer.outcome;
       if (!outcome || outcome.via !== 'box' || outcome.notification !== record.input_id || record.consent) throw appError(422, 'consent classifies only a card-box answer, once');
       if (input.consent !== 'none' && !Object.values(entry.offer.actions).includes(input.consent)) throw appError(422, 'that action was not offered on the card');
-      const scope = input.consent === 'follow-up' && entry.offer.scope;
+      const scope = input.consent === 'follow-up' ? entry.offer.scope : input.consent === 'round' ? entry.offer.round : null;
+      if (input.consent === 'round' && !scope) throw appError(422, 'a round needs its saved scope');
       if (scope) {
         // Only the exact receipt of the lead that was given this answer and its saved scope can classify it.
         const context = record.scope_context;
         if (!followThrough.verifyReceipt(thread, session.name, { id: input.id, proof: input.proof })
-          || context?.offer !== record.card_id || context.option !== scope.option || context.digest !== scopeDigest(scope)
+          || context?.offer !== record.card_id || (context.digests?.[scope.option] ?? (context.option === scope.option ? context.digest : null)) !== scopeDigest(scope)
           || context.answer !== sha(outcome.value) || context.proof !== input.proof) {
           throw appError(422, 'a scoped follow-up needs the answer context delivered with this receipt; send the proof that came with that decision or ask again with a new card');
         }
@@ -732,4 +757,4 @@ const CONSENT_POLICY = [
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
