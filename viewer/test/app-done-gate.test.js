@@ -297,8 +297,16 @@ test('C: two-part follow-up is refused outside packages', async () => {
   try {
     const t = beforeRound2();
     Object.assign(t, { id: 'one', branch: 'wc/one', queues: {}, asides: [], archived: false });
+    const stub = { thread_id: 'one', session: 'lead', kind: 'stub', title: 'Later', summary: 'Two-part follow-up for plan first. docs/plans/first/PLAN.md wc/one Later', depends_on_parent: true };
+    // A Done from before lists were saved keeps its follow-up thread, or its items would have no home.
     await f.hub.save(t);
-    await assert.rejects(f.hub.acceptCard({ thread_id: 'one', session: 'lead', kind: 'stub', title: 'Later', summary: 'Two-part follow-up for plan first. docs/plans/first/PLAN.md wc/one Later', depends_on_parent: true }), /Keep the two-part list/);
+    const refusal = await f.hub.acceptCard(stub).then(() => '', error => error.message);
+    assert.equal(refusal, '');
+    const saved = await f.hub.thread('one');
+    saved.cards = saved.cards.filter(c => c.kind !== 'stub');
+    saved.cards.find(c => c.id === 'deferred').saved = 'open';
+    await f.hub.save(saved);
+    await assert.rejects(f.hub.acceptCard(stub), /Keep the two-part list/);
   } finally { f.restore(); }
 });
 
@@ -309,9 +317,10 @@ test('D: pins include open saved lists from multiple rounds', async () => {
     const t = finishedRound();
     Object.assign(t, { id: 'one', queues: {}, asides: [], archived: false });
     t.cards.find(c => c.id === 'deferred').saved = 'open';
-    t.cards.push({ id: 'later-list', kind: 'deferred', saved: 'open', locked: true, mode: 'two-part', bullets: [{ id: 'x', text: 'More' }] });
+    t.cards.push({ id: 'left-list', kind: 'deferred', saved: 'left', locked: true, mode: 'two-part', bullets: [{ id: 'y', text: 'Not now' }] });
+    t.cards.push({ id: 'later-list', kind: 'deferred', saved: 'starting', locked: true, mode: 'two-part', bullets: [{ id: 'x', text: 'More' }] });
     await f.hub.save(t);
     const result = await require('../app/chat.js').chat(f.hub, 'one');
-    assert.deepEqual(result.pinned.filter(c => c.saved === 'open').map(c => [c.id, c.round_number]), [['deferred', 1], ['later-list', 2]]);
+    assert.deepEqual(result.pinned.filter(c => c.saved).map(c => [c.id, c.round_number]), [['deferred', 1], ['later-list', 2]]);
   } finally { f.restore(); }
 });
