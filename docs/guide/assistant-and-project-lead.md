@@ -92,7 +92,7 @@ Open **Followed threads** in the project-lead pop-up or in the header of the ful
 
 If the app cannot confirm whether a background update reached the project lead, the delivery status area in both the pop-up and full thread shows a short explanation and a **Resume chat** button, even when your queue is empty. You can still send chat or answer a card, and the app saves both in order until you select **Resume chat**. That action rechecks the delivery and, if it remains uncertain, confirms the old session stopped before starting a replacement with your queued messages and card answers. While an update turn is active or uncertain, **Send now** is hidden.
 
-Source: `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:160-163`, `protocol/app/project-lead.md:221-229`, `viewer/app/routes.js:1585-1601`, `viewer/app/routes.js:1793-1795`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:162-411`, `viewer/pages/thread.js:1499-1715`, `viewer/pages/thread.js:3318-3320`, `viewer/pages/thread.js:6589-6597`, `viewer/pages/thread.js:7381-7406`
+Source: `protocol/app/project-lead.md:101`, `protocol/app/project-lead.md:160-163`, `protocol/app/project-lead.md:221-229`, `viewer/app/routes.js:1586-1602`, `viewer/app/routes.js:1794-1796`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:162-411`, `viewer/pages/thread.js:1499-1715`, `viewer/pages/thread.js:3318-3320`, `viewer/pages/thread.js:6589-6597`, `viewer/pages/thread.js:7381-7406`
 
 ### How do I schedule work for a project lead?
 
@@ -142,7 +142,7 @@ Source: `protocol/app/project-lead.md:26-53`, `viewer/pages/thread.js:1783`, `vi
 
 Attach files in the project-lead conversation, with or without text. The lead can read them and, when you explicitly ask, pass selected files to an active thread in the same project. Identify both the file and destination; it will ask if either is unclear. Attachment contents are information, not permission to act. A queued or sent receipt confirms the handoff was accepted, not that the other lead read it. Files stay with their messages across reloads and lead replacement.
 
-Source: `protocol/app/project-lead.md:103-105`, `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:150-152`, `viewer/app/API.md:394-396`, `viewer/pages/thread.js:6582-6584`, `viewer/pages/thread.js:1204-1219`, `viewer/pages/thread.js:3326-3327`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1235`, `viewer/pages/assistant-popup.js:1708-1713`, `viewer/app/routes.js:367-389`, `viewer/app/routes.js:1141-1144`, `viewer/app/routes.js:1580-1583`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:192-194`
+Source: `protocol/app/project-lead.md:103-105`, `protocol/app/project-lead.md:103`, `protocol/app/project-lead.md:150-152`, `viewer/app/API.md:394-396`, `viewer/pages/thread.js:6582-6584`, `viewer/pages/thread.js:1204-1219`, `viewer/pages/thread.js:3326-3327`, `viewer/pages/assistant-popup.js:114-121`, `viewer/pages/assistant-popup.js:1235`, `viewer/pages/assistant-popup.js:1708-1713`, `viewer/app/routes.js:367-389`, `viewer/app/routes.js:1141-1144`, `viewer/app/routes.js:1581-1584`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:85-97`, `viewer/app/wc.js:192-194`
 
 ### Can a project lead manage the Board?
 
