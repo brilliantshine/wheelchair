@@ -8429,7 +8429,7 @@ class MachineService {
         const input = await bodyOf(request);
         if (typeof input.project !== 'string' || !path.isAbsolute(input.project)) die('invalid project');
         const branches = require('./lib/branches');
-        return send(response, 200, url.pathname === '/v1/branches' ? await branches.list(input.project) : await branches.create(input.project, input));
+        return send(response, 200, url.pathname === '/v1/branches' ? await branches.list(input.project) : await this.inRepoQueue(input.project, () => branches.create(input.project, input)));
       }
       if (request.method === 'POST' && url.pathname === '/v1/thread-round') { await this.authorize(request, 'hub'); return send(response, 200, await require('./lib/thread-round').startRound(this, await bodyOf(request), { command, commandAsync })); }
       if (request.method === 'POST' && url.pathname === '/v1/thread-branch') { const arrived = Date.now(); await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await require('./lib/branch-rename').renameThreadBranch(this, input, { command, commandAsync, limitMs: this.branchRenameLimitMs - (Date.now() - arrived) })); }

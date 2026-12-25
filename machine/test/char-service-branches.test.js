@@ -16,6 +16,25 @@ async function serverFor(m) {
   return { url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => server.close(resolve)) };
 }
 
+test('branch creation waits for the repository queue', async () => {
+  const m = machine(), web = await serverFor(m), repo = makeTempSync('branch-queue-');
+  const branches = require('../lib/branches'), original = branches.create;
+  let release, entered = false;
+  const held = m.inRepoQueue(repo, () => new Promise(resolve => { release = resolve; }));
+  const queue = m.inRepoQueue.bind(m);
+  let queued; const arrived = new Promise(resolve => { queued = resolve; });
+  m.inRepoQueue = (...args) => { const result = queue(...args); queued(); return result; };
+  branches.create = async () => { entered = true; return { outcome: 'created' }; };
+  try {
+    const request = fetch(`${web.url}/v1/branches/create`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: repo, name: 'dev' }) });
+    await Promise.race([arrived, request]);
+    assert.equal(entered, false);
+    release(); await held;
+    assert.equal((await request).status, 200);
+    assert.equal(entered, true);
+  } finally { branches.create = original; await web.close(); }
+});
+
 test('unknown cli reports the registry choices', async () => {
   const m = machine();
   const message = 'cli must be claude, codex, agy, kimi or pi';
