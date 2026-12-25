@@ -643,6 +643,7 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
 
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
+  await require('./branch-name.js').requireSettled(hub, thread);
   if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
   const liveRestart = require('./live-restart.js');
   const succession = require('./succession.js');
