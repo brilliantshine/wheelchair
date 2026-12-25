@@ -6,7 +6,7 @@ const http = require('node:http');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
-const { makeTemp } = require('../../test-support/run-dir');
+const unityDiscovery = require('../lib/win-unity');
 
 const root = path.resolve(__dirname, '../..');
 const servicePath = path.join(root, 'machine/service.js');
@@ -15,7 +15,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const id = crypto.randomBytes(6).toString('hex');
 const unit = `wc-win-live-${id}`;
 const token = `live-${id}`, secret = `secret-${id}`, thread = `winlive${id}`;
-let dir, copy, child, env;
+let dir, copy, copyWindows, child, env;
 
 function command(program, args, options = {}) {
   const r = spawnSync(program, args, { encoding: 'utf8', timeout: 30000, ...options });
@@ -165,18 +165,33 @@ async function waitExit(app, timeout = 1200000) {
   expect(item.exit_code === 0, `app ${app} exits 0`, item);
 }
 async function cleanup() {
+  let safeToRemove = true;
   if (env) {
-    try { await win('stop'); } catch (e) { console.error(`cleanup stop: ${e.message}`); }
-    try { await poll(async () => !(await api('/v1/archive', { thread_id: thread })).pending, 120000, 'archive'); } catch (e) { console.error(`cleanup archive: ${e.message}`); }
+    try { await win('stop'); } catch (e) { console.error(`cleanup stop: ${e.message}`); safeToRemove = false; }
+    try { await poll(async () => !(await api('/v1/archive', { thread_id: thread })).pending, 120000, 'archive'); } catch (e) { console.error(`cleanup archive: ${e.message}`); safeToRemove = false; }
   }
   spawnSync('systemctl', ['--user', 'stop', `${unit}.service`], { timeout: 15000 });
   if (child) child.kill();
-  if (copy && path.basename(path.dirname(copy)) === thread && path.basename(path.dirname(path.dirname(copy))) === 'copies' && path.basename(path.dirname(path.dirname(path.dirname(copy)))) === 'Wheelchair' && fs.existsSync(copy)) { fs.rmSync(copy, { recursive: true, force: true }); }
-  if (copy && fs.existsSync(copy)) throw new Error(`Windows copy remains: ${copy}`);
-  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  if (copyWindows) {
+    try {
+      const winEnv = { ps: async script => {
+        const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 30000 });
+        return { code: r.status === 0 ? 0 : 1, stdout: r.stdout || '', stderr: r.stderr || String(r.error || '') };
+      } };
+      const found = await unityDiscovery.discover(winEnv, copyWindows);
+      if (found.ambiguous || found.editor || found.batch.length) {
+        safeToRemove = false;
+        console.error(`Unity remains for ${copyWindows}: ${JSON.stringify(found)}`);
+      } else console.log(`No Unity process remains for ${copyWindows}`);
+    } catch (e) { safeToRemove = false; console.error(`Cannot verify Unity exit for ${copyWindows}: ${e.message}`); }
+  }
+  if (safeToRemove && copy && path.basename(path.dirname(copy)) === thread && path.basename(path.dirname(path.dirname(copy))) === 'copies' && path.basename(path.dirname(path.dirname(path.dirname(copy)))) === 'Wheelchair' && fs.existsSync(copy)) fs.rmSync(copy, { recursive: true, force: true });
+  if (safeToRemove && dir) fs.rmSync(dir, { recursive: true, force: true });
+  if (!safeToRemove) { console.error(`Preserved checkout and state: ${dir}; copy: ${copy || 'unknown'}`); throw new Error('cleanup could not prove the copy is safe to remove'); }
 }
 async function main() {
-  dir = await makeTemp('windows-live-');
+  // This folder must survive the process when an editor or an uncertain scan remains.
+  dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'wheelchair-windows-live-'));
   const bin = path.join(dir, 'bin'), state = path.join(dir, 'state'), repo = path.join(dir, 'repo'), sessions = path.join(dir, 'sessions');
   fs.mkdirSync(bin); fs.mkdirSync(state); fs.mkdirSync(repo); fs.writeFileSync(sessions, '');
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\ncase "$1" in\n list-sessions) cat '${sessions}' ;;\n capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;\nesac\nexit 0\n`, { mode: 0o755 });
@@ -200,6 +215,10 @@ async function main() {
     if (!windowsUvx) console.log('Unity MCP part skipped: uvx.exe not found');
     else uvx = command('wslpath', ['-u', windowsUvx]);
     fs.cpSync(path.join(__dirname, 'fixtures/unity-min'), repo, { recursive: true });
+    const version = process.env.WHEELCHAIR_UNITY_VERSION || process.env.WHEELCHAIR_UNITY.match(/[\\/]Editor[\\/]([^\\/]+)[\\/]Editor[\\/]Unity\.exe$/i)?.[1];
+    if (!version || !/^[\w.-]+$/.test(version)) throw new Error('Set WHEELCHAIR_UNITY_VERSION to the version of WHEELCHAIR_UNITY');
+    fs.mkdirSync(path.join(repo, 'ProjectSettings'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'ProjectSettings/ProjectVersion.txt'), `m_EditorVersion: ${version}\n`);
     if (uvx) {
       const manifestPath = path.join(repo, 'Packages/manifest.json');
       fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
@@ -208,9 +227,9 @@ async function main() {
       manifest.dependencies['com.coplaydev.unity-mcp'] = 'https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#main';
       fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     }
-    await commit(['.gitignore', 'Packages', 'Assets'], 'Unity fixture');
+    await commit(['.gitignore', 'Packages', 'Assets', 'ProjectSettings'], 'Unity fixture');
   }
-  const info = await win('info'); expect(info.ok && info.ready, 'info reports ready', info); copy = info.copy_linux;
+  const info = await win('info'); expect(info.ok && info.ready, 'info reports ready', info); copy = info.copy_linux; copyWindows = info.copy_windows;
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');
   expect(fs.readFileSync(path.join(copy, 'linux.txt'), 'utf8') === 'linux edit\n' && fs.readFileSync(path.join(repo, 'windows.txt'), 'utf8') === 'windows edit\n', 'sync round trip');
   const run = await win('run', '--', 'cmd.exe', '/c', 'echo', 'hi'); expect(run.exit_code === 0 && /^hi\s*$/m.test(run.output), 'cmd.exe echo hi exits 0', run);
@@ -236,7 +255,7 @@ async function main() {
   const status = command('git', ['-C', repo, 'status', '--porcelain']);
   const diff = command('git', ['-C', repo, 'diff', '--stat']);
   expect(status === '', 'Unity worktree is clean', `git status --porcelain:\n${status}\ngit diff --stat:\n${diff}`);
-  const editor = await win('start', '--', unity, '-projectPath', project); const editorWindow = await windowWith(w => w.app_id === editor.id && /unity/i.test(w.title), 'Unity Editor window', 300000); expect(!!editorWindow, 'windows lists Unity Editor'); await screenshot(editorWindow, 'unity'); if (uvx) await unityMcp(uvx, project); await win('stop');
+  const editor = await win('editor'); expect(editor.owned && editor.pid, 'owned Unity editor launched', editor); const editorWindow = await windowWith(w => w.pid === editor.pid && /unity/i.test(w.title), 'Unity Editor window', 300000); expect(!!editorWindow, 'windows lists Unity Editor'); await screenshot(editorWindow, 'unity'); if (uvx) await unityMcp(uvx, project); await win('editor', '--close');
   return 0;
 }
 (async () => {
