@@ -3953,6 +3953,13 @@ test('lead round tool posts its exact start request', async t => {
   await run('turn', 'call', 'wheelchair_round', args);
   assert.equal(fetch.mock.calls[0].arguments[0], 'http://localhost/v1/agent/round');
   assert.deepEqual(JSON.parse(fetch.mock.calls[0].arguments[1].body), { action: 'start', ...args });
+  // A refusal names its reason, and the same command goes out again afterwards.
+  const reason = 'a git operation is still running; the start is saved, run the same command again';
+  fetch.mock.mockImplementation(async () => Response.json({ error: reason, refused: true }, { status: 409 }));
+  assert.deepEqual(JSON.parse(await run('turn', 'refused', 'wheelchair_round', args)), { ok: false, status: 'refused', reason });
+  fetch.mock.mockImplementation(async () => Response.json({ round: 2 }));
+  assert.deepEqual(JSON.parse(await run('turn', 'again', 'wheelchair_round', args)), { round: 2 });
+  assert.equal(fetch.mock.calls.length, 3);
 });
 
 test('lead document instructions describe the round slug lifetime', () => {
