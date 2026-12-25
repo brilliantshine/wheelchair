@@ -209,6 +209,14 @@ function error(message, status = 422) { return Object.assign(new Error(message),
 
 const { registerCapture } = require('./upload-scope');
 
+function quitBlockedReason(result) {
+  if (result === 'blocked: opened outside Wheelchair; close it by hand') return 'This editor was opened outside Wheelchair; close it by hand.';
+  if (result === 'missing-window') return 'The Unity window is missing; restore it and retry.';
+  if (result === 'refused') return 'Unity refused the quit request; close the editor or resolve its window and retry.';
+  if (result === 'outstanding') return 'A quit request is outstanding; finish the save prompt and wait for the editor to exit.';
+  return null;
+}
+
 class AppTracker {
   constructor({ winEnv, stateDir, log = () => {}, onAppClosed = () => {} }) {
     this.winEnv = winEnv;
@@ -344,7 +352,7 @@ class AppTracker {
     try { this.onAppClosed(app); } catch (e) { this.log(e); }
   }
 
-  async reconcileEditor(app) {
+  async reconcileEditor(app, scan = null) {
     if (!app.pid) {
       const files = this.editorFiles(app);
       // Revocation and the launcher claim both rename the same file; only one can win.
@@ -357,14 +365,14 @@ class AppTracker {
       if (identity) {
         Object.assign(app, identity); this.editorEvent(app, 'launch', 'recovered durable launch identity');
       } else {
-        const found = await unity.discover(this.winEnv, app.projectPath);
+        const found = scan || await unity.discover(this.winEnv, app.projectPath);
         if (found.ambiguous) throw error('ambiguous Unity editors');
         if (outstanding || found.editor) return { state: 'intent', app, discovered: found.editor };
         this.editorExited(app, 'launch ended without an editor');
         return { state: 'gone', app };
       }
     }
-    const found = await unity.discover(this.winEnv, app.projectPath);
+    const found = scan || await unity.discover(this.winEnv, app.projectPath);
     if (found.ambiguous) throw error('ambiguous Unity editors');
     if (found.editor && found.editor.pid === app.pid && found.editor.created === String(app.created)) return { state: found.editor.state, app };
     if (await unity.identityAlive(this.winEnv, app.pid, app.created)) throw error('editor identity exists but does not match the project scan');
@@ -404,12 +412,13 @@ $identity
     return app;
   }
 
-  async reuseEditor(app, reason) { const state = await this.reconcileEditor(app); if (!['open', 'starting'].includes(state.state)) throw error('editor identity is not present'); this.editorEvent(app, 'reuse', reason || 'editor reused'); return state; }
-  async quitEditor(app, reason) {
-    const state = await this.reconcileEditor(app);
+  async reuseEditor(app, reason, state = null) { state ||= await this.reconcileEditor(app); if (!['open', 'starting'].includes(state.state)) throw error('editor identity is not present'); this.editorEvent(app, 'reuse', reason || 'editor reused'); return state; }
+  async quitEditor(app, reason, { explicit = false, state = null } = {}) {
+    state ||= await this.reconcileEditor(app);
+    if (app.owned === false) return 'blocked: opened outside Wheelchair; close it by hand';
     if (state.state === 'gone') return 'gone';
     if (state.state === 'intent') throw error('unresolved editor launch intent');
-    if (app.quitOutstanding) return 'outstanding';
+    if (app.quitOutstanding && !explicit) return 'outstanding';
     app.quitOutstanding = true;
     this.editorEvent(app, 'quit-request', reason || 'normal quit requested');
     const result = await unity.requestQuit(this.winEnv, app.pid, app.created);
@@ -441,6 +450,7 @@ $identity
 
   async run(session, options) {
     const { app, closed } = await this.launch(session, options, false);
+    options.onStarted?.();
     let timed_out = false;
     const timer = setTimeout(() => { timed_out = true; this.terminate(app).catch(this.log); }, (options.timeout || 540) * 1000);
     await closed;
@@ -455,7 +465,7 @@ $identity
   }
 
   status(session, id, copyKey) {
-    const apps = this.apps.filter(a => (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)) && (!id || a.id === id));
+    const apps = this.apps.filter(a => (a.kind === 'editor' ? !!copyKey && a.copyKey === copyKey : a.session === session.name) && (!id || a.id === id));
     if (id && !apps.length) throw error('unknown app', 400);
     const changes = this.exited.get(session.name) || new Set();
     const exited = apps.filter(a => changes.has(a.id)).map(a => a.id);
@@ -463,18 +473,18 @@ $identity
     return { apps: apps.map(({ id, program, running, exit_code, log }) => ({ id, program, running, exit_code, log })), exited };
   }
 
-  async windows(session, copyKey) {
-    const selected = this.apps.filter(a => a.running && (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)));
+  async windows(session, copyKey, editorState = null) {
+    const selected = this.apps.filter(a => a.running && (a.kind === 'editor' ? !!copyKey && a.copyKey === copyKey : a.session === session.name));
     const apps = [];
-    for (const a of selected) { if (a.kind === 'editor') { const state = await this.reconcileEditor(a); if (['open', 'starting'].includes(state.state)) apps.push({ id: a.id, pid: a.pid }); } else apps.push({ id: a.id }); }
+    for (const a of selected) { if (a.kind === 'editor') { try { const state = editorState || await this.reconcileEditor(a); if (['open', 'starting'].includes(state.state)) apps.push({ id: a.id, pid: a.pid }); } catch (e) { this.log(e); } } else apps.push({ id: a.id }); }
     if (!apps.length) return { windows: [] };
     const result = await this.winEnv.ps(windowsScript(apps));
     if (result.code) throw error(result.stderr || 'failed to enumerate windows');
     return { windows: JSON.parse(result.stdout.trim() || '[]') };
   }
 
-  async shot(session, handle, copyKey) {
-    const found = (await this.windows(session, copyKey)).windows.find(w => String(w.handle) === String(handle));
+  async shot(session, handle, copyKey, editorState = null) {
+    const found = (await this.windows(session, copyKey, editorState)).windows.find(w => String(w.handle) === String(handle));
     if (!found) throw error('unknown window', 400);
     if (found.minimized) throw error('window is minimized');
     const dir = path.join(this.root, session.name, 'shots');
@@ -499,13 +509,16 @@ $identity
     if (child) child.kill('SIGKILL');
   }
 
-  async stop(session, id, copyKey) {
-    const selected = this.apps.filter(a => (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)) && (!id || a.id === id));
+  async stop(session, id, copyKey, { controlEditor = true, editorState = null } = {}) {
+    const selected = this.apps.filter(a => (a.kind === 'editor' ? !!copyKey && a.copyKey === copyKey : a.session === session.name) && (!id || a.id === id));
     if (id && !selected.length) throw error('unknown app', 400);
     const running = selected.filter(a => a.running && a.kind !== 'editor');
     const editorResults = [];
     for (const app of selected.filter(a => a.running && a.kind === 'editor')) {
-      if (id) editorResults.push({ id: app.id, result: await this.quitEditor(app, 'explicit stop') });
+      if (!id) { editorResults.push({ id: app.id, result: 'still open; use win stop <editor id> or win editor --close to close it' }); }
+      else if (controlEditor) {
+        { try { const result = editorState?.state === 'blocked' ? `blocked: ${editorState.reason}` : await this.quitEditor(app, 'explicit stop', { explicit: true, state: editorState }); editorResults.push({ id: app.id, result: quitBlockedReason(result) ? `blocked: ${quitBlockedReason(result)}` : result }); } catch (e) { editorResults.push({ id: app.id, result: `blocked: ${e.message}; resolve the issue and retry` }); } }
+      }
     }
     await Promise.all(running.map(a => this.terminate(a)));
     return { stopped: running.map(a => a.id), wasRunning: !!running.length, copyKeys: [...new Set(running.map(a => a.copyKey).filter(k => k != null))], ...(editorResults.length ? { editors: editorResults } : {}) };
@@ -517,4 +530,4 @@ $identity
   }
 }
 
-module.exports = { AppTracker };
+module.exports = { AppTracker, quitBlockedReason };

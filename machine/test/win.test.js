@@ -202,7 +202,7 @@ test('archive waits for successful final sync then deletes the copy', async () =
   fs.writeFileSync(path.join(info.copy_linux, 'final'), 'windows');
   assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
   assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
-  await Promise.all([...bridge.running.values()]);
+  await Promise.all([...bridge.copyLocks.values()]);
   assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, []);
   assert.equal(fs.readFileSync(path.join(session.worktree, 'final'), 'utf8'), 'windows');
   await bridge.archiveFinish(session.thread_id);
@@ -233,7 +233,7 @@ test('archive waits once for a final sync and retains a failed copy', async () =
   fs.writeFileSync(path.join(session.worktree, 'Case'), 'a');
   fs.writeFileSync(path.join(session.worktree, 'case'), 'b');
   assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
-  await Promise.allSettled([...bridge.running.values()]);
+  await Promise.allSettled([...bridge.copyLocks.values()]);
   assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, []);
   await bridge.archiveFinish(session.thread_id);
   assert.equal(fs.existsSync(info.copy_linux), true);
@@ -479,4 +479,105 @@ test('restart recovery tracks a live lead and reconciles on stop', async () => {
   bridge.onStop(session);
   await bridge.stopTasks.get(session.name).task;
   assert.equal(reconciles, 1);
+});
+
+test('editor and interactive start serialize by copy and reuse the same editor', async () => {
+  const f = realFixture();
+  const unity = require('../lib/win-unity');
+  const saved = { discover: unity.discover, readVersion: unity.readVersion, resolveEditor: unity.resolveEditor };
+  fs.mkdirSync(path.join(f.session.worktree, 'ProjectSettings'));
+  fs.writeFileSync(path.join(f.session.worktree, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.1f1\n');
+  let processRow = null, launches = 0;
+  const apps = [];
+  f.bridge.apps = {
+    apps,
+    async launchEditor(session, options) {
+      launches++;
+      processRow = { pid: 123, created: '42', state: 'starting' };
+      const app = { id: 'editor', kind: 'editor', running: true, copyKey: options.copyKey, session: session.name, pid: 123, created: '42', events: [] };
+      apps.push(app); return app;
+    },
+    async reconcileEditor(app) { return { state: 'starting', app }; },
+    async reuseEditor(app) { return { state: 'starting', app }; },
+  };
+  f.bridge.create = async (ctx, session) => f.bridge.register(ctx, session);
+  f.bridge.syncLocked = async () => ({});
+  unity.discover = async () => ({ editor: processRow, batch: [], ambiguous: false });
+  unity.readVersion = () => '2022.3.1f1'; unity.resolveEditor = () => 'C:\\Unity.exe';
+  try {
+    const ctx = await f.bridge.context(f.session);
+    const other = { ...f.session, name: 'wc-other' };
+    f.service.sessions[other.name] = other;
+    f.service.liveTmux = () => new Set([f.session.name, other.name]);
+    const [first, second] = await Promise.all([
+      f.bridge.handle(f.session, { op: 'editor', args: [] }),
+      f.bridge.handle(other, { op: 'start', args: ['--', 'C:\\Unity.exe', '-projectPath', ctx.copy.windows] }),
+    ]);
+    assert.equal(launches, 1);
+    assert.equal(first.pid, 123); assert.equal(second.pid, 123);
+    assert.equal(first.owned, true); assert.equal(second.owned, true);
+    assert.equal(readState(f.bridge.stateDir, ctx.key).unity_used, true);
+  } finally { Object.assign(unity, saved); }
+});
+
+test('editor worker handoff accepts only a registered live direct worker', async () => {
+  const { bridge, session, service } = fixture();
+  const worker = { ...session, name: 'wc-child', role: 'worker', started_by: session.name };
+  service.sessions[worker.name] = worker;
+  service.liveTmux = () => new Set([session.name, worker.name]);
+  bridge.registry = () => [{ worktree: worker.worktree, threadId: worker.thread_id }];
+  bridge.editor = async target => ({ target: target.name });
+  assert.deepEqual(await bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { target: worker.name });
+  worker.started_by = 'wc-other';
+  await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { status: 403 });
+  worker.started_by = session.name; worker.thread_id = 'other';
+  await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { status: 403 });
+  worker.thread_id = session.thread_id; worker.role = 'verifier';
+  await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { status: 403 });
+  worker.role = 'worker'; worker.started_by_instance = 'old'; session.session_instance = 'new';
+  await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { status: 403 });
+  delete worker.started_by_instance;
+  await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', 'wc-missing'] }), { status: 403 });
+  service.liveTmux = () => new Set([session.name]);
+  bridge.apps = { killSession: async () => ({ wasRunning: false }) };
+  await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { status: 409 });
+  service.liveTmux = () => new Set([session.name, worker.name]);
+  bridge.registry = () => [];
+  await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { status: 409 });
+  session.cli = 'codex';
+  await assert.rejects(bridge.handle(session, { op: 'editor', args: ['--for-worker', worker.name] }), { status: 403 });
+});
+
+test('a running job releases the copy lock for status and stop', async () => {
+  const { bridge, session, apps } = realFixture();
+  let started, finish;
+  const ready = new Promise(resolve => { started = resolve; });
+  apps.run = async (_session, args) => { args.onStarted(); started(); return new Promise(resolve => { finish = resolve; }); };
+  apps.status = () => ({ apps: [], exited: [] });
+  apps.stop = async () => { finish({ exit_code: 0 }); return { stopped: ['job'], wasRunning: true, copyKeys: [] }; };
+  const job = bridge.handle(session, { op: 'run', args: ['--', 'fake.exe'] });
+  await ready;
+  const status = await bridge.handle(session, { op: 'status', args: [] });
+  assert.deepEqual(status.apps, []);
+  const stop = await bridge.handle(session, { op: 'stop', args: [] });
+  assert.deepEqual(stop.stopped, ['job']);
+  await job;
+});
+
+test('archive waits for a status lock then performs final sync', async () => {
+  const { bridge, session } = realFixture();
+  await bridge.handle(session, { op: 'sync', args: [] });
+  const ctx = await bridge.context(session);
+  fs.writeFileSync(path.join(ctx.copy.linux, 'final-after-status'), 'windows');
+  bridge.markKey(ctx.key);
+  let release, entered;
+  const held = new Promise(resolve => { release = resolve; });
+  const ready = new Promise(resolve => { entered = resolve; });
+  const status = bridge.withCopyLock(ctx.key, async () => { entered(); await held; });
+  await ready;
+  assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
+  release(); await status;
+  assert.deepEqual(bridge.archiveCheck(session.thread_id).pending, [session.name]);
+  await Promise.all([...bridge.copyLocks.values()]);
+  assert.equal(fs.readFileSync(path.join(session.worktree, 'final-after-status'), 'utf8'), 'windows');
 });

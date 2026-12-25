@@ -8,7 +8,7 @@ const cli = path.resolve(__dirname, '../app/wc.js');
 const { winRequest } = require('../app/wc.js');
 
 const cases = [
-  ['info', []], ['sync', []], ['run', ['--timeout', '3', '--', 'app.exe', 'x']],
+  ['info', []], ['sync', []], ['editor', ['--close', '--for-worker', 'wc-worker']], ['run', ['--timeout', '3', '--', 'app.exe', 'x']],
   ['start', ['--env', 'A=1', '--', 'app.exe']], ['status', ['id']],
   ['windows', []], ['shot', ['0xff']], ['stop', []], ['path', ['/x']],
 ];

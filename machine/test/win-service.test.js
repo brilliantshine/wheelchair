@@ -196,3 +196,238 @@ test('start does not wait for an unresolved bridge probe', async () => {
     assert.doesNotMatch(fs.readFileSync(path.join(e.state, 'prompts', `${session.name}.md`), 'utf8'), /Windows bridge: not working/);
   } finally { await e.close(); }
 });
+
+async function editorSetup() {
+  const e = await service();
+  try {
+    const dir = repo(e.root);
+    write(path.join(dir, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.1f1\n');
+    git(dir, 'add', '.'); git(dir, 'commit', '-m', 'Unity project');
+    write(path.join(e.mount, 'c/Program Files/Unity/Hub/Editor/2022.3.1f1/Editor/Unity.exe'), 'fake');
+    const unityFile = path.join(e.root, 'apps/unity.json');
+    write(unityFile, JSON.stringify({ processes: [] }));
+    const lead = await start(e, 'lead', dir);
+    const worker = await start(e, 'worker', dir);
+    const ctx = await e.instance.win.context(e.instance.sessions[lead.name]);
+    const originalPs = e.instance.win.winEnv.ps.bind(e.instance.win.winEnv);
+    let launches = 0;
+    e.instance.win.winEnv.ps = async (script, options) => {
+      const result = await originalPs(script, options);
+      if (script.startsWith('# wc:unitylaunch ')) {
+        launches++;
+        const metadata = JSON.parse(Buffer.from(script.split(' ')[2].split('\n')[0], 'base64').toString());
+        const project = metadata.argv[metadata.argv.indexOf('-projectPath') + 1];
+        write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${project}"`, handle: '0', title: '' }] }));
+      }
+      return result;
+    };
+    return { e, dir, unityFile, lead, worker, ctx, get launches() { return launches; } };
+  } catch (err) { await e.close(); throw err; }
+}
+
+async function launchShared(f) {
+  const { e, ctx } = f;
+  const [a, b] = await Promise.all([win(e, 'lead-token', 'editor'), win(e, 'worker-token', 'start', ['--', 'C:\\Unity.exe', '-projectPath', ctx.copy.windows])]);
+  assert.equal(a.body.state, 'starting', JSON.stringify(a));
+  assert.equal(b.body.state, 'starting', JSON.stringify(b));
+  assert.equal(a.body.pid, b.body.pid); assert.equal(f.launches, 1);
+}
+
+async function restartEditor(f) {
+  const { e } = f;
+  const { WinBridge } = require('../lib/win');
+  const originalBridge = e.instance.win;
+  const restored = new WinBridge(e.instance, { procRoot: path.join(e.root, 'proc'), etcRoot: path.join(e.root, 'etc'), runRoot: path.join(e.root, 'run'), winEnv: originalBridge.winEnv });
+  await restored.startup(); e.instance.win = restored; clearInterval(originalBridge.healthTimer);
+  return restored;
+}
+
+test('concurrent editor and direct start share one launch', async () => {
+  const f = await editorSetup(); const { e, ctx, unityFile, lead, worker } = f;
+  try {
+    await launchShared(f);
+  } finally { await e.close(); }
+});
+
+test('different copies launch different editors', async () => {
+  const f = await editorSetup(); const { e, ctx, unityFile, lead, worker } = f;
+  try {
+    await launchShared(f);
+    const secondDir = repo(e.root, 'other-repo');
+    write(path.join(secondDir, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.1f1\n');
+    git(secondDir, 'add', '.'); git(secondDir, 'commit', '-m', 'Unity project');
+    await start(e, 'sub-lead', secondDir);
+    write(unityFile, JSON.stringify({ processes: [] }));
+    const different = await win(e, 'sub-lead-token', 'editor');
+    assert.equal(different.body.state, 'starting'); assert.notEqual(different.body.copy, ctx.copy.windows);
+    assert.equal(f.launches, 2);
+  } finally { await e.close(); }
+});
+
+test('stop, sweep and restart preserve the editor', async () => {
+  const f = await editorSetup(); const { e, ctx, unityFile, lead, worker } = f;
+  try {
+    await launchShared(f);
+    const restored = await restartEditor(f);
+    assert.equal(restored.apps.apps.find(item => item.pid === 900).running, true);
+    await restored.sweep();
+    assert.equal(restored.apps.apps.find(item => item.pid === 900).running, true);
+    restored.onStop(e.instance.sessions[lead.name]);
+    await restored.stopTasks.get(lead.name).task;
+    process.env.FAKE_SESSIONS = process.env.FAKE_SESSIONS.split(/\s+/).filter(name => name !== lead.name).join(' ');
+    await restored.sweep();
+    assert.equal(restored.apps.apps.find(app => app.pid === 900).running, true);
+    assert.equal((await win(e, 'worker-token', 'editor', ['--status'])).body.pid, 900);
+  } finally { await e.close(); }
+});
+
+test('ten-minute status does not relaunch', async () => {
+  const f = await editorSetup(); const { e, ctx, unityFile, lead, worker } = f;
+  try {
+    await launchShared(f);
+    const app = e.instance.win.apps.apps.find(item => item.pid === 900);
+    app.events.find(event => event.type === 'launch-intent').at = new Date(Date.now() - 601000).toISOString();
+    assert.match((await win(e, 'worker-token', 'editor', ['--status'])).body.reason, /seconds/);
+    assert.equal(f.launches, 1);
+  } finally { await e.close(); }
+});
+
+test('close, cancelled save prompt and reuse permit a later explicit close', async () => {
+  const f = await editorSetup(); const { e, ctx, unityFile, lead, worker } = f;
+  try {
+    await launchShared(f);
+    const app = e.instance.win.apps.apps.find(item => item.pid === 900);
+    const processRow = { pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity 2022.3' };
+    write(unityFile, JSON.stringify({ processes: [processRow] }));
+    const close = await win(e, 'worker-token', 'editor', ['--close']);
+    assert.equal(close.body.state, 'open'); assert.match(close.body.reason, /Quit requested/);
+    assert.equal(app.running, true);
+    assert.equal((await win(e, 'worker-token', 'editor')).body.state, 'open');
+    const stopAll = await win(e, 'worker-token', 'stop');
+    assert.match(stopAll.body.editors[0].result, /still open/);
+    assert.equal((await win(e, 'worker-token', 'editor', ['--close'])).body.state, 'open');
+    assert.equal(app.events.filter(event => event.type === 'quit-request').length, 2);
+    write(unityFile, JSON.stringify({ fail: true, processes: [processRow] }));
+    assert.equal((await win(e, 'worker-token', 'editor', ['--status'])).body.state, 'blocked');
+    assert.equal((await win(e, 'worker-token', 'status')).status, 200);
+  } finally { await e.close(); }
+});
+
+test('unresolved launch intent remains blocked after restart', async () => {
+  const f = await editorSetup(); const { e, ctx, unityFile, lead, worker } = f;
+  try {
+    await launchShared(f);
+    const restored = await restartEditor(f);
+    const app = restored.apps.apps.find(item => item.pid === 900); app.running = false;
+    const intent = { id: require('node:crypto').randomUUID(), kind: 'editor', copyKey: ctx.key, session: worker.name, projectPath: ctx.copy.windows, pid: null, created: null, running: true, events: [] };
+    restored.apps.apps.push(intent); restored.apps.save();
+    const files = restored.apps.editorFiles(intent);
+    write(files.claimed, ''); write(files.launcher, JSON.stringify({ pid: 999, created: '1234' }));
+    write(unityFile, JSON.stringify({ processes: [{ pid: 999, parent: 1, created: '1234', commandLine: 'Unity.exe -projectPath C:\\other', handle: '0', title: '' }] }));
+    await restartEditor(f);
+    const unresolved = await win(e, 'worker-token', 'editor', ['--status']);
+    assert.equal(unresolved.body.state, 'blocked'); assert.match(unresolved.body.reason, /unresolved/);
+    assert.equal(f.launches, 1);
+  } finally { await e.close(); }
+});
+
+test('missing window and refused quit are blocked for close and stop', async () => {
+  const f = await editorSetup(); const { e, ctx, unityFile } = f;
+  try {
+    await launchShared(f);
+    const app = e.instance.win.apps.apps.find(item => item.pid === 900);
+    const row = { pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '0', title: '' };
+    for (const [data, reason] of [[{ processes: [row] }, /window is missing/], [{ processes: [{ ...row, handle: '1', title: 'Unity' }], quit: 'refused' }, /refused/]]) {
+      write(unityFile, JSON.stringify(data));
+      const close = await win(e, 'lead-token', 'editor', ['--close']);
+      assert.equal(close.body.state, 'blocked'); assert.match(close.body.reason, reason);
+      const stop = await win(e, 'lead-token', 'stop', [app.id]);
+      assert.match(stop.body.editors[0].result, /blocked/); assert.match(stop.body.editors[0].result, reason);
+    }
+  } finally { await e.close(); }
+});
+
+test('worker handoff requires a synced copy and launches and closes that copy', async () => {
+  const f = await editorSetup(); const { e, lead, worker, unityFile } = f;
+  try {
+    const workerDir = repo(e.root, 'worker-copy');
+    write(path.join(workerDir, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.1f1\n');
+    git(workerDir, 'add', '.'); git(workerDir, 'commit', '-m', 'Unity project');
+    const target = e.instance.sessions[worker.name]; target.worktree = workerDir; target.started_by = lead.name;
+    const before = await win(e, 'lead-token', 'editor', ['--for-worker', worker.name]);
+    assert.equal(before.status, 409); assert.match(before.body.error, /win sync/);
+    assert.equal((await win(e, 'worker-token', 'sync')).status, 200);
+    const launched = await win(e, 'lead-token', 'editor', ['--for-worker', worker.name]);
+    assert.equal(launched.body.state, 'starting');
+    const ctx = await e.instance.win.context(target);
+    assert.equal(launched.body.copy, ctx.copy.windows);
+    write(unityFile, JSON.stringify({ processes: [{ pid: 900, parent: 1, created: '133000000000000001', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity 2022.3' }] }));
+    const close = await win(e, 'lead-token', 'editor', ['--for-worker', worker.name, '--close']);
+    assert.equal(close.body.state, 'open'); assert.match(close.body.reason, /Quit requested/);
+  } finally { await e.close(); }
+});
+
+test('relative project path is guarded and launched as an absolute copy path', async () => {
+  const f = await editorSetup(); const { e, ctx } = f;
+  try {
+    const direct = await win(e, 'lead-token', 'start', ['--', 'C:\\Unity.exe', '-projectPath', '.']);
+    assert.equal(direct.body.state, 'starting');
+    assert.equal((await win(e, 'worker-token', 'editor')).body.pid, direct.body.pid);
+    assert.equal(f.launches, 1);
+    const launch = JSON.parse(fs.readFileSync(path.join(e.root, 'apps/launch.json'), 'utf8'));
+    assert.equal(launch.argv[launch.argv.indexOf('-projectPath') + 1], ctx.copy.windows);
+  } finally { await e.close(); }
+});
+
+test('editor status polls Unity once', async () => {
+  const f = await editorSetup(); const { e } = f;
+  try {
+    await launchShared(f);
+    let scans = 0; const ps = e.instance.win.winEnv.ps;
+    e.instance.win.winEnv.ps = async (...args) => { if (args[0].startsWith('# wc:unityscan ')) scans++; return ps(...args); };
+    assert.equal((await win(e, 'lead-token', 'editor', ['--status'])).status, 200);
+    assert.equal(scans, 1);
+  } finally { await e.close(); }
+});
+
+test('external editor and batch job are copy scoped and scan errors stay local', async () => {
+  const e = await service();
+  try {
+    const dir = repo(e.root);
+    write(path.join(dir, 'ProjectSettings/ProjectVersion.txt'), 'm_EditorVersion: 2022.3.1f1\n');
+    git(dir, 'add', '.'); git(dir, 'commit', '-m', 'Unity project');
+    const lead = await start(e, 'lead', dir);
+    const ctx = await e.instance.win.context(e.instance.sessions[lead.name]);
+    const unityFile = path.join(e.root, 'apps/unity.json');
+    const row = { pid: 42, parent: 1, created: '123', commandLine: `Unity.exe -projectPath "${ctx.copy.windows}"`, handle: '1', title: 'Unity 2022.3' };
+    write(unityFile, JSON.stringify({ processes: [row] }));
+    const external = await win(e, 'lead-token', 'editor', ['--status']);
+    assert.equal(external.body.state, 'open'); assert.equal(external.body.owned, false); assert.equal(external.body.pid, 42);
+    const externalApp = e.instance.win.apps.apps.find(item => item.pid === 42);
+    assert.equal(externalApp.events.filter(event => event.type === 'reuse').length, 0);
+    await win(e, 'lead-token', 'editor', ['--status']);
+    assert.equal(externalApp.events.filter(event => event.type === 'reuse').length, 0);
+    const explicitStop = await win(e, 'lead-token', 'stop', [externalApp.id]);
+    assert.match(explicitStop.body.editors[0].result, /outside Wheelchair.*hand/);
+    const close = await win(e, 'lead-token', 'editor', ['--close']);
+    assert.equal(close.body.state, 'blocked'); assert.equal(close.body.owned, false); assert.match(close.body.reason, /outside Wheelchair.*hand/);
+    const old = e.instance.win.apps.apps.find(item => item.pid === row.pid && item.running);
+    write(unityFile, JSON.stringify({ processes: [{ ...row, created: '456' }] }));
+    const reused = await win(e, 'lead-token', 'editor', ['--status']);
+    assert.equal(reused.body.state, 'open'); assert.equal(reused.body.owned, false);
+    assert.equal(old.running, false);
+    assert.equal(e.instance.win.apps.apps.find(item => item.running && item.pid === row.pid).created, '456');
+    write(unityFile, JSON.stringify({ processes: [{ ...row, commandLine: row.commandLine + ' -batchmode' }] }));
+    const batch = await win(e, 'lead-token', 'editor');
+    assert.equal(batch.body.state, 'blocked'); assert.match(batch.body.reason, /batch/);
+    assert.equal((await win(e, 'lead-token', 'run', ['--', 'C:\\Unity.exe', '-projectPath', ctx.copy.windows])).status, 400);
+    let passed;
+    e.instance.win.apps.run = async (_session, args) => { passed = args; return { exit_code: 0 }; };
+    const job = await win(e, 'lead-token', 'run', ['--', 'C:\\Unity.exe', '-batchmode', '-projectPath', ctx.copy.windows]);
+    assert.equal(job.status, 200); assert.ok(passed.argv.includes('-batchmode'));
+    write(unityFile, JSON.stringify({ fail: true, processes: [] }));
+    assert.equal((await win(e, 'lead-token', 'editor', ['--status'])).body.state, 'blocked');
+    assert.equal((await win(e, 'lead-token', 'windows')).status, 200);
+    assert.equal((await win(e, 'lead-token', 'stop')).status, 200);
+  } finally { await e.close(); }
+});
