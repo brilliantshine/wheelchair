@@ -83,12 +83,15 @@ async function cleanQuit(deps, ctx) {
   for (const [op, value] of [['open', ''], ['edit', name], ['save', '']]) {
     const answer = await deps.drive(op, value, Math.min(5000, ctx.remaining(`driver ${op}`)));
     check(answer && answer.pid === identity.pid, `driver ${op}`, answer);
+    check(answer.scene === 'Assets/Live.unity', `driver ${op} scene`, answer);
     if (op === 'edit') check(answer.dirty, 'edited scene is dirty', answer);
     if (op === 'save') check(!answer.dirty, 'saved scene is clean', answer);
     ctx.log(`${op} succeeded`);
   }
   await closeEditor(deps, ctx, identity.pid);
-  await deps.win('sync'); ctx.log('sync succeeded');
+  const sync = await deps.win('sync');
+  check(sync.result && !sync.result.conflicts.length && !sync.result.unresolved.length, 'sync completed without conflicts', sync);
+  ctx.log('sync succeeded');
   const scene = fs.readFileSync(path.join(deps.repo, 'Assets', 'Live.unity'), 'utf8');
   check(scene.includes(name), 'saved object reaches checkout', name);
   ctx.log(`saved object ${name} found in checkout`);

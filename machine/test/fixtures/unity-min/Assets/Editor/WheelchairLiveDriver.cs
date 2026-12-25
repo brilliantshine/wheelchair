@@ -35,7 +35,7 @@ internal static class WheelchairLiveDriver
                 case "ping": break;
                 case "open":
                     if (File.Exists("Assets/Live.unity")) EditorSceneManager.OpenScene("Assets/Live.unity");
-                    else { var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); EditorSceneManager.SaveScene(scene, "Assets/Live.unity"); }
+                    else { var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene); if (!EditorSceneManager.SaveScene(scene, "Assets/Live.unity")) throw new InvalidOperationException("SaveScene failed"); }
                     break;
                 case "edit":
                     new GameObject(command.name);

@@ -282,8 +282,10 @@ async function main() {
   // This folder must survive the process when an editor or an uncertain scan remains.
   const liveRoot = path.resolve(process.env.WHEELCHAIR_LIVE_ROOT || path.join(process.env.HOME, '.local/state/wheelchair-windows-live'));
   const forbidden = path.resolve(process.env.HOME, '.local/state/wheelchair');
-  if (liveRoot === forbidden || liveRoot.startsWith(`${forbidden}${path.sep}`)) throw new Error('WHEELCHAIR_LIVE_ROOT must be outside wheelchair state');
-  fs.mkdirSync(liveRoot, { recursive: true }); dir = path.join(liveRoot, id); fs.mkdirSync(dir);
+  fs.mkdirSync(liveRoot, { recursive: true });
+  const actualRoot = fs.realpathSync(liveRoot), actualForbidden = fs.existsSync(forbidden) ? fs.realpathSync(forbidden) : forbidden;
+  if (actualRoot === actualForbidden || actualRoot.startsWith(`${actualForbidden}${path.sep}`)) throw new Error('WHEELCHAIR_LIVE_ROOT must be outside wheelchair state');
+  dir = path.join(actualRoot, id); fs.mkdirSync(dir);
   const bin = path.join(dir, 'bin'), state = path.join(dir, 'state'), sessions = path.join(dir, 'sessions'); repo = path.join(dir, 'repo');
   fs.mkdirSync(bin); fs.mkdirSync(state); fs.mkdirSync(repo); fs.writeFileSync(sessions, '');
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\ncase "$1" in\n list-sessions) cat '${sessions}' ;;\n capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;\nesac\nexit 0\n`, { mode: 0o755 });
@@ -325,7 +327,8 @@ async function main() {
   }
   const info = await win('info'); expect(info.ok && info.ready, 'info reports ready', info); copy = info.copy_linux; copyWindows = info.copy_windows;
   if (selected[0] !== 'classic') {
-    await win('sync');
+    const sync = await win('sync');
+    expect(sync.result && !sync.result.conflicts.length && !sync.result.unresolved.length, 'fixture sync is clean', sync);
     if (selected[0] !== 'slow-startup') useLibrary();
     const scenarios = require('./windows-live-scenarios');
     return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, timeoutMs: Math.max(1, deadline - Date.now()) });
@@ -375,6 +378,7 @@ async function main() {
   if (!process.env.WHEELCHAIR_UNITY) { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   if (!['classic', 'slow-startup', 'clean-quit'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   let code = 1;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
   deadline = Date.now() + timeoutMs;
   try { code = await main(); if (code === 0) console.log(`ok - ${selected[0]}`); } catch (e) { console.error(`not ok - ${selected[0]}: ${e.stack || e}`); }
   try { await cleanup(); } catch (e) { console.error(`not ok - cleanup: ${e.stack || e}`); code = 1; }
