@@ -12,19 +12,19 @@ Source: `viewer/pages/voice.js:619-639`, `viewer/pages/voice.js:1642-1650`, `vie
 
 Cards can ask a question, offer planning, request approval or help, show progress, or report done and check steps. The Post-verification card shows an agent trying the steps and offers **Skip**. **Your idea so far** collects your idea; the deferred list shows items saved for later or skipped in a proof of concept. You can also see pictures, diagrams, files, follow-up stubs, merged notices and lessons. A stub saves a starting point for another thread; a lesson is guidance saved for agents. A result passed between agents is not shown as a card.
 
-Source: `viewer/pages/thread.js:5818-5825`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:73`, `protocol/app/cards.md:79`, `protocol/app/cards.md:142`, `protocol/app/cards.md:161`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:286`, `protocol/app/cards-lead.md:305`, `protocol/app/cards-lead.md:371`, `protocol/app/cards-lead.md:383`
+Source: `viewer/pages/thread.js:5818-5825`, `protocol/app/cards.md:50`, `protocol/app/cards.md:60`, `protocol/app/cards.md:73`, `protocol/app/cards.md:79`, `protocol/app/cards.md:142`, `protocol/app/cards.md:161`, `protocol/app/cards-lead.md:33`, `protocol/app/cards-lead.md:51`, `protocol/app/cards-lead.md:286`, `protocol/app/cards-lead.md:306`, `protocol/app/cards-lead.md:372`, `protocol/app/cards-lead.md:384`
 
 ### How do I answer a question?
 
 Press an option or type your own answer in the box under the options. You can also answer in the thread. A planning offer lets you choose **Take it into planning** or **Keep talking first**. The lead asks for confirmation before starting a fix, plan or follow-up from chat. Approve with the offered action’s button or a clear yes in that card’s text box. A go-ahead in chat sends you back to the card. A question gets an answer first. See [What if the lead ends a turn before finishing my request?](threads.md#what-if-the-lead-ends-a-turn-before-finishing-my-request)
 
-Source: `protocol/app/cards-lead.md:87`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:91`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:131`, `protocol/app/lead.md:147`
+Source: `protocol/app/cards-lead.md:87`, `protocol/app/cards-lead.md:88`, `protocol/app/cards-lead.md:91`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:135`, `protocol/app/lead.md:151`
 
 ### How do I get back to a decision?
 
 When the latest open decision card is out of view, tap **Jump to decision** above the message box to return to it.
 
-Source: `viewer/pages/thread.js:7136-7147`, `viewer/pages/thread.js:326`
+Source: `viewer/pages/thread.js:7138-7149`, `viewer/pages/thread.js:326`
 
 ### What does an approval card do?
 
@@ -42,7 +42,7 @@ Source: `viewer/pages/nav.js:210`, `protocol/app/cards-lead.md:149`, `protocol/a
 
 These cards ask you to decide whether to run a root command, allow a lead to talk to a lead in another project, or allow a thread to push its fix to someone else's pull request, a proposed change for review. 
 
-Source: `protocol/app/cards-lead.md:414`, `protocol/app/cards-lead.md:502`, `protocol/app/cards-lead.md:523`
+Source: `protocol/app/cards-lead.md:415`, `protocol/app/cards-lead.md:503`, `protocol/app/cards-lead.md:524`
 
 ### What does choice for you mean on the progress line?
 
