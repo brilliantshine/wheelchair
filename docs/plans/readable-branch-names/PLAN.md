@@ -325,11 +325,11 @@ None.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | The one owner of the branch format (S1) | `machine/lib/thread-branch.js`, `machine/test/thread-branch.test.js` | light | | 1 | pending |
+| T1 | The one owner of the branch format (S1) | `machine/lib/thread-branch.js`, `machine/test/thread-branch.test.js` | light | worker (gpt-6-luna) | 1 | in_progress |
 | T2 | Machine creation and the rename route (S2, S4, S6 machine starts); tricky | `machine/service.js`, `machine/test/service.test.js`, `machine/test/multi-repo-workspace.test.js` | standard | | 2, 3 | pending |
 | T3 | A live native lead keeps its access (S5); tricky | `machine/lib/native/{documents,selection,shell}.js`, native tests | standard | | 4 | pending |
 | T4 | Hub readers use the saved branch (S6 hub) | `viewer/app/` readers and their tests | standard | | 7, 9 | pending |
-| T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | | 8 | pending |
+| T5 | Agent rules (S7 protocol) | `protocol/app/{lead,sub-lead,project-lead}.md`, `viewer/test/protocol-rules.test.js` | standard | worker-2 (gpt-6.1-terra) | 8 | in_progress |
 | T6 | Machine readers: plan files, Try, handoff (S6 machine), after T2 | `machine/service.js`, `machine/lib/try.js`, their tests | standard | | 5, 9 | pending |
 | T7 | Deciding and settling the name in the hub (S3, S2 hub), after T4; tricky | `viewer/app/branch-name.js`, its triggers, `viewer/test/branch-name.test.js` | standard | | 6 | pending |
 | T8 | Real hub and real machine around a rename, after T3, T6, T7; Check Once Built 1-5 | existing real-machine viewer tests | standard | | Check Once Built 1-5 | pending |
