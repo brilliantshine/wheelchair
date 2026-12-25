@@ -127,3 +127,12 @@ test('round bases freeze per member and preserve old rounds', () => {
   assert.deepEqual(thread.rounds[1].bases, { one: 'old', two: 'old' });
   assert.deepEqual(rounds.basesOf({ default_branch: 'main' }, {}), { primary: 'main' });
 });
+
+
+test('parseBases validates single and multi-repository branch choices', () => {
+  const { parseBases } = require('../app/threads.js');
+  const members = [{ alias: 'one' }, { alias: 'two' }];
+  assert.deepEqual(parseBases({}, ['dev']), { primary: 'dev' });
+  assert.deepEqual(parseBases(members, ['one:dev', 'two:main']), { one: 'dev', two: 'main' });
+  for (const input of [['missing:dev'], ['dev'], ['one:wc/hidden'], ['one:dev', 'one:main']]) assert.throws(() => parseBases(members, input), { status: 400 });
+});
