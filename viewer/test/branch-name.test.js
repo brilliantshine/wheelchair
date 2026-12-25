@@ -84,3 +84,37 @@ test('export clears a safe ID-only decision and keeps uncertain or named branche
   const unsure = { ...fresh(), branch_unsure: true }; clearForExport(unsure); assert.ok(unsure.branch_wanted);
   const named = { ...fresh(), branch: `wc/title/${id}` }; clearForExport(named); assert.ok(named.branch_wanted);
 });
+
+test('open switch records defer calls, finished records allow them', async () => {
+  const { settleLocked } = require('../app/branch-name.js');
+  for (const record of [{ _succession: { state: 'pending' } }, { _succession: { state: 'promoted' } }, { _gated_restart: { phase: 'stopping' } }, { _live_restart: { state: 'pending' } }]) {
+    const thread = { id: 'abcdef123456', branch_unnamed: true, branch_wanted: 'wc/title/abcdef123456', ...record };
+    let calls = 0; await settleLocked({ save: async () => {}, call: async () => { calls++; } }, thread);
+    assert.equal(calls, 0); assert.equal(thread.branch_wanted, 'wc/title/abcdef123456');
+  }
+  const thread = { id: 'abcdef123456', branch_unnamed: true, branch_wanted: 'wc/title/abcdef123456', _succession: { state: 'promoted', predecessor_stopped_at: '2026-01-01' } };
+  let calls = 0; await settleLocked({ save: async () => {}, call: async () => { calls++; return { result: 'later' }; } }, thread);
+  assert.equal(calls, 1); assert.ok(thread.branch_wanted);
+});
+
+test('title reply returns while naming hangs and a later title cannot retarget it', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const dir = await makeTemp('branch-title-');
+  const hub = new Hub({ stateDir: dir, updateCheckInterval: 0 }); await hub.state.init();
+  const id = 'abcdef123456';
+  await hub.save({ id, machine: 'hub', project: '/p', branch: `wc/${id}`, branch_unnamed: true, title: '', sessions: [{ name: 'lead', role: 'lead' }], cards: [], pinned: {}, queues: {}, asides: [] });
+  let release, notify;
+  const entered = new Promise(resolve => { notify = resolve; });
+  hub.call = async () => { notify(); return new Promise(resolve => { release = resolve; }); };
+  try {
+    const title = await hub.acceptCard({ thread_id: id, session: 'lead', kind: 'title', title: 'First title' });
+    assert.equal(title.title, 'First title');
+    await entered;
+    const saved = await hub.state.thread(id); assert.equal(saved.branch_wanted, `wc/first-title/${id}`); assert.equal(saved.branch_unsure, true);
+    release({ result: 'later', reason: 'busy' });
+    await Promise.all([...hub.deliveryJobs]);
+    await hub.acceptCard({ thread_id: id, session: 'lead', kind: 'title', title: 'Second title' });
+    const after = await hub.state.thread(id); assert.equal(after.title, 'Second title'); assert.equal(after.branch_wanted, `wc/first-title/${id}`);
+  } finally { if (release) release({ result: 'later' }); await hub.close(); }
+});
