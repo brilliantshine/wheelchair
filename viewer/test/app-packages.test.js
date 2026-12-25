@@ -595,7 +595,12 @@ test('away merge polling finds both branch forms with one bounded query', async 
     assert.deepEqual(saved.package.items.map(i => i.merged_url || null), ['one', 'two', null]);
     assert.equal(await fs.readFile(marker, 'utf8'), 'pr list --repo o/r --state merged --search merged:>=2026-01-02 --limit 1000 --json url,headRefName\n');
     await fs.unlink(marker);
-    await edit(h, t.id, r => { r.package.items[2].merged_url = 'finished'; });
+    await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${marker}'\nprintf '[{"url":"finished","headRefName":"wc/cccccccccccc"}]'\n`, { mode: 0o755 });
+    await h.pollMerged();
+    const finished = await h.thread(t.id);
+    assert.ok(finished.package.finished_at);
+    assert.ok(finished.sessions[0].queue.some(q => q.text.endsWith(' merged')));
+    await fs.unlink(marker);
     await h.pollMerged(); await assert.rejects(fs.stat(marker));
     await edit(h, t.id, r => { r.package.items[2].merged_url = null; delete r.package.created_at; r.created_at = '2025-03-04T12:00:00Z'; });
     await h.pollMerged();
