@@ -131,6 +131,18 @@ function refuseInPlaceFix(prs) {
   if (prs.every((pr) => pr.state === 'MERGED')) throw appError(422, 'the pull request is merged, so this needs a round or a new thread instead of an in-place fix; ask the user again');
 }
 
+// The card a decision is about: behind each question, the offer it repeats or the press it asked about.
+function originOf(thread, record) {
+  const seen = new Set();
+  let id = record?.card_id;
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const entry = entryFor(thread, id);
+    id = entry?.offer.scope?.repeat_of || (entry?.request.kind === 'card' && entry.request.card_id);
+  }
+  return findCard(thread, [...seen].at(-1));
+}
+
 // The frozen record of the finished round a card belongs to, or null for the current round.
 function finishedRoundOf(thread, card) {
   const n = rounds.forCard(thread, card);
@@ -824,4 +836,4 @@ const CONSENT_POLICY = [
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { savedByPress, roundInstructions, prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { originOf, savedByPress, roundInstructions, prUrls, roundDecision, assertWorkflowConsent, assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, currentCheckDone, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
