@@ -167,3 +167,96 @@ test('a squash merged branch with no later commits leaves nothing behind and end
   assert.equal(f.service.sessions.lead.branch, to);
   assert.equal(command('git', ['-C', f.repo, 'ls-remote', '--heads', 'origin', `refs/heads/${to}`]).stdout.trim(), '');
 });
+
+function assignment(f, record) {
+  const { digest } = require('../lib/native/journal');
+  const { identity } = require('../lib/thread-branch');
+  const lead = f.service.sessions.lead;
+  const dir = path.join(f.service.stateDir, 'native-plans'); fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${digest([f.repo, id])}.json`);
+  const checkout = digest([lead.worktree, identity(lead.branch, id), lead.primary_worktree, lead.multi_repo]);
+  fs.writeFileSync(file, typeof record === 'string' ? record : JSON.stringify({ checkout, slug: 'old-plan', ...record }));
+  return file;
+}
+
+test('machine assignment is authoritative and survives a crash before release', async () => {
+  const f = fixture(); const file = assignment(f, {});
+  f.input.slug = 'hub-stale';
+  await assert.rejects(f.start({ fault: step => { if (step === 'release') throw Error('crash before release'); } }), /crash before release/);
+  assert.equal(f.run('branch', '--show-current'), to); assert.equal(pending(f.service, id), true);
+  const journal = JSON.parse(fs.readFileSync(path.join(f.service.stateDir, 'thread-rounds', `${id}.json`), 'utf8'));
+  assert.equal(journal.assignment.slug, 'old-plan');
+  assert.equal((await f.start()).outcome, 'finished');
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(JSON.parse(fs.readFileSync(file.replace('.json', '.round-1.json'), 'utf8')).slug, 'old-plan');
+});
+
+test('no assignment is a successful release even for an unenrolled project', async () => {
+  const f = fixture(); f.service.options.nativePilotProject = null; delete f.service.sessions.lead.native_project;
+  f.input.slug = 'stale';
+  assert.equal((await f.start()).outcome, 'finished');
+});
+
+test('invalid or mismatched assignment is refused before switching or saving', async () => {
+  for (const record of ['{', { slug: '../bad' }, { checkout: 'wrong' }]) {
+    const f = fixture(); assignment(f, record); fs.writeFileSync(path.join(f.repo, 'untracked'), 'untouched');
+    const head = f.run('rev-parse', 'HEAD');
+    const result = await f.start(); assert.equal(result.outcome, 'refused'); assert.match(result.reason, /assignment/);
+    assert.equal(f.run('branch', '--show-current'), from); assert.equal(f.run('rev-parse', 'HEAD'), head);
+    assert.equal(fs.readFileSync(path.join(f.repo, 'untracked'), 'utf8'), 'untouched');
+  }
+});
+
+test('changed or missing assignment at release stays incomplete until restored', async () => {
+  for (const scenario of ['changed', 'missing', 'added']) {
+    const initiallyAssigned = scenario !== 'added';
+    const f = fixture(); const file = initiallyAssigned ? assignment(f, {}) : null;
+    await assert.rejects(f.start({ fault: step => { if (step === 'release') throw Error('pause'); } }), /pause/);
+    const actual = file || assignment(f, {}); const original = fs.readFileSync(actual, 'utf8');
+    if (scenario === 'changed') fs.writeFileSync(actual, JSON.stringify({ slug: 'different', checkout: 'wrong' }));
+    if (scenario === 'missing') fs.unlinkSync(actual);
+    const result = await f.start(); assert.equal(result.outcome, 'incomplete'); assert.equal(f.run('branch', '--show-current'), to); assert.equal(pending(f.service, id), true);
+    if (initiallyAssigned) fs.writeFileSync(actual, original); else fs.unlinkSync(actual);
+    assert.equal((await f.start()).outcome, 'finished');
+  }
+});
+
+test('a completed release is idempotent but another assignment cannot replace it', async () => {
+  const f = fixture(); const file = assignment(f, {});
+  const { release } = require('../lib/native/documents');
+  await assert.rejects(f.start({ fault: step => { if (step === 'release') throw Error('pause'); } }), /pause/);
+  await release(f.service, f.service.sessions.lead, { slug: 'old-plan', operation: 'op', n: 1 });
+  const content = fs.readFileSync(file.replace('.json', '.round-1.json'), 'utf8');
+  fs.writeFileSync(file, content);
+  assert.equal((await f.start()).outcome, 'incomplete');
+  fs.unlinkSync(file);
+  assert.equal((await f.start()).outcome, 'finished');
+});
+
+test('each in-progress Git operation refuses before any checkout change', async () => {
+  for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
+    const f = fixture(); const where = path.resolve(f.repo, f.run('rev-parse', '--git-path', marker));
+    fs.writeFileSync(where, f.head); const head = f.run('rev-parse', 'HEAD');
+    const result = await f.start(); assert.equal(result.outcome, 'refused', marker);
+    assert.equal(f.run('branch', '--show-current'), from); assert.equal(f.run('rev-parse', 'HEAD'), head);
+  }
+});
+
+test('rollback journal writes can each be interrupted and retried', async () => {
+  for (const target of ['rolling-back:a', 'removing:a', 'refused', 'incomplete']) {
+    const a = fixture(), b = fixture(); const lead = a.service.sessions.lead;
+    lead.repos = { a: { path: a.repo, worktree: a.repo, branch: from }, b: { path: b.repo, worktree: b.repo, branch: from } };
+    a.input.project = 'multi:group'; a.input.multi_repo = { id: 'group' }; a.input.heads = { a: a.head, b: b.head };
+    fs.writeFileSync(path.join(a.repo, 'save'), 'work');
+    let failed = false;
+    const failing = (bin, args, opts) => {
+      if (!failed && args[1] === b.repo && args.includes('checkout') && args.includes('-b')) { failed = true; return { ok: false, status: 1, stdout: '', stderr: 'failed' }; }
+      if (target === 'incomplete' && failed && args[1] === a.repo && args.includes('checkout') && args.includes(from)) return { ok: false, status: 1, stdout: '', stderr: 'failed' };
+      return command(bin, args, opts);
+    };
+    await assert.rejects(startRound(a.service, a.input, { command: failing, commandAsync, fault: step => { if (step === target) throw Error('interrupted'); } }), /interrupted/, target);
+    const result = await startRound(a.service, a.input, { command, commandAsync });
+    assert.equal(result.outcome, 'finished', target);
+    assert.equal(a.run('log', from, '--format=%s').split('\n').filter(s => s === 'Saved before round 2').length, 1);
+  }
+});

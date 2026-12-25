@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { matches } = require('./thread-branch');
-const { release } = require('./native/documents');
+const { currentAssignment, release } = require('./native/documents');
 
 function journalFile(service, id) { return path.join(service.stateDir, 'thread-rounds', `${id}.json`); }
 function read(service, id) {
@@ -56,7 +56,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       const result = git(m.worktree, 'rev-parse', '--git-path', name);
       return !result.ok || fs.existsSync(path.resolve(m.worktree, result.stdout.trim()));
     });
-    if (!lead || Boolean(lead.repos) !== Boolean(input.multi_repo) || !members.length || members.some(m => !m.path || !m.worktree)) return outcome('refused', 'workspace is incomplete');
+    if (!lead || Boolean(lead.repos) !== Boolean(input.multi_repo) || !members.length || members.some(m => !m.path || !m.worktree)) return outcome(fresh ? 'refused' : 'incomplete', 'workspace is incomplete');
     const queues = [...new Set(members.map(m => path.resolve(m.path)))].sort();
     const run = async () => {
       const active = Object.values(service.sessions).filter(s => s.thread_id === input.thread_id && !s.name?.startsWith('wc-login-') && !s.aside)
@@ -74,6 +74,10 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
         if (operation(m)) return outcome(fresh ? 'refused' : 'incomplete', 'git operation in progress');
       }
       if (fresh) {
+        try {
+          const assignment = await currentAssignment(service, lead, lead.repos ? lead.repos[lead.multi_repo?.primary]?.path : input.project);
+          journal.assignment = assignment;
+        } catch (error) { return outcome('refused', `cannot inspect plan assignment: ${error.message}`); }
         for (const m of members) {
           if (git(m.worktree, 'show-ref', '--verify', '--quiet', `refs/heads/${input.to}`).ok) return outcome('refused', 'branch already exists');
           const refs = await remote(m.path, 'ls-remote', '--heads', 'origin', `refs/heads/${input.to}`);
@@ -132,6 +136,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
             const list = git(m.worktree, 'rev-list', '--reverse', `${merged}..${rec.tip}`);
             if (!list.ok) return outcome('incomplete', 'cannot inspect old commits');
             rec.left_over = list.stdout.trim() ? list.stdout.trim().split('\n') : [];
+            if (rec.saved && !rec.left_over.includes(rec.saved)) rec.left_over.push(rec.saved);
           } else { rec.left_over = rec.saved ? [rec.saved] : []; rec.unknown_head = true; }
           rec.step = 'switching'; write(`switching:${m.alias}`);
         }
@@ -160,7 +165,9 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
         rec.step = 'switched'; write(`switched:${m.alias}`);
       }
       write('release');
-      await release(service, lead, { slug: input.slug, operation: input.operation, n: input.n - 1 });
+      try {
+        await release(service, lead, { slug: journal.assignment.slug, project: journal.assignment.project, strict: true, operation: input.operation, n: input.n - 1 });
+      } catch (error) { return outcome('incomplete', `cannot release plan assignment: ${error.message}`); }
       lead.branch = input.to;
       delete lead.branch_unnamed; delete lead.branch_wanted;
       for (const repo of Object.values(lead.repos || {})) repo.branch = input.to;
