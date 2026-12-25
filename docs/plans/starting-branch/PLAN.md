@@ -659,3 +659,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Verification attempt 2 on c70594390: FAIL from the GPT verifier; the Claude verifier was BLOCKED by its sandbox (no history, no browser) and found nothing in the rest. Four gaps go to R3 (REMEDIATION-2.md), two rare paths to Accepted Risks.
 - 2026-12-25 — R3 started: worker-25, Standard, Claude.
 - 2026-12-25 — The lead agreed to split attempt 3: the GPT verifier does a complete check that stands on its own; the Claude verifier is an extra check of hub, machine, switching and C1 to C4, because its sandbox has no history, node_modules or browser. If the GPT verifier lands elsewhere or without those, stop and tell the lead.
+- 2026-12-25 — Collin chose "Branch first on phones" (card 17141d9c-fc12-6896-fca6-35a9f575015f): phones show "on dev · wheelchair / starting-branch", desktop follows the mockup. An agreed deviation from mockup-thread-phone-v2.html.
