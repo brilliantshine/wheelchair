@@ -79,11 +79,11 @@ test('legacy links bind only to the named conversation or exact primary checkout
   await update(c, target.id, { worktree: other, slug: 'example' });
 
   assert.deepEqual(await bind('./' + relative + ':42'), {
-    status: 200, body: { thread: owner.id, file: 'PLAN.md' },
+    status: 200, body: { thread: owner.id, file: 'PLAN.md', slug: 'example' },
   });
   assert.equal((await api(c, `/threads/${owner.id}/doc?file=PLAN.md`)).body.content, 'owner draft');
   assert.deepEqual(await bind(`${other}/${relative}`), {
-    status: 200, body: { thread: target.id, file: 'PLAN.md' },
+    status: 200, body: { thread: target.id, file: 'PLAN.md', slug: 'example' },
   });
   assert.equal((await api(c, `/threads/${target.id}/doc?file=PLAN.md`)).status, 404);
 
@@ -123,7 +123,7 @@ test('legacy links bind only to the named conversation or exact primary checkout
     ] },
   });
   assert.deepEqual(await bind(`${primary}/${relative}:7`), {
-    status: 200, body: { thread: target.id, file: 'PLAN.md' },
+    status: 200, body: { thread: target.id, file: 'PLAN.md', slug: 'example' },
   });
   assert.equal((await bind(`${secondary}/${relative}`)).status, 404);
   assert.equal((await bind(`${other}/${relative}`)).status, 404);
@@ -154,7 +154,7 @@ test('archived documents list is cached without a worktree and route reads the b
     await update(c, t.id, { archive: { removed: [original] } });
     assert.equal((await api(c, legacy)).status, 404);
     await update(c, t.id, { worktree: original });
-    assert.deepEqual(await api(c, legacy), { status: 200, body: { thread: t.id, file: 'MAP.md' } });
+    assert.deepEqual(await api(c, legacy), { status: 200, body: { thread: t.id, file: 'MAP.md', slug: 'example' } });
     assert.equal((await api(c, `/threads/${t.id}/doc?file=MAP.md`)).body.content, 'archived\n');
   } finally { await close(c); }
 });
