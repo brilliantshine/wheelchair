@@ -161,7 +161,7 @@ None. Nothing in the Spec exists at the approved commit.
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-10 | win-service, archive, planning and cleanup tests | done |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-12 | win-service, service and native integration tests | done |
 | T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
-| T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-13 | windows-live.sh run by the sub-lead | in_progress |
+| T6 | Live scenarios on a disposable Windows Unity project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-14 | windows-live.sh run by the sub-lead | in_progress |
 
 ## Log
 
@@ -209,3 +209,4 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — Choice: T4, win.js: the ready record holds thread, copy, branch and head.
 - 2026-12-24 — Choice: T4, win.js: a merge naming several workers locks their copies in a fixed order.
 - 2026-12-24 — Choice: T4, win.js: a sandboxed worker whose copy is open in an outside editor is sent to its starter.
+- 2026-12-24 — T6 attempt 1 (99a4e9c94) sent back: safer cleanup only, none of the seven scenarios built, reported as incomplete. The brief left too much design open; it is now settled step by step. Escalated one step, medium to high effort, same model.
