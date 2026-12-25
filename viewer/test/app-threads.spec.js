@@ -9,6 +9,7 @@ const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
+const { finishedRound } = require('./helpers/finished-round');
 
 const SIZES = [
   ['phone', { width: 390, height: 844 }],
@@ -51,6 +52,17 @@ for (const [label, size] of SIZES) {
     test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
     const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
+
+    test('round divider shows the previous shipment and pull request', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      await ctx.patch(made.id, (t) => { const fixture = finishedRound(); Object.assign(t, fixture, { id: made.id }); });
+      await open(page, made.id);
+      const card = page.locator('#chat .card-round');
+      await expect(card).toContainText('Round 2: Second round');
+      await expect(card.locator('summary')).toContainText('Round 1: First round · Shipped · PR #1 ↗');
+      await card.locator('summary').click();
+      await expect(card.getByRole('link', { name: 'Pull request #1 ↗' })).toHaveAttribute('href', 'https://github.com/example/repo/pull/1');
+    });
 
     test('a jump-to-bottom button shows only when scrolled well up', { tag: '@firefox' }, async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });

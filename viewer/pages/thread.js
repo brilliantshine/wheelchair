@@ -2759,7 +2759,7 @@
     details.append(body);
     return details;
   }
-  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
+  const CARD_KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'round', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
   // Everything outside the card itself that its drawing reads; a change redraws just that card.
   function cardHasTerminal(card) {
     return Boolean(card.session && thread().sessions.some(s => s.name === card.session && s.transport !== 'native'));
@@ -3016,7 +3016,7 @@
           if (pinned.has(card.id)) for (const node of [n, ...n.querySelectorAll('[id]')]) { node.dataset.chatId = node.id; node.removeAttribute('id'); }
           return n;
         };
-        if (!lastAssistant) leadBy('card:' + card.id);
+        if (!lastAssistant && card.kind !== 'round') leadBy('card:' + card.id);
         add('card:' + card.id, cardSig(card, pinned), make);
         voiceCandidates.set('card:' + card.id, { card });
       }
@@ -5349,6 +5349,24 @@
     if (card.retracted_at) box.classList.add('is-retracted');
     if (card.kind === 'question' && card.resolved_by) box.classList.add('is-resolved');
     switch (card.kind) {
+      case 'round': {
+        box.appendChild(el('div', 'round-divider', 'Round ' + card.n + (card.title ? ': ' + card.title : '')));
+        const index = data.cards.findIndex((c) => c.id === card.id);
+        const done = data.cards.slice(0, index).reverse().find((c) => c.kind === 'done' && !c.retracted_at && !c.replaced_by);
+        if (done) {
+          const previous = (data.earlier_rounds || []).find((r) => r.n === card.n - 1);
+          const details = el('details', 'round-reminder');
+          const prs = done.prs?.length ? done.prs : done.pr_url ? [{ pr_url: done.pr_url }] : [];
+          const label = 'Round ' + (card.n - 1) + (previous?.title ? ': ' + previous.title : '');
+          details.appendChild(el('summary', '', [label, done.title, ...prs.map((pr) => 'PR #' + prNumber(pr.pr_url) + ' ↗')].filter(Boolean).join(' · ')));
+          const body = el('div', 'round-reminder-body');
+          if (done.note) body.appendChild(prose('', done.note));
+          for (const item of done.can_do || []) body.appendChild(prose('', item));
+          for (const pr of prs) { const a = el('a', '', (pr.repo ? pr.repo + ' · ' : '') + 'Pull request #' + prNumber(pr.pr_url) + ' ↗'); a.href = safeUrl(pr.pr_url); a.target = '_blank'; a.rel = 'noopener'; body.appendChild(a); }
+          details.appendChild(body); box.appendChild(details);
+        }
+        break;
+      }
       case 'offer': {
         const pin = el('span', 'pin'); pin.appendChild(icon(ICON.pin, 14));
         const text = el('div', 'offer-text');
