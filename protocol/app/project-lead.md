@@ -67,7 +67,9 @@ shell tool call so the conversation can hide the input and result together.
   same files or one waiting on another, using your folder and the threads' branches.
 - For links to a thread's IDEA.md, MAP.md or PLAN.md in visible chat, use
   `/wheelchair/app/doc?thread=<thread-id>&file=<name>`. URL-encode both query values
-  separately (for example with `encodeURIComponent`). Get the target ID from
+  separately (for example with `encodeURIComponent`). When you know the plan's folder under
+  `docs/plans/`, add `&slug=<folder>`, so the link still opens that plan after a later round starts.
+  Get the target ID from
   `wc.js project-lead threads` (`threads[].id`) or `wc.js project-lead thread <id>`
   (top-level `id`). The “Your conversation ID” in your starting instructions identifies
   your project-lead chat. If the
