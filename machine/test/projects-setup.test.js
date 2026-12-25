@@ -533,3 +533,23 @@ test('clone prunes created parents and refuses an occupied different repository'
     (e) => e.status === 409,
   );
 });
+
+test('branch listing reads default and hides wheelchair branches', async () => {
+  const { execFileSync } = require('node:child_process');
+  const branches = require('../lib/branches');
+  const root = await makeTemp('branches-');
+  const remote = path.join(root, 'remote.git'), repo = path.join(root, 'repo');
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe' });
+  git('init', '--bare', '--initial-branch=main', remote);
+  git('init', '--initial-branch=main', repo);
+  git('-C', repo, 'config', 'user.email', 'test@example.com');
+  git('-C', repo, 'config', 'user.name', 'Test');
+  git('-C', repo, 'commit', '--allow-empty', '-m', 'initial');
+  git('-C', repo, 'remote', 'add', 'origin', remote);
+  for (const name of ['main', 'dev', 'wc/thread', 'wc-tools/keys', 'wc-abc123-w2']) git('-C', repo, 'push', 'origin', `HEAD:refs/heads/${name}`);
+  assert.deepEqual(await branches.list(repo), { default: 'main', branches: ['dev', 'main'] });
+  assert.equal(branches.hiddenPrefix('wc/thread'), 'wc/');
+  assert.equal(branches.hiddenPrefix('wc-tools/keys'), 'wc-tools/');
+  assert.equal(branches.hiddenPrefix('wc-abc123-w2'), 'wc-abc123-w2');
+  assert.equal(branches.hiddenPrefix('ordinary'), null);
+});
