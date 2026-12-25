@@ -95,7 +95,42 @@ Check Once Built: the plan has no rows.
 
 ### Full run and later checks
 
-Not yet run; added after verification passes.
+The final full run tested `54ff5d28a`. That commit has the code verification attempt 9 checked (`47ce6bc1b`), plus one PLAN.md Log line. Both verifiers passed.
+
+```text
+commit 54ff5d28a8f24fe4a8df595ec1241748bc1cc541
+suite viewer-browser exit 1 seconds 2076
+suite viewer-node exit 1 seconds 490
+suite machine exit 1 seconds 628
+suite test-support exit 0 seconds 211
+suite sensitivity exit 0 seconds 8
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 117
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 36
+```
+
+| Suite | Seconds | Limit | Share |
+|---|---|---|---|
+| viewer-browser | 2076 | 3600 | 57.7% |
+| viewer-node | 490 | 900 | 54.4% |
+| machine | 628 | 1200 | 52.3% |
+| test-support | 211 | 600 | 35.2% |
+| install | 117 | 600 | 19.5% |
+| codex | 22 | 600 | 3.7% |
+| secret-helper | 36 | 600 | 6.0% |
+| sudo-helper | 10 | 600 | 1.7% |
+| sensitivity | 8 | 600 | 1.3% |
+
+Every suite is within 75% of its limit. The load average was 0.9-1.6 at the start.
+
+Every failing test was confirmed on the comparison commit 63d567e95, with the same test and error:
+
+- **viewer-browser:** 3486 passed, 61 skipped, 6 failed. The 6 are `app-settings.spec.js:781` (Aside access radiogroup not found) and `background-settings-surfaces.spec.js:124` desktop and phone (permission `.models > section` not found), each in Chromium and Firefox. They were reproduced at 63d567e95 in Remediation 4.
+- **viewer-node:** 22 failing lines, identical to the run on `b842e76ab`. That run's list matches Remediation 5's run, all confirmed on the base (the Spec's known non-goals: app-planning-remote-single, comparison-publication-integration, app-planning-approval S1, app-planning-experience S4, comparison-launch, folder-tools-launch).
+- **machine:** 7 failing lines, identical to that same set (planned verifier launch and recovery, shared refresh deadline, native drafter), all confirmed on the base.
+
+The earlier full runs (`2b9986048`, `964840516`, `b842e76ab`) are superseded. Their failures are covered by Remediations 4, 5 and 8.
 
 ## Known gaps / residual risks
 
@@ -109,7 +144,9 @@ Not yet run; added after verification passes.
   report from its transcript reaches the lead as its result", project-lead "HTTP list poll can
   finish while a large project read is scanning" (120 s timeout on the original under
   concurrent load), service "Codex researcher…" was a real split defect, fixed in T5.
-- The 75% headroom target is unmeasured until the full run.
+- The 75% headroom target was met in the final full run (highest share: viewer-browser, 57.7%).
+- Both verifiers of attempts 7-9 ran on claude: at the user's rule there was no gpt and no gemini, and a kimi request was placed on gemini.
+- Two one-off Firefox failures seen in workers' loaded runs (`app-mockups.spec.js:1055` and `app-project-tools.spec.js:1170`) have not appeared in any full run.
 
 ## Remediation rounds
 
