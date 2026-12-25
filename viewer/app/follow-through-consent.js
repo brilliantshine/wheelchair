@@ -519,7 +519,7 @@ async function prepareConsentCard(hub, thread, session, card) {
   const checkPrs = await checkAuthority(thread, record);
   if (Object.values(actions).includes('fix')) refuseInPlaceFix(checkPrs || await lookupPrs(thread));
   if (card.round) await require('./round-start.js').assertOffer(hub, thread, card.round.when);
-  if (card.round?.list && !['open', 'next', 'starting'].includes(require('./round-start.js').savedList(thread, card.round.list)?.saved)) throw appError(422, 'that saved list is not open');
+  if (card.round) require('./round-start.js').assertList(thread, card.round.list);
   // Validated and frozen before anything is stored; a refusal here writes nothing.
   const scope = await freezeOffer(hub, thread, card);
   return (stored) => {
@@ -553,8 +553,7 @@ function pressConsent(thread, card, input) {
   const scope = action === 'round' ? entry.offer.round : null;
   const roundStart = require('./round-start.js');
   // Checked before the card is marked answered: a refused press leaves it open.
-  if (scope) roundStart.assertOpen(thread, card);
-  if (scope?.list && !['open', 'next', 'starting'].includes(roundStart.savedList(thread, scope.list)?.saved)) throw appError(422, 'that saved list is no longer open');
+  if (scope) roundStart.assertOpen(thread, card, scope.list);
   return (message) => {
     entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, ...binding, notification: message.id, at: message.at };
     release(entry.request, card.id);
@@ -744,7 +743,7 @@ async function applyDisposition(hub, thread, session, input) {
       if (input.consent === 'round' && !scope) throw appError(422, 'a round needs its saved scope');
       // Accepting it in words follows the button's rule.
       if (input.consent === 'round') {
-        require('./round-start.js').assertOpen(thread, findCard(thread, record.card_id));
+        require('./round-start.js').assertOpen(thread, findCard(thread, record.card_id), scope.list);
         require('./round-start.js').assertNewest(thread, scope, outcome.at);
       }
       if (scope) {
