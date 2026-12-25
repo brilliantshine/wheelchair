@@ -64,7 +64,7 @@ async function checkPermit(hub, thread, card) {
   const { others, multiMachines } = await permitContext(hub, thread);
   const conflict = permitConflict(thread, others, card.pr_url, view.headRefName, multiMachines);
   if (conflict) refuse(conflict);
-  if (thread.cards.some((item) => item.kind === 'permit' && !item.answered && !item.retracted_at)) refuse('a permit request is already open');
+  if (rounds.currentCards(thread).some((item) => item.kind === 'permit' && !item.answered && !item.retracted_at)) refuse('a permit request is already open');
   return { pr_number: view.number, pr_title: view.title, pr_author: view.author?.login ?? '', head_branch: view.headRefName };
 }
 
@@ -520,7 +520,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
 
     if (checked.card.kind === 'offer') {
       if (checked.card.package && !require('./packages.js').canConvert(thread)) throw appError(422, 'this thread cannot become a package');
-      const offers = thread.cards.filter((item) => item.kind === 'offer' && Boolean(item.package) === Boolean(checked.card.package));
+      const offers = rounds.currentCards(thread).filter((item) => item.kind === 'offer' && Boolean(item.package) === Boolean(checked.card.package));
       if (offers.length > 1 || (offers.length === 1 && offers[0].answered_value !== 'keep talking first' && !offers[0].retracted_at)) {
         throw appError(422, 'the offer was already asked');
       }

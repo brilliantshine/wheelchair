@@ -169,3 +169,15 @@ test('new singleton cards and approvals leave earlier rounds untouched', () => {
     assert.equal(old.replaced, undefined, kind);
   }
 });
+
+test('offer admission ignores a finished round offer', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const f = await fixture('exit 1');
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', queues: {}, asides: [], archived: false });
+    await f.hub.save(t);
+    const result = await f.hub.acceptCard({ thread_id: 'one', session: 'lead', kind: 'offer', summary: 'New work' });
+    assert.equal(result.kind, 'offer');
+  } finally { f.restore(); }
+});
