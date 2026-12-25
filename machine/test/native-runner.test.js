@@ -3943,6 +3943,8 @@ test('lead round tool posts its exact start request', async t => {
     assert.ok(!tools.available(mode, undefined, true).some(tool => tool.name === 'wheelchair_round'));
   }
   assert.ok(!tools.available('mapper-docs').some(tool => tool.name === 'wheelchair_round'));
+  const disposition = tools.available('lead').find(tool => tool.name === 'wheelchair_disposition');
+  assert.ok(disposition.inputSchema.properties.consent.enum.includes('round'));
   const journal = new Journal(makeTempSync('round-tool-'), identity);
   t.after(() => journal.close());
   const fetch = t.mock.method(global, 'fetch', async () => Response.json({ ok: true }));
