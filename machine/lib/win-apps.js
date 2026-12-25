@@ -405,11 +405,11 @@ $identity
   }
 
   async reuseEditor(app, reason) { const state = await this.reconcileEditor(app); if (!['open', 'starting'].includes(state.state)) throw error('editor identity is not present'); this.editorEvent(app, 'reuse', reason || 'editor reused'); return state; }
-  async quitEditor(app, reason) {
+  async quitEditor(app, reason, { explicit = false } = {}) {
     const state = await this.reconcileEditor(app);
     if (state.state === 'gone') return 'gone';
     if (state.state === 'intent') throw error('unresolved editor launch intent');
-    if (app.quitOutstanding) return 'outstanding';
+    if (app.quitOutstanding && !explicit) return 'outstanding';
     app.quitOutstanding = true;
     this.editorEvent(app, 'quit-request', reason || 'normal quit requested');
     const result = await unity.requestQuit(this.winEnv, app.pid, app.created);
@@ -455,7 +455,7 @@ $identity
   }
 
   status(session, id, copyKey) {
-    const apps = this.apps.filter(a => (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)) && (!id || a.id === id));
+    const apps = this.apps.filter(a => (a.kind === 'editor' ? !!copyKey && a.copyKey === copyKey : a.session === session.name) && (!id || a.id === id));
     if (id && !apps.length) throw error('unknown app', 400);
     const changes = this.exited.get(session.name) || new Set();
     const exited = apps.filter(a => changes.has(a.id)).map(a => a.id);
@@ -464,9 +464,9 @@ $identity
   }
 
   async windows(session, copyKey) {
-    const selected = this.apps.filter(a => a.running && (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)));
+    const selected = this.apps.filter(a => a.running && (a.kind === 'editor' ? !!copyKey && a.copyKey === copyKey : a.session === session.name));
     const apps = [];
-    for (const a of selected) { if (a.kind === 'editor') { const state = await this.reconcileEditor(a); if (['open', 'starting'].includes(state.state)) apps.push({ id: a.id, pid: a.pid }); } else apps.push({ id: a.id }); }
+    for (const a of selected) { if (a.kind === 'editor') { try { const state = await this.reconcileEditor(a); if (['open', 'starting'].includes(state.state)) apps.push({ id: a.id, pid: a.pid }); } catch (e) { this.log(e); } } else apps.push({ id: a.id }); }
     if (!apps.length) return { windows: [] };
     const result = await this.winEnv.ps(windowsScript(apps));
     if (result.code) throw error(result.stderr || 'failed to enumerate windows');
@@ -499,13 +499,15 @@ $identity
     if (child) child.kill('SIGKILL');
   }
 
-  async stop(session, id, copyKey) {
-    const selected = this.apps.filter(a => (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)) && (!id || a.id === id));
+  async stop(session, id, copyKey, { controlEditor = true } = {}) {
+    const selected = this.apps.filter(a => (a.kind === 'editor' ? !!copyKey && a.copyKey === copyKey : a.session === session.name) && (!id || a.id === id));
     if (id && !selected.length) throw error('unknown app', 400);
     const running = selected.filter(a => a.running && a.kind !== 'editor');
     const editorResults = [];
     for (const app of selected.filter(a => a.running && a.kind === 'editor')) {
-      if (id) editorResults.push({ id: app.id, result: await this.quitEditor(app, 'explicit stop') });
+      if (controlEditor && (id || copyKey)) {
+        { try { const result = await this.quitEditor(app, 'explicit stop', { explicit: true }); editorResults.push({ id: app.id, result: ['outstanding', 'missing-window', 'refused'].includes(result) ? `blocked: ${result}; resolve the Unity window or save prompt and retry` : result }); } catch (e) { editorResults.push({ id: app.id, result: `blocked: ${e.message}; resolve the issue and retry` }); } }
+      }
     }
     await Promise.all(running.map(a => this.terminate(a)));
     return { stopped: running.map(a => a.id), wasRunning: !!running.length, copyKeys: [...new Set(running.map(a => a.copyKey).filter(k => k != null))], ...(editorResults.length ? { editors: editorResults } : {}) };

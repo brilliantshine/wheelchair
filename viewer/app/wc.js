@@ -352,7 +352,7 @@ function screenRequest(operation, tail) {
 }
 
 function winRequest(operation, tail) {
-  if (!['info', 'sync', 'run', 'start', 'status', 'windows', 'shot', 'stop', 'path'].includes(operation)) {
+  if (!['info', 'sync', 'run', 'start', 'status', 'windows', 'shot', 'stop', 'path', 'editor'].includes(operation)) {
     throw new Error('unsupported win operation');
   }
   return { path: '/win', body: { op: operation, args: tail } };

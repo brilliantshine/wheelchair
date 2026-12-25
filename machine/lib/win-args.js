@@ -9,6 +9,17 @@ function parseWinOp(op, args) {
     case 'status': case 'stop':
       if (args.length > 1) fail('incorrect number of arguments');
       return { id: args.length ? args[0] : null };
+    case 'editor': {
+      let status = false, close = false, worker = null;
+      for (let i = 0; i < args.length; i++) {
+        if (args[i] === '--status' && !status) status = true;
+        else if (args[i] === '--close' && !close) close = true;
+        else if (args[i] === '--for-worker' && !worker && args[i + 1] && /^wc-[A-Za-z0-9_-]+$/.test(args[i + 1])) worker = args[++i];
+        else fail('invalid editor option');
+      }
+      if (status && (close || worker)) fail('invalid editor option combination');
+      return { status, close, worker };
+    }
     case 'path': count(1); if (!args[0]) fail('path required'); return { path: args[0] };
     case 'shot': {
       count(1);
