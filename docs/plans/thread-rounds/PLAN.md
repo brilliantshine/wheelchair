@@ -387,12 +387,13 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | done |
 | T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Standard | | S3 and S5 command | pending |
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
-| T14 | Machine route and fences; a running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/, service.js, native tests | Standard | | native-runner and thread-round tests | pending |
-| T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | in_progress |
+| T14 | A running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/ and native tests | Standard | | native-runner and thread-round tests | pending |
+| T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | done |
 | T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | done |
 | T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-17 | `app-hub.test.js app-done-gate.test.js` | in_progress |
 | T18 | Round-scoped mockups and comparison builds | gallery*, agreed-mockups, mockup-files, chat-mockups, chat-comparisons, comparison-* and their tests | Standard | wc-d33b7dd4b4fe-worker-15 | mockup and comparison tests | in_progress |
 | T19 | Serve every round's documents and the round labels (S7) | viewer/app/routes.js (documents routes, listThreads), viewer/app/chat.js (publicThread), viewer/app/API.md and their tests | Standard | | `app-documents.test.js app-thread-list.test.js` | pending |
+| T20 | Machine route, fences, running git operations and two outcome fixes (tricky) | machine/service.js, machine/lib/thread-round.js and their tests | Standard (gpt-6.1-terra), effort xhigh | | thread-round, thread-branch and char-service-branches tests | pending |
 
 ## Log
 
@@ -428,3 +429,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T16, card.js: a `round` card needs `n` of 2 or more, since round 1 has no divider.
 - 2026-12-25 — Choice: T16, card.js: round titles and summaries have the same non-empty check as follow-up scope and no extra length limit.
 - 2026-12-25: T16 found card-kind lists that need the new kinds: compact.js and handoff.js go to T8, the pages to T9.
+- 2026-12-25 — T15 accepted (band: self, tricky) for the checkout move, journal, recovery and release; thread-round, thread-branch and native-runner tests pass on the merged branch. Moved to T20: refusing while a git operation runs, which needs a counter in service.js, and two problems found in review: ordinary failures before any switch return `incomplete` and would lock the thread, and a project's commit hook could block the save.
+- 2026-12-25 — Choice: T15, documents.js: `currentAssignment` returns `{project, slug}`, so the release uses the same project even if enrollment changes.
+- 2026-12-25 — Choice: T15, thread-round.js: a merged head that is not known locally is fetched; if still missing, only the saved commit is reported, with `unknown_head`.
+- 2026-12-25: T14 now covers only machine/lib/native/; T20 owns service.js, so the two run side by side. T20 continues T15's work at its effort.
