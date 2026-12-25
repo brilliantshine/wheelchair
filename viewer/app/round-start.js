@@ -96,6 +96,7 @@ async function finish(hub, thread, start, receipt) {
   const tips = Object.fromEntries(receipt.members.map(m => [m.alias, m.tip]));
   const entry = rounds.freeze(thread, { title: thread.round?.title || thread.title, done_card: start.facts.done_card,
     prs: start.facts.prs, tips, ended_at: new Date().toISOString() });
+  if (thread.round?.work) entry.work = thread.round.work;
   if (thread.round?.decision) entry.decision = thread.round.decision;
   if (thread.round?.receipt) entry.receipt = thread.round.receipt;
   (thread.rounds ||= []).push(entry);
@@ -127,7 +128,35 @@ async function finish(hub, thread, start, receipt) {
 function result(thread, id) {
   const round = thread.round?.decision === id ? thread.round : (thread.rounds || []).find(r => r.decision === id);
   if (!round) return null;
-  return { n: round.n, title: round.title, branch: round.receipt.to, members: round.receipt.members };
+  const notes = [];
+  if (round.work === 'plan') notes.push('A new plan needs a new slug.');
+  for (const member of round.receipt.members) {
+    if (!member.left_over?.length) continue;
+    const saved = member.saved && member.left_over.includes(member.saved) ? `, including the Saved before round ${round.n} commit` : '';
+    notes.push(`${member.alias}: ${member.left_over.length} commit(s) stayed on ${round.receipt.from}${saved}.`);
+  }
+  return { ok: true, n: round.n, title: round.title, branch: round.receipt.to, members: round.receipt.members, notes };
+}
+
+async function start(hub, threadId, sessionName, input) {
+  const existing = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const session = require('./lead-recipient.js').currentLiveLead(thread);
+    if (!session || session.name !== sessionName) throw appError(403, 'only a thread lead may do that');
+    const { record, scope } = require('./follow-through-consent.js').roundDecision(thread, session, input);
+    const answer = result(thread, record.id);
+    if (answer) return answer;
+    await begin(hub, thread, { id: record.id, title: scope.title, work: scope.work, list: scope.list,
+      next: scope.source === 'next_round' ? scope.card : undefined });
+    return null;
+  });
+  if (existing) return existing;
+  const settled = await settle(hub, threadId);
+  if (settled?.outcome === 'refused') throw appError(422, settled.reason);
+  if (settled?.outcome === 'incomplete') throw appError(409, `${settled.reason}; the start is saved, run the same command again`);
+  const answer = result(await hub.thread(threadId), input.record);
+  if (!answer) throw appError(409, 'round start has no saved result');
+  return answer;
 }
 
 async function settleOnce(hub, threadId) {
@@ -178,4 +207,4 @@ async function sweep(hub) {
   const ids = await hub.threadWork.candidateIds(hub, 'round_start');
   await Promise.allSettled(ids.map(id => settle(hub, id)));
 }
-module.exports = { settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
+module.exports = { start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
