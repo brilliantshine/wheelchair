@@ -291,6 +291,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | Repeating a round's start command after yet another round has started returns "already started round N" instead of the saved success | A command is repeated right after a lost reply, not a whole round later; nothing is started twice or lost | verification-3 |
 | A saved next round that names a saved list cannot start once another accepted choice has used that list | Needs two choices naming the same list; the list's card says it was started, though the next round's card may only say the lead stopped; Remove clears it | verification-4 |
 | An answer typed in a question's box while a round is starting still reaches the lead and closes the question | Needs an answer in the moments a start is pending; refusing it could lose the user's words, and the app refuses it as a round choice | verification-5 |
+| A saved next round never starts if its thread then becomes a package, and its card does not say why | Needs a next round saved before Start building and then a conversion to a package in the same thread; the card stays visible and Remove clears it | verification-11 |
 
 ## Check Once Built
 
@@ -419,6 +420,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T35 | Remediation 8: the two real gaps from verification attempt 8 | viewer/app follow-through-consent.js; app-round-start.test.js, app-threads.spec.js | sub-lead | sub-lead | every Spec command | done |
 | T36 | Remediation 9: the five real gaps from verification attempt 9 | viewer/app follow-through.js, follow-through-consent.js, round-start.js, packages.js, rounds.js, threads.js, chat.js, chat-cache.js, project-lead-actions.js; app-round-start.test.js, app-packages.test.js, project-lead.test.js | sub-lead | sub-lead | every Spec command | done |
 | T37 | Remediation 10: the five real gaps from verification attempt 10 | viewer/app round-start.js, private-secrets.js, packages.js; viewer/pages/thread.js; app-round-start.test.js, app-private-secret-card.test.js, app-packages.test.js, app-merged.spec.js, helpers/finished-round.js | sub-lead | sub-lead | every Spec command | done |
+| T38 | Remediation 11: the two real gaps from verification attempt 11 | viewer/pages/thread.js; protocol/app lead.md, cards-lead.md; app-merged.spec.js | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -572,3 +574,6 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — T37 accepted (written by the sub-lead): every Spec command, the private credential, package and handoff tests and 280 browser tests pass.
 - 2026-12-25 — Choice: T37, round-start.js: an open private credential request holds a round start back, as an open command or root command does, instead of being withdrawn. The user can answer or decline it, and it expires within the hour.
 - 2026-12-25 — Choice: T37, thread.js: the chat keeps a saved list as a plain record. Its buttons are in the open merged card, or on its pin when no merged card is open.
+- 2026-12-25: Verification attempt 11: both verifiers reported gaps, three after merging. One is a rare path, now in Accepted Risks; the other two are fixed in T38 (REMEDIATION-11.md).
+- 2026-12-25 — T38 accepted (written by the sub-lead): every Spec command and 282 browser tests pass.
+- 2026-12-25 — Choice: T38, thread.js: a pinned saved list has the same heading as inside the merged card, "Saved for later: N things", and names its round only when that round is an earlier one.
