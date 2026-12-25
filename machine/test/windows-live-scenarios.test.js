@@ -111,3 +111,9 @@ test('archive retains both folders without asking again', async () => {
 test('silent editor with no recognizable save prompt lacks coverage', async () => {
   assert.equal(await run('dirty-quit', fake({ missing: true }).deps), 77);
 });
+
+test('cancel keeps the modified scene in the same editor', async () => {
+  const f = fake();
+  assert.equal(await run('cancel', f.deps), 0);
+  assert.equal(f.calls(), 3);
+});

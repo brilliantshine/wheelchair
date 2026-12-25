@@ -199,6 +199,13 @@ async function dirtyQuit(deps, ctx) {
   check(!(await sceneCommand(deps, ctx, identity, 'save')).dirty, 'saved after archive');
   await closeEditor(deps, ctx, identity);
 }
+async function cancel(deps, ctx) {
+  const identity = await modified(deps, ctx);
+  await resumeDirty(deps, ctx, identity);
+  await reuse(deps, ctx, identity, deps.win);
+  check(!(await sceneCommand(deps, ctx, identity, 'save')).dirty, 'scene saved after cancel');
+  await closeEditor(deps, ctx, identity);
+}
 async function run(name, deps) {
   const ctx = context(deps);
   try {
@@ -207,6 +214,7 @@ async function run(name, deps) {
     else if (name === 'shared') await shared(deps, ctx);
     else if (name === 'restart') await restart(deps, ctx);
     else if (name === 'dirty-quit') await dirtyQuit(deps, ctx);
+    else if (name === 'cancel') await cancel(deps, ctx);
     else throw new NotCovered('not built yet');
     return 0;
   } catch (error) {

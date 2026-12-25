@@ -410,7 +410,7 @@ async function main() {
     process.exit(code);
   }
   if (!process.env.WHEELCHAIR_UNITY && selected[0] !== 'classic') { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
-  if (!['classic', 'slow-startup', 'clean-quit', 'shared', 'restart', 'dirty-quit'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
+  if (!['classic', 'slow-startup', 'clean-quit', 'shared', 'restart', 'dirty-quit', 'cancel'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   let code = 1;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
   deadline = Date.now() + timeoutMs;
