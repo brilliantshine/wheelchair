@@ -418,13 +418,13 @@ class WinBridge {
       if (found.editor && !app) return blocked('An external Unity editor is using this copy.', quitBlockedReason('blocked: opened outside Wheelchair; close it by hand'));
       if (app) {
         if (restricted) return { ...blocked('Unity is open.', 'Ask your starter to close the editor and retry preparation.'), needsOwner: true };
-        if (observeOnly) return blocked('Unity is open.', 'Send this back to the worker to prepare again.');
+        if (observeOnly) return blocked('Unity is open.', '');
         const quit = await this.apps.quitEditor(app, prepare ? 'worker merge preparation' : 'copy retirement', { state: editorState, explicit: prepare });
         if (quit === 'requested') {
           if (!await this.apps.waitForExit(app, { timeout: this.retireTimeoutMs })) return blocked('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
         } else if (quit === 'outstanding') {
           if (!await this.apps.waitForExit(app, { timeout: 0 })) return blocked('Unity is still open.', 'Finish or cancel the save prompt and close Unity by hand.');
-        } else if (quit !== 'gone') return blocked(quitBlockedReason(quit) || `Unity quit returned ${quit}.`, 'Check Windows and retry.');
+        } else if (quit !== 'gone') return blocked(quitBlockedReason(quit) || `Unity quit returned ${quit}. Check Windows and retry.`, '');
       }
       return null;
     } catch (err) { return blocked(`Could not confirm Unity has exited: ${err.message}.`, 'Check Windows and retry.'); }
@@ -437,7 +437,8 @@ class WinBridge {
   }
 
   async prepareMerge(session, ctx) {
-    if (session.role !== 'worker' || !session.created_worktree || session.repos) throw error(403, 'only a worker in its own separate checkout may prepare a merge');
+    const ownsCheckout = session.worktree && Object.values(this.service.sessions).some(worker => worker.role === 'worker' && worker.thread_id === session.thread_id && worker.created_worktree && !worker.repos && worker.worktree && path.resolve(worker.worktree) === path.resolve(session.worktree));
+    if (session.role !== 'worker' || session.repos || !ownsCheckout) throw error(403, 'only a worker in its own separate checkout may prepare a merge');
     if (!this.exists(ctx)) return { state: 'ready' };
     return this.withCopyLock(ctx.key, async () => {
       this.clearMergeReady(ctx);
@@ -490,13 +491,15 @@ class WinBridge {
         let tip, branch;
         try { tip = this.gitValue(ctx.worktree, 'rev-parse', 'HEAD'); branch = this.gitValue(ctx.worktree, 'branch', '--show-current'); } catch { return refuse('Worker checkout cannot be checked.'); }
         const ready = readState(this.stateDir, ctx.key).merge_ready;
-        if (!ready || ready.thread !== worker.thread_id || ready.copy !== ctx.key || ready.branch !== branch || ready.head !== tip || matched.some(sha => sha !== tip)) { this.clearMergeReady(ctx); return refuse('Worker merge readiness is missing or stale.'); }
+        if (!ready || ready.thread !== worker.thread_id || ready.copy !== ctx.key || ready.branch !== branch || ready.head !== tip || matched.some(sha => sha !== tip)) return refuse('Worker merge readiness is missing or stale.');
         const blocked = await this.quitGate(ctx, { observeOnly: true });
-        if (blocked) return refuse(`${blocked.reason} ${blocked.action}`);
+        if (blocked) return refuse(blocked.reason);
+        let changed;
         try {
           const sync = await this.syncLocked(ctx);
-          if (sync.conflicts.length || sync.unresolved.length || this.gitValue(ctx.worktree, 'status', '--porcelain') || this.gitValue(ctx.worktree, 'rev-parse', 'HEAD') !== tip || !readState(this.stateDir, ctx.key).merge_ready) return refuse('Worker copy changed after preparation.');
+          changed = sync.conflicts.length || sync.unresolved.length || this.gitValue(ctx.worktree, 'status', '--porcelain') || this.gitValue(ctx.worktree, 'rev-parse', 'HEAD') !== tip || !readState(this.stateDir, ctx.key).merge_ready;
         } catch (err) { return refuse(`Worker copy could not be checked: ${err.message}.`); }
+        if (changed) return refuse('Worker copy changed after preparation.');
         return check(index + 1);
       });
     };
