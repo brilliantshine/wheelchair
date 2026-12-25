@@ -10,18 +10,26 @@ function check(value, message) {
   if (!value) throw Object.assign(Error(message), { status: 409 });
 }
 
+// A base says where work starts, not where a session works, and it can change
+// under a live lead or a saved assignment, so no digest here includes it.
+// Filtering keeps the key order, which saved digests depend on.
+const filterKeys = (value, keep) => Object.fromEntries(Object.entries(value).filter(([key]) => keep(key)));
+const unbased = value => filterKeys(value, key => !['default_branch', 'base_branch', 'repository_default'].includes(key));
+const only = (value, ...keys) => filterKeys(value, key => keys.includes(key));
+
 function binding(session) {
+  const group = session.multi_repo && { ...unbased(session.multi_repo), repos: session.multi_repo.repos.map(unbased) };
   return require('./journal').digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
-    session.native_plan, session.worktree, identity(session.branch, session.thread_id), session.multi_repo, session.primary_worktree,
-    session.repos && Object.fromEntries(Object.entries(session.repos).map(([alias, repo]) => [alias, Object.hasOwn(repo, 'branch') ? { ...repo, branch: identity(repo.branch, session.thread_id) } : repo]))]);
+    session.native_plan, session.worktree, identity(session.branch, session.thread_id), group, session.primary_worktree,
+    session.repos && Object.fromEntries(Object.entries(session.repos).map(([alias, repo]) => [alias, unbased(Object.hasOwn(repo, 'branch') ? { ...repo, branch: identity(repo.branch, session.thread_id) } : repo)]))]);
 }
 
 function workspace(options, lead, session) {
   if (!session.multi_repo) return !session.repos && !session.primary_worktree && !lead.multi_repo && !lead.repos;
   const { primary, repos } = session.multi_repo;
-  const same = require('node:util').isDeepStrictEqual;
-  return options.nativePilotPlanning === true && Array.isArray(repos) && same(options.nativePilotMembers, repos)
-    && same(lead.multi_repo, session.multi_repo) && lead.primary_worktree === session.primary_worktree
+  const { sameRepositories } = require('./selection');
+  return options.nativePilotPlanning === true && Array.isArray(repos) && sameRepositories(options.nativePilotMembers, repos)
+    && sameRepositories(lead.multi_repo, session.multi_repo) && lead.primary_worktree === session.primary_worktree
     && session.primary_worktree === path.join(session.worktree, primary)
     && require('./selection').enrolled(options, session.repos?.[primary]?.path)
     && (!session.native_project || session.native_project === session.repos[primary].path)
@@ -41,7 +49,9 @@ function assignmentFile(service, session, roundProject) {
 }
 
 function checkout(session) {
-  return require('./journal').digest([session.worktree, identity(session.branch, session.thread_id), session.primary_worktree, session.multi_repo]);
+  const group = session.multi_repo && { ...only(session.multi_repo, 'id', 'primary', 'repos'),
+    repos: session.multi_repo.repos.map(member => only(member, 'alias', 'path')) };
+  return require('./journal').digest([session.worktree, identity(session.branch, session.thread_id), session.primary_worktree, group]);
 }
 
 async function assigned(service, session) {

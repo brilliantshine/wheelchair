@@ -992,3 +992,166 @@ for (const [cli, oldVersion, newVersion] of [['claude', '2.1.348', '2.1.357'], [
     }
   });
 }
+
+// The hub sends bases with a start. The operator's members and a parent recorded
+// before a base was known carry none.
+function basedGroup() {
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  const based = repos.map(r => ({ ...r, base_branch: 'dev', default_branch: 'dev' }));
+  const recorded = { primary: 'primary', id: 'm', repos };
+  const group = { ...recorded, repos: based };
+  const members = [[based[0], { ...based[1], alias: 'renamed' }], [based[0], { ...based[1], path: '/three' }],
+    based.slice(0, 1), [...based, { alias: 'extra', path: '/three' }]];
+  const groups = [{ ...group, id: 'other' }, { ...group, primary: 'other' }, ...members.map(list => ({ ...group, repos: list }))];
+  return { repos, recorded, group, members, groups };
+}
+
+test('a group that differs only in its bases keeps native lead, helper, worker and verifier selection', () => {
+  const { select, preflight, startup } = require('../lib/native/selection');
+  const { repos, recorded, group, members, groups } = basedGroup();
+  const service = { options: startup({ nativePilotProject: '/one', nativePilotChildren: 'true',
+    nativePilotPlanning: 'true', nativePilotMembers: JSON.stringify(repos) }), sessions: {} };
+  const paths = root => Object.fromEntries(repos.map(r =>
+    [r.alias, { path: r.path, worktree: root + '/' + r.alias, branch: 'wc/t' }]));
+  const shared = { worktree: '/group', branch: 'wc/t', repos: paths('/group') };
+  const lead = { role: 'lead', thread_id: 't', cli: 'codex', project_dir: '/one', multi_repo: group };
+  const start = (input, session = {}, over = {}) => select(service, input, connectors.machine(input.cli), session, over);
+  assert.equal(start(lead), 'lead');
+  for (const list of members) assert.equal(start({ ...lead, multi_repo: { ...group, repos: list } }), null);
+
+  // A stream lead whose saved session has no base yet.
+  service.options.nativePilotProviders = ['pi'];
+  const session = { ...shared, multi_repo: recorded, primary_worktree: '/group/primary' };
+  assert.equal(start({ ...lead, cli: 'pi' }, session), 'lead');
+  assert.equal(start({ ...lead, cli: 'pi' }, { ...session, multi_repo: group }), 'lead');
+  for (const changed of groups) assert.equal(start({ ...lead, cli: 'pi', multi_repo: changed }, session), null);
+
+  const parent = { role: 'lead', thread_id: 't', transport: 'native', session_instance: 'p', multi_repo: recorded, ...shared };
+  service.sessions.parent = parent;
+  const helper = () => start({ ...lead, role: 'researcher', started_by: 'parent' }, { ...shared, started_by_instance: 'p' });
+  assert.equal(helper(), 'researcher');
+  for (const changed of groups) {
+    parent.multi_repo = changed;
+    assert.equal(helper(), null);
+  }
+
+  if (process.platform !== 'linux') return;
+  Object.assign(service.options, { nativePilotBuilds: true, nativePilotWorkerWrites: true, nativePilotSandbox: '/usr/bin/bwrap' });
+  const comparison_build = { mode: 'comparison' };
+  Object.assign(parent, { role: 'sub-lead', comparison_launch: 'started', comparison_build });
+  const child = { worktree: '/child', branch: 'wc/t', repos: paths('/child'), started_by_instance: 'p', created_worktree: true };
+  for (const [role, comparison_report, profile] of [['verifier', { revision: { primary: 'a'.repeat(40) } }, 'verifier'],
+    ['worker', { task: 'one', acceptance_id: 'accepted' }, 'build-worker']]) {
+    const input = { ...lead, cli: 'pi', role, started_by: 'parent', comparison_build, comparison_report, required_native_protocol: 1 };
+    parent.multi_repo = recorded;
+    assert.equal(start(input, child, { guarded: true }), profile);
+    assert.doesNotThrow(() => preflight(service, input, connectors.machine('pi')));
+    for (const list of members) assert.throws(() => preflight(service,
+      { ...input, multi_repo: { ...group, repos: list } }, connectors.machine('pi')), { status: 409 });
+    for (const changed of groups) {
+      parent.multi_repo = changed;
+      assert.equal(start(input, child, { guarded: true }), null);
+    }
+  }
+});
+
+test('the worker edit tool accepts a group that differs only in its bases and no other group', async t => {
+  if (process.platform !== 'linux') return t.skip('Linux sandbox');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { edit } = require('../lib/native/edit');
+  const { binding } = require('../lib/native/build');
+  const { repos, recorded, group, members, groups } = basedGroup();
+  const root = fs.realpathSync(require('../../test-support/run-dir').makeTempSync('native-group-edit-'));
+  const checkout = path.join(root, 'worker'), cwd = path.join(checkout, 'primary');
+  fs.mkdirSync(cwd, { recursive: true });
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '--quiet', '--initial-branch=work');
+  git('config', 'user.email', 'worker@localhost');
+  git('config', 'user.name', 'worker');
+  git('commit', '-qm', 'initial', '--allow-empty');
+  let base = git('rev-parse', 'HEAD');
+  const common = { status: 'ready', thread_id: 'thread', comparison_launch: 'started', comparison_instance: 'fixture',
+    comparison_build: { mode: 'comparison' } };
+  const parent = { ...common, role: 'sub-lead', name: 'builder', session_instance: 'b', worktree: root };
+  const worker = { ...common, role: 'worker', name: 'worker', cli: 'pi', session_instance: 'w', worktree: checkout,
+    started_by: 'builder', started_by_instance: 'b', branch: 'work', multi_repo: group,
+    repos: Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: path.join(checkout, r.alias), branch: 'work' }])),
+    native_edit_base: { primary: base }, native_edit_project: root, created_worktree: true,
+    comparison_report: { task: 'task', acceptance_id: 'accept' } };
+  const owners = new Map();
+  const service = { options: { nativePilotProject: root, nativePilotSandbox: '/usr/bin/bwrap', nativePilotProviders: ['pi'],
+    nativePilotWorkerWrites: true, nativePilotBuilds: true, nativePilotChildren: true, nativePilotPlanning: true },
+    sessions: { builder: parent, worker }, archiveFenced: () => false,
+    nativeOwners: { owners, matches: (owner, s) => owner.launch === s.name,
+      inspect: async name => ({ process: 'running', buildBinding: owners.get(name).buildBinding }) },
+    comparison: { journal: { status: async () => ({ reports: [] }) } } };
+  const run = async (bin, args, options) => exec(bin, args, options).then(result => ({ ok: true, ...result }),
+    error => ({ ok: false, status: error.code }));
+  const save = async (file, list, parentGroup) => {
+    service.options.nativePilotMembers = list;
+    parent.multi_repo = parentGroup;
+    // The launch bindings follow the records, so only the group checks can refuse.
+    for (const s of [parent, worker]) owners.set(s.name, { launch: s.name, buildBinding: binding(s), workerCheckout: s.worktree });
+    return edit(service, worker, { repo: 'primary', file, base, content: 'new', message: 'Save', action: 'write' }, run, () => []);
+  };
+  base = (await save('first', repos, recorded)).commit;
+  for (const list of members) await assert.rejects(save('refused', list, recorded), /worker edit unavailable/);
+  for (const changed of groups) await assert.rejects(save('refused', repos, changed), /worker edit unavailable/);
+  assert.equal(git('rev-parse', 'HEAD'), base);
+  const second = await save('second', repos, recorded);
+  assert.equal(git('show', second.commit + ':second'), 'new');
+});
+
+test('a live multi-repository lead keeps its documents when a base changes, and not when a path does', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { binding, document } = require('../lib/native/documents');
+  const { digest } = require('../lib/native/journal');
+  const { identity } = require('../lib/thread-branch');
+  const root = fs.realpathSync(require('../../test-support/run-dir').makeTempSync('native-group-docs-'));
+  const worktree = path.join(root, 'group'), cwd = path.join(worktree, 'primary');
+  fs.mkdirSync(cwd, { recursive: true });
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '--quiet', '--initial-branch=work');
+  git('config', 'user.email', 'lead@localhost');
+  git('config', 'user.name', 'lead');
+  git('commit', '-qm', 'initial', '--allow-empty');
+  const repos = [{ alias: 'primary', path: '/one' }, { alias: 'other', path: '/two' }];
+  // The hub's key order before members carried bases.
+  const recorded = { id: 'm', primary: 'primary', repos };
+  const withBase = base => ({ ...recorded, repos: repos.map(r => ({ ...r, base_branch: base, default_branch: base, repository_default: 'main' })) });
+  const checkouts = base => Object.fromEntries(repos.map(r => [r.alias, { path: r.path, worktree: path.join(worktree, r.alias),
+    branch: 'work', default_branch: base, origin_slug: 'owner/' + r.alias }]));
+  const session = { name: 'lead', role: 'lead', cli: 'codex', status: 'ready', thread_id: 't', session_instance: 'i',
+    native_plan: 'plan', worktree, branch: 'work', primary_worktree: cwd, multi_repo: withBase('main'),
+    repos: checkouts('main'), default_branch: 'main' };
+  fs.mkdirSync(path.join(root, 'native-plans'));
+  fs.writeFileSync(path.join(root, 'native-plans', digest(['/one', 't']) + '.json'),
+    JSON.stringify({ checkout: digest([worktree, identity('work', 't'), cwd, recorded]), slug: 'plan' }));
+  const owner = { restartProject: '/one', documentBinding: binding(session) };
+  const service = { stateDir: root, options: { nativePilotProject: '/one', nativePilotChildren: true, nativePilotPlanning: true,
+    nativePilotDocuments: '@thread', nativePilotMembers: repos }, sessions: { lead: session },
+    nativeOwners: { owners: new Map([['lead', owner]]), matches: () => true }, archiveFenced: () => false };
+  const run = async (bin, args, options) => exec(bin, args, options).then(result => ({ ok: true, ...result }),
+    error => ({ ok: false, status: error.code }));
+  const file = 'docs/plans/plan/IDEA.md';
+  const read = () => document(service, session, { operation: 'read-document', file }, run);
+  const expected = { base: git('rev-parse', 'HEAD'), file, content: null };
+  assert.deepEqual(await read(), expected);
+  Object.assign(session, { multi_repo: withBase('dev'), repos: checkouts('dev'), default_branch: 'dev' });
+  assert.deepEqual(await read(), expected);
+
+  session.repos.other.origin_slug = 'owner/changed';
+  await assert.rejects(read(), /document outside assignment/);
+  session.repos = checkouts('dev');
+  service.options.nativePilotMembers = [repos[0], { alias: 'other', path: '/three' }];
+  await assert.rejects(read(), /document outside assignment/);
+  service.options.nativePilotMembers = repos;
+  session.multi_repo.repos[1].path = '/three';
+  await assert.rejects(read(), /plan assignment changed/);
+  session.multi_repo = withBase('dev');
+  assert.deepEqual(await read(), expected);
+});
