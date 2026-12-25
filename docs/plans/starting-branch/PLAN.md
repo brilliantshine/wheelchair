@@ -119,7 +119,7 @@ A branch picked for the thread itself, before it starts, wins in every row; the 
 | Follow-up that depends on its parent | The parent's effective base, matched by repository path and read when it is opened; the setting for a repository the parent lacks |
 | Independent follow-up | The setting when it is opened |
 | Package part | The coordinator's effective base, matched the same way |
-| New round of the same thread | The thread's effective base, per member, in place of `service.defaultBranch` in `machine/lib/thread-round.js`. `wc.js round start` takes an optional `--base <branch>` (`<alias>:<branch>` for multi-repo, repeatable) that replaces it for this and later rounds. The round's saved start keeps the resolved bases, and a retry naming others is refused |
+| New round of the same thread | The thread's effective base, per member, in place of `service.defaultBranch` in `machine/lib/thread-round.js`. `wc.js round start` takes an optional `--base <branch>` (`<alias>:<branch>` for multi-repo, repeatable) that replaces it for this and later rounds. A round start in flight or finished keeps its resolved bases, and a retry of it naming others is refused; a start refused for a missing base keeps none |
 | Assistant or project lead `start` and `save-idea` | An optional `--base <branch>`, passed like `--verification`; else the setting |
 | Imported handoff | The base in the file |
 
@@ -206,7 +206,7 @@ project. It affects only threads started afterwards and sends no notice to runni
 ### S7. Switching a running thread
 
 **Command.** `wc.js session switch-base <branch> [--repo <alias>]`, then `--continue`, `--abort` or
-`--finish <commit>`. Only the thread's live lead may run it. The hub (`viewer/app/base-switch.js`) owns
+`--finish <commit>`; `--repo` picks the member in all four. Only the thread's live lead may run it. The hub (`viewer/app/base-switch.js`) owns
 the pending switch and the base, and saves each step before it happens, as `round-start.js` does for a
 round. The machine (`machine/lib/base-switch.js`) does the git work. If the branch does not exist, the
 lead asks in a `question` whether to create it, then runs
@@ -218,7 +218,8 @@ lead asks in a `question` whether to create it, then runs
   or export; a running command or post-verification;
 - an automatic merge attempt is running in this hub (one left without an outcome by a hub restart does not
   count; the pull request's own state decides);
-- the thread's branch on GitHub has commits this checkout lacks (the lead merges them in first);
+- the thread's branch on GitHub has commits this checkout lacks (the lead merges them in first). This is
+  judged on the same fetched tip that phase 1 saves for the push, never on a separate reading;
 - that member's pull request is merged, or the thread fixes someone else's pull request;
 - the thread is a package coordinator with an opened part, since later parts build on merged earlier ones;
 - the branch is missing, hidden (S3) or already the base;
@@ -261,7 +262,8 @@ commit is the branch's tip, the checkout is clean and nothing is unsettled (the 
 If step 3 fails or its reply is lost, read the remote branch before anything else. At the saved commit:
 the push worked, carry on. At the old tip: put the pull request's base back and stay pending. Unreadable,
 moved by someone else, or the base could not be put back: change nothing more, stay pending and say
-which. Running `--finish` again starts from this same reading.
+which. Running `--finish` again starts from this same reading. When someone else moved the branch, the
+message tells the lead to `--abort`, merge their commits in and switch again.
 
 **`--abort`** is available whenever GitHub does not have the moved branch, including after a `--finish`
 that stopped. It puts back the pull request's base if that changed, saves the present tip and any
@@ -289,7 +291,8 @@ checked once and then finished one by one. Merged members keep their base.
 
 After a switch, earlier full runs, verifier results, comparison captures and `done` heads count as
 history, never as evidence for the moved commit. `full` threads need a fresh verifier and a full run of
-the moved commit before `--finish`; `quick` and `skip` follow their own rules. Repo law is read at the
+the moved commit before `--finish`; members switched together are checked together, and a change to any
+of their tips, including an abort, needs that check again before another is finished; `quick` and `skip` follow their own rules. Repo law is read at the
 new merge-base. The lead tells the user what moved, any conflicts and what was checked again.
 
 ### S9. Screens
@@ -377,6 +380,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 |---|---------------|-------|
 | C1 | Start a browser thread and open a saved idea on a deleted branch, then pick another in the recovery picker: the same thread opens on the new branch and the first message arrives exactly once | review-round-1 |
 | C2 | Run a switch through a real hub and machine against a temporary remote, with a two-member thread that has one merged member: only the chosen member's branch and base move, a new helper gets that base, push, handoff, `done` and automatic merging are refused while pending, and an interrupted `--finish` resumes at the checked commit | review-round-1 |
+| C3 | Archive a thread after phase 1 and before `--finish` with GitHub unreachable, through a real hub and machine: the old base and branch are restored, later work is kept at `after`, and only then does cleanup run | review-round-3 |
+| C4 | A round start with `--base dev` completes but its reply is lost, then the same decision is retried with `--base main`: refused, with the checkout and saved base still on `dev` | review-round-3 |
 
 ## Review Rounds
 
@@ -448,6 +453,18 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 **Input:** `0e44aae6b2fe02e8f09e7e8af56ee8e1ef32eaee`. **State:** reserved.
 
 **Changed since Round 2:** S1 (a pick wins, saved round bases), S5 (ordinary fetch kept), S7 (refusals, remote tip saved in phase 1, merged during finish, Archive, multi-repo together), S8 merged row, S9 edit form, Decision 20, Accepted Risks.
+
+**Outcome:** clean.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Saved round bases conflict with picking another base | upheld | S1 |
+| intent | minor | `--repo` unclear on the other command forms | upheld | S7 |
+| intent | minor | No way out named when someone else moved the branch | upheld | S7 |
+| mechanics | blocking | The lease tip and the refusal check could read different tips | downgraded (minor) | Needs a push landing between two reads inside one command; S7 already refuses extra remote commits. Wording now requires one reading |
+| mechanics | major | Members checked together can be finished after one changes | downgraded (minor) | `lead.md` already accepts `verified` only when every member matches the verified commits, so a mismatch is caught before `done`; S8 now says to check again |
+| mechanics | minor | Archive after phase 1 with GitHub unreachable | check-once-built | C3 |
+| mechanics | minor | Lost reply, then a retry with another base | check-once-built | C4 |
 
 ## Implementation Tasks
 
