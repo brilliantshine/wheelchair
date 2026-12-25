@@ -157,7 +157,7 @@ None. Nothing in the Spec exists at the approved commit.
 | # | Objective | Ownership boundary | Lane | Session | Validation | Status |
 |---|-----------|--------------------|------|---------|------------|--------|
 | T1 | tricky: Find, launch and normally quit the exact Unity editor and keep durable records | machine/lib/win-unity.js, win-apps.js, test/win-apps.test.js, test/fixtures/win/powershell.exe | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-4 | win-apps tests | done |
-| T2 | tricky: Editor command, per-copy launch guard, starter handoff and session lifetime | machine/lib/win.js, win-args.js, viewer/app/wc.js, win-args, win-service, win, wc-win tests | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-5 | win-args, win-service, win, wc-win tests | in_progress |
+| T2 | tricky: Editor command, per-copy launch guard, starter handoff and session lifetime | machine/lib/win.js, win-args.js, viewer/app/wc.js, win-args, win-service, win, wc-win tests | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-6 | win-args, win-service, win, wc-win tests | in_progress |
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard | | win-service, archive, planning and cleanup tests | pending |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard | | win-service, service and native integration tests | pending |
 | T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
@@ -184,3 +184,5 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — Choice: T1, win-apps.js: an unresolved launch reports the matching editor it found without claiming it.
 - 2026-12-24 — Choice: T1, win-apps.js: stopping an editor by id asks it to quit; stop-all and session cleanup leave it open.
 - 2026-12-24 — Choice: T1, win-apps.js: a repeated quit returns outstanding instead of prompting again.
+- 2026-12-24 — T2 attempt 1 (66f78969e) sent back, same tier, corrected brief: a run held the copy lock throughout, external editors could be asked to quit, stop-all closed the shared editor, and archive could skip its final sync. Tests passed (52 and 14).
+- 2026-12-24 — Choice: sub-lead, win stop: without an id it leaves the shared editor open; closing it takes the editor's id or win editor --close.
