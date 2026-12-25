@@ -94,6 +94,10 @@ exactly its items; read the earlier plan's Deferred notes. A typed request cover
 names its card id when starting. Moving a saved list opens a follow-up waiting on its own
 round; leaving it keeps it readable. Package members retain their follow-up thread.
 
+The user's newest round choice wins until a round begins. A start under a replaced choice is
+refused and says so: start nothing, and record that request as stopped. A late answer to a question
+from an earlier round is refused too; ask again if the user still wants it.
+
 Run `wc.js round start --record <id> --proof <proof> --title <title> --work fix|plan
 [--list <card id>]` alone, with no other command alongside it; native leads use
 `wheelchair_round` with the same fields. Use the delivered record and proof and the frozen
