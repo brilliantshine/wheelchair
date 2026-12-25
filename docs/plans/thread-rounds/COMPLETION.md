@@ -13,8 +13,8 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 state and boundary | this run | `viewer/app/rounds.js:3-90` | `viewer/test/app-rounds.test.js` |
-| S2 Done, merged, status, lists, agents | this run | `viewer/app/cards.js:138`, `viewer/app/completion-merges.js:15-25`, `viewer/app/status.js:10-75`, `viewer/app/views.js:56-60` | S1, S2, S8 command |
+| S1 state and boundary | this run | `viewer/app/rounds.js:3-96` | `viewer/test/app-rounds.test.js` |
+| S2 Done, merged, status, lists, agents | this run | `viewer/app/cards.js:138`, `viewer/app/completion-merges.js:15-25`, `viewer/app/status.js:10-75`, `viewer/app/views.js:57-61` | S1, S2, S8 command |
 | S2 approvals, planning, succession, delegation, follow | this run | `viewer/app/planning.js:35-200`, `viewer/app/succession.js:150-382`, `viewer/app/project-delegation.js:93` | S2 approvals command |
 | S2 Handoff | this run | `viewer/app/handoff.js:314-374` | S7, S9 command |
 | S2 Check from a finished round | this run | `viewer/app/follow-through-consent.js`, `viewer/app/chat.js` | `app-follow-through-consent.test.js`, `app-round-start.test.js` |
@@ -483,6 +483,31 @@ Attempt 13 checked `803a1f298`: both verifiers reported FAIL, with three gaps af
 | `round-decision-parent` | Fixed; "a thread started from an earlier round's Done or Check builds on that round (S8)" now also opens one under the choice that began round 2 |
 
 With the old code put back, the tests of the first and third gaps fail.
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          exit 0  # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          exit 0  # pass 218  # fail 0
+app-round-start ... wc-cli                         exit 0  # pass 215  # fail 0
+thread-round, thread-branch, native-runner         exit 0  # pass 137  # fail 0
+app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
+app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
+browser: the same five specs                       exit 0  283 passed, 5 skipped (3.2m)
+```
+
+### Remediation 14
+
+Attempt 14 checked `8341007bd`: both verifiers reported FAIL, with two gaps after merging. The list and the causes are in `REMEDIATION-14.md`; each fix commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `earlier-plan-approval` | Fixed; "an approval in round 2 never takes a restored round 1 plan (S2, S4)" uses a real checkout, and a stand-in for another machine |
+| `one-pr-wording` | Fixed |
+
+With the old code put back in either `planning.js` or `views.js`, the new test fails. The plan discovery, remote plan, planning and branch name tests also pass (182).
 
 Results on the fixed build (the test files of each line are the same as under Remediation 1):
 
