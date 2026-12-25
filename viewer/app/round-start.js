@@ -16,6 +16,17 @@ function ineligible(thread) {
   return null;
 }
 
+// Checked before a question offers a round. One saved for after the merge waits for it by itself.
+async function assertOffer(hub, thread, when) {
+  if (when === 'after-merge') {
+    const cannot = ineligible(thread);
+    if (cannot) throw appError(422, cannot);
+    return;
+  }
+  const answer = await allowed(hub, thread);
+  if (!answer.ok) throw appError(422, answer.unmerged ? `${answer.reason} before a round can start now; offer it for after the merge instead` : answer.reason);
+}
+
 async function allowed(hub, thread) {
   const refuse = (reason, unmerged = false) => ({ ok: false, reason, facts: null, ...(unmerged ? { unmerged } : {}) });
   const cannot = ineligible(thread);
@@ -82,8 +93,9 @@ function publicState(hub, thread) {
   if (cannot) return no(cannot);
   if (thread.archived) return no('this thread is archived');
   if (thread.handed_off || require('./handoff.js').frozen(hub, thread)) return no('this thread is handed off');
-  if (!require('./completion-merges.js').isMerged(thread)) return no('every pull request must be merged');
-  if (pending(thread)) return no('a new round is starting');
+  if (!require('./completion-merges.js').landed(thread)) return no('every pull request must be merged');
+  if (pending(thread)) return { ...no('a new round is starting'), busy: true };
+  if (openDecisions(thread).length) return { ...no(ON_ITS_WAY), busy: true };
   const restart = leadProblem(thread);
   return { allowed: true, reason: null, ...(restart ? { restart } : {}) };
 }
@@ -243,25 +255,29 @@ const savedList = (thread, id) => (thread.cards || []).find(c => c.id === id && 
 
 // A decision that will start a round and has not finished: queued for the lead, or still open there.
 const queuedFor = (thread, id) => (thread.sessions || []).some(s => (s.queue || []).some(entry => entry.follow_id === id || entry.id === id));
-function openDecisionLists(thread) {
+// `asked` is the request a question came from: its own answer takes its place.
+function openDecisions(thread, asked = null) {
   const consent = require('./follow-through-consent.js');
-  const lists = new Set();
-  for (const session of thread.sessions || []) for (const entry of session.queue || []) if (entry.follow?.round?.list) lists.add(entry.follow.round.list);
+  const begun = new Set([thread.round, ...(thread.rounds || [])].map(round => round?.decision).filter(Boolean));
+  const open = record => record !== asked && record.state !== 'settled' && !begun.has(record.id);
+  const decisions = [];
+  for (const session of thread.sessions || []) for (const entry of session.queue || []) if (entry.follow?.round) decisions.push(entry.follow.round);
   for (const record of thread.follow_through || []) {
-    if (record.state !== 'settled' && record.round?.list) lists.add(record.round.list);
+    if (record.round && open(record)) decisions.push(record.round);
     for (const { round, outcome } of Object.values(record.offers || {})) {
-      if (!round?.list || round.when !== 'now' || !outcome) continue;
+      if (round?.when !== 'now' || !outcome) continue;
       const answer = thread.follow_through.find(item => item.input_id === outcome.notification);
-      if (answer ? answer.state !== 'settled' && consent.consentOf(thread, answer)?.action === 'round' : outcome.action === 'round' && queuedFor(thread, outcome.notification)) lists.add(round.list);
+      if (answer ? open(answer) && consent.consentOf(thread, answer)?.action === 'round' : outcome.action === 'round' && queuedFor(thread, outcome.notification)) decisions.push(round);
     }
   }
-  return lists;
+  return decisions;
 }
+const ON_ITS_WAY = 'a new round is already on its way';
 
 // Where every unfinished list stands, from the facts that hold it. Called in each save that begins,
 // stops or replaces one of them; `started`, `moved` and `left` are final.
 function syncLists(thread) {
-  const decided = openDecisionLists(thread);
+  const decided = new Set(openDecisions(thread).map(round => round.list).filter(Boolean));
   for (const card of thread.cards || []) {
     if (card.kind !== 'deferred' || !['open', 'next', 'starting'].includes(card.saved)) continue;
     card.saved = thread._round_start?.list === card.id || decided.has(card.id) ? 'starting'
@@ -421,17 +437,19 @@ function wake(hub, threadId) {
   if (hub.threadWork?.has('next_round', threadId)) hub.trackDelivery(() => activate(hub, threadId));
 }
 
-// Where the saved round stands, for its card and the merged card, from saved facts only.
+// Where the saved round stands, for its card and the merged card, from saved facts only. It is
+// starting once the lead has the decision, and can be removed until the start itself is pending.
 function nextState(hub, thread) {
   const next = thread.next_round;
   if (!next) return null;
-  const say = (state, reason = null) => ({ card: next.card, title: next.title, work: next.work, ...(next.list ? { list: next.list } : {}), state, reason });
+  const say = (state, reason = null) => ({ card: next.card, title: next.title, work: next.work, ...(next.list ? { list: next.list } : {}), state, reason, removable: !pending(thread) });
   if (pending(thread) && thread._round_start.next === next.card) return say('starting');
-  if (next.record && findRecord(thread, next.record)?.state === 'settled') return say('blocked', 'the lead stopped it; remove it or ask again');
-  if (next.record && !next.waiting) return say('starting');
-  if (!next.record && !require('./completion-merges.js').isMerged(thread)) return say('waiting');
+  const record = next.record && findRecord(thread, next.record);
+  if (record?.state === 'settled') return say('blocked', 'the lead stopped it; remove it or ask again');
+  if (record && !next.waiting) return say('starting');
+  if (!next.record && !require('./completion-merges.js').landed(thread)) return say('waiting');
   if (!require('./lead-recipient.js').currentLiveLead(thread)) return say('restart', 'restart the lead to begin');
   const reason = next.waiting || refusal(hub, thread);
   return reason ? say('blocked', reason) : say('waiting');
 }
-module.exports = { wake, pressList, pressNext, saveNext, removeNext, activate, nextState, syncLists, savedList, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
+module.exports = { assertOffer, openDecisions, ON_ITS_WAY, wake, pressList, pressNext, saveNext, removeNext, activate, nextState, syncLists, savedList, start, settleForArchive, sweep, allowed, refusal, check, publicState, begin, settle, finish, result, pending };
