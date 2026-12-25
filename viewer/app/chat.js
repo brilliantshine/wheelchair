@@ -400,7 +400,9 @@ function chatCardSelector(cards, thread) {
 function shownPins(thread) {
   const current = require('./rounds.js').currentCards(thread);
   const built = current.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
-  return Object.values(thread.pinned || {}).filter((card) => {
+  const saved = (thread.cards || []).filter(card => card.kind === 'deferred' && card.saved === 'open');
+  return [...Object.values(thread.pinned || {}).filter(card => !saved.some(item => item.id === card.id)), ...saved].filter((card) => {
+    if (card.kind === 'deferred' && card.saved && card.saved !== 'open') return false;
     if (card.kind === 'progress') { const { activeProgress, doneBoundary } = require('./status.js'); if (!activeProgress(thread, doneBoundary(thread))) return false; }
     if (card.kind === 'offer') return (!thread.round || current.some(item => item.id === card.id)) && !current.find((item) => item.id === card.id)?.answered;
     if (card.kind === 'idea' && thread.round && !current.some(item => item.id === card.id)) return false;
@@ -714,7 +716,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     comparison_rows: comparisonRows,
     comparison_card_ids: [...groupedCardIds],
     cards: publicCards.filter(keptInChat),
-    pinned: shownPins(thread).map((card) => publicCards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
+    pinned: shownPins(thread).map((card) => { const projected = publicCards.find((item) => item.id === card.id) || followThrough.publicRecord(card); return card.kind === 'deferred' && card.saved === 'open' ? { ...projected, round_number: require('./rounds.js').forCard(thread, card) } : projected; }),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.

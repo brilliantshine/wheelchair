@@ -264,3 +264,54 @@ test('permit admission ignores a finished round permit', async () => {
     await assert.rejects(f.hub.acceptCard(request), /permit request is already open/);
   } finally { f.restore(); }
 });
+
+test('A: first Done saves the locked two-part list', async () => {
+  const { beforeRound2 } = require('./helpers/finished-round.js');
+  const f = await fixture(`printf '%s' '${JSON.stringify(view)}'`);
+  try {
+    const t = beforeRound2();
+    Object.assign(t, { id: 'one', branch: 'wc/one', default_branch: 'main', queues: {}, asides: [], archived: false });
+    t.cards = t.cards.slice(0, t.cards.findIndex(c => c.id === 'done'));
+    await f.hub.save(t);
+    await f.hub.acceptCard(payload());
+    assert.equal((await f.hub.thread('one')).cards.find(c => c.id === 'deferred').saved, 'open');
+  } finally { f.restore(); }
+});
+
+test('B: a later Done does not reset a saved list', async () => {
+  const { beforeRound2 } = require('./helpers/finished-round.js');
+  const f = await fixture(`printf '%s' '${JSON.stringify(view)}'`);
+  try {
+    const t = beforeRound2();
+    Object.assign(t, { id: 'one', branch: 'wc/one', default_branch: 'main', queues: {}, asides: [], archived: false });
+    t.cards.find(c => c.id === 'deferred').saved = 'left';
+    await f.hub.save(t);
+    await f.hub.acceptCard(payload());
+    assert.equal((await f.hub.thread('one')).cards.find(c => c.id === 'deferred').saved, 'left');
+  } finally { f.restore(); }
+});
+
+test('C: two-part follow-up is refused outside packages', async () => {
+  const { beforeRound2 } = require('./helpers/finished-round.js');
+  const f = await fixture('exit 1');
+  try {
+    const t = beforeRound2();
+    Object.assign(t, { id: 'one', branch: 'wc/one', queues: {}, asides: [], archived: false });
+    await f.hub.save(t);
+    await assert.rejects(f.hub.acceptCard({ thread_id: 'one', session: 'lead', kind: 'stub', title: 'Later', summary: 'Two-part follow-up for plan first. docs/plans/first/PLAN.md wc/one Later', depends_on_parent: true }), /Keep the two-part list/);
+  } finally { f.restore(); }
+});
+
+test('D: pins include open saved lists from multiple rounds', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const f = await fixture('exit 1');
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', queues: {}, asides: [], archived: false });
+    t.cards.find(c => c.id === 'deferred').saved = 'open';
+    t.cards.push({ id: 'later-list', kind: 'deferred', saved: 'open', locked: true, mode: 'two-part', bullets: [{ id: 'x', text: 'More' }] });
+    await f.hub.save(t);
+    const result = await require('../app/chat.js').chat(f.hub, 'one');
+    assert.deepEqual(result.pinned.filter(c => c.saved === 'open').map(c => [c.id, c.round_number]), [['deferred', 1], ['later-list', 2]]);
+  } finally { f.restore(); }
+});
