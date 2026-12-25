@@ -42,7 +42,7 @@ Source: `README.md:125`, `README.md:127`, `README.md:128`, `README.md:129`, `REA
 
 Each session gets its own temporary folder. Wheelchair checks for ended sessions at startup and periodically, then removes their folders after a grace period; files in live sessions are kept except for stale Claude temporary output. It also sweeps stale (24 hours by default) `/tmp/claude-<uid>`, `wc-*`, `*-verifier*`, and `playwright*` leftovers. `WHEELCHAIR_TMP_ROOT`, `WHEELCHAIR_TMP_SWEEP_MS`, and `WHEELCHAIR_TMP_STALE_MS` configure the root and timing; `WHEELCHAIR_BROWSER_WORKERS_DIR` sets the shared browser worker coordination directory.
 
-Source: `machine/service.js:578`, `machine/service.js:592`, `machine/service.js:1189`, `machine/service.js:2356`, `machine/service.js:3023`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:431`, `machine/lib/tmp-cleanup.js:450`, `test-support/browser-workers.js:49`
+Source: `machine/service.js:578`, `machine/service.js:592`, `machine/service.js:1189`, `machine/service.js:2363`, `machine/service.js:3030`, `machine/lib/tmp-cleanup.js:25`, `machine/lib/tmp-cleanup.js:31`, `machine/lib/tmp-cleanup.js:363`, `machine/lib/tmp-cleanup.js:372`, `machine/lib/tmp-cleanup.js:431`, `machine/lib/tmp-cleanup.js:450`, `test-support/browser-workers.js:49`
 
 ### What happens to a reusable Unity editor?
 
