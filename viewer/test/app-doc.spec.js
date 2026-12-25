@@ -243,6 +243,10 @@ test('Files lists the current round, then each finished round folded with its ow
   await ctx.patch(made.id, (t) => {
     onto(t, finishedRound());
     t.project = repo; t.worktree = repo; t.rounds[0].tips.primary = git(repo, 'rev-parse', 'HEAD').toString().trim();
+    // Round 2's own picture, then enough cards to push the round's divider off the loaded page.
+    const at = (i) => new Date(Date.parse('2026-01-03T00:00:00.000Z') + i * 1000).toISOString();
+    t.cards.push({ ...t.cards.find((c) => c.id === 'mockup'), id: 'mockup-2', plan: 'second', artifact: 'filters', title: 'Filters', at: at(0), created_at: at(0) });
+    for (let i = 1; i <= 60; i++) t.cards.push({ id: `note-${i}`, kind: 'needs', title: `Note ${i}`, body: 'Later', at: at(i), created_at: at(i), answered: true, resolved_by: 'user' });
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -255,6 +259,9 @@ test('Files lists the current round, then each finished round folded with its ow
   await earlier.locator('summary').click();
   await expect(earlier.locator('.file')).toHaveText(['IDEA.md', 'PLAN.md', 'artifacts/ · 1 artifact', 'Screen']);
   await expect(files.getByText('Screen')).toHaveCount(1);
+  await expect(page.locator('#chat .round-divider')).toHaveCount(0); // not on the loaded page
+  await expect(files.locator('.file.graph').first()).toHaveText('Filters');
+  await expect(files.getByText('Filters')).toHaveCount(1);
   await expect(earlier.getByRole('link', { name: 'PLAN.md' })).toHaveAttribute('href', `/wheelchair/app/doc?thread=${made.id}&file=PLAN.md&slug=first`);
   // A redraw for another reason keeps the fold open.
   await ctx.patch(made.id, (t) => { t.round.title = 'Search filters'; });
