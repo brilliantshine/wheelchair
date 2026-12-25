@@ -226,3 +226,20 @@ test('checks and post-verification admission stay within their round', async () 
     await assert.rejects(f.hub.acceptCard(payload({ head: check.head })), /still running/);
   } finally { f.restore(); }
 });
+
+test('reach admission ignores a finished round request', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const peers = require('../app/peers.js');
+  const original = peers.reachTarget;
+  const f = await fixture('exit 1');
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', project: '/one', queues: {}, asides: [], archived: false });
+    t.cards.splice(1, 0, { id: 'old-reach', kind: 'reach', answered: false });
+    await f.hub.save(t);
+    peers.reachTarget = async () => ({ target: { id: 'other', project: '/other', title: 'Other' } });
+    const payload = { thread_id: 'one', session: 'lead', kind: 'reach', thread: 'other', why: 'Discuss' };
+    assert.equal((await f.hub.acceptCard(payload)).kind, 'reach');
+    await assert.rejects(f.hub.acceptCard(payload), /already open/);
+  } finally { peers.reachTarget = original; f.restore(); }
+});

@@ -83,7 +83,7 @@ function addCard(thread, card, meta = {}) {
   if (SINGLETONS.has(card.kind)) {
     const old = [...rounds.currentCards(thread)].reverse().find((item) => item.kind === card.kind && !item.replaced && !item.retracted_at);
     const leadWithSublead = (meta.role === 'lead' || (thread.sessions || []).some((session) => session.name === meta.session && session.role === 'lead'))
-      && (thread.sessions || []).some((session) => session.role === 'sub-lead' && session.live && session.purpose !== 'planning');
+      && rounds.currentSessions(thread).some((session) => session.role === 'sub-lead' && session.live && session.purpose !== 'planning');
     if (card.kind === 'progress' && (card.stage === undefined || card.stage === 'build')
         && old && (old.stage === undefined || old.stage === 'build') && Array.isArray(old.tasks)
         && card.tasks === undefined && leadWithSublead) {
@@ -143,8 +143,9 @@ function currentDone(thread) {
 
 function deferredForStub(thread, done, stub) {
   if (!done || !stub.depends_on_parent || stub.adds_to) return null;
-  const doneIndex = thread.cards.indexOf(done);
-  const deferred = thread.cards.slice(0, doneIndex).findLast(card =>
+  const cards = rounds.cardsOf(thread, rounds.forCard(thread, done));
+  const doneIndex = cards.indexOf(done);
+  const deferred = cards.slice(0, doneIndex).findLast(card =>
     card.kind === 'deferred' && !card.retracted_at && !card.replaced);
   return deferred?.locked === true && deferred.mode === 'two-part' && deferred.bullets?.length ? deferred : null;
 }
@@ -381,7 +382,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       throw appError(422, 'only a planning assignment may report task planning');
     }
     // Both run under the thread lock, so a draft cannot claim the slot once approval opens.
-    if (checked.card.kind === 'approval' && thread.sessions.some((item) => planning.is(item) && item.live)) {
+    if (checked.card.kind === 'approval' && rounds.currentSessions(thread).some((item) => planning.is(item) && item.live)) {
       throw appError(422, 'stop the planning assignment and wait for it to settle before asking for approval');
     }
     const activePostVerify = c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at;
@@ -547,7 +548,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
 
     if (checked.card.kind === 'reach') {
-      if (thread.cards.some(item => item.kind === 'reach' && !item.answered && !item.retracted_at)) throw appError(422, 'a reach request is already open');
+      if (rounds.currentCards(thread).some(item => item.kind === 'reach' && !item.answered && !item.retracted_at)) throw appError(422, 'a reach request is already open');
       const peers = require('./peers.js');
       const { target, reason } = await peers.reachTarget(hub, thread, checked.card.thread);
       if (reason) throw appError(422, reason);
@@ -699,8 +700,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
           const record = tracked.find(r => r.input_id && r.input_id === item.id);
           return !record || record.kind === 'chat';
         });
-        const review = thread.cards.some(item => item.kind === 'question' && item.review_stub);
-        if ((done || thread.imported?.stage === 'done' || chat || review) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
+        const review = rounds.currentCards(thread).some(item => item.kind === 'question' && item.review_stub);
+        if ((done || rounds.imported(thread)?.stage === 'done' || chat || review) && !ownsDeferredStub(thread, done, stub, deferred, slug)) {
           if (review) throw appError(422, 'this follow-up needs its linked review approval or another saved authorization');
           throw appError(422, 'a follow-up needs the linked affirmative decision for this request');
         }
@@ -807,7 +808,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     if (card.kind === 'done') {
       const snapshot = completions.canonical(thread);
       if (snapshot && observations) completions.record(thread, snapshot, observations);
-      for (const needs of thread.cards) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
+      for (const needs of rounds.currentCards(thread)) if (needs.kind === 'needs' && needs.auto_merge === true && !needs.answered && needs.auto_merge_head !== card.head) resolveCard(needs, 'app', 'Replaced by a newer version');
     }
     if (['approval', 'done'].includes(card.kind)) planning.closeAll(thread, 'superseded');
     if (card.kind === 'sudo') thread.sudo_index[card.request_id] = card.id;
