@@ -266,3 +266,16 @@ test('round journal fences writes and helper starts across service restart', asy
   await assert.rejects(m.git(session, { operation: 'commit-document' }), error => error.message !== 'a new round is starting');
   await assert.rejects(m.start({ role: 'worker', thread_id: id, cli: 'bogus', token: 'x' }), error => error.message !== 'a new round is starting');
 });
+
+test('uncontended start reserves synchronously and waits for a held thread lock', async () => {
+  const m = machine(), id = '0123456789ab';
+  let complete; m.startNamed = input => new Promise(resolve => { complete = () => resolve({ ...input, name: input.name, status: 'ready' }); });
+  const input = { name: 'wc-round-worker', role: 'worker', thread_id: id, cli: 'codex', token: 'x' };
+  const first = m.start(input); assert.equal(typeof complete, 'function');
+  const second = m.start(input); complete(); await Promise.all([first, second]);
+  let unlock; const held = m.withThreadLock(id, () => new Promise(resolve => { unlock = resolve; }));
+  const journal = path.join(m.stateDir, 'thread-rounds', `${id}.json`); fs.mkdirSync(path.dirname(journal), { recursive: true });
+  const next = m.start({ ...input, name: 'wc-round-worker-2' });
+  fs.writeFileSync(journal, JSON.stringify({ state: 'working' })); unlock(); await held;
+  await assert.rejects(next, { status: 409, message: 'a new round is starting' });
+});

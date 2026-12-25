@@ -757,11 +757,12 @@ class MachineService {
   }
 
   async withThreadLock(id, fn) {
-    const previous = this.threadLocks.get(id) || Promise.resolve();
+    this.threadLocks ||= new Map();
+    const previous = this.threadLocks.get(id);
     let release;
     const current = new Promise(resolve => { release = resolve; });
     this.threadLocks.set(id, current);
-    await previous;
+    if (previous) await previous;
     try { return await fn(); } finally {
       release();
       if (this.threadLocks.get(id) === current) this.threadLocks.delete(id);
@@ -2318,9 +2319,7 @@ class MachineService {
   }
   async start(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
-    if (input.role !== 'lead') await this.withThreadLock(input.thread_id, () => {
-      if (require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
-    });
+    if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
     const comparison = this.comparisonInput(input);
     // Obtain fresh evidence before the synchronous reservation checks. No
     // await between checking for conflicting launches and reserving the name.
@@ -2443,7 +2442,7 @@ class MachineService {
       }
       this.checkPlannedVerifier(input, verifiedStarter);
     }
-    const { starting } = await this.withThreadLock(input.thread_id, () => {
+    const reserveStart = () => {
       if (input.role !== 'lead' && require('./lib/thread-round').pending(this, input.thread_id)) throw Object.assign(new Error('a new round is starting'), { status: 409 });
       if (this.startingNames.has(name)) {
         const meta = this.startingMeta.get(name);
@@ -2461,7 +2460,8 @@ class MachineService {
       const starting = this.startNamed(input, name, restartAttempt, prepared);
       this.startingNames.set(name, starting);
       return { starting };
-    });
+    };
+    const { starting } = await this.withThreadLock(input.thread_id, reserveStart);
     try {
       const started = await starting;
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
