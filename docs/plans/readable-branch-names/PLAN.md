@@ -1,6 +1,6 @@
 ---
 slug: readable-branch-names
-status: implementing
+status: verifying
 created: 2026-12-24
 ---
 
