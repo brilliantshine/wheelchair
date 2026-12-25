@@ -671,7 +671,7 @@ async function recordPromotedExit(hub, thread, lead) {
     // user decide whether to retry its failed initialization.
     return true;
   } else if (lead.init_gate) {
-    await requestGatedRestart(hub, thread, lead, { automatic: true });
+    if (!await requestGatedRestart(hub, thread, lead, { automatic: true })) return false;
   } else {
     return false;
   }
