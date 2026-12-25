@@ -491,6 +491,31 @@ test('a saved round waits for a lead, and a closed pull request keeps it', async
   assert.equal(start.nextState(closed.hub, await closed.read()).state, 'waiting');
 });
 
+test('a pull request closed without merging is told to the lead once, and again if it is reopened and closed', async t => {
+  const w = await world(t, { pr: 'OPEN' });
+  await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
+  const told = async () => (await w.queue()).filter(entry => /closed without merging/.test(entry.text));
+  const stands = async () => { const { state, reason } = start.nextState(w.hub, await w.read()); return [state, reason]; };
+  await start.sweep(w.hub);
+  assert.equal((await told()).length, 0); assert.deepEqual(await stands(), ['waiting', null]);
+  w.pr = 'CLOSED';
+  await start.sweep(w.hub); await start.sweep(w.hub);
+  const [note, ...more] = await told();
+  assert.equal(more.length, 0); assert.equal(note.source, 'app');
+  assert.match(note.text, /^\[wc:from app\] .*The next round "Next" stays saved.*Ask the user/);
+  assert.deepEqual(await stands(), ['waiting', 'the pull request was closed without merging']);
+  // GitHub not answering says nothing about it.
+  w.pr = null; gate.readPrView.mock.mockImplementation(async () => { if (!w.pr) throw Error('offline'); return { state: w.pr, headRefOid: 'a'.repeat(40) }; });
+  await start.sweep(w.hub); w.pr = 'CLOSED'; await start.sweep(w.hub);
+  assert.equal((await told()).length, 1);
+  w.pr = 'OPEN'; await start.sweep(w.hub);
+  assert.deepEqual(await stands(), ['waiting', null]);
+  w.pr = 'CLOSED'; await start.sweep(w.hub);
+  assert.equal((await told()).length, 2);
+  w.pr = 'MERGED'; await start.sweep(w.hub);
+  assert.equal((await w.decisions()).length, 1, 'it still starts after a merge');
+});
+
 test('the saved round says why its last try was refused', async t => {
   const w = await world(t);
   await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
@@ -785,6 +810,25 @@ test('a usage limit does not send a saved round away: its lead can go on, and a 
   }
 });
 
+// Attempt 6.
+test('an answer in words for a list that was left or moved is refused and leaves the saved round alone', async t => {
+  for (const action of ['leave-saved', 'move-saved']) for (const when of ['now', 'after-merge']) {
+    const w = await world(t);
+    const question = await w.ask({ when, list: 'deferred' });
+    await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }, '2026-01-01T00:00:00Z'); });
+    await w.press(question.id, 'answered', 'yes, here');
+    const typed = await w.deliver(entry => entry.follow?.card_id === question.id);
+    await w.press('deferred', action);
+    const before = await w.read();
+    await assert.rejects(classify(w, typed), e => e.status === 422 && /that saved list was already (left|moved)/.test(e.message));
+    const after = await w.read();
+    assert.deepEqual([after.next_round, after._round_choice], [before.next_round, before._round_choice]);
+    await classify(w, typed, 'none');
+    await start.sweep(w.hub);
+    assert.equal((await w.decisions()).length, 1, 'the saved round is still next');
+  }
+});
+
 // Attempt 5.
 test('a saved round is not starting until its decision has reached the lead', async t => {
   const follow = require('../app/follow-through.js');
@@ -1033,7 +1077,7 @@ test('a question that names the list holds it only while its decision is open', 
   await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: answer.id, proof: answer.proof, outcome: 'stopped' });
   assert.equal(card(await w.read(), 'deferred').saved, 'open');
   await w.press('deferred', 'leave-saved');
-  await assert.rejects(w.ask({ list: 'deferred' }, 'again'), /saved list is not open/);
+  await assert.rejects(w.ask({ list: 'deferred' }, 'again'), /saved list was already left/);
 });
 
 test('Leave it keeps the list readable and sends nothing; only one of two presses wins', async t => {
