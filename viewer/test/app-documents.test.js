@@ -206,3 +206,39 @@ test('earlier round documents use frozen primary tip and link to that round', as
   assert.equal(await docs.readRound(hub, t, 'first', 'PLAN.md'), 'frozen');
   assert.ok(calls.every(c => c.commit === t.rounds[0].tips.primary));
 });
+
+test('frozen listings cache real primary commits and tolerate missing rounds', async () => {
+  const docs = require('../app/documents.js');
+  docs.clearCache();
+  const dir = await makeTemp('round-docs-');
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  git('init'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'Test');
+  await fs.mkdir(path.join(dir, 'docs/plans/first'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'docs/plans/first/PLAN.md'), 'first');
+  git('add', '.'); git('commit', '-m', 'plan');
+  const tip = git('rev-parse', 'HEAD');
+  const t = require('./helpers/finished-round.js').finishedRound();
+  t.project = dir; t.rounds[0].tips = { primary: tip };
+  assert.deepEqual((await docs.earlierRounds(t))[0].documents, ['PLAN.md']);
+  await fs.rename(path.join(dir, '.git'), path.join(dir, '.git-hidden'));
+  assert.deepEqual((await docs.earlierRounds(t))[0].documents, ['PLAN.md']);
+  await fs.rename(path.join(dir, '.git-hidden'), path.join(dir, '.git'));
+  docs.clearCache();
+  t.multi_repo = { primary: 'main', repos: [{ alias: 'main', path: dir }, { alias: 'other', path: '/missing' }] };
+  t.rounds[0].tips = { main: tip };
+  assert.deepEqual((await docs.earlierRounds(t))[0].documents, ['PLAN.md']);
+  t.rounds.push({ n: 2, title: 'No plan', slug: null });
+  t.rounds.push({ n: 3, title: 'Lost', slug: 'lost', tips: { main: 'a'.repeat(40) } });
+  assert.deepEqual((await docs.earlierRounds(t)).slice(1), [
+    { n: 2, title: 'No plan', slug: null, documents: [] },
+    { n: 3, title: 'Lost', slug: 'lost', documents: [], unavailable: true },
+  ]);
+});
+
+test('frozen listing marks an unreachable machine unavailable', async () => {
+  const docs = require('../app/documents.js'); docs.clearCache();
+  const t = require('./helpers/finished-round.js').finishedRound();
+  t.machine = 'remote'; t.project = '/unreachable';
+  const hub = { state: { machines: async () => ({}), resolveMachine: async (_, name) => name }, client: { call: async () => { throw new Error('offline'); } } };
+  assert.deepEqual((await docs.earlierRounds(t))[0], { n: 1, title: 'First round', slug: 'first', documents: [], unavailable: true });
+});

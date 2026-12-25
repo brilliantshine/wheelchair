@@ -10,6 +10,7 @@ const git = promisify(execFile);
 const rounds = require('./rounds.js');
 const FILES = ['MAP.md', 'IDEA.md', 'PLAN.md'];
 const cache = new Map();
+const frozenCache = new Map();
 const validSlug = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/.test(slug) && slug !== '.' && slug !== '..';
 const validThreadId = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(id);
 
@@ -157,11 +158,21 @@ async function readRound(hub, thread, slug, file) {
 }
 async function earlierRounds(thread, hub) {
   return Promise.all(rounds.earlier(thread).map(async round => {
-    const documents = (await Promise.all(FILES.map(async file => {
-      try { await readRound(hub, thread, round.slug, file); return file; } catch (e) { if (e.status === 404) return null; throw e; }
-    }))).filter(Boolean);
-    return { n: round.n, title: round.title, slug: round.slug, documents };
+    const base = { n: round.n, title: round.title, slug: round.slug };
+    if (!round.slug) return { ...base, documents: [] };
+    const repo = primaryRepo(thread), tip = round.tips?.[repo.alias || 'primary'];
+    if (!/^[0-9a-f]{40,64}$/.test(tip || '')) return { ...base, documents: [], unavailable: true };
+    const key = JSON.stringify([thread.machine, repo.path, repo.alias, tip, round.slug]);
+    if (frozenCache.has(key)) return { ...base, documents: frozenCache.get(key) };
+    try {
+      if (!hub || !await require('./remote-plan.js').isRemote(hub, thread)) await git('git', ['-C', repo.path, 'cat-file', '-e', `${tip}^{commit}`]);
+      const documents = (await Promise.all(FILES.map(async file => {
+        try { await readRound(hub, thread, round.slug, file); return file; } catch (e) { if (e.status === 404) return null; throw e; }
+      }))).filter(Boolean);
+      frozenCache.set(key, documents);
+      return { ...base, documents };
+    } catch { return { ...base, documents: [], unavailable: true }; }
   }));
 }
-function clearCache() { cache.clear(); }
+function clearCache() { cache.clear(); frozenCache.clear(); }
 module.exports = { readRound, earlierRounds, clearCache, FILES, eligible, list, readLive, resolveLink, retainedFile, validSlug };

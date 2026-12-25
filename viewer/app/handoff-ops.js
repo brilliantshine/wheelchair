@@ -164,7 +164,7 @@ async function applyOperation(hub, thread, op, { archived = false } = {}) {
     const gallery = require('./gallery.js');
     const members = new Set((thread.gallery?.versions || []).flatMap(v => v.members));
     const trusted = require('./handoff-groups.js').trustedCardIds(thread, op.gallery?.groups);
-    for (const card of thread.cards || []) if (!gallery.isMockupCard(card) && !members.has(card.id) && !trusted.has(card.id)) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
+    for (const card of require('./rounds.js').currentCards(thread)) if (!gallery.isMockupCard(card) && !members.has(card.id) && !trusted.has(card.id)) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
     thread.pinned = {};
     thread.local_run_id = crypto.randomUUID();
     thread.private_secret_notice_keys = [];

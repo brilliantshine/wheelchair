@@ -1342,8 +1342,8 @@ test('handoff eligibility is scoped to the current round and names saved work', 
   assert.equal(handoff.donePr(t), null);
   assert.notEqual(handoff.exportReason({}, t, null), 'The pull request is merged or closed; nothing left to hand off');
   t.cards.find(c => c.id === 'deferred').saved = 'open';
-  assert.match(handoff.exportReason({}, t, null), /saved list/i);
+  assert.equal(handoff.exportReason({}, t, null), `The saved list "${t.cards.find(c => c.id === 'deferred').bullets.length} things" is still open: start it, move it or leave it first`);
   t.cards.find(c => c.id === 'deferred').saved = 'left';
   t.next_round = { title: 'Next' };
-  assert.match(handoff.exportReason({}, t, null), /next round/i);
+  assert.equal(handoff.exportReason({}, t, null), 'The next round "Next" is saved: remove it first');
 });

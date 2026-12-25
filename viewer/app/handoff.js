@@ -311,18 +311,18 @@ function classifyError(error) {
 function quietReason(hub, thread) {
   if (thread._typing_transferred?.length || (thread.sessions || []).some(s => require('./typing-transfers.js').active(hub, thread.id, s.name))) return 'Terminal input is being reconciled';
   if (require('./live-restart.js').isPending(thread)) return 'A lead restart is in progress';
-  if ((thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
-  const sessions = thread.sessions || [];
+  if (rounds.currentCards(thread).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
+  const sessions = [...(thread.sessions || []).filter(s => s.role === 'lead'), ...rounds.currentSessions(thread)];
   if (sessions.some((s) => s.role !== 'lead' && s.live) || (thread.asides || []).some((aside) => aside.status === 'open' || aside.turn)) return 'Agents are still working';
   if (sessions.some((s) => (s.role === 'lead' && s.live && s.turn_ended !== true)
     || ((s.live || s.status === 'pending' || s.role === 'lead') && (s.queue || thread.queues?.[s.name] || []).some(entry => !require('./peer-log.js').heldEntry(s, entry))))
     || require('./follow-through.js').busy(thread)) return 'The lead is busy';
-  if ((thread.cards || []).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
-  if ((thread.cards || []).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'command' && ['waiting', 'starting', 'running'].includes(card.state))) return 'A command is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'sudo' && ['waiting', 'running'].includes(card.state))) return 'A root command is waiting';
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) return 'The lead is busy';
   const deliveryBlock = require('./lead-input.js').handoffBlockReason(thread);
   if (deliveryBlock) return deliveryBlock;
-  if ((thread.cards || []).some((card) => card.kind === 'reach' && !card.answered && !card.retracted_at)) return 'A request to talk to another project is waiting';
+  if (rounds.currentCards(thread).some((card) => card.kind === 'reach' && !card.answered && !card.retracted_at)) return 'A request to talk to another project is waiting';
   if ((hub.uploadsInFlight?.get(thread.id) || 0) > 0) return 'A file is still uploading';
   return null;
 }
@@ -360,8 +360,9 @@ function stageFor(thread, status) {
 }
 function exportReason(hub, thread, status, { pressed = false } = {}) {
   if (special(thread)) return thread.project_lead ? "a project lead can't be handed off or exported" : "the assistant can't be handed off or exported";
-  if ((thread.cards || []).some(c => c.kind === 'deferred' && c.saved === 'open')) return 'A saved list is open';
-  if (thread.next_round) return 'A next round is saved';
+  const saved = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'open');
+  if (saved) return `The saved list "${saved.bullets.length} things" is still open: start it, move it or leave it first`;
+  if (thread.next_round) return `The next round "${thread.next_round.title}" is saved: remove it first`;
   if (thread.archived) return "Archived threads can't be exported";
   if (thread.handed_off) return 'Already handed off';
   if (unfinished(hub, thread)) return "An import or undo didn't finish";
