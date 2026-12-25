@@ -659,6 +659,8 @@ function assembleChatFromDeps(hub, deps, sample) {
     // Files groups pictures by round, and its page may not hold the round's divider.
     if (thread.round && ['artifact', 'diagram'].includes(card.kind)) card = { ...card, round_number: rounds.forCard(thread, card) };
     if (groupedCardIds.has(card.id)) return comparisons.publicCard(card);
+    // The document a question is about is its own round's, also once a later round has its own.
+    if (card.kind === 'question' && card.doc) card = { ...card, doc_slug: rounds.ofCard(thread, card)?.slug || null };
     if (card.kind === 'deferred' && card.saved) return { ...card, ...rounds.nameOf(thread, card) };
     if (card.kind === 'round') return { ...card, previous: rounds.shipped(thread, card.n - 1) };
     if (!card.mockups) return card;
