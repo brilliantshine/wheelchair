@@ -400,3 +400,4 @@ None.
 - 2026-12-24 — Verification 2 (gemini-4-neon) on 9ca1656d6: PASS, no gaps. The full run on that commit failed: a replacement worker is started on the thread's branch instead of the dead worker's own, now R2. Three other failing files are being checked against main.
 - 2026-12-24 — R2 accepted (band: scout, read by me, no scout): a replacement worker keeps the dead worker's branch; 282 viewer and 60 machine tests pass on the merged branch.
 - 2026-12-24 — Choice: R2, tests: the waiting replacement case is added to the existing rename test for waiting children (worker reported none).
+- 2026-12-24 — Verification 3 (gemini-4-neon) on 7304488a0: PASS, no gaps. Full run on the same commit: every suite exit 0.
