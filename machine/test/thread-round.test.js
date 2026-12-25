@@ -51,6 +51,17 @@ test('squash merge starts from fetched base and reports only subsequent work', a
   assert.equal(pending(f.service, id), false); assert.deepEqual(await f.start(), result);
 });
 
+test('the live lead moves to the new branch, not a newer replacement that failed', async () => {
+  const f = fixture(), live = f.service.sessions.lead;
+  live.created_at = '2026-01-01T00:00:00Z';
+  const failed = { ...structuredClone(live), name: 'wc-lead-2', status: 'stopped', retired: true, created_at: '2026-01-02T00:00:00Z' };
+  f.service.sessions = { failed, lead: live };
+  f.service.isAgentLive = session => session.status === 'ready';
+  assert.equal((await f.start()).outcome, 'finished');
+  assert.equal(live.branch, to); assert.equal(failed.branch, from);
+  assert.equal(f.run('branch', '--show-current'), to);
+});
+
 test('journal faults can be retried without a duplicate save', async () => {
   const f = fixture(); fs.writeFileSync(path.join(f.repo, 'untracked'), 'save');
   const steps = new Set();
