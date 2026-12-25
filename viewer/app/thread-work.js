@@ -92,7 +92,7 @@ const WORK_PREDICATES = {
   has_live_session: hasLiveSession,
   archive_operation: needsArchiveOperation,
   pending_quota: hasPendingQuota,
-  next_round: (t) => Boolean(t.next_round && !t.next_round.record && !t.archived),
+  next_round: (t) => require('./round-start.js').due(t),
   round_start: (thread) => require('./round-start.js').pending(thread),
 };
 
