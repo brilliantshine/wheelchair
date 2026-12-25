@@ -369,7 +369,7 @@ test('a later start keeps the recorded base after the repository default is rena
   adoptLeadReceipt(single, 'lead', { worktree: '/w', default_branch: 'main', repository_default: 'main' });
   adoptLeadReceipt(single, 'lead', { worktree: '/w', default_branch: 'trunk', repository_default: 'trunk' });
   assert.equal(single.default_branch, 'main');
-  assert.equal(single.repository_default, 'trunk');
+  assert.equal(single.repository_default, 'main');
   assert.equal(sessionProject(single).base_branch, 'main');
   const multi = { id: 'bbbbbbbbbbbb', multi_repo: { id: 'g', primary: 'one', repos: [{ alias: 'one', path: '/srv/one' }, { alias: 'two', path: '/srv/two', base_branch: 'dev', default_branch: 'dev' }] } };
   const receipt = name => ({ worktree: '/w', repos: [{ alias: 'one', worktree: '/w/one', default_branch: name, repository_default: name }, { alias: 'two', worktree: '/w/two', default_branch: name, repository_default: name }] });
@@ -639,4 +639,43 @@ test('C1: a multi-repository start names the repository whose branch is gone, an
   assert.deepEqual(retried.body.multi_repo.repos.map(repo => [repo.alias, repo.default_branch, repo.repository_default]), [['main', 'dev', 'main'], ['other', 'dev', 'main']]);
   const lead = Object.values(context.instance.sessions).find(session => session.thread_id === made.body.id);
   for (const alias of Object.keys(repos)) assert.equal(git(lead.repos[alias].worktree, 'rev-parse', 'HEAD'), tips[alias]);
+});
+
+test('through the real hub and machine, a renamed default is what a new thread records and a worker start keeps', { timeout: 90000 }, async (t) => {
+  const { execFileSync } = require('node:child_process');
+  const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const context = await require('./helpers/real-machine.js').setupRealMachine();
+  t.after(() => context.close());
+  context.instance.config.hub_url = context.server.url;
+  const project = context.project;
+  git(project, 'remote', 'set-head', 'origin', 'main');
+  git(project, 'checkout', '-q', '-b', 'dev', 'main');
+  git(project, 'commit', '-q', '--allow-empty', '-m', 'dev');
+  git(project, 'push', '-q', 'origin', 'dev');
+  git(project, 'checkout', '-q', 'main');
+  git(path.join(context.root, 'origin.git'), 'symbolic-ref', 'HEAD', 'refs/heads/dev');
+  assert.equal(git(project, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main');
+  const made = await api(context, '/threads', { method: 'POST', body: { project, cli: 'claude', message: 'go' }, timeoutMs: 40000 });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const listed = await api(context, `/branches?machine=hub&project=${encodeURIComponent(project)}`, { timeoutMs: 40000 });
+  assert.equal(listed.body.default, 'dev', JSON.stringify(listed.body));
+  const read = async () => JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${made.body.id}.json`), 'utf8'));
+  const bases = record => [record.default_branch, record.repository_default];
+  assert.deepEqual(bases(await read()), ['dev', 'dev']);
+  const lead = Object.values(context.instance.sessions).find(session => session.thread_id === made.body.id);
+  const start = async (caller, role) => {
+    const response = await fetch(`http://127.0.0.1:${context.machine.port}/v1/agent/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': caller.token },
+      body: JSON.stringify({ action: 'start', role, attempt_id: `${role}-one` }),
+      signal: AbortSignal.timeout(40000),
+    });
+    const answer = await response.json();
+    assert.equal(response.status, 200, `${role}: ${JSON.stringify(answer)}`);
+    return context.instance.sessions[answer.session.name];
+  };
+  const builder = await start(lead, 'sub-lead');
+  const worker = await start(builder, 'worker');
+  assert.equal(worker.repository_default, 'main', 'the worker reports the clone value');
+  assert.deepEqual(bases(await read()), ['dev', 'dev']);
 });

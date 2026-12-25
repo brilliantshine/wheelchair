@@ -467,3 +467,37 @@ test('git pr aims at the base, refuses another, and fetch reports a missing base
     assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 7);
   } finally { await f.close(); }
 });
+
+// The remote's default becomes dev; the clone's origin/HEAD, written at clone time, still says main.
+function renameDefault(f, alias) {
+  git(f[alias], 'remote', 'set-head', 'origin', 'main');
+  const dev = addDev(f[alias]);
+  git(path.join(f.root, `${alias}.git`), 'symbolic-ref', 'HEAD', 'refs/heads/dev');
+  assert.equal(git(f[alias], 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main');
+  assert.notEqual(dev, git(f[alias], 'rev-parse', 'main'));
+  return dev;
+}
+
+test('a lead start with no base is cut from the default the remote has now', async () => {
+  const f = await fixture();
+  try {
+    const dev = renameDefault(f, 'a');
+    const lead = await f.call('/v1/sessions', { name: 'wc-single-lead', role: 'lead', cli: 'claude', thread_id: 'single', token: 's', project: 'a', project_dir: f.a });
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    assert.equal(git(lead.body.worktree, 'rev-parse', 'HEAD'), dev);
+    assert.deepEqual([lead.body.default_branch, lead.body.repository_default], ['dev', 'dev']);
+  } finally { await f.close(); }
+});
+
+test('each member of a multi-repo lead start follows its own remote default', async () => {
+  const f = await fixture();
+  try {
+    const dev = renameDefault(f, 'a');
+    const lead = await f.start('lead', 'wc-test-lead');
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    const { a, b } = lead.body.repos;
+    assert.equal(git(a.worktree, 'rev-parse', 'HEAD'), dev);
+    assert.equal(git(b.worktree, 'rev-parse', 'HEAD'), git(f.b, 'rev-parse', 'main'));
+    assert.deepEqual([a.default_branch, a.repository_default, b.default_branch, b.repository_default], ['dev', 'dev', 'main', 'main']);
+  } finally { await f.close(); }
+});

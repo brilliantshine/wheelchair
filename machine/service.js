@@ -1858,7 +1858,7 @@ class MachineService {
         await run('-C', destination, 'config', `branch.${branch}.remote`, 'origin');
         await run('-C', destination, 'config', `branch.${branch}.merge`, `refs/heads/${branch}`);
         await linkInstalledPackages(repo, destination);
-        const repositoryDefault = await this.defaultBranch(repo);
+        const repositoryDefault = await this.checkoutDefault(input.role, repo);
         return { worktree: destination, defaultBranch: sentBase(input) || repositoryDefault, repository_default: repositoryDefault, branch, created_branch: createdBranch };
       }
       const sent = sentBase(input);
@@ -1866,7 +1866,7 @@ class MachineService {
       if (sent && !input.base && !(input.role === 'verifier' && (pinned || input.verify_ref))) await this.requireBase(repo, sent);
       const fetch = await commandAsync('git', ['-C', repo, 'fetch', 'origin']);
       if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
-      const repositoryDefault = await this.defaultBranch(repo);
+      const repositoryDefault = await this.checkoutDefault(input.role, repo);
       const defaultBranch = sent || repositoryDefault;
       const base = input.base || `origin/${defaultBranch}`;
       const args = input.role === 'verifier'
@@ -1910,7 +1910,7 @@ class MachineService {
         const run = async (...args) => { const r = await commandAsync('git', ['-C', repo.path, ...args]); if (!r.ok) die(r.stderr.trim() || 'git command failed'); return r.stdout.trim(); };
         const exists = await fsp.stat(target).then(s => s.isDirectory(), error => { if (error.code === 'ENOENT') return false; throw error; });
         const sent = sentBase(repo);
-        let repositoryDefault = await this.defaultBranch(repo.path);
+        let repositoryDefault = exists ? await this.defaultBranch(repo.path) : null;
         if (exists) {
           const top = await run('-C', target, 'rev-parse', '--show-toplevel');
           const common = await run('-C', target, 'rev-parse', '--git-common-dir');
@@ -1925,7 +1925,7 @@ class MachineService {
           // A planning snapshot names commits this clone already holds, so it needs no fetch.
           const fetch = drafting ? { ok: true } : await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
           if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
-          repositoryDefault = await this.defaultBranch(repo.path);
+          repositoryDefault = await this.checkoutDefault(input.role, repo.path);
           if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : pinned?.[repo.alias] || input.verify_ref || idOnly(thread));
           else {
             if (local.ok) await run('worktree', 'add', target, branch);
@@ -1965,6 +1965,13 @@ class MachineService {
     this.repoQueues.set(repo, tail);
     try { return await run; } finally { if (this.repoQueues.get(repo) === tail) this.repoQueues.delete(repo); }
   }
+  // The one answer to "which repository default does a thread start from": GitHub's present one, from
+  // the listing the picker uses. The clone's origin/HEAD is written only when the clone is made.
+  async startDefault(repo) {
+    try { return (await branches.list(repo)).default; } catch { return this.defaultBranch(repo); }
+  }
+  // Only a lead start decides a thread's base; every other start reads the clone, with no network call.
+  checkoutDefault(role, repo) { return role === 'lead' ? this.startDefault(repo) : this.defaultBranch(repo); }
   async defaultBranch(repo) {
     const symbolic = await commandAsync('git', ['-C', repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
     const remote = symbolic.stdout.trim();

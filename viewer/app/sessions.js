@@ -496,7 +496,7 @@ function adoptLeadReceipt(thread, role, started, startInput = {}) {
     if (!thread.worktree && started.worktree) { thread.worktree = started.worktree; if (!special(thread)) { thread.branch = (matches(started.branch, thread.id) ? started.branch : idOnly(thread.id)); if (fresh) require('./branch-name.js').markFresh(thread); } }
     // Fill an empty base, never move a recorded one (Spec S1).
     if (started.default_branch && !thread.default_branch) thread.default_branch = started.default_branch;
-    if (started.repository_default) thread.repository_default = started.repository_default;
+    if (role === 'lead' && started.repository_default && !thread.repository_default) thread.repository_default = started.repository_default;
     return;
   }
   if (role !== 'lead' || thread.worktree || !started.worktree) return;

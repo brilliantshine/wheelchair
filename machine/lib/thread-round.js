@@ -135,7 +135,7 @@ async function startRound(service, input, { command, commandAsync, fault } = {})
       for (const m of members) {
         if (!journal.members[m.alias]) {
           const named = input.bases?.[m.alias];
-          const baseBranch = named || await service.defaultBranch(m.path);
+          const baseBranch = named || await service.startDefault(m.path);
           const base = git(m.worktree, 'rev-parse', '--verify', `refs/remotes/origin/${baseBranch}^{commit}`);
           if (!base.ok) return refuse(named ? 'base branch unavailable' : 'default branch unavailable');
           const tip = git(m.worktree, 'rev-parse', 'HEAD').stdout.trim();
