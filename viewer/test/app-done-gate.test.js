@@ -207,3 +207,22 @@ test('build handoff uses approval, result and builder from the current round', a
     assert.equal(reached, 1, 'earlier builder is rejected');
   } finally { remote.isRemote = original; }
 });
+
+test('checks and post-verification admission stay within their round', async () => {
+  const { finishedRound } = require('./helpers/finished-round.js');
+  const f = await fixture('exit 1');
+  try {
+    const t = finishedRound();
+    Object.assign(t, { id: 'one', queues: {}, asides: [], archived: false });
+    t.cards.find(c => c.id === 'post').state = 'running';
+    t.cards.find(c => c.id === 'post').answered = false;
+    t.cards.push({ ...t.cards.find(c => c.id === 'done'), id: 'done2' });
+    await f.hub.save(t);
+    const check = { thread_id: 'one', session: 'lead', kind: 'check', head: 'a'.repeat(40), update: 'Checked', steps: [{ where: 'app', do: 'Open', see: 'Works', agent: 'matched' }] };
+    assert.equal((await f.hub.acceptCard(check)).kind, 'check');
+    await assert.rejects(f.hub.acceptCard(check), /already has a check/);
+    assert.equal((await f.hub.acceptCard({ thread_id: 'one', session: 'lead', kind: 'post_verify', head: check.head })).kind, 'post_verify');
+    await assert.rejects(f.hub.acceptCard({ thread_id: 'one', session: 'lead', kind: 'post_verify', head: check.head }), /already running/);
+    await assert.rejects(f.hub.acceptCard(payload({ head: check.head })), /still running/);
+  } finally { f.restore(); }
+});

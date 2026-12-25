@@ -393,12 +393,13 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         const aliases = thread.multi_repo.repos.map(r => r.alias).sort();
         if (JSON.stringify(Object.keys(checked.card.commits).sort()) !== JSON.stringify(aliases)) throw appError(422, 'post_verify commits must name every repository in the thread');
       }
-      if (thread.cards.some(activePostVerify)) throw appError(422, 'post-verification is already running');
+      if (rounds.currentCards(thread).some(activePostVerify)) throw appError(422, 'post-verification is already running');
     }
     if (checked.card.kind === 'done') {
-      if (thread.cards.some(activePostVerify)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
-      const previous = thread.cards.findLastIndex(c => c.kind === 'done' && !c.retracted_at);
-      const pv = thread.cards.slice(previous + 1).findLast(c => c.kind === 'post_verify' && !c.retracted_at);
+      if (rounds.currentCards(thread).some(activePostVerify)) throw appError(422, 'post-verification is still running; finish or skip it before posting done');
+      const cards = rounds.currentCards(thread);
+      const previous = cards.findLastIndex(c => c.kind === 'done' && !c.retracted_at);
+      const pv = cards.slice(previous + 1).findLast(c => c.kind === 'post_verify' && !c.retracted_at);
       if (pv && ['finished', 'skipped'].includes(pv.state) && (checked.card.prs ? checked.card.prs.every(pr => pv.commits?.[pr.repo] === pr.head) : pv.head === checked.card.head)) { checked.card.post_verify_card = pv.id; checked.card.post_verify_state = pv.state; }
       const multi = require('./multi-repo.js').isMultiRepoThread(thread);
       if (multi !== Boolean(checked.card.prs)) throw appError(422, multi ? 'prs required for multi-repo threads' : 'prs is only supported on multi-repo threads');
@@ -536,7 +537,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const done = currentDone(thread);
       if (!done) throw appError(422, 'post the done card first');
       if (done.head !== checked.card.head) throw appError(422, 'check head must match the latest done card');
-      if (thread.cards.some((item) => item.kind === 'check' && !item.retracted_at && item.head === checked.card.head)) throw appError(422, 'this done card already has a check card');
+      if (rounds.cardsOf(thread, rounds.forCard(thread, done)).some((item) => item.kind === 'check' && !item.retracted_at && item.head === checked.card.head)) throw appError(422, 'this done card already has a check card');
     }
 
     if (checked.card.kind === 'sudo') {
