@@ -424,6 +424,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | After an interrupted push that did land and a collaborator’s push on top of it, an abort goes ahead when GitHub lists the branch but the fetch right after fails; the thread and the pull request go back to the old base while GitHub keeps the moved branch | Needs a lost push reply, someone else’s push and a failed fetch together | verification-2 |
 | An abort goes ahead after a push that landed with its reply lost, a collaborator’s push on top of it, when the new base already contained the old published tip; the thread and the pull request go back to the old base while GitHub keeps the moved branch | Needs a lost push reply, someone else’s push and that shape of history together | verification-3 |
 | During a switch: the new base's `.gitignore` re-includes with a `!` rule a file the old base ignored, so it counts as untracked; a file the old branch tracks is replaced by a folder, whose ignored contents an abort drops; a crash in the middle of an abort whose retry cleans a file only the new base ignored, or in the middle of `--continue` whose retry leaves a file unnamed | Each needs an unusual ignore rule, a file turned into a folder or a crash inside one command, on top of a switch | verification-3 |
+| While a switch is stopped on conflicts, someone finishes the cherry-pick by hand, commits a whole folder and then aborts: files only the old base ignored stay in a local commit under `after` | Needs a hand-made git write, a folder commit and an abort; nothing is pushed, the files stay on disk and `--continue` takes them out | verification-5 |
+| The connection is lost between the checks and the push of `create-branch`, then works again: the refusal names a GitHub rule | Needs a drop inside one command; nothing is created and the real error is shown beside it | verification-5 |
 
 ## Check Once Built
 
@@ -684,3 +686,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: R6, unfinished switch: only the earlier switch's list applies to a commit until the branch has moved.
 - 2026-12-25 — Choice: R6, commit handler: staging uses the synchronous runner, so no other request comes between staging and committing.
 - 2026-12-25 — Choice: R6, order: files named one by one are staged first, then folders and patterns.
+- 2026-12-25 — Verification attempt 5 on aa1edd309: FAIL from both verifiers. The first GPT verifier's turn failed without a verdict and was replaced in its slot. Two rare paths accepted; three gaps (a folder staged by hand after a switch, a stale repository default, the default branch missing from the picker by name) are with the lead before any fix.
