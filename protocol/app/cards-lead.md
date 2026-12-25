@@ -52,6 +52,14 @@ The heading is “Saved for later · N things” in two-part mode outside packag
 
 The hub refuses `removed` on kinds other than idea, deferred or next_round, or when the text does not match a bullet (400). A locked deferred card refuses it (422); replaced and withdrawn cards refuse presses as usual.
 
+A locked two-part `deferred` card outside packages becomes a saved list with `saved`:
+`open`, `starting`, `started`, `moved` or `left`. Its frozen bullets are identified by the
+card id. `start-saved` approves a planning round for those items; `move-saved` creates a
+follow-up; `leave-saved` leaves the list readable. When named by a saved next round it
+reads “In the next round” without buttons; removal reopens it. A stopped decision reopens a
+starting list. Lists remain separately pinned when no merged card is open. Archive names
+an open list or saved next round and says it will not start while archived.
+
 ### `question`
 
 One decision for the user. Also used to confirm IDEA.md.
@@ -290,14 +298,6 @@ The app posts this pinned card with `{title, work, summary, list?}` when a next 
 saved. A Remove press (`removed`) arrives as `[card <id>] removed: next round`. It shows
 whether it waits for merge, needs a lead restart, is starting or was refused. Only one can
 be saved at a time. No session may post it.
-
-A locked two-part `deferred` card outside packages becomes a saved list with `saved`:
-`open`, `starting`, `started`, `moved` or `left`. Its frozen bullets are identified by the
-card id. `start-saved` approves a planning round for those items; `move-saved` creates a
-follow-up; `leave-saved` leaves the list readable. When named by a saved next round it
-reads “In the next round” without buttons; removal reopens it. A stopped decision reopens a
-starting list. Lists remain separately pinned when no merged card is open. Archive names
-an open list or saved next round and says it will not start while archived.
 
 ### `artifact`
 
