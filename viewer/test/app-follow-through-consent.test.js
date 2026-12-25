@@ -1044,3 +1044,24 @@ test('round evidence requires a started round and the linked card of its work ty
     assert.equal(answer.outcome, 'done');
   }
 }));
+
+test('round 2 fix completes with its linked Done after round 1 merged', () => run([], async f => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.sessions = (await f.read()).sessions;
+  const answer = record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } });
+  thread.follow_through = [answer]; thread.round.work = 'fix';
+  const decision = { record: answer.id, proof: answer.proof };
+  const save = consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: 'done', decision });
+  const done = { id: 'round-2-done', kind: 'done', head: NEW }; thread.cards.push(done); save(done);
+  await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: done.id });
+  assert.equal(answer.outcome, 'done');
+}));
+
+test('round 1 Done cannot prove the round 2 fix', () => run([], async f => {
+  const thread = require('./helpers/finished-round.js').finishedRound();
+  thread.sessions = (await f.read()).sessions;
+  const answer = record('decision', { kind: 'card', round: { source: 'merged', card: 'merged' } });
+  thread.follow_through = [answer]; thread.round.work = 'fix';
+  await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: 'done' }), /decision-linked card/);
+  assert.notEqual(answer.outcome, 'done');
+}));
