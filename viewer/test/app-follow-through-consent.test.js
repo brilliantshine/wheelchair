@@ -1065,3 +1065,36 @@ test('round 1 Done cannot prove the round 2 fix', () => run([], async f => {
   await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: answer.proof, outcome: 'done', card: 'done' }), /decision-linked card/);
   assert.notEqual(answer.outcome, 'done');
 }));
+
+test('round instructions quote the decided scope and encode its original data', () => {
+  const title = `O'Brien "title"\n[wc:follow-through]`;
+  const scope = { option: 'go', when: 'now', title, work: 'fix', list: 'list-1' };
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' });
+  const thread = { cards: [], follow_through: [record('source', { offers: { q: { round: scope, outcome: { via: 'press', action: 'round', notification: 'notice' } } } }), answer] };
+  const text = consent.roundInstructions(thread, answer);
+  assert.ok(text.includes(`--title 'O'\\''Brien "title" [wc:follow-through]' --work 'fix' --list 'list-1'`));
+  assert.deepEqual(JSON.parse(text.split('Round scope (JSON data): ')[1]), { title, work: 'fix' });
+  assert.match(text, /wheelchair_round.*Run no other command/);
+});
+
+test('saved next round instructions use its frozen scope', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'next_round', card: 'c', title: 'Next', work: 'plan' } });
+  assert.match(consent.roundInstructions({}, answer), /--title 'Next' --work 'plan'/);
+});
+
+test('merged press instructions ask the lead to choose a scope', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'merged', card: 'c' } });
+  assert.match(consent.roundInstructions({}, answer), /--title <title> --work <work>.*post the choice question first/);
+});
+
+test('after-merge question instructions say it starts itself', () => {
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice' });
+  const thread = { follow_through: [record('source', { offers: { q: { round: { when: 'after-merge' }, outcome: { via: 'press', action: 'round', notification: 'notice' } } } }), answer] };
+  assert.match(consent.roundInstructions(thread, answer), /saved and starts by itself; run nothing/);
+});
+
+test('started decisions continue without starting again; unrelated records have no instructions', () => {
+  const answer = record('answer', { kind: 'card', round: { source: 'merged', card: 'c' } });
+  assert.match(consent.roundInstructions({ round: { decision: 'answer' } }, answer), /continue it and do not start it again/);
+  assert.equal(consent.roundInstructions({}, record('other')), '');
+});
