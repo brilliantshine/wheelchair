@@ -485,3 +485,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: T24's first worker (worker-31) finished the evidence step and ended with no failure named; merged. worker-35 does the rest, on a brief that names each text and test. Effort high to xhigh.
 - 2026-12-25: T21 starts now: it needs T25 and the merged consent check, not the rest of T24.
 - 2026-12-25: T20 sent two results for one attempt, so, like T18, the service refuses to publish its evidence. It has no screens. Its work is merged and its worktree stays.
+- 2026-12-25 — Choice: T3, agents.js and the Agents page (made by the sub-lead after worker-27 asked): helpers of a finished round get their own stacks, titled "Round 1 · ...", with their own pass counts and results. 62 server and 76 browser tests pass.
