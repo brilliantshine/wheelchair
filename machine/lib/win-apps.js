@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const unity = require('./win-unity');
 
 function script(op, args, body) {
   const data = Buffer.from(JSON.stringify(args)).toString('base64');
@@ -125,8 +126,9 @@ public static class WcWindows {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder text, int max);
   public class Window { public string handle; public string title; public uint pid; public string app_id; public bool minimized; }
-  public static Window[] List(string[] ids) {
+  public static Window[] List(string[] ids, uint[] pids) {
     var owners = new Dictionary<uint,string>();
+    for (int i=0; i<ids.Length; i++) if (pids[i] != 0) owners[pids[i]] = ids[i];
     foreach (string id in ids) {
       IntPtr job = OpenJobObject(4, false, "wheelchair-" + id); if (job == IntPtr.Zero) continue;
       IntPtr data = Marshal.AllocHGlobal(65536);
@@ -149,7 +151,7 @@ public static class WcWindows {
   }
 }
 '@
-$items = @([WcWindows]::List([string[]]@($a | ForEach-Object { $_.id })))
+$items = @([WcWindows]::List([string[]]@($a | ForEach-Object { $_.id }), [uint32[]]@($a | ForEach-Object { if ($_.pid) { $_.pid } else { 0 } })))
 ConvertTo-Json -InputObject $items -Depth 5 -Compress
 `);
 }
@@ -235,6 +237,7 @@ class AppTracker {
     } catch (e) { if (e.code === 'ENOENT') return; throw e; }
     for (const app of this.apps) {
       if (!app.running || this.children.has(app.id)) continue;
+      if (app.kind === 'editor') { await this.reconcileEditor(app); continue; }
       const result = await this.winEnv.ps(cleanupScript(app));
       if (result.code) throw error(result.stderr || 'failed to clean up Windows app');
       app.running = false;
@@ -244,13 +247,21 @@ class AppTracker {
   }
 
   async sweep(liveNames) {
-    const dead = this.apps.filter(app => app.running && !liveNames.has(app.session));
+    for (const app of this.apps.filter(a => a.running && a.kind === 'editor' && !liveNames.has(a.session))) {
+      const state = await this.reconcileEditor(app);
+      if (state.state === 'intent') throw error('unresolved editor launch intent');
+    }
+    const dead = this.apps.filter(app => app.running && app.kind !== 'editor' && !liveNames.has(app.session));
     await Promise.all(dead.map(app => this.terminate(app)));
     return { copyKeys: [...new Set(dead.map(app => app.copyKey).filter(k => k != null))] };
   }
 
   async launch(session, options, started) {
-    const active = this.apps.filter(a => a.session === session.name && a.running && a.started);
+    for (const app of this.apps.filter(a => a.running && a.kind === 'editor' && a.session === session.name)) {
+      const state = await this.reconcileEditor(app);
+      if (state.state === 'intent') throw error('unresolved editor launch intent');
+    }
+    const active = this.apps.filter(a => a.session === session.name && a.running && a.started && a.kind !== 'editor');
     if (started && active.length >= 4) throw error('session already has 4 running started apps');
     const id = crypto.randomUUID();
     const dir = path.join(this.root, session.name, 'logs');
@@ -308,6 +319,107 @@ class AppTracker {
     return { app, closed };
   }
 
+  editorEvent(app, type, reason) {
+    app.events ||= [];
+    app.events.push({ type, reason, at: new Date().toISOString() });
+    this.save();
+  }
+
+  editorFiles(app) {
+    if (!/^[0-9a-f-]{36}$/i.test(app.id)) throw error('invalid editor record id');
+    const base = path.join(this.root, `editor-${app.id}`);
+    return Object.fromEntries(['claim', 'claimed', 'cancelled', 'launcher', 'started'].map(k => [k, `${base}.${k}`]));
+  }
+
+  readEditorIdentity(file) {
+    let value;
+    try { value = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (e) { if (e.code === 'ENOENT') return null; throw error('invalid editor launch evidence'); }
+    if (!Number.isSafeInteger(value.pid) || value.pid <= 0 || typeof value.created !== 'string' || !/^\d+$/.test(value.created)) throw error('invalid editor launch evidence');
+    return value;
+  }
+
+  async reconcileEditor(app) {
+    if (!app.pid) {
+      const files = this.editorFiles(app);
+      // Revocation and the launcher claim both rename the same file; only one can win.
+      try { fs.renameSync(files.claim, files.cancelled); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      const claimed = fs.existsSync(files.claimed);
+      const launcher = this.readEditorIdentity(files.launcher);
+      if (claimed && !launcher) throw error('unreadable editor launcher identity');
+      const outstanding = claimed && await unity.identityAlive(this.winEnv, launcher.pid, launcher.created);
+      const identity = this.readEditorIdentity(files.started);
+      if (identity) {
+        Object.assign(app, identity); this.editorEvent(app, 'launch', 'recovered durable launch identity');
+      } else {
+        const found = await unity.discover(this.winEnv, app.projectPath);
+        if (found.ambiguous) throw error('ambiguous Unity editors');
+        if (outstanding || found.editor) return { state: 'intent', app, discovered: found.editor };
+        app.running = false;
+        this.editorEvent(app, 'exit', 'launch ended without an editor');
+        return { state: 'gone', app };
+      }
+    }
+    const found = await unity.discover(this.winEnv, app.projectPath);
+    if (found.ambiguous) throw error('ambiguous Unity editors');
+    if (found.editor && found.editor.pid === app.pid && found.editor.created === String(app.created)) return { state: found.editor.state, app };
+    if (await unity.identityAlive(this.winEnv, app.pid, app.created)) throw error('editor identity exists but does not match the project scan');
+    app.running = false;
+    this.editorEvent(app, 'exit', 'identity no longer present');
+    return { state: 'gone', app };
+  }
+
+  async launchEditor(session, options) {
+    if (this.apps.some(a => a.kind === 'editor' && a.copyKey === options.copyKey && a.running)) throw error('editor record already exists; reconcile it first');
+    const app = { id: crypto.randomUUID(), kind: 'editor', copyKey: options.copyKey, session: session.name,
+      projectPath: options.projectPath, program: options.program, pid: null, created: null, running: true, events: [] };
+    this.apps.push(app); this.editorEvent(app, 'launch-intent', options.reason || 'launch requested');
+    const files = this.editorFiles(app);
+    fs.writeFileSync(files.claim, '', { flag: 'wx', mode: 0o600 });
+    const argv = options.argv || ['-projectPath', options.projectPath];
+    const quote = value => '"' + String(value).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1') + '"';
+    const args = { program: options.program, argv, arguments: argv.map(quote).join(' '), cwd: options.cwd, files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, this.winEnv.toWindows(v)])) };
+    const data = Buffer.from(JSON.stringify(args)).toString('base64');
+    const result = await this.winEnv.ps(script('unitylaunch', args, `
+$ErrorActionPreference='Stop'
+$a=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${data}')) | ConvertFrom-Json
+$me=Get-Process -Id $PID
+$launcher=@{pid=$PID; created=$me.StartTime.ToUniversalTime().ToFileTimeUtc().ToString()} | ConvertTo-Json -Compress
+[IO.File]::WriteAllText([string]$a.files.launcher, $launcher)
+[IO.File]::Move([string]$a.files.claim, [string]$a.files.claimed)
+$p=Start-Process -FilePath $a.program -ArgumentList $a.arguments -WorkingDirectory $a.cwd -PassThru
+$identity=@{pid=$p.Id; created=$p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString()} | ConvertTo-Json -Compress
+[IO.File]::WriteAllText(([string]$a.files.started + '.tmp'), $identity)
+[IO.File]::Move(([string]$a.files.started + '.tmp'), [string]$a.files.started)
+$identity
+`));
+    if (result.code) throw error(result.stderr || 'Unity launch failed; reconcile intent');
+    let identity; try { identity = JSON.parse(result.stdout); } catch { throw error('invalid Unity launch identity; reconcile intent'); }
+    if (!Number.isSafeInteger(identity.pid) || identity.pid <= 0 || typeof identity.created !== 'string' || !/^\d+$/.test(identity.created)) throw error('invalid Unity launch identity; reconcile intent');
+    Object.assign(app, identity); this.editorEvent(app, 'launch', options.reason || 'launched');
+    return app;
+  }
+
+  async reuseEditor(app, reason) { const state = await this.reconcileEditor(app); if (!['open', 'starting'].includes(state.state)) throw error('editor identity is not present'); this.editorEvent(app, 'reuse', reason || 'editor reused'); return state; }
+  async quitEditor(app, reason) {
+    const state = await this.reconcileEditor(app);
+    if (state.state === 'gone') return 'gone';
+    if (state.state === 'intent') throw error('unresolved editor launch intent');
+    const result = await unity.requestQuit(this.winEnv, app.pid, app.created);
+    this.editorEvent(app, 'quit-request', reason || 'normal quit requested');
+    if (result === 'gone') { app.running = false; this.editorEvent(app, 'exit', 'identity no longer present'); }
+    return result;
+  }
+  async waitForExit(app, { interval = 250, timeout = 30000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now } = {}) {
+    const deadline = now() + timeout;
+    for (;;) {
+      const state = await this.reconcileEditor(app);
+      if (state.state === 'gone') return true;
+      if (now() >= deadline) return false;
+      await sleep(Math.min(interval, deadline - now()));
+    }
+  }
+
   async start(session, options) {
     const { app } = await this.launch(session, options, true);
     return { id: app.id, pid: app.pid, log: app.log };
@@ -328,8 +440,8 @@ class AppTracker {
     return { exit_code: app.exit_code, timed_out, output: output.toString(), log: app.log };
   }
 
-  status(session, id) {
-    const apps = this.apps.filter(a => a.session === session.name && (!id || a.id === id));
+  status(session, id, copyKey) {
+    const apps = this.apps.filter(a => (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)) && (!id || a.id === id));
     if (id && !apps.length) throw error('unknown app', 400);
     const changes = this.exited.get(session.name) || new Set();
     const exited = apps.filter(a => changes.has(a.id)).map(a => a.id);
@@ -337,16 +449,18 @@ class AppTracker {
     return { apps: apps.map(({ id, program, running, exit_code, log }) => ({ id, program, running, exit_code, log })), exited };
   }
 
-  async windows(session) {
-    const apps = this.apps.filter(a => a.session === session.name && a.running).map(a => ({ id: a.id }));
+  async windows(session, copyKey) {
+    const selected = this.apps.filter(a => a.running && (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)));
+    const apps = [];
+    for (const a of selected) { if (a.kind === 'editor') { const state = await this.reconcileEditor(a); if (['open', 'starting'].includes(state.state)) apps.push({ id: a.id, pid: a.pid }); } else apps.push({ id: a.id }); }
     if (!apps.length) return { windows: [] };
     const result = await this.winEnv.ps(windowsScript(apps));
     if (result.code) throw error(result.stderr || 'failed to enumerate windows');
     return { windows: JSON.parse(result.stdout.trim() || '[]') };
   }
 
-  async shot(session, handle) {
-    const found = (await this.windows(session)).windows.find(w => String(w.handle) === String(handle));
+  async shot(session, handle, copyKey) {
+    const found = (await this.windows(session, copyKey)).windows.find(w => String(w.handle) === String(handle));
     if (!found) throw error('unknown window', 400);
     if (found.minimized) throw error('window is minimized');
     const dir = path.join(this.root, session.name, 'shots');
@@ -364,18 +478,24 @@ class AppTracker {
 
   async terminate(app) {
     if (!app.running) return;
+    if (app.kind === 'editor') { await this.reconcileEditor(app); return; }
     const result = await this.winEnv.ps(terminateScript(app.id));
     if (result.code) throw error(result.stderr || 'failed to terminate job');
     const child = this.children.get(app.id);
     if (child) child.kill('SIGKILL');
   }
 
-  async stop(session, id) {
-    const selected = this.apps.filter(a => a.session === session.name && (!id || a.id === id));
+  async stop(session, id, copyKey) {
+    const selected = this.apps.filter(a => (a.session === session.name || (copyKey && a.kind === 'editor' && a.copyKey === copyKey)) && (!id || a.id === id));
     if (id && !selected.length) throw error('unknown app', 400);
-    const running = selected.filter(a => a.running);
+    const running = selected.filter(a => a.running && a.kind !== 'editor');
+    const editorResults = [];
+    for (const app of selected.filter(a => a.running && a.kind === 'editor')) {
+      if (id) editorResults.push({ id: app.id, result: await this.quitEditor(app, 'explicit stop') });
+      else { const state = await this.reconcileEditor(app); if (state.state === 'intent') throw error('unresolved editor launch intent'); }
+    }
     await Promise.all(running.map(a => this.terminate(a)));
-    return { stopped: running.map(a => a.id), wasRunning: !!running.length, copyKeys: [...new Set(running.map(a => a.copyKey).filter(k => k != null))] };
+    return { stopped: running.map(a => a.id), wasRunning: !!running.length, copyKeys: [...new Set(running.map(a => a.copyKey).filter(k => k != null))], ...(editorResults.length ? { editors: editorResults } : {}) };
   }
 
   async killSession(name) {
