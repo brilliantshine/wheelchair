@@ -195,3 +195,29 @@ test('a new hub retries the persisted target after an uncertain outcome', async 
     const saved = await next.state.thread(id); assert.equal(saved.branch, target); assert.equal(saved.branch_unsure, undefined);
   } finally { await next.close(); }
 });
+
+test('lead restart refuses uncertainty and then starts on the settled branch', async () => {
+  const fs = require('node:fs/promises');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const { startMachine, REPO_HEAD } = require('./helpers/app-machine.js');
+  const { Hub } = require('../app/hub.js');
+  const machine = await startMachine(), dir = await makeTemp('branch-restart-');
+  const hub = new Hub({ stateDir: dir, codeVersion: REPO_HEAD, updateCheckInterval: 0 });
+  try {
+    await hub.state.init();
+    await fs.writeFile(hub.state.machinesPath, JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }));
+    const made = await hub.createThread({ project: '/tmp/project', cli: 'codex' });
+    const id = made.id, target = `wc/title/${id}`, old = made.sessions[0];
+    machine.sessions.get(old.name).running = false;
+    const thread = await hub.thread(id); Object.assign(thread.sessions[0], { live: false, status: 'stopped' }); thread.branch_wanted = target; await hub.save(thread);
+    const original = hub.call.bind(hub); let calls = 0;
+    hub.call = async (name, endpoint, ...args) => {
+      if (endpoint === '/v1/thread-branch') { if (!calls++) throw new Error('offline'); return { result: 'named', branch: target }; }
+      return original(name, endpoint, ...args);
+    };
+    await assert.rejects(hub.restartLead(id), error => error.status === 409 && error.message.includes("Couldn't confirm"));
+    const restarted = await hub.restartLead(id);
+    assert.equal(machine.sessions.get(restarted.name).branch, target);
+    assert.equal((await hub.state.thread(id)).branch, target);
+  } finally { await hub.close(); await machine.stop(); }
+});
