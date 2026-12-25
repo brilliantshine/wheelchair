@@ -482,6 +482,8 @@ async function start(service, session, input, adapter, promptPath, rolePrompt, a
   Object.assign(session, { status: 'ready', transport: 'native', native_runtime: {
     version: state.version, capabilities: state.capabilities, versionString, ...policy,
   }, ...adapter.nativeIdentity(state.conversation) });
+  // Kept with the launch, so a lead started before rounds existed never claims it.
+  if (session.role === 'lead' && !input.assistant && !input.project_lead) session.round_capable = true;
   if (input.project_lead && config.agentTools === 'project-lead') {
     session.project_lead_consultation = true;
     if (input.prompt_role === 'project-lead') session.follow_update_protocol = 2;
