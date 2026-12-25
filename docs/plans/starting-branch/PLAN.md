@@ -418,6 +418,10 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | A switch started between Archive settling the last one and its cleanup | Two actors in a window of moments | build |
 | `create-branch` repeated after a lost reply can say the branch already exists | Needs a lost reply; the branch is there and the next command works | build |
 | A restore interrupted by a crash with new files written before the retry; the thread's branch renamed during a pending switch; a second `--finish` with a newer commit after an earlier push landed unread | Each needs two unlikely events together | build |
+| The old base is rebased on GitHub during the thread and the thread is then switched: old-base commits can come along | Needs a rewritten shared branch and a switch; the answer lists the commits moved and `--abort` undoes it | verification-1 |
+| A file tracked on the old base and ignored on the new one, written after the move and then aborted, is overwritten and not in the backup | Needs different ignore rules for the same path, a new file there and an abort | verification-1 |
+| A helper started in the seconds a `--finish` is running is not noticed by it | A race of seconds between two commands of the same lead | verification-1 |
+| A follow-up whose parent sat on the repository default, opened after that default changed on GitHub, starts from the new default | Needs a default-branch change between the two threads | verification-1 |
 
 ## Check Once Built
 
@@ -567,6 +571,8 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard (gpt-6.1-terra) | worker-3 | Spec Validation rows for its items | done |
 | T9 | Failed-start picker, saved idea edit form and thread header (S5, S9, C1) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/app-edit-stub.spec.js` | Standard, Claude | worker-21 | Spec Validation rows for its items | done |
 | T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude | worker-22 | Spec Validation rows for its items | done |
+| R1 | Check a switch before touching the pull request, and four smaller switch fixes (remediation 1) | `viewer/app/base-switch.js`, `machine/lib/base-switch.js`, `machine/API.md`, their two test files | Standard, Claude | - | REMEDIATION-1.md | pending |
+| R2 | One owner for the project setting in the picker; Projects settings order (remediation 1) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/{branch-picker.js,projects.html}`, `viewer/test/{app-settings.test.js,app-new-thread.spec.js,app-repo-law.spec.js}` | Standard, Claude | - | REMEDIATION-1.md | pending |
 
 ## Log
 
@@ -640,3 +646,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: T10, test map: branch-picker maps to four specs instead of the whole viewer suites; the switch modules are additive.
 - 2026-12-25 — Choice: T10, guide: the 'failure on the main branch' line in the verification page now names the thread's starting branch, a page the brief did not list.
 - 2026-12-25 — Integrated checks pass before verification: viewer Node, machine, test-support and browser suites. Rare paths found while building are in Accepted Risks.
+- 2026-12-25 — Verification attempt 1 on f6291e74e: FAIL from both verifiers. Seven gaps go to R1 and R2 (REMEDIATION-1.md), four rare paths to Accepted Risks; the phone header order is with Collin through the lead.
