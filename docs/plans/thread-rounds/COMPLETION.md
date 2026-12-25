@@ -28,7 +28,7 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 | S5 consent action and scope | this run | `viewer/app/follow-through-consent.js:87,495` | `app-follow-through-consent.test.js` |
 | S5 Keep going here | this run | `viewer/app/round-start.js:408-425`, `viewer/pages/thread.js:5764` | `app-round-start.test.js`, `app-merged.spec.js` |
 | S5b saved next round | this run | `viewer/app/round-start.js:429-555`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5408` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
-| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:263-404`, `viewer/pages/thread.js:6323` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
+| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:263-404`, `viewer/pages/thread.js:6325` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
 | Archive wording | this run | `viewer/app/archive-confirmed.js:118` | `app-archive-confirmed.test.js` |
 | S6 recommendation | this run | `protocol/app/lead.md:70-108` | `protocol-rules.test.js` |
 | S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:739` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
@@ -418,4 +418,28 @@ protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
 app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
 app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
 browser: the same five specs                       exit 0  280 passed, 5 skipped (3.1m)
+```
+
+### Remediation 11
+
+Attempt 11 checked `92e4e9928`: both verifiers reported FAIL, with three gaps after merging. The list and the causes are in `REMEDIATION-11.md`; each fix commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `list-pin-round` | Fixed; "pinned lists from different rounds each name theirs", in Chromium and Firefox. It fails with the old code put back |
+| `permit-lifetime` | Fixed in both passages |
+| `next-round-package` | Rare path, in Accepted Risks |
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          exit 0  # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          exit 0  # pass 218  # fail 0
+app-round-start ... wc-cli                         exit 0  # pass 213  # fail 0
+thread-round, thread-branch, native-runner         exit 0  # pass 137  # fail 0
+app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
+app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
+browser: the same five specs                       exit 0  282 passed, 5 skipped (3.1m)
 ```
