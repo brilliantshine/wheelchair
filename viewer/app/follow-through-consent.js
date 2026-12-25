@@ -96,6 +96,7 @@ function roundDecision(thread, session, input) {
   if (offered?.when === 'after-merge') throw appError(422, 'that round is saved and starts by itself');
   const source = offered ? 'question' : frozen.source;
   if (source === 'next_round' && !repeat && frozen.card !== thread.next_round?.card) throw appError(409, 'that next round was replaced or removed');
+  if (!repeat && record.state === 'settled') throw appError(409, `that request is already ${record.outcome}; it cannot start a round`);
   if (source !== 'merged' && (input.title !== frozen.title || input.work !== frozen.work || (input.list ?? null) !== (frozen.list ?? null))) throw appError(422, 'that decision approved a different round scope');
   // A typed request has no frozen title: a repeat must name the round it already began.
   const begun = thread._round_start?.id === record.id ? thread._round_start : thread.round?.decision === record.id ? thread.round : null;
@@ -552,10 +553,11 @@ function pressConsent(thread, card, input) {
   const scope = action === 'round' ? entry.offer.round : null;
   const roundStart = require('./round-start.js');
   // Checked before the card is marked answered: a refused press leaves it open.
-  if (scope && roundStart.pending(thread)) throw appError(409, 'the round has already started, so this changes nothing');
-  if (scope?.when === 'now' && roundStart.openDecisions(thread, entry.request).length) throw appError(409, roundStart.ON_ITS_WAY);
+  if (scope?.when === 'now') roundStart.assertFree(thread, entry.request);
+  else if (scope && roundStart.pending(thread)) throw appError(409, 'the round has already started, so this changes nothing');
   if (scope?.list && !['open', 'next'].includes(roundStart.savedList(thread, scope.list)?.saved)) throw appError(422, 'that saved list is no longer open');
   return (message) => {
+    if (scope?.when === 'now') roundStart.replaceDropped(thread, entry.request);
     entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, ...binding, notification: message.id, at: message.at };
     release(entry.request, card.id);
     if (scope?.when === 'after-merge') entry.offer.outcome.next_card = roundStart.saveNext(thread, scope).id;
@@ -740,6 +742,8 @@ async function applyDisposition(hub, thread, session, input) {
       if (input.consent !== 'none' && !Object.values(entry.offer.actions).includes(input.consent)) throw appError(422, 'that action was not offered on the card');
       const scope = input.consent === 'follow-up' ? entry.offer.scope : input.consent === 'round' ? entry.offer.round : null;
       if (input.consent === 'round' && !scope) throw appError(422, 'a round needs its saved scope');
+      // Accepting it in words follows the button's rule.
+      if (input.consent === 'round' && scope.when === 'now') require('./round-start.js').assertFree(thread, entry.request);
       if (scope) {
         // Only the exact receipt of the lead that was given this answer and its saved scope can classify it.
         const context = record.scope_context;
@@ -754,6 +758,7 @@ async function applyDisposition(hub, thread, session, input) {
   }
   delete record.claim;
   const accepted = input.consent === 'round' && entryFor(thread, record.card_id).offer.round;
+  if (accepted?.when === 'now') require('./round-start.js').replaceDropped(thread, record);
   if (accepted?.when === 'after-merge') {
     // Accepting it in words does what the press does: the round is saved and the request is complete.
     record.evidence = { card: require('./round-start.js').saveNext(thread, accepted).id };
