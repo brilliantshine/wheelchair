@@ -1,6 +1,7 @@
 'use strict';
 
 const rounds = require('./rounds.js');
+const workRounds = rounds;
 const { isDeepStrictEqual: equal } = require('node:util');
 const { appError } = require('./state');
 const { primaryRepo } = require('./multi-repo');
@@ -28,14 +29,14 @@ function checkedProof(proof, payload) {
 }
 
 function resultAuthority(thread, machine, proof) {
-  const sharing = (thread.sessions || []).find(session => session.name === proof.sharing_session);
+  const sharing = workRounds.currentSessions(thread).find(session => session.name === proof.sharing_session);
   const result = (thread._comparison_results || []).find(result => result.id === proof.result_id);
   const build = thread.comparison_build;
   const scope = proof.scope;
   if (!sharing || !result || !build || build.mode !== 'comparison' || !scope
     || scope.thread_id !== thread.id || scope.local_run_id !== thread.local_run_id || !equal(scope.build, build)) refuse();
   const binding = result.binding;
-  const reporter = thread.sessions.find(session => session.name === binding.reporter && session.attempt_id === binding.attempt_id);
+  const reporter = workRounds.currentSessions(thread).find(session => session.name === binding.reporter && session.attempt_id === binding.attempt_id);
   if (!reporter || scope.reporter !== binding.reporter || scope.attempt !== binding.attempt_id
     || scope.started_by !== binding.started_by || scope.started_by !== sharing.name
     || !equal(scope.revision, binding.revision)) refuse();

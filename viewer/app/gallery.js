@@ -82,7 +82,7 @@ function create(t, entries, origin, key, now, meta = {}) {
   });
   const v = {id:`gv-${crypto.randomUUID()}`, label:origin === 'recovery' ? 'Agreed mockups' : null, origin, ...(origin === 'recovery' ? {set_key:key} : {result_id:key}), members, created_at:now};
   if (origin === 'publication') {
-    const baseline = prev ? 'known' : t.gallery.versions.some(v => v.members.some(id => rounds.currentCards(t).some(c => c.id === id))) ? 'unavailable' : 'initial', d = diff(prev?.members ?? null, members), kind = replyKind(d, baseline === 'initial');
+    const baseline = prev ? 'known' : (rounds.number(t) === 1 ? t.gallery.versions.length : t.gallery.versions.some(v => v.members.some(id => rounds.currentCards(t).some(c => c.id === id)))) ? 'unavailable' : 'initial', d = diff(prev?.members ?? null, members), kind = replyKind(d, baseline === 'initial');
     Object.assign(v, {prev_version_id:prev?.id || null, baseline, delta:d, reply_id:null, publication_meta:{caption:meta.caption ?? null, reply_to:meta.reply_to ?? null, notes:meta.notes || {}}});
     if (kind) {
       const reply = {id:`gr-${crypto.randomUUID()}`, version_id:v.id, result_id:key, accepted_at:now, seq:(t.gallery.seq = (t.gallery.seq || 0) + 1), kind, caption:meta.caption ?? null, reply_to:meta.reply_to ?? null, notes:Object.fromEntries(Object.entries(meta.notes || {}).map(([k, text]) => [refs[k], text]))};
@@ -162,8 +162,8 @@ async function accept(hub, t, payload, ctx = {}) {
   if (payload.op === 'agree' || payload.op === 'restore-agreed' || payload.op === 'restore-baseline') return require('./gallery-approval.js').transition(hub, t, payload, ctx, userMessages);
   if (payload.op === 'publish') {
     meta = normalizeMeta(payload, fail);
-    result = t.cards.find(c => c.id === payload.result_id && c.kind === 'result');
-    const author = t.sessions.find(s => s.name === result?.session), starter = t.sessions.find(s => s.name === author?.started_by);
+    result = rounds.currentCards(t).find(c => c.id === payload.result_id && c.kind === 'result');
+    const author = rounds.currentSessions(t).find(s => s.name === result?.session), starter = t.sessions.find(s => s.name === author?.started_by);
     if (!result || result.task !== 'mockups' || result.outcome !== 'done' || author?.role !== 'designer' || starter?.role !== 'lead' || !Array.isArray(result.manifest) || !result.manifest.length || result.manifest.length > 50) fail('invalid mockup result');
     const replay = publicationReceipt(t,result.id);
     if (replay) {

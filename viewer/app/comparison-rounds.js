@@ -1,4 +1,5 @@
 'use strict';
+const workRounds = require('./rounds.js');
 
 // All inputs are trusted hub/adapter data. Call under the thread lock and save the
 // thread before provisioning or acknowledging a mutation.
@@ -19,7 +20,7 @@ function build(value) {
   return { run_id: required(value.run_id, 'build run'), approval_id: required(value.approval_id, 'approval'), mode: value.mode };
 }
 function authorize(thread, caller) {
-  if (!thread.sessions?.includes(caller) || caller.role !== 'sub-lead' || !caller.live || caller.planning || caller.post_verify_card || thread.archived || thread.frozen) refuse('active build sub-lead required');
+  if (!workRounds.currentSessions(thread).includes(caller) || caller.role !== 'sub-lead' || !caller.live || caller.planning || caller.post_verify_card || thread.archived || thread.frozen) refuse('active build sub-lead required');
   const identity = build(thread.comparison_build);
   if (!thread.local_run_id || caller.local_run_id !== thread.local_run_id || identity.run_id !== thread.local_run_id || !isDeepStrictEqual(build(caller.comparison_build), identity)) refuse('stale build binding');
   return identity;

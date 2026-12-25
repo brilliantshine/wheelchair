@@ -52,3 +52,12 @@ test('finished-round comparison remains visible and new builds cannot pair its m
   assert.equal(require('../app/chat-comparisons').rows(t).length, 1);
   await assert.rejects(require('../app/comparison-media').prepare({}, t, { id: 'mockup' }), e => e.status === 422);
 });
+
+test('an earlier round builder cannot open a comparison in the current round', () => {
+  const t = require('./helpers/finished-round').finishedRound();
+  const old = t.sessions.find(s => s.name === 'sub');
+  old.live = true; old.attempt_id = 'old'; old.local_run_id = 'run-2';
+  old.comparison_build = t.comparison_build = { run_id: 'run-2', approval_id: 'new', mode: 'comparison' };
+  t.local_run_id = 'run-2';
+  assert.throws(() => rounds.open(t, old, { attempt: 'a', pass: 1, slots: 1, revision: sha }), /active build/);
+});
