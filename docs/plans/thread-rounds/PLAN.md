@@ -402,6 +402,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T25 | May a round start: the merge gate and every refusal (tricky) | viewer/app/round-start.js, test/app-round-start.test.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-32 | `app-round-start.test.js app-merged.test.js` | done |
 | T26 | Fences while a round start is pending, Archive, startup and sweep recovery, leftover readers (tricky) | sessions.js, threads.js, handoff.js, archive-confirmed.js, thread-work.js, hub.js, cards.js and their tests | Standard (gpt-6.1-terra), effort high | sub-lead | S1, S2, S8 command and S2 command | done |
 | T27 | Pages: Files by round and earlier rounds' documents | the Files functions of viewer/pages/thread.js, doc.js, app-doc.spec.js | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-41 | `app-doc.spec.js` | done |
+| T28 | Remediation 1: the eleven real gaps from verification attempt 1 (tricky) | machine/lib/thread-round.js; viewer/app hub.js, round-start.js, completion-merges.js, follow-through-consent.js, documents.js; viewer/pages/thread.js; cards-lead.md, docs/guide; their tests | sub-lead | sub-lead | every Spec command | in_progress |
 
 ## Log
 
@@ -507,3 +508,5 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T12, app-round-start.test.js: C3 runs the hub inside the test so its minute timer can be fired; the machine and repository are real.
 - 2026-12-25 — T13 accepted (written by the sub-lead): 539 guide references moved by script, and the 20 whose cited line had itself changed were checked by hand.
 - 2026-12-25: merged origin/main (df1e1a894) before verification.
+- 2026-12-25: Verification attempt 1 failed with 13 gaps; none is a rare path. One is disproved and one is kept on purpose (REMEDIATION-1.md); the other eleven are T28. The sub-lead does them: it wrote that code after several workers changed nothing.
+- 2026-12-25 — Choice: T28, thread.js: the build line keeps its own words ("Building", the meter, "3 of 4 tasks done"), which cards.md sets, instead of the mockup's "Building 3 of 4 · Search filters". The bar above it already names the round.
