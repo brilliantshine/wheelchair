@@ -53,17 +53,6 @@ for (const [label, size] of SIZES) {
 
     const open = (page, id) => page.goto(`${ctx.server.url}/app/thread?id=${id}`);
 
-    test('round divider shows the previous shipment and pull request', async ({ page }) => {
-      const made = await ctx.make({ cli: 'claude' });
-      await ctx.patch(made.id, (t) => onto(t, finishedRound()));
-      await open(page, made.id);
-      const card = page.locator('#chat .card-round');
-      await expect(card).toContainText('Round 2: Second round');
-      await expect(card.locator('summary')).toContainText('Round 1: First round · Shipped · PR #1 ↗');
-      await card.locator('summary').click();
-      await expect(card.getByRole('link', { name: 'Pull request #1 ↗' })).toHaveAttribute('href', 'https://github.com/example/repo/pull/1');
-    });
-
     test('the header, pins and rows name the round only once there is one to name', async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       const meta = page.locator('.thread-head .meta').first();
@@ -1313,6 +1302,18 @@ for (const [label, size] of SIZES) {
     });
   });
 }
+
+test('round divider shows the previous shipment and pull request', async ({ page }) => {
+  await signIn(page, ctx);
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, (t) => onto(t, finishedRound()));
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const card = page.locator('#chat .card-round');
+  await expect(card).toContainText('Round 2: Second round');
+  await expect(card.locator('summary')).toContainText('Round 1: First round · Shipped · PR #1 ↗');
+  await card.locator('summary').click();
+  await expect(card.getByRole('link', { name: 'Pull request #1 ↗' })).toHaveAttribute('href', 'https://github.com/example/repo/pull/1');
+});
 
 test.describe('verification gap dropdown', () => {
   test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
