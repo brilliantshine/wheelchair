@@ -560,7 +560,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T15 | Native agents and their edit tool compare repositories by identity, not by base (S1) | `machine/lib/native/{selection,edit,documents}.js`, `machine/test/{native-runner,native-providers}.test.js` | Standard, Claude | worker-14 | the two suites | done |
 | T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard (gpt-6.1-terra) | worker-3 | Spec Validation rows for its items | done |
 | T9 | Failed-start picker, saved idea edit form and thread header (S5, S9, C1) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/app-edit-stub.spec.js` | Standard, Claude | worker-21 | Spec Validation rows for its items | in_progress |
-| T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard (gpt-6.1-terra) |  | Spec Validation rows for its items | pending |
+| T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude |  | Spec Validation rows for its items | in_progress |
 
 ## Log
 
@@ -618,3 +618,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — The sub-lead allowed T4 the one-line round route change in routes.js and a version field in app-private-secret-card.test.js's fake machine.
 - 2026-12-25 — T13 accepted (band: self; script and diff read by the sub-lead): its suites with T11's and T4's, 586 pass, 0 fail. The sub-lead added a C1 test through the real hub, machine and Git repositories: a browser start and a saved idea on a branch deleted on GitHub keep the thread; picking dev starts the same thread at dev and hands its message over once.
 - 2026-12-25 — Choice: T13: POST /threads answers 201 with base_problem while open and /base answer the error; a new pick is merged per repository and null clears it; messages sent meanwhile are held; lead restart is refused until the start is retried; any other failure of a retry keeps it retryable; an unopened idea's public view drops bases copied from its parent. chat.js gained one call to publicBases.
+- 2026-12-25 — T10 started beside T7 and T9: its files are disjoint, and the sub-lead reruns its reference remap after they merge.
