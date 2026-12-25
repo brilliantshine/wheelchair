@@ -1,6 +1,6 @@
 ---
 slug: thread-rounds
-status: verifying
+status: done
 created: 2026-12-24
 ---
 
