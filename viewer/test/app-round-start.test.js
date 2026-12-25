@@ -785,6 +785,99 @@ test('a usage limit does not send a saved round away: its lead can go on, and a 
   }
 });
 
+// Attempt 5.
+test('a saved round is not starting until its decision has reached the lead', async t => {
+  const follow = require('../app/follow-through.js');
+  const w = await world(t);
+  await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
+  await start.activate(w.hub, w.id);
+  const where = async () => { const { state, reason } = start.nextState(w.hub, await w.read()); return [state, reason]; };
+  assert.deepEqual(await where(), ['waiting', 'the lead gets it next']);
+  let entry;
+  // Submitted, and the machine has not answered yet.
+  await w.edit(saved => {
+    const lead = saved.sessions[0]; entry = lead.queue.find(item => item.follow?.round);
+    entry.submit_id = 'sent';
+    follow.publish(saved, lead, entry, follow.reserve(saved, lead, entry), entry.text);
+  });
+  assert.deepEqual(await where(), ['waiting', 'the lead gets it next']);
+  await start.sweep(w.hub);
+  assert.equal((await w.decisions()).length, 1, 'it is not sent twice');
+  await w.edit(saved => {
+    const lead = saved.sessions[0];
+    lead.queue = saved.queues[lead.name] = lead.queue.filter(item => item.id !== entry.id);
+    follow.delivered(w.hub, saved, lead, entry, {});
+  });
+  assert.deepEqual(await where(), ['starting', null]);
+});
+
+test('a saved round handed to a new lead with its turns used up is given to that lead', async t => {
+  const follow = require('../app/follow-through.js');
+  for (const spent of [true, false]) {
+    const w = await world(t);
+    await w.edit(saved => { start.saveNext(saved, { title: 'Next', work: 'fix', summary: 'Work' }); });
+    await start.activate(w.hub, w.id);
+    const old = await w.deliver(entry => entry.follow?.round);
+    if (spent) await w.edit(saved => follow.interrupt(saved, saved.sessions[0], 'limit'));
+    await w.edit(saved => {
+      Object.assign(saved.sessions[0], { live: false, status: 'ended' });
+      saved.sessions.push({ ...structuredClone(saved.sessions[0]), name: `${LEAD}-2`, live: true, status: 'ready', turn_ended: true, queue: [] });
+      saved.active_lead = `${LEAD}-2`;
+      follow.transfer(saved, `${LEAD}-2`);
+    });
+    assert.equal(named(await w.read(), old.id).lead, `${LEAD}-2`, 'the ordinary handover came first');
+    assert.notEqual(start.nextState(w.hub, await w.read()).state, 'starting');
+    await start.sweep(w.hub); await start.sweep(w.hub);
+    const saved = await w.read(), again = saved.sessions.at(-1).queue.filter(entry => entry.follow?.round);
+    assert.equal(again.length, 1); assert.equal(named(saved, old.id).outcome, 'superseded');
+    let next;
+    await w.edit(thread => {
+      const lead = thread.sessions.at(-1), entry = lead.queue.find(item => item.follow?.round);
+      entry.submit_id = 'second';
+      next = follow.reserve(thread, lead, entry);
+      follow.publish(thread, lead, entry, next, entry.text);
+      lead.queue = thread.queues[lead.name] = [];
+      follow.delivered(w.hub, thread, lead, entry, {});
+      follow.confirm(w.hub, thread, next);
+    });
+    assert.equal(start.nextState(w.hub, await w.read()).state, 'starting');
+    await start.start(w.hub, w.id, `${LEAD}-2`, { record: next.id, proof: next.proof, title: 'Next', work: 'fix' });
+    assert.equal((await w.read()).round.title, 'Next');
+  }
+});
+
+test('removing or stopping the newest choice does not bring back the one it replaced', async t => {
+  const later = () => new Promise(resolve => setTimeout(resolve, 5));
+  const w = await world(t, { pr: 'OPEN' });
+  const old = await w.ask({ title: 'Old scope' }, 'old'), newer = await w.ask({ title: 'Newer scope' }, 'newer');
+  await w.press(old.id, 'answered', 'yes save it');
+  await later();
+  await w.press(newer.id, 'picked', 'Keep it');
+  const typed = await w.deliver(entry => entry.follow?.card_id === old.id);
+  await w.press((await w.read()).next_round.card, 'removed');
+  await assert.rejects(classify(w, typed), e => e.status === 409 && /newer choice replaced that answer/.test(e.message));
+  assert.equal((await w.read()).next_round, undefined);
+  // One the user makes after that still counts.
+  const last = await w.ask({ title: 'Last scope' }, 'last');
+  await later();
+  await w.press(last.id, 'answered', 'yes, this one');
+  await classify(w, await w.deliver(entry => entry.follow?.card_id === last.id));
+  assert.equal((await w.read()).next_round.title, 'Last scope');
+
+  const now = await world(t);
+  const first = await now.ask({ when: 'now' });
+  await now.press(first.id, 'answered', 'yes, here');
+  await later();
+  await now.press('merged', 'next-round', 'Add search');
+  const words = await now.deliver(entry => entry.follow?.card_id === first.id);
+  await stopWith(now, await now.deliver(entry => entry.follow?.round));
+  await assert.rejects(classify(now, words), /newer choice replaced that answer/);
+  assert.equal((await now.read())._round_choice, undefined);
+  assert.equal((await now.hub.chat(now.id)).thread._round_newest, undefined);
+  const { listThreads } = require('../app/routes.js');
+  assert.equal((await listThreads(now.hub)).find(row => row.id === now.id)._round_newest, undefined);
+});
+
 test('a request the user turned down on its question starts nothing', async t => {
   for (const answer of [['picked', 'Leave it'], ['answered', 'no, leave it']]) {
     const w = await world(t);
