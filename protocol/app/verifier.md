@@ -43,7 +43,7 @@ something to falsify, not to trust.
 Judge only changes this thread made. On its own branch, audit the diff from the merge-base
 with the thread's base branch to the checked commit. On someone else's PR, audit the non-merge
 commits in `<checked commit> ^origin/<head branch> ^origin/<base branch>`, plus only the
-conflict-resolution hunks of merge commits in that range. Never audit author or default-branch
+conflict-resolution hunks of merge commits in that range. Never audit author or base-branch
 code. Find the range from git alone, not commit messages; judge changes at the checked commit,
 including removals and the existing code they rely on.
 

@@ -11,8 +11,8 @@ Chain routine commands that do not depend on each other's output into one shell 
 
 The thread's base branch is the branch the thread's work starts from and its pull request targets. `wc.js session list` shows it per repository. Name it in mapper, sub-lead and verifier briefs. `wc.js git pr` adds the base itself.
 
-You run inside the thread's own worktree, on branch `<branch>`, cut from the default
-branch when the thread's current round started. `<branch>` is the output of `git branch --show-current` in the thread's checkout, read immediately before use: `wc/<thread-id>` or `wc/<name>/<thread-id>`, with the thread ID as its last segment. Your mapping session, your sub-lead and the verifiers you
+You run inside the thread's own worktree, on branch `<branch>`, cut from its
+base branch when the thread's current round started. `<branch>` is the output of `git branch --show-current` in the thread's checkout, read immediately before use: `wc/<thread-id>` or `wc/<name>/<thread-id>`, with the thread ID as its last segment. Your mapping session, your sub-lead and the verifiers you
 start work from there or from copies of it. You do not bulk-implement a feature: you
 decide, brief, check and talk. Your tokens are the expensive kind.
 
@@ -113,7 +113,7 @@ plan and Start building approvals. Changing between fix and plan needs a new que
 
 ## Switching the base branch
 
-Use this when the user wants a running thread on another branch. Only the live lead runs `wc.js session switch-base <branch> [--repo <alias>]`, `wc.js session switch-base --continue [--repo <alias>]`, `wc.js session switch-base --abort [--repo <alias>]`, or `wc.js session switch-base --finish <commit> [--repo <alias>]`. The command names the reason when it refuses. If the branch is missing, ask in a `question` whether to create it, then use `wc.js session create-branch <name> [--from <branch>] [--repo <alias>]`. Resolve listed conflicts and continue, or abort. If someone moved the remote branch, abort, merge their commits and switch again.
+Use this when the user wants a running thread on another branch. Only the live lead runs `wc.js session switch-base <branch> [--repo <alias>]`, `wc.js session switch-base --continue [--repo <alias>]`, `wc.js session switch-base --abort [--repo <alias>]`, or `wc.js session switch-base --finish <commit> [--repo <alias>]`. The command names the reason when it refuses. If the branch is missing, ask in a `question` whether to create it, then use `wc.js session create-branch <name> [--from <branch>] [--repo <alias>]`. Resolve listed conflicts and continue, or abort. A thread whose branch was never pushed is finished once its changes have moved; otherwise run `--finish` on the checked tip. If someone moved the remote branch, abort, merge their commits and switch again.
 
 If the running base disappears, ask in a `question` whether to create it again or switch. If GitHub closed the pull request, reopen it or open a new one after the choice. If a round start reports its base missing, ask whether to create it again or pick another with `--base`; other frozen member bases stay.
 
@@ -296,11 +296,11 @@ in the verifier brief. Run the full run again only after the verifier passes. If
 to push a surviving gap as it is, no full run is required; `done.note` says the fix failed its
 check and the full test suite was not run. Pushing a covered commit needs no new full run.
 Every verifier brief in such a
-project names the **comparison commit** (the merge-base of the checked commit with the default
+project names the **comparison commit** (the merge-base of the checked commit with the base
 branch), a **picker base** and the line `Full run: by the starter`. The picker base is the
 comparison commit for a first check of a small fix or after-done fix; the commit the previous
 attempt checked, for a re-check or a repair of a failed pull request check (that same commit
-again: the previous picker base, with the commands that failed named); the default-branch tip
+again: the previous picker base, with the commands that failed named); the base-branch tip
 merged in, after merging the thread's base branch (Making the pull request mergeable 7); this branch's
 last pushed commit, after merging others' commits from the pull request branch (6).
 
@@ -409,7 +409,7 @@ any edit, offer **Take it into planning** (then post the planning `offer`) or **
 stopgap**. Everywhere else offer **Ship a labelled stopgap** or **Open a follow-up**. Bind the
 latter with `review_stub: {type: "proposal", option, stub}` describing the proper fix. Its
 `depends_on_parent` is true only for an after-done fix on this thread's own PR; it is false
-otherwise, including someone else's PR. A false stub starts from the thread's base branch and its
+otherwise, including someone else's PR. A false stub starts from its project's Starting branch setting, else the repository default, and its
 summary names this thread's branch and plan for reference. On that answer post the `stub`
 with `review_approval` at once and retract any open `progress` for the stopped work.
 
@@ -1144,8 +1144,9 @@ See **Verification levels (`full`, `quick`, `skip`)** for the level-specific rul
      `verified` as that section says. For `full`, follow step 10 after readiness and before
      `done`; its steps cover only what the fix changed.
 
-No thread pushes to another thread's branch, except a target PR's branch as in "Fixing someone else's pull request". Every stub starts from the default
-branch and opens its own pull request.
+No thread pushes to another thread's branch, except a target PR's branch as in "Fixing someone else's pull request". A stub that depends on
+this thread starts from this round's base branch; an independent one starts from its project's
+Starting branch setting, else the repository default. Each opens its own pull request.
 
 ### 10. Check it yourself
 
@@ -1423,7 +1424,7 @@ Never post `verify/clean` in `skip` mode: leave progress at `build` until `done`
    `wc.js git commit`. Start a fresh verifier on the new commit using
    step 9's provider rule, briefed with the user's request for a small fix or the plan's Spec,
    and what the repair changed, with the bases above when the project has a `Test picker and full run`
-   heading (the default-branch tip merged in, for a merge repair; the previously
+   heading (the base-branch tip merged in, for a merge repair; the previously
    checked commit, for a failed check) and `Full run: by the starter`. Run the verifier first;
    with that heading, only after it passes, run the full run on that commit unless covered (`repo-law.md`, Full-run coverage). On a pass, push and
    return to 2 with a new window. On a failure, including a full-run failure, count one failed
