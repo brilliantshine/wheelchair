@@ -92,6 +92,7 @@ const WORK_PREDICATES = {
   has_live_session: hasLiveSession,
   archive_operation: needsArchiveOperation,
   pending_quota: hasPendingQuota,
+  round_start: (thread) => require('./round-start.js').pending(thread),
 };
 
 // A predicate that throws counts the thread in: a bucket may only be too wide.
