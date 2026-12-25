@@ -5423,7 +5423,7 @@
         if (!off && next && next.card === card.id) {
           box.appendChild(el('span', 'progress-text', nextRoundWords(next)));
           box.appendChild(el('span', 'grow'));
-          if (next.state !== 'starting') box.appendChild(button('Remove', 'small', () => press(live(card), 'removed'), pressing[card.id]));
+          if (next.removable) box.appendChild(button('Remove', 'small', () => press(live(card), 'removed'), pressing[card.id]));
         }
         break;
       }
@@ -6334,10 +6334,10 @@
       const send = (action) => press(live(card), action);
       if (t.next_round) into.appendChild(el('div', 'hint', 'This list can start after \u201c' + t.next_round.title + '\u201d.'));
       else if (t.round_start?.allowed && t.round_start.restart) into.appendChild(el('div', 'hint', sentence(t.round_start.restart)));
-      else if (t.round_start?.allowed) a.appendChild(button('Start this next', 'primary small', () => send('start-saved'), busy));
-      else into.appendChild(el('div', 'hint', 'This list can start after this round\u2019s pull request merges.'));
-      a.appendChild(button('Move to a new thread', 'small', () => send('move-saved'), busy));
-      a.appendChild(button('Leave it', 'small', () => send('leave-saved'), busy));
+      else if (t.round_start?.allowed) a.appendChild(button('Start this next', 'primary', () => send('start-saved'), busy));
+      else into.appendChild(el('div', 'hint', t.round_start?.busy ? 'This list can start after the round that is on its way.' : 'This list can start after this round\u2019s pull request merges.'));
+      a.appendChild(button('Move to a new thread', '', () => send('move-saved'), busy));
+      a.appendChild(button('Leave it', '', () => send('leave-saved'), busy));
     }
     if (a.children.length) into.appendChild(a);
   }
