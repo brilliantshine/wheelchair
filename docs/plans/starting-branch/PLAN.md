@@ -11,9 +11,6 @@ the north star this plan serves.
 
 ## Open Questions
 
-### Q2: Agree the mockups
-- **Context:** Projects setting, New thread picker, create-branch form, where a thread shows its branch.
-
 ### Q3: How is a running thread's work moved, and what does the user see while it happens?
 - **Context:** needs a new machine operation (no reset or rebase exists today). See Evidence.
 
@@ -40,6 +37,8 @@ the north star this plan serves.
 | 8 | A follow-up that depends on its parent starts from the parent's branch; an independent one uses the project setting | The parent's merged work is only on the parent's branch | defaulted |
 | 9 | A new branch starts from the repository's default branch unless the user picks another branch in the create form | "default main. but it should let the user choose as well" | user |
 | 10 | Overlap with d33b7dd4b4fe: shared work is the branch a new round starts from, which that thread builds now as always the repository default. A new round keeps the thread's chosen branch; this plan changes that thread's round start to use it, and is built after that thread merges (overlap card ba83054e-b828-e967-8490-0d8463fac8d8) | A `dev` thread's next round must not go to `main` unnoticed | user |
+| 11 | Mockups agreed: question 256a0b0e-8482-c6e4-4d31-6358ee572315, group ga-ba86503d-b785-4d28-b9e5-a1024a5192fc, version gv-2b29ede1-f640-4e17-819b-552d9d729c3c. Files in order: `docs/plans/starting-branch/artifacts/mockup-picker-phone-v2.html` (New thread: find a branch, 390x1000, 299c919b-e90c-40e5-8f1e-9d5501e2f7a6); `docs/plans/starting-branch/artifacts/mockup-picker-desktop-v2.html` (New thread: find a branch, 1200x1000, 54b4f68a-1138-446e-aff0-85d89eab6196); `docs/plans/starting-branch/artifacts/mockup-create-phone-v2.html` (New thread: create a branch, 390x1050, accd1b84-f418-4777-b9b6-281610ea9bdc); `docs/plans/starting-branch/artifacts/mockup-create-desktop-v2.html` (New thread: create a branch, 1200x1050, 845be700-e4fb-41aa-9a85-9a661eddc7ae); `docs/plans/starting-branch/artifacts/mockup-settings-phone-v3.html` (Project settings: starting branch, 390x1000, cf8380dc-61a4-4385-a175-b1664a253da2); `docs/plans/starting-branch/artifacts/mockup-settings-desktop-v3.html` (Project settings: starting branch, 1200x1000, df07adaa-e3ad-41d2-9422-83462f5f25a1); `docs/plans/starting-branch/artifacts/mockup-settings-phone-create.html` (Project settings: create a branch, 390x1000, a873839d-a64b-4498-a572-a00152dcf541); `docs/plans/starting-branch/artifacts/mockup-settings-desktop-create.html` (Project settings: create a branch, 1200x1000, bc71bd81-5e2d-4cdb-9a9d-8e579031d409); `docs/plans/starting-branch/artifacts/mockup-multi-phone-v2.html` (New thread: multiple repositories, 390x1000, aff3b107-ab12-40eb-a0cd-1adcabd2edcf); `docs/plans/starting-branch/artifacts/mockup-thread-phone-v2.html` (Thread: starting branch, 390x800, a9f0e6dd-e087-4266-ace2-4c6918b03ed7); `docs/plans/starting-branch/artifacts/mockup-offline-phone-v2.html` (New thread: branches unavailable, 390x900, 0db3770b-639b-48fc-8501-2cd5b566f14b) | "this is good, but make sure the dropdown arrows aren't just characters when this is built" | user |
+| 12 | Dropdown arrows in the build are drawn icons (SVG), never text characters such as ⌄ or ⌃; the mockups' arrow characters are placeholders | Same answer | user |
 
 ## Evidence
 
@@ -75,7 +74,25 @@ Found by the lead from source; MAP.md is partial.
 
 ## Spec
 
-Not written yet.
+Not written yet, except the agreed mockups.
+
+### Mockups
+
+The build matches these, except that every dropdown arrow is a drawn SVG icon, never a text character.
+
+| File | Screen | Size |
+|---|---|---|
+| `docs/plans/starting-branch/artifacts/mockup-picker-phone-v2.html` | New thread: find a branch | 390x1000 |
+| `docs/plans/starting-branch/artifacts/mockup-picker-desktop-v2.html` | New thread: find a branch | 1200x1000 |
+| `docs/plans/starting-branch/artifacts/mockup-create-phone-v2.html` | New thread: create a branch | 390x1050 |
+| `docs/plans/starting-branch/artifacts/mockup-create-desktop-v2.html` | New thread: create a branch | 1200x1050 |
+| `docs/plans/starting-branch/artifacts/mockup-settings-phone-v3.html` | Project settings: starting branch | 390x1000 |
+| `docs/plans/starting-branch/artifacts/mockup-settings-desktop-v3.html` | Project settings: starting branch | 1200x1000 |
+| `docs/plans/starting-branch/artifacts/mockup-settings-phone-create.html` | Project settings: create a branch | 390x1000 |
+| `docs/plans/starting-branch/artifacts/mockup-settings-desktop-create.html` | Project settings: create a branch | 1200x1000 |
+| `docs/plans/starting-branch/artifacts/mockup-multi-phone-v2.html` | New thread: multiple repositories | 390x1000 |
+| `docs/plans/starting-branch/artifacts/mockup-thread-phone-v2.html` | Thread: starting branch | 390x800 |
+| `docs/plans/starting-branch/artifacts/mockup-offline-phone-v2.html` | New thread: branches unavailable | 390x900 |
 
 ## Accepted Risks
 
