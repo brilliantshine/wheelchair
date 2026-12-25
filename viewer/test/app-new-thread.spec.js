@@ -496,6 +496,12 @@ const saveSetting = (branch) => api(ctx, '/settings/project-base-branch', { meth
 const startFrom = (page) => page.getByRole('button', { name: /^Start from/ });
 const found = (page) => page.getByRole('combobox', { name: 'Find a branch' });
 const branchOptions = (page) => page.getByRole('listbox', { name: 'Branches' }).getByRole('option');
+// The picker takes the setting from GET /branches alone; this records any read of the settings.
+function settingsReads(page) {
+  const reads = [];
+  page.on('request', (r) => { if (new URL(r.url()).pathname === '/wheelchair/api/settings') reads.push(r.url()); });
+  return reads;
+}
 const posted = (page) => page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/threads'));
 async function pickBranch(page, name) {
   await startFrom(page).click();
@@ -677,9 +683,11 @@ test('long branch names do not scroll the phone screen sideways', async ({ page 
 test('an unreadable list keeps the default usable and Try again loads it', async ({ page }) => {
   ctx.machine.branchAnswer = () => ({ status: 502, body: { error: 'ls-remote failed' } });
   await saveSetting('dev');
+  const reads = settingsReads(page);
   await open(page);
   await expect(page.getByText('Other branches couldn’t be loaded. The branch will be checked when you start.')).toBeVisible();
   await expect(startFrom(page)).toHaveText('Project default (dev)');
+  expect(reads).toEqual([]);
   await expect(page.locator('#nt-go')).toBeEnabled();
   serveBranches();
   await page.getByRole('button', { name: 'Try again' }).click();
@@ -690,8 +698,12 @@ test('an unreadable list keeps the default usable and Try again loads it', async
 
 test('Start works while the list is unreadable', async ({ page }) => {
   ctx.machine.branchAnswer = () => ({ status: 502, body: { error: 'ls-remote failed' } });
+  await saveSetting('dev');
+  const reads = settingsReads(page);
   await open(page);
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(startFrom(page)).toHaveText('Project default (dev)');
+  expect(reads).toEqual([]);
   const request = posted(page);
   await page.locator('#nt-go').click();
   expect((await request).postDataJSON()).toEqual({ project: ALPHA, machine: 'hub' });

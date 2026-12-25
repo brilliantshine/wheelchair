@@ -1279,6 +1279,29 @@ test('branch routes accept known projects and pass through machine answers', asy
       assert.deepEqual((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/branch-project', name: 'dev', from: 'main' } })).body, answer);
     }
     context.machine.branchAnswer = () => ({ status: 503, body: { error: 'unavailable' } });
-    assert.deepEqual(await api(context, url), { status: 503, body: { error: 'unavailable' } });
+    assert.deepEqual(await api(context, url), { status: 503, body: { error: 'unavailable', setting: 'dev' } });
+    // A failed list still names the saved setting, found by the normalized path.
+    const slashed = 'project=%2Ftmp%2Fbranch-project%2F';
+    context.machine.branchAnswer = () => ({ status: 502, body: { error: 'ls-remote failed' } });
+    assert.deepEqual(await api(context, `/branches?machine=hub&${slashed}`), { status: 502, body: { error: 'ls-remote failed', setting: 'dev' } });
+    // A machine nobody is listening for: a port that was just released.
+    const released = http.createServer();
+    await new Promise(resolve => released.listen(0, '127.0.0.1', resolve));
+    const { port } = released.address();
+    await new Promise(resolve => released.close(resolve));
+    const machinesPath = path.join(context.state, 'machines.json');
+    const machines = await fs.readFile(machinesPath, 'utf8');
+    try {
+      await fs.writeFile(machinesPath, JSON.stringify({ ...JSON.parse(machines), gone: { name: 'gone', address: '127.0.0.1', port, secret: 'unused' } }));
+      await settings.update(hub, value => { value.saved_dirs.push({ machine: 'gone', path: '/tmp/branch-project', name: 'Branch project' }); });
+      const unreached = await api(context, `/branches?machine=gone&${slashed}`);
+      assert.equal(unreached.status, 500);
+      assert.equal(unreached.body.error, 'internal');
+      assert.match(unreached.body.detail, /ECONNREFUSED/);
+      assert.equal(unreached.body.setting, 'dev');
+      const unknown = await api(context, '/branches?machine=gone&project=%2Ftmp%2Funknown');
+      assert.equal(unknown.status, 404);
+      assert.equal('setting' in unknown.body, false);
+    } finally { await fs.writeFile(machinesPath, machines); }
   });
 });

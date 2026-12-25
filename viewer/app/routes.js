@@ -249,8 +249,19 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     const paths = [...listed.found.map(item => item.path), ...listed.saved.map(item => item.path), ...listed.previous, ...groups];
     if (!paths.some(path => normalizeProjectPath(path) === project) || settings.isDisconnected(value, canonical, project)) throw appError(404, 'project not found');
     const input = request.method === 'GET' ? { project } : { project, name: body.name, from: body.from };
-    const result = await hub.client.passThrough(machine, request.method === 'GET' ? '/v1/branches' : '/v1/branches/create', 'POST', input, 120000);
-    return send(response, result.status, request.method === 'GET' && result.status === 200 ? { ...result.body, setting: settings.projectBaseBranchFor(value, project) } : result.body);
+    if (request.method === 'POST') {
+      const created = await hub.client.passThrough(machine, '/v1/branches/create', 'POST', input, 120000);
+      return send(response, created.status, created.body);
+    }
+    // The picker names the setting even when the list fails, so every answer carries it.
+    const setting = settings.projectBaseBranchFor(value, project);
+    let result;
+    try { result = await hub.client.passThrough(machine, '/v1/branches', 'POST', input, 120000); }
+    catch (error) {
+      // The body is the server's own for a thrown route error, plus the setting.
+      return send(response, error.status || 500, { error: error.status ? 'app-error' : 'internal', detail: error.message || 'App route failed.', setting });
+    }
+    return send(response, result.status, { ...result.body, setting });
   }
   if (bits[0] === 'multi-repo-projects') {
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, { multi_repo_projects: await settings.listMultiRepoProjects(hub) });

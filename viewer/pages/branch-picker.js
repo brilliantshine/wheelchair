@@ -41,7 +41,8 @@
   async function request(route, init) {
     const res = await fetch(API + route, init);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || data.error || data.message || 'http ' + res.status);
+    // A refusal keeps the answer: a failed branch list still names the project setting.
+    if (!res.ok) throw Object.assign(new Error(data.detail || data.error || data.message || 'http ' + res.status), { data });
     return data;
   }
 
@@ -307,27 +308,20 @@
 
     // ---- list ---------------------------------------------------------------------------
 
-    // The setting comes with the list; without the list, the settings still name it.
-    async function readSetting() {
-      try {
-        const saved = (await request('/settings')).project_base_branch || {};
-        return Object.hasOwn(saved, project) ? saved[project] : null;
-      } catch (_) { return null; }
-    }
-
+    // The hub sends the setting with every answer, also when the list could not be read.
     async function read() {
       const seq = ++listSeq;
       let answer = null, saved = null;
       retry.setAttribute('aria-disabled', 'true');
       try {
         answer = await request('/branches?' + new URLSearchParams({ machine, project }));
+        saved = answer.setting;
         if (!Array.isArray(answer.branches)) answer = null;
-      } catch (_) { /* Said below, with Try again. */ }
-      if (!answer && useSetting && !fixed) saved = await readSetting();
+      } catch (error) { saved = error.data?.setting; /* The failure is said below, with Try again. */ }
       if (seq !== listSeq) return;
       const held = document.activeElement === retry;
       data = answer;
-      setting = fixed ? options.fallback : answer ? answer.setting || null : saved;
+      setting = fixed ? options.fallback : saved || null;
       retry.setAttribute('aria-disabled', 'false');
       offline.hidden = Boolean(answer);
       offlineText.textContent = answer ? '' : 'Other branches couldn\u2019t be loaded. The branch will be checked when you start.';

@@ -32,6 +32,10 @@ async function mockPut(page, state) {
   });
 }
 
+test('Projects: the settings sections come in the mockups’ order', async ({ page }) => {
+  await mockSettings(page); await open(page);
+  await expect(page.locator('#panel-settings > section.proj-verify > h2')).toHaveText(['Verification default', 'Starting branch', 'Repo law file', 'PR checks wait']);
+});
 test('single repo saves and reloads', async ({ page }) => {
   const state = await mockSettings(page); await mockPut(page, state); await open(page);
   await input(page).fill('AGENTS.md'); await row(page).getByRole('button', { name: 'Save' }).click();
