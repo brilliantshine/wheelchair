@@ -43,7 +43,12 @@ async function settleLocked(hub, thread, timeout = 10000) {
     reply = { result: 'keep' };
   } finally { clearTimeout(timer); }
   if (reply?.result === 'named' && reply.branch === thread.branch_wanted) {
+    const previous = threadBranch.idOnly(thread.id);
     thread.branch = reply.branch;
+    for (const session of thread.sessions || []) {
+      if (session.branch === previous) session.branch = reply.branch;
+      for (const repo of Object.values(session.repos || {})) if (repo.branch === previous) repo.branch = reply.branch;
+    }
     delete thread.branch_unnamed; delete thread.branch_wanted; delete thread.branch_unsure;
   } else if (reply?.result === 'keep') {
     delete thread.branch_unnamed; delete thread.branch_wanted; delete thread.branch_unsure;
@@ -55,6 +60,11 @@ async function settleLocked(hub, thread, timeout = 10000) {
 
 async function settle(hub, id) {
   return hub.withThread(id, async () => settleLocked(hub, await hub.thread(id)));
+}
+
+async function settleForAutomatic(hub, thread) {
+  await settleLocked(hub, thread);
+  return !thread.branch_unsure;
 }
 
 async function requireSettled(hub, thread) {
@@ -75,4 +85,4 @@ function publicThread(thread) {
   return visible;
 }
 
-module.exports = { savedBranch, branchField, markFresh, decide, waiting, settleLocked, settle, requireSettled, clearForExport, publicThread };
+module.exports = { savedBranch, branchField, markFresh, decide, waiting, settleLocked, settle, settleForAutomatic, requireSettled, clearForExport, publicThread };

@@ -385,6 +385,7 @@ async function exportThread(hub, id) {
     let thread = await hub.thread(id);
     if (require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     if (special(thread)) throw appError(409, exportReason(hub, thread));
+    await require('./branch-name.js').requireSettled(hub, thread);
     let status;
     try {
       const pr_url = donePr(thread);
@@ -428,6 +429,7 @@ async function exportThread(hub, id) {
           if (fresh.machine !== thread.machine || fresh.project !== thread.project || fresh.worktree !== thread.worktree || savedBranch(fresh) !== savedBranch(thread)) throw appError(409, 'The checkout changed before export');
           refuseFrozen(hub, fresh);
           const current = structuredClone(fresh);
+          require('./branch-name.js').clearForExport(current);
           putMarker(current, marker);
           await hub.save(current);
         },

@@ -1343,3 +1343,122 @@ test('gated native restart checks eligibility before stopping and refuses a term
   assert.equal(f.activated.size, 0);
   assert.equal(f.inputs.length, 0);
 });
+
+test('automatic switch skips uncertainty and reserves the confirmed branch on its next check', async t => {
+  const f = await fixture(t);
+  const target = 'wc/readable/t1';
+  await f.change((thread, lead) => { thread.branch_unnamed = true; thread.branch_wanted = target; lead.branch = thread.branch; });
+  await f.low();
+  const original = f.hub.call.bind(f.hub);
+  let attempts = 0;
+  f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+    ? (!attempts++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+  const check = () => f.hub.withThread('t1', async () => {
+    const thread = await f.saved();
+    return succession.tryReserve(f.hub, thread, thread.sessions[0], { queueDeliverable: true });
+  });
+  assert.equal(await check(), false);
+  assert.equal((await f.saved())._succession, undefined);
+  assert.equal(await check(), true);
+  const saved = await f.saved();
+  assert.equal(saved.sessions[0].branch, target);
+  assert.equal(saved.sessions[1].branch, target);
+});
+
+test('gated restart refuses uncertainty for a user and skips automatically until confirmed', async t => {
+  for (const automatic of [false, true]) {
+    const f = await fixture(t);
+    const target = 'wc/readable/t1';
+    await f.change(thread => { thread.branch_unnamed = true; thread.branch_wanted = target; });
+    let tries = 0;
+    const original = f.hub.call.bind(f.hub);
+    f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+      ? (!tries++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+    const restart = () => f.hub.withThread('t1', async () => {
+      const thread = await f.saved();
+      return succession.requestGatedRestart(f.hub, thread, thread.sessions[0], { automatic, attemptId: 'gated-branch' });
+    });
+    if (automatic) assert.equal(await restart(), null);
+    else await assert.rejects(restart(), /Couldn't confirm this thread's branch/);
+    assert.equal((await f.saved())._gated_restart, undefined);
+    assert.equal(f.stopped.length, 0);
+    assert.equal((await restart()).phase, 'stopping');
+    assert.equal((await f.saved()).branch, target);
+  }
+});
+
+test('automatic switch with no wanted name makes no branch rename call', async t => {
+  const f = await fixture(t);
+  await f.low();
+  let calls = 0;
+  const original = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => { if (args[1] === '/v1/thread-branch') calls++; return original(...args); };
+  await f.message('queued');
+  assert.equal((await f.op()).state, 'pending');
+  assert.equal(calls, 0);
+});
+
+test('an uncertain automatic restart after exit posts the ended card and a confirmed manual restart proceeds', async t => {
+  const f = await fixture(t);
+  const target = 'wc/readable/t1';
+  await f.change((thread, lead) => {
+    thread.active_lead = lead.name;
+    thread.branch_unnamed = true;
+    thread.branch_wanted = target;
+    lead.restart_attempt = 'old-restart';
+    lead.launch_confirmed = true;
+    lead.init_gate = { state: 'open' };
+    lead.queue = [{ id: 'held', text: 'held work', source: 'user' }];
+    thread.queues[lead.name] = lead.queue;
+  });
+  Object.assign(f.machine.sessions.get(leadName), { restart_attempt: 'old-restart', running: false });
+  let tries = 0;
+  const original = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+    ? (!tries++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+  await f.hub.pollDead();
+  let saved = await f.saved();
+  assert.equal(saved._gated_restart, undefined);
+  assert.equal(saved.sessions[0].live, false);
+  assert.equal(saved.sessions[0].queue[0].id, 'held');
+  assert.equal(saved.cards.filter(card => card.reason === 'sessions_ended').length, 1);
+  await f.hub.restartLead('t1');
+  saved = await f.saved();
+  assert.equal(saved.branch, target);
+  assert.equal(saved._gated_restart.from, leadName);
+  assert.ok(saved._gated_restart.phase);
+});
+
+test('finished switch with an uncertain rename reports its exited lead before manual restart settles it', async t => {
+  const f = await fixture(t);
+  const op = await preparing(f);
+  await finishPromotion(f, op);
+  await f.complete(op.candidate);
+  const target = 'wc/readable/t1';
+  await f.change(thread => {
+    thread.branch_unnamed = true;
+    thread.branch_wanted = target;
+    thread.branch_unsure = true;
+  });
+  let attempts = 0;
+  const original = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => args[1] === '/v1/thread-branch'
+    ? (!attempts++ ? Promise.reject(new Error('offline')) : { result: 'named', branch: target }) : original(...args);
+  f.machine.sessions.get(op.candidate).running = false;
+  let saved = await until(async () => {
+    await f.hub.pollDead();
+    const current = await f.saved();
+    return !inSession(current, op.candidate).live && current;
+  });
+  assert.equal(saved._succession.recovery_required, undefined);
+  assert.equal(saved._gated_restart, undefined);
+  assert.equal(inSession(saved, op.candidate).live, false);
+  assert.equal(saved.cards.filter(card => card.reason === 'sessions_ended').length, 1);
+  await f.hub.restartLead('t1');
+  saved = await f.saved();
+  assert.equal(saved.branch, target);
+  assert.equal(saved._gated_restart.from, op.candidate);
+  assert.ok(saved._gated_restart.phase);
+  await until(() => f.starts.length >= 2);
+  assert.equal(f.starts[1].branch, target);
+});
