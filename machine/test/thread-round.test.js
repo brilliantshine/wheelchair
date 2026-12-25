@@ -278,3 +278,23 @@ test('an unenrolled project still releases its existing assignment', async () =>
   const released = JSON.parse(fs.readFileSync(file.replace('.json', '.round-1.json'), 'utf8'));
   assert.equal(released.slug, 'old-plan'); assert.equal(released.operation, 'op');
 });
+
+test('ordinary failures refuse and roll back any earlier checkout', async () => {
+  for (const kind of ['fetch', 'default', 'status', 'add', 'history']) {
+    const a = fixture(), b = fixture();
+    a.service.sessions.lead.repos = { a: { path: a.repo, worktree: a.repo }, b: { path: b.repo, worktree: b.repo } };
+    Object.assign(a.input, { project: 'multi:group', multi_repo: { id: 'group' }, heads: { a: a.head, b: b.head } });
+    fs.writeFileSync(path.join(b.repo, 'new'), 'work');
+    if (kind === 'default') a.service.defaultBranch = async p => p === b.repo ? 'missing' : 'main';
+    const fail = (bin, args, opts) => {
+      if (args[1] === b.repo && ((kind === 'status' && args.includes('status')) || (kind === 'add' && args.includes('add')) || (kind === 'history' && args.includes('rev-list')))) return { ok: false, stdout: '', stderr: 'failed', status: 1 };
+      return command(bin, args, opts);
+    };
+    const remote = async (bin, args, opts) => kind === 'fetch' && args[1] === b.repo && args.includes('fetch') ? { ok: false, stdout: '', stderr: 'failed', status: 1 } : command(bin, args, opts);
+    assert.equal((await startRound(a.service, a.input, { command: fail, commandAsync: remote })).outcome, 'refused', kind);
+    assert.equal(a.run('branch', '--show-current'), from); assert.equal(b.run('branch', '--show-current'), from);
+    assert.equal(pending(a.service, id), false);
+    a.service.defaultBranch = async () => 'main';
+    assert.equal((await a.start()).outcome, 'finished');
+  }
+});
