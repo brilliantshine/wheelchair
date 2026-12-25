@@ -1026,3 +1026,21 @@ test('an import from a finished round is not used for current PR lookup', () => 
   assert.equal(consent.prUrls(beforeRound2({ imported: true })).length, 1);
   assert.deepEqual(consent.prUrls(finishedRound({ imported: true })), []);
 });
+
+test('round evidence requires a started round and the linked card of its work type', () => run([], async f => {
+  for (const [work, kind, wrong] of [['fix', 'done', 'approval'], ['plan', 'approval', 'done']]) {
+    const thread = structuredClone(await f.read());
+    const answer = record('round-answer', { kind: 'card', round: { source: 'merged', card: 'merged' } });
+    thread.follow_through.push(answer);
+    const decision = { record: answer.id, proof: 'proof-round-answer' };
+    await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: decision.proof, outcome: 'working', action: 'round' }), /run wc.js round start/);
+    assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind, decision }), /post outcome working/);
+    thread.cards.push({ id: 'boundary', kind: 'round' });
+    thread.round = { card: 'boundary', decision: answer.id, work, started_at: '2026-01-02T00:00:00Z' };
+    assert.throws(() => consent.prepareWorkflowCard(thread, thread.sessions[1], { kind: wrong, decision }), /post outcome working/);
+    const save = consent.prepareWorkflowCard(thread, thread.sessions[1], { kind, decision });
+    const card = { id: 'result', kind }; thread.cards.push(card); save(card);
+    await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: answer.id, proof: decision.proof, outcome: 'done', card: card.id });
+    assert.equal(answer.outcome, 'done');
+  }
+}));

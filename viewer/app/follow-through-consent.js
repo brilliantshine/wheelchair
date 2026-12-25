@@ -534,9 +534,19 @@ async function planSlug(hub, thread) {
 // The cards that can show entry into each action. Only one posted for this exact decision counts.
 const EVIDENCE = { plan: ['question', 'offer', 'approval'], 'follow-up': ['stub'], fix: ['done'] };
 
+function roundWorkflow(thread, record) {
+  if (!record.workflow && thread.round?.decision === record.id) {
+    const boundary = rounds.boundaryIndex(thread);
+    if (boundary >= 0) record.workflow = { action: 'round', work: thread.round.work, start: { at: thread.round.started_at, cards: boundary + 1, prs: [], done_card: null, slug: null } };
+  }
+  return record.workflow;
+}
+
+function evidenceKinds(workflow) { return EVIDENCE[workflow.action === 'round' ? workflow.work : workflow.action] || []; }
+
 function evidenceCards(thread, workflow) {
   return (thread.cards || []).slice(workflow.start.cards).filter((card) => !card.retracted_at && !card.replaced
-    && EVIDENCE[workflow.action].includes(card.kind) && !entryFor(thread, card.id)
+    && evidenceKinds(workflow).includes(card.kind) && !entryFor(thread, card.id)
     && !(card.kind === 'done' && workflow.start.prs.some((pr) => pr.head === card.head)));
 }
 
@@ -557,10 +567,10 @@ function prepareWorkflowCard(thread, session, card) {
   if (record.kind === 'chat') throw appError(422, followThrough.chatOfferInstruction(record));
   followThrough.assertCurrentReceipt(thread, session.name, record, proof);
   if (!followThrough.verifyReceipt(thread, session.name, { id, proof })) throw appError(409, 'send the proof that came with that decision');
-  const workflow = record.workflow;
+  const workflow = roundWorkflow(thread, record);
   const review = findCard(thread, record.card_id);
   if (review?.review_stub && (card.kind !== 'stub' || card.review_approval !== review.id)) throw appError(422, 'this review decision only authorizes its saved child');
-  if (!workflow || !EVIDENCE[workflow.action].includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
+  if (!workflow || !evidenceKinds(workflow).includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
   if (!record.check_done) assertWorkflowConsent(thread, record, workflow.action);
   const scoped = workflow.action === 'follow-up' && scopedEntry(thread, record);
   if (scoped) assertScopedStub(scoped.offer.scope, card);
@@ -658,7 +668,9 @@ async function enterWorkflow(hub, thread, record, input) {
 async function completed(hub, thread, record, input) {
   // A decision carried by a card or a chat reply is only complete through its recorded action.
   const consent = consentOf(thread, record);
+  roundWorkflow(thread, record);
   if (record.workflow) {
+    if (record.workflow.action === 'round' && (!input.card || !found(thread, record.workflow).some(card => card.id === input.card))) throw appError(422, 'this round needs its decision-linked card');
     if (record.check_done) {
       if (!input.card || !found(thread, record.workflow).some((card) => card.id === input.card)) throw appError(422, 'this check fix needs its decision-linked Done card');
     } else assertWorkflowConsent(thread, record, record.workflow.action);
@@ -710,6 +722,7 @@ async function applyDisposition(hub, thread, session, input) {
     if (!followThrough.waitActive(thread, wait)) throw appError(422, 'waiting needs an open card or a working agent in this thread');
     followThrough.dispose(hub, thread, record, { outcome: 'waiting', wait });
   } else if (input.outcome === 'working') {
+    if (input.action === 'round') throw appError(422, 'run wc.js round start (or wheelchair_round) with this decision');
     if (input.action) await startWorkflow(hub, thread, session, record, input.action, input.proof);
     else if (followThrough.chatOfferReply(record)) throw appError(422, followThrough.chatOfferInstruction(record));
     record.waits = [];
