@@ -59,4 +59,10 @@ async function requireSettled(hub, thread) {
   if (thread.branch_unsure) throw require('./state.js').appError(409, "Couldn't confirm this thread's branch yet; try again in a minute");
 }
 
-module.exports = { savedBranch, branchField, markFresh, decide, settleLocked, settle, requireSettled };
+function clearForExport(thread) {
+  if (!thread.branch_unsure && savedBranch(thread) === threadBranch.idOnly(thread.id)) {
+    delete thread.branch_unnamed; delete thread.branch_wanted;
+  }
+}
+
+module.exports = { savedBranch, branchField, markFresh, decide, settleLocked, settle, requireSettled, clearForExport };

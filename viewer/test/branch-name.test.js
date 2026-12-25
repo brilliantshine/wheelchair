@@ -75,3 +75,12 @@ test('an unconfirmed rename refuses its caller', async () => {
   const hub = { save: async () => {}, call: async () => { throw new Error('offline'); } };
   await assert.rejects(requireSettled(hub, thread), error => error.status === 409 && error.message === "Couldn't confirm this thread's branch yet; try again in a minute");
 });
+
+test('export clears a safe ID-only decision and keeps uncertain or named branches', () => {
+  const { clearForExport } = require('../app/branch-name.js');
+  const id = 'abcdef123456';
+  const fresh = () => ({ id, branch: `wc/${id}`, branch_unnamed: true, branch_wanted: `wc/title/${id}` });
+  const safe = fresh(); clearForExport(safe); assert.equal(safe.branch_wanted, undefined); assert.equal(safe.branch_unnamed, undefined);
+  const unsure = { ...fresh(), branch_unsure: true }; clearForExport(unsure); assert.ok(unsure.branch_wanted);
+  const named = { ...fresh(), branch: `wc/title/${id}` }; clearForExport(named); assert.ok(named.branch_wanted);
+});
