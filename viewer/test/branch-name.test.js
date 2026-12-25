@@ -118,3 +118,27 @@ test('title reply returns while naming hangs and a later title cannot retarget i
     const after = await hub.state.thread(id); assert.equal(after.title, 'Second title'); assert.equal(after.branch_wanted, `wc/first-title/${id}`);
   } finally { if (release) release({ result: 'later' }); await hub.close(); }
 });
+
+test('Done retries an uncertain rename before looking up the named pull request', async () => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const { Hub } = require('../app/hub.js');
+  const { makeTemp } = require('../../test-support/run-dir');
+  const dir = await makeTemp('branch-done-'), bin = path.join(dir, 'bin'), calls = path.join(dir, 'calls');
+  await fs.mkdir(bin);
+  const id = 'abcdef123456', target = `wc/title/${id}`, head = 'a'.repeat(40);
+  const pr = { state: 'OPEN', mergeStateStatus: 'CLEAN', headRefName: target, baseRefName: 'main', headRefOid: head, statusCheckRollup: [] };
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/sh\necho call >> '${calls}'\nprintf '%s' '${JSON.stringify(pr)}'\n`, { mode: 0o755 });
+  const oldPath = process.env.PATH; process.env.PATH = `${bin}:${oldPath}`;
+  const hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' }); await hub.state.init();
+  await hub.save({ id, machine: 'hub', project: '/p', branch: `wc/${id}`, branch_unnamed: true, branch_wanted: target, default_branch: 'main', sessions: [{ name: 'lead', role: 'lead' }], cards: [], pinned: {}, queues: {}, asides: [], archived: false });
+  let attempt = 0; hub.call = async () => { if (!attempt++) throw new Error('offline'); return { result: 'named', branch: target }; };
+  const payload = { thread_id: id, session: 'lead', kind: 'done', title: 'Done', can_do: ['Use'], left_as_is: [], pr_url: 'https://github.com/o/r/pull/1', head };
+  try {
+    await assert.rejects(hub.acceptCard(payload), error => error.status === 409 && error.message.includes("Couldn't confirm"));
+    await assert.rejects(fs.stat(calls));
+    assert.equal((await hub.state.thread(id)).branch_unsure, true);
+    await hub.acceptCard(payload);
+    const saved = await hub.state.thread(id); assert.equal(saved.branch, target); assert.equal(saved.branch_unsure, undefined); assert.equal(saved.cards[0].kind, 'done');
+    assert.equal((await fs.readFile(calls, 'utf8')).trim(), 'call');
+  } finally { process.env.PATH = oldPath; await hub.close(); }
+});
