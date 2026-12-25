@@ -1,25 +1,55 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { promptLines } = require('../lib/win-prompt');
 
-test('Unity and cached bridge warnings follow loaded tools and launch context', () => {
-  const base = { wsl: true, loaded: [{ name: 'unity', windows: true }], mcp: { servers: { unity: { args: ['mcp-for-unity'] } } }, copy: 'C:\\copy', cli: 'claude', health: { ok: null } };
-  const lines = promptLines({ ...base, version: '2022.3', unityExists: true });
-  assert.equal(lines.length, 3);
-  assert.match(lines[0], /C:\\copy/);
-  assert.match(lines[1], /C:\\Program Files\\Unity\\Hub\\Editor\\2022\.3\\Editor\\Unity\.exe/);
-  assert.match(promptLines({ ...base, version: '2022.3' })[1], /Open Unity 2022\.3.*<Unity.exe>/);
-  assert.match(promptLines(base)[1], /the project's version/);
-  assert.match(promptLines({ ...base, copy: undefined })[0], /copy_windows/);
-  assert.match(promptLines({ ...base, copy: undefined })[1], /<copy_windows from win info>/);
-  assert.match(promptLines({ ...base, cli: 'codex', codexMode: 'sandboxed' })[1], /sandboxed session/);
-  assert.deepEqual(promptLines({ ...base, loaded: [] }), []);
-  assert.deepEqual(promptLines({ ...base, wsl: false }), []);
-  assert.match(promptLines({ ...base, loaded: [], health: { ok: false, reason: 'broken' } })[0], /broken.*wc.js win/);
+const base = { wsl: true, loaded: [], copy: 'C:\\copy', cli: 'claude', root: '/root', health: { ok: null } };
+const prompt = options => promptLines({ ...base, ...options }).join('\n');
+
+test('Unity project and loaded tool independently enable guidance', () => {
+  const project = prompt({ unityProject: true });
+  assert.match(project, /editor --status/);
+  assert.doesNotMatch(project, /list connected Unity instances/);
+  const tool = prompt({ loaded: [{ name: 'unity', unity: true }] });
+  assert.match(tool, /list connected Unity instances.*exact copy/);
+  assert.match(prompt({ loaded: [{ name: 'unity', windows: true }], mcp: { servers: { unity: { args: ['mcp-for-unity'] } } } }), /list connected/);
+  assert.equal(prompt({ wsl: false, unityProject: true }), '');
+  assert.match(prompt({ health: { ok: false, reason: 'broken' } }), /broken.*wc.js win/);
 });
 
-test('folder Unity tool gets project selection instructions', () => {
-  const lines = promptLines({ wsl: true, loaded: [{ name: 'my-unity', unity: true }], cli: 'claude' });
-  assert.ok(lines.some(line => /select the one whose project path is your copy/.test(line)));
+test('startup timeout and sandbox instructions follow role', () => {
+  assert.match(prompt({ unityProject: true, role: 'worker' }), /ten minutes, ask your starter.*pause/);
+  assert.match(prompt({ unityProject: true, role: 'verifier' }), /ten minutes, return COULD NOT TRY.*observed state/);
+  assert.match(prompt({ unityProject: true, role: 'lead' }), /ten minutes, report the delay.*stop polling/);
+  const worker = prompt({ unityProject: true, role: 'worker', cli: 'codex', codexMode: 'sandboxed' });
+  const verifier = prompt({ unityProject: true, role: 'verifier', cli: 'codex', codexMode: 'sandboxed' });
+  assert.match(worker, /ask your starter to launch Unity, naming your session and the reason/);
+  assert.match(verifier, /COULD NOT TRY with the reason if launch is needed/);
+  assert.doesNotMatch(verifier, /ask your starter/);
+  assert.match(worker, /batch-only test is blocked by the sandbox: report the blocked test and leave Unity open/);
+  assert.match(verifier, /batch-only test is blocked by the sandbox: report COULD NOT TRY and leave Unity open/);
+  for (const text of [worker, verifier]) assert.doesNotMatch(text, /quit|editor --close/);
+  assert.match(worker, /Never relaunch on timeout/);
+});
+
+test('permitted batch guidance uses the installed version or a placeholder', () => {
+  const installed = prompt({ unityProject: true, version: '2022.3', unityExists: true });
+  assert.match(installed, /confirm you are permitted to run it; if not, report the blocked test and leave Unity open/);
+  assert.match(installed, /editor --close.*editor --status.*absent/);
+  assert.ok(installed.includes('"C:\\Program Files\\Unity\\Hub\\Editor\\2022.3\\Editor\\Unity.exe" -batchmode -runTests -projectPath "C:\\copy" -testResults "C:\\copy\\Logs\\wheelchair-results.xml"'));
+  assert.match(installed, /copy_linux.*win start.*win status/);
+  assert.match(prompt({ unityProject: true }), /"<Unity.exe>" -batchmode/);
+});
+
+test('assembled worker and verifier guidance excepts Unity from ordinary app stop and launch rules', () => {
+  for (const role of ['worker', 'verifier']) {
+    const file = fs.readFileSync(path.join(__dirname, '../../protocol/app', `${role}.md`), 'utf8');
+    const windows = file.split('\n').find(line => line.startsWith('On a WSL machine,'));
+    const assembled = `${windows}\n${prompt({ unityProject: true, role })}`;
+    assert.match(assembled, /except Unity editors follow the injected Unity instructions/);
+    assert.doesNotMatch(windows, /For Unity tests|first Unity open|use `win start`/);
+    assert.match(assembled, /Keep Unity open between tasks/);
+  }
 });

@@ -3186,10 +3186,11 @@ class MachineService {
       ]);
       clearTimeout(timer);
       env.push(...Object.entries(extra));
+      const unityProject = fs.existsSync(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'));
       let version;
       try { version = (await fsp.readFile(path.join(worktree, 'ProjectSettings', 'ProjectVersion.txt'), 'utf8')).match(/^m_EditorVersion:\s*(\S+)/m)?.[1]; } catch {}
       const unityExists = !!version && fs.existsSync(path.join(mount, 'c/Program Files/Unity/Hub/Editor', version, 'Editor/Unity.exe'));
-      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, version, unityExists });
+      const lines = require('./lib/win-prompt').promptLines({ health: this.win?.bridgeHealth(), wsl, loaded, mcp, copy: extra.WHEELCHAIR_WINDOWS_PROJECT, cli: session.cli, codexMode: session.codex_mode, unityProject, role: input.role, root: ROOT, version, unityExists });
       if (!resume && hasValidScript && adapters[session.cli].shellToolsOnly?.(session)) lines.push(`Folder tools: this session can't call them through MCP. Run \`node ${ROOT}/viewer/app/wc.js tool list\` to see them and \`node ${ROOT}/viewer/app/wc.js tool run <name> --input '<json>'\` to run a script tool; give that shell command a timeout longer than the tool's timeout_seconds (default 120 s).${machineKeyedTools(session) ? ' `wc.js tool run` runs tools that need keys on the machine with their keys; their key values never appear in the result.' : validScripts.some(row => row.tool.keys.length) && adapter.keyedToolsReason?.(session) ? ` Tools that need keys aren't available in this session (${adapter.keyedToolsReason(session)}).` : ''}`);
       if (!resume && lines.length) await atomicWrite(promptPath, rolePrompt + "\n\n" + lines.join("\n"));
     }
