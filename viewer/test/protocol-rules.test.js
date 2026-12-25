@@ -53,7 +53,7 @@ test('visible chat roles explain how to link to a known thread’s plan document
 });
 
 const roles = ['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier', 'researcher'];
-const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'post_verify', 'done', 'package_done', 'check', 'merged', 'artifact', 'file', 'stub', 'sudo', 'command', 'private_secret', 'reach', 'permit', 'retract', 'disposition', 'title'];
+const leadKinds = ['offer', 'idea', 'deferred', 'question', 'approval', 'needs', 'resolve', 'post_verify', 'done', 'package_done', 'check', 'merged', 'round', 'next_round', 'artifact', 'file', 'stub', 'sudo', 'command', 'private_secret', 'reach', 'permit', 'retract', 'disposition', 'title'];
 const sharedKinds = ['progress', 'image', 'message', 'result', 'lesson'];
 const sections = text => [...text.matchAll(/^### `([^`]+)`$/gm)].map(match => match[1]);
 
