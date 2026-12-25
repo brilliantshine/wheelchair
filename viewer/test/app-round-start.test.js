@@ -1048,6 +1048,44 @@ test('a typed request the lead asks about first can still be answered with a rou
   assert.equal((await w.read()).round.title, 'Billing');
 });
 
+test('Fix it now on a Check leads to a round when its pull request merged with newer commits', async t => {
+  const w = await world(t, { change: thread => { thread.cards.find(c => c.id === 'check').steps[0].agent = 'broken'; } });
+  const view = { state: 'OPEN', headRefOid: 'f'.repeat(40) };
+  gate.readPrView.mock.mockImplementation(async () => ({ ...view }));
+  await w.press('check', 'fix');
+  const pressed = await w.deliver(entry => entry.follow?.check_done);
+  const ask = action => w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'question', fits: 'Next', question: 'Where?', why: 'Close', leaning: 'keep',
+    options: [{ id: 'keep', label: 'Keep it', consequence: 'Same thread' }, { id: 'leave', label: 'Leave it', consequence: 'Nothing' }],
+    consent: { record: pressed.id, proof: pressed.proof, actions: { keep: action, leave: 'none' } },
+    ...(action === 'round' ? { round: { option: 'keep', when: 'now', title: 'Repair', work: 'fix', summary: 'Fix the broken step' } } : {}) });
+  await assert.rejects(ask('fix'), /changed since this check/);
+  view.state = 'MERGED';
+  await assert.rejects(ask('fix'), /pull request is merged/);
+  const question = await ask('round');
+  await w.press(question.id, 'picked', 'Keep it');
+  const choice = await w.deliver(entry => entry.follow?.card_id === question.id);
+  await start.start(w.hub, w.id, LEAD, { record: choice.id, proof: choice.proof, title: 'Repair', work: 'fix' });
+  assert.equal((await w.read()).round.title, 'Repair');
+});
+
+test('saving a round and then starting another keeps both, by button or in words', async t => {
+  for (const words of [false, true]) {
+    const w = await world(t);
+    const question = await w.ask({ when: 'after-merge' });
+    await w.press(question.id, ...(words ? ['answered', 'yes, save it'] : ['picked', 'Keep it']));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await w.press('merged', 'next-round', 'Add search');
+    if (words) await classify(w, await w.deliver(entry => entry.follow?.card_id === question.id));
+    const choice = await w.deliver(entry => entry.follow?.round?.source === 'merged');
+    const saved = await w.read();
+    assert.equal(saved._round_choice.input, choice.input_id);
+    assert.deepEqual([start.nextState(w.hub, saved).title, start.nextState(w.hub, saved).reason], ['Search', 'another round was chosen first; it starts after the next merge']);
+    await start.start(w.hub, w.id, LEAD, { record: choice.id, proof: choice.proof, title: 'Add search', work: 'plan' });
+    const after = await w.read();
+    assert.equal(after.round.title, 'Add search'); assert.equal(after.next_round.title, 'Search');
+  }
+});
+
 test('a question offers a round only when one is allowed', async t => {
   const open = await world(t, { pr: 'OPEN' });
   await assert.rejects(open.ask({ when: 'now' }), e => e.status === 422 && /must be merged before a round can start now/.test(e.message));
