@@ -389,7 +389,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
 | T14 | Machine route and fences; a running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/, service.js, native tests | Standard | | native-runner and thread-round tests | pending |
 | T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | in_progress |
-| T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | in_progress |
+| T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | done |
 | T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard | | `app-hub.test.js app-done-gate.test.js` | pending |
 | T18 | Round-scoped mockups and comparison builds | gallery*, agreed-mockups, mockup-files, chat-mockups, chat-comparisons, comparison-* and their tests | Standard | wc-d33b7dd4b4fe-worker-15 | mockup and comparison tests | in_progress |
 | T19 | Serve every round's documents and the round labels (S7) | viewer/app/routes.js (documents routes, listThreads), viewer/app/chat.js (publicThread), viewer/app/API.md and their tests | Standard | | `app-documents.test.js app-thread-list.test.js` | pending |
@@ -422,3 +422,9 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24: worker-8's partial T3 commits merged on top of the round-scoped `currentDone`: 280 tests across the T3, card and round files pass, the previously failing one included. T3 is not accepted yet; a fresh worker finishes it at the same tier and effort.
 - 2026-12-25: For T8: `currentCheckDone` in follow-through-consent.js, with its callers in chat.js and threads.js, judges a finished round's unanswered broken Check against that round's own Done, for display and press; the press opens the choice question and grants no in-place fix. T6 covers only Check admission in cards.js; the approval lookup at planning.js:150 is T4's.
 - 2026-12-25: T4's commits merged. With T3's and T6's merged parts, 411 of 412 tests in the T4, card, status and merge files pass. The other, the build hold test, had a wrong setup (an approved plan is refused before the rule it checks); the sub-lead fixed the setup, kept the assertion, and saw it fail when `currentDone` reads all cards. T4 is marked done together with T3 and T6, after all three commands pass on the final combined branch.
+- 2026-12-25: T6's remaining steps merged: 141 card, status, planning and merge tests pass. Its result text said partial, but its last commits finish every step. It is marked done with T3 and T4.
+- 2026-12-25 — Choice: T6, cards.js: `buildHandoff` is exported so its evidence rule can be tested directly.
+- 2026-12-25 — T16 accepted (band: scout; no scout available, read by the sub-lead).
+- 2026-12-25 — Choice: T16, card.js: a `round` card needs `n` of 2 or more, since round 1 has no divider.
+- 2026-12-25 — Choice: T16, card.js: round titles and summaries have the same non-empty check as follow-up scope and no extra length limit.
+- 2026-12-25: T16 found card-kind lists that need the new kinds: compact.js and handoff.js go to T8, the pages to T9.
