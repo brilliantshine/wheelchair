@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:561-572`, `viewer/pages/agents.js:588-619`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:637-673`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1205-1219`, `viewer/pages/assistant-popup.js:1267-1297`, `viewer/app/routes.js:1863-1867`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:319`
+Source: `viewer/pages/agents.js:561-572`, `viewer/pages/agents.js:588-619`, `viewer/pages/agents.js:9-35`, `viewer/pages/agents.js:637-673`, `viewer/pages/nav.js:350-368`, `viewer/pages/assistant-popup.js:1205-1219`, `viewer/pages/assistant-popup.js:1267-1297`, `viewer/app/routes.js:1864-1868`, `viewer/app/live-restart.js:121-129`, `viewer/app/live-restart.js:141-175`, `viewer/app/live-restart.js:284-296`, `viewer/app/live-restart.js:821-835`, `viewer/app/live-restart.js:919-936`, `viewer/app/API.md:53`, `viewer/app/API.md:321`
 
 ### Which AI providers can I use?
 
@@ -34,7 +34,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:343-357`, `viewer/app/usage.js:941-985`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:98-116`, `machine/API.md:344-358`, `viewer/app/usage.js:941-985`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2833-2849`
 
 ### What happens when an account reaches its usage limit?
 
@@ -61,7 +61,7 @@ Source: `viewer/pages/agents.js:386-404`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:184-217`, `viewer/app/usage.js:243-266`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:3765-3766`
+Source: `viewer/pages/settings.js:2547`, `viewer/pages/settings.js:2553`, `viewer/pages/settings.js:2840`, `viewer/pages/settings.js:2885`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:184-217`, `viewer/app/usage.js:243-266`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:3782-3783`
 
 ### How are models chosen?
 

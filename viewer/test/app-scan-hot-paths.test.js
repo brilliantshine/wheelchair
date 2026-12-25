@@ -53,7 +53,7 @@ function qualifyingThreads(project) {
       sessions: [{ name: 'pkg-coord-lead', role: 'lead', live: false, status: 'ended' }],
       package: { rev: 1, confirmed_rev: 1, repository: 'github.com/owner/repo', items: [
         { id: 'a', title: 'Member A', needs: [], thread: 'merge-member' },
-        { id: 'b', title: 'Member B', needs: [], thread: 'gone-member' },
+        { id: 'b', title: 'Member B', needs: [], thread: 'abcdef123456' },
       ] },
     }),
     // retry_waiting (a)-(e)
@@ -220,7 +220,7 @@ test('11. pollMerged reads only watched threads, package coordinators and their 
   const { hub, dir, rec } = await buildFixture(t);
   const ghCalls = await withGh(t, dir, `case "$*" in
   *"pr view"*) printf '{"state":"MERGED"}' ;;
-  *"pr list"*) printf '[{"url":"https://github.com/owner/repo/pull/9"}]' ;;
+  *"pr list"*) printf '[{"url":"https://github.com/owner/repo/pull/9","headRefName":"wc/abcdef123456"}]' ;;
   *) printf '[]' ;;
 esac`);
   assert.deepEqual(hub.threadWork.ids('merge_watch'), ['merge-member']);
@@ -229,13 +229,13 @@ esac`);
   rec.reset();
   await threadsPollMerged(hub, () => reconciles++);
   await settle(hub);
-  assertNarrow(rec, ['merge-member', 'pkg-coord', 'gone-member'], 'pollMerged');
+  assertNarrow(rec, ['merge-member', 'pkg-coord', 'abcdef123456'], 'pollMerged');
   const member = await persisted(hub, 'merge-member');
   assert.ok(member.cards.some((card) => card.kind === 'merged'), 'part 1 still records the merge');
   const coordinator = await persisted(hub, 'pkg-coord');
   assert.equal(coordinator.package.items.find((item) => item.id === 'b').merged_url, 'https://github.com/owner/repo/pull/9', 'part 2 still records an away member');
   assert.ok(reconciles > 0, 'reconcileInto ran');
-  assert.ok((await ghCalls()).some((line) => line.includes('wc/gone-member')));
+  assert.equal((await ghCalls()).filter((line) => line.includes('pr list')).length, 1);
   assert.equal(hub.threadWork.has('merge_watch', 'merge-member'), false, 'the merged member leaves its bucket after the save');
 });
 

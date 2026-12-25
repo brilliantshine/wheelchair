@@ -2341,14 +2341,14 @@ test('a migrated lead and replacement builder recover only their own committed l
   const cwd = path.join(stateDir, 'project');
   fs.mkdirSync(cwd);
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd, encoding: 'utf8' });
-  git('init', '-q', '-b', 'wc/example');
+  git('init', '-q', '-b', 'wc/abcdef123456');
   const plan = path.join(cwd, 'docs/plans/schedule');
   fs.mkdirSync(plan, { recursive: true });
   fs.writeFileSync(path.join(plan, 'IDEA.md'), 'Original idea');
   fs.writeFileSync(path.join(plan, 'PLAN.md'), '---\nslug: schedule\nstatus: verifying\n---\n');
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'Existing plan');
-  const lead = { name: 'lead', role: 'lead', thread_id: 'example', worktree: cwd, branch: 'wc/example',
+  const lead = { name: 'lead', role: 'lead', thread_id: 'abcdef123456', worktree: cwd, branch: 'wc/abcdef123456',
     native_project: cwd, transport: 'native', session_instance: 'one', native_plan: '@thread' };
   const child = { ...lead, name: 'child', role: 'sub-lead', session_instance: 'two',
     started_by: 'lead', started_by_instance: 'one' };
@@ -2361,7 +2361,7 @@ test('a migrated lead and replacement builder recover only their own committed l
   await assert.rejects(launchPlan(service, child), /create the plan/);
   git('checkout', '-qb', 'other');
   await assert.rejects(launchPlan(service, child, 'schedule'), /checkout changed/);
-  git('checkout', '-q', 'wc/example');
+  git('checkout', '-q', 'wc/abcdef123456');
   assert.equal(await launchPlan(service, child, 'schedule'), 'schedule');
   assert.equal(await launchPlan(service, lead, 'other'), 'schedule');
   assert.equal(await launchPlan(service, child), 'schedule');
@@ -2389,15 +2389,15 @@ test('legacy unconfirmed launches need matching instance and durable refusal evi
 test('coordinator shells require local enrollment, Bypass, correct role, owner and checkout', async () => {
   const cwd = makeTempSync('trusted-shell-');
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd });
-  git('init', '-q', '-b', 'wc/example');
+  git('init', '-q', '-b', 'wc/abcdef123456');
   git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
   const shell = require('../lib/native/shell');
   const { configured } = require('../lib/native/selection');
   const policy = { protocol: 1, projects: [cwd], coordinator_shell_projects: [cwd], children: true, builds: true };
   const options = configured(policy, {});
   assert.throws(() => configured({ ...policy, coordinator_shell_projects: ['/other'] }, {}));
-  const lead = { name: identity.name, thread_id: 'example', transport: 'native', role: 'lead', status: 'ready',
-    cli: 'agy', worktree: cwd, native_project: cwd, branch: 'wc/example', permission_mode: 'bypass', session_instance: identity.instance };
+  const lead = { name: identity.name, thread_id: 'abcdef123456', transport: 'native', role: 'lead', status: 'ready',
+    cli: 'agy', worktree: cwd, native_project: cwd, branch: 'wc/abcdef123456', permission_mode: 'bypass', session_instance: identity.instance };
   const owner = { restartProject: cwd, launch: identity };
   const service = { sessions: { [lead.name]: lead }, options, archiveFenced: () => false,
     nativeOwners: { owners: new Map([[lead.name, owner]]), matches: (s, t) => s === owner && t === lead } };
@@ -2410,7 +2410,7 @@ test('coordinator shells require local enrollment, Bypass, correct role, owner a
     comparison_build: { mode: 'comparison' }, native_plan: 'test' }), true);
   const replacement = { ...lead, role: 'sub-lead', comparison_instance: 'three', native_plan: 'test',
     comparison_build: { mode: 'comparison', run_id: 'run' },
-    comparison_capture_grant: { thread_id: 'example', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
+    comparison_capture_grant: { thread_id: 'abcdef123456', local_run_id: 'run', predecessors: [{ name: 'wc-old', reporters: [] }] } };
   assert.equal(shell.eligible(options, replacement), false);
   replacement.comparison_capture_sources = [{ name: 'wc-old', session_instance: 'old' }];
   assert.equal(shell.eligible(options, replacement), true);
@@ -2465,12 +2465,12 @@ test('dead package coordinator can reuse its own stopped lead checkout without l
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
   git('init', '-q', '-b', 'main', project);
   git('-C', project, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
-  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/example', worktree);
+  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/abcdef123456', worktree);
   const { select, stoppedLeadRestart } = require('../lib/native/selection');
   const adapter = require('../../connectors').machine('codex');
-  const input = { thread_id: 'example', role: 'lead', cli: 'codex', package_coordinator: true,
-    worktree, branch: 'wc/example', project_dir: project, required_native_protocol: 1 };
-  const old = { role: 'lead', thread_id: 'example', worktree, branch: input.branch, status: 'stopped' };
+  const input = { thread_id: 'abcdef123456', role: 'lead', cli: 'codex', package_coordinator: true,
+    worktree, branch: 'wc/abcdef123456', project_dir: project, required_native_protocol: 1 };
+  const old = { role: 'lead', thread_id: 'abcdef123456', worktree, branch: input.branch, status: 'stopped' };
   const service = { options: { nativePilotProject: [project, root] }, sessions: { old } };
   const launch = async change => {
     const body = { ...input, ...change };
@@ -2622,11 +2622,12 @@ test('stopThread signals a runner whose temp socket directory was deleted', { sk
 
 test('stopped native runner finalizes session status on pump and allows stoppedLeadRestart', async t => {
   const { root, config } = prepare('normal');
+  config.thread = 'abcdef123456';
   const project = path.join(root, 'project'), worktree = path.join(root, 'thread');
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
   git('init', '-q', '-b', 'main', project);
   git('-C', project, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture', '--allow-empty');
-  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/example', worktree);
+  git('-C', project, 'worktree', 'add', '-q', '-b', 'wc/abcdef123456', worktree);
   config.cwd = worktree;
   const service = new MachineService({ stateDir: root, nativePilotProject: [project] });
   const owners = service.nativeOwners;
@@ -2637,12 +2638,12 @@ test('stopped native runner finalizes session status on pump and allows stoppedL
     name: config.name, role: 'lead', cli: 'codex', thread_id: config.thread,
     session_instance: config.instance, pane_generation: config.generation,
     transport: 'native', native_project: project, status: 'ready', account: handle.account,
-    worktree, branch: 'wc/example',
+    worktree, branch: 'wc/abcdef123456',
   };
   const { stoppedLeadRestart } = require('../lib/native/selection');
   const restartInput = {
     thread_id: config.thread, role: 'lead', cli: 'codex', project_dir: project,
-    worktree, branch: 'wc/example', required_native_protocol: 1,
+    worktree, branch: 'wc/abcdef123456', required_native_protocol: 1,
   };
   assert.equal(await stoppedLeadRestart(service, restartInput, restartInput), false);
   await until(() => owners.stop(config));
@@ -3326,8 +3327,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
     service.cliStatus = () => ({ version });
     service.launchEnv = () => [['WHEELCHAIR_MACHINE_ORIGIN', 'http://127.0.0.1:1'], ['PROMPT_LOG', logFile]];
     const session = {
-      name: 'wc-steer-' + role, role, cli, account: 'acct', thread_id: 'steer', token: 'tok',
-      worktree: dir, branch: 'wc/steer', permission_mode: 'bypass',
+      name: 'wc-steer-' + role, role, cli, account: 'acct', thread_id: 'abcdef123456', token: 'tok',
+      worktree: dir, branch: 'wc/abcdef123456', permission_mode: 'bypass',
       session_instance: 'i-' + role, pane_generation: 1,
       ...(planning ? { input_commit: 'a'.repeat(40) } : {}),
       ...(idleStart ? { idle_start: true, restart_attempt: 'r1' } : {}),
@@ -3765,4 +3766,96 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const saved = owners.saved(owners.owner(config));
   assert.equal(saved.events.filter(e => e.type === 'launched').length, 1);
   assert.equal(saved.events.some(e => e.type === 'fault'), false);
+});
+
+test('native lead retains document, shell and restart access across a branch rename', async () => {
+  const root = makeTempSync('native-named-branch-');
+  const id = 'abcdef123456', initial = `wc/${id}`, named = `wc/readable/${id}`;
+  const cp = require('node:child_process');
+  const git = (cwd, ...args) => cp.execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const docs = require('../lib/native/documents');
+  const selection = require('../lib/native/selection');
+  const shell = require('../lib/native/shell');
+  const digest = require('../lib/native/journal').digest;
+  const run = async (cmd, args, opts) => {
+    try { return { ok: true, stdout: cp.execFileSync(cmd, args, { ...opts, encoding: 'utf8' }) }; }
+    catch { return { ok: false, stdout: '' }; }
+  };
+  const author = () => ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.org'];
+  for (const multi of [false, true]) {
+    const dir = path.join(root, multi ? 'multi' : 'single');
+    fs.mkdirSync(dir);
+    const project = path.join(dir, 'source'), worktree = path.join(dir, 'work');
+    git(dir, 'init', '-q', '-b', 'main', project);
+    git(project, ...author(), 'commit', '-qm', 'initial', '--allow-empty');
+    if (multi) fs.mkdirSync(worktree);
+    const cwd = multi ? path.join(worktree, 'main') : worktree;
+    git(project, 'worktree', 'add', '-q', '-b', initial, cwd);
+    const members = [{ alias: 'main', path: project }];
+    const group = { id: 'group', primary: 'main', repos: members };
+    const session = { name: 'lead', role: 'lead', thread_id: id, session_instance: 'one', status: 'ready',
+      cli: 'agy', transport: 'native', permission_mode: 'bypass', native_project: project,
+      native_plan: '@thread', worktree, branch: initial,
+      ...(multi ? { multi_repo: group, primary_worktree: cwd, repos: { main: { path: project, worktree: cwd, branch: initial } } } : {}) };
+    const options = { nativePilotProject: [project], nativePilotProviders: ['agy'], nativePilotDocuments: '@thread', nativePilotChildren: true,
+      nativePilotPlanning: true, nativePilotBuilds: true, nativePilotMembers: members, nativeShellProjects: [project] };
+    const owner = { thread: id, role: 'lead', launch: { name: 'lead' }, restartProject: project };
+    const owners = { owners: new Map([['lead', owner]]), matches: (o, s) => o === owner && s === session };
+    const service = { stateDir: dir, options, sessions: { lead: session }, nativeOwners: owners, archiveFenced: () => false };
+    owner.documentBinding = docs.binding(session);
+    const oldBinding = digest([session.session_instance, session.thread_id, session.role, session.started_by_instance,
+      session.native_plan, session.worktree, session.branch, session.multi_repo, session.primary_worktree, session.repos]);
+    assert.equal(owner.documentBinding, oldBinding);
+    const input = { ...session, project_dir: project };
+    if (multi) {
+      owner.restartWorkspace = selection.workspace(input);
+      assert.equal(owner.restartWorkspace, digest([group.id, group.primary, members.map(r => [r.alias, r.path]), worktree, initial]));
+    }
+    const write = async (file, content) => docs.document(service, session, { file, content,
+      base: git(cwd, 'rev-parse', 'HEAD'), message: 'Save document' }, run, author);
+    await write('docs/plans/test/IDEA.md', 'Before rename');
+    if (!multi) {
+      assert.equal((await shell.authorize(service, session)).cwd, cwd);
+      assert.equal(cp.execFileSync('sh', ['-c', 'printf before'], { cwd, encoding: 'utf8' }), 'before');
+    }
+    if (!multi) {
+      const assignment = path.join(dir, 'native-plans', digest([project, id]) + '.json');
+      const saved = JSON.parse(fs.readFileSync(assignment, 'utf8'));
+      assert.equal(saved.checkout, digest([worktree, initial, session.primary_worktree, session.multi_repo]));
+      await write('docs/plans/test/PLAN.md', 'slug: test\n');
+    }
+    git(cwd, 'branch', '-m', named);
+    session.branch = input.branch = named;
+    if (multi) session.repos.main.branch = named;
+    assert.equal(docs.binding(session), oldBinding);
+    await write('docs/plans/test/PLAN.md', multi ? 'After rename' : 'slug: test\nAfter rename');
+    if (!multi) {
+      const legacy = { ...session, status: 'stopped', transport: 'legacy' };
+      const resumeService = { ...service, stateDir: path.join(dir, 'resume'), sessions: { lead: session, legacy } };
+      assert.equal(await docs.launchPlan(resumeService, session, 'test'), 'test');
+      const saved = JSON.parse(fs.readFileSync(path.join(resumeService.stateDir, 'native-plans', digest([project, id]) + '.json'), 'utf8'));
+      assert.equal(saved.checkout, digest([worktree, initial, session.primary_worktree, session.multi_repo]));
+    }
+    if (multi) {
+      assert.equal(selection.workspace(input), owner.restartWorkspace);
+      assert.doesNotThrow(() => selection.checkRestart(service, input));
+    } else {
+      assert.equal((await shell.authorize(service, session)).cwd, cwd);
+      assert.equal(cp.execFileSync('sh', ['-c', 'printf after'], { cwd, encoding: 'utf8' }), 'after');
+      session.status = 'stopped';
+      assert.equal(await selection.stoppedLeadRestart(service, input, input), true);
+      const wrong = { ...input, branch: 'wc/readable/123456abcdef' };
+      git(cwd, 'branch', '-m', wrong.branch);
+      session.branch = wrong.branch;
+      assert.equal(await selection.stoppedLeadRestart(service, wrong, wrong), false);
+      git(cwd, 'branch', '-m', named);
+      session.branch = named;
+      session.status = 'ready';
+      git(cwd, 'checkout', '-qb', 'other');
+      await assert.rejects(write('docs/plans/test/PLAN.md', 'Wrong checkout'), /checkout changed/);
+      await assert.rejects(shell.authorize(service, session), /unavailable/);
+      session.branch = 'wc/readable/123456abcdef';
+      assert.equal(shell.eligible(options, session), false);
+    }
+  }
 });

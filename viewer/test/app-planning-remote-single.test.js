@@ -571,6 +571,24 @@ for (const cli of ['codex', 'claude']) test('a native multi-repository lead rest
   };
   assert.equal(await waitLead(), old);
   assert.equal(old.cli, cli);
+  if (cli === 'codex') {
+    const saved = path.join(f.context.state, 'threads', f.id + '.json');
+    const readThread = async () => JSON.parse(await fs.readFile(saved, 'utf8'));
+    const original = `wc/${f.id}`;
+    const named = `wc/real-multi-rename/${f.id}`;
+    const branch = repo => execFileSync('git', ['-C', repo.worktree, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
+    assert.equal((await readThread()).branch, original);
+    for (const repo of Object.values(old.repos)) assert.equal(branch(repo), original);
+    const posted = await machinePost(f.context, '/machine/cards', { thread_id: f.id, session: f.lead,
+      kind: 'title', title: 'Real multi rename' });
+    assert.equal(posted.status, 202, JSON.stringify(posted.body));
+    const deadline = Date.now() + 12000;
+    while ((await readThread()).branch !== named) {
+      assert.ok(Date.now() < deadline, 'rename did not settle');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    for (const repo of Object.values(old.repos)) assert.equal(branch(repo), named);
+  }
   for (const [alias, repo] of Object.entries(old.repos))
     await fs.writeFile(path.join(repo.worktree, 'uncommitted'), alias);
   const start = { ...old, name: f.lead + '-retry', project_dir: f.context.project,
@@ -594,6 +612,14 @@ for (const cli of ['codex', 'claude']) test('a native multi-repository lead rest
   assert.equal(replacement.primary_worktree, old.primary_worktree);
   assert.deepEqual(replacement.multi_repo, old.multi_repo);
   assert.deepEqual(replacement.repos, old.repos);
+  if (cli === 'codex') {
+    const named = `wc/real-multi-rename/${f.id}`;
+    assert.equal(replacement.branch, named);
+    for (const repo of Object.values(replacement.repos)) {
+      assert.equal(repo.branch, named);
+      assert.equal(execFileSync('git', ['-C', repo.worktree, 'branch', '--show-current'], { encoding: 'utf8' }).trim(), named);
+    }
+  }
   for (const [alias, repo] of Object.entries(replacement.repos))
     assert.equal(await fs.readFile(path.join(repo.worktree, 'uncommitted'), 'utf8'), alias);
   const owner = instance.nativeOwners.owners.get(replacement.name);

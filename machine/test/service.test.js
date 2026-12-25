@@ -2145,7 +2145,7 @@ test('handoff fetch checks exact remote ref and updates a single-branch clone', 
 
 test('handoff status, exact push, and inspect read committed state and ancestry', async () => {
   const root = await temp(); const env = await service(root, { realGit: true, ownBin: true }); try {
-    const id = '012345abcdef'; const { repo, worktree } = await startedWorktree(env, root, id); const branch = `wc/${id}`;
+    const id = '012345abcdef'; const { repo, worktree } = await startedWorktree(env, root, id); const branch = `wc/readable/${id}`; git(['-C', worktree, 'branch', '-m', branch]);
     const call = async (action, fields) => { const response = await api(env, 'POST', '/v1/handoff', { action, thread_id: id, project: repo, ...fields }, hubHeader); assert.equal(response.status, 200, JSON.stringify(response.body)); return response.body; };
     await write(path.join(worktree, 'docs/plans/sample/IDEA.md'), '---\nstatus: confirmed\n---\n');
     await write(path.join(worktree, 'docs/plans/sample/PLAN.md'), '---\nstatus: approved\n---\n');
@@ -2161,14 +2161,20 @@ test('handoff status, exact push, and inspect read committed state and ancestry'
     assert.equal(body.remote_has_branch, false, JSON.stringify(body)); assert.equal(body.pr_state, null, JSON.stringify(body));
     body = await call('status', { worktree }); assert.equal(body.idea_status, null); assert.equal(body.plan_status, null); assert.equal(body.map_committed, false);
     assert.equal(body.plan_revision, undefined); assert.equal(body.plan_head, undefined);
+    body = await call('known', { head: old, branch }); assert.equal(body.local_branch, true); assert.deepEqual(body.checked_out, [worktree]);
+    body = await call('known', { head: old }); assert.equal(body.local_branch, false);
+    for (const action of ['status', 'known', 'push', 'inspect', 'claim-state', 'claim-push', 'claim-revoke', 'fast-forward', 'set-branch']) {
+      const foreign = await api(env, 'POST', '/v1/handoff', { action, thread_id: id, project: repo, worktree, head: old, sha: old, parent: old, branch: 'wc/readable/111111111111' }, hubHeader);
+      assert.equal(foreign.status, 422, action);
+    }
     git(['-C', worktree, 'checkout', '--', 'docs/plans/sample/IDEA.md']);
     body = await call('push', { worktree, branch, sha: old }); assert.equal(body.head, old, JSON.stringify(body));
     await write(path.join(env.fake.bin, 'gh'), '#!/bin/sh\necho unavailable >&2\nexit 1\n', 0o755);
-    body = await call('status', { worktree, slug: 'sample', pr_url: 'https://github.com/owner/repo/pull/1' });
+    body = await call('status', { worktree, branch, slug: 'sample', pr_url: 'https://github.com/owner/repo/pull/1' });
     assert.equal(body.dirty, false, JSON.stringify(body)); assert.equal(body.remote_tip, old, JSON.stringify(body));
     assert.equal(body.pr_state, null, JSON.stringify(body)); assert.ok(body.pr_error, JSON.stringify(body));
     await write(path.join(env.fake.bin, 'gh'), '#!/bin/sh\nprintf "gh %s\\n" "$*" >> "$FAKE_LOG"\necho "{\\"state\\":\\"OPEN\\"}"\n', 0o755);
-    body = await call('status', { worktree, slug: 'sample', pr_url: 'https://github.com/owner/repo/pull/1' }); assert.equal(body.pr_state, 'OPEN', JSON.stringify(body));
+    body = await call('status', { worktree, branch, slug: 'sample', pr_url: 'https://github.com/owner/repo/pull/1' }); assert.equal(body.pr_state, 'OPEN', JSON.stringify(body));
     assert.match(await log(env), /gh pr view --json state -- https:\/\/github\.com\/owner\/repo\/pull\/1/);
     git(['-C', worktree, 'commit', '--allow-empty', '-m', 'next']); const newer = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
     body = await call('push', { worktree, branch, sha: old }); assert.equal(body.head, old, JSON.stringify(body));
@@ -2190,7 +2196,7 @@ test('handoff status, exact push, and inspect read committed state and ancestry'
 
 test('handoff claims use exact leases, state checks, and safe revocation', async () => {
   const root = await temp(); const env = await service(root, { realGit: true }); try {
-    const id = '012345abcdef'; const repo = await project(root); const branch = `wc/${id}`;
+    const id = '012345abcdef'; const repo = await project(root); const branch = `wc/readable/${id}`;
     const parent = git(['-C', repo, 'rev-parse', 'HEAD']).stdout.trim();
     git(['-C', repo, 'push', 'origin', `HEAD:refs/heads/${branch}`]);
     const call = async (action, fields) => { const response = await api(env, 'POST', '/v1/handoff', { action, thread_id: id, project: repo, ...fields }, hubHeader); assert.equal(response.status, 200, JSON.stringify(response.body)); return response.body; };
@@ -2233,14 +2239,14 @@ test('handoff claim commits even when git on the machine has no name or email se
 
 test('handoff local branch operations guard divergence and report ownership', async () => {
   const root = await temp(); const env = await service(root, { realGit: true }); try {
-    const id = '012345abcdef'; const { repo, worktree } = await startedWorktree(env, root, id); const branch = `wc/${id}`;
+    const id = '012345abcdef'; const { repo, worktree } = await startedWorktree(env, root, id); const branch = `wc/readable/${id}`; git(['-C', worktree, 'branch', '-m', branch]);
     const call = async (action, fields) => { const response = await api(env, 'POST', '/v1/handoff', { action, thread_id: id, project: repo, ...fields }, hubHeader); assert.equal(response.status, 200, JSON.stringify(response.body)); return response.body; };
     const old = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
     git(['-C', repo, 'commit', '--allow-empty', '-m', 'new']); const next = git(['-C', repo, 'rev-parse', 'HEAD']).stdout.trim();
-    let body = await call('known', { head: next }); assert.deepEqual(body, { known: true, local_branch: true, local_ancestor: true, checked_out: [worktree] }, JSON.stringify(body));
+    let body = await call('known', { head: next, branch }); assert.deepEqual(body, { known: true, local_branch: true, local_ancestor: true, checked_out: [worktree] }, JSON.stringify(body));
     const duplicate = path.join(root, 'second\ncheckout');
     git(['-C', repo, 'worktree', 'add', '--force', duplicate, branch]);
-    body = await call('known', { head: next }); assert.deepEqual(new Set(body.checked_out), new Set([worktree, duplicate]), JSON.stringify(body));
+    body = await call('known', { head: next, branch }); assert.deepEqual(new Set(body.checked_out), new Set([worktree, duplicate]), JSON.stringify(body));
     git(['-C', repo, 'worktree', 'remove', '--force', duplicate]);
     await write(path.join(worktree, 'dirty'), 'x'); body = await call('fast-forward', { worktree, branch, head: next }); assert.equal(body.result, 'failed', JSON.stringify(body)); await fs.unlink(path.join(worktree, 'dirty'));
     body = await call('fast-forward', { worktree, branch, head: next }); assert.equal(body.result, 'ok', JSON.stringify(body));
@@ -2249,8 +2255,8 @@ test('handoff local branch operations guard divergence and report ownership', as
     git(['-C', worktree, 'checkout', '--detach']); body = await call('fast-forward', { worktree, branch, head: next }); assert.equal(body.result, 'failed', JSON.stringify(body));
     body = await call('set-branch', { branch, sha: old }); assert.equal(body.result, 'failed', JSON.stringify(body));
     body = await call('set-branch', { branch, sha: next }); assert.equal(body.result, 'ok', JSON.stringify(body));
-    body = await call('known', { head: old }); assert.equal(body.local_ancestor, false, JSON.stringify(body)); assert.deepEqual(body.checked_out, [], JSON.stringify(body));
-    git(['-C', repo, 'branch', '-D', branch]); body = await call('known', { head: old }); assert.equal(body.local_branch, false, JSON.stringify(body)); assert.equal(body.local_ancestor, null, JSON.stringify(body));
+    body = await call('known', { head: old, branch }); assert.equal(body.local_ancestor, false, JSON.stringify(body)); assert.deepEqual(body.checked_out, [], JSON.stringify(body));
+    git(['-C', repo, 'branch', '-D', branch]); body = await call('known', { head: old, branch }); assert.equal(body.local_branch, false, JSON.stringify(body)); assert.equal(body.local_ancestor, null, JSON.stringify(body));
     const orphan = '999999999999'; const orphanPath = path.join(env.state, 'worktrees', 'project', `wc-${orphan}-w1`);
     git(['-C', repo, 'worktree', 'add', '--detach', orphanPath, old]);
     const orphanResult = await api(env, 'POST', '/v1/handoff', { action: 'known', thread_id: orphan, project: repo, head: old }, hubHeader);
@@ -2329,6 +2335,14 @@ test('imported worktree creates, advances, reuses, and rejects unsafe states', a
     const wrong = '777777777777'; push(wrong); const wrongPath = path.join(env.state, 'worktrees', 'project', 'wc', wrong);
     git(['-C', repo, 'worktree', 'add', '-b', 'wrong-branch', wrongPath, parent]);
     await assert.rejects(create(wrong, tip), /unexpected state/);
+    const namedId = '888888888888', named = `wc/readable/${namedId}`;
+    git(['-C', repo, 'push', 'origin', `${tip}:refs/heads/${named}`]);
+    const namedInput = { role: 'lead', thread_id: namedId, project_dir: repo, project: 'project', branch: named, from_remote_branch: { sha: tip } };
+    const namedResult = await env.instance.createWorktree(namedInput, 'named-lead');
+    assert.equal(namedResult.worktree, path.join(env.state, 'worktrees', 'project', 'wc', namedId));
+    assert.equal(git(['-C', namedResult.worktree, 'branch', '--show-current']).stdout.trim(), named);
+    assert.equal((await env.instance.createWorktree(namedInput, 'named-lead')).worktree, namedResult.worktree);
+    await assert.rejects(env.instance.createWorktree({ ...namedInput, thread_id: '999999999999' }, 'foreign'), /invalid remote branch checkout/);
     const f = '666666666666'; push(f); const session = await start(env, { thread_id: f, token: 'remote-token', project_dir: repo, project: 'project', serviceWorktree: true, from_remote_branch: { sha: tip } });
     assert.equal(session.created_worktree, true); const archived = await api(env, 'POST', '/v1/archive', { thread_id: f }, hubHeader); assert.ok(archived.body.removed.includes(session.worktree), JSON.stringify(archived.body));
   } finally { await env.close(); }
@@ -3449,4 +3463,140 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.ok(await waitFor(() => env.instance.nativeOwners.stopThread('aabbccddeeff')));
     await env.close();
   }
+});
+
+test('thread branch rename preserves work and completes a lost reply (1, 2)', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true });
+  try {
+    const id = '123456789abc';
+    const { repo, session, worktree } = await startedWorktree(env, root, id);
+    env.instance.liveTmux = () => new Set([session.name]);
+    await write(path.join(worktree, 'committed'), 'committed work');
+    git(['-C', worktree, 'add', 'committed']);
+    git(['-C', worktree, 'commit', '-m', 'work before rename']);
+    await write(path.join(worktree, 'uncommitted'), 'working');
+    const before = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const request = { thread_id: id, project: repo, from: `wc/${id}`, to: `wc/readable/${id}` };
+    const rename = () => api(env, 'POST', '/v1/thread-branch', request, hubHeader);
+    let result = await rename();
+    assert.deepEqual(result.body, { result: 'named', branch: request.to });
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), request.to);
+    assert.equal(git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim(), before);
+    assert.equal(await fs.readFile(path.join(worktree, 'uncommitted'), 'utf8'), 'working');
+    const record = env.instance.sessions[session.name];
+    assert.equal(record.branch, request.to);
+    assert.equal(JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[session.name].branch, request.to);
+    record.branch = request.from;
+    await env.instance.persistSessions();
+    result = await rename();
+    assert.deepEqual(result.body, { result: 'named', branch: request.to });
+    assert.equal(JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[session.name].branch, request.to);
+  } finally { await env.close(); }
+});
+
+test('thread branch rename refuses unsafe states (3, 4, 5, 6, 7, 8, 9, 10)', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true });
+  try {
+    const id = '123456789abc';
+    const { repo, session, worktree } = await startedWorktree(env, root, id);
+    const record = env.instance.sessions[session.name];
+    const from = `wc/${id}`, to = `wc/readable/${id}`;
+    const request = { thread_id: id, project: repo, from, to };
+    const rename = () => api(env, 'POST', '/v1/thread-branch', request, hubHeader);
+    env.instance.liveTmux = () => new Set();
+    for (const branch of [from, to]) {
+      git(['-C', repo, 'push', 'origin', `HEAD:refs/heads/${branch}`]);
+      assert.equal((await rename()).body.result, 'keep');
+      git(['-C', repo, 'push', 'origin', `:refs/heads/${branch}`]);
+    }
+    record.status = 'starting';
+    assert.equal((await rename()).body.result, 'later');
+    record.status = 'busy'; env.instance.liveTmux = () => new Set([record.name]);
+    assert.equal((await rename()).body.result, 'later');
+    record.status = 'ready';
+    const other = { name: `wc-${id}-worker`, thread_id: id, role: 'worker', status: 'starting' };
+    env.instance.sessions[other.name] = other;
+    assert.equal((await rename()).body.result, 'later');
+    other.status = 'ready'; env.instance.liveTmux = () => new Set([record.name, other.name]);
+    assert.equal((await rename()).body.result, 'later');
+    delete env.instance.sessions[other.name]; env.instance.liveTmux = () => new Set();
+    env.instance.archiveConfirmed.records.set(id, { operation_id: 'test-fence' });
+    assert.equal((await rename()).body.result, 'later');
+    env.instance.archiveConfirmed.records.delete(id);
+    git(['-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'missing-origin')]);
+    assert.equal((await rename()).body.result, 'later');
+    git(['-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'origin.git')]);
+    for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'rebase-merge']) {
+      const markerPath = git(['-C', worktree, 'rev-parse', '--git-path', marker]).stdout.trim();
+      const absolute = path.resolve(worktree, markerPath);
+      await fs.writeFile(absolute, 'marker');
+      assert.equal((await rename()).body.result, 'later');
+      await fs.unlink(absolute);
+    }
+    git(['-C', worktree, 'checkout', '--detach']);
+    assert.equal((await rename()).body.result, 'later');
+    git(['-C', worktree, 'checkout', from]);
+    git(['-C', worktree, 'checkout', '-b', 'other']);
+    assert.equal((await rename()).body.result, 'later');
+    git(['-C', worktree, 'checkout', from]);
+    record.worktree = path.join(root, 'missing-checkout');
+    assert.equal((await rename()).body.result, 'later');
+    record.worktree = worktree;
+    // Only the held-queue cases below may run out of time; the ones above must be refused for their own reason.
+    env.instance.branchRenameLimitMs = 150;
+    let releaseQueue;
+    let entered;
+    const acquired = new Promise(resolve => { entered = resolve; });
+    const gate = new Promise(resolve => { releaseQueue = resolve; });
+    const holding = env.instance.inRepoQueue(path.resolve(repo), async () => { entered(); await gate; });
+    await acquired;
+    const heldTail = env.instance.repoQueues.get(path.resolve(repo));
+    const waiting = rename();
+    assert.equal(await waitFor(() => env.instance.repoQueues.get(path.resolve(repo)) !== heldTail), true);
+    const deadline = Date.now() + 200;
+    assert.equal(await waitFor(() => Date.now() >= deadline, 500), true);
+    releaseQueue(); await holding;
+    assert.equal((await waiting).body.result, 'later');
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), from);
+    git(['-C', worktree, 'branch', '-m', from, to]);
+    let releaseAgain;
+    let enteredAgain;
+    const acquiredAgain = new Promise(resolve => { enteredAgain = resolve; });
+    const gateAgain = new Promise(resolve => { releaseAgain = resolve; });
+    const holdingAgain = env.instance.inRepoQueue(path.resolve(repo), async () => { enteredAgain(); await gateAgain; });
+    await acquiredAgain;
+    const heldAgain = env.instance.repoQueues.get(path.resolve(repo));
+    const waitingAgain = rename();
+    assert.equal(await waitFor(() => env.instance.repoQueues.get(path.resolve(repo)) !== heldAgain), true);
+    const deadlineAgain = Date.now() + 200;
+    assert.equal(await waitFor(() => Date.now() >= deadlineAgain, 500), true);
+    releaseAgain(); await holdingAgain;
+    assert.deepEqual((await waitingAgain).body, { result: 'named', branch: to });
+    assert.equal(JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[session.name].branch, to);
+    assert.equal((await api(env, 'POST', '/v1/thread-branch', { ...request, thread_id: 'bad' }, hubHeader)).status, 400);
+    assert.notEqual((await api(env, 'POST', '/v1/thread-branch', request, agentHeader(session.token))).status, 200);
+  } finally { await env.close(); }
+});
+
+test('thread branch rename kills a hanging remote and frees locks (6)', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true, ownBin: true, serviceOptions: { branchRenameLimitMs: 1200 } });
+  try {
+    const id = '123456789abc';
+    const { repo, worktree } = await startedWorktree(env, root, id);
+    env.instance.liveTmux = () => new Set();
+    const shim = path.join(env.fake.bin, 'git');
+    const request = { thread_id: id, project: repo, from: `wc/${id}`, to: `wc/readable/${id}` };
+    await fs.writeFile(shim, '#!/bin/sh\nif [ "$3" = show-ref ]; then exit 128; else exec /usr/bin/git "$@"; fi\n', { mode: 0o755 });
+    assert.equal((await api(env, 'POST', '/v1/thread-branch', request, hubHeader)).body.result, 'later');
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), request.from);
+    await fs.writeFile(shim, '#!/bin/sh\nif [ "$3" = ls-remote ]; then sleep 30 & wait; else exec /usr/bin/git "$@"; fi\n', { mode: 0o755 });
+    const result = await api(env, 'POST', '/v1/thread-branch', request, hubHeader);
+    assert.equal(result.body.result, 'later');
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), request.from);
+    await fs.unlink(shim);
+    assert.deepEqual((await api(env, 'POST', '/v1/thread-branch', request, hubHeader)).body, { result: 'named', branch: request.to });
+  } finally { await env.close(); }
 });

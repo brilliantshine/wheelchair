@@ -343,3 +343,58 @@ test('launch loads primary tools and reports secondary and Windows tools', async
     assert.ok(session.project_tools.folder.some(x => x.text.includes('Windows tools are not supported')));
   } finally { await f.close(); }
 });
+
+test('thread branch rename handles multi-repo retries (12, 13, 14, 15)', async () => {
+  const f = await fixture();
+  try {
+    const started = await f.start('lead', 'wc-test-lead');
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    const lead = started.body;
+    f.machine.sessions[lead.name].status = 'stopped';
+    const from = 'wc/123456789abc', to = 'wc/readable/123456789abc';
+    const rename = () => f.call('/v1/thread-branch', { thread_id: '123456789abc', project: 'multi:m', from, to, multi_repo: f.multi });
+    git(lead.repos.b.worktree, 'branch', to);
+    let result = await rename();
+    assert.equal(result.body.result, 'keep');
+    assert.equal(git(lead.repos.a.worktree, 'branch', '--show-current'), from);
+    git(lead.repos.a.worktree, 'branch', '-m', from, to);
+    result = await rename();
+    assert.equal(result.body.result, 'partial');
+    git(lead.repos.b.worktree, 'branch', '-D', to);
+    result = await rename();
+    assert.deepEqual(result.body, { result: 'named', branch: to });
+    for (const member of Object.values(f.machine.sessions[lead.name].repos)) {
+      assert.equal(git(member.worktree, 'branch', '--show-current'), to);
+      assert.equal(member.branch, to);
+      git(member.worktree, 'branch', '-m', to, from);
+      member.branch = from;
+    }
+    assert.deepEqual((await rename()).body, { result: 'named', branch: to });
+    for (const member of Object.values(f.machine.sessions[lead.name].repos)) {
+      assert.equal(git(member.worktree, 'branch', '--show-current'), to);
+      assert.equal(member.branch, to);
+    }
+  } finally { await f.close(); }
+});
+
+test('multi-repo starts use named base and ID-only fallback', async () => {
+  const f = await fixture();
+  try {
+    const named = 'wc/readable/123456789abc', plain = 'wc/123456789abc';
+    for (const dir of [f.a, f.b]) {
+      git(dir, 'branch', plain);
+      git(dir, 'commit', '--allow-empty', '-m', 'named tip');
+      git(dir, 'branch', named);
+    }
+    for (const [role, name, extra, ref] of [
+      ['worker', 'wc-test-worker-named', { base: named }, named],
+      ['verifier', 'wc-test-verifier-named', { verify_ref: named }, named],
+      ['worker', 'wc-test-worker-plain', {}, plain],
+      ['verifier', 'wc-test-verifier-plain', {}, plain],
+    ]) {
+      const result = await f.start(role, name, extra);
+      assert.equal(result.status, 201, JSON.stringify(result.body));
+      for (const alias of ['a', 'b']) assert.equal(git(result.body.repos[alias].worktree, 'rev-parse', 'HEAD'), git(f[alias], 'rev-parse', ref));
+    }
+  } finally { await f.close(); }
+});

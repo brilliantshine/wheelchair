@@ -1,5 +1,7 @@
 'use strict';
 
+const { matches } = require('../thread-branch');
+
 // This tool runs as the local user. Enrollment is a separate, machine-only
 // grant for a particular repository. Provider preferences alone never grant it.
 const { spawn } = require('node:child_process');
@@ -10,7 +12,7 @@ function eligible(options, session) {
   const provider = connectors.manifest(session.cli);
   return !!provider && session.permission_mode === 'bypass' && !session.assistant && !session.project_lead
     && !session.multi_repo && !session.project_lead_helper && !session.repos
-    && session.branch === 'wc/' + session.thread_id && !!session.worktree
+    && matches(session.branch, session.thread_id) && !!session.worktree
     && (!provider.capabilities.sandbox || !connectors.machine(session.cli).sandboxed(session))
     && options.nativePilotBuilds === true && !options.nativeReadOnlyTools
     && Array.isArray(options.nativeShellProjects) && options.nativeShellProjects.includes(session.native_project)

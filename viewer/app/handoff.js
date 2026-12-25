@@ -2,6 +2,8 @@
 
 // The handoff is data, not a live card or session record.
 const { special } = require('./assistant.js');
+const { matches } = require('../../machine/lib/thread-branch.js');
+const { savedBranch, branchField } = require('./branch-name.js');
 const LIMIT = 10 * 1024 * 1024;
 const KINDS = new Set(['message', 'press', 'offer', 'idea', 'question', 'reach', 'approval', 'progress', 'needs', 'done', 'check', 'artifact', 'diagram', 'image', 'stub', 'sudo', 'command', 'private_secret', 'title', 'resolve', 'retract', 'result', 'merged']);
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -24,7 +26,7 @@ function validateHandoffFile(bytesOrString) {
     || (file.thread.verification != null && !['full', 'quick', 'skip'].includes(file.thread.verification))
     || typeof file.thread.title !== 'string' || file.thread.title.length > 120 || !(file.version >= 4 && file.stage === 'package' && file.thread.slug === null) && (typeof file.thread.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(file.thread.slug))) return fail('invalid thread');
   if (typeof file.repository !== 'string' || !/^github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(file.repository)) return fail('invalid repository');
-  if (file.branch !== `wc/${file.thread.id}`) return fail('invalid branch');
+  if (!matches(file.branch, file.thread.id)) return fail('invalid branch');
   if (typeof file.head !== 'string' || !/^[0-9a-f]{40}$/.test(file.head)) return fail('invalid head');
   if (!['idea-confirmed', 'approved', 'done', ...(file.version >= 4 ? ['package'] : [])].includes(file.stage)) return fail('invalid stage');
   if (file.stage === 'done' ? typeof file.pr_url !== 'string' || !file.pr_url : Object.hasOwn(file, 'pr_url')) return fail('invalid pull request');
@@ -125,7 +127,7 @@ function buildHandoffFile(thread, { head, stage, repository, pr_url, lessons = {
   for (const entry of history) entry.text = redactTokens(entry.text);
   for (const entry of history) if (typeof entry.text === 'string' && entry.text.length > 20000) entry.text = `${entry.text.slice(0, 19990)}… (cut)`;
   const carried = Object.entries(lessons).flatMap(([role, items]) => items.filter((item) => item.thread === thread.id && (!item.project || item.project === thread.project)).map((item) => ({ role, text: item.text, ...(item.provider !== undefined ? { provider: item.provider } : {}), ...(item.project ? { project: true } : {}), saved_by: item.saved_by, saved_at: item.saved_at, ...(item.kept_at !== undefined ? { kept_at: item.kept_at } : {}) })));
-  const file = { format: 'wheelchair-handoff', version: 4, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug || null, ...(thread.verification != null ? { verification: thread.verification } : {}) }, repository, branch: `wc/${thread.id}`, head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
+  const file = { format: 'wheelchair-handoff', version: 4, exported_at: new Date().toISOString(), thread: { id: thread.id, title: thread.title || '', slug: thread.slug || null, ...(thread.verification != null ? { verification: thread.verification } : {}) }, repository, branch: savedBranch(thread), head, stage, ...(stage === 'done' ? { pr_url } : {}), history, lessons: carried };
   const gallery = require('./gallery.js');
   let groups = null;
   if (gallery.view(thread)) {
@@ -367,7 +369,7 @@ function exportReason(hub, thread, status, { pressed = false } = {}) {
   if (quiet) return quiet;
   if (status?.dirty) return "Some changes aren't committed yet";
   if (pressed && status && stageFor(thread, status) === 'done' && status.head !== status.remote_tip) return 'A fix is still being checked';
-  if (!status || status.branch !== `wc/${thread.id}` || !stageFor(thread, status)) return NOT_POINT;
+  if (!status || status.branch !== savedBranch(thread) || !stageFor(thread, status)) return NOT_POINT;
   return null;
 }
 async function exportThread(hub, id) {
@@ -383,10 +385,11 @@ async function exportThread(hub, id) {
     let thread = await hub.thread(id);
     if (require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     if (special(thread)) throw appError(409, exportReason(hub, thread));
+    await require('./branch-name.js').requireSettled(hub, thread);
     let status;
     try {
       const pr_url = donePr(thread);
-      status = await hub.client.handoff(thread.machine, { action: 'status', thread_id: id, project: thread.project, worktree: thread.worktree, ...(thread.slug ? { slug: thread.slug } : {}), ...(pr_url ? { pr_url } : {}) });
+      status = await hub.client.handoff(thread.machine, { action: 'status', thread_id: id, project: thread.project, worktree: thread.worktree, ...branchField(thread), ...(thread.slug ? { slug: thread.slug } : {}), ...(pr_url ? { pr_url } : {}) });
       if (status.result === 'failed') throw new Error(status.error);
       hub.handoffStatus.set(id, status);
     } catch (error) { throw appError(409, error.message || 'Could not check the worktree'); }
@@ -419,13 +422,14 @@ async function exportThread(hub, id) {
     const expected = { head: status.head, repository: status.repository };
     let sending;
     try {
-      const send = await hub.client.prepareHandoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: `wc/${id}`, sha: status.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) });
+      const send = await hub.client.prepareHandoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: savedBranch(thread), sha: status.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) });
       const dispatch = await require('./archive-confirmed.js').dispatchPrepared(hub, id, send, {
         beforeDispatch: async (fresh) => {
           if (fresh.archived) throw appError(409, "Archived threads can't be exported");
-          if (fresh.machine !== thread.machine || fresh.project !== thread.project || fresh.worktree !== thread.worktree) throw appError(409, 'The checkout changed before export');
+          if (fresh.machine !== thread.machine || fresh.project !== thread.project || fresh.worktree !== thread.worktree || savedBranch(fresh) !== savedBranch(thread)) throw appError(409, 'The checkout changed before export');
           refuseFrozen(hub, fresh);
           const current = structuredClone(fresh);
+          require('./branch-name.js').clearForExport(current);
           putMarker(current, marker);
           await hub.save(current);
         },
@@ -596,7 +600,7 @@ async function banner(hub, thread) {
   if (!thread.handed_off) throw appError(404, 'thread has not been handed off');
   const value = { state: 'inspect-failed', at: thread.handed_off.at };
   try {
-    const result = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: `wc/${thread.id}`, head: thread.handed_off.head, ...(thread.slug ? { slug: thread.slug } : {}), fallback_head: thread.handed_off.head, ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+    const result = await hub.client.handoff(thread.machine, { action: 'inspect', thread_id: thread.id, project: thread.project, branch: savedBranch(thread), head: thread.handed_off.head, ...(thread.slug ? { slug: thread.slug } : {}), fallback_head: thread.handed_off.head, ...(thread.worktree ? { worktree: thread.worktree } : {}) });
     if (result.result === 'failed') throw new Error(result.error);
     if (result.remote_tip === thread.handed_off.head) value.state = 'unchanged';
     else {
