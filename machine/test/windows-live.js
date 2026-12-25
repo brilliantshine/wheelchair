@@ -24,7 +24,21 @@ const psEnv = { ps: async script => {
   const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 30000 });
   return { code: r.status === 0 ? 0 : 1, stdout: r.stdout || '', stderr: r.stderr || String(r.error || '') };
 } };
-const discover = () => unityDiscovery.discover(psEnv, copyWindows);
+async function discover() {
+  const found = await unityDiscovery.discover(psEnv, copyWindows);
+  if (found.ambiguous) {
+    const result = await psEnv.ps(`$ErrorActionPreference='Stop'; $rows=@(Get-CimInstance Win32_Process -Filter "Name = 'Unity.exe'" | ForEach-Object { $p=Get-Process -Id $_.ProcessId -ErrorAction Stop; if ($null -eq $_.CommandLine) { throw 'unreadable command line' }; [pscustomobject]@{pid=[int]$_.ProcessId; created=$p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(); commandLine=[string]$_.CommandLine} }); ConvertTo-Json -InputObject $rows -Compress`);
+    if (result.code) throw new Error(`duplicate process listing: ${result.stderr}`);
+    const rows = JSON.parse(result.stdout);
+    if (!Array.isArray(rows)) throw new Error('duplicate process listing: invalid output');
+    found.editors = rows.filter(row => {
+      const argv = unityDiscovery.commandLineArgs(row.commandLine);
+      const name = argv.findIndex(arg => arg.toLowerCase() === '-name');
+      return unityDiscovery.samePath(unityDiscovery.projectPath(argv), copyWindows) && !argv.some(arg => arg.toLowerCase() === '-batchmode') && !(name >= 0 && /^assetimportworker/i.test(argv[name + 1] || ''));
+    }).map(({ pid, created }) => ({ pid, created }));
+  }
+  return found;
+}
 async function drive(op, name = '', timeout = 5000) {
   const folder = path.join(copy, 'Library', 'wheelchair-live'); fs.mkdirSync(folder, { recursive: true });
   const commandId = crypto.randomBytes(12).toString('hex');
@@ -314,7 +328,7 @@ async function main() {
     await win('sync');
     if (selected[0] !== 'slow-startup') useLibrary();
     const scenarios = require('./windows-live-scenarios');
-    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, timeoutMs });
+    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, timeoutMs: Math.max(1, deadline - Date.now()) });
   }
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');
   expect(fs.readFileSync(path.join(copy, 'linux.txt'), 'utf8') === 'linux edit\n' && fs.readFileSync(path.join(repo, 'windows.txt'), 'utf8') === 'windows edit\n', 'sync round trip');
