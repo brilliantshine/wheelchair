@@ -3450,3 +3450,122 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     await env.close();
   }
 });
+
+test('thread branch rename preserves work and completes a lost reply (1, 2)', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true });
+  try {
+    const id = '123456789abc';
+    const { repo, session, worktree } = await startedWorktree(env, root, id);
+    env.instance.liveTmux = () => new Set();
+    await write(path.join(worktree, 'committed'), 'committed work');
+    git(['-C', worktree, 'add', 'committed']);
+    git(['-C', worktree, 'commit', '-m', 'work before rename']);
+    await write(path.join(worktree, 'uncommitted'), 'working');
+    const before = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const request = { thread_id: id, project: repo, from: `wc/${id}`, to: `wc/readable/${id}` };
+    const rename = () => api(env, 'POST', '/v1/thread-branch', request, hubHeader);
+    let result = await rename();
+    assert.deepEqual(result.body, { result: 'named', branch: request.to });
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), request.to);
+    assert.equal(git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim(), before);
+    assert.equal(await fs.readFile(path.join(worktree, 'uncommitted'), 'utf8'), 'working');
+    const record = env.instance.sessions[session.name];
+    assert.equal(record.branch, request.to);
+    assert.equal(JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[session.name].branch, request.to);
+    record.branch = request.from;
+    await env.instance.persistSessions();
+    result = await rename();
+    assert.deepEqual(result.body, { result: 'named', branch: request.to });
+    assert.equal(JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[session.name].branch, request.to);
+  } finally { await env.close(); }
+});
+
+test('thread branch rename refuses unsafe states (3, 4, 5, 6, 7, 8, 9, 10)', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true, serviceOptions: { branchRenameLimitMs: 1200 } });
+  try {
+    const id = '123456789abc';
+    const { repo, session, worktree } = await startedWorktree(env, root, id);
+    const record = env.instance.sessions[session.name];
+    const from = `wc/${id}`, to = `wc/readable/${id}`;
+    const request = { thread_id: id, project: repo, from, to };
+    const rename = () => api(env, 'POST', '/v1/thread-branch', request, hubHeader);
+    env.instance.liveTmux = () => new Set();
+    for (const branch of [from, to]) {
+      git(['-C', repo, 'push', 'origin', `HEAD:refs/heads/${branch}`]);
+      assert.equal((await rename()).body.result, 'keep');
+      git(['-C', repo, 'push', 'origin', `:refs/heads/${branch}`]);
+    }
+    record.status = 'starting';
+    assert.equal((await rename()).body.result, 'later');
+    record.status = 'busy'; env.instance.liveTmux = () => new Set([record.name]);
+    assert.equal((await rename()).body.result, 'later');
+    record.status = 'ready';
+    const other = { name: `wc-${id}-worker`, thread_id: id, role: 'worker', status: 'starting' };
+    env.instance.sessions[other.name] = other;
+    assert.equal((await rename()).body.result, 'later');
+    other.status = 'ready'; env.instance.liveTmux = () => new Set([record.name, other.name]);
+    assert.equal((await rename()).body.result, 'later');
+    delete env.instance.sessions[other.name]; env.instance.liveTmux = () => new Set();
+    env.instance.archiveConfirmed.records.set(id, { operation_id: 'test-fence' });
+    assert.equal((await rename()).body.result, 'later');
+    env.instance.archiveConfirmed.records.delete(id);
+    git(['-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'missing-origin')]);
+    assert.equal((await rename()).body.result, 'later');
+    git(['-C', repo, 'remote', 'set-url', 'origin', path.join(root, 'origin.git')]);
+    for (const marker of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'rebase-merge']) {
+      const markerPath = git(['-C', worktree, 'rev-parse', '--git-path', marker]).stdout.trim();
+      const absolute = path.resolve(worktree, markerPath);
+      await fs.writeFile(absolute, 'marker');
+      assert.equal((await rename()).body.result, 'later');
+      await fs.unlink(absolute);
+    }
+    git(['-C', worktree, 'checkout', '--detach']);
+    assert.equal((await rename()).body.result, 'later');
+    git(['-C', worktree, 'checkout', from]);
+    git(['-C', worktree, 'checkout', '-b', 'other']);
+    assert.equal((await rename()).body.result, 'later');
+    git(['-C', worktree, 'checkout', from]);
+    record.worktree = path.join(root, 'missing-checkout');
+    assert.equal((await rename()).body.result, 'later');
+    record.worktree = worktree;
+    let releaseQueue;
+    let entered;
+    const acquired = new Promise(resolve => { entered = resolve; });
+    const gate = new Promise(resolve => { releaseQueue = resolve; });
+    const holding = env.instance.inRepoQueue(path.resolve(repo), async () => { entered(); await gate; });
+    await acquired;
+    const heldTail = env.instance.repoQueues.get(path.resolve(repo));
+    const waiting = rename();
+    assert.equal(await waitFor(() => env.instance.repoQueues.get(path.resolve(repo)) !== heldTail), true);
+    const deadline = Date.now() + 1250;
+    assert.equal(await waitFor(() => Date.now() >= deadline, 1600), true);
+    releaseQueue(); await holding;
+    assert.equal((await waiting).body.result, 'later');
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), from);
+    assert.equal((await api(env, 'POST', '/v1/thread-branch', { ...request, thread_id: 'bad' }, hubHeader)).status, 400);
+    assert.notEqual((await api(env, 'POST', '/v1/thread-branch', request, agentHeader(session.token))).status, 200);
+  } finally { await env.close(); }
+});
+
+test('thread branch rename kills a hanging remote and frees locks (6)', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true, ownBin: true, serviceOptions: { branchRenameLimitMs: 1200 } });
+  try {
+    const id = '123456789abc';
+    const { repo, worktree } = await startedWorktree(env, root, id);
+    env.instance.liveTmux = () => new Set();
+    const shim = path.join(env.fake.bin, 'git');
+    const request = { thread_id: id, project: repo, from: `wc/${id}`, to: `wc/readable/${id}` };
+    await fs.writeFile(shim, '#!/bin/sh\nif [ "$3" = show-ref ]; then exit 128; else exec /usr/bin/git "$@"; fi\n', { mode: 0o755 });
+    assert.equal((await api(env, 'POST', '/v1/thread-branch', request, hubHeader)).body.result, 'later');
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), request.from);
+    await fs.writeFile(shim, '#!/bin/sh\nif [ "$3" = ls-remote ]; then sleep 30 & wait; else exec /usr/bin/git "$@"; fi\n', { mode: 0o755 });
+    const result = await api(env, 'POST', '/v1/thread-branch', request, hubHeader);
+    assert.equal(result.body.result, 'later');
+    assert.equal(git(['-C', worktree, 'branch', '--show-current']).stdout.trim(), request.from);
+    await fs.unlink(shim);
+    assert.deepEqual((await api(env, 'POST', '/v1/thread-branch', request, hubHeader)).body, { result: 'named', branch: request.to });
+  } finally { await env.close(); }
+});
