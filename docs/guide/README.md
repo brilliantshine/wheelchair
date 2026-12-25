@@ -4,6 +4,8 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Threads
 
+- [How do I talk to a thread instead of typing?](threads.md#how-do-i-talk-to-a-thread-instead-of-typing)
+- [Can replies be read aloud?](threads.md#can-replies-be-read-aloud)
 - [What is a thread?](threads.md#what-is-a-thread)
 - [Can I take control of a native agent?](threads.md#can-i-take-control-of-a-native-agent) Includes when busy leads can answer.
 - [Where do built screen comparisons appear?](threads.md#where-do-built-screen-comparisons-appear)
@@ -12,7 +14,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What happens when I type a long message?](threads.md#what-happens-when-i-type-a-long-message) Covers how far the message box grows.
 - [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing) Includes automatic Antigravity refused-tool recovery and failure reporting.
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
-- [What does Send now do?](threads.md#what-does-send-now-do) Covers when busy leads answer, Typing pauses, and retained uncertain messages.
+- [What does Send now do?](threads.md#what-does-send-now-do) Covers when busy leads answer, how to stop a lead instead, Typing pauses, and retained uncertain messages.
 - [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers delivery status, Typing pauses, safe resumption and Retry delivery.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, terminal takeover, attachment draft recovery during a restart, and settlement-gated Take back.
 - [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-screen card, the queue-stalled watchdog, the Codex model picker and waiting for lead delivery evidence.
@@ -24,7 +26,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [Can I keep talking while the plan is being drafted?](threads.md#can-i-keep-talking-while-the-plan-is-being-drafted) Covers corrections, restarts, and why building still waits for you.
-- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Find Group in the thread header’s ⋯ menu, open Files on a phone, and open mockups from Files.
+- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Find Group and Stop in the thread header’s ⋯ menu, open Files on a phone, and open mockups from Files.
 - [How do I show priority groups, see where working threads and stubs appear, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
@@ -55,6 +57,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Cards and decisions
 
+- [What happens when spoken replies reach a card?](cards.md#what-happens-when-spoken-replies-reach-a-card)
 - [What kinds of cards will I see?](cards.md#what-kinds-of-cards-will-i-see)
 - [How do I answer a question?](cards.md#how-do-i-answer-a-question)
 - [How do I get back to a decision?](cards.md#how-do-i-get-back-to-a-decision)
@@ -86,6 +89,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Personal assistant and project lead
 
+- [How do I talk to the assistant or project lead in the pop-up?](assistant-and-project-lead.md#how-do-i-talk-to-the-assistant-or-project-lead-in-the-pop-up)
 - [How do I turn them on?](assistant-and-project-lead.md#how-do-i-turn-them-on)
 - [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead) Includes the mobile and desktop launcher.
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
@@ -203,6 +207,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Settings and appearance
 
 - [How do agent program updates work?](settings.md#how-do-agent-program-updates-work) Covers the switch and update statuses.
+- [What do the Voice settings do?](settings.md#what-do-the-voice-settings-do)
 
 - [How long does a Run a command card wait before expiring?](settings.md#how-long-does-a-run-a-command-card-wait-before-expiring)
 - [Can I choose the default verification level?](settings.md#can-i-choose-the-default-verification-level)

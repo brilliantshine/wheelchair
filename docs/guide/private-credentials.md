@@ -13,7 +13,7 @@ operation the key enables, then paste the key there. The thread and the lead rec
 update. Follow the [administrator setup guide](../../secret-helper/README.md) if the machine needs
 enrollment.
 
-Source: `viewer/app/private-secrets.js:462`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1536-1540`, `viewer/pages/thread.js:3740-3764`
+Source: `viewer/app/private-secrets.js:462`, `secret-helper/broker_state.py:737`, `protocol/app/lead.md:1536-1540`, `viewer/pages/thread.js:3843-3867`
 
 ### Where do I get and how do I save the private entry address?
 
@@ -39,7 +39,7 @@ enrolled owner credential. Keep the trusted bookmark as a fallback if browser st
 cleared, or unavailable, or if a card lacks a machine key or is no longer active. Existing
 `wheelchair-secret` installs need no broker or installer change to use **Open private entry**.
 
-Source: `secret-helper/README.md:41`, `secret-helper/README.md:47`, `secret-helper/README.md:49-53`, `secret-helper/install.sh:521-522`, `secret-helper/service.py:249-251`, `viewer/pages/thread.js:3774-3855`, `viewer/pages/private-entry.js:18-21`, `viewer/pages/private-entry.js:120-193`
+Source: `secret-helper/README.md:41`, `secret-helper/README.md:47`, `secret-helper/README.md:49-53`, `secret-helper/install.sh:521-522`, `secret-helper/service.py:249-251`, `viewer/pages/thread.js:3877-3958`, `viewer/pages/private-entry.js:18-21`, `viewer/pages/private-entry.js:120-193`
 
 ### How long do codes and keys last?
 
@@ -58,7 +58,7 @@ If a key already appeared in chat, rotate it if possible and use private entry f
 replacement. A warning can show the confirmed replacement code once the lead makes a
 private request for it. A warning cannot erase an earlier message or catch every kind of key.
 
-Source: `viewer/pages/credential-guard.js:12`, `viewer/app/threads.js:88`
+Source: `viewer/pages/credential-guard.js:12`, `viewer/app/threads.js:90`
 
 ### Can I archive or hand off a thread with a private request?
 
@@ -71,4 +71,4 @@ the lead so it can be delivered. Status notices stay with the run that requested
 A handoff can carry historical card status. The code, the grant and the private controls
 stay on the original machine.
 
-Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:97`, `viewer/app/handoff.js:309`, `viewer/app/handoff-ops.js:167`, `viewer/app/archive-confirmed.js:357`, `viewer/app/archive-confirmed.js:1025`
+Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:99`, `viewer/app/handoff.js:311`, `viewer/app/handoff-ops.js:169`, `viewer/app/archive-confirmed.js:357`, `viewer/app/archive-confirmed.js:1025`

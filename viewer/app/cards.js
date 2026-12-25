@@ -1,4 +1,6 @@
 'use strict';
+const { savedBranch } = require('./branch-name.js');
+const { idOnly } = require('../../machine/lib/thread-branch.js');
 
 // Spec "How the app reads and drives a session" and protocol/app/cards.md.
 const crypto = require('node:crypto');
@@ -151,7 +153,7 @@ function ownsDeferredStub(thread, done, stub, deferred, slug) {
   const prefix = `Two-part follow-up for plan ${slug}.`;
   return stub.summary.startsWith(prefix)
     && stub.summary.includes(`docs/plans/${slug}/PLAN.md`)
-    && stub.summary.includes(`wc/${thread.id}`)
+    && (stub.summary.includes(savedBranch(thread)) || stub.summary.includes(idOnly(thread.id)))
     && deferred.bullets.every(item => stub.summary.includes(item.text))
     && !thread.cards.slice(doneIndex + 1).some(card => card.kind === 'stub' && card.thread_id
       && card.depends_on_parent && !card.adds_to && card.summary?.startsWith(prefix));
@@ -293,7 +295,7 @@ async function artifactFallback(plan, name, ext) {
 }
 
 async function acceptCard(hub, payload, doneHead, doneDeadline, observations, authenticatedMachine) {
-  let pendingClosing = null;
+  let pendingClosing = null, decidedBranch = false;
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
     if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
@@ -509,6 +511,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
 
     if (checked.card.kind === 'title') {
       thread.title = truncateTitle(checked.card.title, 80);
+      decidedBranch = require('./branch-name.js').decide(thread, thread.title);
       if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       return { card: { ok: true, title: thread.title }, targetName: null };
     }
@@ -867,6 +870,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       if (pendingClosing !== null) await require('./packages.js').assertClosing(hub, previous, pendingClosing);
     },
   } : undefined);
+  if (decidedBranch) hub.trackDelivery(() => require('./branch-name.js').settle(hub, payload.thread_id));
   if (result.refusal) throw appError(result.refusalStatus || 422, result.refusal);
   if (result.replay) return Object.defineProperty(result.replay, REPLAY, { value: true });
   if (result._privateSecretCancel) {

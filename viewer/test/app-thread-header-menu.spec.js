@@ -275,7 +275,7 @@ test('overlays are exclusive and an open aside blocks Files', async ({ page }) =
 });
 
 for (const special of ['assistant', 'project_lead']) test(`${special} has a direct phone search control`, async ({ page }) => {
-  const made = await seed(); await overrideThread(page, made.id, { [special]: true }); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await expect(page.locator('#head h1')).toBeVisible(); await expect(toggle(page)).toHaveCount(0); await expect(page.locator('#files-toggle')).toBeHidden();
+  const made = await seed(); await overrideThread(page, made.id, { [special]: true }); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await expect(page.locator('#head h1')).toBeVisible(); await expect(page.locator('#files-toggle')).toBeHidden();
   const opener = page.getByRole('button', { name: 'Search this thread' }); await expect(opener).toBeVisible(); await opener.click();
   const input = page.locator('#thread-search-query'); await expect(input).toBeFocused();
   await page.evaluate(() => { document.querySelector('#head h1').dataset.beforePoll = 'yes'; });
@@ -285,12 +285,14 @@ for (const special of ['assistant', 'project_lead']) test(`${special} has a dire
   await expect(page.getByRole('button', { name: 'Search this thread' })).toBeFocused();
 });
 
-for (const special of ['assistant', 'project_lead']) test(`wide ${special} thread has no menu or actions`, async ({ page }) => {
+for (const special of ['assistant', 'project_lead']) test(`wide ${special} thread menu holds only the Spoken replies switch`, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const made = await seed(); await overrideThread(page, made.id, { [special]: true, pr_url: PR, board: BOARD });
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await expect(page.locator('#head h1')).toBeVisible();
   await expect(page.locator('#head .meta')).toHaveText(special === 'assistant' ? 'Across your projects' : /^project on /);
-  await expect(toggle(page)).toHaveCount(0);
+  await openMenu(page);
+  await expect(menu(page).getByRole('switch')).toHaveCount(1); await expect(menu(page).getByRole('switch', { name: 'Spoken replies' })).toBeVisible();
+  await expect(menu(page).locator('a, button:not([role="switch"])')).toHaveCount(0);
   await expect(page.locator('#head').locator('#thread-group, #verification, .menu-link, .export-action, button.archive, a[href*="/pull/"], .status-badge, .lead-chip')).toHaveCount(0);
 });
 

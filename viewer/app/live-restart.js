@@ -1986,6 +1986,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
       action = { replay: publicOutcome(existing) };
       return;
     }
+    await require('./branch-name.js').requireSettled(hub, thread);
     const succession = require('./succession.js');
     if (isPending(thread) || succession.gatedPending(thread)) {
       throw appError(409, 'A lead restart is already in progress');
@@ -2059,7 +2060,8 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
     } : undefined);
     if (special(thread) && !saved) throw appError(409, 'Restart admission changed; refresh and try again');
     action = { advance: true, attemptId };
-  }, thread => !special(thread) && !findAttempt(thread, attemptId) && latestRootLead(thread)?.name === targetLead);
+  }, thread => !special(thread) && !findAttempt(thread, attemptId) && latestRootLead(thread)?.name === targetLead,
+  thread => require('./branch-name.js').requireSettled(hub, thread));
 
   if (action.replay) return action.replay;
   return advanceAttempt(hub, id, action.attemptId);

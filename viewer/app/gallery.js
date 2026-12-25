@@ -1,4 +1,5 @@
 'use strict';
+const { branchField } = require('./branch-name.js');
 
 const crypto = require('node:crypto');
 const { appError } = require('./state.js');
@@ -195,7 +196,7 @@ async function accept(hub, t, payload, ctx = {}) {
   for (const entry of entries.filter(e => e.newCard)) {
     let check;
     try {
-      check = await hub.client.call(t.machine, '/v1/plan-files', 'POST', {thread_id:t.id, project:primary.path, worktree:primary.worktree, slug:t.slug, action:'check-mockups', files:[entry.key.slice(t.slug.length + 1)]});
+      check = await hub.client.call(t.machine, '/v1/plan-files', 'POST', {thread_id:t.id, ...branchField(t), project:primary.path, worktree:primary.worktree, slug:t.slug, action:'check-mockups', files:[entry.key.slice(t.slug.length + 1)]});
     } catch (error) {
       if (error.status === 400 || error.status === 404) fail(`mockup file check failed: ${error.message}`);
       throw appError(503, 'could not confirm mockup file check');

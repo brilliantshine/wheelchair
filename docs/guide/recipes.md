@@ -18,7 +18,7 @@ Source: `protocol/app/lead.md:318`, `protocol/app/cards-lead.md:17`, `protocol/a
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:23`, `machine/service.js:1673`
+Source: `viewer/pages/new.html:23`, `machine/service.js:1660`
 
 ### How do I change several repositories together?
 
@@ -30,13 +30,13 @@ Source: `viewer/pages/new.html:117`, `viewer/pages/new.js:59`, `protocol/app/rep
 
 Hand it off: export a handoff at a quiet stopping point, then choose **Import a handoff** on the other machine or account and select the machine, project and file. The project must match the GitHub origin and its branch must contain the exported work. Multi-repo threads cannot be exported. See [handoff timing](handoffs.md#when-can-i-export-a-thread) and [importing a handoff](handoffs.md#how-do-i-import-a-handoff).
 
-Source: `viewer/app/handoff.js:188`, `viewer/app/handoff.js:314`, `viewer/app/handoff.js:384`, `viewer/pages/new.html:53`, `viewer/app/handoff-import.js:41`, `viewer/app/handoff-import.js:42`, `viewer/pages/new.html:21`
+Source: `viewer/app/handoff.js:190`, `viewer/app/handoff.js:316`, `viewer/app/handoff.js:386`, `viewer/pages/new.html:53`, `viewer/app/handoff-import.js:43`, `viewer/app/handoff-import.js:44`, `viewer/pages/new.html:21`
 
 ### How do I see where things stand across projects?
 
 Ask the personal assistant. Turn on **Personal assistant** in **Settings → Assistant and project leads**, then ask it where things stand. It can report across your threads and highlight what is waiting for you. See [the personal assistant](assistant-and-project-lead.md#what-can-the-personal-assistant-do).
 
-Source: `viewer/pages/settings.js:1365`, `viewer/pages/settings.js:1368`, `protocol/app/assistant.md:21`
+Source: `viewer/pages/settings.js:1459`, `viewer/pages/settings.js:1462`, `protocol/app/assistant.md:21`
 
 ### How do I give agents a tool or an API key?
 
@@ -48,7 +48,7 @@ Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:156`, `viewer/page
 
 Choose the AI for reviews and checks in Settings. In **Settings → Models → Reviewers and checkers**, choose an available AI provider or **Mix families** to use different AI makers for review and checking when available. See [choosing reviewers and checkers](settings.md#can-i-choose-who-reviews-and-checks-work).
 
-Source: `viewer/pages/settings.js:1253`, `viewer/pages/settings.js:1254`
+Source: `viewer/pages/settings.js:1347`, `viewer/pages/settings.js:1348`
 
 ### How do I let an agent run a command that needs root?
 

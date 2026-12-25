@@ -1,5 +1,14 @@
 [
   {
+    "glob": "machine/lib/branch-rename.js",
+    "tests": ["machine/test/service.test.js", "machine/test/multi-repo-workspace.test.js"]
+  },
+  {
+    "glob": "viewer/app/branch-name.js",
+    "additive": true,
+    "tests": ["viewer/test/branch-name.test.js"]
+  },
+  {
     "glob": "viewer/pages/{problem-report.js,problem-report.css,browser-errors.js}",
     "tests": ["viewer/test/problem-report.spec.js"]
   },

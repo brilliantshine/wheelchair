@@ -335,7 +335,9 @@ module.exports.group = async function group(context, machine) {
   const { project } = context;
   const other = path.join(context.root, 'other');
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  git('clone', project, other);
+  // Its own origin: cloned straight from the project, the project's thread branches would look published here.
+  git('clone', '--bare', project, other + '.git');
+  git('clone', other + '.git', other);
   const repos = [{ alias: 'main', path: project }, { alias: 'other', path: other }];
   for (const repo of repos) {
     const origin = git('-C', repo.path, 'remote', 'get-url', 'origin');

@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const { publicThread } = require('./branch-name.js');
 const {
   assembleChatFromDeps,
   gatherDependencies,
@@ -40,6 +41,7 @@ function serializeChatJson(body) {
   const hidden = (value) => value?.source === 'consultation' || internalEntry(value);
   const owners = new WeakMap();
   return JSON.stringify(body, function (key, value) {
+    if (value && typeof value === 'object') value = publicThread(value);
     const owner = (value && typeof value === 'object' && value.follow_publication) ? value : owners.get(this);
     if (value && typeof value === 'object' && owner) owners.set(value, owner);
     if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || hidden(value)) return undefined;

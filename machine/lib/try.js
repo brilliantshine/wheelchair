@@ -1,4 +1,5 @@
 'use strict';
+const { matches, idOnly } = require('./thread-branch');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -228,6 +229,7 @@ class TryService {
     if (input.multi_repo || (typeof input.project === 'string' && input.project.startsWith('multi:'))) invalid('Try is not supported for multi-repo threads yet');
     if (!['status', 'try', 'back', 'dismiss', 'recover', 'forget'].includes(input.action)) invalid('Invalid action.');
     if (typeof input.thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(input.thread_id)) invalid('Invalid thread ID.');
+    if (input.branch !== undefined && !matches(input.branch, input.thread_id)) invalid('Invalid branch.');
     if (typeof input.project !== 'string' || !path.isAbsolute(input.project)) invalid('Invalid project.');
     const checked = await this.projects(new URLSearchParams({ check: input.project }));
     if (!checked.checked.ok) invalid('Invalid project.');
@@ -270,7 +272,7 @@ class TryService {
       }
       const [head, check, lock, tryTarget] = await Promise.all([
         this.head(folder, remaining()), this.folderCheck(folder, record, remaining()), this.indexLock(folder, remaining()),
-        input.action === 'try' ? this.git(folder, ['rev-parse', '--verify', '--quiet', `refs/heads/wc/${input.thread_id}^{commit}`], remaining()) : null
+        input.action === 'try' ? this.git(folder, ['rev-parse', '--verify', '--quiet', `refs/heads/${input.branch === undefined ? idOnly(input.thread_id) : input.branch}^{commit}`], remaining()) : null
       ]);
       let reason = check;
       if (!reason && input.action === 'recover' && !record.pending) reason = 'There is no interrupted switch to finish.';
@@ -672,7 +674,7 @@ class TryService {
     const record = await this.read(folder);
     const orphan = this.activeOrphan(record); if (orphan) { this.terminateOrphan(folder, orphan); return this.lightweightStatus(record, { state: 'busy', busy: true }); }
     const [head, refused, targetRes, kept, identity, indexLock] = await Promise.all([
-      this.head(folder, remaining()), this.folderCheck(folder, record, remaining()), this.git(folder, ['rev-parse', '--verify', '--quiet', `refs/heads/wc/${input.thread_id}^{commit}`], remaining()),
+      this.head(folder, remaining()), this.folderCheck(folder, record, remaining()), this.git(folder, ['rev-parse', '--verify', '--quiet', `refs/heads/${input.branch === undefined ? idOnly(input.thread_id) : input.branch}^{commit}`], remaining()),
       Promise.all((record.kept || []).map(async entry => ({ ...entry, missing: entry.old_identity ? true : !await this.resolveRef(folder, entry.ref, remaining()), old_identity: !!entry.old_identity }))),
       record.active || record.pending ? this.identity(folder, remaining()) : null, this.indexLock(folder, remaining())
     ]);

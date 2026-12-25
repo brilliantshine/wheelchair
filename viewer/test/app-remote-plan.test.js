@@ -247,3 +247,28 @@ test('remote refresh does not record a target PR plan, including a target set du
     if (initiallyTarget) assert.equal(calls, 0);
   }
 });
+
+
+test('plan calls carry only named branches and a branch change invalidates refresh', async () => {
+  const remote = require('../app/remote-plan.js');
+  const id = 'abcdef123456', sent = [];
+  let release, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const snapshot = { id, machine: 'remote', project: '/project', slug: null, branch: `wc/${id}` };
+  let current = { ...snapshot }, saves = 0;
+  const registry = { hub: {}, remote: {} };
+  const hub = {
+    state: { machines: async () => registry, resolveMachine: async (r, n) => r[n], withListUpdate: async fn => fn() },
+    client: { call: async (_m, _p, _method, input) => { sent.push(input); if (input.action === 'discover') { entered(); await held; return { slug: 'example' }; } return { files: ['PLAN.md'], status: 'implementing' }; } },
+    withThread: async (_id, fn) => fn(), pollingThread: async () => current, thread: async () => current, save: async () => { saves++; }, remotePlanPromises: new Set(),
+  };
+  await remote.call(hub, { ...snapshot, branch: `wc/readable/${id}` }, 'list');
+  assert.equal(sent.at(-1).branch, `wc/readable/${id}`);
+  await remote.call(hub, snapshot, 'list');
+  assert.equal(Object.hasOwn(sent.at(-1), 'branch'), false);
+  remote.refresh(hub, snapshot); await started;
+  current = { ...current, branch: `wc/readable/${id}` }; release();
+  await Promise.all([...hub.remotePlanPromises]);
+  assert.equal(saves, 0); assert.equal(current.slug, null); assert.deepEqual(remote.cached(hub, current), []);
+});

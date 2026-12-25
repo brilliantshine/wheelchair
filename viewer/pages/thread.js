@@ -1016,6 +1016,8 @@
   let verifySeq = 0;         // bumped around each change, so a poll that overlaps one never undoes it
   let verifyError = '';
   let menuOpen = false;      // the header's action menu
+  let stoppingTurn = '';     // key of the lead turn whose Stop request is on its way
+  let stopError = null;      // {key, text}: why Stop was refused for that turn, shown in the menu
   let headDirty = false;     // a header redraw waiting for the Verification picker to lose focus
   let pointerDownInHead = false;
   let pressedMenuAction = false; // that pointer went down on ⋯, a menu action, or outside the open menu
@@ -1197,12 +1199,11 @@
 
   // Collin's own message to the lead: the composer's path, shared by the composer and spot comments.
   // Sends it, then shows the pending bubble; the caller refreshes the chat.
-  async function sendAsUser(message, attachmentRefs, pendingAttachments, delivery) {
+  async function sendAsUser(message, attachmentRefs, pendingAttachments) {
     const seen = humanCount(message);   // counted before sending: the reply may lag the transcript
     const payload = attachmentRefs && attachmentRefs.length
       ? { text: message, attachment_refs: attachmentRefs }
       : { text: message };
-    if (delivery) Object.assign(payload, delivery);
     const out = await window.wcSendMessage(post, T + '/messages', payload, 'thread');
     const receiptText = out && typeof out.original_text === 'string'
       ? out.original_text
@@ -1303,6 +1304,15 @@
   function cantSendWhy() {
     const t = thread();
     return t.project_lead_retired ? 'the project was removed' : t.archived ? 'the thread is archived' : frozen() ? 'the thread is being handed off' : t.restart_pending && !liveLead() ? 'the lead is restarting' : !leadReachable() ? "the lead isn't running" : '';
+  }
+  // The lead turn Stop can end, for leads that support it.
+  function activeTurn() { return leads().find((s) => s.live && s.native_turn)?.native_turn || null; }
+  async function stopTurn(key) {
+    stoppingTurn = key; stopError = null; renderHead();
+    try { await post(T + '/stop-turn', { turn_key: key }); }
+    catch (error) { stopError = { key, text: 'Not stopped: ' + error.message }; setMenuOpen(true); }
+    await poll(true);
+    if (stoppingTurn === key) { stoppingTurn = ''; render(); }
   }
   // Mid-turn: a delivered message the lead has not finished answering.
   function leadWorking() { return leads().some((s) => s.live && s.ready && s.turn_ended === false); }
@@ -1405,7 +1415,7 @@
   function setMenuOpen(open) {
     if (!open && !menuOpen) return;
     menuOpen = open;
-    if (open) { setPanel(false); if (wideScreen.matches) window.WCAside?.closeList(); }
+    if (open) { setPanel(false); if (window.WCVoice) window.WCVoice.refresh(); if (wideScreen.matches) window.WCAside?.closeList(); }
     else {
       const asking = archiveAsk || exportAsk;
       archiveAsk = false; exportAsk = false;
@@ -1444,7 +1454,7 @@
     toggle.id = 'head-menu-toggle';
     toggle.setAttribute('aria-controls', 'head-menu');
     toggle.setAttribute('aria-expanded', String(menuOpen));
-    updateMenuIndicator(toggle, t.effective_verification);
+    updateMenuIndicator(toggle, special(t) ? null : t.effective_verification);
     return toggle;
   }
   function updateMenuIndicator(toggle, level) {
@@ -1794,6 +1804,19 @@
     }
     const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
     line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
+    const turn = canSendNow() ? activeTurn() : null;
+    if (turn) {
+      const stopping = turn.stopping || stoppingTurn === turn.key;
+      const label = stopping ? 'Stopping\u2026' : special(t) ? 'Stop' : 'Stop the lead';
+      const stop = headControl(button(label, 'danger small', () => stopTurn(turn.key), stopping), 'stop-turn');
+      stop.id = 'stop-turn';
+      line.appendChild(stop);
+      if (stopError?.key === turn.key) {
+        const error = el('span', 'verify-error', stopError.text);
+        error.setAttribute('role', 'alert');
+        line.appendChild(error);
+      }
+    }
     if (!wide && !special(t)) {
       const action = headControl(button('Search this thread', 'small head-search-action', openSearch), 'search-action');
       action.insertAdjacentHTML('afterbegin', searchIcon);
@@ -1854,6 +1877,8 @@
       line.appendChild(wrap);
       line.appendChild(headControl(button('Report a problem', 'small', () => window.wcProblemReport.open({ thread: id, send: body => post(API + '/reports', body), opener: () => menuOpen ? headEl.querySelector('[data-head-focus=report]') : $('head-menu-toggle') })), 'report'));
     }
+    const spoken = !t.archived && !t.project_lead_retired && window.WCVoice && window.WCVoice.makeSpokenSwitch();
+    if (spoken) { spoken.classList.add('small', 'menu-sep'); line.appendChild(headControl(spoken, 'voice-spoken')); }
     const stubless = t.stub && !t.sessions.length;
     if (!t.archived && !special(t)) {
       if (archiveBusy()) {
@@ -1875,7 +1900,7 @@
       err.setAttribute('role', 'alert');
       verifyGroup.appendChild(err);
     }
-    if (!special(t) && line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
+    if (line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
     if (t.project_lead) {
       renderFollowControls(followFocus);
@@ -2926,6 +2951,8 @@
     return sig;
   }
   let chatRenderSeq = 0;
+  let voiceDrawnKeys = null;
+  let voiceHighWater = -Infinity;
   function renderChat() {
     chatRenderSeq += 1;
     const items = data.items.filter((i) => !comparisonOf(i) && sinceImport(i.at));
@@ -2942,6 +2969,7 @@
     const cards = (data._timelineCards || fallbackTimeline(data)).filter((c) => c.kind === 'gallery' || sinceImport(c.created_at || c.at)); // the gallery holds every version, also ones from before an import
     const pinned = pinnedIds();
     const entries = [];
+    const voiceCandidates = new Map();
     const used = new Map();
     const uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
     const rowKey = new Map((data._rows || []).filter((r) => r.item).map((r) => [r.item, r.key]));
@@ -2990,6 +3018,7 @@
         };
         if (!lastAssistant) leadBy('card:' + card.id);
         add('card:' + card.id, cardSig(card, pinned), make);
+        voiceCandidates.set('card:' + card.id, { card });
       }
     };
     const exposedHumans = [];
@@ -3121,6 +3150,7 @@
           window.WCMarkdown.render(it.text, lead, id);
           return lead;
         });
+        voiceCandidates.set(key, { item: it });
         lastAssistant = true;
       } else if (it.type === 'tool') {
         add(uniq(base), itemSig(it), () => {
@@ -3165,7 +3195,80 @@
     }
     cardsBefore();
     for (const e of buildPendingEntries(uniq)) add(e.key, e.sig, e.make);
-    return reconcile(entries);
+    const changed = reconcile(entries);
+    processVoiceEntries(entries, voiceCandidates, items, cards, itemKey);
+    if (window.WCVoice) window.WCVoice.refresh();
+    return changed;
+  }
+
+  function processVoiceEntries(entries, candidates, items, cards, itemKey) {
+    if (!window.WCVoice) return;
+    const times = timelineEntryTimes(items, cards, itemKey);
+    if (!voiceDrawnKeys) {
+      voiceDrawnKeys = new Set(entries.map((entry) => entry.key));
+      voiceHighWater = newestEntryTime(entries, times);
+      return;
+    }
+    for (const entry of entries) {
+      if (voiceDrawnKeys.has(entry.key)) continue;
+      const time = timeForEntry(entry.key, times);
+      voiceDrawnKeys.add(entry.key);
+      if (!Number.isFinite(time)) continue;
+      if (time >= voiceHighWater) speakVoiceCandidate(candidates.get(entry.key), entry);
+      if (time > voiceHighWater) voiceHighWater = time;
+    }
+  }
+
+  function timelineEntryTimes(items, cards, itemKey) {
+    const times = new Map();
+    for (const item of items) {
+      const base = itemKey(item);
+      times.set(base, Date.parse(item.at));
+    }
+    for (const card of cards) {
+      times.set('card:' + card.id, Date.parse(card.created_at || card.at));
+    }
+    return times;
+  }
+
+  function newestEntryTime(entries, times) {
+    let newest = -Infinity;
+    for (const entry of entries) {
+      const time = timeForEntry(entry.key, times);
+      if (Number.isFinite(time)) newest = Math.max(newest, time);
+    }
+    return newest;
+  }
+
+  function timeForEntry(key, times) {
+    if (times.has(key)) return times.get(key);
+    for (const [base, time] of times) {
+      if (key.startsWith(base + '#')) return time;
+    }
+    return NaN;
+  }
+
+  function speakVoiceCandidate(candidate, entry) {
+    if (!candidate) return;
+    if (candidate.item) {
+      window.WCVoice.speakReply(candidate.item.text || '', voiceAnchor(entry.key, candidate));
+      return;
+    }
+    const card = candidate.card;
+    const anchor = voiceAnchor(entry.key, candidate);
+    window.WCVoice.speakCard(card, anchor);
+  }
+
+  function voiceAnchor(key, candidate) {
+    if (candidate.card) {
+      return chatEl.querySelector('[data-card="' + CSS.escape(candidate.card.id) + '"]');
+    }
+    if (candidate.item.id) {
+      const byId = chatEl.querySelector('[data-message-id="' +
+        CSS.escape(candidate.item.id) + '"]');
+      if (byId) return byId;
+    }
+    return chatEl.querySelector('[data-key="' + CSS.escape(key) + '"]');
   }
 
   // Build pending/queued bubble entries for both full renderChat() and targeted 304 refreshes.
@@ -6290,7 +6393,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.transport, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], canSendNow() && activeTurn(), stoppingTurn, stopError, packageSummariesLoaded, Boolean(data.gallery)]);
   }
 
   let noticeOpening = true;
@@ -6389,13 +6492,7 @@
       : 'The provider stopped this turn at a usage limit. Resume when capacity returns.';
     $('native-handoff').hidden = !limit?.context;
     $('native-resume').dataset.key = limit?.key || '';
-    const active = leads().find(s => s.live && s.native_turn)?.native_turn;
     if (!reviewingLead()) { clearReview(); $('native-status').hidden = true; }
-    $('native-controls').hidden = !active;
-    $('native-controls').dataset.turn = active?.key || '';
-    $('stop-turn').disabled = !active || active.stopping || !canSend;
-    $('stop-turn').querySelector('span').textContent = $('stop-turn').title = active?.stopping ? 'Stopping…' : 'Stop';
-    $('replace-turn').disabled = !active || active.stopping || sendBtn.disabled;
     const messageLabel = t.assistant ? 'Message the assistant' : t.project_lead ? 'Message the project lead' : 'Message the lead';
     document.querySelector('label[for=msg]').textContent = messageLabel;
     msgEl.placeholder = (canSend && credBlocked) ? 'Draft paused before sending…' : canSend ? (t.restart_pending ? 'Message will queue until the new lead is ready' : messageLabel) : (t.archived ? 'Archived' : t.restart_pending ? 'Restarting lead…' : 'No live lead');
@@ -6901,20 +6998,8 @@
     catch (error) { showError(error.message); }
     finally { button.disabled = false; void poll(true); }
   });
-  $('stop-turn').addEventListener('click', async () => {
-    const turn_key = $('native-controls').dataset.turn;
-    if (!turn_key) return;
-    $('stop-turn').disabled = true;
-    try { await post(T + '/stop-turn', { turn_key }); }
-    catch (error) { showError(error.message); }
-    finally { void poll(true); }
-  });
   composerEl.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const replace = ev.submitter === $('replace-turn');
-    const turnKey = $('native-controls').dataset.turn;
-    if (replace && (!turnKey || !msgEl.value.trim())) return;
-    const delivery = replace ? { intent: 'replace', turn_key: turnKey } : undefined;
     if (!draftReady) return;
     showTakeBackNote('');
     if (data && thread().project_lead && plStore) {
@@ -6977,7 +7062,7 @@
         }
         const attachmentRefs = capture.entries.map((e) => e.ref.ref);
         const pendingAttachments = capture.entries.map((e) => ({ file: e.ref.file, name: e.ref.name }));
-        await sendAsUser(capture.text, attachmentRefs, pendingAttachments, delivery);
+        await sendAsUser(capture.text, attachmentRefs, pendingAttachments);
         const doneSnap = await plStore.finishSend(capture);
         applyPlSnapshot(doneSnap);
         attachmentError.textContent = '';
@@ -7017,12 +7102,28 @@
         } catch (e) { throw new Error('Upload failed: ' + e.message); }
       }
       const message = [text, paths.map((path) => '[attached: ' + path + ']').join('\n')].filter(Boolean).join('\n\n');
-      await sendAsUser(message, undefined, undefined, delivery);
+      await sendAsUser(message);
       if (msgEl.value === rawDraft) { msgEl.value = ''; sizeMsg(); if (readDraft() === rawDraft) writeDraft(''); } attachments = attachments.filter((file) => !sending.includes(file)); saveDraftFiles(); attachmentError.textContent = ''; renderAttachments();
       sigs.chat = null; render(); void poll();
     } catch (e) { showError(e.message.startsWith('Upload failed:') ? e.message : 'Message not sent: ' + e.message); }
     finally { uploading = false; renderAttachments(); render(); }
   });
+
+  window.WCVoice.attachComposer({
+    textarea: msgEl,
+    controlsHost: composerEl,
+    conversationRoot: document.querySelector('.col-main'),
+    submit: submitVoiceMessage,
+    isOpen: threadPageOpen,
+  });
+
+  function submitVoiceMessage() {
+    document.getElementById('composer').requestSubmit();
+  }
+
+  function threadPageOpen() {
+    return true;
+  }
 
   let decisionId;
   const decisionJump = $('jump-decision');
