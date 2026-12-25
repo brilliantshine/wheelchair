@@ -82,7 +82,7 @@ Yes, until its work is merged: tell the lead which branch. If that branch does n
 
 After a merge, start [a new round from another branch](#can-a-new-round-start-from-another-branch) instead.
 
-Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:254-295`, `machine/lib/base-switch.js:348-382`, `machine/lib/base-switch.js:406-434`, `machine/lib/base-switch.js:504-508`, `machine/service.js:7367`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:224-236`, `viewer/app/base-switch.js:417-435`
+Source: `protocol/app/lead.md:114-129`, `machine/lib/base-switch.js:254-295`, `machine/lib/base-switch.js:348-382`, `machine/lib/base-switch.js:406-434`, `machine/lib/base-switch.js:504-508`, `machine/service.js:7374`, `viewer/app/round-start.js:52-72`, `viewer/app/base-switch.js:224-236`, `viewer/app/base-switch.js:417-435`
 
 ### Can a new round start from another branch?
 
@@ -202,7 +202,7 @@ For other holds, respond to a prompt or clear or send unfinished text that belon
 
 Separately, a queue watchdog posts **Queued messages are stalled** when a live agent's queued message waits with nothing moving it for about 3 minutes while idle or about 30 minutes while busy with no new transcript activity. Known holds such as usage limits, compaction, account switches, permission prompts, or another open delivery card do not trigger it. The watchdog card does not itself block delivery and closes automatically once the head message is delivered or removed. Stopped leads keep their existing recovery controls.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3706`, `machine/service.js:1642`, `viewer/app/sessions.js:3573-3574`, `viewer/app/delivery-checks.js:8-9`, `viewer/app/delivery-checks.js:146-163`, `viewer/app/delivery-checks.js:178-190`, `viewer/app/delivery-checks.js:79-88`, `viewer/app/sessions.js:1686-1691`, `viewer/app/sessions.js:1694-1700`, `viewer/app/delivery-checks.js:123-142`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3713`, `machine/service.js:1642`, `viewer/app/sessions.js:3573-3574`, `viewer/app/delivery-checks.js:8-9`, `viewer/app/delivery-checks.js:146-163`, `viewer/app/delivery-checks.js:178-190`, `viewer/app/delivery-checks.js:79-88`, `viewer/app/sessions.js:1686-1691`, `viewer/app/sessions.js:1694-1700`, `viewer/app/delivery-checks.js:123-142`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1499-1520`
 
 ### What happens to messages when a helper stops?
 
