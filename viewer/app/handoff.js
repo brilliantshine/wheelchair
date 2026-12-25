@@ -5,7 +5,7 @@ const { special } = require('./assistant.js');
 const { matches } = require('../../machine/lib/thread-branch.js');
 const { savedBranch, branchField } = require('./branch-name.js');
 const LIMIT = 10 * 1024 * 1024;
-const KINDS = new Set(['message', 'press', 'offer', 'idea', 'question', 'reach', 'approval', 'progress', 'needs', 'done', 'check', 'artifact', 'diagram', 'image', 'stub', 'sudo', 'command', 'private_secret', 'title', 'resolve', 'retract', 'result', 'merged']);
+const KINDS = new Set(['message', 'press', 'offer', 'idea', 'question', 'reach', 'approval', 'progress', 'needs', 'done', 'check', 'artifact', 'diagram', 'image', 'stub', 'sudo', 'command', 'private_secret', 'title', 'resolve', 'retract', 'result', 'merged', 'round', 'next_round']);
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const keys = (value, required, optional = []) => object(value)
   && required.every((key) => Object.hasOwn(value, key))
@@ -361,6 +361,8 @@ function stageFor(thread, status) {
 function exportReason(hub, thread, status, { pressed = false } = {}) {
   if (require('./round-start.js').pending(thread)) return 'a new round is starting';
   if (special(thread)) return thread.project_lead ? "a project lead can't be handed off or exported" : "the assistant can't be handed off or exported";
+  const starting = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'starting');
+  if (starting) return `The saved list "${starting.bullets.length} things" is starting: wait for its round`;
   const saved = (thread.cards || []).find(c => c.kind === 'deferred' && c.saved === 'open');
   if (saved) return `The saved list "${saved.bullets.length} things" is still open: start it, move it or leave it first`;
   if (thread.next_round) return `The next round "${thread.next_round.title}" is saved: remove it first`;
