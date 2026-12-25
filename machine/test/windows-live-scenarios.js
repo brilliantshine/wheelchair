@@ -93,7 +93,7 @@ async function cleanQuit(deps, ctx) {
   }
   await closeEditor(deps, ctx, identity);
   const sync = await deps.win('sync');
-  check(sync.result && !sync.result.conflicts.length && !sync.result.unresolved.length, 'sync completed without conflicts', sync);
+  check(!sync.conflicts.length && !sync.unresolved.length, 'sync completed without conflicts', sync);
   ctx.log('sync succeeded');
   const scene = fs.readFileSync(path.join(deps.repo, 'Assets', 'Live.unity'), 'utf8');
   check(scene.includes(name), 'saved object reaches checkout', name);

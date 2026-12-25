@@ -333,7 +333,7 @@ async function main() {
   const info = await win('info'); expect(info.ok && info.ready, 'info reports ready', info); copy = info.copy_linux; copyWindows = info.copy_windows;
   if (selected[0] !== 'classic') {
     const sync = await win('sync');
-    expect(sync.result && !sync.result.conflicts.length && !sync.result.unresolved.length, 'fixture sync is clean', sync);
+    expect(!sync.conflicts.length && !sync.unresolved.length, 'fixture sync is clean', sync);
     if (selected[0] !== 'slow-startup') useLibrary();
     const scenarios = require('./windows-live-scenarios');
     return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, timeoutMs: Math.max(1, deadline - Date.now()) });

@@ -15,8 +15,8 @@ function fake(options = {}) {
     repo, timeoutMs: 30000,
     clock: { now: () => time, sleep: async ms => { time += ms; } },
     win: async (...args) => {
-      if (args[0] === 'sync') { fs.writeFileSync(path.join(repo, 'Assets', 'Live.unity'), saved); return { result: { conflicts: [], unresolved: [] } }; }
-      if (args[1] === '--close') { open = false; return { state: 'open', owned: true, pid: 42 }; }
+      if (args[0] === 'sync') { fs.writeFileSync(path.join(repo, 'Assets', 'Live.unity'), saved); return { to_windows: [], to_linux: [], conflicts: [], unresolved: [], skipped: [] }; }
+      if (args[1] === '--close') { open = false; return { reason: 'Quit requested; finish any save prompt and wait for the editor to exit.', state: 'open', owned: true, pid: 42 }; }
       if (args[1] === '--status') return { state: open ? 'open' : 'absent', owned: true, pid: open ? 42 : undefined };
       open = true; calls++; return { state: calls === 1 ? 'starting' : 'open', owned: true, pid: 42 };
     },
