@@ -25,6 +25,8 @@ created: 2026-12-24
 | 7 | Ask Unity to quit and sync before merging a worker copy | Edits saved after merge might otherwise be stranded. | user |
 | 8 | Gate worker completion before reporting the final commit and recheck before merge | The existing sub-lead merges before stopping the worker (protocol/app/sub-lead.md:265–268). | defaulted |
 | 9 | Use process checks independently of MCP | MAP's unchecked provider timing, server internals and package behavior are unnecessary for launch decisions. Limit feature to WSL Windows copies. Live Windows behavior needs a build check. | defaulted |
+| 10 | Use one worker preparation receipt checked at merge | Avoid an extra sub-lead preparation operation. | review-round-1 |
+| 11 | Prefer connected tests and wait through normal startup | Existing stop-all instructions and five-minute warnings undermine reuse. | review-round-1 |
 
 ## Spec
 
@@ -40,25 +42,27 @@ For Unity-enabled WSL copies expose wc.js win editor with status-only --status a
 
 When absent, launch the project version once using the existing Windows launcher with the exact copy path. Persist launch intent before spawning and reconcile interrupted starts before retry. Return starting, open, absent or blocked with actionable reason and copy path. Route existing direct interactive Unity starts for this copy through the same guard. Preserve batch jobs and unrelated apps.
 
-Tell agents to check first, wait for a starting editor, list connected editors, select and verify the exact copy before other Unity calls. After five minutes without connection report the stalled launch and offer a status recheck without relaunching. Sandboxed agents ask their starter for a launch if absent. Keep Unity open between tasks.
+Tell agents to check first, wait for a starting editor, list connected editors, select and verify the exact copy before other Unity calls. Poll with backoff while startup progresses. After ten minutes without progress report the last observed state and allow rechecking without relaunching. Sandboxed agents ask their starter for a launch if absent. Keep Unity open between tasks.
+
+Rewrite the blanket stop-all and first-launch instructions in both worker.md and verifier.md. Prefer tests through the verified connected editor when supported. For required batch-only checks prefer a disposable isolated copy. If the same copy is required, coordinate with other users of the copy, request normal quit and wait for exit before batch work. Update docs/guide Windows apps page and README index. Check rendered instructions together for consistent launch and stop rules.
 
 ### Lifetime and cleanup
 
-For reusable copies exempt only verified copy-owned editors from session termination, dead-pane sweeps, restart kills and wrapper kill-on-close. Recheck identity after service restart. Scope status, windows and screenshots to this copy and apply normal quit to explicit editor stop. Keep ordinary app isolation. Record launch, reuse, quit request, observed exit and reason separately. Existing forced session cleanup can explain closures but historical requests alone cannot establish exit.
+For reusable copies exempt only verified copy-owned editors from session termination, dead-pane sweeps, restart kills and wrapper kill-on-close. Recheck identity after service restart. Scope status, windows and screenshots to this copy and apply normal quit to explicit editor stop. Keep ordinary app isolation. Record launch, reuse, quit request, observed exit and reason separately. Document in the guide that previously session stop, dead-pane cleanup, orphan sweep and startup recovery could kill tracked editors. Stop returned requested IDs before observed close, external launches were untracked and the earlier incidents lack correlated exit evidence.
 
-Before archive, temporary planning or verification cleanup, and worktree removal, block new launches and ask only the matching owned editor to quit normally via CloseMainWindow. Wait for editor PID and creation time to disappear independently of helpers. On save prompt, external editor, missing window, timeout or uncertainty preserve the copy and checkout, report why and allow retry without repeated prompts. Never force quit. After exit perform existing final sync for persistent copies before deleting either side. Preserve conflict handling and block on failure. Retain disposable copy isolation.
+Move all retirement checks ahead of destructive worktree operations in machine/service.js, including callers currently notifying the bridge after deletion. Before archive, temporary planning or verification cleanup, and worktree removal, block new launches and ask only the matching owned editor to quit normally via CloseMainWindow. Wait for editor PID and creation time to disappear independently of helpers. On save prompt, external editor, missing window, timeout or uncertainty preserve the copy and checkout, report why and allow retry without repeated prompts. Never force quit. After exit perform existing final sync for persistent copies before deleting either side. Preserve conflict handling and block on failure. Retain disposable copy isolation.
 
 ### Worker handoff
 
-Before a worker reports completion for a separate copy, run the same quit gate and reconcile saved files while its checkout exists. Inspect changes, commit only in-scope edits and rerun affected checks. Escalate unexpected edits. The sub-lead must obtain a successful preparation for the exact worker branch and tip before merging. At the machine Git merge entry point verify the worker belongs to this thread, recheck editor absence, sync state, clean checkout and unchanged tip under the copy lock through merge. Block on new edits or relaunch and return to the worker for reconciliation and rechecking. Preserve ordinary branch merges and existing post-merge removal checks.
+Before a worker reports completion for a separate copy, run the same quit gate and reconcile saved files while its checkout exists. Inspect changes, commit only in-scope edits and rerun affected checks. Escalate unexpected edits. Expose authenticated wc.js win editor --prepare-merge for the worker’s own separate checkout. Run it before the final report after committing and checking edits. If quit or sync produced edits return dirty and repeat the edit/check cycle. On clean success persist a machine-owned ready record keyed by thread, copy, worker branch and full HEAD, return these fields to the worker for its result. Invalidate on launch, new sync changes or tip change. The sub-lead uses the reported branch and tip with the existing merge command, with no extra preparation call. Resolve registered worker refs to their actual tip and require the matching ready record only for Unity-used worker copies. At the machine Git merge entry point verify the worker belongs to this thread, recheck editor absence, sync state, clean checkout and unchanged tip under the copy lock through merge. Block on new edits or relaunch and return to the worker for reconciliation and rechecking. Preserve ordinary branch merges and existing post-merge removal checks.
 
 ### Validation
 
-Extend machine/test/win-launch.test.js for startup guidance and sandbox behavior, win-args.test.js for flags, win-service.test.js for concurrent launch, different copies, session stop, restart, save prompts, external editors, failed scans and sync ordering. Exercise worker merge refusal and retry at the existing machine Git test boundary. Extend viewer/test/wc-win.test.js for CLI forwarding. Run targeted commands from repository root.
+Extend machine/test/win-launch.test.js for startup guidance and sandbox behavior, win-args.test.js for flags, win-service.test.js for concurrent launch, different copies, session stop, restart, save prompts, external editors, failed scans and sync ordering. Exercise worker merge refusal and retry at the existing machine Git test boundary. Race direct interactive win start against win editor through the bridge and assert one launch plus unchanged batch behavior. Exercise archive and temporary cleanup through service entry points with a blocked save dialog, both directories retained, retry after exit and final saved persistent contents reconciled before deletion. Extend viewer/test/wc-win.test.js for CLI forwarding. Run targeted commands from repository root.
 
 ```sh
 node --test machine/test/win-launch.test.js machine/test/win-args.test.js machine/test/win-service.test.js
-npm --prefix viewer test -- viewer/test/wc-win.test.js
+npm --prefix viewer test -- test/wc-win.test.js
 ```
 
 ## Deferred
@@ -74,8 +78,28 @@ On a disposable Windows Unity project check slow startup, two sessions sharing o
 ### Round 1 — 2026-12-24
 
 **Input:** unity-editor-reuse v1
-**State:** reserved
+**Outcome:** unclean
 **Changed since initial draft:** whole Spec in scope.
+**Lanes:** intent and mechanics
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+| mechanics | blocking | Viewer test path | upheld | Use viewer-relative path |
+| mechanics | major | Missing preparation interface | upheld | Worker ready record and merge check |
+| mechanics | minor | Direct launch race | upheld | Cover both paths and batch |
+| mechanics | minor | Late cleanup | upheld | Move checks before deletion and test retry |
+| mechanics | minor | Guide and role drift | upheld | Update guide and check assembled instructions |
+| intent | major | Blanket stop and batch instructions | upheld | Explicit exception and isolated batch fallback |
+| intent | minor | Closure evidence | upheld | Guide explains old triggers and limits |
+| intent | minor | Duplicate launch commands | declined | Existing direct callers need compatibility while the editor operation derives the version and path from context |
+| intent | minor | Slow startup | upheld | Measure lack of progress beyond normal startup |
+| intent | minor | Duplicate preparation | upheld | Sub-lead consumes worker result |
+
+### Round 2 — 2026-12-24
+
+**Input:** unity-editor-reuse v2
+**State:** reserved
+**Changed since Round 1:** Against 159dbd4ff, review startup wait and batch guidance, cleanup order and history, worker preparation and merge checks, guide and validation changes only.
 **Lanes:** intent and mechanics
 
 ## Prior Work
