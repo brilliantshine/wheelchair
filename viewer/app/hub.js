@@ -505,6 +505,10 @@ class Hub {
     }
     let head, deadline, observations;
     if (payload.kind === 'done') {
+      await this.withThread(payload.thread_id, async () => {
+        const thread = await this.thread(payload.thread_id);
+        await require('./branch-name.js').requireSettled(this, thread);
+      });
       const thread = await this.state.thread(payload.thread_id);
       const session = this.session(thread, payload.session);
       if (require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
