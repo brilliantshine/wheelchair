@@ -99,7 +99,7 @@ function addCard(thread, card, meta = {}) {
       if (old.fixed !== undefined) record.fixed = old.fixed;
     }
     // An answered offer is history: a second offer leaves it in the conversation.
-    if (old && !(card.kind === 'offer' && old.answered)) old.replaced = true;
+    if (old && !old.saved && !(card.kind === 'offer' && old.answered)) old.replaced = true;
     thread.pinned[card.kind] = record;
   }
   if (card.kind === 'approval') {
@@ -402,6 +402,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const previous = cards.findLastIndex(c => c.kind === 'done' && !c.retracted_at);
       const pv = cards.slice(previous + 1).findLast(c => c.kind === 'post_verify' && !c.retracted_at);
       if (pv && ['finished', 'skipped'].includes(pv.state) && (checked.card.prs ? checked.card.prs.every(pr => pv.commits?.[pr.repo] === pr.head) : pv.head === checked.card.head)) { checked.card.post_verify_card = pv.id; checked.card.post_verify_state = pv.state; }
+      if (!thread.package_of && !thread.package && !cards.some(c => c.kind === 'done')) {
+        const deferred = cards.findLast(c => c.kind === 'deferred' && !c.retracted_at && !c.replaced);
+        if (deferred?.locked && deferred.mode === 'two-part' && deferred.bullets?.length) checked.card._save_deferred = deferred.id;
+      }
       const multi = require('./multi-repo.js').isMultiRepoThread(thread);
       if (multi !== Boolean(checked.card.prs)) throw appError(422, multi ? 'prs required for multi-repo threads' : 'prs is only supported on multi-repo threads');
       if (multi) checked.card.head = doneHead;
@@ -488,6 +492,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const found = retractable(thread, checked.card.card);
       if (!found.ok) throw appError(422, found.reason);
       const target = found.card;
+      if (target.kind === 'deferred' && target.saved) throw appError(422, 'A saved list cannot be retracted.');
       if (target.kind === 'sudo') {
         if (target.state !== 'waiting') throw appError(422, `the sudo request is already ${target.state}`);
         let status;
@@ -688,6 +693,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         const done = currentDone(thread);
         const deferred = deferredForStub(thread, done, stub);
         const slug = deferred && (thread.slug || await require('./views.js').discoverSlug(thread, hub).catch(() => null));
+        if (!thread.package_of && !thread.package && ownsDeferredStub(thread, done, stub, deferred, slug)) throw appError(422, 'Keep the two-part list in this thread for a later round instead of posting a follow-up.');
         const sent = thread.sent || [];
         const queued = Object.values(thread.queues || {}).flat();
         const tracked = thread.follow_through || [];
@@ -801,7 +807,10 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       }
     }
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
+    const saveDeferred = checked.card._save_deferred;
+    delete checked.card._save_deferred;
     const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: childReservation?.card_id || comparisonReservation?.entry.id || payload.delivery_id });
+    if (saveDeferred) thread.cards.find(c => c.id === saveDeferred).saved = 'open';
     if (planRevision) card._plan_revision = planRevision;
     if (crossThread) require('./peer-log.js').reserve(thread, card, crossThread);
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
