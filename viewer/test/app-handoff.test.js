@@ -1362,4 +1362,9 @@ test('round two export carries its own stage, branch, slug and PR with earlier h
   assert.ok(file.history.some(e => e.text.includes('first round message')));
   assert.ok(file.history.some(e => e.text.includes('second round message')));
   assert.ok(file.history.some(e => e.kind === 'done' && e.text.includes('Shipped')));
+  // The divider sits between the rounds, as a message, the kind every app version accepts.
+  const place = (text) => file.history.findIndex(e => e.text.includes(text));
+  const divider = file.history[place('Round 2')];
+  assert.deepEqual([divider.who, divider.kind, divider.text], ['app', 'message', `Round 2: ${t.round.title}`]);
+  assert.ok(place('first round message') < place('Round 2') && place('Round 2') < place('second round message'));
 });
