@@ -28,9 +28,10 @@ function at(thread, time) {
   }
   return all[0];
 }
+const numbered = (thread, n) => (n === number(thread) ? current(thread) : earlier(thread).find(round => round.n === n));
 // The parent's round a follow-up builds on. One saved before rounds existed uses the round at its creation.
 function builtOn(parent, child) {
-  const round = child.parent_round != null ? [...earlier(parent), current(parent)].find(r => r.n === child.parent_round) : at(parent, child.created_at);
+  const round = child.parent_round != null ? numbered(parent, child.parent_round) : at(parent, child.created_at);
   return round || current(parent);
 }
 function currentSessions(thread) {
@@ -40,10 +41,11 @@ function cardsOf(thread, n) {
   const cards = thread.cards || [];
   return cards.filter(card => forCard(thread, card) === n);
 }
-// Card order, not timestamps, defines membership across round boundaries.
+// Card order, not timestamps, defines membership across round boundaries. The pages' copy of a card counts as that card.
 function forCard(thread, card) {
   const cards = thread.cards || [];
-  const index = cards.indexOf(card);
+  let index = cards.indexOf(card);
+  if (index < 0 && card?.id) index = cards.findIndex(c => c.id === card.id);
   if (index < 0) return null;
   let n = 1;
   for (const round of [...earlier(thread), thread.round].filter(Boolean)) {
@@ -68,11 +70,11 @@ function labels(thread) {
   return { ...(n > 1 ? { round: { n, title: thread.round?.title ?? null } } : {}),
     ...(n > 1 || done ? { round_number: n } : {}) };
 }
-// The round a card belongs to, named for the page.
-function ofCard(thread, card) {
-  const n = forCard(thread, card);
-  return n === number(thread) ? current(thread) : earlier(thread).find(round => round.n === n);
-}
+// The record of the round a card belongs to: frozen (with ended_at) once that round is finished.
+const ofCard = (thread, card) => numbered(thread, forCard(thread, card));
+// The round a decision began.
+const begunBy = (thread, id) => (id && [thread.round, ...earlier(thread)].find(round => round?.decision === id)) || null;
+// The same round as ofCard's, named for the page.
 function nameOf(thread, card) {
   const record = ofCard(thread, card);
   return { round_number: forCard(thread, card), round_title: record?.title ?? null };
@@ -85,4 +87,4 @@ function shipped(thread, n) {
   return { n, title: round.title ?? null, prs: (round.prs || []).map(({ repo, pr_url }) => ({ ...(repo ? { repo } : {}), pr_url })),
     ...(done ? { done: { title: done.title, can_do: done.can_do || [], ...(done.note ? { note: done.note } : {}) } } : {}) };
 }
-module.exports = { ofCard, nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };
+module.exports = { ofCard, begunBy, nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };
