@@ -338,7 +338,7 @@ None.
 | T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard | worker-14 (gpt-6.1-terra, xhigh) | 6, 7 | done |
 | T12 | A real multi-repo rename, then a lead restart and an automatic switch (Check Once Built 4 and 5), split from T8 | `viewer/test/app-planning-remote-{single,multi}.test.js`, `viewer/test/app-lead-succession.test.js` | standard | worker-19 (gpt-6.1-terra, xhigh) | 4, 5 | done |
 | R1 | The lead switch's plan status request sends the named branch (S6), from verification 1 | `viewer/app/succession.js`, `viewer/test/app-lead-succession.test.js` | standard | worker-20 (gpt) | 7 | done |
-| R2 | A replacement worker keeps the dead worker's own branch (S3), from the full run after verification 2 | `viewer/app/sessions.js`, `viewer/test/app-hub-delivery.test.js`, `viewer/test/branch-name.test.js` | standard | worker-21 (gpt-6.1-terra) |  | in_progress |
+| R2 | A replacement worker keeps the dead worker's own branch (S3), from the full run after verification 2 | `viewer/app/sessions.js`, `viewer/test/app-hub-delivery.test.js`, `viewer/test/branch-name.test.js` | standard | worker-21 (gpt-6.1-terra) |  | done |
 
 ## Log
 
@@ -398,3 +398,5 @@ None.
 - 2026-12-24 — R1 accepted (band: self, no scout): the lead switch's plan status request sends the named branch; 182 pass on the merged branch.
 - 2026-12-24 — Choice: R1, tests: driven through `assessApproval`, with the remote status reply mocked.
 - 2026-12-24 — Verification 2 (gemini-4-neon) on 9ca1656d6: PASS, no gaps. The full run on that commit failed: a replacement worker is started on the thread's branch instead of the dead worker's own, now R2. Three other failing files are being checked against main.
+- 2026-12-24 — R2 accepted (band: scout, read by me, no scout): a replacement worker keeps the dead worker's branch; 282 viewer and 60 machine tests pass on the merged branch.
+- 2026-12-24 — Choice: R2, tests: the waiting replacement case is added to the existing rename test for waiting children (worker reported none).
