@@ -303,6 +303,67 @@ test('a lost push reply is read back', async () => {
   assert.equal((await g.call('push', { commit: next.tip }, { commandAsync: gone })).remote, 'unreadable');
 });
 
+const journal = f => fs.readFileSync(path.join(f.stateDir, 'base-switches', `${ID}.json`), 'utf8');
+
+test('check answers what push and abort would, and changes nothing', async () => {
+  const f = fixture(), before = published(f);
+  const moved = await f.call('start');
+  const state = () => ({ refs: run(f.repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/wheelchair'), head: f.head(), status: f.status(), journal: journal(f) });
+  const check = async extra => {
+    const was = state(), answer = await f.call('check', extra);
+    assert.deepEqual(state(), was, JSON.stringify(answer));
+    return answer;
+  };
+  assert.deepEqual(await check({ commit: moved.tip }), { outcome: 'ready' });
+  assert.deepEqual(await check(), { outcome: 'ready' });
+  assert.equal((await check({ commit: before })).code, 'not_tip');
+  write(f.worktree, { 'loose.txt': 'x\n' });
+  assert.equal((await check({ commit: moved.tip })).code, 'uncommitted');
+  fs.rmSync(path.join(f.worktree, 'loose.txt'));
+  fs.renameSync(f.bare, `${f.bare}.gone`);
+  const unreadable = await check({ commit: moved.tip });
+  assert.deepEqual([unreadable.outcome, unreadable.remote], ['not_pushed', 'unreadable']);
+  assert.equal((await check()).code, 'unreachable');
+  assert.deepEqual(await check({ offline_ok: true }), { outcome: 'ready' });
+  fs.renameSync(`${f.bare}.gone`, f.bare);
+  f.elsewhere(BRANCH, { 'theirs.txt': 'x\n' }, 'theirs');
+  const other = await check({ commit: moved.tip });
+  assert.deepEqual([other.outcome, other.remote], ['not_pushed', 'other']);
+
+  // The push lands but its result is never read, so the journal still says pushing.
+  const g = fixture(); published(g);
+  const next = await g.call('start');
+  let sent = false;
+  const blind = async (program, args, options) => {
+    if (sent && args.includes('ls-remote')) return { ok: false, status: 1, stdout: '', stderr: 'offline' };
+    if (!args.includes('push')) return commandAsync(program, args, options);
+    await commandAsync(program, args, options);
+    sent = true;
+    return { ok: false, status: 1, stdout: '', stderr: 'connection lost' };
+  };
+  assert.equal((await g.call('push', { commit: next.tip }, { commandAsync: blind })).remote, 'unreadable');
+  assert.equal((await g.call('check')).code, 'pushed');
+  commit(g.worktree, { 'later.txt': 'x\n' }, 'later');
+  assert.deepEqual(await g.call('check', { commit: g.head() }), { outcome: 'pushed' }, 'GitHub has a commit this switch sent');
+  assert.equal(g.remote(BRANCH), next.tip);
+});
+
+test('the push sends only the branch, whatever push.followTags says', async () => {
+  const f = fixture(); published(f);
+  const moved = await f.call('start');
+  run(f.repo, 'config', 'push.followTags', 'true');
+  run(f.worktree, 'tag', '-a', 'v1', '-m', 'v1');
+  assert.deepEqual(await f.call('push', { commit: moved.tip }), { outcome: 'pushed' });
+  assert.equal(f.remote(BRANCH), moved.tip);
+  assert.equal(run(f.bare, 'for-each-ref', 'refs/tags'), '');
+});
+
+test('an invalid branch name is answered as invalid', async () => {
+  const f = fixture(); work(f);
+  assert.deepEqual(await f.call('start', { to_base: 'a..b' }), { outcome: 'refused', code: 'invalid', reason: "That isn't a valid branch name." });
+  assert.equal(baseSwitch.pending(f.m, ID), false);
+});
+
 const everything = f => ({
   refs: run(f.repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/wheelchair'),
   head: f.head(), status: f.status(), sessions: JSON.stringify(f.m.sessions),

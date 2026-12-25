@@ -10,7 +10,7 @@ const { matches } = require('./thread-branch');
 
 const THREAD = /^[0-9a-f]{12}$/;
 const SHA = /^[0-9a-f]{40,64}$/;
-const ACTIONS = ['start', 'continue', 'push', 'abort', 'clear', 'status'];
+const ACTIONS = ['start', 'continue', 'check', 'push', 'abort', 'clear', 'status'];
 // A journal in one of these steps is only an answer kept for a repeated request.
 const DONE = ['aborted', 'contained', 'cleared'];
 // Phase 1 is complete from here on.
@@ -46,7 +46,8 @@ async function run(service, input, { commandAsync, gitIdentityArgs, fault } = {}
       || typeof input.operation !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(input.operation)
       || (input.alias !== undefined && !name(input.alias)) || !name(input.project)
       || !name(input.from_base) || !name(input.to_base)
-      || (input.action === 'push' && !SHA.test(input.commit))) invalid();
+      || (input.action === 'push' && !SHA.test(input.commit))
+      || (input.action === 'check' && input.commit !== undefined && !SHA.test(input.commit))) invalid();
   // A repeated request joins the running one.
   const key = JSON.stringify([input.thread_id, input.alias, input.action, input.operation, input.from_base, input.to_base, input.commit, input.offline_ok]);
   service.baseSwitchRunning ||= new Map();
@@ -153,7 +154,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     ...(rec.nothing ? { nothing_to_replay: true } : {}) });
 
   async function prepare() {
-    if (branches.hiddenPrefix(input.to_base)) return refused('hidden', `Names starting with ${branches.hiddenPrefix(input.to_base)} are used by threads. Pick another.`);
+    const problem = branches.nameProblem(input.to_base);
+    if (problem) return refused(problem.code, problem.message);
     if (input.to_base === input.from_base) return refused('same_base', `the thread's base is already ${input.to_base}`);
     if (require('./thread-round').pending(service, id)) return refused('round_pending', 'a new round is starting');
     if (service.archiveFenced(id) || service.closingThreads.has(id) || service.archivingThreads.has(id) || service.archivedThreads.has(id))
@@ -168,7 +170,6 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     const branch = await onBranch();
     if (!branch || branch !== member.branch || !matches(branch, id)) return refused('workspace', "the checkout is not on the thread's branch");
     if (await dirty()) return refused('uncommitted', 'the checkout has uncommitted changes');
-    if (!(await tryGit(rec.worktree, ['check-ref-format', '--branch', input.to_base])).ok) return refused('base_missing', branches.missingMessage(input.to_base, input.alias));
 
     const found = await service.inRepoQueue(path.resolve(member.path), async () => {
       const target = await branches.fetchBase(member.path, input.to_base);
@@ -320,23 +321,33 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     return { ok: true, sha: line?.[0] || null };
   }
 
-  async function push() {
+  // Everything `push` reads and refuses before it sends anything; `check` asks the same. Null: send.
+  async function beforePush() {
     if (!MOVED.includes(rec.step)) return refused('not_moved', 'phase 1 of the switch is not complete');
     const first = await remoteBranch();
     if (!first.ok) return { outcome: 'not_pushed', remote: 'unreadable', reason: first.reason };
-    // Only a commit this switch sent counts: the old tip is on GitHub already.
-    if (rec.sent.includes(input.commit) && first.sha === input.commit) {
+    // Only what this switch sent counts: the old tip is on GitHub already.
+    if (await onGitHub(first.sha)) {
       if (rec.step !== 'pushed') save('pushed');
       return { outcome: 'pushed' };
     }
+    if ((first.sha || null) !== (rec.remote_tip || null)) return { outcome: 'not_pushed', remote: 'other', reason: 'the branch on GitHub has moved' };
     const held = await busy();
     if (held) return held;
     if (await onBranch() !== rec.branch || await rev('HEAD') !== input.commit) return refused('not_tip', "that commit is not the tip of the thread's branch");
     if (await inProgress() || await dirty()) return refused('uncommitted', 'the checkout has uncommitted changes');
+    return null;
+  }
+  // A journal already closed has nothing left to send.
+  const closedPush = () => rec.step === 'cleared' ? { outcome: 'pushed' } : refused('not_pending', 'no base switch is pending');
+
+  async function push() {
+    const stopped = await beforePush();
+    if (stopped) return stopped;
     if (!rec.sent.includes(input.commit)) rec.sent.push(input.commit);
     save('pushing');
     const ref = `refs/heads/${rec.branch}`;
-    const pushed = await tryGit(rec.worktree, ['push', `--force-with-lease=${ref}:${rec.remote_tip || ''}`, 'origin', `${input.commit}:${ref}`]);
+    const pushed = await tryGit(rec.worktree, ['push', '--no-follow-tags', `--force-with-lease=${ref}:${rec.remote_tip || ''}`, 'origin', `${input.commit}:${ref}`]);
     if (!pushed.ok) {
       const now = await remoteBranch();
       if (now.sha !== input.commit) {
@@ -361,11 +372,9 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     return false;
   }
 
-  async function abort() {
-    const answer = await finished();
-    if (answer) return answer.outcome === 'cleared'
-      ? refused('pushed', 'the switch is already finished')
-      : { ...answer, outcome: 'aborted' };
+  const alreadyFinished = () => refused('pushed', 'the switch is already finished');
+  // What `abort` refuses before it restores anything; `check` asks the same. Null: restore.
+  async function beforeAbort() {
     const onlyFinish = () => refused('pushed', 'GitHub has the moved branch; only finishing is possible');
     if (rec.step === 'pushed') return onlyFinish();
     // offline_ok says finishing never began; a saved push says it did.
@@ -377,7 +386,23 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
     const held = await busy();
     if (held) return held;
     if (MOVED.includes(rec.step) && await onBranch() !== rec.branch) return refused('workspace', "the checkout is not on the thread's branch");
-    return restore('aborted');
+    return null;
+  }
+
+  async function abort() {
+    const answer = await finished();
+    if (answer) return answer.outcome === 'cleared' ? alreadyFinished() : { ...answer, outcome: 'aborted' };
+    return await beforeAbort() || restore('aborted');
+  }
+
+  // With `commit`, whether `push` would send it; without, whether `abort` would restore.
+  async function check() {
+    const ready = { outcome: 'ready' };
+    if (input.commit) return (DONE.includes(rec.step) ? closedPush() : await beforePush()) || ready;
+    if (rec.step === 'cleared') return alreadyFinished();
+    // A restore already begun is only resumed.
+    if (DONE.includes(rec.step) || rec.step === 'restoring') return ready;
+    return await beforeAbort() || ready;
   }
 
   async function status() {
@@ -412,6 +437,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       return forward();
     }
     if (!rec) {
+      // An abort with nothing recorded is never refused.
+      if (input.action === 'check' && !input.commit) return { outcome: 'ready' };
       if (input.action !== 'abort') return refused('not_pending', 'no base switch is pending');
       // Nothing was recorded, so nothing moved. Keeping the answer stops a late start.
       rec = { operation: input.operation, from: input.from_base, to: input.to_base, worktree: member.worktree, answer: { new_work: false, ref: null } };
@@ -419,10 +446,8 @@ function switcher(service, input, { commandAsync, gitIdentityArgs, fault }) {
       return { outcome: 'aborted', ...rec.answer };
     }
     if (input.action === 'continue') return proceed();
-    if (input.action === 'push') {
-      if (DONE.includes(rec.step)) return rec.step === 'cleared' ? { outcome: 'pushed' } : refused('not_pending', 'no base switch is pending');
-      return push();
-    }
+    if (input.action === 'check') return check();
+    if (input.action === 'push') return DONE.includes(rec.step) ? closedPush() : push();
     return abort();
   }
   return { act };

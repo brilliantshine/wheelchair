@@ -287,7 +287,7 @@ test('8: a branch moved by someone else, or unreadable, changes nothing more and
   let result = await f.finish();
   assert.deepEqual([result.ok, result.remote], [false, 'unreadable'], result.message);
   assert.match(result.message, /could not be read/);
-  assert.equal(f.prBase(), 'main');
+  assert.equal(f.prBase(), 'dev');
   f.restoreOrigin();
   const theirs = gitIn(f.repos.main, 'commit-tree', `${f.heads.main}^{tree}`, '-p', f.heads.main, '-m', 'theirs');
   gitIn(f.repos.main, 'push', '-q', 'origin', `${theirs}:refs/heads/${f.branch}`);
@@ -295,7 +295,8 @@ test('8: a branch moved by someone else, or unreadable, changes nothing more and
   assert.deepEqual([result.ok, result.remote], [false, 'other'], result.message);
   assert.match(result.message, /Someone else moved.*switch-base --abort/s);
   assert.equal(f.remote(), theirs);
-  assert.equal(f.prBase(), 'main');
+  assert.equal(f.prBase(), 'dev');
+  assert.doesNotMatch(f.gh(), /pr edit/);
   assert.ok((await f.read())._base_switch.primary);
 });
 
@@ -490,4 +491,86 @@ test('a base that already has the change drops the mark, and a repeated command 
   assert.equal(f.git('rev-parse', 'HEAD'), f.heads.main);
   assert.equal((await f.read())._base_switch, undefined);
   await basesAre(f, 'dev');
+});
+
+test('16: a refused --finish changes nothing, so Archive still undoes the switch with GitHub unreachable', { timeout: 90000 }, async t => {
+  const f = await world(t);
+  await f.to('main');
+  const refused = async (commit, message) => {
+    const result = await f.finish(commit);
+    assert.equal(result.ok, false);
+    assert.match(result.message, message);
+    assert.doesNotMatch(f.gh(), /pr edit/);
+    const mark = (await f.read())._base_switch.primary;
+    assert.deepEqual([mark.step, mark.commit, mark.pr], ['moved', undefined, undefined]);
+  };
+  await refused(f.heads.main, /not the tip/);
+  fs.writeFileSync(path.join(f.members.main, 'unsaved'), 'unsaved\n');
+  await refused(undefined, /uncommitted changes/);
+  f.moveOrigin();
+  await f.hub.archive(f.id);
+  const thread = await f.read();
+  assert.deepEqual([thread.default_branch, thread._base_switch, thread.archived], ['dev', undefined, true]);
+  assert.equal(f.prBase(), 'dev');
+});
+
+const prEdits = f => f.gh().split('\n').filter(line => line.startsWith('pr edit'));
+
+test('17: a retried --finish leaves the pull request alone when someone else moved the branch', { timeout: 90000 }, async t => {
+  const f = await world(t);
+  await f.to('main');
+  f.rejectPushes();
+  await f.finish();
+  assert.equal(f.prBase(), 'dev');
+  f.acceptPushes();
+  const theirs = gitIn(f.repos.main, 'commit-tree', `${f.heads.main}^{tree}`, '-p', f.heads.main, '-m', 'theirs');
+  gitIn(f.repos.main, 'push', '-q', 'origin', `${theirs}:refs/heads/${f.branch}`);
+  const before = prEdits(f);
+  const result = await f.finish();
+  assert.deepEqual([result.ok, result.remote], [false, 'other'], result.message);
+  assert.deepEqual(prEdits(f), before);
+  assert.equal(f.prBase(), 'dev');
+  assert.equal(f.remote(), theirs);
+});
+
+test('18: Archive leaves the pull request alone while a landed push cannot be read', { timeout: 90000 }, async t => {
+  const f = await world(t);
+  await f.to('main');
+  const commit = f.git('rev-parse', 'HEAD');
+  // GitHub takes the push, then the connection drops and nothing answers any more.
+  fs.writeFileSync(path.join(f.root, 'origin.git', 'hooks', 'reference-transaction'),
+    `#!/bin/sh\n[ "$1" = committed ] || exit 0\nmv '${f.root}/origin.git' '${f.root}/origin.away'\nkill -9 $PPID\n`, { mode: 0o755 });
+  const result = await f.finish(commit);
+  assert.deepEqual([result.ok, result.remote], [false, 'unreadable'], result.message);
+  const edits = prEdits(f);
+  await assert.rejects(confirmArchive(f), error => error.status === 409 && /switch to `main` is still pending/.test(error.message));
+  assert.equal(f.prBase(), 'main');
+  assert.deepEqual(prEdits(f), edits);
+  assert.equal(gitIn(path.join(f.root, 'origin.away'), 'rev-parse', `refs/heads/${f.branch}`), commit, 'the push had landed');
+});
+
+// The `clear` request never reaches the machine.
+function loseClear(f) {
+  const real = f.hub.call.bind(f.hub);
+  f.hub.call = async (...args) => {
+    if (args[3]?.action === 'clear') throw new Error('connection lost');
+    return real(...args);
+  };
+  return () => { f.hub.call = real; };
+}
+
+test('19: a never-pushed switch whose clear was lost is closed by a repeated command, and nothing is pushed', { timeout: 90000 }, async t => {
+  for (const repeat of [f => f.to('main'), f => f.finish()]) {
+    const f = await world(t, { push: false });
+    const restore = loseClear(f);
+    assert.equal((await f.to('main')).outcome, 'unanswered');
+    assert.equal((await f.request({ step: 'continue' })).outcome, 'unanswered');
+    restore();
+    const result = await repeat(f);
+    assert.deepEqual([result.ok, result.outcome], [true, 'moved'], result.message);
+    assert.match(result.message, /never pushed, so the switch is finished/);
+    assert.equal((await f.read())._base_switch, undefined);
+    assert.equal(f.remote(), '');
+    assert.doesNotMatch(f.gh(), /pr edit/);
+  }
 });
