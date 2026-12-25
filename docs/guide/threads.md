@@ -95,7 +95,7 @@ To restore backed-up files at your computer, use the shown ref in place of `<ref
 
 Never run `git checkout <ref> -- .`: it would overwrite unrelated tracked files on your branch.
 
-Source: `viewer/pages/thread.js:1981`, `viewer/pages/thread.js:1988`, `viewer/pages/thread.js:2002`, `viewer/pages/thread.js:2018`, `viewer/pages/thread.js:2105`, `viewer/pages/thread.js:2106`, `viewer/pages/thread.js:2107`, `viewer/pages/thread.js:2109`, `viewer/pages/thread.js:2110`, `viewer/pages/thread.js:2116`, `viewer/pages/thread.js:2117`, `viewer/pages/thread.js:2121`, `viewer/pages/thread.js:2130`, `viewer/pages/thread.js:2136`, `viewer/pages/thread.js:2137`, `viewer/pages/thread.js:2139`, `viewer/pages/thread.js:2144`, `viewer/app/routes.js:1358`, `viewer/app/routes.js:1382`, `machine/lib/try.js:374`, `machine/lib/try.js:380`, `machine/lib/try.js:390`, `machine/lib/try.js:408`, `machine/lib/try.js:410`, `machine/lib/try.js:432`, `machine/lib/try.js:454`, `machine/lib/try.js:482`, `machine/lib/try.js:488`, `machine/lib/try.js:561`, `machine/lib/try.js:571`, `machine/lib/try.js:575`, `machine/lib/try.js:550`, `machine/lib/try.js:572`, `machine/lib/try.js:630`, `machine/lib/try.js:633`, `machine/lib/try.js:653`, `machine/lib/try.js:257`
+Source: `viewer/pages/thread.js:1981`, `viewer/pages/thread.js:1988`, `viewer/pages/thread.js:2002`, `viewer/pages/thread.js:2018`, `viewer/pages/thread.js:2105`, `viewer/pages/thread.js:2106`, `viewer/pages/thread.js:2107`, `viewer/pages/thread.js:2109`, `viewer/pages/thread.js:2110`, `viewer/pages/thread.js:2116`, `viewer/pages/thread.js:2117`, `viewer/pages/thread.js:2121`, `viewer/pages/thread.js:2130`, `viewer/pages/thread.js:2136`, `viewer/pages/thread.js:2137`, `viewer/pages/thread.js:2139`, `viewer/pages/thread.js:2144`, `viewer/app/routes.js:1359`, `viewer/app/routes.js:1383`, `machine/lib/try.js:374`, `machine/lib/try.js:380`, `machine/lib/try.js:390`, `machine/lib/try.js:408`, `machine/lib/try.js:410`, `machine/lib/try.js:432`, `machine/lib/try.js:454`, `machine/lib/try.js:482`, `machine/lib/try.js:488`, `machine/lib/try.js:561`, `machine/lib/try.js:571`, `machine/lib/try.js:575`, `machine/lib/try.js:550`, `machine/lib/try.js:572`, `machine/lib/try.js:630`, `machine/lib/try.js:633`, `machine/lib/try.js:653`, `machine/lib/try.js:257`
 
 ### What does Send now do?
 
@@ -269,7 +269,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:2667`, `viewer/app/threads.js:775`, `viewer/app/threads.js:777`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1805`, `viewer/pages/thread.js:2412`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:3355`
+Source: `viewer/pages/thread.js:2667`, `viewer/app/threads.js:775`, `viewer/app/threads.js:777`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1806`, `viewer/pages/thread.js:2412`, `viewer/pages/thread.js:1480`, `viewer/pages/thread.js:3355`
 
 ### Can I keep going in the same thread after a merge?
 
