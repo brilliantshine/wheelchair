@@ -668,3 +668,4 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — Choice: sub-lead, R3: the hub's switch tests keep a real machine and hub each; the resettable harness drives a fake machine.
 - 2026-12-25 — Verification attempt 3 on b5fe5c308: FAIL from both verifiers, only on switching. Four gaps go to R4 (REMEDIATION-3.md), one rare path to Accepted Risks. The GPT verifier had history and a browser, so its check was complete; the fixes of attempt 2 held.
 - 2026-12-25 — R4 started: worker-26, Standard, Claude.
+- 2026-12-25 — The lead asked for gaps 1 to 3 to be fixed as one rule about files that are not plainly committed, tested as a table; sent to worker-26 before it had changed anything (REMEDIATION-3.md).
