@@ -924,3 +924,33 @@ test('each offered choice binds only its own scope and changed scope is refused'
   const changed = structuredClone(await f.read()); changed.follow_through[0].offers.choice.round.title = 'Changed'; await f.hub.save(changed);
   assert.throws(() => consent.assertWorkflowConsent(changed, decision, 'round'), /exact scope/);
 }));
+
+test('typed round scope is delivered and requires its receipt', () => run([record('source')], async f => {
+  const thread = structuredClone(await f.read());
+  const scope = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' };
+  thread.cards.push({ id: 'q', options: [{ id: 'go', label: 'Go' }] });
+  thread.follow_through[0].offers = { q: { actions: { go: 'round' }, round: scope, outcome: { via: 'box', value: 'yes', notification: 'notice' } } };
+  const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice', receipts: ['proof-answer'] });
+  thread.follow_through.push(answer);
+  assert.match(consent.scopedAnswerContext(thread, answer), /round/);
+  assert.equal(answer.scope_context.digests.go, consent.scopeDigest(scope));
+  await assert.rejects(consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: 'answer', outcome: 'working', consent: 'round' }), /scoped follow-up/);
+  await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: 'answer', proof: 'proof-answer', outcome: 'working', consent: 'round' });
+  assert.equal(consent.consentOf(thread, answer).action, 'round');
+}));
+
+test('typed answers bind either scope and old follow-up-only offers still classify', () => run([], async f => {
+  for (const action of ['round', 'follow-up', 'legacy']) {
+    const thread = structuredClone(await f.read());
+    const follow = { option: 'open', op: 'open', stub: { title: 'Other', summary: 'More', depends_on_parent: false, commits: [], group_name: null } };
+    const round = { option: 'go', when: 'now', title: 'Next', work: 'fix', summary: 'Repair' };
+    thread.cards.push({ id: 'q', options: [{ id: 'go', label: 'Go' }, { id: 'open', label: 'Open' }] });
+    thread.follow_through.push(record('source', { offers: { q: { actions: { go: 'round', open: 'follow-up' }, scope: follow, ...(action === 'legacy' ? {} : { round }), outcome: { via: 'box', value: 'yes', notification: 'notice' } } } }));
+    const answer = record('answer', { kind: 'card', card_id: 'q', input_id: 'notice', receipts: ['proof-answer'] }); thread.follow_through.push(answer);
+    const text = consent.scopedAnswerContext(thread, answer);
+    assert.match(text, /open/); if (action !== 'legacy') assert.match(text, /round/);
+    const choice = action === 'round' ? 'round' : 'follow-up';
+    await consent.applyDisposition(f.hub, thread, thread.sessions[1], { id: 'answer', proof: 'proof-answer', outcome: 'working', consent: choice });
+    assert.equal(consent.consentOf(thread, answer).digest, consent.scopeDigest(choice === 'round' ? round : follow));
+  }
+}));
