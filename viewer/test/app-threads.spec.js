@@ -9,7 +9,7 @@ const { makeTemp } = require('../../test-support/run-dir');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, event } = require('./helpers/app');
-const { finishedRound } = require('./helpers/finished-round');
+const { finishedRound, beforeRound2, onto } = require('./helpers/finished-round');
 
 const SIZES = [
   ['phone', { width: 390, height: 844 }],
@@ -55,13 +55,37 @@ for (const [label, size] of SIZES) {
 
     test('round divider shows the previous shipment and pull request', async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
-      await ctx.patch(made.id, (t) => { const fixture = finishedRound(); Object.assign(t, fixture, { id: made.id }); });
+      await ctx.patch(made.id, (t) => onto(t, finishedRound()));
       await open(page, made.id);
       const card = page.locator('#chat .card-round');
       await expect(card).toContainText('Round 2: Second round');
       await expect(card.locator('summary')).toContainText('Round 1: First round · Shipped · PR #1 ↗');
       await card.locator('summary').click();
       await expect(card.getByRole('link', { name: 'Pull request #1 ↗' })).toHaveAttribute('href', 'https://github.com/example/repo/pull/1');
+    });
+
+    test('the header, pins and rows name the round only once there is one to name', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      const meta = page.locator('.thread-head .meta').first();
+      await open(page, made.id);
+      await expect(meta).toBeVisible();
+      await expect(meta).not.toContainText('Round');
+      await ctx.patch(made.id, (t) => onto(t, beforeRound2()));
+      await page.reload();
+      await expect(meta).toContainText(/^Round 1 · /);
+      await ctx.patch(made.id, (t) => {
+        onto(t, finishedRound());
+        t.cards.push({ id: 'idea-2', kind: 'idea', session: t.sessions[0].name, at: '2026-01-03T00:00:00.000Z', created_at: '2026-01-03T00:00:00.000Z', answered: false, system: false, bullets: [{ id: 'x', text: 'Filter by date' }] });
+        t.pinned.idea = t.cards.at(-1);
+      });
+      await page.reload();
+      await expect(meta).toContainText(label === 'phone' ? /^Round 2 · / : /^Round 2: Second round · /);
+      const bar = page.locator('.pin-bar-label');
+      await expect(bar).toContainText('Pinned · Round 2: Second round');
+      await page.locator('.pin-toggle').click();
+      await expect(bar).toContainText('Pinned · Round 2: Second round');
+      await page.goto(`${ctx.server.url}/app/threads`);
+      await expect(page.locator(`#list .row:has(a[href*="${made.id}"]) .sub`)).toContainText('Round 2: Second round');
     });
 
     test('a jump-to-bottom button shows only when scrolled well up', { tag: '@firefox' }, async ({ page }) => {
