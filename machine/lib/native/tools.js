@@ -96,7 +96,7 @@ function available(mode, repos, shell = false) {
   if (['lead-docs', 'planning-lead-docs', 'build-lead-docs', 'build-integrator-docs'].includes(mode))
     return [...available(mode.slice(0, -5), repos), readDocument, tool('document',
       'Commit one assigned plan file using a repository-relative path and current full HEAD. '
-        + (mode.startsWith('build-') ? 'PLAN.md or COMPLETION.md.' : 'IDEA.md or PLAN.md.'),
+        + (mode.startsWith('build-') ? 'PLAN.md or COMPLETION.md.' : 'IDEA.md or PLAN.md. A slug stays assigned to this thread until this round of work ends; a new round needs a new slug.'),
       { file: string, content: string, base: string, message: string })];
   if (mode === 'mapper-docs' || mode === 'designer-docs') {
     const designer = mode === 'designer-docs';

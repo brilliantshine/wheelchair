@@ -3952,3 +3952,9 @@ test('lead round tool posts its exact start request', async t => {
   assert.equal(fetch.mock.calls[0].arguments[0], 'http://localhost/v1/agent/round');
   assert.deepEqual(JSON.parse(fetch.mock.calls[0].arguments[1].body), { action: 'start', ...args });
 });
+
+test('lead document instructions describe the round slug lifetime', () => {
+  const spec = require('../lib/native/tools').available('lead-docs').find(t => t.name === 'wheelchair_document');
+  assert.match(spec.description, /until this round of work ends; a new round needs a new slug/);
+  assert.match(fs.readFileSync(require.resolve('../lib/native/lead'), 'utf8'), /until this round of work ends; a new round needs a new slug/);
+});
