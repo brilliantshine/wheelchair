@@ -55,4 +55,11 @@ function freeze(thread, { title, done_card, prs, tips, ended_at }) {
     ...(now.target_pr ? { target_pr: now.target_pr } : {}), last_status: now.last_status,
     local_run_id: now.local_run_id, gallery_current: thread.gallery?.current || null };
 }
-module.exports = { number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, freeze };
+function labels(thread) {
+  const n = number(thread);
+  const facts = thread[require('./polling.js').POLLING_FACTS];
+  const done = facts ? facts.done : Boolean(require('./completion-merges.js').canonical(thread));
+  return { ...(n > 1 ? { round: { n, title: thread.round?.title ?? null } } : {}),
+    ...(n > 1 || done ? { round_number: n } : {}) };
+}
+module.exports = { labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, freeze };

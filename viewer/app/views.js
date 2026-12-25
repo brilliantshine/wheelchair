@@ -57,7 +57,7 @@ async function features(hub) {
     const planStatus = await currentStatus(hub, thread, { list: true });
     const resolved = resolveThreadStatus(thread, planStatus);
     const group = resolved.group || 'idea';
-    return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null, ...(thread.round ? { round: { n: thread.round.n, title: thread.round.title } } : {}) } };
+    return { needs, group, row: { id: thread.id, project: thread.project, slug: thread.slug, status: resolved.key || 'idea', label: resolved.label || 'Idea', plan_status: planStatus || null, ...require('./rounds.js').labels(thread) } };
   }));
   for (const { needs, group, row } of rows) {
     output.needs.push(...needs);
