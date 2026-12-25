@@ -374,8 +374,21 @@ Extend the named files; new files only for the new modules. One shared fixture i
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | Round boundary module, shared fixture and inventory of current-state readers | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard | | `app-rounds.test.js` | pending |
+| T2 | Machine side of a round start: checkout move, journal, plan release, fences, native tool (C2 machine half) (tricky) | machine/ | Standard | | S3 machine and S4 command | pending |
+| T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard | | S1, S2, S8 command | pending |
+| T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard | | S2 approvals command | pending |
+| T5 | Round-scoped handoff, documents, mockups and comparison builds | handoff*, peers, documents, views, remote-plan, gallery*, comparison-* and their tests | Standard | | S7, S9 command; mockup and comparison tests | pending |
+| T6 | Round-scoped card admission, new card kinds and saved-list admission | cards.js, card.js and their tests | Standard | | `app-hub.test.js app-done-gate.test.js` | pending |
+| T7 | Round start in the hub: checks, pending start, finishing save, recovery and command (tricky) | round-start.js, routes, hub, sessions, wc.js, thread-work and their tests | Standard | | `app-round-start.test.js wc-cli.test.js` | pending |
+| T8 | Choice consent, merged-card request, saved next round and saved lists (C4) (tricky) | follow-through*, round-start.js, threads.js, cards.js, routes and their tests | Standard | | S5 command | pending |
+| T9 | Pages: round divider, header, list labels and Files by round | viewer/pages/, browser specs | Standard | | `app-threads.spec.js` | pending |
+| T10 | Pages: merged card box, next round card, saved list and archive wording | viewer/pages/, browser specs | Standard | | `app-merged.spec.js app-threads.spec.js` | pending |
+| T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard | | `protocol-rules.test.js` | pending |
+| T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Standard | | S3 and S5 command | pending |
+| T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
 
 ## Log
 
 - 2026-12-24: plan review clean at round 3. Diagram added and approved for the approval card.
-
+- 2026-12-24: build started. Decomposed into T1 to T13. Order: T1, T2, T11; then T3 to T6 on the fixture; T7; T8 with T9; T10; T12; T13. C1 and C3 go to T12, C2 to T2 (machine half) and T12, C4 to T8.
