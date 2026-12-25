@@ -740,10 +740,10 @@ test('R14 completed thread requires the exact follow-up decision before mutation
 
 test('R14 locked two-part Deferred owns one child for each Done', () => run([], async f => {
   let thread = structuredClone(await f.read());
-  thread.slug = 'total';
+  thread.slug = 'total'; thread.branch = 'wc/readable/one';
   thread.cards.unshift({ id: 'deferred', kind: 'deferred', mode: 'two-part', locked: true, bullets: [{ id: 'a', text: 'Harden total' }] });
   await f.hub.save(thread);
-  const value = { kind: 'stub', title: 'Make total solid', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/one Harden total', depends_on_parent: true };
+  const value = { kind: 'stub', title: 'Make total solid', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/readable/one Harden total', depends_on_parent: true };
   const child = await f.post(value);
   assert.ok(child.thread_id);
   // Older completed threads may have a canonical stub summary without the plan details.
@@ -752,6 +752,15 @@ test('R14 locked two-part Deferred owns one child for each Done', () => run([], 
   await f.hub.save(thread);
   await assert.rejects(f.post(value), /linked affirmative decision/);
   assert.equal((await f.read()).cards.filter(c => c.kind === 'stub').length, 1);
+}));
+
+test('two-part deferred accepts an ID-only summary saved before rename', () => run([], async f => {
+  const thread = structuredClone(await f.read());
+  thread.slug = 'total'; thread.branch = 'wc/readable/one';
+  thread.cards.unshift({ id: 'deferred', kind: 'deferred', mode: 'two-part', locked: true, bullets: [{ id: 'a', text: 'Harden total' }] });
+  await f.hub.save(thread);
+  const child = await f.post({ kind: 'stub', title: 'Harden', summary: 'Two-part follow-up for plan total. docs/plans/total/PLAN.md wc/one Harden total', depends_on_parent: true });
+  assert.ok(child.thread_id);
 }));
 
 test('R14 imported completion is gated and system stub creation retains its own path', () => run([], async f => {

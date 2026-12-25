@@ -137,3 +137,13 @@ test('done verification validates and is retained by the hub', async () => {
     }
   } finally { f.restore(); }
 });
+
+
+test('done accepts the saved named branch', async () => {
+  const f = await fixture(`printf '%s' '${JSON.stringify({ ...view, headRefName: 'wc/readable/one' })}'`);
+  try {
+    const saved = await f.hub.thread('one'); saved.branch = 'wc/readable/one'; await f.hub.save(saved);
+    await f.hub.acceptCard(payload());
+    assert.equal((await f.hub.thread('one')).cards.length, 1);
+  } finally { f.restore(); }
+});
