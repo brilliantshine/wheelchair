@@ -218,7 +218,8 @@ async function planFiles(input, sessions = {}) {
       const existing = new Set((await git('ls-tree', '--name-only', base, 'docs/plans/')).split('\n').map(line => line.trim().split('/').pop()).filter(Boolean));
       const names = new Set();
       for (const line of added.split('\n')) { const match = line.match(/docs\/plans\/([^/]+)\//); if (match && !existing.has(match[1])) names.add(match[1]); }
-      return { slug: names.size === 1 ? [...names][0] : null };
+      // The hub knows which plans belong to finished rounds, so it gets every new directory; `slug` serves older hubs.
+      return { slug: names.size === 1 ? [...names][0] : null, slugs: [...names] };
     }
     const object = name => `${ref}:docs/plans/${slug}/${name}`;
     const eligible = async name => { try { return Number((await git('cat-file', '-s', object(name))).trim()) <= 2 * 1024 * 1024; } catch { return false; } };
