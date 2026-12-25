@@ -1,6 +1,6 @@
-# Map: thread rounds runtime (partial)
+# Map: thread rounds runtime
 
-Checked against: `4db03142fec2e0164a9a6aae1ff7a3336c2991d6` (origin/main). Files covered: `viewer/app/views.js`, `viewer/app/documents.js`, `viewer/app/planning.js`, `viewer/app/cards.js`, `viewer/app/status.js`, `viewer/app/branch-name.js`, `viewer/app/pr-gate.js`, `viewer/app/completion-merges.js`, `viewer/app/follow-through-consent.js`, `viewer/app/threads.js`, `viewer/app/handoff.js`, `viewer/app/package-completion.js`, `machine/service.js`, `machine/lib/native/documents.js`, `machine/lib/thread-branch.js`.
+Checked against: `4db03142fec2e0164a9a6aae1ff7a3336c2991d6` (origin/main). Key files covered (including the additional files cited below): `viewer/app/views.js`, `viewer/app/documents.js`, `viewer/app/planning.js`, `viewer/app/cards.js`, `viewer/app/status.js`, `viewer/app/branch-name.js`, `viewer/app/pr-gate.js`, `viewer/app/completion-merges.js`, `viewer/app/follow-through-consent.js`, `viewer/app/threads.js`, `viewer/app/handoff.js`, `viewer/app/package-completion.js`, `machine/service.js`, `machine/lib/native/documents.js`, `machine/lib/thread-branch.js`.
 
 ```text
 lead starts -> thread branch and checkout saved -> plan slug discovered and saved
@@ -62,7 +62,7 @@ The present vocabulary is `plan | fix | follow-up | none` on question option IDs
 
 A user message normally needs a live lead; an ended lead is not directly messaged unless the special held-input restart path applies (`viewer/app/routes.js:383`, `:1649`). The restart route calls `restartLead`, which checks archive, package, frozen and in-flight restart constraints and refuses a second live lead, but has no general merged-status refusal (`viewer/app/routes.js:1866`; `viewer/app/threads.js:644`). Internal helper messages and results addressed to ended leads are routed to a current lead or queued for restart (`protocol/app/cards.md:205`). A replacement is a new lead session, not the original live conversation.
 
-Restart context selects the single saved slug, non-replaced cards, pins, thread-wide gallery, build results, tracked consent and recent user/card messages (`viewer/app/threads.js:380`, `:397`, `:406`, `:416`); succession reads files under that slug and computes one stage (`viewer/app/succession.js:391`, `:435`). Without a round identity the restart cannot reliably choose a new plan and distinguish prior approval/Done. Compaction is provider/session-level and can hold delivery while active; threshold-driven compaction runs at turn end (`viewer/app/sessions.js:1661`, `:4337`). It does not itself establish a round boundary; durable state must survive both compaction and replacement. Tests: `viewer/test/app-handoff-restart.test.js`, `viewer/test/app-follow-through-restart.test.js`, `viewer/test/app-lead-succession.test.js`, `viewer/test/app-compaction.test.js` (confirm filenames before running).
+Restart context selects the single saved slug, non-replaced cards, pins, thread-wide gallery, build results, tracked consent and recent user/card messages (`viewer/app/threads.js:380`, `:397`, `:406`, `:416`); succession reads files under that slug and computes one stage (`viewer/app/succession.js:391`, `:435`). Without a round identity the restart cannot reliably choose a new plan and distinguish prior approval/Done. Compaction is provider/session-level and can hold delivery while active; threshold-driven compaction runs at turn end (`viewer/app/sessions.js:1661`, `:4337`). It does not itself establish a round boundary; durable state must survive both compaction and replacement. Tests: `viewer/test/app-handoff-restart.test.js`, `viewer/test/app-follow-through-restart.test.js`, `viewer/test/app-lead-succession.test.js`, `viewer/test/app-compaction.test.js`.
 
 ## Special thread forms
 
@@ -86,6 +86,12 @@ Handoff version 4 has one thread slug, branch, head, stage and optional PR plus 
 
 Remote discovery also compares added plan directories against the branch merge base and returns a slug only for exactly one (`machine/service.js:213`); native lead prompt explicitly says the slug stays assigned to the thread (`machine/lib/native/lead.js:372`). Tests: `viewer/test/protocol-rules.test.js`, `viewer/test/app-remote-plan.test.js`, `machine/test/plan-files.test.js`, `viewer/test/app-lead-succession.test.js`.
 
+## Remote plans and comparison files
+
+The remote plan service discovers only one committed added directory between merge-base and branch ref; unlike local discovery it does not inspect untracked worktree files (`machine/service.js:206`, `:213`; `viewer/app/remote-plan.js:1`). Native plan writes retain their thread assignment across the session (`machine/lib/native/lead.js:372`; `machine/lib/native/documents.js:43`, `:109`). Comparison publication selects approved mockups whose plan matches the saved thread slug, while machine comparison runtime reads PLAN at its supplied slug and pinned revision (`viewer/app/comparison-publication.js:79`; `machine/lib/comparison-runtime.js:270`, `:289`). A stale slug can hide round-two mockups or bind comparison work to the prior plan. Extend `viewer/test/app-remote-plan.test.js`, `viewer/test/app-comparison-publication-integration.test.js` and `machine/test/comparison-runtime.test.js`.
+
+Shared card instructions also locate a mockup in “the thread's plan” (`protocol/app/cards.md:150`); engineering-pilot scratch evidence is for one planned feature (`protocol/app/engineering-pilot.md:7`; `docs/guide/recipes.md:63`). Guide card language describes follow-ups as stubs (`docs/guide/cards.md:13`).
+
 ## Not checked
 
-Complete branch push restrictions, branch-name reuse after squash or rebase, remote deletion races, multi-repo and target PR flows, all card lifecycle gates, restart and compaction behavior, full merge sweep, user interface, protocol and guide, archive preservation, and all tests. This is a partial map, not an exhaustive account of round-two behavior.
+No live GitHub, real merge, checkout transition, or browser execution was run; merge-strategy and race consequences are source-based implications. Existing historical maps were not refreshed wholesale. Full protocol and guide semantic audit beyond the cited round-related rules, and every individual test assertion, were not checked.
