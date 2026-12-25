@@ -23,7 +23,7 @@ function fake(options = {}) {
     api: async () => ({}),
     discover: async () => ({ editor: open && !options.duplicate ? identity : null, ambiguous: !!options.duplicate, batch: [] }),
     drive: async (op, value) => {
-      if (options.silent) return null;
+      if (options.silent || time < options.loadedAt) return null;
       if (op === 'edit') { name = value; dirty = true; }
       if (op === 'save') { saved = name; dirty = false; }
       return { ok: true, pid: 42, dirty, scene: 'Assets/Live.unity' };
@@ -60,4 +60,10 @@ test('cancel targets only the silent modified-scene dialog', async () => {
   windows.push({ class: '#32770', title: 'Scene(s) Have Been Modified' });
   assert.equal(await cancelSave(deps, {}), true);
   assert.equal(cancelled, true);
+});
+
+test('driver loads after the main window', async () => {
+  const f = fake({ loadedAt: 19000 });
+  assert.equal(await run('slow-startup', f.deps), 0);
+  assert.ok(f.deps.clock.now() >= 19000);
 });

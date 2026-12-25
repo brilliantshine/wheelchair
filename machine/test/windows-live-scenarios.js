@@ -53,8 +53,10 @@ async function openEditor(deps, ctx) {
         return identity;
       }
       const windows = await deps.prompt(identity);
-      if (!windows.windows.some(w => w.class === '#32770')) throw new NotCovered(`driver silent; no dialog found; windows: ${JSON.stringify(windows.windows)}`);
-      throw new Error(`driver silent with dialog: ${JSON.stringify(windows.windows)}`);
+      if (hasSave(windows.windows)) throw new Error('save prompt during startup');
+      if (deps.clock.now() + 1000 >= started + deps.timeoutMs) throw new NotCovered(`driver silent; windows: ${JSON.stringify(windows.windows)}`);
+      await ctx.sleep(1000, 'driver ping');
+      continue;
     }
     check(result.state === 'starting' && result.owned && result.pid === pid, 'editor remains starting with same pid', result);
     ctx.log(`editor starting after ${(deps.clock.now() - started) / 1000}s, pid ${pid}`);
