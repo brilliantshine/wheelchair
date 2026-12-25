@@ -232,3 +232,20 @@ test('login starts each tool with its own executable and working directory', asy
     }
   } finally { for (const [key, value] of Object.entries(prior)) value === undefined ? delete process.env[key] : process.env[key] = value; }
 });
+
+test('round refuses while a merge waits in the Windows check', async () => {
+  const m = machine(), id = '0123456789ab', dir = makeTempSync('round-git-');
+  const session = m.sessions.lead = { name: 'wc-lead', thread_id: id, role: 'lead', status: 'ready', worktree: dir };
+  let entered; const started = new Promise(resolve => { entered = resolve; });
+  let resume; const gate = new Promise(resolve => { resume = resolve; });
+  m.win.withMergeCheck = async () => { entered(); await gate; return { ok: true, status: 0, stdout: '', stderr: '' }; };
+  const merge = m.git(session, { operation: 'merge', args: ['worker'] });
+  await started;
+  const { startRound } = require('../lib/thread-round');
+  const input = { operation: 'op', thread_id: id, project: dir, n: 2, from: `wc/${id}`, to: `wc/new-r2/${id}`, slug: null, heads: {} };
+  try {
+    const result = await startRound(m, input, { command: () => { throw Error('git should not run'); }, commandAsync: async () => {} });
+    assert.deepEqual(result, { outcome: 'refused', reason: 'a git operation is running' });
+  } finally { resume(); await merge; }
+  assert.equal(m.threadGitOperations.has(id), false);
+});

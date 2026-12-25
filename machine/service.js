@@ -654,6 +654,7 @@ class MachineService {
     this.pendingCardRelays = new Map();
     this.structuredOffsets = new Map();
     this.threadLocks = new Map();
+    this.threadGitOperations = new Map();
     this.closingThreads = new Map();
     this.archiveMarkersPath = path.join(this.stateDir, 'archive-markers.json');
     this.archivingThreads = new Set();
@@ -7295,6 +7296,17 @@ class MachineService {
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
   async git(session, input) {
+    await this.withThreadLock(session.thread_id, () => {
+      this.threadGitOperations.set(session.thread_id, (this.threadGitOperations.get(session.thread_id) || 0) + 1);
+    });
+    try { return await this.gitOperation(session, input); }
+    finally {
+      const count = this.threadGitOperations.get(session.thread_id) - 1;
+      if (count) this.threadGitOperations.set(session.thread_id, count);
+      else this.threadGitOperations.delete(session.thread_id);
+    }
+  }
+  async gitOperation(session, input) {
     if (session.role === 'researcher') throw Object.assign(new Error('researchers cannot run git write operations'), { status: 403 });
     const operation = input.operation; const args = Array.isArray(input.args) ? input.args.map(String) : [];
     if (operation === 'authorize-coordinator-shell') return require('./lib/native/shell').authorize(this, session);
