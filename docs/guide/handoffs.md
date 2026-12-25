@@ -6,7 +6,7 @@ A handoff lets you pick up a thread on another machine or account using a file a
 
 You can export when the thread is idle at a stopping point after the idea is confirmed and mapping is finished, after the plan is approved, or when work is done. A package coordinator can be exported whenever it is quiet and on its branch, even without plan documents. A thread in a package can be handed off on its own. Changes must be committed, meaning saved in Git, and the repository's origin, its source address, must be on GitHub. Multi-repo threads, archived threads, the assistant and project leads cannot be exported. The lead is the agent guiding the thread; other agents include a sub-lead coordinating the build and a mapper examining the project. An aside is a side conversation. Wait if agents or the lead are busy, an aside is open, a root command or cross-project request is waiting, a Run a command card is waiting, starting or running, a file is uploading, a live lead restart or exact-session cleanup is still pending, or a receipt-linked delivery, buffered draft, or turn completion is still unsettled (which can keep export waiting even with a stopped lead and an empty queue). Handoff import advance also waits for the restart to settle. A finished thread's pull request must still be open. Start, move or leave an open saved list, and remove or start a saved next round, before export. Earlier rounds travel as chat history; their merged plans stay in the repository.
 
-Source: `protocol/app/lead.md:74-76`, `viewer/app/handoff-ops.js:29`, `viewer/app/handoff.js:320`, `viewer/app/handoff.js:351`, `viewer/app/handoff.js:379`, `viewer/app/handoff.js:190`, `viewer/app/handoff.js:316`, `viewer/app/handoff.js:317`, `viewer/app/handoff.js:321`, `viewer/app/handoff.js:325`, `viewer/app/handoff.js:326`, `viewer/app/handoff.js:355`, `viewer/app/handoff.js:363`, `viewer/app/handoff.js:372`, `viewer/app/handoff.js:374`, `viewer/app/handoff.js:379`, `viewer/app/handoff.js:393`, `viewer/app/lead-input.js:235`
+Source: `protocol/app/lead.md:74-76`, `viewer/app/handoff-ops.js:29`, `viewer/app/handoff.js:322`, `viewer/app/handoff.js:353`, `viewer/app/handoff.js:381`, `viewer/app/handoff.js:192`, `viewer/app/handoff.js:318`, `viewer/app/handoff.js:319`, `viewer/app/handoff.js:323`, `viewer/app/handoff.js:327`, `viewer/app/handoff.js:328`, `viewer/app/handoff.js:357`, `viewer/app/handoff.js:365`, `viewer/app/handoff.js:374`, `viewer/app/handoff.js:376`, `viewer/app/handoff.js:381`, `viewer/app/handoff.js:395`, `viewer/app/lead-input.js:235`
 
 ### What travels in a handoff?
 
@@ -17,7 +17,7 @@ already started, Archive keeps the checkout until handoff ownership settles. The
 thread shows the retained checkout while recovery is pending. A verified export stays
 available through Download after Archive.
 
-Source: `viewer/app/handoff.js:159`, `viewer/app/handoff.js:168`, `viewer/app/handoff.js:115`, `viewer/app/handoff.js:129`, `viewer/app/handoff.js:130`, `viewer/app/handoff.js:432-445`, `viewer/app/handoff.js:149-153`, `viewer/app/handoff-ops.js:133-142`, `viewer/app/handoff-ops.js:187`, `viewer/app/chat.js:725`, `viewer/app/handoff-ops.js:150-151`, `viewer/pages/thread.js:1932-1935`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:410`, `viewer/app/handoff-ops.js:351`, `viewer/app/handoff.js:563`
+Source: `viewer/app/handoff.js:161`, `viewer/app/handoff.js:170`, `viewer/app/handoff.js:116`, `viewer/app/handoff.js:131`, `viewer/app/handoff.js:132`, `viewer/app/handoff.js:434-447`, `viewer/app/handoff.js:151-155`, `viewer/app/handoff-ops.js:133-142`, `viewer/app/handoff-ops.js:187`, `viewer/app/chat.js:725`, `viewer/app/handoff-ops.js:150-151`, `viewer/pages/thread.js:1932-1935`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:412`, `viewer/app/handoff-ops.js:351`, `viewer/app/handoff.js:565`
 
 ### How do I import a handoff?
 
@@ -44,7 +44,7 @@ file again or press **Undo hand-off** to continue. If you archived the original,
 waits for earlier stops and any cleanup that shares the checkout or other resources
 needed to reopen it.
 
-Source: `viewer/app/handoff.js:192`, `viewer/app/handoff.js:195`, `viewer/app/handoff.js:566`, `viewer/app/handoff-ops.js:127`, `viewer/pages/thread.js:1929`, `viewer/app/handoff-ops.js:384`
+Source: `viewer/app/handoff.js:194`, `viewer/app/handoff.js:197`, `viewer/app/handoff.js:568`, `viewer/app/handoff-ops.js:127`, `viewer/pages/thread.js:1929`, `viewer/app/handoff-ops.js:384`
 
 ### What is the claim commit?
 
