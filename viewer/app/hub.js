@@ -197,7 +197,7 @@ class Hub {
       launch('queueRetryPromise', () => require('./quiet.js').checkQuiet(this).then(() => require('./follow-through.js').check(this)));
     }, this.queueRetryInterval);
     // On its own promise, so a machine that does not answer holds up nothing else.
-    const sweepRounds = () => launch('roundStartPromise', () => require('./round-start.js').sweep(this));
+    const sweepRounds = this.sweepRounds = () => launch('roundStartPromise', () => require('./round-start.js').sweep(this));
     this.waitTimer = setInterval(() => { if (this.closed) return; sweepRounds(); launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), require('./project-follow.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this), require('./harness-update.js').tick(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
@@ -416,6 +416,7 @@ class Hub {
     }));
     // Waiting launches can require other thread locks and machine I/O. They are a wake,
     // not part of the durable event receipt; the periodic pass also retries them.
+    if (payload.type === 'ready') require('./round-start.js').wake(this, payload.thread_id);
     const attributionPending = this.quotaPendingIndex?.has(payload.thread_id);
     if (attributionPending && !result.duplicate) require('./quota-pending.js').wake(this, payload.thread_id);
     if ((payload.reading || attributionPending) && !result.duplicate) setImmediate(() => {
@@ -653,6 +654,7 @@ class Hub {
       const after = await require('./private-secrets.js').reconcileAdmission(this, id, privateSecretCancel, { allowCreate: false }).catch(() => null);
       if (after?.state) result.state = after.state;
     }
+    require('./round-start.js').wake(this, id);
     const skip = result._postVerifySkip;
     if (skip) {
       delete result._postVerifySkip;
@@ -693,6 +695,7 @@ class Hub {
   _runMergePoll() {
     this.mergePolling = (async () => {
       do { this.mergePollRerun = false; await threads.pollMerged(this); } while (this.mergePollRerun);
+      this.sweepRounds?.();
     })().finally(() => { this.mergePolling = null; });
     return this.mergePolling;
   }
