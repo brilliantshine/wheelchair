@@ -1251,3 +1251,21 @@ test('settings description includes harness updates', async () => {
   try { await fs.writeFile(path.join(c.state, 'harness-updates.json'), JSON.stringify({ 'host/gpt': { finished_at: '2026-01-01T00:00:00Z', ok: false } })); const result = await api(c, '/settings'); assert.equal(result.body.harness_updates['host/gpt'].status, 'failed'); }
   finally { await close(c); }
 });
+
+
+test('branch routes accept known projects and pass through machine answers', async () => {
+  await withContext(async context => {
+    const hub = { state: new State(context.state) };
+    await settings.update(hub, value => { value.saved_dirs.push({ machine: 'hub', path: '/tmp/branch-project', name: 'Branch project' }); value.project_base_branch['/tmp/branch-project'] = 'dev'; });
+    const calls = [];
+    context.machine.branchAnswer = (route, input) => { calls.push({ route, input }); return route === '/v1/branches' ? { status: 200, body: { default: 'main', branches: ['main', 'dev'] } } : { status: 200, body: { outcome: 'refused', code: 'exists', message: 'dev already exists.' } }; };
+    const url = '/branches?machine=hub&project=%2Ftmp%2Fbranch-project';
+    assert.deepEqual((await api(context, url)).body, { default: 'main', branches: ['main', 'dev'], setting: 'dev' });
+    assert.deepEqual((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/branch-project', name: 'dev', from: 'main' } })).body, { outcome: 'refused', code: 'exists', message: 'dev already exists.' });
+    assert.equal((await api(context, '/branches?machine=hub&project=%2Ftmp%2Funknown')).status, 404);
+    assert.equal((await api(context, '/branches', { method: 'POST', body: { machine: 'hub', project: '/tmp/unknown', name: 'dev' } })).status, 404);
+    assert.deepEqual(calls, [{ route: '/v1/branches', input: { project: '/tmp/branch-project' } }, { route: '/v1/branches/create', input: { project: '/tmp/branch-project', name: 'dev', from: 'main' } }]);
+    context.machine.branchAnswer = () => ({ status: 503, body: { error: 'unavailable' } });
+    assert.deepEqual(await api(context, url), { status: 503, body: { error: 'unavailable' } });
+  });
+});
