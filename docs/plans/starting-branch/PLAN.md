@@ -571,7 +571,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard (gpt-6.1-terra) | worker-3 | Spec Validation rows for its items | done |
 | T9 | Failed-start picker, saved idea edit form and thread header (S5, S9, C1) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/app-edit-stub.spec.js` | Standard, Claude | worker-21 | Spec Validation rows for its items | done |
 | T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard, Claude | worker-22 | Spec Validation rows for its items | done |
-| R1 | Check a switch before touching the pull request, and four smaller switch fixes (remediation 1) | `viewer/app/base-switch.js`, `machine/lib/base-switch.js`, `machine/API.md`, their two test files | Standard, Claude | worker-23 | REMEDIATION-1.md | in_progress |
+| R1 | Check a switch before touching the pull request, and four smaller switch fixes (remediation 1) | `viewer/app/base-switch.js`, `machine/lib/base-switch.js`, `machine/API.md`, their two test files | Standard, Claude | worker-23 | REMEDIATION-1.md | done |
 | R2 | One owner for the project setting in the picker; Projects settings order (remediation 1) | `viewer/app/routes.js`, `viewer/app/API.md`, `viewer/pages/{branch-picker.js,projects.html}`, `viewer/test/{app-settings.test.js,app-new-thread.spec.js,app-repo-law.spec.js}` | Standard, Claude | worker-24 | REMEDIATION-1.md | done |
 
 ## Log
@@ -650,3 +650,6 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — The lead confirmed the four rare paths of verification 1 and has asked Collin about the phone header order; the present order stays meanwhile.
 - 2026-12-25 — R2 accepted (band: self, no scout here): script read and applied by the sub-lead; 55 Node tests and 62 Chromium specs pass, settings screens match the mockups' order.
 - 2026-12-25 — Choice: R2, routes.js: a machine that does not answer gets the server's usual error body plus the setting, written in the route, so viewer/server.js is unchanged.
+- 2026-12-25 — R1 accepted (band: self, no scout here): diff read by the sub-lead; 62 machine and 192 hub tests pass, then the whole viewer Node, machine and test-support suites.
+- 2026-12-25 — Choice: R1, check: a branch on GitHub built on a commit the switch sent also counts as sent; a merged pull request is refused before anything is saved.
+- 2026-12-25 — Choice: sub-lead, R1: the unreadable-branch message no longer says a push failed, since it can come before one.
