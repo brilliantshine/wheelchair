@@ -28,7 +28,7 @@ function fixture() {
   const service = { stateDir: path.join(root, 'state'), sessions: { lead }, options: { nativePilotProject: repo },
     withThreadLock: async (_, fn) => fn(), inRepoQueue: async (_, fn) => fn(), archiveFenced: () => false,
     archivingThreads: new Set(), archivedThreads: new Set(), closingThreads: new Set(), startingNames: new Map(),
-    liveTmux: () => new Set(), isAgentLive: () => true, pushesDrained: async () => ({ clear: true }),
+    liveTmux: () => new Set(), isAgentLive: () => true, pushesDrained: async () => ({ clear: true }), gitBusy: () => false,
     defaultBranch: async () => 'main', persistSessions: async () => {} };
   const input = { operation: 'op', thread_id: id, n: 2, from, to, project: repo, slug: null, heads: { primary: head } };
   return { root, repo, origin, run, base, head, service, input, start: opts => startRound(service, input, { command, commandAsync, ...opts }) };
@@ -388,4 +388,13 @@ test('document commits and round switches serialize in both orders', async () =>
       assert.notEqual(command('git', ['-C', f.repo, 'cat-file', '-e', `${to}:document`]).status, 0);
     }
   } finally { documents.document = original; }
+});
+
+test('a round refused for a running git operation starts once it ends', async () => {
+  const f = fixture(); let busy = true; f.service.gitBusy = () => busy;
+  assert.deepEqual(await f.start(), { outcome: 'refused', reason: 'a git operation is still running' });
+  assert.equal(f.run('branch', '--show-current'), from);
+  busy = false;
+  assert.equal((await f.start()).outcome, 'finished');
+  assert.equal(f.run('branch', '--show-current'), to);
 });
