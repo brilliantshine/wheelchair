@@ -140,13 +140,13 @@ function publish(thread, target, entry, record, text, { show = publication(threa
   const rounds = require('./rounds.js');
   const completion = require('./completion-merges.js');
   const snapshot = done && completion.snapshot(thread, done, thread.cards.indexOf(done));
-  const mergedCheck = card && (rounds.forCard(thread, card) < rounds.number(thread) || completion.isMerged(thread, snapshot) || completion.evidence(thread, snapshot)?.allRawMerged);
+  const mergedCheck = card && (rounds.forCard(thread, card) < rounds.number(thread) || completion.landed(thread, snapshot));
   return appendTrailer(thread, text, {
     show,
     ref: entry.submit_id,
     compact: Boolean(record && target.transport === 'native' && connectors.manifest(target.cli) && connectors.hub(target.cli).compactReceipt),
     // Required here, not at the top: that module requires this one.
-    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? mergedCheck ? "This Check's pull request is merged, so nothing is fixed in place; post the choice question (Keep going here, Open a new thread, Leave it) with this receipt, leaning to a round." : 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}${scoped ? `\n${scoped}` : ''}${round ? `\n${round}` : ''}` } : {}),
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? mergedCheck ? "This Check's pull request is merged, so nothing is fixed in place; post the choice question (Keep going here, Open a new thread, Leave it) with this receipt, leaning to a round." : 'This exact Check press authorizes a current in-place fix. If the PR is merged by now, nothing is fixed in place: post the choice question (Keep going here, Open a new thread, Leave it) with this receipt, leaning to a round. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}${scoped ? `\n${scoped}` : ''}${round ? `\n${round}` : ''}` } : {}),
   });
 }
 
