@@ -37,5 +37,5 @@
 .branch-offline { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 
 @media (max-width: 899px) {
-  .branch-picker button, .branch-picker input, .branch-picker select { min-height: 44px; }
+  .branch-picker button, .branch-picker .branch-trigger, .branch-picker input, .branch-picker select { min-height: 44px; }
 }
