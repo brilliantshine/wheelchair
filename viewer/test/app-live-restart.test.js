@@ -248,6 +248,15 @@ test('live replacement reconciles the outgoing answer before building context du
   assert.equal(machine.calls.filter((call) => call.route.endsWith('/restart') && call.body.action === 'stop').length, 1);
 });
 
+test('a restarted lead keeps what its launch said about starting rounds', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  machine.startHandler = body => ({ name: body.name, status: 'ready', worktree: body.worktree || '/tmp/wt', round_capable: true });
+  const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: thread.sessions[0].name, attempt_id: 'restart-round-capable' });
+  assert.equal(response.body.state, 'succeeded');
+  assert.equal((await hub.thread(thread.id)).sessions.find(session => session.live).round_capable, true);
+});
+
 test('restarting a recorded successor keeps the inherited queue on its still-running original', async () => {
   const { hub, machine } = await makeFixture();
   const thread = await seedLiveThread(hub);
