@@ -26,12 +26,12 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 | S3 machine move, journal, recovery | this run | `machine/lib/thread-round.js`, `machine/service.js:8426`, `machine/lib/thread-branch.js` | `machine/test/thread-round.test.js`, `machine/test/thread-branch.test.js` |
 | S4 plan assignment and running leads | this run | `machine/lib/native/documents.js:88-104`, `machine/lib/native/tools.js:178,296`, `machine/lib/native/lead.js:486`, `viewer/app/round-start.js:68-73` | `machine/test/native-runner.test.js`, C2 |
 | S5 consent action and scope | this run | `viewer/app/follow-through-consent.js:87,495` | `app-follow-through-consent.test.js` |
-| S5 Keep going here | this run | `viewer/app/round-start.js:380-397`, `viewer/pages/thread.js:5771` | `app-round-start.test.js`, `app-merged.spec.js` |
-| S5b saved next round | this run | `viewer/app/round-start.js:401-502`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5417` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
-| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:255-376`, `viewer/pages/thread.js:6330` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
+| S5 Keep going here | this run | `viewer/app/round-start.js:390-407`, `viewer/pages/thread.js:5762` | `app-round-start.test.js`, `app-merged.spec.js` |
+| S5b saved next round | this run | `viewer/app/round-start.js:411-519`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5408` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
+| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:255-386`, `viewer/pages/thread.js:6321` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
 | Archive wording | this run | `viewer/app/archive-confirmed.js:118` | `app-archive-confirmed.test.js` |
 | S6 recommendation | this run | `protocol/app/lead.md:70-108` | `protocol-rules.test.js` |
-| S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:731` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
+| S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:733` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
 | S8 follow-ups by round | this run | `viewer/app/threads.js:200,1631` | `app-round-start.test.js` (C4), `app-merged.test.js` |
 | S9 special threads | this run | `viewer/app/round-start.js:12-28`, `viewer/app/handoff.js:362-368`, `machine/lib/thread-round.js` (every member together) | `app-round-start.test.js`, `thread-round.test.js`, `app-handoff.test.js` |
 | S10 rules and guide | this run | `protocol/app/lead.md:70-108`, `protocol/app/cards.md:287-289`, `protocol/app/cards-lead.md:55-62,291-301`, `docs/guide/threads.md:276-280` | `protocol-rules.test.js`; every guide citation remapped by script and checked to be inside its file |
@@ -218,4 +218,37 @@ protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
 app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
 app-follow-through, -publication, -quota           exit 0  # pass 89   # fail 0
 browser: the same five specs                       exit 0  273 passed, 5 skipped (3.0m)
+```
+
+### Remediation 4
+
+Attempt 4 checked `ca05c1655`: both verifiers reported FAIL, 11 gaps after merging one duplicate. The list, the causes and the judgment of each are in `REMEDIATION-4.md`; each commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `older-typed-wins` | Fixed; "an answer in words counts from when it was sent, not from when the lead accepts it" |
+| `dead-lead-next` | Fixed; "a saved round whose lead died with it is given to the next lead" |
+| `declined-still-starts` | Fixed; "a request the user turned down on its question starts nothing" |
+| `stopped-next-starts` | Fixed; "a saved round that was stopped or passed over starts by itself after the next merge" now tries the old decision first. "a usage limit does not send a saved round away..." covers the other side |
+| `next-hides-button` | Fixed; "a saved next round takes the place of Keep going here once the lead has it" in `app-merged.spec.js` |
+| `merged-redraw` | Fixed; "the merged card drops its round buttons as soon as a start is pending" in `app-merged.spec.js` |
+| `move-repeat` | Fixed; the C4 test repeats the press and gets the same thread |
+| `files-round` | Fixed; the Files test in `app-doc.spec.js` now has the divider off the loaded page |
+| `next-list-used` | Rare path, accepted |
+| `question-composer`, `saved-round-duplicate` | No change, recorded choices |
+
+With the previous commit's hub files put back, 6 tests in `app-round-start.test.js` fail, one for each hub fix and one for the usage limit.
+
+Results on the fixed build (the test files of each line are the same as under Remediation 1):
+
+```
+app-rounds ... app-agents                          exit 0  # pass 207  # fail 0
+app-planning-approval ... app-remote-plan          exit 0  # pass 218  # fail 0
+app-round-start ... wc-cli                         exit 0  # pass 204  # fail 0
+thread-round, thread-branch, native-runner         exit 0  # pass 136  # fail 0
+app-documents ... app-handoff-import               exit 0  # pass 250  # fail 0
+protocol-rules, app-planning-remote-single         exit 0  # pass 116  # fail 0
+app-post-verify, app-archive-confirmed, app-gallery exit 0  # pass 109  # fail 0
+app-follow-through, -publication, -quota, app-chat exit 0  # pass 190  # fail 0
+browser: the same five specs                       exit 0  274 passed, 5 skipped (3.1m)
 ```
