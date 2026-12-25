@@ -293,6 +293,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | An answer typed in a question's box while a round is starting still reaches the lead and closes the question | Needs an answer in the moments a start is pending; refusing it could lose the user's words, and the app refuses it as a round choice | verification-5 |
 | A saved next round never starts if its thread then becomes a package, and its card does not say why | Needs a next round saved before Start building and then a conversion to a package in the same thread; the card stays visible and Remove clears it | verification-11 |
 | A lead restarted right after a round start whose reply was lost keeps the old branch name in the machine's session record, so it cannot write plan files | Needs the machine's reply to be lost and the lead to be restarted before the app asks again, which it does about once a minute; no work is lost, and restarting the lead once more gives it the new branch | verification-16 |
+| If the app stops between making a saved list's new thread and marking the list moved, the list can still be started or left, and the extra thread stays | Needs a crash in a sub-second window and then a different choice for the same list; nothing is lost, and pressing Move to a new thread again returns the same thread | verification-19 |
 
 ## Check Once Built
 
@@ -606,3 +607,5 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25: Verification attempt 18: the Claude verifier reported PASS and the GPT verifier four gaps. Three are fixed in T45 (REMEDIATION-18.md); the fourth, the pinned strip's Hide link, led to no change.
 - 2026-12-25 — T45 accepted (written by the sub-lead): every Spec command and 284 browser tests pass.
 - 2026-12-25 — Choice: T45, thread.js: once the lead has the saved round, its line still takes the place of the Keep going here button (S5b), but a box the user already opened, or text the card kept, stays and can be sent until the round begins (D21).
+- 2026-12-25: Verification attempt 19 on `c9ca28042` passed: the Claude verifier reported PASS and the GPT verifier one gap, a rare path now in Accepted Risks.
+- 2026-12-25: Full run on `c9ca28042`: the first run failed in three machine test files, which each pass alone twice; the repeat passed every suite. Details are in COMPLETION.md.
