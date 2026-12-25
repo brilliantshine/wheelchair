@@ -381,8 +381,8 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-9 | S2 approvals command | in_progress |
 | T5 | Round-scoped handoff, documents and remote plans | handoff*, peers, documents, remote-plan and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-14 | S7, S9 command | done |
 | T6 | Round-scoped card admission | viewer/app/cards.js, pr-gate, signin-requests, private-secrets, delivery-checks and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-12 | `app-hub.test.js app-done-gate.test.js` | in_progress |
-| T7 | Round start in the hub: checks, pending start, finishing save, recovery and command (tricky) | round-start.js, routes, hub, sessions, wc.js, thread-work and their tests | Standard | | `app-round-start.test.js wc-cli.test.js` | pending |
-| T8 | Choice consent, merged-card request, saved next round and saved lists (C4) (tricky) | follow-through*, round-start.js, threads.js, cards.js, routes and their tests | Standard | | S5 command | pending |
+| T7 | Record of moving to a new round in the hub: gate, refusals, pending start, outcomes, finishing save (tricky) | viewer/app/round-start.js, rounds.js `freeze`, test/app-round-start.test.js | Standard (gpt-6.1-terra) | | `app-round-start.test.js app-rounds.test.js app-merged.test.js` | pending |
+| T8 | Saved next round: save, activate, sweep, remove, archive wording (C3 hub half) (tricky) | round-start.js, threads.js, cards.js, thread-work.js, hub.js, compact.js, handoff.js kinds and their tests | Standard | | S5 command | pending |
 | T9 | Pages: round divider, header, list labels and Files by round | viewer/pages/, browser specs | Standard | | `app-threads.spec.js` | pending |
 | T10 | Pages: merged card box, next round card, saved list and archive wording | viewer/pages/, browser specs | Standard | | `app-merged.spec.js app-threads.spec.js` | pending |
 | T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | done |
@@ -395,6 +395,9 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T18 | Round-scoped mockups and comparison builds | gallery*, agreed-mockups, mockup-files, chat-mockups, chat-comparisons, comparison-* and their tests | Standard | wc-d33b7dd4b4fe-worker-15 | mockup and comparison tests | in_progress |
 | T19 | Serve every round's documents and the round labels (S7) | viewer/app/routes.js (documents routes, listThreads), viewer/app/chat.js (publicThread), viewer/app/API.md and their tests | Standard | | `app-documents.test.js app-thread-list.test.js` | pending |
 | T20 | Machine route, fences, running git operations and two outcome fixes (tricky) | machine/service.js, machine/lib/thread-round.js and their tests | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-18 | thread-round, thread-branch and char-service-branches tests | in_progress |
+| T21 | Round start command, relay route, fences, startup and sweep recovery, leftover readers in sessions.js and hub.js (tricky) | routes.js, hub.js, sessions.js, wc.js, thread-work.js, round-start.js `start` and their tests | Standard | | `app-round-start.test.js wc-cli.test.js` | pending |
+| T22 | The choice that authorizes a round: scope, consent, evidence, replay (tricky) | follow-through-consent.js, follow-through.js and their tests | Standard (gpt-6.1-terra) | | S5 consent command | pending |
+| T23 | Merged-card request and saved-list presses: start, move, leave (C4) (tricky) | threads.js, round-start.js, cards.js and their tests | Standard | | S5 command | pending |
 
 ## Log
 
@@ -438,3 +441,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T5, handoff-ops.js: an import records the round it landed in; the sub-lead made `rounds.imported` compare it (absent means round 1).
 - 2026-12-25 — Choice: T5, documents.js: a finished round's file list is cached by its frozen commit, and an outage is never cached. (Its report said "none" for choices; I listed 2.)
 - 2026-12-25: For T19: views.js `recordSlug` must be guarded by round and branch and refuse an earlier round's slug. For T8: follow-through-consent.js `prUrls` must use `rounds.imported`.
+- 2026-12-25: T7 and T8 were too broad for one worker each, as earlier tasks were. Split: T7 the hub's start record and finishing save, T22 the consent rules, T21 the command, fences and recovery, T8 the saved next round, T23 the presses and saved lists. T7 and T22 start now; T21 follows them and T20, then T8 and T23. T23 now owns C4.
