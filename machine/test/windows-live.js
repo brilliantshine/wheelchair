@@ -69,12 +69,12 @@ public static class LiveWindows {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 }
 '@
-function Windows { $list=[Collections.Generic.List[object]]::new(); [LiveWindows]::EnumWindows({ param($h,$l) [uint32]$owner=0; [void][LiveWindows]::GetWindowThreadProcessId($h,[ref]$owner); if ($owner -eq $a.pid -and [LiveWindows]::IsWindowVisible($h)) { $c=[Text.StringBuilder]::new(256); $t=[Text.StringBuilder]::new(1024); [void][LiveWindows]::GetClassName($h,$c,$c.Capacity); [void][LiveWindows]::GetWindowText($h,$t,$t.Capacity); $list.Add([pscustomobject]@{handle=$h.ToInt64().ToString(); class=$c.ToString(); title=$t.ToString(); enabled=[LiveWindows]::IsWindowEnabled($h)}) }; return $true },[IntPtr]::Zero) | Out-Null; return ,$list.ToArray() }
+function Windows { $list=[Collections.Generic.List[object]]::new(); [LiveWindows]::EnumWindows({ param($h,$l) [uint32]$owner=0; [void][LiveWindows]::GetWindowThreadProcessId($h,[ref]$owner); if ($owner -eq $a.pid -and [LiveWindows]::IsWindowVisible($h)) { $c=[Text.StringBuilder]::new(256); $t=[Text.StringBuilder]::new(1024); [void][LiveWindows]::GetClassName($h,$c,$c.Capacity); [void][LiveWindows]::GetWindowText($h,$t,$t.Capacity); $list.Add([pscustomobject]@{handle=$h.ToInt64().ToString(); class=$c.ToString(); title=$t.ToString(); enabled=[LiveWindows]::IsWindowEnabled($h)}) }; return $true },[IntPtr]::Zero) | Out-Null; return $list.ToArray() }
 $before=@(Windows)
-if ($a.cancel) { foreach ($w in $before) { if ($w.class -eq '#32770' -and $w.handle -ne $p.MainWindowHandle.ToInt64().ToString()) { [void][LiveWindows]::SendMessage([IntPtr]::new([long]$w.handle),0x111,[IntPtr]::new(2),[IntPtr]::Zero) } } }
+if ($a.cancel) { foreach ($w in $before) { if ($w.class -eq '#32770' -and $w.handle -ne $p.MainWindowHandle.ToInt64().ToString()) { [void][LiveWindows]::PostMessage([IntPtr]::new([long]$w.handle),0x111,[IntPtr]::new(2),[IntPtr]::Zero) } }; Start-Sleep -Milliseconds 300 }
 $after=@(Windows)
 ConvertTo-Json -InputObject @{before=$before; windows=$after} -Depth 4 -Compress`;
   const result = await psEnv.ps(script); if (result.code) throw new Error(`window listing: ${result.stderr}`);
