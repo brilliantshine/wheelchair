@@ -161,7 +161,7 @@ None. Nothing in the Spec exists at the approved commit.
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-10 | win-service, archive, planning and cleanup tests | done |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard at high effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-12 | win-service, service and native integration tests | done |
 | T5 | Shared Unity instructions, role rules and guide | machine/lib/win-prompt.js, prompt call in service.js, win-launch test, protocol/app worker, verifier and sub-lead, docs/guide, README index | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-3 | win-launch tests | done |
-| T6 | Live check foundation, slow startup and clean quit on a disposable project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-14 | windows-live.sh run by the sub-lead | in_progress |
+| T6 | Live check foundation, slow startup and clean quit on a disposable project | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard at xhigh effort, gpt-6.1-terra | wc-4837bb2a19bd-worker-15 | windows-live.sh run by the sub-lead | in_progress |
 | T7 | Remaining live scenarios: shared, restart, dirty quit, cancel, worker merge | machine/test/windows-live.js, windows-live.sh, test/fixtures/unity-min | standard | | windows-live.sh run by the sub-lead | pending |
 
 ## Log
