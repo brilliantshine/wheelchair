@@ -32,13 +32,13 @@ edit(P, "const multiQueues = new WeakMap();\n",
      "  map.set(id, (map.get(id) || 0) + change);\n"
      "}\n"
      "const running = (hub, id) => Boolean(live.get(hub)?.get(id));\n")
-edit(P, "async function attempt(hub, threadId, checkCardId) {\n", "async function attempt(hub, threadId, checkCardId, run_) {\n")
+edit(P, "async function attempt(hub, threadId, checkCardId) {\n", "async function attempt(hub, threadId, checkCardId, state) {\n")
 edit(P, "    if (check.steps.some(s => s.agent === 'broken')) return;\n",
      "    if (check.steps.some(s => s.agent === 'broken')) return;\n"
      f"    if ({SWITCH}.pendingAny(thread)) return;\n")
 edit(P, "      context = { thread, done, head, url: done.pr_url };\n",
      "      context = { thread, done, head, url: done.pr_url };\n"
-     "      run_.live = true; count(hub, threadId, 1);\n")
+     "      state.live = true; count(hub, threadId, 1);\n")
 edit(P, "    if ((await settings.load(hub)).auto_merge !== 'on' || currentDone(fresh)?.head !== head) {\n",
      f"    if ((await settings.load(hub)).auto_merge !== 'on' || currentDone(fresh)?.head !== head || {SWITCH}.pendingAny(fresh)) {{\n")
 edit(P, "  const promise = attempt(hub, threadId, checkCardId).catch(error => console.error('auto-merge:', error)).finally(() => { runs.delete(promise); allRuns.delete(promise); });\n",
@@ -80,7 +80,12 @@ edit('viewer/app/chat.js', "  delete publicThread._round_start;\n",
 edit('viewer/app/routes.js', "      delete thread._round_start;\n",
      "      delete thread._round_start;\n      delete thread._base_switch;\n      delete thread._base_switch_last;\n")
 
-edit('viewer/app/hub.js', "    await require('./round-start.js').settleForArchive(this, id);\n",
+P = 'viewer/app/hub.js'
+# A switch takes the thread lock itself, only around what it saves: never across the machine.
+edit(P, "    return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));\n",
+     "    if (['switch-base', 'create-branch'].includes(payload.action)) return sessions.sessionRequest(this, payload);\n"
+     "    return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));\n")
+edit(P, "    await require('./round-start.js').settleForArchive(this, id);\n",
      "    await require('./round-start.js').settleForArchive(this, id);\n"
      f"    await {SWITCH}.settleForArchive(this, id);\n")
 
@@ -92,9 +97,9 @@ edit(P, "      if (roundStart.pending(thread)) throw appError(409, 'a new round 
      f"      if ({SWITCH}.pendingAny(thread)) throw appError(409, {SWITCH}.refusal(thread));\n")
 
 P = 'viewer/app/wc.js'
-edit(P, "  if (operation === 'leads') return { path: '/session', body: { action: 'leads', all_projects: tail.includes('--all-projects') } };\n",
-     "  if (operation === 'leads') return { path: '/session', body: { action: 'leads', all_projects: tail.includes('--all-projects') } };\n"
-     "  if (operation === 'switch-base' || operation === 'create-branch') return baseRequest(operation, tail);\n")
+edit(P, "  if (!['start', 'stop', 'list', 'leads',",
+     "  if (operation === 'switch-base' || operation === 'create-branch') return baseRequest(operation, tail);\n"
+     "  if (!['start', 'stop', 'list', 'leads',")
 edit(P, "function assistantRequest(operation, tail, projectLead = false) {\n",
      """function baseRequest(operation, tail) {
   const { repo, rest } = takeRepo(tail, 'invalid --repo');
