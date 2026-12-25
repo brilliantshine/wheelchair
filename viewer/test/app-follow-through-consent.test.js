@@ -1101,6 +1101,7 @@ test('started decisions continue without starting again; unrelated records have 
 
 test('Check receipt instructions distinguish a finished round and a current unmerged Check', () => {
   const thread = require('./helpers/finished-round.js').finishedRound();
+  delete thread._completion_evidence; // The finished-round boundary is sufficient on its own.
   const lead = { name: 'lead', role: 'lead', live: true };
   const entry = { submit_id: 'test-ref' };
   const answer = record('check-request', { kind: 'card', card_id: 'check', check_done: 'done' });
