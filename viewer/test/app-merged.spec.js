@@ -199,7 +199,7 @@ test.describe('next round', () => {
     await slow(page.locator('#chat .card-merged').getByPlaceholder('What do you want next?')).toHaveValue('Add filters');
   });
 
-  test('an open list sits in the merged card and offers its three choices', async ({ page }) => {
+  test('an open list sits in the merged card and offers its three choices', { tag: '@firefox' }, async ({ page }) => {
     const made = await seed(page);
     const later = page.locator('#chat .card-merged .saved-later');
     await slow(later.locator('summary')).toHaveText('Saved for later: 2 things');
@@ -207,6 +207,11 @@ test.describe('next round', () => {
     await expect(later.locator('li')).toHaveText(['Remember recent filters', 'Filter by date']);
     await expect(later.getByRole('button')).toHaveText(['Start this next', 'Move to a new thread', 'Leave it']);
     await expect(page.locator('#pinned .card-deferred')).toHaveCount(0);
+    // The chat keeps the list as a record; its buttons are in one place at a time.
+    const record = page.locator('#chat .card-deferred');
+    await expect(record).toContainText('Remember recent filters');
+    await expect(record).not.toContainText('Choose what to do');
+    await expect(record.getByRole('button')).toHaveCount(0);
     // As in the mockup: full-size buttons, the last on its own row, nothing wider than the phone.
     const tops = await later.getByRole('button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top));
     expect(tops[1]).toBe(tops[0]); expect(tops[2]).toBeGreaterThan(tops[0]);
@@ -243,10 +248,13 @@ test.describe('next round', () => {
     await page.locator('#chat .card-merged').getByRole('button', { name: 'Keep it' }).click();
     const pin = page.locator('#pinned .card-deferred');
     await slow(pin).toContainText('Saved for later');
+    const record = page.locator('#chat .card-deferred');
+    await expect(record.getByRole('button')).toHaveCount(0);
     await pin.getByRole('button', { name: 'Move to a new thread' }).click();
     await slow.poll(async () => list(await saved(made.id)).saved).toBe('moved');
     const moved = list(await saved(made.id)).moved_to;
     expect((await saved(moved)).id).toBe(moved);
+    await slow(record.getByRole('link', { name: 'Open the thread' })).toBeVisible();
   });
 
   test('a saved next round takes the place of Keep going here once the lead has it', async ({ page }) => {
@@ -277,7 +285,7 @@ test.describe('next round', () => {
     expect((await saved(made.id)).next_round).toBeFalsy();
   });
 
-  test('a saved round that was passed over says why and gives the buttons back', async ({ page }) => {
+  test('a saved round that was passed over says why and gives the buttons back', { tag: '@firefox' }, async ({ page }) => {
     await seed(page, (t) => {
       t.cards.push({ id: 'next-1', kind: 'next_round', title: 'Search filters', work: 'plan', summary: 'Filters', at: '2026-01-02T00:00:00.000Z', created_at: '2026-01-02T00:00:00.000Z', session: null, answered: false, system: true });
       t.pinned.next_round = t.cards.at(-1);
