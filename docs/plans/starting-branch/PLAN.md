@@ -556,7 +556,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | T5 | tricky: Git half of switching a running thread (S7) | `machine/lib/base-switch.js`, its route and pending checks in `machine/service.js`, `machine/test/base-switch.test.js` | Standard (gpt-6.1-terra) |  | Spec Validation rows for its items | pending |
 | T6 | Branch picker and create form on New thread and Projects (S3, S4, S9) | `viewer/pages/{branch-picker,new,projects}.js`, their css and html, `viewer/test/{app-new-thread,app-repo-law}.spec.js` | Standard (gpt-6.1-terra) |  | Spec Validation rows for its items | pending |
 | T7 | tricky: Hub half of switching: command, pending switch, pull request base, refusals, Archive (S7, C2, C3) | `viewer/app/base-switch.js`, the callers named in S7, `viewer/app/wc.js`, a hub test file | Standard (gpt-6.1-terra) |  | Spec Validation rows for its items | pending |
-| T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard (gpt-6.1-terra) | worker-3 | Spec Validation rows for its items | in_progress |
+| T8 | Agent rules for the thread's base branch and switching (S5, S6, S8) | `protocol/`, `viewer/test/protocol-rules.test.js` | Standard (gpt-6.1-terra) | worker-3 | Spec Validation rows for its items | done |
 | T9 | Failed-start picker, saved idea edit form and thread header (S5, S9, C1) | `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/test/app-thread-header-menu.spec.js`, the stub form's page and spec | Standard (gpt-6.1-terra) |  | Spec Validation rows for its items | pending |
 | T10 | User guide, routers and API docs match the finished build | `docs/guide/`, `viewer/AGENTS.md`, `viewer/app/API.md`, `machine/API.md`, `test-support/test-map.json` | Standard (gpt-6.1-terra) |  | Spec Validation rows for its items | pending |
 
@@ -566,3 +566,5 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 - 2026-12-25 — T1's first worker (worker) stopped with nothing built: the brief was too big for one session. Split into T1 (branches.js and routes) and T11 (starts, pull requests), both staged; T1 restarts one effort step up (high).
 - 2026-12-25 — Order: T11 after T1; T3 to T6 after T11 and T2.
 - 2026-12-25 — T2's first worker (worker-2) also stopped with nothing built. Split into T2 (setting, routes, helpers), T12 (which branch each thread uses) and T13 (failed start, public facts), staged, one effort step up. Order: T12 after T1 and T2; T13 after T11 and T12; T3, T4 and T6 after T13; T5 after T11.
+- 2026-12-25 — T8 accepted (band: scout; read directly by the sub-lead because it is agent wording): 95 protocol tests pass. The sub-lead corrected five missed base-branch phrases and the two lines about what stubs start from.
+- 2026-12-25 — Choice: T8, `lead.md`: the switch table is written as short direct actions, keeping the Spec's stages.
