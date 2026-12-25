@@ -57,8 +57,8 @@ A locked two-part `deferred` card outside packages becomes a saved list with `sa
 card id. `start-saved` approves a planning round for those items and arrives as
 `[card <id>] start saved`; `move-saved` creates a
 follow-up; `leave-saved` leaves the list readable. When named by a saved next round it
-reads “In the next round” without buttons; removal reopens it. A stopped decision reopens a
-starting list. Lists remain separately pinned when no merged card is open. Archive names
+reads “In the next round” without buttons; removal reopens it. A starting list keeps its
+buttons until its round begins, and a stopped or replaced decision reopens it. Lists remain separately pinned when no merged card is open. Archive names
 an open list or saved next round and says it will not start while archived.
 
 ### `question`
@@ -297,7 +297,8 @@ first card and the divider in the chat. No session may post it.
 
 The app posts this pinned card with `{title, work, summary, list?}` when a next round is
 saved. A Remove press (`removed`) arrives as `[card <id>] removed: next round`. It shows
-whether it waits for merge, needs a lead restart, is starting or was refused. Only one can
+whether it waits for merge, needs a lead restart, is starting or was refused. One that was
+stopped, or passed over for another choice, waits for the next merge. Only one can
 be saved at a time. No session may post it.
 
 ### `artifact`
