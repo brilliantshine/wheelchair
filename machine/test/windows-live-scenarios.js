@@ -37,12 +37,14 @@ async function oneEditor(deps, pid, created) {
 async function openEditor(deps, ctx) {
   const started = deps.clock.now();
   let result = await deps.win('editor');
-  check(result.state === 'starting' && result.owned && result.pid, 'editor starts owned', result);
+  check(['starting', 'open'].includes(result.state) && result.owned && result.pid, 'editor starts owned', result);
   const pid = result.pid;
   let original;
-  ctx.log(`editor starting, owned, pid ${pid}`);
+  ctx.log(`editor ${result.state}, owned, pid ${pid}`);
   while (true) {
-    ctx.remaining('editor open and driver ping');
+    if (deps.clock.now() >= started + deps.timeoutMs) {
+      throw new NotCovered(`editor startup limit; windows: ${JSON.stringify((await deps.prompt(original)).windows)}`);
+    }
     const identity = await oneEditor(deps, pid, original?.created);
     original ||= identity;
     if (result.state === 'open') {
@@ -60,6 +62,11 @@ async function openEditor(deps, ctx) {
     }
     check(result.state === 'starting' && result.owned && result.pid === pid, 'editor remains starting with same pid', result);
     ctx.log(`editor starting after ${(deps.clock.now() - started) / 1000}s, pid ${pid}`);
+    if (deps.clock.now() + 5000 >= started + deps.timeoutMs) {
+      await deps.clock.sleep(Math.max(0, started + deps.timeoutMs - deps.clock.now()));
+      await deps.prompt(identity);
+      throw new Error('editor still starting at the limit');
+    }
     await ctx.sleep(5000, 'editor open');
     result = await deps.win('editor');
     check(result.owned && result.pid === pid && ['starting', 'open'].includes(result.state), 'same editor on repeat', result);

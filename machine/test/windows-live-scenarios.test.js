@@ -27,7 +27,7 @@ function fake(options = {}) {
         modal = dirty;
         open = dirty; return { reason: 'Quit requested; finish any save prompt and wait for the editor to exit.', state: 'open', owned: true, pid: 42 }; }
       if (args[1] === '--status') return { state: open ? 'open' : 'absent', owned: true, pid: open ? 42 : undefined };
-      open = true; calls++; return { state: calls === 1 ? 'starting' : 'open', owned: true, pid: 42 };
+      open = true; calls++; return { state: calls === 1 && !options.initialOpen ? 'starting' : 'open', owned: true, pid: 42 };
     },
     worker: { name: 'worker', worktree: path.join(repo, 'worker'), branch: 'fixture-worker' },
     head: () => 'a'.repeat(40),
@@ -109,7 +109,7 @@ test('cancel targets only the silent modified-scene dialog', async () => {
 });
 
 test('driver loads after the main window', async () => {
-  const f = fake({ loadedAt: 19000 });
+  const f = fake({ initialOpen: true, loadedAt: 19000 });
   assert.equal(await run('slow-startup', f.deps), 0);
   assert.ok(f.deps.clock.now() >= 19000);
 });
