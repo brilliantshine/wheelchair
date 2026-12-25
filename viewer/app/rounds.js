@@ -19,6 +19,12 @@ function forSlug(thread, slug) {
   if (now.slug === slug) return now;
   return [...earlier(thread)].reverse().find(r => r.slug === slug) || null;
 }
+// The current round's plan among the plan directories its branch added: the only one left once those
+// of finished rounds are set aside, or null.
+function ownSlug(thread, names) {
+  const own = names.filter(name => name && !earlier(thread).some(round => round.slug === name));
+  return own.length === 1 ? own[0] : null;
+}
 function at(thread, time) {
   const stamp = typeof time === 'number' ? time : typeof time === 'string' && time ? Date.parse(time) : NaN;
   if (!Number.isFinite(stamp)) return null;
@@ -87,4 +93,4 @@ function shipped(thread, n) {
   return { n, title: round.title ?? null, prs: (round.prs || []).map(({ repo, pr_url }) => ({ ...(repo ? { repo } : {}), pr_url })),
     ...(done ? { done: { title: done.title, can_do: done.can_do || [], ...(done.note ? { note: done.note } : {}) } } : {}) };
 }
-module.exports = { ofCard, begunBy, nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };
+module.exports = { ownSlug, ofCard, begunBy, nameOf, shipped, labels, number, boundaryIndex, currentCards, currentSessions, imported, earlier, cardsOf, forCard, forSlug, at, builtOn, freeze };
