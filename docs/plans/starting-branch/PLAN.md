@@ -111,8 +111,12 @@ Built on the merged rounds work (Decision 10, pull request 436).
 - `createWorktree` and `createMultiWorktree` cut a new lead checkout from the freshly fetched base and
   report that base as `default_branch` in every return path (new, existing, planning, imported,
   verifier, worker). An existing checkout is never re-cut.
-- `freeze` in `viewer/app/rounds.js` saves the finished round's effective base, per member. A round saved
-  before this feature has none and reads as the thread's present base.
+- `freeze` in `viewer/app/rounds.js` saves the finished round's effective base, per member. Before a round
+  start or a switch changes the thread's base, the old base is written onto every finished round that has
+  none, so rounds from before this feature keep theirs. Until then they read as the thread's present base.
+- A dependent follow-up copies its parent's members without their bases (`createStub` in
+  `viewer/app/threads.js` copies `default_branch` today), so the first start fills them from the table
+  below. A branch picked for the follow-up itself is kept.
 - Restart, account switch and live restart keep the base. Session records' saved `multi_repo` carries it.
 
 A branch picked for the thread itself, before it starts, wins in every row; the row gives the fallback.
@@ -124,9 +128,18 @@ A branch picked for the thread itself, before it starts, wins in every row; the 
 | Follow-up that depends on its parent | The effective base of the parent's round it builds on (`builtOn` in `viewer/app/rounds.js`), matched by repository path and read when it is opened; the setting for a repository the parent lacks |
 | Independent follow-up | The setting when it is opened |
 | Package part | The coordinator's effective base, matched the same way |
-| New round of the same thread | The thread's effective base, per member, in place of `service.defaultBranch` in `machine/lib/thread-round.js`. `wc.js round start` and the native `wheelchair_round` tool take an optional `--base <branch>` (`<alias>:<branch>` for multi-repo, repeatable) that replaces it for this and later rounds and counts as a choice. The lead passes it only when the user asked for another branch. A round start in flight or finished keeps its resolved bases, and a retry of it naming others is refused; a refused start keeps none. Finishing the start saves the base on the hub thread and the machine's session records |
+| New round of the same thread | The thread's effective base, per member, in place of `service.defaultBranch` in `machine/lib/thread-round.js`. `wc.js round start` and the native `wheelchair_round` tool can name another base (**Another base for a round** below), which replaces it for this and later rounds and counts as a choice. A round start in flight or finished keeps its resolved bases, and a retry of it naming others is refused; a refused start keeps none. Finishing the start saves the base on the hub thread and the machine's session records |
 | Assistant or project lead `start` and `save-idea` | An optional `--base <branch>`, passed like `--verification`; else the setting |
 | Imported handoff | The base in the file |
+
+**Another base for a round.** `wc.js round start` takes a repeatable `--base <branch>`, or
+`--base <alias>:<branch>` in a multi-repo thread; `wheelchair_round`, the hub route and the saved scope
+carry the same values as `base`, an array of strings. When the user asked for another branch, the lead
+puts it in the `round` scope of the question it offers. The app shows it with the scope, freezes it, saves
+it on `next_round` with the rest, and uses it when that round starts, now or after the merge and whichever
+lead starts it. The start instruction delivered to the lead names it. A `--base` on the command wins over
+the frozen one; the lead passes one only for a branch the user named, as in a merged card's typed request
+or after a missing base (S5).
 
 A handoff file carries `base_branch` only when one was chosen, under a new file version written only in
 that case, so other files still import on older hubs.
@@ -360,7 +373,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | S1 multi-repo | `machine/test/multi-repo-workspace.test.js`, `viewer/test/multi-repo-projects.test.js` |
 | S1 planning checkout, restart | `machine/test/planning-sub-lead.test.js`, `machine/test/service-live-restart.test.js`, `viewer/test/app-live-restart.test.js` |
 | S1 new, saved, follow-up, package, assistant, project lead | `viewer/test/app-new-thread.test.js`, `app-new-stub.test.js`, `app-packages.test.js`, `assistant.test.js`, `app-project-lead-parity.test.js` |
-| S1, S5 rounds | that thread's `viewer/test/app-round-start.test.js` real hub and machine fixture: a `dev` thread starts round 2 at freshly fetched `dev`; an out-of-date machine and a missing base refuse before the checkout moves; `--base` works from `wc.js` and `wheelchair_round` (`machine/test/native-runner.test.js`); after round 2 moves from `main` to `dev`, a follow-up of round 1 starts from `main` |
+| S1, S5 rounds | that thread's `viewer/test/app-round-start.test.js` real hub and machine fixture: a `dev` thread starts round 2 at freshly fetched `dev`; an out-of-date machine and a missing base refuse before the checkout moves; `--base` from `wc.js`, and `base` from `wheelchair_round` through the file's existing real native-lead fixture, both change the checkout and the saved base; a round saved for after the merge with `dev` starts there under a replacement lead; after round 2 moves from `main` to `dev`, a follow-up of round 1 starts from `main`, single and multi-repo, also when round 1 finished without a saved base |
 | S1 base stays put | `viewer/test/app-new-thread.test.js`: a later start after the repository default is renamed keeps the recorded base, single and multi-repo |
 | S5 failed start | `viewer/test/app-new-thread.test.js`, `app-new-stub.test.js`: message shown, another branch picked, the first message delivered once |
 | S1 handoff | `viewer/test/app-handoff.test.js`, `app-handoff-import.test.js`: files without a choice (plain and with a gallery) keep today's version and shape; a file with one uses the new version and survives import |
@@ -377,6 +390,7 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 |------|--------------|-------|
 | A thread handed to another machine, switched there and handed back is not imported over the copy left behind; the import says both moved on and changes nothing | Needs a handoff, a switch after it and a handoff back; nothing is lost and importing elsewhere still works (`viewer/app/handoff-import.js:58`) | review-round-1 |
 | A thread with no chosen branch that is handed off after the repository's default branch is changed records the new default on import | Needs a default-branch change and a handoff of unfinished work; the header or a refused `done` shows it and a switch corrects it | review-round-2 |
+| A round start saved just before the hub stops is resumed against a machine downgraded to a version without bases, and cuts from the repository default | The start was only saved after that machine passed the version check, so it needs a downgrade during an interrupted start | review-round-4 |
 | Someone merges on GitHub in the seconds between a switch changing the pull request's base and its push | Two actors inside a few seconds; no order of the two steps removes it both ways | planning |
 
 ## Check Once Built
@@ -476,6 +490,18 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 **Input:** `e4e27c681933f0d29ed9712170679732050655fc`. **State:** reserved.
 
 **Changed since Round 3** (`git diff 0e44aae6b e4e27c681 -- docs/plans/starting-branch/PLAN.md`): the round 3 fixes in S1, S7 and S8, C3 and C4; then, after pull request 436 merged, S1 (follow-up uses the base of the parent's round it builds on, `freeze` saves a round's base, `wheelchair_round` option, when the lead passes `--base`, where a round start saves the base), Evidence, Decision 21, the rounds row in Validation.
+
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
+
+**Outcome:** unclean.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | minor | Rounds finished before this feature lose their base when a later round moves | upheld | S1: old base written onto them first |
+| both | major / minor | A saved next round can lose the branch the user asked for | upheld | S1: Another base for a round |
+| mechanics | major | A multi-repo follow-up copies the parent's later bases | upheld | S1: copied without bases; Validation |
+| mechanics | major | A resumed round start skips the version check | accepted-risk | Rare path: needs a machine downgrade during an interrupted start |
+| mechanics | minor | Native `--base` test mocks the receiver; field shape undefined | upheld | S1 names `base`; Validation uses the real fixture |
 
 ## Implementation Tasks
 
