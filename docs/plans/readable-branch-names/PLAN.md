@@ -336,6 +336,7 @@ None.
 | T9 | API docs, routers and guide (S7), after T8 | `machine/API.md`, `viewer/app/API.md`, routers, `docs/guide/` | standard | worker-17 (gpt-6.1-terra) | 8, 10 | in_progress |
 | T10 | Other hub readers use the saved branch (S6 hub), split from T4 | `viewer/app/{sessions,threads,cards,packages,remote-plan,routes,gallery}.js` and their tests | standard | worker-9 (gpt-6.1-terra, xhigh) | 7, 9 | done |
 | T11 | Settle before a lead switch, live restart and export (S3), after T7; tricky | `viewer/app/{succession,live-restart,handoff}.js` and their tests | standard | worker-14 (gpt-6.1-terra, xhigh) | 6, 7 | done |
+| T12 | A real multi-repo rename, then a lead restart and an automatic switch (Check Once Built 4 and 5), split from T8 | `viewer/test/app-planning-remote-{single,multi}.test.js`, `viewer/test/app-lead-succession.test.js` | standard | — | 4, 5 | pending |
 
 ## Log
 
@@ -381,3 +382,4 @@ None.
 - 2026-12-24 — Choice: sub-lead, `succession.js` `recordPromotedExit`: a lead that exits while its branch is unconfirmed gets the usual ended card with Restart, which settles first. Settling comes before recovery is marked open, because an open recovery blocks settling and would leave the thread stuck.
 - 2026-12-24 — T8 and T9 started together: T8 changes tests only and T9 documents only.
 - 2026-12-24 — T9: worker-16 stopped without changing anything. Rewritten as a list of exact text edits for a fresh worker-17; the guide's line-number remap moves to the sub-lead, as a script run after the last merge.
+- 2026-12-24 — T8 split: worker-15 proved row 3 and stopped with rows 1, 2, 4 and 5 undone. It continues with 1 and 2; rows 4 and 5 become T12.
