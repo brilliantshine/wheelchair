@@ -46,6 +46,10 @@ Append-only.
 | D14 | A two-part plan's hardening list stays in the thread and is offered on the merged card with a start button; the user can move it to a new thread or leave it | They will want to try the first part before deciding the hardening is worth it | user |
 | D15 | A two-part package member still posts its follow-up thread as today | Package members cannot start rounds (D8) | defaulted |
 | D16 | Agreed mockups (question b5e00936-9410-55d5-477c-5798734b15c1, version gv-36ce61a9-4374-489f-84ca-f9707cc66d6d), in order: `artifacts/mockup-merged-v5.html`, `artifacts/mockup-merged-open-v5.html`, `artifacts/mockup-next-round-saved.html`, `artifacts/mockup-next-round-starting.html`, `artifacts/mockup-saved-for-later-v2.html`, `artifacts/mockup-round-start-v4.html`, `artifacts/mockup-close-v3.html`, `artifacts/mockup-unrelated-v3.html`, `artifacts/mockup-building-v4.html`, `artifacts/mockup-documents-v4.html`, `artifacts/mockup-list-v3.html`, `artifacts/mockup-desktop-v3.html` | Collin approved the whole set; the Spec's Mockups table lists sizes and states | user |
+| D17 | A saved next round completes its question at once; the hub creates a fresh decision record when the round can start | An open request kept across the wait can spend its one continuation and loses its proof when the lead is replaced (`follow-through.js`) | review-round-1 |
+| D18 | The locked deferred card is itself the saved list, shown inside the merged card or on its own | One identity for claims and buttons, and it cannot be stranded by closing the merged card | review-round-1 |
+| D19 | No separate "needs you" rule for round choices pressed by the assistant or a project lead | They relay the user's instruction on every other choice; the extra rule only covered some paths | review-round-1 |
+| D20 | Start this next always means planning; a small fix takes a new question | Nothing is edited without a yes for that edit | review-round-1 |
 
 ## Spec
 
@@ -78,8 +82,10 @@ Each reads through `rounds.js`; none computes a boundary itself.
 | Area | Rule in a later round |
 |---|---|
 | Done and merged (`cards.js` `currentDone`, `completion-merges.js`, `status.js` `doneBoundary`) | Only this round's Done counts. `imported.stage` and `imported.pr_url` stand in for a Done in round 1 only. Queued earlier snapshots are still polled |
-| Status, list, board, agents | Shows this round's stage from its first moment, never Merged from an earlier one. With no plan or progress yet, the label is Idea for planned work and Building for a fix |
+| Status, list, board, agents (`status.js`, including `activeProgress`'s search for the newest progress, and `polling.js` facts) | Shows this round's stage from its first moment, never Merged from an earlier one. With no plan or progress yet, the label is Idea for planned work and Building for a fix |
 | Offers, idea and deferred pins, approvals, Start building, build handoff, succession, project delegation and follow (`cards.js`, `chat.js`, `planning.js`, `succession.js`, `succession-policy.js`, `project-delegation.js`, `project-follow.js`) | Only this round's cards and helpers are evidence |
+| Singleton cards (`cards.js:82`) | A new idea, deferred or progress card neither inherits from nor replaces an earlier round's |
+| Handoff readers (`handoff.js` `exportReason`, `stageFor`, `donePr`, `donePrs`) and their callers in `peers.js` | Only this round's merged cards, approvals and Done count; the exported history is unchanged |
 | Check and post-verification | Matched within the round |
 | Auto-merge | Only this round's Done cards can hold it. The hold for an imported thread applies to round 1 only |
 | Mockups | The current set starts empty. Earlier versions and agreements stay viewable. An earlier unanswered mockup question never blocks a new one |
@@ -89,65 +95,86 @@ Each reads through `rounds.js`; none computes a boundary itself.
 
 ### S3. Starting a round
 
-**Allowed** only for a thread whose current round has a Done and every pull request in it is merged on GitHub (live state, as `refuseInPlaceFix` reads it, not the Done head). Checked when offered and again at start.
+**Allowed** only when the current round has a completion with at least one pull request (its Done, or in round 1 the imported stand-in) and every one of them is `MERGED` on GitHub now. The merged commit need not equal the Done's. This is checked when a start is offered and again at the start. Saving a next round (S5b) has no such gate.
 
 **Refused**, changing nothing and saying why, when: a helper is live, waiting to start or has an unanswered start; a planning assignment is unsettled; post-verification is running; a command or root command is waiting or running; a lead restart, replacement or branch naming is pending; the thread is archived, handed off, a package or a package member; another round start is pending; or the machine lacks the operation ("needs updating").
 
-**Order.** The lead runs `wc.js round start` (native tool `wheelchair_round` for leads without a shell) with the decision's record and proof.
+**Order.** The lead runs `wc.js round start` (native tool `wheelchair_round` for leads without a shell) with the decision's record, proof, the round's `title` and its `work`. Title and work must match a frozen scope when the choice had one; for a typed merged-card request the lead supplies them.
 
-1. Hub, under the thread lock: check, save `_round_start = {id: <decision record id>, n, from, to}`.
+1. Hub, under the thread lock: check, save `_round_start = {id: <decision record id>, n, from, to, title, work}`.
 2. Hub calls the machine, `POST /v1/thread-round`, without holding the lock.
-3. Hub, under the lock, in one save: freeze the finished round, clear current fields, withdraw leftover open questions, approvals, offers and deferred lists ("A new round started"), post the `round` card, set the new branch, remove `_round_start`.
-4. The command prints the new branch, its base, and any work left on the old branch. The lead tells the user about left-over work in plain words.
+3. Hub, under the lock, only for the same operation id and a finished receipt, in one save:
+   - freeze the finished round and clear the current-round fields;
+   - withdraw its open lead cards that wait on the user, offers, and unlocked deferred lists ("A new round started"), close its merged card, and clear pins;
+   - post the `round` card and set `thread.round` with the decision;
+   - set `thread.branch`, and the branch on the live lead's session and its member bindings, as `branch-name.js:45` does; ended sessions keep theirs;
+   - mark a started saved list or next round as used, and remove `_round_start`.
+4. The command prints the new round, branch and base, that a new plan needs a new slug, and any work left on the old branch. The lead tells the user about left-over work in plain words.
 
-`viewer/app/round-start.js` owns this. The record id is also the machine operation id, and a decision used by any round is refused, so no replay starts a round twice. Hub startup and a repeated command both finish a pending start.
+**While `_round_start` is pending** the hub refuses, with "a new round is starting", helper starts, command and root runs, Start building, handoff, and another round start. Archive first settles the pending start. The machine refuses helper starts and `wc.js git` writes for that thread while its journal is unfinished. Messages still queue, and the lead may be restarted.
+
+**Outcomes.** The machine returns exactly one of these, saved in its journal under the operation id:
+
+| Outcome | Hub |
+|---|---|
+| `refused`: nothing changed, or every member was moved back | Clears `_round_start`, returns the reason. The decision stays usable, so the same command can be run again |
+| `finished`: every member is on the new branch | Runs step 3. A repeated command after that returns the saved success |
+| `incomplete`, or no answer | Keeps `_round_start`. Hub startup, the merge sweep and a repeated command ask again with the same id until one of the other two is known, even if the lead that asked has died |
+
+`round-start.js` owns this. A decision used by any round is refused for another, so no replay starts a round twice.
 
 **Machine** (`machine/lib/thread-round.js`, modelled on `branch-rename.js`: thread lock, then members' repository queues in sorted order, with a journal written before each change):
 
-1. Same id, finished: return the saved receipt. Another unfinished id: 409.
+1. Same id, `finished`: return the saved receipt. Same id, `refused`: check afresh. Another id while one is unfinished: 409.
 2. For every member first: on `from`; no merge, rebase, cherry-pick or revert in progress; no push that may still land; only the lead live.
 3. Fetch every member, record each default tip as its base, and confirm `to` exists neither locally nor remotely.
-4. Commit modified and untracked files to the old branch as "Saved before round N". Never push it. Record commits not on the default branch.
+4. Commit modified and untracked files to the old branch as "Saved before round N". Never push it. Record this commit and any commits after the merged pull request's head as left-over work; commits that were in the pull request are not left over, however it was merged.
 5. Switch each member with `git checkout --no-overwrite-ignore --no-track -b <to> <base>`; an ignored file is never overwritten.
-6. Release the plan assignment, update the lead session's branch, save, finish the journal.
+6. Release the plan assignment, update the lead session's branch, save, finish the journal. Each part is safe to repeat for the same operation id.
 
-A retry skips members already on `to` with the recorded base in their history. If a member fails, the others are moved back and `to` is deleted only while it equals its base. If that fails too, the pending record stays, helpers and pushes are refused, and a retry continues.
+A retry skips members already on `to` with the recorded base in their history. If a member fails, the others are moved back, `to` is deleted only while it equals its base, and the outcome is `refused`. If moving back fails too, it is `incomplete` and a retry continues forward.
 
 The old local branch is always kept. The new name is `wc/<name>-r<N>/<thread id>`, from the round's title, shortened to fit `matches`; `thread-branch.js` owns it. `branch_unnamed` and `branch_wanted` are cleared.
 
 ### S4. Plan assignment
 
-`machine/lib/native/documents.js` gains a release step that renames the thread's assignment file to a per-round file. The lead's first new `IDEA.md` then assigns the new slug as today. A running lead's `native_plan` and saved owner binding are not rewritten; the checks that compare a lead's `native_plan` (`:113`, `:143`, `:144`) also accept a slug this thread has released. `resumeAssignment` gets no slug while the round has none.
+- `machine/lib/native/documents.js` gains a release that renames the thread's assignment file to one named for the finished round, for that exact slug and operation id. The lead's first new `IDEA.md` then assigns the new slug as today.
+- A running lead's `native_plan` and saved owner binding are not rewritten. The machine checks that compare a lead's `native_plan` (`:113`, `:143`, `:144`) also accept a slug this thread has released.
+- The lead's own tool process checks the path against its launch slug first (`machine/lib/native/tools.js:346`). A lead launched under thread-wide assignment is told so in its launch configuration, whatever slug it resumed; its tool then passes the slug from the path and the machine decides. A fixed-plan scope keeps today's check. Helpers keep their exact slug.
+- `resumeAssignment` gets no slug while the round has none.
+- A lead launched before this feature lacks these parts. The app detects that from the launch record and the card asks the user to restart the lead first.
 
 ### S5. How the user's choice authorizes it
 
-- A new consent action `round`, beside `plan`, `fix`, `follow-up` and `none`, in the card and native tool validators. The question carries `round: {option, title, work, summary}`, frozen and bound by digest as follow-up scope is.
-- `work: fix`: that one press covers the round and the described fix. `work: plan`: it covers the round and planning only; the idea, plan and Start building approvals follow as usual. A fix that turns out to need a plan gets a new question.
+- A new consent action `round`, beside `plan`, `fix`, `follow-up` and `none`, in the card and native tool validators. The question carries `round: {option, when: 'now'|'after-merge', title, work, summary}`, frozen and bound by digest as follow-up scope is.
+- `work: fix`: that one press covers the round and the described fix. `work: plan`: it covers the round and planning only; the idea, plan and Start building approvals follow as usual. Moving from one to the other always takes a new question, asked in the round if it has started.
 - **The merged card** gains **Keep going here**, which opens a box on the card (placeholder "What do you want next?"). Sending it is press action `next-round`, arrives as `[card <id>] next round: <text>`, closes the card, and creates a decision record the way a Check's fix press does (`threads.js`, `followThrough`). It is itself an affirmative `round` choice for that text. The lead starts the round directly, unless the request is clearly unrelated or too unclear to scope, when it posts the choice question first.
-- **Asked in ordinary chat after a merge**, the lead posts the choice question: **Keep going here**, **Open a new thread**, **Leave it**.
-- These buttons appear only on the current round's merged card, only while S3's **Allowed** rule holds, and never on a package member. **Keep it** closes the card; the user can still ask in chat. With no live lead the card keeps the typed text and asks the user to restart the lead. The assistant and project leads may not press `next-round`, `start-saved`, `move-saved` or `leave-saved` (403, "starting a round needs you").
-- A refused start never consumes the decision. The lead says why in plain words, clears what it can (such as stopping a finished helper) and retries.
+- **Asked in ordinary chat after a merge**, the lead posts the choice question: **Keep going here**, **Open a new thread**, **Leave it**. This also covers a pull request that merged at another commit, where the app posts no merged card.
+- **Keep going here** appears only on the current round's merged card, only while **Allowed** holds, and never on a package member. **Keep it** closes the card. With no live lead the card keeps the typed text and asks the user to restart the lead. Presses by the assistant or a project lead are handled as on any other choice.
+- The record delivered to the lead includes how to start the round, so a long-running lead does not depend on its launch instructions.
 - Evidence: `thread.round.decision` shows the start; a linked Done (`fix`) or question, offer or approval (`plan`) in this round completes it. The request stays open in between, so a replacement lead continues the work.
 - A merged Check's **Fix it now** leads to the choice question, leaning to a round.
 
 ### S5b. Saving the next round before the merge
 
-- When the user asks for more work while this round is still being planned, built, checked or waiting to merge, the lead posts the choice question with **Save it as the next round**, **Open a new thread** and **Leave it**. Work that belongs in the current plan still changes that plan while planning is open, and a small fix still joins an open pull request.
-- The first option is the consent action `round` with the same frozen scope; because the round cannot start yet, it is saved as `thread.next_round = {card, decision, title, work, summary}` and shown as a pinned `next_round` card posted by the app, "Next round: <title>", "Starts when the pull request merges", with Remove (press action `removed`, arriving as `[card <id>] removed: next round`). The user's press authorizes the start after the merge; nothing asks again.
-- One saved next round per thread. A further request adds to it through a fresh question that shows the combined scope and replaces the card once accepted. Remove drops it and closes its request.
-- When every pull request of the round is merged, the hub tells the live lead once, and the lead runs the round start with the saved decision. The merged card then reads "Next round: <title> is starting" in place of **Keep going here**. With no live lead the message waits for the next one, and the restart context carries `next_round`.
+- When the user asks for more work while this round is still being planned, built, checked or waiting to merge, the lead posts the choice question with **Save it as the next round** (`when: after-merge`), **Open a new thread** and **Leave it**. Work that belongs in the current plan still changes that plan while planning is open, and a small fix still joins an open pull request.
+- Accepting it posts a pinned `next_round` card and saves `thread.next_round = {card, title, work, summary}` in one save. That completes the question's request, so nothing waits on it. The card reads "Next round: <title>", "Starts when the pull request merges", with Remove (press action `removed`, arriving as `[card <id>] removed: next round`).
+- **Starting it.** `round-start.js` has one check, `activate(thread)`: a next round is saved, no start is pending, and **Allowed** holds. It runs when a next round is saved, when the merge sweep sees every pull request merged (whether or not a merged card was posted), when a lead becomes ready, and at hub startup. When it passes, the hub creates one decision record for the `next_round` card, choice `round`, as if pressed then, and delivers it to the live lead. From there it has the ordinary life of a decision, including a restart. It is created once per saved round, and only when a lead is live.
+- The `next_round` card always says where it stands: waiting for the merge, "Restart the lead to begin", starting, or why the last try was refused. The merged card shows "Next round: <title> is starting" in place of **Keep going here** only once the record is delivered, and the same status text before that.
+- One saved next round per thread. A further request adds to it through a fresh question that shows the combined scope and replaces the card once accepted. Remove works until the start is pending; it drops the saved round and stops its decision record in the same save.
 - If the pull request is closed without merging, the saved round stays and the lead asks what to do with it.
-- `viewer/app/round-start.js` owns `next_round`. The start checks in S3 still apply; a temporary refusal, such as a helper still finishing, is retried by the lead and never drops the saved round.
 
 ### S5c. A two-part plan's saved list
 
-- When a two-part Done is accepted with Deferred rows, no follow-up thread is posted. The hub saves `thread.saved_lists[] = {round, slug, items: [{id, text}], state: 'open'}` from the locked `deferred` card in the same save. `round-start.js` owns it.
-- The merged card shows "Saved for later: N things", foldable, with **Start this next**, **Move to a new thread** and **Leave it**, beside **Keep going here**.
-  - **Start this next** (press action `start-saved`) is an affirmative `round` choice (`work: plan`) whose scope is the exact list. The new round's lead reads the notes from the earlier plan's Deferred rows, and may treat it as a small fix when it is one. State: `started`.
-  - **Move to a new thread** (press action `move-saved`) authorizes exactly one stub with today's two-part summary. State: `moved`.
-  - **Leave it** (press action `leave-saved`) stops offering the list. State: `left`. It stays readable in the plan and chat.
-- If a saved next round (S5b) starts first, or the user keeps going with something else, an open list is offered again on the next merged card.
-- Package members keep today's follow-up thread. Two-part stubs that already exist are untouched.
+- Outside packages, a two-part Done with Deferred rows posts no follow-up thread. Its locked `deferred` card becomes the saved list: in the same save it gains `saved: 'open'`. That card's id identifies the list, its bullets are frozen, and a later Done in the same round changes nothing.
+- The list shows inside the open merged card, as the mockup has it, and as its own card, "Saved for later: N things", whenever no merged card is open. Its buttons work in either place until it is started, moved or left. Several lists each show separately with their round's name.
+- **Start this next** (`start-saved`) is an affirmative `round` choice, `work: plan`, for exactly those items. It shows only while **Allowed** holds and no next round is saved or starting; otherwise the card says the list can be started after that. The new round's lead reads the notes from the earlier plan's Deferred rows. The list reads "Starting" while its decision is open, becomes `started` in the round's finishing save, and returns to `open` if the decision is stopped.
+- **Move to a new thread** (`move-saved`): the hub creates the follow-up thread itself, with today's two-part summary, and marks the list `moved` with that thread's id in one recoverable operation keyed by the list. A repeat returns the same thread.
+- **Leave it** (`leave-saved`) marks it `left`. It stays readable in the plan and chat.
+- Each press claims the card under the thread lock, so only one can take effect.
+- Until Done, the deferred card and gap labels say "Saved for later" instead of naming a follow-up thread. Package members keep today's wording and follow-up thread. Two-part threads that already exist are untouched.
+
+**Archive** names an open saved list or saved next round in its confirmation and says it will not start while archived.
 
 ### S6. What the lead recommends
 
@@ -176,7 +203,7 @@ A follow-up stores `parent_round`. For a finished round it becomes ready from th
 
 ### S10. Rules and guide
 
-- `protocol/app/lead.md`: one thread carries rounds; the choice question and its recommendation (S6), saving a next round, the saved list, running `round start` with no other command alongside, and what a new round resets (new plan, eight review rounds, a new title only if the subject changes). Step 9's `MERGED` branch and a merged Check's fix lead to the choice question. Missed-merge, closed pull request, package-member and too-big-cause rules keep their follow-up threads.
+- `protocol/app/lead.md`: one thread carries rounds; the choice question and its recommendation (S6), saving a next round, the saved list, no follow-up thread for a two-part plan outside packages, running `round start` with no other command alongside, and what a new round resets (new plan, eight review rounds, a new title only if the subject changes). Step 9's `MERGED` branch and a merged Check's fix lead to the choice question. Missed-merge, closed pull request, package-member and too-big-cause rules keep their follow-up threads.
 - `protocol/app/cards.md`, `cards-lead.md`: the `round` and `next_round` cards, the new press forms, the `round` consent action and scope.
 - `protocol/app/sub-lead.md`, `project-lead.md`, `coordinator.md`, `machine/lib/native/lead.js:372` and `machine/lib/native/tools.js`: wording that ties one plan or branch to a thread for good.
 - `docs/guide/`: the pages listed in MAP.md (Protocol and guide surfaces) and the index. The `viewer/` and `machine/` routers list the new modules.
@@ -211,21 +238,21 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | S1, S2, S8 | `npm --prefix viewer test -- test/app-rounds.test.js test/app-status.test.js test/app-thread-list.test.js test/app-merged.test.js test/app-hub.test.js test/app-auto-merge.test.js test/app-done-gate.test.js test/app-agents.test.js` |
 | S2 approvals, planning, mockups, restart | `npm --prefix viewer test -- test/app-planning-approval.test.js test/app-lead-succession.test.js test/app-handoff-restart.test.js test/app-project-delegation.test.js test/app-project-follow.test.js test/app-agreed-mockups.test.js test/app-comparison-rounds.test.js test/app-remote-plan.test.js` |
 | S3 hub side, S5, S5b, S5c | `npm --prefix viewer test -- test/app-round-start.test.js test/app-follow-through-consent.test.js test/app-follow-through-restart.test.js test/app-follow-through-http.test.js test/wc-cli.test.js` |
-| S3 machine side, S4 | `bash machine/test/run.sh machine/test/thread-round.test.js machine/test/thread-branch.test.js machine/test/plan-files.test.js` |
+| S3 machine side, S4 | `bash machine/test/run.sh machine/test/thread-round.test.js machine/test/thread-branch.test.js machine/test/native-runner.test.js` |
 | S7, S9 | `npm --prefix viewer test -- test/app-documents.test.js test/multi-repo-projects.test.js test/app-packages.test.js test/app-handoff.test.js test/app-handoff-import.test.js` |
 | Screens | `npm --prefix viewer run test:browser -- app-merged.spec.js app-threads.spec.js` |
 | S10 | `npm --prefix viewer test -- test/protocol-rules.test.js` |
 
-`machine/test/thread-round.test.js` uses real temporary repositories and covers: a squash-merged old branch; modified, untracked, ignored and unpushed work; a stop after each journal step; a lost reply; and a second member failing.
+`machine/test/thread-round.test.js` uses real temporary repositories and covers: a squash-merged old branch; modified, untracked, ignored and unpushed work; a stop after each journal step; a lost reply; and a second member failing. `machine/test/native-runner.test.js` launches a lead with an assigned slug, releases it, writes a new IDEA.md through the same tool process, launches a helper on it, and reloads the owner from disk.
 
 ### Owners
 
 
 - What the current round is, its cards, helpers and frozen facts: `viewer/app/rounds.js`; callers are every reader in S2, S7 and S8.
-- Whether a round may start, `_round_start`, `next_round`, `saved_lists`, the finishing save: `viewer/app/round-start.js`; callers are the hub route and startup recovery.
+- Whether a round may start, `_round_start`, `next_round`, saved lists, `activate`, the finishing save: `viewer/app/round-start.js`; callers are the hub routes, card presses, the merge sweep, lead start and hub startup.
 - Moving checkouts, saving work, journal and receipt: `machine/lib/thread-round.js`; caller is the machine route.
 - Round branch name: `machine/lib/thread-branch.js`; callers are both of the above.
-- Plan assignment and release: `machine/lib/native/documents.js`; caller is `thread-round.js`.
+- Plan assignment and release: `machine/lib/native/documents.js`; callers are `thread-round.js` and the native document tool.
 - Consent, scope, evidence and replay: `viewer/app/follow-through-consent.js`; callers are card admission and presses.
 - Reading any round's documents: `viewer/app/documents.js`.
 - When to recommend each choice, and the review cap: `protocol/app/lead.md`; card fields in `cards-lead.md`.
@@ -240,19 +267,49 @@ Extend the named files; new files only for the new modules. One shared fixture i
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | One accepted choice goes through the real hub and machine routes with a temporary checkout; the first successful reply is lost and the command repeated. The same live lead sees the new branch, exactly one `round` card exists, and the lead can commit and push on the new branch | review-round-1 |
+| C2 | A lead already running starts a round through its own tool and writes the new round's IDEA.md without a restart | review-round-1 |
 
 ## Review Rounds
 
 ### Round 1 — 2026-12-24
 
-**Lanes:** intent; mechanics (families recorded at triage).
+**Lanes:** claude / opus (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `811e9c1bcd630b1e0f3277598608cd2082ed2d4b`. **State:** reserved
+**Input:** `811e9c1bcd630b1e0f3277598608cd2082ed2d4b`. **Outcome:** unclean
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Saved list stranded when the merged card closes | upheld | S5c: the list has its own card (D18) |
+| intent | major | Archive hides an open list or next round | upheld | S5c, Archive |
+| intent | major | Start this next collides with a saved next round | upheld | S5c: hidden meanwhile; started only in the finishing save |
+| intent | major | A saved round can silently never start | upheld | S5b: activate, card always states where it stands |
+| intent | major | The saved yes is unusable after a lead restart | upheld | S5b: fresh record at activation (D17) |
+| intent | major | Start this next could edit without approval | upheld | D20 |
+| intent | major | needs-you rule misses the choice question | upheld | Rule removed (D19) |
+| intent | major | No merged card when merged at another commit | upheld | S3, S5, S5b use live state |
+| intent | minor | Several lists at once | upheld | S5c |
+| intent | minor | A second Done duplicates the list | upheld | S5c |
+| intent | minor | The old merged card stays active | upheld | S3 step 3 |
+| intent | minor | Who names a typed round | upheld | S3 order |
+| intent | minor | Labels still promise a follow-up thread | upheld | S5c |
+| mechanics | blocking | Saving a next round needs its own gate; imported completion | upheld | S3 Allowed, S5 `when` |
+| mechanics | blocking | A resumed lead's tool process rejects the new slug | upheld | S4 |
+| mechanics | major | What `_round_start` fences | upheld | S3 |
+| mechanics | major | Refusal, rollback and unknown outcomes | upheld | S3 Outcomes |
+| mechanics | major | Live lead's branch copy and instructions | upheld | S3 step 3, S4, S5 |
+| mechanics | major | Decision life while waiting | upheld | D17 |
+| mechanics | major | No durable merge trigger | upheld | S5b activate |
+| mechanics | major | needs-you rule misses generic picks | upheld | D19 |
+| mechanics | major | Progress fallback and singleton inheritance | upheld | S2 |
+| mechanics | major | Handoff readers missing | upheld | S2 |
+| mechanics | major | Auto-merge keyed by a bare head | declined | A new round's pull request always has a commit of its own on a new branch, so its head cannot equal an earlier round's; within a round today's rule is unchanged |
+| mechanics | major | No atomic claim on a saved list | upheld | S5c |
+| mechanics | minor | Prove the hub and machine contract together | check-once-built | C1 |
+| mechanics | minor | S4 command misses the native write | upheld | Validation |
+| mechanics | minor | Prove a running lead can use it | check-once-built | C2 |
 
 ## Implementation Tasks
 
