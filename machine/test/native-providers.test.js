@@ -915,7 +915,9 @@ test('Claude reports active assistant text without changing events', () => {
     const before = events.length;
     frame([{ type: 'tool_use' }]);
     frame([{ type: 'text', text: 'hello' }, { type: 'thinking' }, { type: 'text', text: ' world' }]);
-    assert.deepEqual(calls, withTool ? [[turn, 'hello world']] : []);
+    adapter.receive({ type: 'assistant', session_id, message: { content: [{ type: 'thinking', thinking: 'private' }] } }, send, e => events.push(e), tool);
+    adapter.receive({ type: 'assistant', session_id, narration_block_indexes: [0], message: { content: [{ type: 'thinking', thinking: 'shortened' }] } }, send, e => events.push(e), tool);
+    assert.deepEqual(calls, withTool ? [[turn, 'hello world'], [turn, 'shortened', true]] : []);
     return events.slice(before);
   }
   assert.deepEqual(run(true), run(false));

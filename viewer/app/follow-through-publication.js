@@ -99,7 +99,7 @@ function transcriptEvidence(cli, raw, { ref, thread, sessionName } = {}) {
   return {
     seen: true,
     public: !turns[index].repliesHidden,
-    replies: replies.filter((item) => item.type === 'assistant').map(({ text, at }) => ({ text, at })),
+    replies: replies.filter((item) => item.type === 'assistant').map(({ text, at, condensed }) => ({ text, at, ...(condensed ? { condensed } : {}) })),
     tools: replies.filter((item) => item.type === 'tool').length,
     followed: index < turns.length - 1,
   };
