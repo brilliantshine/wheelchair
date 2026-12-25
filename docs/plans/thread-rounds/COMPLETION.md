@@ -13,27 +13,27 @@ All rows are from this run; the plan had no pre-existing work. Paths are relativ
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| S1 state and boundary | this run | `viewer/app/rounds.js:3-98` | `viewer/test/app-rounds.test.js` |
+| S1 state and boundary | this run | `viewer/app/rounds.js:3-80` | `viewer/test/app-rounds.test.js` |
 | S2 Done, merged, status, lists, agents | this run | `viewer/app/cards.js:138`, `viewer/app/completion-merges.js:15-25`, `viewer/app/status.js:10-75`, `viewer/app/views.js:56-60` | S1, S2, S8 command |
 | S2 approvals, planning, succession, delegation, follow | this run | `viewer/app/planning.js:35-200`, `viewer/app/succession.js:150-382`, `viewer/app/project-delegation.js:93` | S2 approvals command |
 | S2 Handoff | this run | `viewer/app/handoff.js:314-374` | S7, S9 command |
 | S2 Check from a finished round | this run | `viewer/app/follow-through-consent.js`, `viewer/app/chat.js` | `app-follow-through-consent.test.js`, `app-round-start.test.js` |
 | S2 Auto-merge | this run | `viewer/app/auto-merge.js:11-41` | `app-auto-merge.test.js` |
 | S2 Mockups and comparisons | this run | `viewer/app/gallery.js:85,165`, `viewer/app/gallery-approval.js:46,129` | `app-gallery.test.js`, `app-comparison-*.test.js`, `app-round-start.test.js` (a round 1 mockup question in round 2) |
-| S3 allowed and refused | this run | `viewer/app/round-start.js:19-110` | `app-round-start.test.js` |
-| S3 order, finishing save, outcomes, replay | this run | `viewer/app/round-start.js:91-240`, `viewer/app/routes.js:1177`, `viewer/app/wc.js:424` | `app-round-start.test.js`, C1 |
+| S3 allowed and refused | this run | `viewer/app/round-start.js:30-122` | `app-round-start.test.js` |
+| S3 order, finishing save, outcomes, replay | this run | `viewer/app/round-start.js:103-252`, `viewer/app/routes.js:1177`, `viewer/app/wc.js:424` | `app-round-start.test.js`, C1 |
 | S3 fences while pending | this run | `viewer/app/sessions.js:1042`, `viewer/app/threads.js:801,1174,1199`, `viewer/app/cards.js:311`, `viewer/app/handoff.js:362`, `viewer/app/archive-confirmed.js:348`, `machine/service.js:2322,2446,7315,7334` | `app-round-start.test.js`, `app-archive-confirmed.test.js`, `machine/test/char-service-branches.test.js` |
 | S3 machine move, journal, recovery | this run | `machine/lib/thread-round.js`, `machine/service.js:8426`, `machine/lib/thread-branch.js` | `machine/test/thread-round.test.js`, `machine/test/thread-branch.test.js` |
-| S4 plan assignment and running leads | this run | `machine/lib/native/documents.js:88-104`, `machine/lib/native/tools.js:178,296`, `machine/lib/native/lead.js:486`, `viewer/app/round-start.js:57-62` | `machine/test/native-runner.test.js`, C2 |
+| S4 plan assignment and running leads | this run | `machine/lib/native/documents.js:88-104`, `machine/lib/native/tools.js:178,296`, `machine/lib/native/lead.js:486`, `viewer/app/round-start.js:68-73` | `machine/test/native-runner.test.js`, C2 |
 | S5 consent action and scope | this run | `viewer/app/follow-through-consent.js:87,495` | `app-follow-through-consent.test.js` |
-| S5 Keep going here | this run | `viewer/app/round-start.js:324-341`, `viewer/pages/thread.js:5771` | `app-round-start.test.js`, `app-merged.spec.js` |
-| S5b saved next round | this run | `viewer/app/round-start.js:348-439`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5417` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
-| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:243-320`, `viewer/pages/thread.js:6328` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
+| S5 Keep going here | this run | `viewer/app/round-start.js:340-357`, `viewer/pages/thread.js:5771` | `app-round-start.test.js`, `app-merged.spec.js` |
+| S5b saved next round | this run | `viewer/app/round-start.js:364-454`, `viewer/app/hub.js:200`, `viewer/pages/thread.js:5417` | `app-round-start.test.js`, `app-merged.spec.js`, C3 |
+| S5c saved list | this run | `viewer/app/cards.js:814`, `viewer/app/round-start.js:255-336`, `viewer/pages/thread.js:6328` | `app-round-start.test.js`, `app-merged.spec.js`, C4 |
 | Archive wording | this run | `viewer/app/archive-confirmed.js:118` | `app-archive-confirmed.test.js` |
 | S6 recommendation | this run | `protocol/app/lead.md:70-104` | `protocol-rules.test.js` |
 | S7 divider, header, lists, pins, Files | this run | `viewer/pages/thread.js:1772,2216,2273,5393`, `viewer/pages/threads.js:133`, `viewer/pages/projects.js:352`, `viewer/pages/doc.js:13-91`, `viewer/app/documents.js:61-160`, `viewer/app/chat.js:730` | `app-threads.spec.js`, `app-doc.spec.js`, `app-documents.test.js` |
 | S8 follow-ups by round | this run | `viewer/app/threads.js:200,1631` | `app-round-start.test.js` (C4), `app-merged.test.js` |
-| S9 special threads | this run | `viewer/app/round-start.js:12-17`, `viewer/app/handoff.js:362-368`, `machine/lib/thread-round.js` (every member together) | `app-round-start.test.js`, `thread-round.test.js`, `app-handoff.test.js` |
+| S9 special threads | this run | `viewer/app/round-start.js:12-28`, `viewer/app/handoff.js:362-368`, `machine/lib/thread-round.js` (every member together) | `app-round-start.test.js`, `thread-round.test.js`, `app-handoff.test.js` |
 | S10 rules and guide | this run | `protocol/app/lead.md:70-104`, `protocol/app/cards.md:287-289`, `protocol/app/cards-lead.md:55-62,291-301`, `docs/guide/threads.md:276-280` | `protocol-rules.test.js`; every guide citation remapped by script and checked to be inside its file |
 
 ## Check Once Built
@@ -101,4 +101,63 @@ The two rows in the plan's Accepted Risks.
 
 ## Remediation rounds
 
-None.
+### Remediation 1
+
+Attempt 1 checked `66f934742`: both verifiers reported FAIL, 13 gaps in all. The list, the causes and the judgment of each are in `REMEDIATION-1.md`. The sub-lead wrote the fixes; each commit's message carries its cause.
+
+| Gap | Result |
+|---|---|
+| `staged` | Fixed. When a file has a staged version and another on disk, the staged one is committed on its own first ("Saved before round N (staged)"), then the rest. A stop or a failure between the two loses neither. `machine/lib/thread-round.js`; two tests in `thread-round.test.js` |
+| `done-preflight` | Fixed. `viewer/app/hub.js` reads the current round's cards; test 3 in `app-post-verify.test.js` |
+| `merge-commit` | Fixed. `landed` in `completion-merges.js` accepts a merge at any commit, and the page gate and the saved round use it; "a pull request merged at another commit than the Done still lets a round start" |
+| `next-starting` | Fixed. "Starting" needs the delivered decision, and the hub says whether Remove works; "a saved round waits for a lead..." |
+| `viewport-tests` | Fixed. The behavior tests this work added run once. The new layout check runs at phone width |
+| `merged-actions` | No change: disproved. The mockup has the same elements, order and classes; only its font widths move the wrap |
+| `saved-list-buttons` | Full-size buttons as in the mockup. The reported wrapping was already as in the mockup |
+| `building-pin` | No change, a recorded choice: `protocol/app/cards.md` sets the build line's words, and the bar above it names the round |
+| `files-order` | Fixed: IDEA.md first, for threads on another machine too |
+| `offer-gate` | Fixed. A question is refused when no round can be offered; "a question offers a round only when one is allowed" |
+| `two-decisions` | Fixed. One round choice can be on its way at a time, for every button and question; "only one round choice can be on its way" |
+| `auto-merge-doc`, `gap-label-guide` | Fixed in `cards-lead.md` and `docs/guide/cards.md` |
+
+Also done: `POST /v1/thread-round` is now in `machine/API.md`; the guide says where the round's name shows; new tests cover a helper already waiting to start, and the refused actions once a start is over.
+
+With the old code put back, the tests for `staged`, `done-preflight`, `merge-commit`, `offer-gate` and `two-decisions` fail.
+
+Results on the fixed build. The two commands that cover the last change (file order for threads on another machine) ran again after it: `app-remote-plan.test.js app-documents.test.js`, 24 passed, 0 failed.
+
+```
+$ npm --prefix viewer test -- test/app-rounds.test.js test/app-status.test.js test/app-thread-list.test.js test/app-merged.test.js test/app-hub.test.js test/app-auto-merge.test.js test/app-done-gate.test.js test/app-agents.test.js
+exit 0
+# pass 207
+# fail 0
+$ npm --prefix viewer test -- test/app-planning-approval.test.js test/app-lead-succession.test.js test/app-handoff-restart.test.js test/app-project-delegation.test.js test/app-project-follow.test.js test/app-agreed-mockups.test.js test/app-comparison-rounds.test.js test/app-remote-plan.test.js
+exit 0
+# pass 218
+# fail 0
+$ npm --prefix viewer test -- test/app-round-start.test.js test/app-follow-through-consent.test.js test/app-follow-through-restart.test.js test/app-follow-through-http.test.js test/wc-cli.test.js
+exit 0
+# pass 190
+# fail 0
+$ bash machine/test/run.sh machine/test/thread-round.test.js machine/test/thread-branch.test.js machine/test/native-runner.test.js
+exit 0
+# pass 134
+# fail 0
+$ npm --prefix viewer test -- test/app-documents.test.js test/multi-repo-projects.test.js test/app-packages.test.js test/app-handoff.test.js test/app-handoff-import.test.js
+exit 0
+# pass 250
+# fail 0
+$ npm --prefix viewer test -- test/protocol-rules.test.js test/app-planning-remote-single.test.js
+exit 0
+# pass 116
+# fail 0
+$ npm --prefix viewer test -- test/app-post-verify.test.js test/app-archive-confirmed.test.js test/app-gallery.test.js
+exit 0
+# pass 109
+# fail 0
+$ npm --prefix viewer run test:browser -- test/app-merged.spec.js test/app-threads.spec.js test/app-doc.spec.js test/app-agents-decks.spec.js test/app-files.spec.js
+exit 0
+  272 passed (3.0m)
+```
+
+Not covered by a test: a retry forced by the machine relay's own shortened timeout. Overlapping retries joining one start, and a lost reply, are tested.
