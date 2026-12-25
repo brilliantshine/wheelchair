@@ -8,6 +8,7 @@ const { appError } = require('./state.js');
 const { readPrView } = require('./pr-gate.js');
 const crypto = require('node:crypto');
 const followThrough = require('./follow-through.js');
+const rounds = require('./rounds.js');
 const { encodeFollowData } = require('../../connectors/hub-common.js');
 
 const findCard = (thread, id) => (thread.cards || []).find((item) => item.id === id);
@@ -110,12 +111,21 @@ function refuseInPlaceFix(prs) {
   if (prs.every((pr) => pr.state === 'MERGED')) throw appError(422, 'the pull request is merged, so this needs a follow-up instead of an in-place fix; ask the user again');
 }
 
-// Compare complete PR evidence independently of Done identity and member ordering.
+// The frozen record of the finished round a card belongs to, or null for the current round.
+function finishedRoundOf(thread, card) {
+  const n = rounds.forCard(thread, card);
+  return n === rounds.number(thread) ? null : rounds.earlier(thread).find((round) => round.n === n) || null;
+}
+
+// Compare complete PR evidence independently of Done identity and member ordering. A finished
+// round's Done is compared with the one that closed that round.
 function sameCheckCompletion(thread, done) {
   if (!done) return false;
   const completion = require('./completion-merges.js');
   const original = completion.snapshot(thread, done, thread.cards.indexOf(done));
-  const current = completion.canonical(thread);
+  const finished = finishedRoundOf(thread, done);
+  const closing = finished && findCard(thread, finished.done_card);
+  const current = finished ? closing && completion.snapshot(thread, closing, thread.cards.indexOf(closing)) : completion.canonical(thread);
   const evidence = snapshot => JSON.stringify((snapshot?.prs || []).map(p => [p.repo || '', p.pr_url || '', p.head || '']).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
   return Boolean(current && evidence(original) === evidence(current));
 }
@@ -126,7 +136,8 @@ function currentCheckDone(thread, card) {
   if (!Array.isArray(cards) || !card) return null;
   const index = cards.indexOf(card);
   if (index < 0) return null;
-  const done = cards.slice(0, index).findLast((item) => item.kind === 'done' && !item.retracted_at && !item.replaced);
+  const done = cards.slice(0, index).findLast((item) => item.kind === 'done' && !item.retracted_at && !item.replaced
+    && rounds.forCard(thread, item) === rounds.forCard(thread, card));
   if (!done || done.head !== card.head || !sameCheckCompletion(thread, done)) return null;
   return done;
 }
@@ -143,6 +154,9 @@ async function checkAuthority(thread, record, { liveHeads = true } = {}) {
     throw appError(422, 'this check is no longer current');
   }
   if (!liveHeads) return true;
+  // A round only finishes once its pull requests merged, so its Check can never allow an in-place fix.
+  const finished = finishedRoundOf(thread, done);
+  if (finished) return finished.prs.map((pr) => ({ url: pr.pr_url, state: 'MERGED', head: pr.head }));
   const snapshot = require('./completion-merges.js').canonical(thread);
   const prs = await lookupPrs(thread);
   if (prs.some((pr) => snapshot?.prs.find((saved) => saved.pr_url === pr.url)?.head !== pr.head)) throw appError(422, 'the pull request changed since this check');
