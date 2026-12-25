@@ -7,6 +7,7 @@ const { publicQueues, publicSession } = require('./sessions.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
 const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.js');
 
+const rounds = require('./rounds.js');
 const connectors = require('../../connectors');
 const { mergeDurableSentItems, sentInputs, bindingCompatibleWithSession, fileDeliveryAdapter } = require('./chat-sent.js');
 const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, matchTranscriptRecord, memoryCall } = require('../../connectors/hub-common');
@@ -400,7 +401,7 @@ function chatCardSelector(cards, thread) {
 function shownPins(thread) {
   const current = require('./rounds.js').currentCards(thread);
   const built = current.some((card) => card.kind === 'approval' && card.answered_action === 'start-building');
-  const shownList = (card) => card.kind === 'deferred' && ['open', 'starting'].includes(card.saved);
+  const shownList = (card) => card.kind === 'deferred' && ['open', 'next', 'starting'].includes(card.saved);
   const saved = (thread.cards || []).filter(shownList);
   return [...Object.values(thread.pinned || {}).filter(card => !saved.some(item => item.id === card.id)), ...saved].filter((card) => {
     if (card.kind === 'deferred' && card.saved && !shownList(card)) return false;
@@ -650,6 +651,8 @@ function assembleChatFromDeps(hub, deps, sample) {
   const keptInChat = chatCardSelector(cards, thread);
   const publicCards = cards.filter((card) => keptInChat(card) && !(card.kind === 'result' && (privateResultIds.has(card.id) || card._comparison_private_report))).map((card) => {
     if (groupedCardIds.has(card.id)) return comparisons.publicCard(card);
+    if (card.kind === 'deferred' && card.saved) return { ...card, ...rounds.nameOf(thread, card) };
+    if (card.kind === 'round') return { ...card, previous: rounds.shipped(thread, card.n - 1) };
     if (!card.mockups) return card;
     const { mockups, ...rest } = card, settled = approvals.get(card.id);
     // Public state and settled version only; imported snapshots are read-only and carry no approval proof.
@@ -680,6 +683,13 @@ function assembleChatFromDeps(hub, deps, sample) {
   delete publicThread.rounds;
   delete publicThread.round;
   delete publicThread._round_start;
+  delete publicThread.next_round;
+  if (!isSpecial) {
+    const roundStart = require('./round-start.js');
+    publicThread.round_start = roundStart.publicState(hub, thread);
+    const next = roundStart.nextState(hub, thread);
+    if (next) publicThread.next_round = next;
+  }
   Object.assign(publicThread, require('./rounds.js').labels(thread));
   delete publicThread._typing_transferred;
   delete publicThread.plan_discovery_pending;
@@ -724,7 +734,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     comparison_rows: comparisonRows,
     comparison_card_ids: [...groupedCardIds],
     cards: publicCards.filter(keptInChat),
-    pinned: shownPins(thread).map((card) => { const projected = publicCards.find((item) => item.id === card.id) || followThrough.publicRecord(card); return card.kind === 'deferred' && card.saved ? { ...projected, round_number: require('./rounds.js').forCard(thread, card) } : projected; }),
+    pinned: shownPins(thread).map((card) => { const projected = publicCards.find((item) => item.id === card.id) || followThrough.publicRecord(card); return card.kind === 'deferred' && card.saved ? { ...projected, ...rounds.nameOf(thread, card) } : projected; }),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.
