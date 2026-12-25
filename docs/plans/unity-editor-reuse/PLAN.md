@@ -156,7 +156,7 @@ None. Nothing in the Spec exists at the approved commit.
 
 | # | Objective | Ownership boundary | Lane | Session | Validation | Status |
 |---|-----------|--------------------|------|---------|------------|--------|
-| T1 | tricky: Find, launch and normally quit the exact Unity editor and keep durable records | machine/lib/win-unity.js, win-apps.js, test/win-apps.test.js, test/fixtures/win/powershell.exe | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-4 | win-apps tests | in_progress |
+| T1 | tricky: Find, launch and normally quit the exact Unity editor and keep durable records | machine/lib/win-unity.js, win-apps.js, test/win-apps.test.js, test/fixtures/win/powershell.exe | standard, gpt-6.1-terra | wc-4837bb2a19bd-worker-4 | win-apps tests | done |
 | T2 | tricky: Editor command, per-copy launch guard, starter handoff and session lifetime | machine/lib/win.js, win-args.js, viewer/app/wc.js, win-args, win-service, win, wc-win tests | standard | | win-args, win-service, win, wc-win tests | pending |
 | T3 | tricky: Quit and sync gate before every copy or checkout removal | machine/service.js, archive-confirmed.js, comparison-cleanup.js, planning.js, win.js and their tests | standard | | win-service, archive, planning and cleanup tests | pending |
 | T4 | tricky: Worker merge preparation record and merge check | machine/lib/win.js, win-args.js, service.js git merge, native/integration.js and their tests | standard | | win-service, service and native integration tests | pending |
@@ -178,3 +178,9 @@ None. Nothing in the Spec exists at the approved commit.
 - 2026-12-24 — Choice: T5, win-launch test: checks only each role file's Windows paragraph against the injected text.
 - 2026-12-24 — Choice: T5, sub-lead.md: the starter handoff text covers sandboxed direct workers only (found in the diff, not reported).
 - 2026-12-24 — T1 attempt 1 (0f780a67c): my read found editor scan failures blocking ordinary app cleanup and launch, helper exits treated as errors, and quit requests saved after asking. 42 tests passed. Going back with a corrected brief, same tier.
+- 2026-12-24 — T1 accepted (band: self): attempt 2, a115356b8; 46 tests pass on my rerun.
+- 2026-12-24 — Choice: T1, win-unity.js: the undocumented -projectPath=x spelling is not recognised.
+- 2026-12-24 — Choice: T1, win-apps.js: a claim file handshake tells a live launcher from a dead one; only recorded PID evidence gives ownership.
+- 2026-12-24 — Choice: T1, win-apps.js: an unresolved launch reports the matching editor it found without claiming it.
+- 2026-12-24 — Choice: T1, win-apps.js: stopping an editor by id asks it to quit; stop-all and session cleanup leave it open.
+- 2026-12-24 — Choice: T1, win-apps.js: a repeated quit returns outstanding instead of prompting again.
