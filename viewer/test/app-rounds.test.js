@@ -11,6 +11,9 @@ test('round boundaries follow card position and session creation', () => {
   assert.deepEqual(rounds.currentCards(t).map(c => c.id), ['round-2', 'new']);
   assert.deepEqual(rounds.currentSessions(t).map(s => s.name), ['new-worker']);
   assert.equal(rounds.imported(t), null);
+  t.imported.round = 2;
+  assert.equal(rounds.imported(t), t.imported, 'an import that landed in this round applies to it');
+  t.imported.round = 1;
   assert.equal(rounds.forCard(t, t.cards[0]), 1);
   assert.equal(rounds.forCard(t, t.cards.at(-1)), 2);
   assert.equal(rounds.cardsOf(t, 1).length, t.cards.length - 2);
