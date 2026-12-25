@@ -15,10 +15,8 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: How does wheelchair find Godot on a PC?
-- **Context:** Godot AI does not open editors, so wheelchair must open the session's Godot. Unity Hub has a fixed install path per version; Godot is a portable program that can sit anywhere (here: a folder in Downloads).
-- **Options:** search the usual places and allow a saved path to override; only a path the user saves per PC.
-- **Recommendation:** search, with an override.
+### Q4: Which module owns the editor lifecycle for two engines?
+- **Context:** Open, reuse, identify, close, merge readiness, retirement and archive gates are written for Unity in `machine/lib/win.js`, `win-apps.js`, `win-unity.js` and `win-prompt.js`. Settled by the lead from a design comparison, not asked of Collin unless it changes behavior.
 
 ## Watch List
 
@@ -53,6 +51,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D3 | Build on hi-godot/godot-ai, telemetry off | Collin's choice after the first card's questions; live trial passed | user |
 | D4 | An unsaved editor pauses the merge or cleanup at Godot's own save prompt; never force-quit, never auto-save | Same as Unity today. The trial confirmed a normal close request leaves a changed editor open with nothing lost | defaulted |
 | D5 | Wheelchair opens, reuses and closes the session's Godot | Godot AI has no way to open one, and Unity already works this way | defaulted |
+| D6 | Wheelchair searches the usual places for the Godot version the project uses; a saved per-PC location overrides it | Collin's choice | user |
 
 ## Spec
 
