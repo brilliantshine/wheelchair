@@ -32,3 +32,32 @@ test('the first title decides once, and an unusable title ends naming', () => {
   assert.equal(empty.branch_unnamed, undefined);
   assert.equal(names.decide(empty, 'Later'), false);
 });
+
+test('settling persists the uncertainty before calling and applies each machine reply', async () => {
+  const { settleLocked } = require('../app/branch-name.js');
+  const id = 'abcdef123456', target = `wc/title/${id}`;
+  const cases = [
+    [{ result: 'named', branch: target }, target, false, false],
+    [{ result: 'named', branch: `wc/wrong/${id}` }, `wc/${id}`, true, true],
+    [{ result: 'keep', reason: 'published' }, `wc/${id}`, false, false],
+    [{ result: 'later', reason: 'busy' }, `wc/${id}`, true, false],
+    [{ result: 'partial' }, `wc/${id}`, true, true],
+    [Object.assign(new Error('not found'), { status: 404 }), `wc/${id}`, false, false],
+    [Object.assign(new Error('missing thread'), { status: 404 }), `wc/${id}`, true, true],
+    [new Error('connection dropped'), `wc/${id}`, true, true],
+  ];
+  for (const [reply, branch, wanted, unsure] of cases) {
+    const thread = { id, machine: 'm', project: '/p', branch: `wc/${id}`, branch_unnamed: true, branch_wanted: target };
+    const saves = [];
+    const hub = { save: async t => saves.push(structuredClone(t)), call: async (machine, path, method, body, timeout) => {
+      assert.equal(saves.at(-1).branch_unsure, true);
+      assert.deepEqual([machine, path, method, body, timeout], ['m', '/v1/thread-branch', 'POST', { thread_id: id, project: '/p', from: `wc/${id}`, to: target }, 10000]);
+      if (reply instanceof Error) throw reply; return reply;
+    } };
+    await settleLocked(hub, thread);
+    assert.equal(thread.branch, branch);
+    assert.equal(Boolean(thread.branch_wanted), wanted);
+    assert.equal(Boolean(thread.branch_unnamed), wanted);
+    assert.equal(Boolean(thread.branch_unsure), unsure);
+  }
+});

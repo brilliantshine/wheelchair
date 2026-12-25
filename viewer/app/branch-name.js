@@ -22,4 +22,32 @@ function decide(thread, title) {
   return Boolean(wanted);
 }
 
-module.exports = { savedBranch, branchField, markFresh, decide };
+async function settleLocked(hub, thread, timeout = 10000) {
+  if (!thread.branch_wanted) return;
+  const succession = require('./succession.js');
+  if (succession.pending(thread) || succession.needsReconcile(thread) || succession.gatedPending(thread) || require('./live-restart.js').isPending(thread)) return;
+  if (!thread.branch_unsure) { thread.branch_unsure = true; await hub.save(thread); }
+  const body = { thread_id: thread.id, project: thread.project, from: threadBranch.idOnly(thread.id), to: thread.branch_wanted };
+  if (require('./multi-repo.js').isMultiRepoThread(thread)) body.multi_repo = { id: thread.multi_repo.id, primary: thread.multi_repo.primary, repos: thread.multi_repo.repos.map(({ alias, path }) => ({ alias, path })) };
+  let reply, timer;
+  try {
+    reply = await Promise.race([
+      hub.call(thread.machine, '/v1/thread-branch', 'POST', body, timeout),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('machine timeout')), timeout); }),
+    ]);
+  } catch (error) {
+    if (error.status !== 404 || error.message !== 'not found') return;
+    reply = { result: 'keep' };
+  } finally { clearTimeout(timer); }
+  if (reply?.result === 'named' && reply.branch === thread.branch_wanted) {
+    thread.branch = reply.branch;
+    delete thread.branch_unnamed; delete thread.branch_wanted; delete thread.branch_unsure;
+  } else if (reply?.result === 'keep') {
+    delete thread.branch_unnamed; delete thread.branch_wanted; delete thread.branch_unsure;
+  } else if (reply?.result === 'later') {
+    delete thread.branch_unsure;
+  } else return;
+  await hub.save(thread);
+}
+
+module.exports = { savedBranch, branchField, markFresh, decide, settleLocked };
