@@ -1,6 +1,6 @@
 ---
 slug: thread-rounds
-status: implementing
+status: verifying
 created: 2026-12-24
 ---
 
@@ -386,8 +386,8 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T9 | Pages: round divider, header, pinned label and list labels | viewer/pages/thread.js, threads.js, projects.js, app-threads.spec.js | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-40 | `app-threads.spec.js app-thread-header-menu.spec.js` | done |
 | T10 | Pages: merged card box, next round card, saved list and archive wording | viewer/pages/, browser specs | Sub-lead (claude) | sub-lead | `app-merged.spec.js app-threads.spec.js` | done |
 | T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | done |
-| T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Sub-lead (claude) | sub-lead | S3 and S5 command | in_progress |
-| T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
+| T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Sub-lead (claude) | sub-lead | S3 and S5 command | done |
+| T13 | Remap guide source lines after all code lands | docs/guide/ | Sub-lead (claude) | sub-lead | guide source check | done |
 | T14 | A running native lead starts a round and writes its new plan (S4, C2 machine half) (tricky) | machine/lib/native/ and native tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-30 | native-runner and thread-round tests | done |
 | T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | done |
 | T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | done |
@@ -503,3 +503,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T10, thread.js: in the chat, the next round card reads only "Saved". Its pin carries the current state and Remove, so the two never disagree.
 - 2026-12-25 — Choice: T10, thread.js: Keep going here is the highlighted button, except when an open saved list is on the card; then Start this next is, as each mockup has it.
 - 2026-12-25 — Choice: T27, thread.js: mockups and diagrams are listed under the round they were posted in. Side-chat pictures stay with the current round.
+- 2026-12-25 — T12 accepted (written by the sub-lead): C1, C2 and C3 pass on real repositories, with C4 already covered. C2 showed that a native lead was not told why a round start was refused; fixed in `machine/lib/native/tools.js` with a test.
+- 2026-12-25 — Choice: T12, app-round-start.test.js: C3 runs the hub inside the test so its minute timer can be fired; the machine and repository are real.
+- 2026-12-25 — T13 accepted (written by the sub-lead): 539 guide references moved by script, and the 20 whose cited line had itself changed were checked by hand.
+- 2026-12-25: merged origin/main (df1e1a894) before verification.
