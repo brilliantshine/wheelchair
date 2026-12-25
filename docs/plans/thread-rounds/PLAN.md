@@ -374,7 +374,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Round boundary module and shared fixture | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-6 | `app-rounds.test.js` | in_progress |
+| T1 | Round boundary module and shared fixture | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-6 | `app-rounds.test.js` | done |
 | T2 | Round branch names and plan assignment release | machine/lib/thread-branch.js, machine/lib/native/documents.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-5 | thread-branch tests | done |
 | T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard | | S1, S2, S8 command | pending |
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard | | S2 approvals command | pending |
@@ -403,3 +403,5 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24 — T11 accepted (band: scout; no scout available, read by the sub-lead): 94 protocol tests pass on rerun. Its report said "none" for choices; I listed 2.
 - 2026-12-24 — Choice: T11, protocol/templates/PLAN.md: the review cap line now says per round of work.
 - 2026-12-24 — Choice: T11, project-lead.md: the branch lookup wording covers a thread's earlier round branches.
+- 2026-12-24 — T1 accepted (band: scout; no scout available, read by the sub-lead): 4 tests pass on rerun. The sub-lead corrected the fixture after the merge: no target pull request by default (option `targetPr`), build result from the sub-lead, helpers created after the approval, real session states, check after Done.
+- 2026-12-24 — Choice: T1, finished-round.js: synthetic times, names and content for values the brief left open.
