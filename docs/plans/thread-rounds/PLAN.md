@@ -403,6 +403,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T26 | Fences while a round start is pending, Archive, startup and sweep recovery, leftover readers (tricky) | sessions.js, threads.js, handoff.js, archive-confirmed.js, thread-work.js, hub.js, cards.js and their tests | Standard (gpt-6.1-terra), effort high | sub-lead | S1, S2, S8 command and S2 command | done |
 | T27 | Pages: Files by round and earlier rounds' documents | the Files functions of viewer/pages/thread.js, doc.js, app-doc.spec.js | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-41 | `app-doc.spec.js` | done |
 | T28 | Remediation 1: the eleven real gaps from verification attempt 1 (tricky) | machine/lib/thread-round.js; viewer/app hub.js, round-start.js, completion-merges.js, follow-through-consent.js, documents.js; viewer/pages/thread.js; cards-lead.md, docs/guide; their tests | sub-lead | sub-lead | every Spec command | done |
+| T29 | Remediation 2: the five real gaps from verification attempt 2 (tricky) | machine/lib/thread-round.js; viewer/app round-start.js, follow-through-consent.js, follow-through.js; their tests | sub-lead | sub-lead | every Spec command | done |
 
 ## Log
 
@@ -514,3 +515,9 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-25 — Choice: T28, thread-round.js: a staged version that differs from its file is saved in a commit of its own, "Saved before round N (staged)", before the usual one.
 - 2026-12-25 — Choice: T28, round-start.js: while one round choice is on its way, the other buttons and round answers are refused until it starts or the lead stops it.
 - 2026-12-25 — Choice: T28, round-start.js: a question that offers a round now is refused while the pull request is open; the reason tells the lead to offer it for after the merge.
+- 2026-12-25: Verification attempt 2 failed with 6 gaps; none is a rare path. One led to no change; the other five are T29 (REMEDIATION-2.md).
+- 2026-12-25 — T29 accepted (written by the sub-lead): every Spec command, the follow-through tests and 272 browser tests pass.
+- 2026-12-25 — Choice: T29, thread.js: the pinned next round card stays while the round is starting, though the mockup shows no pin then. S5b says it always says where the round stands, and Remove stays reachable.
+- 2026-12-25 — Choice: T29, round-start.js: a round choice that was stopped, cut off by a limit or never finished holds nothing back. The lead can still act on it until the user makes another round choice, which replaces it.
+- 2026-12-25 — Choice: T29, round-start.js: when a round starts, every other unfinished choice to start one now is closed. A saved next round stays saved, for after the new round's merge.
+- 2026-12-25 — Choice: T29, thread-round.js: every try at a round start saves the old branch again first, so a retried start can leave more than one save commit there.
