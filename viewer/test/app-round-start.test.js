@@ -1201,6 +1201,46 @@ test('moving an earlier round\'s list makes one thread that is ready while round
   assert.equal(await named(), 'https://github.com/example/repo/pull/1');
 });
 
+test('a thread started from an earlier round\'s Done or Check builds on that round (S8)', async t => {
+  const w = await world(t, { change: thread => {
+    thread.cards.find(c => c.id === 'check').steps[0].agent = 'broken';
+    thread.cards.find(c => c.id === 'done').can_do = ['Use it', 'Share it'];
+  } });
+  const row = async text => w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'stub', title: text, summary: `More about: ${text}`, depends_on_parent: true, done_row: { card: 'done', text } });
+  await w.press('done', 'start-thread', 'Use it');
+  await w.press('merged', 'next-round', 'Add search');
+  const decision = await w.deliver(entry => entry.follow?.round);
+  await start.start(w.hub, w.id, LEAD, { record: decision.id, proof: decision.proof, title: 'Search', work: 'fix' });
+  await w.edit(saved => { saved.cards.push({ ...structuredClone(saved.cards.find(c => c.id === 'done')), id: 'done-2', can_do: ['Search'], pr_url: 'https://github.com/example/repo/pull/2', head: 'c'.repeat(40), at: '2027-01-01T00:00:00Z', created_at: '2027-01-01T00:00:00Z' }); });
+
+  // Pressed in round 1 and posted now, then pressed now.
+  await row('Use it');
+  await w.press('done', 'start-thread', 'Share it');
+  await row('Share it');
+  // Round 1's broken step, through the choice question.
+  await w.press('check', 'fix');
+  const pressed = await w.deliver(entry => entry.follow?.check_done);
+  const open = { title: 'Repair', summary: 'Fix the broken step', depends_on_parent: true };
+  const question = await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'question', fits: 'Next', question: 'Where?', why: 'Unrelated', leaning: 'open',
+    options: [{ id: 'open', label: 'Open a new thread', consequence: 'Its own thread' }, { id: 'leave', label: 'Leave it', consequence: 'Nothing' }],
+    consent: { record: pressed.id, proof: pressed.proof, actions: { open: 'follow-up', leave: 'none' } }, follow_up: { option: 'open', open } });
+  await w.press(question.id, 'picked', 'Open a new thread');
+  const answer = await w.deliver(entry => entry.follow?.card_id === question.id);
+  await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'disposition', id: answer.id, proof: answer.proof, outcome: 'working', action: 'follow-up' });
+  await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'stub', ...open, decision: { record: answer.id, proof: answer.proof } });
+  // Round 2's own Done still ties to round 2.
+  await w.press('done-2', 'start-thread', 'Search');
+  await w.hub.acceptCard({ thread_id: w.id, session: LEAD, kind: 'stub', title: 'Search', summary: 'More about: Search', depends_on_parent: true, done_row: { card: 'done-2', text: 'Search' } });
+
+  await w.hub.pollWaiting();
+  const made = Object.fromEntries((await w.hub.allThreads()).filter(thread => thread.parent === w.id).map(thread => [thread.title, thread]));
+  for (const [title, n] of [['Use it', 1], ['Share it', 1], ['Repair', 1], ['Search', 2]]) {
+    assert.equal(made[title]?.parent_round, n, title);
+    assert.equal((await w.hub.chat(made[title].id)).thread.parent_pr_url, `https://github.com/example/repo/pull/${n}`, title);
+    if (n === 1) assert.equal(made[title].ready, true, title);
+  }
+});
+
 test('chat, Archive and export name the saved round and list, and the raw record stays private', async t => {
   const w = await world(t);
   await w.edit(thread => { start.saveNext(thread, { title: 'Next', work: 'fix', summary: 'Work' }); });
