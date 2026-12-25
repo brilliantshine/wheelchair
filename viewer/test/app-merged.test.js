@@ -129,7 +129,7 @@ test('merged needs attention until keep resolves without a live lead', async () 
     await f.hub.pollMerged();
     const card = (await f.hub.thread('one')).cards.find((c) => c.kind === 'merged');
     assert.equal((await f.hub.features()).needs.length, 0);
-    await assert.rejects(f.hub.press('one', card.id, { action: 'other' }), { status: 400, message: 'a merged card takes keep' });
+    await assert.rejects(f.hub.press('one', card.id, { action: 'other' }), { status: 400, message: 'a merged card takes keep or next-round' });
     assert.deepEqual(await f.hub.press('one', card.id, { action: 'keep' }), { queued: false });
     const t = await f.hub.thread('one');
     assert.equal(t.cards.find((c) => c.id === card.id).resolved_note, 'Kept');
