@@ -105,7 +105,7 @@ test('two members roll back or recover after checkout failure', async () => {
     const a = fixture(), b = fixture();
     const service = a.service, lead = service.sessions.lead;
     lead.repos = { a: { path: a.repo, worktree: a.repo, branch: from }, b: { path: b.repo, worktree: b.repo, branch: from } };
-    a.input.project = 'multi:group'; a.input.multi_repo = { id: 'group' }; a.input.heads = { a: a.head, b: b.head };
+    a.input.project = 'multi:group'; a.input.multi_repo = { id: 'group', primary: 'a' }; a.input.heads = { a: a.head, b: b.head };
     let failed = false;
     const failing = (bin, args, opts) => {
       if (args[1] === b.repo && args.includes('checkout') && args.includes('-b') && !failed) { failed = true; return { ok: false, stderr: 'failed', stdout: '', status: 1 }; }
@@ -142,7 +142,7 @@ test('retry after rollback still reports the work already saved', async () => {
   const a = fixture(), b = fixture();
   const lead = a.service.sessions.lead;
   lead.repos = { a: { path: a.repo, worktree: a.repo, branch: from }, b: { path: b.repo, worktree: b.repo, branch: from } };
-  a.input.project = 'multi:group'; a.input.multi_repo = { id: 'group' }; a.input.heads = { a: a.head, b: b.head };
+  a.input.project = 'multi:group'; a.input.multi_repo = { id: 'group', primary: 'a' }; a.input.heads = { a: a.head, b: b.head };
   fs.writeFileSync(path.join(a.repo, 'new'), 'work');
   let failed = false;
   const failing = (bin, args, opts) => {
@@ -247,7 +247,7 @@ test('rollback journal writes can each be interrupted and retried', async () => 
   for (const target of ['rolling-back:a', 'removing:a', 'refused', 'incomplete']) {
     const a = fixture(), b = fixture(); const lead = a.service.sessions.lead;
     lead.repos = { a: { path: a.repo, worktree: a.repo, branch: from }, b: { path: b.repo, worktree: b.repo, branch: from } };
-    a.input.project = 'multi:group'; a.input.multi_repo = { id: 'group' }; a.input.heads = { a: a.head, b: b.head };
+    a.input.project = 'multi:group'; a.input.multi_repo = { id: 'group', primary: 'a' }; a.input.heads = { a: a.head, b: b.head };
     fs.writeFileSync(path.join(a.repo, 'save'), 'work');
     let failed = false;
     const failing = (bin, args, opts) => {
@@ -283,7 +283,7 @@ test('ordinary failures refuse and roll back any earlier checkout', async () => 
   for (const kind of ['fetch', 'default', 'status', 'add', 'history']) {
     const a = fixture(), b = fixture();
     a.service.sessions.lead.repos = { a: { path: a.repo, worktree: a.repo }, b: { path: b.repo, worktree: b.repo } };
-    Object.assign(a.input, { project: 'multi:group', multi_repo: { id: 'group' }, heads: { a: a.head, b: b.head } });
+    Object.assign(a.input, { project: 'multi:group', multi_repo: { id: 'group', primary: 'a' }, heads: { a: a.head, b: b.head } });
     fs.writeFileSync(path.join(b.repo, 'new'), 'work');
     if (kind === 'default') a.service.defaultBranch = async p => p === b.repo ? 'missing' : 'main';
     const fail = (bin, args, opts) => {
@@ -397,4 +397,27 @@ test('a round refused for a running git operation starts once it ends', async ()
   busy = false;
   assert.equal((await f.start()).outcome, 'finished');
   assert.equal(f.run('branch', '--show-current'), to);
+});
+
+test('an older lead with no recorded project uses the requested one, whatever the service option names', async () => {
+  for (const left of [false, true]) {
+    const f = fixture(); delete f.service.sessions.lead.native_project;
+    f.service.options.nativePilotProject = path.join(f.root, 'another-project');
+    const file = left ? assignment(f, {}) : null;
+    assert.equal((await f.start()).outcome, 'finished');
+    if (left) {
+      assert.equal(fs.existsSync(file), false);
+      assert.equal(JSON.parse(fs.readFileSync(file.replace('.json', '.round-1.json'), 'utf8')).slug, 'old-plan');
+    }
+  }
+});
+
+test('a lead that recorded another project, or a checkout of another repository, is refused unchanged', async () => {
+  const f = fixture(), other = fixture(); const head = f.run('rev-parse', 'HEAD');
+  f.service.sessions.lead.native_project = other.repo;
+  assert.match((await f.start()).reason, /another project/);
+  f.service.sessions.lead.native_project = f.repo; f.input.project = other.repo;
+  assert.deepEqual(await f.start(), { outcome: 'refused', reason: 'the checkout belongs to another project' });
+  assert.equal(f.run('branch', '--show-current'), from); assert.equal(f.run('rev-parse', 'HEAD'), head);
+  assert.equal(pending(f.service, id), false);
 });
