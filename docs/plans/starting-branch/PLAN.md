@@ -503,6 +503,12 @@ for machine files, `npm --prefix viewer test -- <file>` and `npm --prefix viewer
 | mechanics | major | A resumed round start skips the version check | accepted-risk | Rare path: needs a machine downgrade during an interrupted start |
 | mechanics | minor | Native `--base` test mocks the receiver; field shape undefined | upheld | S1 names `base`; Validation uses the real fixture |
 
+### Round 5 — 2026-12-25
+
+**Input:** `a17602fc7bc8a132c18dd40a8e719d904df7eb7e`. **State:** reserved.
+
+**Changed since Round 4:** S1 (Another base for a round; old bases written onto finished rounds; follow-ups copied without bases), the rounds row in Validation, one Accepted Risk.
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
