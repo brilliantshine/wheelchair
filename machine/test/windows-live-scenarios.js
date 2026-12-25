@@ -120,11 +120,31 @@ async function cleanQuit(deps, ctx) {
   check(scene.includes(name), 'saved object reaches checkout', name);
   ctx.log(`saved object ${name} found in checkout`);
 }
+async function reuse(deps, ctx, identity, win) {
+  const result = await win('editor');
+  check(result.state === 'open' && result.pid === identity.pid && result.owned, 'reuse owned editor', result);
+  await oneEditor(deps, identity.pid, identity.created);
+  const ping = await deps.drive('ping', '', Math.min(30000, ctx.remaining('reuse ping')));
+  if (!ping) await deps.prompt(identity);
+  check(ping?.pid === identity.pid, 'reused editor responds', ping);
+  ctx.log(`reused pid ${identity.pid} created ${identity.created}`);
+}
+async function shared(deps, ctx) {
+  await deps.secondSession();
+  const identity = await openEditor(deps, ctx);
+  await reuse(deps, ctx, identity, deps.otherWin);
+  await deps.stopSession(deps.lead);
+  ctx.log('lead stopped');
+  await oneEditor(deps, identity.pid, identity.created);
+  await reuse(deps, ctx, identity, deps.otherWin);
+  await closeEditor({ ...deps, win: deps.otherWin }, ctx, identity);
+}
 async function run(name, deps) {
   const ctx = context(deps);
   try {
     if (name === 'slow-startup') await slowStartup(deps, ctx);
     else if (name === 'clean-quit') await cleanQuit(deps, ctx);
+    else if (name === 'shared') await shared(deps, ctx);
     else throw new NotCovered('not built yet');
     return 0;
   } catch (error) {

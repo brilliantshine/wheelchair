@@ -103,15 +103,15 @@ function expect(condition, message, detail = '') {
   if (!condition) throw new Error(`${message}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
   console.log(`ok - ${message}`);
 }
-async function api(route, body) {
-  const res = await fetch(`${env.WHEELCHAIR_MACHINE_ORIGIN}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': secret }, body: JSON.stringify(body) });
+async function api(route, body, method = 'POST') {
+  const res = await fetch(`${env.WHEELCHAIR_MACHINE_ORIGIN}${route}`, { method, headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': secret }, body: JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(`${route}: ${res.status} ${JSON.stringify(data)}`);
   return data;
 }
-async function client(kind, args, timeout = 660000) {
+async function client(kind, args, timeout = 660000, sessionToken = token) {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [wc, kind, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [wc, kind, ...args], { env: { ...env, WHEELCHAIR_SESSION_TOKEN: sessionToken }, stdio: ['ignore', 'pipe', 'pipe'] });
     const limit = deadline ? Math.min(timeout, Math.max(1, deadline - Date.now())) : timeout;
     let out = '', err = ''; const timer = setTimeout(() => p.kill('SIGKILL'), limit);
     p.stdout.on('data', b => { out += b; }); p.stderr.on('data', b => { err += b; });
@@ -307,6 +307,18 @@ async function main() {
   child = spawn('systemd-run', ['--user', '--wait', '--pipe', `--unit=${unit}`, `--setenv=PATH=${bin}:${process.env.PATH}`, process.execPath, servicePath, '--stateDir', state, '--host', '127.0.0.1', '--port', String(port), '--secretFile', secretFile], { stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', b => process.stdout.write(b)); child.stderr.on('data', b => process.stderr.write(b));
   await poll(async () => { try { return (await fetch(`${env.WHEELCHAIR_MACHINE_ORIGIN}/health`)).status < 500; } catch { return false; } }, 30000, 'service startup');
+  const secondToken = crypto.randomUUID();
+  async function secondSession(extra = { worktree: repo }) {
+    const other = await api('/v1/sessions', { role: 'worker', cli: 'claude', thread_id: thread, token: secondToken, ...extra });
+    fs.appendFileSync(sessions, `${other.name}\n`);
+    return other;
+  }
+  async function stopSession(name) {
+    await api(`/v1/sessions/${name}`, undefined, 'DELETE');
+    const live = fs.readFileSync(sessions, 'utf8').split('\n').filter(item => item && item !== name);
+    fs.writeFileSync(sessions, live.join('\n') + '\n');
+  }
+  const otherWin = (...args) => client('win', args, timeoutMs, secondToken);
   const session = await api('/v1/sessions', { role: 'lead', cli: 'claude', thread_id: thread, token, worktree: repo });
   fs.writeFileSync(sessions, `${session.name}\n`);
   fs.writeFileSync(path.join(repo, 'linux.txt'), 'base linux\n'); fs.writeFileSync(path.join(repo, 'windows.txt'), 'base windows\n');
@@ -338,7 +350,7 @@ async function main() {
     const sync = await win('sync');
     expect(!sync.conflicts.length && !sync.unresolved.length, 'fixture sync is clean', sync);
     if (selected[0] !== 'slow-startup') useLibrary();
-    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, timeoutMs: Math.max(1, deadline - Date.now()) });
+    return await scenarios.run(selected[0], { win, api, drive, discover, prompt, clock, repo, seedLibrary, secondSession, otherWin, stopSession, lead: session.name, timeoutMs: Math.max(1, deadline - Date.now()) });
   }
   await win('sync'); fs.writeFileSync(path.join(repo, 'linux.txt'), 'linux edit\n'); fs.writeFileSync(path.join(copy, 'windows.txt'), 'windows edit\n'); await win('sync');
   expect(fs.readFileSync(path.join(copy, 'linux.txt'), 'utf8') === 'linux edit\n' && fs.readFileSync(path.join(repo, 'windows.txt'), 'utf8') === 'windows edit\n', 'sync round trip');
@@ -384,7 +396,7 @@ async function main() {
     process.exit(code);
   }
   if (!process.env.WHEELCHAIR_UNITY && selected[0] !== 'classic') { console.log(`not covered - ${selected[0]}: WHEELCHAIR_UNITY unset`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
-  if (!['classic', 'slow-startup', 'clean-quit'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
+  if (!['classic', 'slow-startup', 'clean-quit', 'shared'].includes(selected[0])) { console.log(`not covered - ${selected[0]}: not built yet`); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(77); }
   let code = 1;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) { console.error('not ok - WHEELCHAIR_LIVE_TIMEOUT_MS must be positive'); console.log('remaining Unity processes for this run: none (no copy created)'); process.exit(1); }
   deadline = Date.now() + timeoutMs;

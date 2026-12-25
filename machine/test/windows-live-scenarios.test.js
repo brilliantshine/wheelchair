@@ -22,6 +22,10 @@ function fake(options = {}) {
       if (args[1] === '--status') return { state: open ? 'open' : 'absent', owned: true, pid: open ? 42 : undefined };
       open = true; calls++; return { state: calls === 1 ? 'starting' : 'open', owned: true, pid: 42 };
     },
+    secondSession: async () => ({ name: 'worker' }),
+    lead: 'lead',
+    stopSession: async name => { assert.equal(name, 'lead'); },
+    otherWin: (...args) => deps.win(...args),
     api: async () => ({}),
     discover: async () => ({ editor: open && !options.duplicate ? identity : null, ambiguous: !!options.duplicate, batch: [] }),
     drive: async (op, value) => {
@@ -74,4 +78,10 @@ test('blocked quit is retried after three seconds', async () => {
   const f = fake({ blocked: 1 });
   assert.equal(await run('slow-startup', f.deps), 0);
   assert.equal(f.deps.clock.now(), 8000);
+});
+
+test('second session reuses the same process across lead stop', async () => {
+  const f = fake();
+  assert.equal(await run('shared', f.deps), 0);
+  assert.equal(f.calls(), 4);
 });
