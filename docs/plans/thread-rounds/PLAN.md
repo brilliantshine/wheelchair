@@ -378,7 +378,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T2 | Round branch names and plan assignment release | machine/lib/thread-branch.js, machine/lib/native/documents.js | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-5 | thread-branch tests | done |
 | T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-8 | S1, S2, S8 command | in_progress |
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-9 | S2 approvals command | in_progress |
-| T5 | Round-scoped handoff, documents, mockups and comparison builds | handoff*, peers, documents, views, remote-plan, gallery*, comparison-* and their tests | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-10 | S7, S9 command; mockup and comparison tests | in_progress |
+| T5 | Round-scoped handoff, documents and remote plans | handoff*, peers, documents, remote-plan and their tests | Standard (gpt-6.1-terra), effort high | | S7, S9 command | pending |
 | T6 | Round-scoped card admission | viewer/app/cards.js, pr-gate, signin-requests, private-secrets, delivery-checks and their tests | Standard (gpt-6.1-terra), effort high | wc-d33b7dd4b4fe-worker-12 | `app-hub.test.js app-done-gate.test.js` | in_progress |
 | T7 | Round start in the hub: checks, pending start, finishing save, recovery and command (tricky) | round-start.js, routes, hub, sessions, wc.js, thread-work and their tests | Standard | | `app-round-start.test.js wc-cli.test.js` | pending |
 | T8 | Choice consent, merged-card request, saved next round and saved lists (C4) (tricky) | follow-through*, round-start.js, threads.js, cards.js, routes and their tests | Standard | | S5 command | pending |
@@ -391,6 +391,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T15 | Move checkouts to a new round, with journal, recovery and outcomes (tricky) | machine/lib/thread-round.js, machine/test/thread-round.test.js, machine/AGENTS.md | Standard (gpt-6.1-terra), effort xhigh | wc-d33b7dd4b4fe-worker-7 | thread-round tests | in_progress |
 | T16 | Card fields for rounds: new kinds, choice action and scope | viewer/app/card.js and its test | Standard | wc-d33b7dd4b4fe-worker-13 | card validation test | in_progress |
 | T17 | Two-part list becomes the saved list at Done | viewer/app/cards.js, chat.js pins and their tests | Standard | | `app-hub.test.js app-done-gate.test.js` | pending |
+| T18 | Round-scoped mockups and comparison builds | gallery*, agreed-mockups, mockup-files, chat-mockups, chat-comparisons, comparison-* and their tests | Standard | | mockup and comparison tests | pending |
 
 ## Log
 
@@ -408,3 +409,4 @@ Extend the named files; new files only for the new modules. One shared fixture i
 - 2026-12-24 — T1 accepted (band: scout; no scout available, read by the sub-lead): 4 tests pass on rerun. The sub-lead corrected the fixture after the merge: no target pull request by default (option `targetPr`), build result from the sub-lead, helpers created after the approval, real session states, check after Done.
 - 2026-12-24 — Choice: T1, finished-round.js: synthetic times, names and content for values the brief left open.
 - 2026-12-24: T6 first attempt (worker-11) stopped with no changes and no named error. Split into T6 (admission, effort raised medium to high), T16 (card fields, in parallel) and T17 (saved list at Done, after both).
+- 2026-12-24: T5 first attempt (worker-10) stopped on a question about remote plan discovery. Settled from the source: a round's branch is cut from the default branch that already holds the merged plan, so discovery finds only the new directory; the hub also ignores a finished round's slug. No machine change. Its uncommitted edits go into the next brief as a patch; effort medium to high. Mockups and comparison builds are now T18.
