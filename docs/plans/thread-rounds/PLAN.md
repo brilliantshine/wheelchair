@@ -374,8 +374,8 @@ Extend the named files; new files only for the new modules. One shared fixture i
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | Round boundary module, shared fixture and inventory of current-state readers | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard | | `app-rounds.test.js` | pending |
-| T2 | Machine side of a round start: checkout move, journal, plan release, fences, native tool (C2 machine half) (tricky) | machine/ | Standard | | S3 machine and S4 command | pending |
+| T1 | Round boundary module, shared fixture and inventory of current-state readers | viewer/app/rounds.js; test/app-rounds.test.js; test/helpers/finished-round.js | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker | `app-rounds.test.js` | in_progress |
+| T2 | Machine side of a round start: checkout move, journal, plan release, fences, native tool (C2 machine half) (tricky) | machine/ | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-2 | S3 machine and S4 command | in_progress |
 | T3 | Round-scoped status, merges, lists, agents, auto-merge, restart context and waiting follow-ups | status, completion-merges, polling, agents, boards, auto-merge, package-completion, threads.js and their tests | Standard | | S1, S2, S8 command | pending |
 | T4 | Round-scoped planning, succession, delegation, project follow and chat pins | planning, succession, succession-policy, project-delegation, project-follow, chat, compact and their tests | Standard | | S2 approvals command | pending |
 | T5 | Round-scoped handoff, documents, mockups and comparison builds | handoff*, peers, documents, views, remote-plan, gallery*, comparison-* and their tests | Standard | | S7, S9 command; mockup and comparison tests | pending |
@@ -384,7 +384,7 @@ Extend the named files; new files only for the new modules. One shared fixture i
 | T8 | Choice consent, merged-card request, saved next round and saved lists (C4) (tricky) | follow-through*, round-start.js, threads.js, cards.js, routes and their tests | Standard | | S5 command | pending |
 | T9 | Pages: round divider, header, list labels and Files by round | viewer/pages/, browser specs | Standard | | `app-threads.spec.js` | pending |
 | T10 | Pages: merged card box, next round card, saved list and archive wording | viewer/pages/, browser specs | Standard | | `app-merged.spec.js app-threads.spec.js` | pending |
-| T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard | | `protocol-rules.test.js` | pending |
+| T11 | Rules, card documents, guide and viewer router | protocol/, docs/guide/, viewer/AGENTS.md | Standard (gpt-6.1-terra) | wc-d33b7dd4b4fe-worker-3 | `protocol-rules.test.js` | in_progress |
 | T12 | End-to-end checks on the real hub and machine (C1, C2, C3) | viewer/test/app-round-start.test.js, test helpers | Standard | | S3 and S5 command | pending |
 | T13 | Remap guide source lines after all code lands | docs/guide/ | Standard | | guide source check | pending |
 
