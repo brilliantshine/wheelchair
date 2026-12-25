@@ -167,3 +167,33 @@ test('the pages learn whether a round may start without asking GitHub or the mac
   assert.deepEqual(start.publicState(hub, busy), { allowed: false, reason: 'an agent is still working or starting' });
   assert.equal(start.publicState(hub, finishedRound()).allowed, false);
 });
+
+test('start saves, retries and enforces the lead and scope', async () => {
+  const { Hub } = require('../app/hub.js');
+  for (const first of ['finished', 'refused', 'incomplete']) {
+    const dir = makeTempSync('round-command-'), hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' });
+    await hub.state.init();
+    const thread = beforeRound2();
+    thread.follow_through = [{ id: 'decision', kind: 'card', lead: 'lead', state: 'confirmed', proof: 'proof', card_id: 'source', round: { source: 'direct', card: 'source', title: 'Second round', work: 'plan' } }];
+    await hub.save(thread);
+    let calls = 0;
+    hub.call = async (machine, route, method, body) => {
+      if (route === '/v1/status') return { thread_rounds: 1 };
+      calls++;
+      if (calls === 1 && first !== 'finished') return { outcome: first, reason: 'busy' };
+      const answer = finished(body); answer.receipt.members[0].left_over = ['saved']; answer.receipt.members[0].saved = 'saved'; return answer;
+    };
+    const command = { record: 'decision', proof: 'proof', title: 'Second round', work: 'plan' };
+    await assert.rejects(start.start(hub, thread.id, 'helper', command), e => e.status === 403);
+    await assert.rejects(start.start(hub, thread.id, 'lead', { ...command, title: 'Changed' }), /different round scope/);
+    assert.equal((await hub.thread(thread.id))._round_start, undefined);
+    if (first !== 'finished') await assert.rejects(start.start(hub, thread.id, 'lead', command), e => e.status === (first === 'refused' ? 422 : 409) && /busy/.test(e.message));
+    const answer = await start.start(hub, thread.id, 'lead', command);
+    assert.equal(answer.ok, true); assert.equal(answer.notes.length, 2); assert.match(answer.notes[1], /Saved before round 2/);
+    assert.deepEqual(await start.start(hub, thread.id, 'lead', command), answer);
+    const saved = await hub.thread(thread.id); assert.equal(saved.cards.filter(c => c.kind === 'round').length, 1);
+    saved.sessions[0].live = false; await hub.save(saved);
+    await assert.rejects(start.start(hub, thread.id, 'lead', command), e => e.status === 403);
+    await hub.close();
+  }
+});
