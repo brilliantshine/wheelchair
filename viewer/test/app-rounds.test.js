@@ -104,4 +104,12 @@ test('pending round fences helper starts and run requests before mutation', asyn
   assert.equal(exportReason(hub, thread), 'a new round is starting');
   assert.equal(calls, 0);
   assert.deepEqual(thread, original);
+  // The same actions get past this check once the start is over.
+  delete thread._round_start;
+  const open = run => run().then(() => {}, error => assert.notEqual(error.message, 'a new round is starting'));
+  await open(() => startSession(hub, thread, { role: 'worker' }));
+  await open(() => press(hub, thread.id, 'cmd', { action: 'run' }));
+  await open(() => press(hub, thread.id, 'approval', { action: 'start-building' }));
+  for (const kind of ['command', 'sudo']) await open(() => acceptCard(hub, { thread_id: thread.id, session: 'lead', kind }));
+  assert.notEqual(exportReason(hub, thread), 'a new round is starting');
 });
