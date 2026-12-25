@@ -26,12 +26,21 @@ test('startup timeout and sandbox instructions follow role', () => {
   const worker = prompt({ unityProject: true, role: 'worker', cli: 'codex', codexMode: 'sandboxed' });
   const verifier = prompt({ unityProject: true, role: 'verifier', cli: 'codex', codexMode: 'sandboxed' });
   assert.match(worker, /ask your starter to launch Unity, naming your session and the reason/);
-  assert.match(worker, /ask your starter for a normal quit, naming your session and reason/);
   assert.match(verifier, /COULD NOT TRY with the reason if launch is needed/);
   assert.doesNotMatch(verifier, /ask your starter/);
-  assert.match(verifier, /COULD NOT TRY with the reason if control is needed/);
-  assert.match(worker, /check whether you may execute it; if restricted, report the blocked test and leave Unity open/);
+  assert.match(worker, /batch-only test is blocked by the sandbox: report the blocked test and leave Unity open/);
+  assert.match(verifier, /batch-only test is blocked by the sandbox: report COULD NOT TRY and leave Unity open/);
+  for (const text of [worker, verifier]) assert.doesNotMatch(text, /quit|editor --close/);
   assert.match(worker, /Never relaunch on timeout/);
+});
+
+test('permitted batch guidance uses the installed version or a placeholder', () => {
+  const installed = prompt({ unityProject: true, version: '2022.3', unityExists: true });
+  assert.match(installed, /confirm you are permitted to run it; if not, report the blocked test and leave Unity open/);
+  assert.match(installed, /editor --close.*editor --status.*absent/);
+  assert.ok(installed.includes('"C:\\Program Files\\Unity\\Hub\\Editor\\2022.3\\Editor\\Unity.exe" -batchmode -runTests -projectPath "C:\\copy" -testResults "C:\\copy\\Logs\\wheelchair-results.xml"'));
+  assert.match(installed, /copy_linux.*win start.*win status/);
+  assert.match(prompt({ unityProject: true }), /"<Unity.exe>" -batchmode/);
 });
 
 test('assembled worker and verifier guidance excepts Unity from ordinary app stop and launch rules', () => {

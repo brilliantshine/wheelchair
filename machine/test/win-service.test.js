@@ -168,11 +168,13 @@ test('start writes Unity and cached bridge lines after the role prompt', async (
     assert.match(prompt, /Windows bridge: not working.*\(x\)/);
     assert.ok(prompt.includes(copy));
     assert.match(prompt, /win editor --status/);
+    assert.ok(prompt.includes('C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.1f1\\Editor\\Unity.exe'));
     fs.unlinkSync(editor);
     e.instance.win.bridgeHealth = () => ({ ok: null });
     const second = await start(e, 'worker', dir);
     const fallback = fs.readFileSync(path.join(e.state, 'prompts', `${second.name}.md`), 'utf8');
     assert.match(fallback, /win editor --status/);
+    assert.match(fallback, /"<Unity.exe>" -batchmode/);
     assert.doesNotMatch(fallback, /Windows bridge: not working/);
     write(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { other: { command: e.exe } } }));
     const third = await start(e, 'sub-lead', dir);

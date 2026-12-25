@@ -36,7 +36,7 @@ Source: `machine/lib/win-sync.js:84`, `machine/lib/win-apps.js:343`, `protocol/a
 
 A reusable Unity editor stays open when its session ends, so another agent can reuse it on the same project copy. Before a worker merge or copy retirement, Wheelchair requests a normal quit. Save prompts pause cleanup and keep the files; Wheelchair never force-quits the editor.
 
-Source: `protocol/app/worker.md`, `machine/lib/win.js`, `machine/lib/win-apps.js`
+Source: `machine/lib/win-prompt.js:15`, `protocol/app/worker.md:77`
 
 ### Can agents use Docker Desktop on Windows?
 
