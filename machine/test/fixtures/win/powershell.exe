@@ -23,7 +23,7 @@ switch (match[1]) {
     const file = path.join(process.env.WC_FAKE_APP_DIR, 'unity.json');
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (data.fail) { process.stderr.write('scan failed'); process.exit(1); }
-    console.log(data.raw === undefined ? JSON.stringify(data.processes) : data.raw);
+    console.log(data.raw === undefined ? JSON.stringify(data.processes.filter(p => !p.vanished)) : data.raw);
     break;
   }
   case 'unitylaunch': {
@@ -39,12 +39,14 @@ switch (match[1]) {
   }
   case 'unityidentity': {
     const data = JSON.parse(fs.readFileSync(path.join(process.env.WC_FAKE_APP_DIR, 'unity.json'), 'utf8'));
-    console.log(JSON.stringify(data.processes.some(p => p.pid === args.pid && p.created === args.created)));
+    if (data.identityFailures) { data.identityFailures--; fs.writeFileSync(path.join(process.env.WC_FAKE_APP_DIR, 'unity.json'), JSON.stringify(data)); process.stderr.write('identity failed'); process.exit(1); }
+    console.log(JSON.stringify(data.processes.some(p => !p.vanished && p.pid === args.pid && p.created === args.created)));
     break;
   }
   case 'unityquit': {
     const dir = process.env.WC_FAKE_APP_DIR;
     const data = JSON.parse(fs.readFileSync(path.join(dir, 'unity.json'), 'utf8'));
+    if (data.quitFail) { process.stderr.write('quit failed'); process.exit(1); }
     const p = data.processes.find(p => p.pid === args.pid && p.created === args.created);
     console.log(JSON.stringify(!p ? 'gone' : p.handle === '0' ? 'missing-window' : (data.quit || 'requested')));
     break;

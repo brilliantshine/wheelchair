@@ -36,7 +36,12 @@ async function discover(winEnv, projectWindowsPath) {
   const rows = await call(winEnv, 'unityscan', {}, `
 $ErrorActionPreference='Stop'
 $rows = @(Get-CimInstance Win32_Process -Filter "Name = 'Unity.exe'" | ForEach-Object {
-  $p = Get-Process -Id $_.ProcessId -ErrorAction Stop
+  $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+  if ($null -eq $p) {
+    $stillThere = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $_.ProcessId) -ErrorAction Stop
+    if ($null -ne $stillThere) { throw 'unreadable process identity' }
+    return
+  }
   if ($null -eq $_.CommandLine) { throw 'unreadable command line' }
   [pscustomobject]@{ pid=[int]$_.ProcessId; parent=[int]$_.ParentProcessId; created=$p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(); commandLine=[string]$_.CommandLine; handle=$p.MainWindowHandle.ToInt64().ToString(); title=[string]$p.MainWindowTitle }
 })
@@ -46,7 +51,10 @@ ConvertTo-Json -InputObject $rows -Compress
   for (const p of rows) if (!Number.isSafeInteger(p.pid) || p.pid <= 0 || !Number.isSafeInteger(p.parent) || typeof p.created !== 'string' || !/^\d+$/.test(p.created) || typeof p.commandLine !== 'string' || !p.commandLine || typeof p.handle !== 'string' || typeof p.title !== 'string') throw new Error('unityscan: unreadable process identity');
   const parsed = rows.map(p => ({ ...p, argv: commandLineArgs(p.commandLine) }));
   const matches = parsed.filter(p => samePath(projectPath(p.argv), projectWindowsPath));
-  const helpers = new Set(matches.filter(p => p.argv.some(a => /assetimportworker/i.test(a)) && parsed.some(parent => parent.pid === p.parent)).map(p => p.pid));
+  const helpers = new Set(matches.filter(p => {
+    const name = p.argv.findIndex(a => a.toLowerCase() === '-name');
+    return p.argv.some(a => a.toLowerCase() === '-batchmode') && name >= 0 && /^assetimportworker/i.test(p.argv[name + 1] || '');
+  }).map(p => p.pid));
   const batch = matches.filter(p => !helpers.has(p.pid) && p.argv.some(a => a.toLowerCase() === '-batchmode'));
   const editors = matches.filter(p => !helpers.has(p.pid) && !p.argv.some(a => a.toLowerCase() === '-batchmode'));
   return { editor: editors.length === 1 ? { ...editors[0], state: isOpen(editors[0]) ? 'open' : 'starting' } : null, batch, ambiguous: editors.length > 1 };
